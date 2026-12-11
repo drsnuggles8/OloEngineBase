@@ -50,6 +50,15 @@ namespace OloEngine
     // The enumerator's name ("UnsupportedVersion"), for logs and messages.
     [[nodiscard]] std::string_view ToString(SaveLoadResult result);
 
+    // What BackUpUnloadableSave did: Copy is the copy it made (empty when the
+    // file needed none); Failed is set when the file needed one and the copy
+    // could not be made, and nothing may overwrite the file then.
+    struct SaveBackup
+    {
+        std::filesystem::path Copy;
+        bool Failed = false;
+    };
+
     // Why the last load failed, worded for the player (#1755). Game thread.
     struct SaveLoadFailure
     {
@@ -132,9 +141,9 @@ namespace OloEngine
 
         // Copies the save at `path` to Incompatible/<stem>-<crc32>.olosave beside it
         // when this build cannot load it (by its header), once per distinct file.
-        // Returns the copy, or empty when the file is loadable, missing, or the copy
-        // failed (logged). A save about to overwrite a slot calls it first.
-        static std::filesystem::path BackUpUnloadableSave(const std::filesystem::path& path);
+        // A loadable or missing file needs no copy. A save about to overwrite a
+        // slot calls it first and is refused when the copy failed.
+        static SaveBackup BackUpUnloadableSave(const std::filesystem::path& path);
 
         // --- Enumeration ---
 

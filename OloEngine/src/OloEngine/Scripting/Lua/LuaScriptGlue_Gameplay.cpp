@@ -186,8 +186,9 @@ namespace OloEngine
         // --- SaveGame ---
         // Load and QuickLoad return the SaveLoadResult as an integer (0 = Success).
         // Called from OnUpdate, a dialogue action, a visual-script node or a physics
-        // contact they return Queued (11): the save passed its checks and the scene
-        // restores it when the tick ends (#2001, runtime-scene-switching.md).
+        // contact they return Queued (11): the save was staged and checked, and the
+        // scene restores it when the tick ends (#2001, runtime-scene-switching.md).
+        // A refused load's reason is SaveGame.GetLastLoadFailure().Message.
         auto saveGameTable = lua.create_named_table("SaveGame");
         saveGameTable["Save"] = [](const std::string& slotName, const std::string& displayName) -> i32
         {
@@ -230,12 +231,26 @@ namespace OloEngine
             int index = 1;
             for (const auto& info : saves)
             {
-                sol::table entry = luaState.create_table(0, 3);
+                sol::table entry = luaState.create_table(0, 5);
                 entry["SlotName"] = info.FilePath.stem().string();
                 entry["DisplayName"] = info.Metadata.DisplayName;
                 entry["TimestampUTC"] = info.Metadata.TimestampUTC;
+                // A save this build cannot load is listed too, with why (#1755).
+                entry["Compatible"] = info.Compatible;
+                entry["IncompatibleReason"] = info.IncompatibleReason;
                 result[index++] = entry;
             }
+            return result;
+        };
+        // { Result = <SaveLoadResult integer>, Message = <for the player> }: why the
+        // last load failed; Result 0 and an empty Message after a success.
+        saveGameTable["GetLastLoadFailure"] = [](sol::this_state s) -> sol::table
+        {
+            sol::state_view luaState(s);
+            const SaveLoadFailure& failure = SaveGameManager::GetLastLoadFailure();
+            sol::table result = luaState.create_table(0, 2);
+            result["Result"] = static_cast<i32>(std::to_underlying(failure.Result));
+            result["Message"] = failure.Message;
             return result;
         };
         saveGameTable["DeleteSave"] = [](const std::string& slotName)

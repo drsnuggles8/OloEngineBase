@@ -51,8 +51,16 @@ namespace OloEngine
         // blob of another game module or module save version, and one whose staged
         // world does not reproduce the state digest it recorded (#1755).
         static SaveGameRestoreResult Restore(Scene& scene, const std::vector<u8>& data);
+        // Everything Restore checks, staged and discarded: the scene is never
+        // touched. Restored means a Restore of the same blob into the same scene
+        // would commit. A load queued from inside a tick runs this first, so its
+        // caller hears of a bad save at once (#2001).
+        static SaveGameRestoreResult Validate(Scene& scene, const std::vector<u8>& data);
         // Restore(...) == SaveGameRestoreResult::Restored.
         static bool RestoreSceneState(Scene& scene, const std::vector<u8>& data);
+
+      private:
+        static SaveGameRestoreResult RestoreOrValidate(Scene& scene, const std::vector<u8>& data, bool commit);
     };
 
 } // namespace OloEngine

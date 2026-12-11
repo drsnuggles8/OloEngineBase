@@ -250,8 +250,9 @@ with the module's state digest. Loading:
   the commit, so a mismatch is refused with the scene untouched and both digests in the log.
 - **A refused save is backed up** to `Saves/Incompatible/<slot>-<crc32>.olosave` before anything can
   overwrite it, and `SaveGameManager::GetLastLoadFailure()` holds a message for the player that names
-  the versions and the copy. A save about to overwrite a file this build cannot load backs that file
-  up first.
+  the versions and the copy (scripts: `SaveGame.LastLoadFailureMessage`, Lua
+  `SaveGame.GetLastLoadFailure()`). A save about to overwrite a file this build cannot load backs
+  that file up first, and is refused if the copy cannot be made.
 
 ### Content definitions
 

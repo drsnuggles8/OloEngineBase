@@ -817,7 +817,7 @@ namespace Kestrel::Tests
         frames(*scene, 20);
         Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.ski_school"));
         frames(*scene, 20);
-        Submit(*scene, Construction::kPlace, Hut(-20.0f, 25.0f));
+        Submit(*scene, Construction::kPlace, Hut(60.0f, 30.0f));
         frames(*scene, 20);
 
         // The save, and the unsaved run recorded on from the same instant.

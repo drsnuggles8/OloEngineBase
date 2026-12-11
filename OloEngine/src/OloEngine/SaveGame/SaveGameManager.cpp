@@ -713,21 +713,16 @@ namespace OloEngine
         if (!SaveGameFile::ValidateChecksum(path))
             return refuse(SaveLoadResult::ChecksumMismatch, "This save is damaged: its checksum does not match its contents.", true);
 
-        // Inside a tick the registry cannot be replaced under the caller and the
-        // loops above it (#2001). The file has passed every check that needs no
-        // restore; the scene restores it when the tick returns.
-        if (scene.DefersCheckpointLoads())
-        {
-            scene.QueueCheckpointLoad(path.string());
-            OLO_CORE_INFO("[SaveGameManager] Load of '{}' requested inside a tick: queued until the tick ends", slotName);
-            return SaveLoadResult::Queued;
-        }
-
         std::vector<u8> payload;
         if (!SaveGameFile::ReadPayload(path, payload))
             return refuse(SaveLoadResult::IOError, "This save could not be read or decompressed.", true);
 
-        switch (SaveGameSerializer::Restore(scene, payload))
+        // Inside a tick the registry cannot be replaced under the caller and the
+        // loops above it (#2001). The save is staged and checked now, so a bad one
+        // is refused to this caller; a good one is queued, and the scene restores it
+        // when the tick returns.
+        const bool deferred = scene.DefersCheckpointLoads();
+        switch (deferred ? SaveGameSerializer::Validate(scene, payload) : SaveGameSerializer::Restore(scene, payload))
         {
             case SaveGameRestoreResult::Restored:
                 break;
@@ -742,6 +737,12 @@ namespace OloEngine
             case SaveGameRestoreResult::Busy:
                 return refuse(SaveLoadResult::SerializationFailed,
                               "A save cannot be loaded while the world is being stopped or restored.", false);
+        }
+        if (deferred)
+        {
+            scene.QueueCheckpointLoad(path.string());
+            OLO_CORE_INFO("[SaveGameManager] Load of '{}' requested inside a tick: queued until the tick ends", slotName);
+            return SaveLoadResult::Queued;
         }
 
         OLO_CORE_INFO("[SaveGameManager] Loaded save: {}", slotName);
@@ -760,7 +761,7 @@ namespace OloEngine
         header.GameModuleSaveVersion = module ? module->GetSaveVersion() : 0u;
     }
 
-    std::filesystem::path SaveGameManager::BackUpUnloadableSave(const std::filesystem::path& path)
+    SaveBackup SaveGameManager::BackUpUnloadableSave(const std::filesystem::path& path)
     {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(path, ec))
@@ -768,7 +769,10 @@ namespace OloEngine
         SaveGameHeader header;
         if (!HeaderIncompatibility(path, header))
             return {};
-        return CopyToIncompatible(path);
+        SaveBackup backup;
+        backup.Copy = CopyToIncompatible(path);
+        backup.Failed = backup.Copy.empty();
+        return backup;
     }
 
     SaveLoadResult SaveGameManager::QuickLoad(Scene& scene)
@@ -1194,7 +1198,20 @@ namespace OloEngine
         // copied aside before the write below replaces it: nothing is silently lost.
         SaveGameHeader moduleStamp;
         StampGameModule(moduleStamp);
-        (void)BackUpUnloadableSave(path);
+        if (BackUpUnloadableSave(path).Failed)
+        {
+            OLO_CORE_ERROR("[SaveGameManager] Not saving to '{}': it holds a save this build cannot load, and it could not "
+                           "be copied to Incompatible/ first. Save to another slot, or free the disk and try again.",
+                           path.string());
+            if (callback)
+            {
+                Tasks::EnqueueGameThreadTask(
+                    [callback, slotName]()
+                    { callback(SaveLoadResult::IOError, slotName); },
+                    "SaveAsyncBackupFailed");
+            }
+            return SaveLoadResult::IOError;
+        }
 
         // --- Dispatch compression + I/O to background thread ---
         Tasks::Launch(

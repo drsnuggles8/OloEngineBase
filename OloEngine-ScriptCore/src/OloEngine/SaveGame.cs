@@ -34,7 +34,8 @@ namespace OloEngine
 		/// visual-script node or a physics contact, the save is checked and the call
 		/// returns <see cref="SaveLoadResult.Queued"/>: the scene restores it when the
 		/// tick ends, so the restored state is readable from the next tick, not on the
-		/// next line. A file that fails its checks still returns its error at once.
+		/// next line. The save is staged and checked before it is queued, so one that
+		/// would be refused still returns its error at once (see LastLoadFailureMessage).
 		/// </summary>
 		public static SaveLoadResult Load(string slotName)
 		{
@@ -56,6 +57,18 @@ namespace OloEngine
 				throw new System.ArgumentException("slotName cannot be null or empty", nameof(slotName));
 			return InternalCalls.SaveGame_DeleteSave(slotName);
 		}
+
+		/// <summary>
+		/// Why the last Load or QuickLoad failed: Success after one that succeeded
+		/// or was queued. A queued load was already checked, so it restores at the
+		/// end of the tick unless the world is being stopped.
+		/// </summary>
+		public static SaveLoadResult LastLoadResult
+			=> (SaveLoadResult)InternalCalls.SaveGame_GetLastLoadFailureResult();
+
+		/// <summary>The last failed load's explanation for the player, naming any backup copy; empty after a success.</summary>
+		public static string LastLoadFailureMessage
+			=> InternalCalls.SaveGame_GetLastLoadFailureMessage() ?? string.Empty;
 
 		public static bool ValidateSave(string slotName)
 		{

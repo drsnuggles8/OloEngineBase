@@ -88,10 +88,12 @@ instance (`Could not find ScriptInstance` every frame, a frozen HUD).
 
 **A load requested inside a tick is queued and restored when the tick returns (#2001).**
 `SaveGame.Load` / `QuickLoad` from `OnUpdate`, a dialogue action, a visual-script node or a
-physics contact checks the file (slot, header, checksum), records its path
-(`Scene::QueueCheckpointLoad`) and returns `SaveLoadResult::Queued`; a bad file still fails at
-once. `OnUpdateRuntime` / `OnUpdateRuntimeFixed` restore it after their tick guard is released,
-through the same stop, restore and start path. The caller cannot read restored state on the line
+physics contact checks the save in full (header, checksum, and a staged restore with its digest:
+`SaveGameSerializer::Validate`), records its path (`Scene::QueueCheckpointLoad`) and returns
+`SaveLoadResult::Queued`; a bad save fails at once, and `SaveGame.LastLoadFailureMessage` (Lua
+`SaveGame.GetLastLoadFailure()`) says why. `OnUpdateRuntime` / `OnUpdateRuntimeFixed` restore it
+after their tick guard is released, through the same stop, restore and start path; a fixed-step
+frame runs no further step once one has queued a load. The caller cannot read restored state on the line
 after the call, only from the next tick. A queued load, a scene load and a reload are one request:
 the last one asked for in a tick wins. Restoring under the caller had freed the running
 dialogue or visual-script system, or the Jolt scene mid-step, and left script entities without

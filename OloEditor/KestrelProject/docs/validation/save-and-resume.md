@@ -36,7 +36,7 @@ The save records the module's name and save version twice:
 2. **The restored state must reproduce the saved digest.** It is checked on the staged world, before it replaces the one in play. A mismatch is refused, and the log shows both digests.
 3. **A refused save is copied** to `Saves/Incompatible/<slot>-<checksum>.olosave`. The copy is made once per distinct file, and before any later save could overwrite the slot. A save into a slot whose file this build cannot load copies that file first.
 4. **The player sees why**, for example: *This save was made by another version of Kestrel (save version 2; this build loads 1). It was not loaded. A copy is kept at Saves/Incompatible/quicksave_0-1a2b3c4d.olosave.* The playtest launcher's save list shows the same reason beside each save it cannot load.
-5. **A load asked for from a script, a dialogue action or a physics callback** is checked at once and restored at the end of the tick ([runtime-scene-switching.md](../../../../docs/agent-rules/runtime-scene-switching.md), #2001).
+5. **A load asked for from a script, a dialogue action or a physics callback** is checked in full at once (a refusal reaches the script with its message) and restored at the end of the tick ([runtime-scene-switching.md](../../../../docs/agent-rules/runtime-scene-switching.md), #2001).
 
 ## Tests
 

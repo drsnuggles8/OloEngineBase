@@ -1077,6 +1077,16 @@ namespace OloEngine
 
     SaveGameRestoreResult SaveGameSerializer::Restore(Scene& scene, const std::vector<u8>& data)
     {
+        return RestoreOrValidate(scene, data, true);
+    }
+
+    SaveGameRestoreResult SaveGameSerializer::Validate(Scene& scene, const std::vector<u8>& data)
+    {
+        return RestoreOrValidate(scene, data, false);
+    }
+
+    SaveGameRestoreResult SaveGameSerializer::RestoreOrValidate(Scene& scene, const std::vector<u8>& data, bool commit)
+    {
         OLO_PROFILE_FUNCTION();
 
         if (scene.m_BlockCheckpointLoad)
@@ -1319,6 +1329,11 @@ namespace OloEngine
                 return SaveGameRestoreResult::StateMismatch;
             }
         }
+
+        // A validation (a load queued from inside a tick, #2001) stops here: what
+        // the commit does next needs nothing from the save that could fail.
+        if (!commit)
+            return SaveGameRestoreResult::Restored;
 
         // --- All parsing succeeded — commit to real scene ---
 

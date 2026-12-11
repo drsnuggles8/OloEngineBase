@@ -79,6 +79,11 @@ namespace
         // After the restoring tick: what the trigger observed during its call.
         std::function<void()> CheckTriggerObservations;
         u32 MaxTicks = 1;
+        // The slot the save is written to: the one the trigger loads.
+        std::string Slot = kSlot;
+        // When set, each frame is the editor's and OloRuntime's fixed-step update
+        // catching up this many steps (OnUpdateRuntimeFixed), not one OnUpdateRuntime.
+        u32 FixedStepsPerFrame = 0;
     };
 
     [[nodiscard]] f32 TranslationX(const Scene& scene, OloEngine::UUID id)
@@ -152,9 +157,12 @@ namespace
         const auto payload = SaveGameSerializer::CaptureSceneState(*scene);
         ASSERT_FALSE(payload.empty());
         SaveGameHeader header;
+        SaveGameManager::StampGameModule(header);
         header.EntityCount = static_cast<u32>(scene->GetAllEntitiesWith<IDComponent>().size());
         header.PayloadUncompressedSize = payload.size();
-        ASSERT_TRUE(SaveGameFile::Write(SaveGameManager::GetSaveFilePath(kSlot), header, {}, {}, payload));
+        SaveGameMetadata metadata;
+        metadata.TimestampUTC = 1; // QuickLoad picks the newest quick-save by its timestamp
+        ASSERT_TRUE(SaveGameFile::Write(SaveGameManager::GetSaveFilePath(testCase.Slot), header, metadata, {}, payload));
 
         scene->DestroyEntity(scene->GetEntityByUUID(savedOnly));
         const OloEngine::UUID afterSave = addObserver("After save");
@@ -168,9 +176,13 @@ namespace
 
         // The restore lands at the end of the tick whose callback asked for it.
         u32 ticks = 0;
+        constexpr f32 kStep = 1.0f / 60.0f;
         while (scene->TryGetEntityWithUUID(afterSave) && ticks < testCase.MaxTicks)
         {
-            scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            if (testCase.FixedStepsPerFrame > 0)
+                scene->OnUpdateRuntimeFixed(Timestep{ kStep * (static_cast<f32>(testCase.FixedStepsPerFrame) + 0.5f) }, kStep);
+            else
+                scene->OnUpdateRuntime(Timestep{ kStep });
             ++ticks;
         }
         testCase.CheckTriggerObservations();
@@ -225,6 +237,38 @@ namespace
             scene.CreateEntity("Loader").AddComponent<LuaScriptComponent>().ScriptFile = "Loader.lua";
         };
         testCase.CheckTriggerObservations = &ExpectLuaObservedAQueuedLoad;
+        RunInTickLoad(projectDir, testCase);
+    }
+
+    // A fixed-step frame that catches up four steps: the loader asks for the load
+    // in the first, and no later step of that frame may run on the world the load
+    // replaces. The loader counts the updates it sees before the restore.
+    void VerifyAFixedStepFrameStopsAtTheStepThatQueuedTheLoad(const fs::path& projectDir)
+    {
+        InTickCase testCase;
+        testCase.AddTrigger = [](Scene& scene, const fs::path& assets)
+        {
+            std::ofstream(assets / "Loader.lua") << R"(
+                return {
+                    OnUpdate = function(id)
+                        -- Only the world from before the restore has "After save".
+                        if entity_utils.find_by_name("After save") == nil then return end
+                        inTickUpdatesBeforeRestore = (inTickUpdatesBeforeRestore or 0) + 1
+                        if inTickLoadResult == nil then
+                            inTickLoadResult = SaveGame.Load("intick")
+                            inTickWorldUnchanged = entity_utils.find_by_name("After save") ~= nil
+                        end
+                    end
+                })";
+            scene.CreateEntity("Loader").AddComponent<LuaScriptComponent>().ScriptFile = "Loader.lua";
+        };
+        testCase.CheckTriggerObservations = []
+        {
+            ExpectLuaObservedAQueuedLoad();
+            const sol::optional<int> updates = (*Scripting::GetState())["inTickUpdatesBeforeRestore"];
+            EXPECT_EQ(updates.value_or(0), 1) << "steps after the one that queued the load ran on the replaced world";
+        };
+        testCase.FixedStepsPerFrame = 4;
         RunInTickLoad(projectDir, testCase);
     }
 
@@ -291,8 +335,7 @@ namespace
                         return;
                     s_Dialogue.Called = true;
                     s_Dialogue.Result = SaveGameManager::Load(scene, kSlot);
-                    s_Dialogue.WorldUnchanged = static_cast<bool>(scene.FindEntityByName("After save"));
-                });
+                    s_Dialogue.WorldUnchanged = static_cast<bool>(scene.FindEntityByName("After save")); });
         };
         testCase.CheckTriggerObservations = []
         {
@@ -353,9 +396,63 @@ namespace
         RunInTickLoad(projectDir, testCase);
     }
 
+    // A save that would be refused at the end of the tick is refused to its
+    // caller instead: the load is staged and checked before it is queued, so the
+    // script gets the error and the reason, and nothing is queued. Here the
+    // payload is cut short behind an intact header and checksum.
+    void VerifyARefusedInTickLoadIsNotQueued(const fs::path& projectDir)
+    {
+        ApplicationSpecification spec;
+        spec.Name = "Refused in-tick load test";
+        spec.IsHeadless = true;
+        spec.WorkingDirectory = OLO_TEST_EDITOR_ROOT;
+        Application app(spec);
+        ProjectConfig config;
+        config.AssetDirectory = "Assets";
+        Project::NewInMemory(projectDir, config);
+        const fs::path assets = projectDir / "Assets";
+        fs::create_directories(assets);
+        fs::create_directories(projectDir / "Saves");
+        std::ofstream(assets / "Loader.lua") << R"(
+            return {
+                OnUpdate = function(id)
+                    if inTickLoadResult == nil then
+                        inTickLoadResult = SaveGame.Load("broken")
+                        inTickFailureMessage = SaveGame.GetLastLoadFailure().Message
+                    end
+                end
+            })";
+
+        auto scene = Scene::Create();
+        scene->CreateEntity("Loader").AddComponent<LuaScriptComponent>().ScriptFile = "Loader.lua";
+        std::vector<u8> payload = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_GT(payload.size(), 16u);
+        payload.resize(payload.size() - 8);
+        SaveGameHeader header;
+        SaveGameManager::StampGameModule(header);
+        header.PayloadUncompressedSize = payload.size();
+        ASSERT_TRUE(SaveGameFile::Write(SaveGameManager::GetSaveFilePath("broken"), header, {}, {}, payload));
+        const OloEngine::UUID marker = scene->CreateEntity("After save").GetUUID();
+
+        scene->OnRuntimeStart();
+        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        sol::state* lua = Scripting::GetState();
+        ASSERT_NE(lua, nullptr);
+        const sol::optional<int> result = (*lua)["inTickLoadResult"];
+        ASSERT_TRUE(result.has_value()) << "the loader never called SaveGame.Load";
+        EXPECT_EQ(*result, static_cast<int>(SaveLoadResult::SerializationFailed)) << "a doomed load was queued";
+        const sol::optional<std::string> message = (*lua)["inTickFailureMessage"];
+        EXPECT_FALSE(message.value_or("").empty()) << "the script was not told why";
+        EXPECT_FALSE(scene->HasQueuedCheckpointLoad());
+        EXPECT_TRUE(scene->TryGetEntityWithUUID(marker).has_value()) << "a refused load changed the world";
+        ExpectOneInstancePerScriptEntity(*scene, "after the refused load");
+        scene->OnRuntimeStop();
+    }
+
 #if OLO_ENABLE_CSHARP_SCRIPTING
-    // C#: Sandbox.InTickLoadProbe's OnUpdate asks for the load, and its Check()
-    // reports what it saw. Needs the Sandbox assembly (the OloProjectScripts target).
+    // C#: Sandbox.InTickLoadProbe's OnUpdate quick-loads on its first update, and
+    // its Check() reports what it saw. Needs the Sandbox assembly (the
+    // OloProjectScripts target).
     void VerifyCSharpOnUpdateLoad(const fs::path& projectDir)
     {
         InTickCase testCase;
@@ -364,8 +461,15 @@ namespace
             const fs::path sandbox = fs::path(OLO_TEST_EDITOR_ROOT) / "SandboxProject/Assets/Scripts/Binaries/Sandbox-Scripting.dll";
             ASSERT_TRUE(fs::is_regular_file(sandbox)) << "build the OloProjectScripts target first";
             ASSERT_TRUE(ScriptEngine::SetProjectAssembly(sandbox));
-            scene.CreateEntity("Probe").AddComponent<ScriptComponent>().ClassName = "Sandbox.InTickLoadProbe";
+            Entity probe = scene.CreateEntity("Probe");
+            probe.AddComponent<ScriptComponent>().ClassName = "Sandbox.InTickLoadProbe";
+            const Ref<ScriptClass> probeClass = ScriptEngine::GetEntityClass("Sandbox.InTickLoadProbe");
+            ASSERT_TRUE(probeClass) << "the Sandbox assembly has no InTickLoadProbe";
+            ScriptFieldInstance& loadOnFirstUpdate = ScriptEngine::GetScriptFieldMap(probe)["LoadOnFirstUpdate"];
+            loadOnFirstUpdate.Field = probeClass->GetFields().at("LoadOnFirstUpdate");
+            loadOnFirstUpdate.SetValue(true);
         };
+        testCase.Slot = "quicksave_0";
         testCase.CheckTriggerObservations = []
         {
             ScriptClass probe("Sandbox", "InTickLoadProbe");
@@ -398,6 +502,11 @@ TEST(SaveGameInTickLoadTest, ALuaOnUpdateLoadIsQueuedAndRestoredWhenTheTickEnds)
     RunInFreshProcess("intick-lua", &VerifyLuaOnUpdateLoad);
 }
 
+TEST(SaveGameInTickLoadTest, AFixedStepFrameStopsAtTheStepThatQueuedTheLoad)
+{
+    RunInFreshProcess("intick-fixed", &VerifyAFixedStepFrameStopsAtTheStepThatQueuedTheLoad);
+}
+
 TEST(SaveGameInTickLoadTest, ADialogueActionLoadIsQueuedAndRestoredWhenTheTickEnds)
 {
     RunInFreshProcess("intick-dialogue", &VerifyDialogueActionLoad);
@@ -406,6 +515,11 @@ TEST(SaveGameInTickLoadTest, ADialogueActionLoadIsQueuedAndRestoredWhenTheTickEn
 TEST(SaveGameInTickLoadTest, APhysicsContactLoadIsQueuedAndRestoredWhenTheTickEnds)
 {
     RunInFreshProcess("intick-physics", &VerifyPhysicsContactLoad);
+}
+
+TEST(SaveGameInTickLoadTest, AnInTickLoadThatWouldBeRefusedIsRefusedToItsCallerNotQueued)
+{
+    RunInFreshProcess("intick-refused", &VerifyARefusedInTickLoadIsNotQueued);
 }
 
 TEST(SaveGameInTickLoadTest, ACSharpOnUpdateLoadIsQueuedAndRestoredWhenTheTickEnds)

@@ -164,15 +164,38 @@ TEST(SaveGameIncompatibleSave, OnlyAnUnloadableSaveIsBackedUpAndOnlyOnce)
                                       { header.FormatVersion = kSaveGameFormatVersion + 1; }));
     const fs::path incompatible = SaveGameManager::GetSaveDirectory() / "Incompatible";
 
-    EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(current).empty()) << "a loadable save was backed up";
-    EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(SaveGameManager::GetSaveFilePath("missing")).empty());
+    for (const fs::path& needsNone : { current, SaveGameManager::GetSaveFilePath("missing") })
+    {
+        const SaveBackup none = SaveGameManager::BackUpUnloadableSave(needsNone);
+        EXPECT_TRUE(none.Copy.empty()) << needsNone << " was backed up";
+        EXPECT_FALSE(none.Failed);
+    }
     EXPECT_EQ(FilesIn(incompatible), 0);
 
-    const fs::path first = SaveGameManager::BackUpUnloadableSave(older);
-    ASSERT_FALSE(first.empty());
-    EXPECT_EQ(Bytes(first), Bytes(older));
-    EXPECT_EQ(SaveGameManager::BackUpUnloadableSave(older), first);
+    const SaveBackup first = SaveGameManager::BackUpUnloadableSave(older);
+    ASSERT_FALSE(first.Failed);
+    ASSERT_FALSE(first.Copy.empty());
+    EXPECT_EQ(Bytes(first.Copy), Bytes(older));
+    EXPECT_EQ(SaveGameManager::BackUpUnloadableSave(older).Copy, first.Copy);
     EXPECT_EQ(FilesIn(incompatible), 1) << "the same file was copied twice";
+}
+
+// A save never overwrites a file this build cannot load unless the copy was made:
+// with Incompatible/ blocked (a file where the directory goes), the save is refused
+// and the old file is left as it was.
+TEST(SaveGameIncompatibleSave, ASaveWillNotOverwriteAnUnloadableFileItCouldNotCopy)
+{
+    ScopedProject project("incompatible-blocked");
+    Ref<Scene> source = MakeScene(1.0f);
+    const fs::path older = SaveGameManager::GetSaveFilePath("older");
+    ASSERT_NO_FATAL_FAILURE(WriteSave(older, *source, [](SaveGameHeader& header)
+                                      { header.FormatVersion = kSaveGameFormatVersion - 1; }));
+    std::ofstream(SaveGameManager::GetSaveDirectory() / "Incompatible") << "not a directory";
+    const std::vector<char> before = Bytes(older);
+
+    EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(older).Failed);
+    EXPECT_EQ(SaveGameManager::Save(*source, "older"), SaveLoadResult::IOError);
+    EXPECT_EQ(Bytes(older), before) << "the unloadable save was overwritten without a copy";
 }
 
 // The header names the game module and its save version, so another module's

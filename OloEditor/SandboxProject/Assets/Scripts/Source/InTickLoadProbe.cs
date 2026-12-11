@@ -5,40 +5,42 @@ using OloEngine;
 namespace Sandbox
 {
 	/// <summary>
-	/// Engine test probe for SaveGameInTickLoadTest (#2001). Its OnUpdate runs inside
-	/// a tick, so SaveGame.Load there must return Queued and leave the world as it
-	/// was until the tick ends. Check() throws with each expectation that failed.
+	/// Quick-loads from inside a tick (#2001): press L in Play, or set
+	/// LoadOnFirstUpdate to load on the first update. OnUpdate runs inside the
+	/// tick, so SaveGame.QuickLoad returns Queued and the restore lands when the
+	/// tick ends; the world is unchanged until then. Used by SaveLoadTest.olo for
+	/// the live check and by SaveGameInTickLoadTest, whose Check() reads what the
+	/// first load saw and throws with each expectation that failed.
 	/// </summary>
 	public class InTickLoadProbe : Entity
 	{
+		public bool LoadOnFirstUpdate = false;
+
+		// Static: the restore replaces this instance, and the load must not repeat.
 		private static bool s_Requested;
 		private static int s_LoadResult = -1;
 		private static bool s_WorldUnchangedAfterCall;
 
-		void OnCreate()
-		{
-			Translation = new Vector3(7.0f, 0.0f, 0.0f);
-		}
-
 		void OnUpdate(float ts)
 		{
-			if (!s_Requested)
-			{
-				s_Requested = true;
-				s_LoadResult = (int)SaveGame.Load("intick");
-				// Only the world from before the load has this entity.
-				s_WorldUnchangedAfterCall = FindEntityByName("After save") != null;
-			}
-			Translation = new Vector3(8.0f, 0.0f, 0.0f);
+			bool firstUpdateLoad = LoadOnFirstUpdate && !s_Requested;
+			if (!firstUpdateLoad && !Input.IsKeyJustPressed(KeyCode.L))
+				return;
+			s_Requested = true;
+			// "After save" exists only in SaveGameInTickLoadTest's world from before the load.
+			bool before = FindEntityByName("After save") != null;
+			s_LoadResult = (int)SaveGame.QuickLoad();
+			s_WorldUnchangedAfterCall = before && FindEntityByName("After save") != null;
+			Console.WriteLine($"InTickLoadProbe: SaveGame.QuickLoad returned {(SaveLoadResult)s_LoadResult}");
 		}
 
 		public static void Check()
 		{
 			string failures = "";
 			if (!s_Requested)
-				failures += "OnUpdate never ran. ";
+				failures += "OnUpdate never asked for the load. ";
 			if (s_LoadResult != (int)SaveLoadResult.Queued)
-				failures += $"SaveGame.Load returned {(SaveLoadResult)s_LoadResult}, not Queued. ";
+				failures += $"SaveGame.QuickLoad returned {(SaveLoadResult)s_LoadResult}, not Queued. ";
 			if (!s_WorldUnchangedAfterCall)
 				failures += "The world changed before the tick ended. ";
 			if (failures.Length > 0)

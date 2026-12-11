@@ -75,3 +75,14 @@ Entities:
       ShadowNormalBias: 0.01
       MaxShadowDistance: 200
       CascadeSplitLambda: 0.95
+  - Entity: 10000000000000007
+    TagComponent:
+      Tag: QuickLoadFromScript
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ScriptComponent:
+      ClassName: Sandbox.InTickLoadProbe
+      ScriptFields:
+        []

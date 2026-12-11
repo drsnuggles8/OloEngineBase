@@ -4435,6 +4435,12 @@ namespace OloEngine
                     SimulateRuntimeStep(fixedDt);
                     m_FixedTimeAccumulator -= fixedDt;
                     ++steps;
+                    // A step queued a save-game load (#2001): no further step may
+                    // run on the world it replaces. The restore lands when this
+                    // frame's update returns, and the restarted runtime starts
+                    // with an empty accumulator.
+                    if (!m_QueuedCheckpointLoad.IsEmpty())
+                        break;
                 }
 
                 // Publish the fresh "current" pose and the blend factor for the
