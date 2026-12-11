@@ -328,6 +328,19 @@ namespace OloEngine::Tests
         // The eyes' midpoint, which a head view (View::Head) is placed round.
         glm::vec3 s_EyeMid{ 0.0f, kGoldenEyeHeight, 0.49f };
 
+        // The large breeds use up to 2485 MiB for one strand tier. Keep memory
+        // pressure out of tests that compare temporal resolve or distance LOD.
+        // The cache-budget evidence suite exercises demotion separately.
+        struct ScopedDogCoatCacheBudget
+        {
+            const u64 Previous = Renderer3D::SetGroomCacheBudgetBytes(3ull * 1024ull * 1024ull * 1024ull);
+
+            ~ScopedDogCoatCacheBudget()
+            {
+                (void)Renderer3D::SetGroomCacheBudgetBytes(Previous);
+            }
+        };
+
         // THE COAT is grown in Blender (issue #1533): build_dog_groom.py writes it as
         // one hair object per coat group carrying its coat as `groom_` user
         // properties, at the breed's coat source (the rig's coatSource: beside the
@@ -3515,6 +3528,7 @@ namespace OloEngine::Tests
             std::vector<u32> SolverSteps;       // the solver's fixed steps in each
             f32 ClipDuration = 0.0f;
             u32 Reseeds = 0;
+            u32 NonStrandFrames = 0;
             u32 DistinctFrames = 0; // consecutive measured frames that differ in any byte
             // Per frame: each simulated long-hair guide's tip, minus the target
             // its root carries it to (the solver's particle against LastTargets).
@@ -3586,6 +3600,10 @@ namespace OloEngine::Tests
                 const MotionResult step = AdvanceRuntime(1u);
                 s.SolverSteps.push_back(step.SolverSteps);
                 s.Reseeds += step.Reseeds;
+                const auto& drawn = step.Last.Lod.StrandsByRepresentation;
+                const bool drewOnlyStrands = drawn[static_cast<sizet>(GroomRepresentation::Strand)] != 0u &&
+                                             drawn[static_cast<sizet>(GroomRepresentation::Card)] == 0u;
+                s.NonStrandFrames += drewOnlyStrands ? 0u : 1u;
                 s.ClipTime.push_back(anim.m_CurrentTime);
                 ReadbackFrame(ldr);
                 if (HasFatalFailure())
@@ -5512,6 +5530,7 @@ namespace OloEngine::Tests
     void DogShowcaseEvidenceTest::TheResolveSettlesTheCoatAtRestAndInMotion()
     {
         SetPath(RenderingPath::Forward);
+        const ScopedDogCoatCacheBudget coatBudget;
         BodyParts parts = BuildBodyParts();
         // HALF A SECOND MEASURED, AFTER ONE SECOND OF WARM-UP AT REST AND HALF A
         // SECOND IN THE WALK (#1659), where every recording warmed up 1.5 s and
@@ -5551,6 +5570,8 @@ namespace OloEngine::Tests
                 SetTaa(0.0f);
                 const RuntimeSequence raw = RecordRuntime(clip, view, warmup, kFrames, &parts);
                 ASSERT_FALSE(HasFatalFailure());
+                ASSERT_EQ(resolved.NonStrandFrames, 0u) << "the resolved arm must draw strands throughout";
+                ASSERT_EQ(raw.NonStrandFrames, 0u) << "the no-history arm must draw strands throughout";
                 // NOT VACUOUS WHERE IT LOOKS (#1533 review): every measured
                 // frame's coat is placed on the body and every region the view
                 // frames is measured, so a region cannot pass by falling under
@@ -5569,6 +5590,8 @@ namespace OloEngine::Tests
                     SetTaa(0.0f);
                     rawAgain = RecordRuntime(clip, view, warmup, kFrames, nullptr, kSequenceOffset);
                     ASSERT_FALSE(HasFatalFailure());
+                    ASSERT_EQ(resolvedAgain.NonStrandFrames, 0u) << "the second resolved draw must stay on strands";
+                    ASSERT_EQ(rawAgain.NonStrandFrames, 0u) << "the second no-history draw must stay on strands";
                 }
                 SetTaa(shippedFeedback);
 
@@ -6464,6 +6487,7 @@ namespace OloEngine::Tests
     void DogShowcaseEvidenceTest::TheLodLadderKeepsCoverageAndEnergyFromCloseUpTo15m()
     {
         SetPath(RenderingPath::Forward);
+        const ScopedDogCoatCacheBudget coatBudget;
         (void)StartClip("Rest", true, 30);
         m_Dog.Body.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
         const i32 coatId = static_cast<i32>(static_cast<u32>(m_Dog.Coat));
@@ -6492,6 +6516,7 @@ namespace OloEngine::Tests
             for (u32 f = 0; f < kFrames; ++f)
             {
                 RunEditorFrames(camera, 1);
+                EXPECT_EQ(PassStats().CacheDemotedCoats, 0u) << "the measured tier must be selected by distance";
                 auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
                 EXPECT_TRUE(fb);
                 if (!fb)
@@ -6597,6 +6622,7 @@ namespace OloEngine::Tests
     void DogShowcaseEvidenceTest::TheCardHandOverStepsTheCoatWithinTheNearLaddersBar()
     {
         SetPath(RenderingPath::Forward);
+        const ScopedDogCoatCacheBudget coatBudget;
         (void)StartClip("Rest", true, 30);
         ResizeRenderTarget(1920u, 1080u);
         const GroomLodComponent shippedLod = m_Dog.Coat.GetComponent<GroomLodComponent>();
@@ -6633,11 +6659,10 @@ namespace OloEngine::Tests
         {
             f64 Coverage = 0.0;
             f64 Energy = 0.0;
-            u32 Representation = 0;
             u32 VisibilityStep = 0;
             u32 Strands = 0;
         };
-        const auto hold = [&](f32 distance, f32 cardPixelSize, bool lodOn)
+        const auto hold = [&](f32 distance, f32 cardPixelSize, bool lodOn, GroomRepresentation expected)
         {
             auto& lod = m_Dog.Coat.GetComponent<GroomLodComponent>();
             lod = shippedLod;
@@ -6654,11 +6679,15 @@ namespace OloEngine::Tests
             // stochastic frames, so their noise largely cancels in the ratio,
             // and the asserted ratios sat 1.4-2.1 points inside the 5-point bar.
             constexpr u32 kFrames = 24;
+            const auto other = expected == GroomRepresentation::Card ? GroomRepresentation::Strand : GroomRepresentation::Card;
             Held out;
             LinearFrame frame;
             for (u32 k = 0; k < kFrames; ++k)
             {
                 HoldRuntime(1);
+                const auto& drawn = PassStats().Lod.StrandsByRepresentation;
+                EXPECT_GT(drawn[static_cast<sizet>(expected)], 0u) << distance << " m: the expected tier did not draw";
+                EXPECT_EQ(drawn[static_cast<sizet>(other)], 0u) << distance << " m: the other tier is still drawing";
                 ReadbackLinear(RenderedViewProjection(), frame, true, /*world=*/false);
                 for (sizet p = 0; p < frame.Ids.size(); ++p)
                 {
@@ -6674,7 +6703,6 @@ namespace OloEngine::Tests
             out.Strands = PassStats().StrandsDrawn;
             if (const GroomLodState* state = GetScene().FindGroomLodState(m_Dog.Coat.GetUUID()); state != nullptr)
             {
-                out.Representation = static_cast<u32>(state->Representation);
                 out.VisibilityStep = state->VisibilityStep;
             }
             return out;
@@ -6687,19 +6715,19 @@ namespace OloEngine::Tests
         for (const f32 golden : { 17.0f, 19.0f, 22.0f, 27.0f })
         {
             const f32 distance = golden * s_BreedViewScale;
-            const Held cards = hold(distance, shippedLod.m_CardPixelSize, true);
-            const Held strands = hold(distance, 0.5f, true);
+            const Held cards = hold(distance, shippedLod.m_CardPixelSize, true, GroomRepresentation::Card);
+            const Held strands = hold(distance, 0.5f, true, GroomRepresentation::Strand);
             ASSERT_FALSE(HasFatalFailure());
-            std::printf("[dog] hand-over %4.1f m: cards rep %u vis %u (%u drawn) / strands rep %u vis %u (%u drawn) | cards/strands "
+            std::printf("[dog] hand-over %4.1f m: cards vis %u (%u drawn) / strands vis %u (%u drawn) | cards/strands "
                         "coverage %.3f energy %.3f",
-                        distance, cards.Representation, cards.VisibilityStep, cards.Strands, strands.Representation,
-                        strands.VisibilityStep, strands.Strands, ratio(cards.Coverage, strands.Coverage),
+                        distance, cards.VisibilityStep, cards.Strands, strands.VisibilityStep, strands.Strands,
+                        ratio(cards.Coverage, strands.Coverage),
                         ratio(cards.Energy, strands.Energy));
             // Every strand (LOD off), a record beside the two arms, at 22 m only
             // since #1659: a hold costs a coat-volume bake and a rest stream.
             if (golden > 21.5f && golden < 22.5f)
             {
-                const Held every = hold(distance, shippedLod.m_CardPixelSize, false);
+                const Held every = hold(distance, shippedLod.m_CardPixelSize, false, GroomRepresentation::Strand);
                 ASSERT_FALSE(HasFatalFailure());
                 std::printf(" | cards/every %.3f %.3f | strands/every %.3f %.3f (%.0f px)", ratio(cards.Coverage, every.Coverage),
                             ratio(cards.Energy, every.Energy), ratio(strands.Coverage, every.Coverage),
@@ -6707,14 +6735,9 @@ namespace OloEngine::Tests
             }
             std::printf("\n");
             std::fflush(stdout);
-            if (golden <= 27.0f)
-            {
-                EXPECT_EQ(cards.Representation, static_cast<u32>(GroomRepresentation::Card)) << distance << " m: not on cards";
-                EXPECT_EQ(strands.Representation, static_cast<u32>(GroomRepresentation::Strand)) << distance << " m: not on strands";
-                EXPECT_EQ(cards.VisibilityStep, strands.VisibilityStep) << distance << " m: the arms are on different budgets";
-                EXPECT_NEAR(ratio(cards.Coverage, strands.Coverage), 1.0, 0.05) << distance << " m: the hand-over steps the coverage";
-                EXPECT_NEAR(ratio(cards.Energy, strands.Energy), 1.0, 0.05) << distance << " m: the hand-over steps the coat's light";
-            }
+            EXPECT_EQ(cards.VisibilityStep, strands.VisibilityStep) << distance << " m: the arms are on different budgets";
+            EXPECT_NEAR(ratio(cards.Coverage, strands.Coverage), 1.0, 0.05) << distance << " m: the hand-over steps the coverage";
+            EXPECT_NEAR(ratio(cards.Energy, strands.Energy), 1.0, 0.05) << distance << " m: the hand-over steps the coat's light";
         }
 
         // Where the step comes from (groom-card-coverage.md rule 6), at 22 m:
@@ -6749,8 +6772,8 @@ namespace OloEngine::Tests
             coatShadow.m_MultipleScattering = split.Multiple;
             fibre.m_Enabled = split.Fibre;
             sceneShadow.m_ReceiveShadows = split.Receives;
-            const Held cards = hold(22.0f * s_BreedViewScale, shippedLod.m_CardPixelSize, true);
-            const Held strands = hold(22.0f * s_BreedViewScale, 0.5f, true);
+            const Held cards = hold(22.0f * s_BreedViewScale, shippedLod.m_CardPixelSize, true, GroomRepresentation::Card);
+            const Held strands = hold(22.0f * s_BreedViewScale, 0.5f, true, GroomRepresentation::Strand);
             ASSERT_FALSE(HasFatalFailure());
             std::printf("[dog] hand-over 22.0 m, %-15s: cards/strands coverage %.3f energy %.3f\n", split.Name,
                         ratio(cards.Coverage, strands.Coverage), ratio(cards.Energy, strands.Energy));
