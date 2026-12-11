@@ -46,6 +46,8 @@ namespace OloEngine
     void TimeOfDaySky::Reset()
     {
         m_Next = {};
+        m_HasPresentedFrame = false;
+        m_PresentedEnvironment.Reset();
         m_BlendUnavailable = false;
         m_BakeFailed = false;
         m_HasPreviousClock = false;
@@ -129,9 +131,18 @@ namespace OloEngine
         // of the time-of-day sky runs inside this scope.
         OLO_PERF_SCOPE_AUTO("TimeOfDaySky::Present");
 
-        // A bake that failed for these very inputs is not retried every frame.
+        // A second view of the same physical frame shows what the first did:
+        // the schedule samples the clock once per frame, or the second view's
+        // later wall time at the same clock would drag the measured rate down.
+        if (m_HasPresentedFrame && frame.PhysicalFrame == m_PresentedFrame &&
+            Math::BitwiseEqual(frame.ClockHours, m_PresentedClockHours))
+            return m_PresentedEnvironment;
+
+        // A bake that failed for these very inputs is not retried every frame;
+        // the frame keeps showing whatever keyframe did bake (null only when
+        // none ever has).
         if (m_BakeFailed && m_BakeFailedInputsHash == frame.InputsHash)
-            return nullptr;
+            return m_Earlier ? m_Earlier : m_Later;
         m_BakeFailed = false;
 
         const u64 bakesBefore = m_BakeCount;
@@ -141,6 +152,10 @@ namespace OloEngine
         m_HasPreviousClock = std::isfinite(frame.ClockHours);
         if (movedForward)
             AdvancePreparation(frame, parametersAt, m_BakeCount != bakesBefore);
+        m_HasPresentedFrame = true;
+        m_PresentedFrame = frame.PhysicalFrame;
+        m_PresentedClockHours = frame.ClockHours;
+        m_PresentedEnvironment = presented;
         return presented;
     }
 
@@ -310,7 +325,12 @@ namespace OloEngine
             changed = true;
         }
         if (changed)
+        {
             ++m_BlendCount;
+            // Same handles, new content: tell the renderer, whose environment
+            // record only sees handles (the path tracer's accumulation).
+            Renderer3D::NoteEnvironmentContentChanged();
+        }
 
         // The BRDF table depends only on the IBL configuration, which every
         // keyframe shares; take the later keyframe's.

@@ -31,9 +31,10 @@ namespace OloEngine
     f64 SkyKeyframeSchedule::SpanHours(f64 minSpanHours) const
     {
         const f64 floorSpan = std::isfinite(minSpanHours) && minSpanHours > 0.0 ? minSpanHours : kDefaultMinSpanHours;
-        // Two frames at least, so a slow frame rate cannot step past a keyframe
-        // in one frame and force a restart every frame.
-        const f64 realSeconds = std::max(kMinRealSecondsBetweenBakes, 2.0 * m_FrameSeconds);
+        // Four frames at least: a slow frame rate must not step past a keyframe
+        // in one frame (a restart every frame), and the next keyframe is
+        // prepared over three frames after the one that needed it.
+        const f64 realSeconds = std::max(kMinRealSecondsBetweenBakes, 4.0 * m_FrameSeconds);
         return std::clamp(m_RateHoursPerSecond * realSeconds, floorSpan, std::max(floorSpan, kMaxSpanHours));
     }
 
@@ -49,7 +50,12 @@ namespace OloEngine
             {
                 const f64 dt = realSeconds - m_LastRealSeconds;
                 const f64 moved = std::abs(clockHours - m_LastClockHours);
-                if (dt > 0.0 && dt <= kMaxSampleSeconds && moved <= kMaxSampleHours)
+                // A clock seen still that suddenly moves more than the span was
+                // set (an inspector edit), not started: a jump, not a rate.
+                const bool edited = m_LastSampleStill && moved > SpanHours(minSpanHours);
+                if (dt > 0.0)
+                    m_LastSampleStill = moved <= 0.0;
+                if (dt > 0.0 && dt <= kMaxSampleSeconds && moved <= kMaxSampleHours && !edited)
                 {
                     const f64 rate = moved / dt;
                     if (m_HasRate)

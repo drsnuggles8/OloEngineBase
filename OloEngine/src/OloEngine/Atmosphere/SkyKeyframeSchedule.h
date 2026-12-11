@@ -103,6 +103,7 @@ namespace OloEngine
         f64 m_LastClockHours = 0.0;
         f64 m_LastRealSeconds = 0.0;
         bool m_HasRate = false;
+        bool m_LastSampleStill = false;
         f64 m_RateHoursPerSecond = 0.0;
         f64 m_FrameSeconds = 0.0;
     };

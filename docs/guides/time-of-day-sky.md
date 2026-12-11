@@ -33,16 +33,25 @@ passes the later one, it becomes the earlier and a new one is baked a **span** f
 
 - The span is the component's `RebakeQuantumGameMinutes` (the least game time between bakes),
   widened so that bakes come at most once per `kMinRealSecondsBetweenBakes` (0.25 s) of real time
-  at the clock's measured rate, and at least two frames apart. A faster clock blends across more
+  at the clock's measured rate, and at least four frames apart. A faster clock blends across more
   game time; it does not bake more often.
+- The rate is measured from frames that move the clock at most three game hours, once per physical
+  frame (further views of the frame reuse its result). A clock faster than that, three game hours a
+  frame or more, has no measured rate and restarts, so it bakes every frame: such a clock strobes
+  through whole days anyway. KESTREL's fastest presentation, speed 5's tempo, is six game hours a
+  real second.
 - While the clock runs forward, the keyframe after the later one is **prepared ahead**, one stage
   per frame: the sky, then the irradiance, then the prefilter map. When the clock passes the later
   keyframe the schedule adopts the prepared one, so the frame that needs a new keyframe bakes
   nothing. A whole bake is about 5 ms of GPU work; split, no frame carries more than its largest
   stage (the prefilter, about 3.5 ms).
-- A clock that jumps out of the bracket (an editor scrub, a load, a year wrap), a change to any
-  other bake input (sky parameters, exposure, latitude, north offset, moon phase, cloud tint,
-  resolution) and the inspector's **Force Rebake** restart the pair with one bake at the clock.
+- A clock that steps just outside the bracket extends it: forward past the later keyframe (above),
+  or back past the earlier one, which then becomes the later and a new earlier one is baked a span
+  back. A clock more than a span outside the bracket restarts the pair with one bake at the clock,
+  shown unblended: an editor scrub, a load, a year wrap. So does an edit to a still clock (a still
+  clock that moves more than a span in one frame), and so do a change to any other bake input (sky
+  parameters, exposure, latitude, north offset, moon phase, cloud tint, resolution) and the
+  inspector's **Force Rebake**.
 - A copy of the component (Play mode, an undo snapshot) starts with no keyframes and bakes its own:
   the blend writes its textures in place, so two scenes never share them.
 

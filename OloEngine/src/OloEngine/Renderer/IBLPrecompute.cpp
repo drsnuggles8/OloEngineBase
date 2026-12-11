@@ -449,7 +449,15 @@ namespace OloEngine
             OLO_CORE_ERROR("IBLPrecompute::BlendCubemaps: CubemapBlend shader not found; the blend target is left as it was");
             return false;
         }
-        const Ref<Shader> shader = shaderLibrary.Get("CubemapBlend");
+        Ref<Shader> shader = shaderLibrary.Get("CubemapBlend");
+        // A program that failed to compile or link is still in the library;
+        // binding it selects nothing, and the draws would write garbage.
+        shader->EnsureLinked();
+        if (!shader->IsReady())
+        {
+            OLO_CORE_ERROR("IBLPrecompute::BlendCubemaps: the CubemapBlend shader did not link; the blend target is left as it was");
+            return false;
+        }
         if (!targets.Params)
         {
             targets.Params = UniformBuffer::Create(ShaderBindingLayout::CubemapBlendParamsUBO::GetSize(),

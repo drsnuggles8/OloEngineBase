@@ -41,6 +41,7 @@ namespace OloEngine
             f64 MinSpanHours = 0.0; // the authored rebake quantum, in game hours
             u64 InputsHash = 0;     // every bake input other than the clock
             u32 Resolution = 256;   // sky cubemap face size
+            u64 PhysicalFrame = 0;  // Renderer3D::GetPhysicalFrameSerial(): the views of one frame share a result
         };
 
         // The sky parameters at a continuous game hour.
@@ -115,6 +116,11 @@ namespace OloEngine
         // The clock of the previous frame: keyframes are prepared only while
         // it runs forward.
         f64 m_PreviousClockHours = 0.0;
+        // The result of this physical frame, for its further views.
+        bool m_HasPresentedFrame = false;
+        u64 m_PresentedFrame = 0;
+        f64 m_PresentedClockHours = 0.0;
+        Ref<EnvironmentMap> m_PresentedEnvironment;
         bool m_HasPreviousClock = false;
 
         // What the targets hold, so an unmoved clock re-renders nothing.

@@ -226,3 +226,16 @@ TEST(SkyKeyframeSchedule, APreparedKeyframeAheadOfTheClockIsAdoptedAndOneBehindI
     const auto extend = schedule.Update(stale + 0.05, 0.3, kTenGameMinutes, 3, stale + 0.01);
     EXPECT_EQ(extend.What, Action::ExtendForward);
 }
+
+TEST(SkyKeyframeSchedule, AnEditToAStillClockRestartsAtTheNewTimeInsteadOfWideningTheSpan)
+{
+    SkyKeyframeSchedule schedule;
+    (void)schedule.Update(64.0, 0.0, kTenGameMinutes, 3);
+    (void)schedule.Update(64.0, 1.0 / 60.0, kTenGameMinutes, 3); // still
+    // Two game hours in one 60 Hz frame of a still clock: an edit.
+    const auto edit = schedule.Update(66.0, 2.0 / 60.0, kTenGameMinutes, 3);
+    EXPECT_EQ(edit.What, Action::Restart);
+    EXPECT_DOUBLE_EQ(edit.BakeHours, 66.0);
+    EXPECT_DOUBLE_EQ(schedule.RateHoursPerSecond(), 0.0);
+    EXPECT_FLOAT_EQ(schedule.BlendFactor(), 0.0f) << "the edited time shows its own bake";
+}

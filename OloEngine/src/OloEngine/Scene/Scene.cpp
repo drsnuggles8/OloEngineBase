@@ -10354,8 +10354,13 @@ namespace OloEngine
                         timeline.Reset();
 
                     TimeOfDaySky::Frame frame;
-                    frame.ClockHours = static_cast<f64>(std::max(tod.m_DayOfYear, 1) - 1) * 24.0 +
-                                       static_cast<f64>(tod.m_TimeOfDayHours);
+                    // The hour wrapped as Ephemeris wraps it (24 is 0 of the same
+                    // day, as TimeOfDaySystem lights it), so the sky and the
+                    // light never fall on different days.
+                    const f64 storedHour = std::isfinite(tod.m_TimeOfDayHours) ? static_cast<f64>(tod.m_TimeOfDayHours) : 12.0;
+                    const f64 hourOfDay = storedHour - 24.0 * std::floor(storedHour / 24.0);
+                    frame.ClockHours = static_cast<f64>(std::max(tod.m_DayOfYear, 1) - 1) * 24.0 + hourOfDay;
+                    frame.PhysicalFrame = Renderer3D::GetPhysicalFrameSerial();
                     // A double clock: the f32 seconds-since-start loses
                     // milliseconds within a day of uptime. A mocked clock
                     // (deterministic captures) is taken as it is.
