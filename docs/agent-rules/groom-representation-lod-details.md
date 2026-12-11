@@ -202,6 +202,17 @@ GPU-deformed coat only its frame buffer while 375 MiB of it was its shared rest 
 445-607 MiB at those cameras) sit outside the budget and are both read: the records by the CPU pose
 evaluation the coat bake and the caster pose use, the byte image by every upload.
 
+## Evidence tests that compare tiers
+
+Give each fixture enough strand cache for the tier under test and check the pass's actual
+representation counters. The December 6 AMD showcase run (#1879) demoted Bernese and Samoyed
+to cards during a distance-LOD comparison. Its full-strand reference turned LOD off and was
+ineligible for demotion. In the card hand-over comparison both arms drew cards, so the ratios
+were 1.000 even though the scene's distance policy reported different tiers. The pass's
+`Lod.StrandsByRepresentation` measures what reached the draw. The production-budget test,
+`GroomLodVisualEvidenceTest.AStrandCacheOverItsBudgetDrawsTheCoatOnCardsAndSaysSo`, exercises
+demotion separately.
+
 ## Where the numbers are
 
 `docs/analysis/groom-representation-lod-1252.md` holds the measured comparison. Every number in it

@@ -26,6 +26,11 @@ Read before touching `OloEngine/src/OloEngine/Groom/GroomLod*.{h,cpp}`, `GroomSt
 
 Measured numbers are asserted in `GroomLodComparisonTest` and described in `docs/analysis/groom-representation-lod-1252.md`.
 
+For an evidence test that compares distance tiers or temporal settings, give its fixture
+enough strand cache for the intended tier and check what the groom pass drew. The scene's
+LOD state reports the distance policy before cache demotion.
+[Details](groom-representation-lod-details.md#evidence-tests-that-compare-tiers)
+
 ---
 
 Full text, with the failures that taught these rules, the measurements and the derivations:
