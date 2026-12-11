@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -248,16 +249,18 @@ namespace Kestrel::Tests
     class KestrelOverlaysInPlan : public KestrelOverlays
     {
       protected:
-        void ExpectARunAlongXInPlan(bool sloped)
+        // A tilt about x and, optionally, local heights as a function of local z.
+        void ExpectARunAlongXInPlan(f32 tiltDegrees, const std::function<f32(f32)>& heightOfZ)
         {
+            const bool sloped = static_cast<bool>(heightOfZ);
             Entity terrain = *m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
-            const f32 tilt = glm::radians(20.0f);
+            const f32 tilt = glm::radians(tiltDegrees);
             terrain.GetComponent<TransformComponent>().SetRotationEuler({ tilt, 0.0f, 0.0f });
             m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
             auto& surface = terrain.GetComponent<TerrainComponent>();
             if (sloped)
             {
-                // Local height 0.5 z over the 256 m parcel, after the update (which may
+                // The heights over the 256 m parcel, after the update (which may
                 // regenerate the terrain's data); CPU heights, as this process has no GPU.
                 constexpr u32 kResolution = 65;
                 ASSERT_GT(surface.m_HeightScale, 0.0f);
@@ -266,12 +269,12 @@ namespace Kestrel::Tests
                 for (u32 z = 0; z < kResolution; ++z)
                     for (u32 x = 0; x < kResolution; ++x)
                         heights[static_cast<i32>(z * kResolution + x)] =
-                            0.5f * (256.0f * static_cast<f32>(z) / static_cast<f32>(kResolution - 1)) / surface.m_HeightScale;
+                            heightOfZ(256.0f * static_cast<f32>(z) / static_cast<f32>(kResolution - 1)) / surface.m_HeightScale;
                 surface.m_TerrainData = TerrainData::FromCPUHeights(kResolution, std::move(heights));
                 ASSERT_NEAR((surface.m_TerrainData->GetHeightAt(0.5f, 0.75f) - surface.m_TerrainData->GetHeightAt(0.5f, 0.25f)) *
                                 surface.m_HeightScale,
-                            64.0f, 0.5f)
-                    << "the height field slopes along z (rows are z)";
+                            heightOfZ(192.0f) - heightOfZ(64.0f), 0.5f)
+                    << "the height field varies along z (rows are z)";
             }
             ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 20, { 3'000, 12'000 }, NodeKind::Access }));
             ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 21, { 21'000, 12'000 }, NodeKind::Access }));
@@ -320,12 +323,21 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelOverlaysInPlan, RunCorridorsKeepTheirPlanPositionAndWidthOnATiltedTerrain)
     {
-        ExpectARunAlongXInPlan(false);
+        ExpectARunAlongXInPlan(20.0f, {});
     }
 
+    // Without the slope term a 20 m corridor here measures about 23.6 m.
     TEST_F(KestrelOverlaysInPlan, RunCorridorsKeepTheirPlanPositionAndWidthOnATiltedSlopedTerrain)
     {
-        ExpectARunAlongXInPlan(true);
+        ExpectARunAlongXInPlan(20.0f, [](f32 z) { return 0.5f * z; });
+    }
+
+    // Tilted -45 degrees with heights 256 - z, the surface is level in world space: one
+    // plan point per position, but a fixed-point iteration swings between the parcel's
+    // edges there (its step is exactly one). Newton's method lands it.
+    TEST_F(KestrelOverlaysInPlan, RunCorridorsArePlacedWhereAFixedPointIterationWouldOscillate)
+    {
+        ExpectARunAlongXInPlan(-45.0f, [](f32 z) { return 256.0f - z; });
     }
 
     TEST(KestrelOverlayGrades, OnlyARankOrdersTwoGrades)

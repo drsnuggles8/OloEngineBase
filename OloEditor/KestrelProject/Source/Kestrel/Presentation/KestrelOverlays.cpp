@@ -375,27 +375,8 @@ namespace Kestrel::Overlays
                 const glm::vec2 uv = glm::clamp(local / parcel.Extent, glm::vec2(0.0f), glm::vec2(1.0f));
                 return heights->GetHeightAt(uv.x, uv.y) * surface.m_HeightScale;
             };
-            bool unplaced = false;
-            // Samples are absolute world centimetres; the terrain's transform is in the
-            // scene's rebased frame, so move each sample into it first.
-            const auto toCell = [&](const PisteNetwork::Sample& sample)
-            {
-                const glm::vec3 absolute(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f);
-                const glm::vec3 rebased = scene.AbsoluteToRebased(absolute);
-                const glm::vec2 target(rebased.x, rebased.z);
-                glm::vec2 local = inverseA * (target - t);
-                for (i32 i = 0; i < 16; ++i)
-                    local = inverseA * (target - t - b * heightAt(local));
-                // Within a centimetre in plan, or the tilt and the slope together are too
-                // steep for the iteration (the surface overhangs itself in plan).
-                if (!(glm::length(a * local + b * heightAt(local) + t - target) < 0.01f))
-                    unplaced = true;
-                return local * cellsPerMetre;
-            };
-            // A width is world centimetres, measured in plan. Near a strip, a local step d
-            // moves the surface's world XZ by J d, J = A + b (grad h)^T: the tilt and the
-            // height field's slope together. Each strip is measured through J at its middle,
-            // so a scaled, rotated or tilted terrain, sloped or not, paints the true width.
+            // Near a point, a local step d moves the surface's world XZ by J d,
+            // J = A + b (grad h)^T: the tilt and the height field's slope together.
             const glm::mat2 metresPerCell(glm::vec2(1.0f / cellsPerMetre.x, 0.0f), glm::vec2(0.0f, 1.0f / cellsPerMetre.y));
             const f32 step = 0.5f * std::max(parcel.Extent.x, parcel.Extent.y) / static_cast<f32>(kRunFieldCells);
             const auto planJacobian = [&](glm::vec2 local)
@@ -404,6 +385,50 @@ namespace Kestrel::Overlays
                                          (heightAt(local + glm::vec2(0.0f, step)) - heightAt(local - glm::vec2(0.0f, step))) / (2.0f * step));
                 return a + glm::outerProduct(b, gradient);
             };
+            const auto planOf = [&](glm::vec2 local)
+            { return a * local + b * heightAt(local) + t; };
+            bool unplaced = false;
+            // Samples are absolute world centimetres; the terrain's transform is in the
+            // scene's rebased frame, so move each sample into it first. The local point
+            // whose surface lies at the sample's plan position is found by Newton's method
+            // on that map (a fixed-point iteration oscillates where the slope and the tilt
+            // together exceed one), each step backed off until it gets closer.
+            const auto toCell = [&](const PisteNetwork::Sample& sample)
+            {
+                const glm::vec3 absolute(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f);
+                const glm::vec3 rebased = scene.AbsoluteToRebased(absolute);
+                const glm::vec2 target(rebased.x, rebased.z);
+                glm::vec2 local = inverseA * (target - t);
+                f32 residual = glm::length(planOf(local) - target);
+                for (i32 i = 0; i < 32 && !(residual < 1e-3f); ++i)
+                {
+                    const glm::mat2 jacobian = planJacobian(local);
+                    if (!(std::abs(glm::determinant(jacobian)) > 1e-12f))
+                        break; // the surface folds in plan here
+                    const glm::vec2 delta = glm::inverse(jacobian) * (planOf(local) - target);
+                    f32 scale = 1.0f;
+                    glm::vec2 next = local - delta;
+                    f32 nextResidual = glm::length(planOf(next) - target);
+                    while (!(nextResidual < residual) && scale > 1.0f / 64.0f)
+                    {
+                        scale *= 0.5f;
+                        next = local - scale * delta;
+                        nextResidual = glm::length(planOf(next) - target);
+                    }
+                    if (!(nextResidual < residual))
+                        break;
+                    local = next;
+                    residual = nextResidual;
+                }
+                // Within a centimetre in plan, or no surface point lies at this position
+                // without the surface overhanging itself in plan.
+                if (!(residual < 0.01f))
+                    unplaced = true;
+                return local * cellsPerMetre;
+            };
+            // A width is world centimetres, measured in plan: each strip is measured
+            // through J at its middle, so a scaled, rotated or tilted terrain, sloped or
+            // not, paints the true width.
             constexpr f32 kHalfWidthMetresPerCm = 0.005f;
             for (const Painted& run : runs)
             {

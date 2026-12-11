@@ -131,8 +131,17 @@ namespace Kestrel.UI
 
         /// <summary>Break <paramref name="text"/> into lines of at most <paramref name="columns"/>
         /// characters at spaces, for a text widget that does not wrap. A word longer than a
-        /// line is split.</summary>
+        /// line is split, and a line break in the text (a run's name may hold one) ends a line,
+        /// so every entry is exactly one rendered line.</summary>
         public static List<string> Wrap(string text, int columns)
+        {
+            var lines = new List<string>();
+            foreach (string paragraph in (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+                lines.AddRange(WrapLine(paragraph, columns));
+            return lines;
+        }
+
+        private static List<string> WrapLine(string text, int columns)
         {
             var lines = new List<string>();
             if (columns <= 0 || string.IsNullOrEmpty(text))

@@ -223,6 +223,9 @@ namespace Kestrel
             Require(wrapped.TrueForAll(l => l.Length <= 24) && string.Join(" ", wrapped) ==
                         "Couloir: advertised Red, assessed Red. Invalid: the gradient is too steep",
                     "legend notes wrap at spaces without losing a word");
+            var broken = OverlayDescription.Wrap(string.Join("\n", Enumerable.Repeat("A", 30)), 68);
+            Require(broken.Count == 30 && broken.TrueForAll(l => l == "A"),
+                    "a line break inside a note ends a line, so each entry is one rendered line and the pages count it");
 
             var source = new FakeOverlaySource();
             var display = new FakeOverlayDisplay();
