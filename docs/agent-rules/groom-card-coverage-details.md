@@ -339,6 +339,13 @@ coat on cards with the same coat on strands at the same visibility step. `m_Card
 smallest threshold the policy keeps; 0 reads as unset and falls back to 256. Cards cover 0.9-1.6% more
 and send 3.6-4.8% less light, inside the near ladder's 5% step bar.
 
+For #1879 the December 6 AMD showcase measured cards in both arms after a strand-cache
+demotion. With the actual tiers verified on OpenGL, the 6 mm archives gave first-stop energy
+ratios of 0.948 for Bernese and 0.946 for Samoyed. Re-cooking the card tier with 5 mm cells
+raised those ratios to 0.971 and 0.959 respectively. All four stops per breed passed the
+original 5% coverage and energy limits. The base groom sections and bindings matched
+byte-for-byte in both cooks.
+
 The split at 22 m is a record, printed only with `OLO_DOG_HANDOVER_SPLIT=1` (since #1659; it is twelve
 more holds). Cards over strands in energy (#1533's puppy): 0.960 shipped, 0.953 at kappa 0,
 0.941 without the sky, 1.110 with single scattering only, 0.985 unlit. Unshadowed, cards are darker

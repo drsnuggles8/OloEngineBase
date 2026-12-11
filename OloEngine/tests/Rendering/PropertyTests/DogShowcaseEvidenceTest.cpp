@@ -6616,8 +6616,9 @@ namespace OloEngine::Tests
     // darker: a wide card reads the body's shadow across its ribbon (receiving
     // no scene shadow recovered a third of the step) and averages its lock's
     // tips away. The 9 mm cell kept both within the bar on those coats; the
-    // full-fur breeds, over 100 strands a card at 9 mm, need 6 mm (#1608,
-    // #1621, groom-card-coverage.md rule 9).
+    // full-fur breeds, over 100 strands a card at 9 mm, needed 6 mm in #1608
+    // and #1621. Their 5 mm cooks keep the current hand-over within the bar
+    // (#1879, groom-card-coverage.md).
     // =========================================================================
     void DogShowcaseEvidenceTest::TheCardHandOverStepsTheCoatWithinTheNearLaddersBar()
     {

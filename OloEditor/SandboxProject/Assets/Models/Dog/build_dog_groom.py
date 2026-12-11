@@ -55,8 +55,8 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEED = 1533
-# The card tier the coat hands over to at range (cell size, points per card): a 6 mm root-UV cell,
-# as the Bernese and Samoyed author. At 12 mm (and 9 mm) a card stood for too many strands and the
+# The golden's card tier (cell size, points per card) uses a 6 mm root-UV cell.
+# At 12 mm (and 9 mm) a card stood for too many strands and the
 # cards drew 5-6% darker than the strands they replace at the hand-over: the old guide solver's sag
 # darkened the strands just enough to hide it until #1559 held short fur to its groom. Written into
 # the archive (groom_card_cell_size, groom_card_points), so every cook of it builds these cards.
