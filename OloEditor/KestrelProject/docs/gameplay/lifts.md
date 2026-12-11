@@ -72,7 +72,8 @@ the demand never drifts. Each tick's riders join at its start, beginners first.
 ## Costs
 
 A running or closing lift accrues `EnergyCostPerHour` and `MaintenanceCostPerHour` per second of
-operation; whole minor units post every tick to the resort book as `Energy` and `Maintenance` expense
+operation, whether or not anyone rides ([D-16](economy.md#d-16): closing idle lifts or setting hours is the
+player's lever); whole minor units post every tick to the resort book as `Energy` and `Maintenance` expense
 ([ledger](ledger.md#rules)), in the tick's month. The part below one minor unit carries over per lift,
 so an hour posts exactly the hourly rate. A refused posting stays owed (`UnpostedCost` in the policy
 view), is logged once and retried every tick.
@@ -126,9 +127,9 @@ day. `KestrelLiftsScale` runs it in `Kestrel-Tests`; the CPU per simulated hour 
 ## Open and not built
 
 - The tunables: every `LiftType` number (G-07's rate is experimental), the deterministic credit as
-  the loading model, the demand source's ordering, whether running cost accrues while a lift runs
-  empty, the disruption starting switched on (G-07 says only that it is toggleable), and a lift
-  serving its last queue at running cost after closing time.
-- The rest of G-07's disruption: beginners slowing unloading, surface-lift falls and the stops they
-  cause (#2015). A queue that guests leave is #1745's.
+  the loading model, the demand source's ordering, the disruption starting switched on (G-07 says
+  only that it is toggleable), and a lift serving its last queue at running cost after closing time.
+- The rest of G-07's disruption, decided by [D-17](guests-and-networks.md#d-17) and owed by #2015 after
+  guests (#1745): falls on surface lifts only, a slow unload causing a brief rope stop, both rates
+  EXP-05 tunables. A queue that guests leave is #1745's.
 - Revenue per ride: passes are sold for the domain, not per lift ([economy](economy.md)).

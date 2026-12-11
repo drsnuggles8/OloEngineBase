@@ -242,9 +242,13 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-13 | Accepted; owner decision 2026-12-09, delivered by #1993 | [D-13](gameplay/time-and-history.md#d-13) |
 | D-14 | Accepted; owner decision 2026-12-09 | [D-14](validation/production-checkpoints.md#d-14) |
 | D-15 | Accepted; owner decision 2026-12-09, owed by #1733 | [D-15](gameplay/geography.md#d-15) |
+| D-16 | Accepted; owner decision 2026-12-11, delivered by #1743 | [D-16](gameplay/economy.md#d-16) |
+| D-17 | Accepted; owner decision 2026-12-11, owed by #2015 after #1745 | [D-17](gameplay/guests-and-networks.md#d-17) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 
 D-1 to D-15 are owner decisions of 2026-12-09 from the KESTREL foundation architecture review, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990) and cited in code and issues by these IDs. They are distinct from the owner-stated directions D-001 to D-009 in the vision.
+
+D-16 and D-17 are owner decisions of 2026-12-11 on the lift simulation, recorded [on PR #2016](https://github.com/drsnuggles8/OloEngineBase/pull/2016#issuecomment-7619019634).
 
 Source: [v0.15 register](archive/KESTREL-design-register-v0.15.md) and [v0.4 audit](archive/KESTREL-consistency-audit-v0.4.md).
