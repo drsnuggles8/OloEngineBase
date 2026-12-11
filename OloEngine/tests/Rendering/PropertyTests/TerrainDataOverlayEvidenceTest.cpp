@@ -501,12 +501,18 @@ namespace OloEngine::Tests
 
         // Heights raised after placement: the next frame grows the box over them, without
         // another bake or placement.
+        // The new surface lies above the box placed for the old one (its margin included),
+        // so only a refresh can cover it.
+        const f32 raisedSample = (centre + half) / surface.m_HeightScale + 5.0f;
+        const f32 raisedY = raisedSample * surface.m_HeightScale;
+        ASSERT_GT(raisedY, centre + half) << "the raised surface must leave the placed box, or the check proves nothing";
         TArray<f32> higher;
-        higher.Init(6.0f, static_cast<i32>(resolution * resolution));
+        higher.Init(raisedSample, static_cast<i32>(resolution * resolution));
         surface.m_TerrainData->SetHeights(resolution, std::move(higher));
         ASSERT_NO_FATAL_FAILURE(Capture(frame));
         const f32 grownHalf = overlay.GetComponent<DecalComponent>().m_Size.y * 0.5f;
-        EXPECT_GE(centre + grownHalf, 6.0f * surface.m_HeightScale) << "the box must follow heights raised after placement";
+        EXPECT_GT(grownHalf, half) << "the box must grow";
+        EXPECT_GE(centre + grownHalf, raisedY) << "the box must follow heights raised after placement";
         EXPECT_FLOAT_EQ(overlay.GetComponent<TransformComponent>().Translation.y, centre) << "it grows about its centre";
 
         // No height data yet (a script showing it before the terrain's first frame):
@@ -518,8 +524,6 @@ namespace OloEngine::Tests
         std::string reason2;
         EXPECT_TRUE(CanPlaceTerrainOverlay(m_Terrain, TerrainOverlayPresentation{}, reason2)) << reason2;
         ASSERT_TRUE(PlaceTerrainOverlay(GetScene(), m_Terrain, texture, TerrainOverlayPresentation{}));
-        surface.m_TerrainData = data; // its samples are all 6.0
-        ASSERT_NO_FATAL_FAILURE(Capture(frame));
         Entity provisional;
         for (const UUID child : m_Terrain.Children())
         {
@@ -528,9 +532,13 @@ namespace OloEngine::Tests
         }
         ASSERT_TRUE(provisional);
         const f32 provisionalCentre = provisional.GetComponent<TransformComponent>().Translation.y;
+        const f32 placedHalf = provisional.GetComponent<DecalComponent>().m_Size.y * 0.5f;
+        ASSERT_GT(raisedY, provisionalCentre + placedHalf) << "the arriving surface must leave the provisional box";
+        surface.m_TerrainData = data; // its samples are all raisedSample
+        ASSERT_NO_FATAL_FAILURE(Capture(frame));
         const f32 provisionalHalf = provisional.GetComponent<DecalComponent>().m_Size.y * 0.5f;
-        EXPECT_GE(provisionalCentre + provisionalHalf, 6.0f * surface.m_HeightScale)
-            << "a box placed before the data must grow over the heights once they arrive";
+        EXPECT_GT(provisionalHalf, placedHalf) << "the provisional box must grow";
+        EXPECT_GE(provisionalCentre + provisionalHalf, raisedY) << "a box placed before the data must grow over the heights once they arrive";
     }
 
     TEST_P(TerrainDataOverlayEvidence, TheNormalThresholdKeepsTheOverlayOffWalls)
