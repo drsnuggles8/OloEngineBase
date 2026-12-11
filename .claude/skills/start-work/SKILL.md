@@ -245,7 +245,8 @@ this conversation:
   `AGENTS.md`: "`CLAUDE.md` → *Committing and publishing* applies, with the manual duties in
   `AGENTS.md`; …". Add one line near the top: "This task runs in Codex: skip task-loop Phase 0's mod
   probe and follow the manual equivalents in `AGENTS.md`." Without it the worker stops at Phase 0,
-  because the probe cannot be refused outside Claude Code.
+  because the probe cannot be refused outside Claude Code. Its *Running in Codex* section also
+  says to build and run only this worktree's own binaries, never a sibling worktree's.
 
 **5b. Launch the worker in the background**, unless it has a start condition:
 
