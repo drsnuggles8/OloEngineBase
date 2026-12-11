@@ -180,9 +180,9 @@ The financial year runs from May to April, so one ski season is one year of acco
 
 Depreciation starts at a building's first opening (green). An undo before opening is a clean reversal with no depreciation. A paid replacement recovers the configurable recovery rate, like demolition. A closed-month guard refuses postings into months already closed. Implemented by #1987 ([ledger rules](ledger.md#rules), [depreciation](ledger.md#depreciation), [construction transactions](construction-transactions.md#postings)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 10.
 
-<a id="d-16"></a>
+<a id="d-18"></a>
 
-### D-16
+### D-18
 
 **Disposition:** Accepted (owner decision, 2026-12-11).
 

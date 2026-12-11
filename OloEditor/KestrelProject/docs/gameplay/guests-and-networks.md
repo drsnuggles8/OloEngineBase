@@ -190,9 +190,9 @@ The vertical-slice minimum is at least **20,000 concurrent, individually represe
 
 A basic functional ski school is in the vertical slice, after the first external playtest checkpoint: bounded skill improvement, capacity, cost and income, and consequences for guests' later choices, with no instant mastery. Detailed lessons, individually managed instructors and multi-day or return-guest progression remain later work. A decorative building does not satisfy this. Refines [G-13](#g-13). Provenance: [owner decisions of 2026-11-28 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309), Q14.
 
-<a id="d-17"></a>
+<a id="d-19"></a>
 
-### D-17
+### D-19
 
 **Disposition:** Accepted (owner decision, 2026-12-11); refines [G-07](#g-07), owed by #2015 after guests (#1745).
 
