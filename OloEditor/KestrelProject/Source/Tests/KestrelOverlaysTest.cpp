@@ -245,57 +245,87 @@ namespace Kestrel::Tests
     // On a terrain tilted 20 degrees about x, world z maps to local z * cos 20 at the
     // ground plane, so a 20 m corridor along x spans 20 * cos 20 m of local z: the
     // metric must be the exact inverse of the map that places the samples.
-    // A run is placed in plan view: on a terrain tilted 20 degrees about x, the corridor
-    // lies on the surface point straight below its world position, and is 20 m wide in
-    // world z, not in the terrain's local z.
-    TEST_F(KestrelOverlays, RunCorridorsKeepTheirPlanPositionAndWidthOnATiltedTerrain)
+    class KestrelOverlaysInPlan : public KestrelOverlays
     {
-        Entity terrain = *m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
-        const f32 tilt = glm::radians(20.0f);
-        terrain.GetComponent<TransformComponent>().SetRotationEuler({ tilt, 0.0f, 0.0f });
-        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
-        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 20, { 3'000, 12'000 }, NodeKind::Access }));
-        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 21, { 21'000, 12'000 }, NodeKind::Access }));
-        CorridorEdit edit;
-        edit.Edge = Link{ 22, 20, 21, 60, 20 };
-        edit.SampleCount = 2;
-        edit.Samples[0] = { { 3'000, 12'000 }, 1'000, 2'000 };
-        edit.Samples[1] = { { 21'000, 12'000 }, 0, 2'000 };
-        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, edit));
-        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(2, "Along x", 22, kBlue, kBlue)));
-
-        TerrainOverlayField field;
-        u64 id = 0;
-        std::string reason;
-        ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, field, id, reason)) << reason;
-        const u32 column = field.Width / 2; // local x = 128 m, inside the run's x = 30..210 m
-        u32 first = field.Height;
-        u32 last = 0;
-        for (u32 z = 0; z < field.Height; ++z)
+      protected:
+        void ExpectARunAlongXInPlan(bool sloped)
         {
-            if (field.At(column, z) != kTerrainOverlayNoData)
+            Entity terrain = *m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+            const f32 tilt = glm::radians(20.0f);
+            terrain.GetComponent<TransformComponent>().SetRotationEuler({ tilt, 0.0f, 0.0f });
+            m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+            auto& surface = terrain.GetComponent<TerrainComponent>();
+            if (sloped)
             {
-                first = std::min(first, z);
-                last = std::max(last, z);
+                // Local height 0.5 z over the 256 m parcel, after the update (which may
+                // regenerate the terrain's data); CPU heights, as this process has no GPU.
+                constexpr u32 kResolution = 65;
+                ASSERT_GT(surface.m_HeightScale, 0.0f);
+                TArray<f32> heights;
+                heights.Init(0.0f, static_cast<i32>(kResolution * kResolution));
+                for (u32 z = 0; z < kResolution; ++z)
+                    for (u32 x = 0; x < kResolution; ++x)
+                        heights[static_cast<i32>(z * kResolution + x)] =
+                            0.5f * (256.0f * static_cast<f32>(z) / static_cast<f32>(kResolution - 1)) / surface.m_HeightScale;
+                surface.m_TerrainData = TerrainData::FromCPUHeights(kResolution, std::move(heights));
+                ASSERT_NEAR((surface.m_TerrainData->GetHeightAt(0.5f, 0.75f) - surface.m_TerrainData->GetHeightAt(0.5f, 0.25f)) *
+                                surface.m_HeightScale,
+                            64.0f, 0.5f)
+                    << "the height field slopes along z (rows are z)";
             }
-        }
-        ASSERT_LE(first, last) << "the corridor crosses the middle column";
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 20, { 3'000, 12'000 }, NodeKind::Access }));
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 21, { 21'000, 12'000 }, NodeKind::Access }));
+            CorridorEdit edit;
+            edit.Edge = Link{ 22, 20, 21, 60, 20 };
+            edit.SampleCount = 2;
+            edit.Samples[0] = { { 3'000, 12'000 }, 1'000, 2'000 };
+            edit.Samples[1] = { { 21'000, 12'000 }, 0, 2'000 };
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, edit));
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(2, "Along x", 22, kBlue, kBlue)));
 
-        // The covered cells' edges, as the terrain's surface points, in world z.
-        const auto& surface = terrain.GetComponent<TerrainComponent>();
-        const glm::mat4 world = m_Scene->GetWorldTransform(static_cast<entt::entity>(terrain));
-        const f32 metresPerCell = 256.0f / static_cast<f32>(field.Height);
-        const auto worldZ = [&](f32 localZ)
-        {
-            const f32 localX = 128.0f;
-            const f32 h = surface.m_TerrainData ? surface.m_TerrainData->GetHeightAt(localX / 256.0f, localZ / 256.0f) * surface.m_HeightScale
-                                                : 0.0f;
-            return m_Scene->RebasedToAbsolute(glm::vec3(world * glm::vec4(localX, h, localZ, 1.0f))).z;
-        };
-        const f32 low = worldZ(static_cast<f32>(first) * metresPerCell);
-        const f32 high = worldZ(static_cast<f32>(last + 1) * metresPerCell);
-        EXPECT_NEAR((low + high) * 0.5f, 120.0f, 0.5f) << "the corridor's centre, in world z";
-        EXPECT_NEAR(std::abs(high - low), 20.0f, 0.75f) << "a 20 m corridor, measured in plan";
+            TerrainOverlayField field;
+            u64 id = 0;
+            std::string reason;
+            ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, field, id, reason)) << reason;
+            const u32 column = field.Width / 2; // local x = 128 m, inside the run's x = 30..210 m
+            u32 first = field.Height;
+            u32 last = 0;
+            for (u32 z = 0; z < field.Height; ++z)
+            {
+                if (field.At(column, z) != kTerrainOverlayNoData)
+                {
+                    first = std::min(first, z);
+                    last = std::max(last, z);
+                }
+            }
+            ASSERT_LE(first, last) << "the corridor crosses the middle column";
+
+            // The covered cells' edges, as the terrain's surface points, in world z.
+            const glm::mat4 world = m_Scene->GetWorldTransform(static_cast<entt::entity>(terrain));
+            const f32 metresPerCell = 256.0f / static_cast<f32>(field.Height);
+            const auto worldZ = [&](f32 localZ)
+            {
+                const f32 localX = 128.0f;
+                const f32 h = surface.m_TerrainData
+                                  ? surface.m_TerrainData->GetHeightAt(localX / 256.0f, localZ / 256.0f) * surface.m_HeightScale
+                                  : 0.0f;
+                return m_Scene->RebasedToAbsolute(glm::vec3(world * glm::vec4(localX, h, localZ, 1.0f))).z;
+            };
+            const f32 low = worldZ(static_cast<f32>(first) * metresPerCell);
+            const f32 high = worldZ(static_cast<f32>(last + 1) * metresPerCell);
+            EXPECT_NEAR((low + high) * 0.5f, 120.0f, 0.5f) << "the corridor's centre, in world z";
+            EXPECT_NEAR(std::abs(high - low), 20.0f, 0.75f) << "a 20 m corridor, measured in plan";
+        }
+    };
+
+    TEST_F(KestrelOverlaysInPlan, RunCorridorsKeepTheirPlanPositionAndWidthOnATiltedTerrain)
+    {
+        ExpectARunAlongXInPlan(false);
+    }
+
+    TEST_F(KestrelOverlaysInPlan, RunCorridorsKeepTheirPlanPositionAndWidthOnATiltedSlopedTerrain)
+    {
+        ExpectARunAlongXInPlan(true);
     }
 
     TEST(KestrelOverlayGrades, OnlyARankOrdersTwoGrades)

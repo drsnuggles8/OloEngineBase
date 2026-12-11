@@ -392,10 +392,18 @@ namespace Kestrel::Overlays
                     unplaced = true;
                 return local * cellsPerMetre;
             };
-            // A width is world centimetres, measured in plan: a cell step moves the
-            // surface's world XZ by A over the cell size (the height's slope term is left
-            // out), so a scaled, rotated or tilted terrain paints the true width.
-            const glm::mat2 cellToWorld = a * glm::mat2(glm::vec2(1.0f / cellsPerMetre.x, 0.0f), glm::vec2(0.0f, 1.0f / cellsPerMetre.y));
+            // A width is world centimetres, measured in plan. Near a strip, a local step d
+            // moves the surface's world XZ by J d, J = A + b (grad h)^T: the tilt and the
+            // height field's slope together. Each strip is measured through J at its middle,
+            // so a scaled, rotated or tilted terrain, sloped or not, paints the true width.
+            const glm::mat2 metresPerCell(glm::vec2(1.0f / cellsPerMetre.x, 0.0f), glm::vec2(0.0f, 1.0f / cellsPerMetre.y));
+            const f32 step = 0.5f * std::max(parcel.Extent.x, parcel.Extent.y) / static_cast<f32>(kRunFieldCells);
+            const auto planJacobian = [&](glm::vec2 local)
+            {
+                const glm::vec2 gradient((heightAt(local + glm::vec2(step, 0.0f)) - heightAt(local - glm::vec2(step, 0.0f))) / (2.0f * step),
+                                         (heightAt(local + glm::vec2(0.0f, step)) - heightAt(local - glm::vec2(0.0f, step))) / (2.0f * step));
+                return a + glm::outerProduct(b, gradient);
+            };
             constexpr f32 kHalfWidthMetresPerCm = 0.005f;
             for (const Painted& run : runs)
             {
@@ -409,9 +417,20 @@ namespace Kestrel::Overlays
                     const auto& samples = corridor->second.Samples;
                     for (i32 i = 0; i + 1 < samples.Num(); ++i)
                     {
+                        const glm::vec2 from = toCell(samples[i]);
+                        const glm::vec2 to = toCell(samples[i + 1]);
+                        const glm::mat2 jacobian = planJacobian((from + to) * 0.5f / cellsPerMetre);
+                        // The surface folds over itself in plan here (the tilt and the slope
+                        // turn it past vertical): its width has no plan measure.
+                        if (!(glm::determinant(jacobian) * determinant > 0.0f))
+                        {
+                            unplaced = true;
+                            continue;
+                        }
+                        const glm::mat2 cellToWorld = jacobian * metresPerCell;
                         // A strip off the field is painted as nothing and succeeds; a strip
                         // that cannot be measured (a degenerate metric) is a refusal.
-                        if (!PaintStrip(field, toCell(samples[i]), toCell(samples[i + 1]),
+                        if (!PaintStrip(field, from, to,
                                         static_cast<f32>(samples[i].Width) * kHalfWidthMetresPerCm,
                                         static_cast<f32>(samples[i + 1].Width) * kHalfWidthMetresPerCm, classIndex, cellToWorld))
                         {
@@ -424,7 +443,7 @@ namespace Kestrel::Overlays
             }
             if (unplaced)
             {
-                reason = "The parcel terrain is tilted too steeply for its runs to be placed on it in plan.";
+                reason = "The parcel terrain is tilted too steeply for its slopes: its surface overhangs in plan, so runs cannot be placed on it.";
                 return false;
             }
             return true;
