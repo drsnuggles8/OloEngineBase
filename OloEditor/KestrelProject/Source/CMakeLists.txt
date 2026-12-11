@@ -47,6 +47,9 @@ olo_add_game_module(Kestrel
         Kestrel/Probe/KestrelProbeComponent.h
         Kestrel/Probe/KestrelProbeSystem.cpp
         Kestrel/Probe/KestrelProbeSystem.h
+        Kestrel/Research/KestrelResearch.cpp
+        Kestrel/Research/KestrelResearch.h
+        Kestrel/Research/KestrelResearchComponent.h
         Kestrel/Simulation/KestrelFixture.cpp
         Kestrel/Simulation/KestrelFixture.h
         Kestrel/Simulation/KestrelRng.h
@@ -104,4 +107,5 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockSceneTest.cpp
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWeatherTest.cpp
+        Tests/KestrelResearchTest.cpp
 )

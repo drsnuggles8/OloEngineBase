@@ -8,6 +8,7 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelFixture.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -35,6 +36,7 @@ namespace OloEngine
         Kestrel::Content::RegisterContent(registry);
         Kestrel::Ledger::RegisterLedger(registry);
         Kestrel::Construction::Register(registry);
+        Kestrel::Research::Register(registry);
         Kestrel::PisteNetwork::RegisterNetwork(registry);
         Kestrel::GeoReference::Register(registry);
         Kestrel::Weather::Register(registry);

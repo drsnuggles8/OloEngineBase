@@ -30,8 +30,8 @@ namespace Kestrel::Construction
             ar << count;
             if (ar.IsLoading())
             {
-                const i64 left = ar.TotalSize() - ar.Tell();
-                if (ar.IsError() || count > kMaxRecords || left < static_cast<i64>(count) * minimumBytes)
+                // An archive that does not know its size (INDEX_NONE) cannot bound the count.
+                if (ar.IsError() || count > kMaxRecords || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * minimumBytes))
                 {
                     ar.SetError();
                     return;

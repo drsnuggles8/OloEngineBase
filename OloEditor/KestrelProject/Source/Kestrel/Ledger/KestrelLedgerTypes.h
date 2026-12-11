@@ -78,6 +78,7 @@ namespace Kestrel::Ledger
         Grooming,
         Marketing,
         Administration,
+        Research, // technology research (#1752)
         OtherExpense,
 
         // Non-operating expense: posted only by the rule that owns each.
@@ -125,6 +126,7 @@ namespace Kestrel::Ledger
         { Account::Grooming, "Grooming", AccountClass::Expense, true, true },
         { Account::Marketing, "Marketing", AccountClass::Expense, true, true },
         { Account::Administration, "Administration", AccountClass::Expense, true, true },
+        { Account::Research, "Research", AccountClass::Expense, true, true },
         { Account::OtherExpense, "OtherExpense", AccountClass::Expense, true, true },
         { Account::Interest, "Interest", AccountClass::Expense, true, false },
         { Account::Depreciation, "Depreciation", AccountClass::Expense, true, false },
@@ -171,6 +173,7 @@ namespace Kestrel::Ledger
         Grooming,
         Marketing,
         Administration,
+        Research,
         OtherExpense,
         Count,
     };

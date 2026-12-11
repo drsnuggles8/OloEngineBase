@@ -240,7 +240,16 @@ namespace Kestrel::Tests
                 EXPECT_EQ(std::bit_cast<u32>(static_cast<f32>(size[c])), std::bit_cast<u32>(legacy.Size[c])) << "Size[" << c << "]";
             for (int c = 0; c < 4; ++c)
                 EXPECT_EQ(std::bit_cast<u32>(static_cast<f32>(color[c])), std::bit_cast<u32>(legacy.Color[c])) << "Color[" << c << "]";
-            EXPECT_TRUE(building->GetReferences("RequiresTech").empty()) << "every slice building is available from the start";
+            // #1752: the ski school is a research node of the 1950s tree; the
+            // other four are available from the start.
+            const auto required = building->GetReferences("RequiresTech");
+            if (legacy.Id == "kestrel.building.ski_school")
+            {
+                ASSERT_EQ(required.size(), 1u);
+                EXPECT_EQ(required[0].ToView(), "kestrel.tech.ski_school");
+            }
+            else
+                EXPECT_TRUE(required.empty()) << "available from the start";
         }
 
         // The build mode's key order (MenuOrder, then ID): a later building may not
