@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Kestrel.UI;
@@ -95,10 +96,14 @@ namespace Kestrel
                     "a locked building is hidden from the tools and the menu");
             Require(!catalog.Select("building.3") && catalog.Select("building.4") && catalog.SelectedBuilding.Id == "building.4",
                     "the menu selects an offered building by ID, never a locked one");
+            Require(catalog.Defined.Length == 12, "names cover every defined building, locked ones too");
+            ulong generation = catalog.Generation;
             locks.Locked = null;
             ++locks.Revision;
             Require(catalog.RefreshIfStale() && catalog.Buildings.Length == 12 && catalog.SelectedBuilding.Id == "building.4",
                     "an availability change re-filters and keeps the selection");
+            Require(catalog.Revision == 1 && catalog.Generation != generation,
+                    "an unlock alone (content unchanged) still moves the generation, so cached names rebuild");
 
             BuildMenuRow[] rows = BuildMenuModel.Buildings(catalog, 100);
             Require(rows.Length == 12 && Array.TrueForAll(rows, r => !r.Enabled && r.Reason == "Needs 2, funds 1" && r.Detail == "2" && r.Glyph == "$"),
@@ -175,11 +180,25 @@ namespace Kestrel
         {
             var records = new[] { new BuildingRecord(41, "Hut", 25_000, new Vector3(0), new Vector3(1)),
                                    new BuildingRecord(42, "Restaurant", 160_000, new Vector3(0), new Vector3(1)) };
-            BuildMenuRow[] rows = BuildMenuModel.Built(records, null, (42, "The building has not finished its test run."));
+            var refusals = new Dictionary<ulong, string> { [42] = "The building has not finished its test run." };
+            BuildMenuRow[] rows = BuildMenuModel.Built(records, null, refusals);
             Require(rows.Length == 2 && Array.TrueForAll(rows, r => r.Glyph.Length > 0 && r.Detail.Length > 0),
                     "every built row carries a glyph and its lifecycle in words");
             Require(rows[0].Reason == "Paid 250" && rows[1].Reason == "Refused: The building has not finished its test run.",
                     "the refusal shows on the building it concerned, and only there");
+            refusals[41] = "Funds cannot cover it.";
+            rows = BuildMenuModel.Built(records, null, refusals);
+            Require(rows[0].Reason == "Refused: Funds cannot cover it." && rows[1].Reason == "Refused: The building has not finished its test run.",
+                    "a refusal about another building keeps the first one's: each building keeps its own");
+            Require(KestrelBuildDock.PagesFor(0) == 1 && KestrelBuildDock.PagesFor(KestrelBuildDock.NoteLines) == 1 &&
+                        KestrelBuildDock.PagesFor(KestrelBuildDock.NoteLines + 1) == 2,
+                    "notes page at NoteLines lines, at least one page");
+            var lines = new List<string>();
+            for (int i = 0; i < 30; ++i)
+                lines.Add("line " + i);
+            Require(KestrelBuildDock.NotesPage(lines, 2).Count == 30 - 2 * KestrelBuildDock.NoteLines &&
+                        KestrelBuildDock.NotesPage(lines, 2)[0] == "line " + 2 * KestrelBuildDock.NoteLines,
+                    "the last page holds the rest: every note stays reachable");
         }
 
         // Overlays are presentation: the module only describes and builds one (read-only getters),

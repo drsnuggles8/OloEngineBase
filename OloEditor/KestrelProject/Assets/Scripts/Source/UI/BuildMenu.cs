@@ -147,16 +147,16 @@ namespace Kestrel.UI
         /// never by colour alone), and the build mode's last refusal when it concerned that object.
         /// Buildings are the only construction kind today; lifts and runs join when their tools do.</summary>
         internal static BuildMenuRow[] Built(IEnumerable<BuildingRecord> records, IResortStateView view,
-                                             (ulong Building, string Reason) lastRefusal = default)
+                                             IReadOnlyDictionary<ulong, string> refusals = null)
         {
             var rows = new List<BuildMenuRow>();
             foreach (BuildingRecord record in records)
             {
                 IBuildingView building = view?.FindBuilding(record.Id);
                 StatusBadge badge = InfoPanel.BuildingBadge(building?.Lifecycle, building?.Closures ?? BuildingClosures.None);
-                string note = lastRefusal.Building == record.Id && !string.IsNullOrEmpty(lastRefusal.Reason)
-                                  ? $"Refused: {lastRefusal.Reason}"
-                                  : $"Paid {KestrelMoney.FormatMoney(record.Cost)}";
+                string refusal = null;
+                refusals?.TryGetValue(record.Id, out refusal);
+                string note = !string.IsNullOrEmpty(refusal) ? $"Refused: {refusal}" : $"Paid {KestrelMoney.FormatMoney(record.Cost)}";
                 rows.Add(new BuildMenuRow(record.Id.ToString(), record.Name, badge.Label, true, false, note, badge.Glyph, badge.Tone));
             }
             return rows.ToArray();

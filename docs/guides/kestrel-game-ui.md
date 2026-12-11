@@ -12,7 +12,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Status feed, under the speed controls | Speed and advance refusals with the clock's reason (`Advance refused: …`), and availability of lifts and notifications | Status rows are informational |
 | Dock, left edge | **Build**, **Slope** and **Runs**: the tools and the map overlays in one dock. A pressed button is the one that is on | Click **Build** to open or close the build menu; **Slope** or **Runs** to show that overlay, again to hide it. One overlay shows at a time |
 | Build menu, beside the dock | Tabs **Buildings**, **Lifts** and **Built** ([below](#build-menu-and-map-overlays)) | Click a tab; click a building to choose its tool, then click the map to place it |
-| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes | Shown while an overlay is on |
+| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable | Shown while an overlay is on |
 | Info panel, left | A placed building's name, lifecycle in words (`Closed`, `Test run`, `Open`, or `Closed for now: weather`), build date and cost, with **Show details** for its footprint. Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
 Lifts, runs and guests will get the same panel as their simulation entities become available.
@@ -32,7 +32,7 @@ state.
 | --- | --- | --- |
 | **Buildings** | Each `Building` definition the build mode offers, in `MenuOrder`, with its cost | Yes, unless the funds cannot pay for it. Then the row is greyed out, marked `$` and says why: `Needs 1,600, funds 975`. Choosing it selects the same tool as its number key. A click on the map submits `Kestrel.PlaceBuilding`, and the footer shows the module's outcome or refusal reason |
 | **Lifts** | Each `LiftType` definition with its price (`8,000 + 20/m`) | Not yet: the rows say `Lifts are built with the lift tool, which is not in the game yet` (#1741) |
-| **Built** | Each placed building with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Buildings are the only construction kind until the lift and trail tools exist | Informational; select a building on the map for its panel and commands |
+| **Built** | Each placed building with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Each building keeps its own refusal until a command about it applies. Buildings are the only construction kind until the lift and trail tools exist | Informational; select a building on the map for its panel and commands |
 
 **Availability.** A definition locked by research is hidden from the menu and the number keys. The
 seam is `IBuildAvailability` (`LockedReason(definitionId)`, `Revision`), passed to `BuildToolCatalog`.
@@ -48,7 +48,7 @@ state ([terrain-data-overlay.md](terrain-data-overlay.md)):
 | Overlay | Field | Legend and notes |
 | --- | --- | --- |
 | **Slope** | Each cell's gradient from the construction terrain's height field: the same field placement validates against | One band per piste rule up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
-| **Runs** | Each named run's corridors, in its assessed grade's class when it is as advertised. Otherwise in `Invalid`, `Advertised easier than it is` or `Advertised harder than it is`. A problem paints over a shared segment | One note per run: `Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.` An invalid run names each reason from the network's validation, with segment and sample. The rules carry no minimum width yet (EXP-05), so a note says the width is not checked |
+| **Runs** | Each named run's corridors where they lie in plan view (on a tilted terrain too), in its assessed grade's class when it is as advertised. Otherwise in `Invalid`, `Advertised easier than it is` or `Advertised harder than it is`, or, when it is advertised as a different grade of the same rank, `Advertised as another grade of the same rank` (only a rank orders grades). A problem paints over a shared segment | One note per run: `Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.` An invalid run names its first three reasons from the network's validation, with segment and sample, then `And N more.` A note names the runs whose rule sets no minimum width (EXP-05), whose width is not checked |
 
 The run overlay redraws itself about once a second when the network or the content changes. The
 module only reads: `Overlay_GetDescription`, `Overlay_GetField` and `Overlay_GetRevision`

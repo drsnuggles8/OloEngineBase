@@ -60,9 +60,14 @@ namespace Kestrel
         internal ConstructionView Construction => m_Construction;
         public string LastCommandMessage => m_Hint ?? m_Request.Message;
 
-        /// <summary>The last refused command about a placed building: its ID and the module's
-        /// reason, for that building's row in the menu's Built tab. (0, null) before any.</summary>
-        internal (ulong Building, string Reason) LastRefusal { get; private set; }
+        /// <summary>Each placed building's last refused command, by building ID: the module's
+        /// reason, for that building's row in the menu's Built tab.</summary>
+        internal IReadOnlyDictionary<ulong, string> Refusals => m_Refusals;
+
+        /// <summary>Changes whenever a refusal is recorded or cleared.</summary>
+        internal int RefusalsVersion { get; private set; }
+
+        private readonly Dictionary<ulong, string> m_Refusals = new Dictionary<ulong, string>();
 
         /// <summary>Select the building tool for this content ID, as the build menu does. A click on
         /// the map then submits the placement. False when the building is not offered.</summary>
@@ -279,9 +284,14 @@ namespace Kestrel
             if (m_RequestSubject == 0)
                 return;
             if (m_Request.State == BuildRequestState.Refused)
-                LastRefusal = (m_RequestSubject, m_Request.Message);
-            else if (m_Request.State == BuildRequestState.Applied && LastRefusal.Building == m_RequestSubject)
-                LastRefusal = default;
+            {
+                m_Refusals[m_RequestSubject] = m_Request.Message;
+                ++RefusalsVersion;
+            }
+            else if (m_Request.State == BuildRequestState.Applied && m_Refusals.Remove(m_RequestSubject))
+            {
+                ++RefusalsVersion;
+            }
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)

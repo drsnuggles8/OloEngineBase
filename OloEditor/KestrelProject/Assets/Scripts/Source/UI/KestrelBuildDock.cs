@@ -20,6 +20,8 @@ namespace Kestrel.UI
         private const int LegendRows = 7;
         // Characters per line of the legend's notes: the text widget does not wrap.
         private const int NoteColumns = 68;
+        // The notes area holds this many lines; longer notes page, with the More button.
+        internal const int NoteLines = 11;
         private static readonly Vector2 s_Reference = new Vector2(1280, 720);
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
@@ -39,7 +41,11 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_LegendLabel = new UITextComponent[LegendRows];
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
 
-        private ButtonClick m_BuildClick, m_SlopeClick, m_RunsClick;
+        private ButtonClick m_BuildClick, m_SlopeClick, m_RunsClick, m_NotesMoreClick;
+        private Entity m_NotesMore;
+        private UITextComponent m_NotesMoreLabel;
+        private List<string> m_NoteLines = new List<string>();
+        private int m_NotePage;
         private UIButtonComponent m_BuildButton, m_SlopeButton, m_RunsButton;
         private Entity m_Menu, m_Legend;
         private UITextComponent m_MenuTitle, m_MenuFooter, m_LegendTitle, m_LegendNotes;
@@ -55,15 +61,15 @@ namespace Kestrel.UI
         private int m_PresentedLegend = -1;
         // What the open menu was last built from; it is rebuilt only when one of these changes.
         private (BuildMenuTab Tab, int Page, ulong Catalog, int Selected, int Offered, long? Money, long Built, ulong Lifts, ulong Availability,
-                 string Message, (ulong, string) Refusal) m_PresentedMenu;
+                 string Message, int Refusals) m_PresentedMenu;
 
         // Everything the open menu's rows are built from.
-        private (BuildMenuTab, int, ulong, int, int, long?, long, ulong, ulong, string, (ulong, string)) MenuState()
+        private (BuildMenuTab, int, ulong, int, int, long?, long, ulong, ulong, string, int) MenuState()
         {
             BuildToolCatalog catalog = m_BuildMode?.Catalog;
             return (m_Tab, m_Page, catalog?.Revision ?? 0, catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
                     m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
-                    m_BuildMode?.LastCommandMessage, m_BuildMode?.LastRefusal ?? default);
+                    m_BuildMode?.LastCommandMessage, m_BuildMode?.RefusalsVersion ?? 0);
         }
         private int m_Page;
         private bool m_MenuPresented;
@@ -106,6 +112,9 @@ namespace Kestrel.UI
             m_Legend = FindEntityByName("Overlay Legend");
             m_LegendTitle = Text("Overlay Title");
             m_LegendNotes = Text("Overlay Notes");
+            m_NotesMore = FindEntityByName("Overlay Notes More");
+            Button("Overlay Notes More", out m_NotesMoreClick);
+            m_NotesMoreLabel = Text("Overlay Notes More Label");
             for (int i = 0; i < LegendRows; ++i)
             {
                 m_LegendRows[i] = FindEntityByName($"Legend Row {i}");
@@ -149,6 +158,11 @@ namespace Kestrel.UI
                     m_BuildMode?.SelectBuilding(m_Shown[row].Id);
             }
             m_Overlays.Update(dt);
+            if (m_NotesMoreClick.Poll())
+            {
+                m_NotePage = (m_NotePage + 1) % Math.Max(1, PagesFor(m_NoteLines.Count));
+                PresentNotes();
+            }
 
             PresentDock();
             if (m_MenuOpen)
@@ -212,7 +226,7 @@ namespace Kestrel.UI
                     // Research decides here too, even before the build mode is found.
                     return BuildMenuModel.Lifts(m_Lifts, m_BuildMode?.Availability ?? m_Research);
                 case BuildMenuTab.Built:
-                    return m_BuildMode != null ? BuildMenuModel.Built(m_BuildMode.Construction.Records(), m_Resort, m_BuildMode.LastRefusal)
+                    return m_BuildMode != null ? BuildMenuModel.Built(m_BuildMode.Construction.Records(), m_Resort, m_BuildMode.Refusals)
                                                : Array.Empty<BuildMenuRow>();
                 default:
                     return Array.Empty<BuildMenuRow>();
@@ -302,7 +316,28 @@ namespace Kestrel.UI
             var lines = new List<string>();
             foreach (string note in notes)
                 lines.AddRange(OverlayDescription.Wrap(note, NoteColumns));
-            SetText(m_LegendNotes, string.Join("\n", lines));
+            // A new description starts at its first page; every run's reasons stay reachable.
+            m_NoteLines = lines;
+            m_NotePage = 0;
+            PresentNotes();
+        }
+
+        /// <summary>Pages of NoteLines lines; at least one.</summary>
+        internal static int PagesFor(int lines) => Math.Max(1, (lines + NoteLines - 1) / NoteLines);
+
+        /// <summary>The lines on one page of the notes.</summary>
+        internal static List<string> NotesPage(List<string> lines, int page)
+        {
+            int start = Math.Min(page * NoteLines, lines.Count);
+            return lines.GetRange(start, Math.Min(NoteLines, lines.Count - start));
+        }
+
+        private void PresentNotes()
+        {
+            int pages = PagesFor(m_NoteLines.Count);
+            SetText(m_LegendNotes, string.Join("\n", NotesPage(m_NoteLines, m_NotePage)));
+            m_Visibility.SetShown(m_NotesMore, pages > 1);
+            SetText(m_NotesMoreLabel, $"More {m_NotePage + 1}/{pages}");
         }
 
         private void ApplyStyle()
@@ -310,8 +345,10 @@ namespace Kestrel.UI
             KestrelStyle.Panel(GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_Menu?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_Legend?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            foreach (UIButtonComponent button in new[] { m_BuildButton, m_SlopeButton, m_RunsButton })
+            foreach (UIButtonComponent button in new[] { m_BuildButton, m_SlopeButton, m_RunsButton,
+                                                         m_NotesMore?.GetComponent<UIButtonComponent>() })
                 KestrelStyle.Button(button);
+            KestrelStyle.Label(m_NotesMoreLabel);
             foreach (UIButtonComponent button in m_TabButtons)
                 KestrelStyle.Button(button);
             foreach (UIButtonComponent button in m_RowButtons)

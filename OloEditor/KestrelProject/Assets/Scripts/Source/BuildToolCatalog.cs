@@ -29,6 +29,14 @@ namespace Kestrel
         /// <summary>The content revision the buildings were read at.</summary>
         public ulong Revision { get; private set; }
 
+        /// <summary>Counts the loads. Changes whenever the buildings were read again, for an
+        /// unlock as well as a content change, so a cache of them knows to rebuild.</summary>
+        public ulong Generation { get; private set; }
+
+        /// <summary>Every building the content defines, locked ones too: names for what is
+        /// already built.</summary>
+        public BuildingDefinition[] Defined { get; private set; } = Array.Empty<BuildingDefinition>();
+
         /// <summary>The selected building's index, or -1.</summary>
         public int Selected { get; private set; } = -1;
 
@@ -53,6 +61,8 @@ namespace Kestrel
             m_AvailabilityRevision = m_Availability.Revision;
 
             (BuildingDefinition[] buildings, string problem) = m_Load();
+            ++Generation;
+            Defined = buildings ?? Array.Empty<BuildingDefinition>();
             Buildings = Array.FindAll(buildings ?? Array.Empty<BuildingDefinition>(),
                                       building => m_Availability.LockedReason(building.Id) == null);
             AllLocked = problem == null && buildings != null && buildings.Length > 0 && Buildings.Length == 0;

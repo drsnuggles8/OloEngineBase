@@ -3508,6 +3508,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 173000000002078
         - 173000000002048
         - 173000000002049
         - 173000000002053
@@ -3535,7 +3536,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [10, 8]
-      SizeDelta: [400, 20]
+      SizeDelta: [320, 20]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""
@@ -4000,3 +4001,39 @@ Entities:
       FontSize: 11
       Color: [1, 1, 1, 1]
       Alignment: 0
+  - Entity: 173000000002078
+    TagComponent:
+      Tag: Overlay Notes More
+    RelationshipComponent:
+      ParentHandle: 173000000002047
+      Children:
+        - 173000000002079
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [334, 6]
+      SizeDelta: [76, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000002079
+    TagComponent:
+      Tag: Overlay Notes More Label
+    RelationshipComponent:
+      ParentHandle: 173000000002078
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [76, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "More"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
