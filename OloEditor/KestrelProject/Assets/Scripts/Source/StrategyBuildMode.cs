@@ -24,14 +24,13 @@ namespace Kestrel
         // once a second so an edited definition reaches the tools as it reaches the
         // fingerprint, and before every click or redo that pays.
         private const float ContentCheckSeconds = 1.0f;
-        // Research (#1752) supplies the availability; until then everything is buildable.
-        private static readonly IBuildAvailability s_Availability = AllBuildable.Instance;
-        private readonly BuildToolCatalog m_Catalog = new BuildToolCatalog(
-            () => GameContent.Revision,
-            () => (BuildingCatalog.Load(out string problem), problem),
-            s_Availability);
+        // Research (#1752) decides which buildings are offered, through the build menu's
+        // IBuildAvailability seam; an unlock reaches the tools on the next frame, not the
+        // next content check.
+        private readonly ResearchAvailability m_Availability = new ResearchAvailability();
+        private readonly BuildToolCatalog m_Catalog;
+        private ulong m_SeenUnlocks;
         private float m_SinceContentCheck;
-        private ulong m_AvailabilityRevision;
         private string m_LoggedProblem;
 
         private readonly ConstructionView m_Construction = new ConstructionView();
@@ -57,7 +56,7 @@ namespace Kestrel
         // availability they were filtered by, the construction register, and the outcome
         // of the last construction command in words.
         internal BuildToolCatalog Catalog => m_Catalog;
-        internal IBuildAvailability Availability => s_Availability;
+        internal IBuildAvailability Availability => m_Availability;
         internal ConstructionView Construction => m_Construction;
         public string LastCommandMessage => m_Hint ?? m_Request.Message;
 
@@ -117,13 +116,18 @@ namespace Kestrel
                 LogCatalogProblem();
         }
 
+        public StrategyBuildMode()
+        {
+            m_Catalog = ResearchAvailability.CreateBuildTools(m_Availability);
+        }
+
         private void RefreshBuildingsWhenContentChanges(float dt)
         {
             // An unlock reaches the tools and the menu on the next frame: the
             // availability's revision is one cheap read.
-            if (s_Availability.Revision != m_AvailabilityRevision)
+            if (m_Availability.Revision != m_SeenUnlocks)
             {
-                m_AvailabilityRevision = s_Availability.Revision;
+                m_SeenUnlocks = m_Availability.Revision;
                 RefreshBuildingsIfStale();
             }
             m_SinceContentCheck += dt;

@@ -1,6 +1,6 @@
 # Progression, research and personal mastery
 
-Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates.
+Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates. The slice's year-gated tech tree (P-11's slice rule, AUD-09) is implemented as of 2026-12-10 (#1752): [research contract](research.md). Its years, costs and the cash-paid research model are placeholders under EXP-08, not human-tested.
 
 ## Design contract
 

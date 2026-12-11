@@ -183,8 +183,10 @@ namespace Kestrel::Tests
         }
         RunFrames(1);
         const u32 monthRows = m_Scene->GetGameState().Views.GetRowCount(kMonthsView);
-        EXPECT_EQ(monthRows, 2u * static_cast<u32>(kMonthsViewWindow) * 16u)
-            << "two books, the latest 24 months each, 16 active accounts (cash and 15 categories)";
+        // Cash and every revenue and expense category are active each month.
+        constexpr u32 kActiveAccounts = 1u + static_cast<u32>(RevenueCategory::Count) + static_cast<u32>(ExpenseCategory::Count);
+        EXPECT_EQ(monthRows, 2u * static_cast<u32>(kMonthsViewWindow) * kActiveAccounts)
+            << "two books, the latest 24 months each, cash and every category active";
         const auto years = m_Scene->GetGameState().Views.GetColumn<i32>(kMonthsView, kColumnYear);
         const auto months = m_Scene->GetGameState().Views.GetColumn<u32>(kMonthsView, kColumnMonth);
         ASSERT_EQ(years.size(), monthRows);
@@ -192,7 +194,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(months.front(), 1u) << "the window starts 24 months before the latest";
         EXPECT_EQ(years.back(), 1969);
         EXPECT_EQ(months.back(), 12u);
-        EXPECT_EQ(m_Scene->GetGameState().Views.GetRowCount(kYearsView), 2u * 21u * 16u + 2u)
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetRowCount(kYearsView), 2u * 21u * kActiveAccounts + 2u)
             << "twenty calendar years touch 21 May–April years, plus each book's opening capital account";
 
         ASSERT_TRUE(Posted(RecordRevenue(ledger, books[0], { 1969, 12 }, RevenueCategory::OtherRevenue, 1)));
