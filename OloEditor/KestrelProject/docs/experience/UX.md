@@ -114,6 +114,22 @@ Photo mode, saved viewpoints, historical comparison and sharing.
 
 Accessibility, localization readiness, configurable controls, scaling and color-independent information.
 
+<a id="d-16"></a>
+
+### D-16
+
+**Disposition:** Accepted for now (owner decision, 2026-12-11); judged at the CP1 playtest.
+
+The build layout merges as built by #1754: a dock on the left edge (Build, Slope, Runs), the build menu beside it, the overlay legend bottom right, and the slope overlay banded by piste grade. The owner judges placement and colours at the CP1 playtest; until then the human-validation question on the layout stays owed. Provenance: [owner decisions of 2026-12-11 on #2009](https://github.com/drsnuggles8/OloEngineBase/pull/2009#issuecomment-7619020063), item 1.
+
+<a id="d-17"></a>
+
+### D-17
+
+**Disposition:** Accepted (owner decision, 2026-12-11).
+
+The terrain data overlay keeps tinting flat roofs with the class of the ground under them; walls stay clear. Settles #2008. Provenance: [owner decisions of 2026-12-11 on #2009](https://github.com/drsnuggles8/OloEngineBase/pull/2009#issuecomment-7619020063), item 2.
+
 ## Validation and acceptance (proposed test focus)
 
 Unassisted lift/piste construction, problem diagnosis, navigation, map export, accessibility and visibility across presets.

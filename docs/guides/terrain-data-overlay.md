@@ -67,8 +67,7 @@ pixel step's depth change along the view ray with its footprint across it, so it
 orthographic camera.
 
 The decal colours whatever faces up inside its box, not only the terrain: a flat roof takes the class of
-the ground under it, while walls are left clear. Keeping roofs out would need the terrain's height field
-in the decal shader.
+the ground under it, while walls are left clear. KESTREL keeps that (its decision D-17, #2008).
 
 - `Brightness` multiplies the image's colour, for a scene whose exposure darkens it.
 
