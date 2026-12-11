@@ -53,10 +53,21 @@ namespace Kestrel.UI
         private BuildMenuRow[] m_Shown = Array.Empty<BuildMenuRow>();
         private int m_PresentedLegend = -1;
         // What the open menu was last built from; it is rebuilt only when one of these changes.
-        private (BuildMenuTab Tab, int Page, ulong Catalog, int Selected, int Offered, long? Money, long Built, ulong Lifts, ulong Availability, string Message) m_PresentedMenu;
+        private (BuildMenuTab Tab, int Page, ulong Catalog, int Selected, int Offered, long? Money, long Built, ulong Lifts, ulong Availability,
+                 string Message, (ulong, string) Refusal) m_PresentedMenu;
+
+        // Everything the open menu's rows are built from.
+        private (BuildMenuTab, int, ulong, int, int, long?, long, ulong, ulong, string, (ulong, string)) MenuState()
+        {
+            BuildToolCatalog catalog = m_BuildMode?.Catalog;
+            return (m_Tab, m_Page, catalog?.Revision ?? 0, catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
+                    m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
+                    m_BuildMode?.LastCommandMessage, m_BuildMode?.LastRefusal ?? default);
+        }
         private int m_Page;
         private bool m_MenuPresented;
-        private bool m_LookedUp;
+        private const float LookUpSeconds = 1.0f;
+        private float m_SinceLookUp = LookUpSeconds;
 
         /// <summary>The rows the open tab shows, for checks and tools.</summary>
         public IReadOnlyList<BuildMenuRow> Rows => m_Shown;
@@ -109,11 +120,12 @@ namespace Kestrel.UI
 
         private void OnUpdate(float dt)
         {
-            // Looked up once, on the first update, when every scene entity exists: a
-            // scene without one must not pay a name search every frame.
-            if (!m_LookedUp)
+            // Retried while missing (its script may start after this one), but at most
+            // once a second: a scene without one must not pay a name search every frame.
+            m_SinceLookUp += dt;
+            if (m_BuildMode == null && m_SinceLookUp >= LookUpSeconds)
             {
-                m_LookedUp = true;
+                m_SinceLookUp = 0;
                 m_BuildMode = FindEntityByName("Strategy Camera")?.As<StrategyBuildMode>();
             }
             m_Resort.Refresh();
@@ -140,15 +152,12 @@ namespace Kestrel.UI
             PresentDock();
             if (m_MenuOpen)
             {
-                BuildToolCatalog catalog = m_BuildMode?.Catalog;
-                var state = (m_Tab, m_Page, catalog?.Revision ?? 0, catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
-                             m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
-                             m_BuildMode?.LastCommandMessage);
-                if (!m_MenuPresented || !state.Equals(m_PresentedMenu))
+                if (!m_MenuPresented || !MenuState().Equals(m_PresentedMenu))
                 {
-                    m_PresentedMenu = state;
-                    m_MenuPresented = true;
                     PresentMenu();
+                    // After PresentMenu, which may wrap the page.
+                    m_PresentedMenu = MenuState();
+                    m_MenuPresented = true;
                 }
             }
             if (m_Overlays.Version != m_PresentedLegend)

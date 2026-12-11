@@ -265,7 +265,8 @@ namespace Kestrel::Overlays
             }
             const auto& terrain = entity->GetComponent<TerrainComponent>();
             const glm::mat4 inverse = glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(*entity)));
-            if (!Math::IsFinite(inverse) || !(terrain.m_WorldSizeX > 0.0f) || !(terrain.m_WorldSizeZ > 0.0f))
+            if (!Math::IsFinite(inverse) || !std::isfinite(terrain.m_WorldSizeX) || !std::isfinite(terrain.m_WorldSizeZ) ||
+                !(terrain.m_WorldSizeX > 0.0f) || !(terrain.m_WorldSizeZ > 0.0f))
             {
                 reason = "The parcel terrain has an invalid transform or size.";
                 return false;

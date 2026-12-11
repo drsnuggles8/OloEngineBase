@@ -57,7 +57,7 @@ namespace Kestrel.UI
         private IResortCommands m_Commands;
         private StrategyBuildMode m_BuildMode;
         private KestrelBuildDock m_Dock;
-        private bool m_DockLookedUp;
+        private int m_DockLookUpAt = -60;
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
@@ -177,10 +177,11 @@ namespace Kestrel.UI
         /// there neither places a building nor selects a lift.</summary>
         public bool IsPointerOverHud(Vector2 cursor, Vector2 viewport)
         {
-            if (!m_DockLookedUp)
+            // Retried while missing, at most once a second: a scene without a dock must
+            // not pay a name search every frame, and a dock that starts late is still found.
+            if (m_Dock == null && m_UpdateCount - m_DockLookUpAt >= 60)
             {
-                // Once: a scene without a dock must not pay a name search every frame.
-                m_DockLookedUp = true;
+                m_DockLookUpAt = m_UpdateCount;
                 m_Dock = FindEntityByName("Build Dock")?.As<KestrelBuildDock>();
             }
             if (m_Dock != null && m_Dock.IsPointerOver(cursor, viewport))

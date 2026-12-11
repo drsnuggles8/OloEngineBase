@@ -157,6 +157,9 @@ namespace Kestrel
                 if (terrain == Shown)
                     Shown = 0;
             }
+
+            public bool Lose;
+            public bool IsShown(ulong terrain) => !Lose && terrain != 0 && terrain == Shown;
         }
 
         // The Built tab: each building's lifecycle as glyph and words, never colour alone, and the
@@ -221,6 +224,23 @@ namespace Kestrel
             control.Toggle(MapOverlay.Slope);
             Require(control.Problem == null && control.Requested == MapOverlay.None && source.Fields == fields + 2,
                     "pressing the button again dismisses the reason instead of retrying");
+
+            // Accepted, then never placed at the drain: the control says so instead of
+            // showing a legend for an overlay that is not on the map.
+            source.Refusal = null;
+            control.Set(MapOverlay.Slope);
+            control.Update(0.0f);
+            Require(control.Active == MapOverlay.Slope && control.Problem == null, "an overlay placed at the drain stays on");
+            control.Update(0.0f);
+            Require(control.Active == MapOverlay.Slope, "a placed overlay is confirmed, not dropped");
+            display.Lose = true;
+            control.Set(MapOverlay.RunDifficulty);
+            control.Update(0.0f);
+            control.Update(0.0f);
+            Require(control.Active == MapOverlay.None && control.Problem != null && control.Requested == MapOverlay.RunDifficulty &&
+                        control.Description.Legend.Length == 0,
+                    "an overlay that never reached the map is reported, with no legend rows");
+            display.Lose = false;
         }
 
         // Geometry only: economy is the module's refusal reason, never a fit.

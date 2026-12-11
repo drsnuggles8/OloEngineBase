@@ -191,6 +191,10 @@ namespace Kestrel.UI
         string Show(ulong terrain, byte[] classes, int width, int height, TerrainOverlayClass[] legend);
 
         void Hide(ulong terrain);
+
+        /// <summary>Whether the overlay is on screen now: it is placed at the scene's next
+        /// structural drain, so this turns true a frame after a successful Show.</summary>
+        bool IsShown(ulong terrain);
     }
 
     internal sealed class NativeOverlaySource : IMapOverlaySource
@@ -214,6 +218,8 @@ namespace Kestrel.UI
             TerrainOverlay.Show(terrain, classes, width, height, legend);
 
         public void Hide(ulong terrain) => TerrainOverlay.Hide(terrain);
+
+        public bool IsShown(ulong terrain) => TerrainOverlay.IsShown(terrain);
     }
 
     /// <summary>The overlay on screen. The module computes each overlay from authoritative
@@ -227,6 +233,10 @@ namespace Kestrel.UI
         private ulong m_ShownRevision;
         private ulong m_Terrain;
         private float m_SinceCheck;
+        // Updates since the last Show: the overlay is placed at a later drain, so it is
+        // confirmed on screen a couple of updates later, or reported as not drawn.
+        private int m_UpdatesSinceShow = -1;
+        private const int ConfirmAfterUpdates = 2;
 
         public MapOverlayControl() : this(new NativeOverlaySource(), new EngineOverlayDisplay())
         {
@@ -275,7 +285,10 @@ namespace Kestrel.UI
                         m_Display.Hide(m_Terrain);
                     Problem = m_Display.Show(terrain, classes, width, height, legend);
                     if (Problem == null)
+                    {
                         m_Terrain = terrain;
+                        m_UpdatesSinceShow = 0;
+                    }
                 }
             }
             if (overlay == MapOverlay.None || Problem != null)
@@ -299,6 +312,20 @@ namespace Kestrel.UI
         {
             if (Active == MapOverlay.None)
                 return;
+            if (m_UpdatesSinceShow >= 0 && ++m_UpdatesSinceShow >= ConfirmAfterUpdates)
+            {
+                m_UpdatesSinceShow = -1;
+                if (!m_Display.IsShown(m_Terrain))
+                {
+                    // Accepted but never placed (the terrain went away before the drain): say so.
+                    MapOverlay requested = Requested;
+                    Set(MapOverlay.None);
+                    Requested = requested;
+                    Problem = "The overlay could not be drawn on the terrain (see the log).";
+                    ++Version;
+                    return;
+                }
+            }
             m_SinceCheck += dt;
             if (m_SinceCheck < RevisionCheckSeconds)
                 return;
