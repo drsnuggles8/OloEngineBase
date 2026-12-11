@@ -163,6 +163,11 @@ namespace OloEngine
     // image is malformed or the upload failed (TrySetData).
     [[nodiscard]] Ref<Texture2D> CreateTerrainOverlayTexture(const TerrainOverlayImage& image, std::string& reason);
 
+    // Whether PlaceTerrainOverlay would accept `terrain` and `presentation`: a
+    // TerrainComponent with a finite, positive size and finite settings. False, with
+    // `reason`, when it would not. A script request checks this before it queues.
+    [[nodiscard]] bool CanPlaceTerrainOverlay(Entity terrain, const TerrainOverlayPresentation& presentation, std::string& reason);
+
     // Project `texture` over the whole of `terrain` (an entity with a TerrainComponent),
     // replacing the overlay it shows. The overlay is a runtime-owned, transparent
     // projected decal parented to the terrain: it follows the terrain's transform,

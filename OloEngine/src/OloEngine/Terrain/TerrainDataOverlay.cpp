@@ -360,11 +360,36 @@ namespace OloEngine
         return texture;
     }
 
-    bool PlaceTerrainOverlay(Scene& scene, Entity terrain, const Ref<Texture2D>& texture, const TerrainOverlayPresentation& presentation)
+    bool CanPlaceTerrainOverlay(Entity terrain, const TerrainOverlayPresentation& presentation, std::string& reason)
     {
         if (!terrain || !terrain.HasComponent<TerrainComponent>())
         {
-            OLO_CORE_ERROR("PlaceTerrainOverlay: the entity is not a terrain");
+            reason = "the entity is not a terrain";
+            return false;
+        }
+        const auto& surface = terrain.GetComponent<TerrainComponent>();
+        const glm::vec3 extent{ surface.m_WorldSizeX, surface.m_HeightScale, surface.m_WorldSizeZ };
+        const f32 margin = presentation.HeightMargin;
+        if (!std::isfinite(extent.x) || !std::isfinite(extent.y) || !std::isfinite(extent.z) || extent.x <= 0.0f || extent.z <= 0.0f)
+        {
+            reason = "the terrain's size is not finite and positive";
+            return false;
+        }
+        if (!std::isfinite(margin) || margin < 0.0f || !std::isfinite(presentation.Brightness) || presentation.Brightness < 0.0f ||
+            !std::isfinite(presentation.NormalThreshold))
+        {
+            reason = "the overlay's presentation settings are not finite and non-negative";
+            return false;
+        }
+        return true;
+    }
+
+    bool PlaceTerrainOverlay(Scene& scene, Entity terrain, const Ref<Texture2D>& texture, const TerrainOverlayPresentation& presentation)
+    {
+        std::string reason;
+        if (!CanPlaceTerrainOverlay(terrain, presentation, reason))
+        {
+            OLO_CORE_ERROR("PlaceTerrainOverlay: {}", reason);
             return false;
         }
         if (!texture)
@@ -375,13 +400,6 @@ namespace OloEngine
         const auto& surface = terrain.GetComponent<TerrainComponent>();
         const glm::vec3 extent{ surface.m_WorldSizeX, surface.m_HeightScale, surface.m_WorldSizeZ };
         const f32 margin = presentation.HeightMargin;
-        if (!std::isfinite(extent.x) || !std::isfinite(extent.y) || !std::isfinite(extent.z) || extent.x <= 0.0f || extent.z <= 0.0f ||
-            !std::isfinite(margin) || margin < 0.0f || !std::isfinite(presentation.Brightness) || presentation.Brightness < 0.0f ||
-            !std::isfinite(presentation.NormalThreshold))
-        {
-            OLO_CORE_ERROR("PlaceTerrainOverlay: the terrain's size or the presentation settings are not finite and positive");
-            return false;
-        }
 
         Entity overlay;
         if (const auto existing = FindOverlay(scene, terrain))

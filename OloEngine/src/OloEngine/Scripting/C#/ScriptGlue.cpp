@@ -4399,14 +4399,18 @@ namespace OloEngine
                 return ScriptEngine::CreateString("a legend pattern is unknown");
             legend.Classes.Add({ FString(), color, static_cast<TerrainOverlayPattern>(kinds[i]) });
         }
+        // Everything the drain would refuse is refused here, with its reason; what is
+        // left (the terrain removed before the drain) is what IsShown reports.
+        const TerrainOverlayPresentation presentation;
+        std::string reason;
+        if (!CanPlaceTerrainOverlay(*terrain, presentation, reason))
+            return ScriptEngine::CreateString(reason.c_str());
         const TerrainOverlayImage image = BakeTerrainOverlay(field, legend);
         if (image.Width == 0)
             return ScriptEngine::CreateString("the overlay could not be baked");
-        std::string reason;
         Ref<Texture2D> texture = CreateTerrainOverlayTexture(image, reason);
         if (!texture)
             return ScriptEngine::CreateString(reason.c_str());
-        const TerrainOverlayPresentation presentation;
         scene->ScriptSetTerrainOverlay(UUID(terrainID), std::move(texture),
                                        glm::vec3(presentation.NormalThreshold, presentation.HeightMargin, presentation.Brightness));
         return nullptr;

@@ -108,7 +108,7 @@ void main()
 
     // NormalAngleThreshold (u_DecalParams.y): receivers turned too far from the
     // projection axis, such as walls under a top-down decal, are not covered.
-    if (!oloDecalCoversReceiver(dpdx, dpdy, u_InverseDecalTransform, u_DecalParams.y))
+    if (!oloDecalCoversReceiver(dpdx, dpdy, worldPos, u_InverseDecalTransform, u_DecalParams.y))
         discard;
 
     // Use XZ as UV (remap [-0.5, 0.5] -> [0, 1]).

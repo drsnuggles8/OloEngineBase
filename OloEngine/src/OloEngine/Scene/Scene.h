@@ -143,7 +143,9 @@ namespace OloEngine
         glm::vec3 m_OverlaySettings{ 0.0f };
     };
 
-    // Commands own only independent string storage and scalar transform/ID fields.
+    // Commands own independent string storage, scalar transform/ID fields and, for
+    // SetTerrainOverlay, one Ref<Texture2D>: an intrusive count on the texture, which
+    // a bitwise move carries along (Ref's own TIsTriviallyRelocatable says so).
     template<>
     struct TIsTriviallyRelocatable<ScenePendingEntityCommand>
     {

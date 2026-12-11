@@ -15,11 +15,16 @@ are the first users ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-
 | Shapes to classes | `PaintStrip(field, from, to, fromHalfWidth, toHalfWidth, class)` | Paints a tapered strip in cell coordinates, for a run's corridor between two samples. A later strip paints over an earlier one, so paint the most important class last |
 | Legend | `TerrainOverlayLegend`, `TerrainOverlayClass` | A label, a colour and a `TerrainOverlayPattern` per class. `DescribePattern` names the pattern for the legend ("diagonal stripes") |
 | Image | `BakeTerrainOverlay(field, legend, settings)` | RGBA8 sRGB. Each class is filled in its colour with its pattern's marks and outlined at every class boundary. Marks darken a light colour and, more gently, lighten a dark one, so a pattern also shows on near-black |
-| Draw | `ShowTerrainOverlay(scene, terrain, image, presentation)`, `HideTerrainOverlay`, `IsTerrainOverlayShown` | Projects the image over the whole terrain entity |
+| Upload | `CreateTerrainOverlayTexture(image, reason)` | The image as a texture. Null, with the reason, if the image is malformed or the upload failed (`Texture2D::TrySetData`). Not a scene change |
+| Draw | `PlaceTerrainOverlay(scene, terrain, texture, presentation)`, `ShowTerrainOverlay(scene, terrain, image, presentation)` (upload then place), `HideTerrainOverlay`, `IsTerrainOverlayShown`, `CanPlaceTerrainOverlay` | Projects the texture over the whole terrain entity. These are structural scene changes: call them outside every registry iteration |
+| From a script | `Scene::ScriptSetTerrainOverlay(terrain, texture, settings)` | Queues the placement (or, with a null texture, the hide) for the scene's next structural drain. A script never changes the registry inline ([script-structural-command-safe-point.md](../agent-rules/script-structural-command-safe-point.md)) |
 
-**From C#**, `OloEngine.TerrainOverlay.Show(terrain, classes, width, height, legend)` does the bake
-and the draw in one call. Pass the class bytes and a `TerrainOverlayClass` (colour and pattern) per
-legend entry. It returns null, or why it cannot show the field. `Hide` and `IsShown` complete the API.
+**From C#**, `OloEngine.TerrainOverlay.Show(terrain, classes, width, height, legend)` bakes and uploads
+the field at once and queues its placement. Pass the class bytes and a `TerrainOverlayClass` (colour
+and pattern) per legend entry. It returns null when queued, or why the field cannot be shown: a malformed
+field, a terrain without a usable size, or a failed upload. The overlay appears at the scene's next
+structural drain, so `IsShown` turns true from the next update. A caller that must know it was drawn
+checks `IsShown` then; KESTREL's `MapOverlayControl` does. `Hide` is queued behind any earlier `Show`.
 A native game module computes the field and hands it over through a read-only getter. Its script
 bindings never draw. KESTREL does this.
 
