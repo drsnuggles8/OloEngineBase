@@ -16,10 +16,12 @@ namespace OloEngine::ProcessConsole
 #ifdef OLO_PLATFORM_WINDOWS
     namespace
     {
-        // A redirect the parent set up: a file, a pipe, or a character device that is
-        // not a console (NUL). A console handle the shell passed down is not one; it
-        // is reopened like a missing handle. Called after the attach, on the handle
-        // saved before it: only then does GetConsoleMode tell a console from NUL.
+        // A redirect the parent set up: a file, a pipe, or (when charMayBeRedirect) a
+        // character device that is not a console, i.e. NUL. A console handle the
+        // shell passed down is not one; it is reopened like a missing handle. Called
+        // after the attach, on the handle saved before it: only then does
+        // GetConsoleMode tell this console from NUL. After AllocConsole the caller
+        // passes false, because NUL and another console's handle then look alike.
         [[nodiscard]] bool IsRedirected(HANDLE handle, bool charMayBeRedirect)
         {
             if (handle == nullptr || handle == INVALID_HANDLE_VALUE)

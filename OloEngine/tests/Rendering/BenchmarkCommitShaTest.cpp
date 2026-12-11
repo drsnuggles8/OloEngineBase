@@ -64,8 +64,12 @@ TEST(BenchmarkCommitSha, DetachedHead)
 {
     const fs::path repo = TempDir("detached");
     WriteText(repo / ".git" / "HEAD", std::string(kShaB) + "\n");
-
     EXPECT_EQ(Benchmark::ReadCommitShaFromGitMetadata(repo), kShaB);
+
+    // A SHA-256 repository's object ids are 64 hex digits.
+    const std::string sha256 = std::string(kShaA) + "0123456789abcdef01234567";
+    WriteText(repo / ".git" / "HEAD", sha256 + "\n");
+    EXPECT_EQ(Benchmark::ReadCommitShaFromGitMetadata(repo), sha256);
 }
 
 TEST(BenchmarkCommitSha, LinkedWorktreeReadsHeadLocallyAndRefsFromTheCommonDir)
@@ -91,9 +95,25 @@ TEST(BenchmarkCommitSha, UnknownWhenTheRefIsMissingOrMalformed)
     EXPECT_EQ(Benchmark::ReadCommitShaFromGitMetadata(repo), "unknown");
 }
 
-// The test binary runs from inside this repository, so the real lookup finds a SHA.
+// The test binary normally runs from inside this repository, so the real lookup
+// finds a SHA; a run from an export with no .git above it has nothing to read.
 TEST(BenchmarkCommitSha, TheRunningCheckoutHasACommit)
 {
+    bool insideCheckout = false;
+    for (fs::path dir = fs::current_path(); !dir.empty(); dir = dir.parent_path())
+    {
+        if (fs::exists(dir / ".git"))
+        {
+            insideCheckout = true;
+            break;
+        }
+        if (dir == dir.parent_path())
+            break;
+    }
+    if (!insideCheckout)
+    {
+        GTEST_SKIP() << "no .git above " << fs::current_path().string();
+    }
     const std::string sha = Benchmark::QueryCommitShaViaGit();
     EXPECT_EQ(sha.size(), 40u) << sha;
 }

@@ -590,11 +590,12 @@ namespace OloEngine::Benchmark
             return line;
         }
 
+        // 40 hex digits (SHA-1) or 64 (a SHA-256 repository).
         [[nodiscard]] bool IsFullSha(std::string_view text)
         {
-            return text.size() == 40 && std::ranges::all_of(text,
-                                                           [](char c)
-                                                           { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+            return (text.size() == 40 || text.size() == 64) && std::ranges::all_of(text,
+                                                                                   [](char c)
+                                                                                   { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
         }
     } // namespace
 
@@ -670,10 +671,11 @@ namespace OloEngine::Benchmark
             {
                 line.pop_back();
             }
-            if (line.size() > 41 && line[40] == ' ' && std::string_view(line).substr(41) == ref &&
-                IsFullSha(std::string_view(line).substr(0, 40)))
+            const std::size_t space = line.find(' ');
+            if (space != std::string::npos && std::string_view(line).substr(space + 1) == ref &&
+                IsFullSha(std::string_view(line).substr(0, space)))
             {
-                return line.substr(0, 40);
+                return line.substr(0, space);
             }
         }
         return "unknown";
@@ -685,7 +687,15 @@ namespace OloEngine::Benchmark
         // process from the Windows-subsystem editor opened a console window in the
         // middle of a timed capture, and _popen there can hang (issue #2007).
         std::error_code ec;
-        return ReadCommitShaFromGitMetadata(std::filesystem::current_path(ec));
+        const std::filesystem::path start = std::filesystem::current_path(ec);
+        std::string sha = ReadCommitShaFromGitMetadata(start);
+        if (sha == "unknown")
+        {
+            OLO_CORE_WARN("[Benchmark] No commit SHA for result.json: no .git at or above '{}' whose HEAD resolves "
+                          "through a loose ref or packed-refs (reftable storage is not read)",
+                          start.string());
+        }
+        return sha;
     }
 
     std::string ResolveMachineTag(std::string_view overrideTag)

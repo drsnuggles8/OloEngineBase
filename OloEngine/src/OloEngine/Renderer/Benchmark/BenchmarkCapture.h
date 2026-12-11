@@ -622,7 +622,8 @@ namespace OloEngine::Benchmark
 
     /// HEAD's commit as recorded under the nearest `.git` at or above `startDirectory`:
     /// a checkout or a linked worktree (`gitdir:` file, `commondir`), a detached HEAD,
-    /// a loose ref or `packed-refs`. "unknown" when none of them yields a full SHA.
+    /// a loose ref or `packed-refs`, SHA-1 or SHA-256. "unknown" when none of them yields
+    /// a full SHA; reftable ref storage and $GIT_DIR overrides are not read.
     [[nodiscard]] std::string ReadCommitShaFromGitMetadata(const std::filesystem::path& startDirectory);
 
     /// The machine tag result.json records — same key the perf history uses,
