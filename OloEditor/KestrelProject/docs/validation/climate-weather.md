@@ -79,8 +79,9 @@ rain at the valley and snow at the summit on the same simulated day. The local p
 preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
 wind provided to physics and the valley forecast stay fixed while orbiting on that day. This change
 delivers the weather inputs only: snowpack (#1737) and lift wind holds (#1864) are follow-up work
-that will consume them, and neither is part of this validation. Fast-forward lighting retains the
-current clock behavior until #1993.
+that will consume them, and neither is part of this validation. At every speed the sun shows the
+calendar's own solar hour and the sky and its ambient light change without steps
+([simulation clock](simulation-clock.md#presentation)).
 
 ## Verification
 

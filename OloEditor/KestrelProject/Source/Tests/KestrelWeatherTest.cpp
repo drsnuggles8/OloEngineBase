@@ -31,6 +31,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <type_traits>
 #include <cstring>
 #include <format>
 #include <iostream>
@@ -71,6 +72,17 @@ namespace Kestrel::Tests
             for (u32 steps = 0; steps < 32 && Clock::Now(scene) < target; ++steps)
                 scene.OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
             ASSERT_EQ(Clock::Now(scene), target);
+        }
+
+        // After a jump in time the shown sun catches up with the calendar's hour
+        // at its cap (#1993); with the clock paused, run frames until it has.
+        void SettleSun(Scene& scene)
+        {
+            const auto* clock = Clock::Find(scene);
+            ASSERT_NE(clock, nullptr);
+            for (u32 frame = 0; frame < 64 && clock->Rate.SolarHandoff; ++frame)
+                scene.OnUpdateRuntime(Timestep{ 0.25f });
+            ASSERT_FALSE(clock->Rate.SolarHandoff) << "the sun never reached the calendar's hour";
         }
 
         auto View(Scene& scene, std::string_view column)
@@ -584,6 +596,7 @@ namespace Kestrel::Tests
         RunFrames(1, 0.0f);
         EXPECT_FLOAT_EQ(cloud.m_LayerTop - cloud.m_LayerBottom, kMinimumCloudLayerThicknessMetres);
         Advance(*m_Scene, 15 * 3600);
+        ASSERT_NO_FATAL_FAILURE(SettleSun(*m_Scene));
         TimeOfDaySystem::Apply(*m_Scene);
         EXPECT_LT(sun.m_SunDirection.x, 0.0f);
     }
@@ -592,6 +605,7 @@ namespace Kestrel::Tests
     {
         SetUpWeather(*m_Scene, 1735, true);
         Advance(*m_Scene, 9 * 3600);
+        ASSERT_NO_FATAL_FAILURE(SettleSun(*m_Scene));
         const auto before = StateDigest::Compute(*m_Scene);
         const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(save.empty());
@@ -614,31 +628,157 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*restored), before);
     }
 
-    TEST_F(KestrelSceneTest, FastDaylightPreviewPreservesTheCalendarAndEasesBackToItsActualHour)
+    // An advance that ends inside one step (the live editor's step budget does
+    // that for weeks) must not cut the sun to the new hour: it runs forward at
+    // speed 5's tempo until it reaches the calendar's hour.
+    TEST_F(KestrelSceneTest, AnAdvanceThatEndsInOneStepIsCaughtUpForwardNotCut)
     {
         SetUpWeather(*m_Scene, 1735, true);
         auto* clock = Clock::Find(*m_Scene);
         ASSERT_NE(clock, nullptr);
         clock->Speed1Rate = 60;
         clock->Speed5Rate = 21600;
+        clock->MaxInstantsPerStep = 1'000'000;
         auto world = m_Scene->TryGetEntityWithUUID(OloEngine::UUID(1735));
         ASSERT_TRUE(world);
         const auto& sun = world->GetComponent<TimeOfDayComponent>();
+        RunFrames(2, 0.25f);
+        const f32 start = sun.m_TimeOfDayHours;
 
+        const u64 target = Clock::Now(*m_Scene) + 20 * kSecondsPerDay + 12 * 3600;
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 }).Accepted);
+        RunFrames(1, 0.25f);
+        ASSERT_FALSE(clock->Pacing.Advancing) << "the advance should end inside one step here";
+        ASSERT_EQ(Clock::Now(*m_Scene), target);
+        EXPECT_NEAR(std::fmod(sun.m_TimeOfDayHours - start + 24.0f, 24.0f), 1.5f, 1e-3f) << "one capped step, not the 12-hour cut";
+
+        const f32 calendarHour = static_cast<f32>(target % kSecondsPerDay) / 3600.0f;
+        u32 frames = 0;
+        for (; frames < 40 && clock->Rate.SolarHandoff; ++frames)
+        {
+            const f32 before = sun.m_TimeOfDayHours;
+            RunFrames(1, 0.25f);
+            const f32 moved = std::fmod(sun.m_TimeOfDayHours - before + 24.0f, 24.0f);
+            EXPECT_GT(moved, 0.0f);
+            EXPECT_LE(moved, 1.5f + 1e-3f);
+        }
+        EXPECT_FALSE(clock->Rate.SolarHandoff);
+        EXPECT_LE(frames, 8u) << "twelve game hours at six per real second: two seconds";
+        EXPECT_NEAR(sun.m_TimeOfDayHours, calendarHour, 1e-3f);
+    }
+
+    // G-17, principle 5 (#1993): the sun the clock drives is presentation. The
+    // same world with and without it, through speeds 1, 4 and 5 and an
+    // as-fast-as-possible advance (where the shown sun leaves the calendar's
+    // hour), reaches the same digest at every stage.
+    TEST_F(KestrelSceneTest, TheDrivenSunNeverChangesTheDigestAtAnySpeed)
+    {
+        SetUpWeather(*m_Scene, 1993, true);
+        auto bare = Scene::Create();
+        bare->SetRenderingEnabled(false);
+        SetUpWeather(*bare, 1993, false);
+        Clock::Find(*bare)->DriveTimeOfDay = false;
+        for (Scene* scene : { m_Scene.Raw(), bare.Raw() })
+        {
+            auto* clock = Clock::Find(*scene);
+            ASSERT_NE(clock, nullptr);
+            clock->Speed1Rate = 60;
+            clock->Speed4Rate = 3600;
+            clock->Speed5Rate = 21600;
+        }
+        const auto both = [&](const auto& command)
+        {
+            for (Scene* scene : { m_Scene.Raw(), bare.Raw() })
+            {
+                const auto name = std::is_same_v<std::decay_t<decltype(command)>, AdvanceToCommand> ? Clock::kAdvanceToCommand : Clock::kSetSpeedCommand;
+                ASSERT_TRUE(scene->GetGameState().Commands.Submit(*scene, name, command).Accepted);
+            }
+        };
+        const auto run = [&](u32 frames, f32 dt)
+        {
+            for (u32 frame = 0; frame < frames; ++frame)
+            {
+                m_Scene->OnUpdateRuntime(Timestep{ dt });
+                bare->OnUpdateRuntime(Timestep{ dt });
+            }
+        };
+        for (const u32 speed : { 1u, 4u, 5u })
+        {
+            SCOPED_TRACE(speed);
+            both(SetSimulationSpeedCommand{ speed });
+            run(40, 0.25f);
+            ASSERT_EQ(Clock::Now(*m_Scene), Clock::Now(*bare));
+            EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*bare));
+        }
+        both(SetSimulationSpeedCommand{ 0 });
+        run(1, 0.25f);
+        both(AdvanceToCommand{ Clock::Now(*m_Scene) + 20 * kSecondsPerDay, 0, 0 });
+        for (u32 frame = 0; frame < 100 && Clock::Find(*m_Scene)->Pacing.Advancing; ++frame)
+            run(1, 0.25f);
+        ASSERT_FALSE(Clock::Find(*m_Scene)->Pacing.Advancing);
+        ASSERT_EQ(Clock::Now(*m_Scene), Clock::Now(*bare));
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*bare));
+    }
+
+    // D-13 (#1993): speed 5 shows the calendar's own hour, night included; only
+    // an as-fast-as-possible advance, which runs days per frame, shows the sun at
+    // speed 5's tempo instead, then catches up with the calendar forward.
+    TEST_F(KestrelSceneTest, SpeedFiveShowsTheCalendarHourAndAFastAdvanceRunsAtSpeedFiveTempoThenRejoins)
+    {
+        SetUpWeather(*m_Scene, 1735, true);
+        auto* clock = Clock::Find(*m_Scene);
+        ASSERT_NE(clock, nullptr);
+        clock->Speed1Rate = 60;
+        clock->Speed5Rate = 21600; // six game hours per real second
+        auto world = m_Scene->TryGetEntityWithUUID(OloEngine::UUID(1735));
+        ASSERT_TRUE(world);
+        const auto& sun = world->GetComponent<TimeOfDayComponent>();
+        const auto calendarHour = [this]
+        {
+            return static_cast<f32>(Clock::Now(*m_Scene) % kSecondsPerDay) / 3600.0f;
+        };
+
+        // Speed 5 in quarter-second frames: 1.5 game hours each, through the
+        // night. The shown hour is the calendar's (ticks are a minute, so the
+        // owed part of a tick is under 1/60 h).
         ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5 }).Accepted);
-        RunFrames(8, 1.0f);
-        EXPECT_EQ(Clock::Now(*m_Scene), 2 * kSecondsPerDay);
+        bool sawNight = false;
+        for (u32 frame = 0; frame < 16; ++frame)
+        {
+            RunFrames(1, 0.25f);
+            EXPECT_NEAR(sun.m_TimeOfDayHours, calendarHour(), 1.0f / 60.0f + 1e-4f) << "frame " << frame;
+            sawNight = sawNight || sun.m_TimeOfDayHours < 4.0f || sun.m_TimeOfDayHours > 21.0f;
+        }
+        EXPECT_TRUE(sawNight) << "speed 5 must show real night, not a noon preview";
         ASSERT_NE(Weather::Find(*m_Scene), nullptr);
-        EXPECT_EQ(Weather::Find(*m_Scene)->DayStart, 2 * kSecondsPerDay);
-        EXPECT_EQ(sun.m_DayOfYear, 3);
-        EXPECT_FLOAT_EQ(sun.m_TimeOfDayHours, 12.0f);
-        const auto seconds = m_Scene->GetGameState().Views.GetColumn<u32>(Clock::kView, Clock::kViewSecondOfDay);
-        ASSERT_EQ(seconds.size(), 1u);
-        EXPECT_EQ(seconds[0], 0u);
 
+        // As fast as possible: the calendar runs days per frame, the shown sun
+        // runs at speed 5's tempo, 1.5 game hours per quarter second.
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0 }).Accepted);
+        RunFrames(1, 0.25f);
+        const u64 target = Clock::Now(*m_Scene) + 40 * kSecondsPerDay;
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 }).Accepted);
+        RunFrames(1, 0.25f);
+        for (u32 frame = 0; frame < 4 && clock->Pacing.Advancing; ++frame)
+        {
+            const f32 before = sun.m_TimeOfDayHours;
+            const u64 nowBefore = Clock::Now(*m_Scene);
+            RunFrames(1, 0.25f);
+            const f32 moved = std::fmod(sun.m_TimeOfDayHours - before + 24.0f, 24.0f);
+            EXPECT_GT(moved, 0.0f) << "frame " << frame;
+            EXPECT_LE(moved, 1.5f + 1e-3f) << "frame " << frame << ": faster than speed 5's tempo";
+            if (clock->Pacing.Advancing)
+                EXPECT_GT(Clock::Now(*m_Scene) - nowBefore, 6u * 3600u) << "the calendar outruns the shown sun";
+        }
+        for (u32 frame = 0; frame < 200 && clock->Pacing.Advancing; ++frame)
+            RunFrames(1, 0.25f);
+        ASSERT_FALSE(clock->Pacing.Advancing);
+        EXPECT_EQ(Clock::Now(*m_Scene), target);
+
+        // Back at speed 1, the shown sun catches up with the calendar, forward,
+        // and a save taken mid-catch-up continues identically.
         ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1 }).Accepted);
         RunFrames(1, 0.0f);
-        EXPECT_FLOAT_EQ(sun.m_TimeOfDayHours, 12.0f);
         const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(save.empty());
         auto restored = Scene::Create();
@@ -647,15 +787,17 @@ namespace Kestrel::Tests
         const auto restoredWorld = restored->TryGetEntityWithUUID(OloEngine::UUID(1735));
         ASSERT_TRUE(restoredWorld);
         const auto& restoredSun = restoredWorld->GetComponent<TimeOfDayComponent>();
-        EXPECT_FLOAT_EQ(restoredSun.m_TimeOfDayHours, 12.0f);
-        for (u32 frame = 0; frame < 8; ++frame)
+        EXPECT_FLOAT_EQ(restoredSun.m_TimeOfDayHours, sun.m_TimeOfDayHours);
+        for (u32 frame = 0; frame < 20; ++frame)
         {
-            RunFrames(1, 1.0f);
-            restored->OnUpdateRuntime(Timestep{ 1.0f });
+            const f32 before = sun.m_TimeOfDayHours;
+            RunFrames(1, 0.25f);
+            restored->OnUpdateRuntime(Timestep{ 0.25f });
             EXPECT_FLOAT_EQ(restoredSun.m_TimeOfDayHours, sun.m_TimeOfDayHours);
+            EXPECT_LE(std::fmod(sun.m_TimeOfDayHours - before + 24.0f, 24.0f), 1.5f + 1e-3f) << "never a cut";
         }
-        EXPECT_EQ(Clock::Now(*m_Scene), 2 * kSecondsPerDay + 480);
-        EXPECT_NEAR(sun.m_TimeOfDayHours, 480.0f / 3600.0f, 0.01f);
+        EXPECT_FALSE(clock->Rate.SolarHandoff);
+        EXPECT_NEAR(sun.m_TimeOfDayHours, calendarHour(), 1.0f / 60.0f + 1e-4f);
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
     }
 

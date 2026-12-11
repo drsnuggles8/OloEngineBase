@@ -70,7 +70,7 @@ Entities:
       CubemapResolution: 128
     TimeOfDayComponent:
       SunIntensityMax: 2.1
-      RebakeQuantumGameMinutes: 30
+      RebakeQuantumGameMinutes: 10
       LatitudeDegrees: 47.36
       NorthOffsetDegrees: 180.0
     CloudscapeComponent:

@@ -33,8 +33,9 @@ namespace Kestrel
     namespace
     {
         constexpr u64 kMicrosPerSecond = 1'000'000;
-        constexpr f32 kFastPreviewHour = 12.0f;
-        constexpr f32 kSolarHandoffHoursPerSecond = 2.0f;
+        // The least cap on how fast the shown sun moves, in game hours per real
+        // second (PresentClockSystem).
+        constexpr f32 kSolarHandoffHoursPerSecond = 6.0f;
 
         [[nodiscard]] u64 SaturatingAdd(u64 a, u64 b) noexcept
         {
@@ -435,25 +436,33 @@ namespace Kestrel
             {
                 auto& timeOfDay = driven.GetComponent<TimeOfDayComponent>();
                 const auto* geo = GeoReference::FindReference(scene);
-                const u32 speed = EffectiveSpeed(pacing);
-                const bool daylightPreview = geo && (speed == Clock::kMaxSpeed || (pacing.Advancing && speed == 0));
-                const f32 targetHour = daylightPreview ? kFastPreviewHour : CalendarSolarHour(config, date, pacing);
+                // The shown sun follows the calendar's hour forward, never
+                // faster than a cap: at least speed 5's tempo (six game hours
+                // per real second) and twice the clock's own rate. Every
+                // numbered speed moves slower than that, so there the sun is
+                // the calendar's own hour, night included (D-13). An advance
+                // as fast as possible jumps days per frame, or ends inside one
+                // step: the sun then runs at the cap instead of strobing or
+                // cutting, and catches up with the calendar's hour afterwards.
+                const bool hostDriven = clock->Rate.DrivePace != kDriveOwnPace;
+                const bool asFastAsPossible = hostDriven ? clock->Rate.DrivePace == kDriveFastPace || clock->Rate.DriveLevel == 0
+                                                         : pacing.Advancing && pacing.AdvanceSpeed == 0;
+                const u32 speed = hostDriven ? clock->Rate.DriveLevel : EffectiveSpeed(pacing);
+                const f32 realSeconds = static_cast<f32>(RealMicroseconds(ts)) / static_cast<f32>(kMicrosPerSecond);
+                const f32 tempoHoursPerSecond = static_cast<f32>(Clock::RateOf(*clock, Clock::kMaxSpeed)) / 3600.0f;
+                const f32 calendarHoursPerSecond = asFastAsPossible || speed == 0 ? 0.0f : static_cast<f32>(Clock::RateOf(*clock, speed)) / 3600.0f;
                 const f32 shownHour = timeOfDay.m_TimeOfDayHours;
                 const bool continuing = clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
-                const bool ease = continuing && (daylightPreview || clock->Rate.SolarHandoff);
-                clock->Rate.SolarHandoff = daylightPreview;
-                f32 nextHour = targetHour;
-                if (ease)
+                f32 nextHour = CalendarSolarHour(config, date, pacing);
+                clock->Rate.SolarHandoff = false;
+                if (continuing)
                 {
-                    // Fast-forward shows daylight through the seasons. When
-                    // entering or leaving that view, follow the shorter arc
-                    // around the clock so one speed change is not a light cut.
-                    const f32 delta = std::remainder(targetHour - shownHour, 24.0f);
-                    const f32 step = kSolarHandoffHoursPerSecond * static_cast<f32>(RealMicroseconds(ts)) /
-                                     static_cast<f32>(kMicrosPerSecond);
-                    if (std::abs(delta) > step)
+                    const f32 step = std::max({ kSolarHandoffHoursPerSecond, tempoHoursPerSecond, 2.0f * calendarHoursPerSecond }) * realSeconds;
+                    const f32 ahead = std::fmod(nextHour - shownHour + 48.0f, 24.0f);
+                    // A hair behind the shown hour (rounding) is caught up.
+                    if (ahead > step && 24.0f - ahead > 1e-3f)
                     {
-                        nextHour = std::fmod(shownHour + std::clamp(delta, -step, step) + 24.0f, 24.0f);
+                        nextHour = std::fmod(shownHour + step, 24.0f);
                         clock->Rate.SolarHandoff = true;
                     }
                 }
