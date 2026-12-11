@@ -64,9 +64,10 @@ namespace OloEngine
         // Stop hosting the current lobby (closes discovery beacon).
         void CloseLobby();
 
-        // Discover lobbies. AllInterfaces broadcasts a probe on kDiscoveryPort to
+        // Discover lobbies. AllInterfaces broadcasts a probe to `discoveryPort` on
         // every local subnet (LAN discovery); Loopback sends it to 127.0.0.1 only
-        // and so finds lobbies hosted on this machine. Waits up to ~500 ms for
+        // and so finds lobbies hosted on this machine. `discoveryPort` must be a
+        // real port (0 is refused with a warning). Waits up to ~500 ms for
         // responses.
         // NOTE: This function blocks. Call from the network thread or a background
         // thread to avoid stalling the main loop.

@@ -271,7 +271,7 @@ namespace OloEngine
         m_InLobby = true;
         m_Ready = false;
 
-        // Open the discovery beacon socket bound to kDiscoveryPort
+        // Open the discovery beacon socket bound to discoveryPort
         SocketType sock = CreateNonBlockingUDPSocket();
         if (sock != kInvalidSocket)
         {
@@ -426,6 +426,14 @@ namespace OloEngine
 
         if (!callback)
         {
+            return;
+        }
+        if (discoveryPort == 0)
+        {
+            // 0 means "any free port" only when binding a beacon; a probe needs the
+            // port a beacon actually holds (NetworkLobby::GetDiscoveryPort).
+            OLO_CORE_WARN("[NetworkLobby] FindLobbies: discovery port 0 is not a port to probe; returning empty");
+            callback({});
             return;
         }
 

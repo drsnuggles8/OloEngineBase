@@ -305,12 +305,14 @@ namespace OloEngine
     }
 
     std::optional<std::string> FPlatformProcess::RunHiddenCaptureStdout(const std::string& commandLine,
-                                                                       [[maybe_unused]] u32 timeoutMs)
+                                                                        u32 timeoutMs)
     {
         // No console window to avoid here; stderr is discarded like the callers' old
-        // "2>/dev/null". The timeout is not enforced on Linux: popen has no handle to
-        // kill, and the callers run short git queries.
-        const std::string command = commandLine + " 2>/dev/null";
+        // "2>/dev/null". coreutils `timeout` enforces the deadline (exit 124 when it
+        // fires, a non-zero status like any other failure) and kills the command.
+        const u32 seconds = (timeoutMs + 999) / 1000;
+        const std::string command =
+            "timeout --kill-after=1 " + std::to_string(seconds == 0 ? 1 : seconds) + " " + commandLine + " 2>/dev/null";
         FILE* pipe = ::popen(command.c_str(), "r");
         if (!pipe)
         {

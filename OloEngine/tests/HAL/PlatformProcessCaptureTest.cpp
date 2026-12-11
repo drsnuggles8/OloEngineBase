@@ -33,15 +33,33 @@ TEST(PlatformProcessCapture, MissingProgramIsNullopt)
     EXPECT_FALSE(FPlatformProcess::RunHiddenCaptureStdout("olo-no-such-program-2007", 10000).has_value());
 }
 
-#ifdef OLO_PLATFORM_WINDOWS
 // A child that outlives the timeout is killed and reported as no answer, instead of
 // blocking the caller the way an endless _popen stream would.
 TEST(PlatformProcessCapture, TimeoutKillsTheChild)
 {
+#ifdef OLO_PLATFORM_WINDOWS
+    constexpr const char* kSlow = "ping -n 30 127.0.0.1";
+#else
+    constexpr const char* kSlow = "sleep 30";
+#endif
     const auto start = std::chrono::steady_clock::now();
-    const auto output = FPlatformProcess::RunHiddenCaptureStdout("ping -n 30 127.0.0.1", 300);
+    const auto output = FPlatformProcess::RunHiddenCaptureStdout(kSlow, 300);
     const auto elapsed = std::chrono::steady_clock::now() - start;
     EXPECT_FALSE(output.has_value());
-    EXPECT_LT(elapsed, std::chrono::seconds(10)) << "the 300 ms timeout did not stop a 30 s child";
+    EXPECT_LT(elapsed, std::chrono::seconds(10)) << "the timeout did not stop a 30 s child";
 }
+
+// A child that never stops writing is still cut off at the deadline.
+TEST(PlatformProcessCapture, TimeoutStopsAnEndlessWriter)
+{
+    // A shell loop: output is always waiting in the pipe, which is the case the
+    // read loop used to spin in without looking at the clock.
+#ifdef OLO_PLATFORM_WINDOWS
+    constexpr const char* kEndless = "for /l %i in (0,0,1) do @echo x";
+#else
+    constexpr const char* kEndless = "sh -c 'while :; do echo x; done'";
 #endif
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(FPlatformProcess::RunHiddenCaptureStdout(kEndless, 1500).has_value());
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(15));
+}

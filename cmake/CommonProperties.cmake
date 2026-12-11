@@ -296,17 +296,17 @@ function(olo_set_link_options target_name)
             $<$<CONFIG:Release>:/INCREMENTAL:NO>
             $<$<CONFIG:Release>:${_olo_release_debug_option}>
             $<$<CONFIG:Release>:/OPT:REF> # Remove unreferenced functions and data
-            # Identical COMDAT folding, except under ASan: cmake/Sanitizers.cmake turns it
-            # off with a directory-wide /OPT:NOICF, and this target-level flag comes later
+            # Identical COMDAT folding, except under ASan or fuzzing: cmake/Sanitizers.cmake
+            # and cmake/Fuzzing.cmake turn it off with a directory-wide /OPT:NOICF, and this target-level flag comes later
             # on the link line, so it used to win. lld-link then folded string literals
             # onto one address, and every ASan app (OloEditor, OloRuntime, OloServer)
             # aborted at startup with a bogus odr-violation or global-buffer-overflow
             # (issue #2007). The test binary never links through here, so CI's ASan job
             # did not see it.
-            $<$<AND:$<CONFIG:Release>,$<NOT:$<BOOL:${OLO_ENABLE_ASAN}>>>:/OPT:ICF>
+            $<$<AND:$<CONFIG:Release>,$<NOT:$<OR:$<BOOL:${OLO_ENABLE_ASAN}>,$<BOOL:${OLO_ENABLE_FUZZING}>>>>:/OPT:ICF>
             $<$<CONFIG:Dist>:/INCREMENTAL:NO>
             $<$<CONFIG:Dist>:/OPT:REF>
-            $<$<AND:$<CONFIG:Dist>,$<NOT:$<BOOL:${OLO_ENABLE_ASAN}>>>:/OPT:ICF>
+            $<$<AND:$<CONFIG:Dist>,$<NOT:$<OR:$<BOOL:${OLO_ENABLE_ASAN}>,$<BOOL:${OLO_ENABLE_FUZZING}>>>>:/OPT:ICF>
             # Suppress LNK4099 warnings for missing PDB files from third-party libraries
             # This is common when linking against precompiled libraries (like Mono) that
             # don't include debug information, and there's no way for us to fix it

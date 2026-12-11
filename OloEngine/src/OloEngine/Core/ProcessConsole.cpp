@@ -16,8 +16,9 @@ namespace OloEngine::ProcessConsole
 #ifdef OLO_PLATFORM_WINDOWS
     namespace
     {
-        // A redirect the parent set up: a file or a pipe. A console handle the
-        // shell passed down is not one; it is reopened like a missing handle.
+        // A redirect the parent set up: a file, a pipe, or a character device that is
+        // not a console (NUL). A console handle the shell passed down is not one; it
+        // is reopened like a missing handle.
         [[nodiscard]] bool IsRedirected(DWORD stdHandle)
         {
             const HANDLE handle = ::GetStdHandle(stdHandle);
@@ -26,7 +27,12 @@ namespace OloEngine::ProcessConsole
                 return false;
             }
             const DWORD type = ::GetFileType(handle);
-            return type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE;
+            if (type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE)
+            {
+                return true;
+            }
+            DWORD mode = 0;
+            return type == FILE_TYPE_CHAR && !::GetConsoleMode(handle, &mode);
         }
 
         // Point one CRT stream and its Win32 std handle at the console, unless the
