@@ -30,6 +30,7 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace Kestrel::Overlays
 {
@@ -388,19 +389,13 @@ namespace Kestrel::Overlays
             const auto planOf = [&](glm::vec2 local)
             { return a * local + b * heightAt(local) + t; };
             bool unplaced = false;
-            // Samples are absolute world centimetres; the terrain's transform is in the
-            // scene's rebased frame, so move each sample into it first. The local point
-            // whose surface lies at the sample's plan position is found by Newton's method
-            // on that map (a fixed-point iteration oscillates where the slope and the tilt
-            // together exceed one), each step backed off until it gets closer.
-            const auto toCell = [&](const PisteNetwork::Sample& sample)
+            // Newton's method on the plan map from a seed, each step halved until it gets
+            // closer (down to 2^-30 of it: near a cliff the map almost folds and a full step
+            // overshoots far). Returns the point and its plan residual in metres.
+            const auto newton = [&](glm::vec2 local, glm::vec2 target)
             {
-                const glm::vec3 absolute(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f);
-                const glm::vec3 rebased = scene.AbsoluteToRebased(absolute);
-                const glm::vec2 target(rebased.x, rebased.z);
-                glm::vec2 local = inverseA * (target - t);
                 f32 residual = glm::length(planOf(local) - target);
-                for (i32 i = 0; i < 32 && !(residual < 1e-3f); ++i)
+                for (i32 i = 0; i < 64 && !(residual < 1e-3f); ++i)
                 {
                     const glm::mat2 jacobian = planJacobian(local);
                     if (!(std::abs(glm::determinant(jacobian)) > 1e-12f))
@@ -409,7 +404,7 @@ namespace Kestrel::Overlays
                     f32 scale = 1.0f;
                     glm::vec2 next = local - delta;
                     f32 nextResidual = glm::length(planOf(next) - target);
-                    while (!(nextResidual < residual) && scale > 1.0f / 64.0f)
+                    while (!(nextResidual < residual) && scale > 0x1p-30f)
                     {
                         scale *= 0.5f;
                         next = local - scale * delta;
@@ -420,8 +415,56 @@ namespace Kestrel::Overlays
                     local = next;
                     residual = nextResidual;
                 }
-                // Within a centimetre in plan, or no surface point lies at this position
-                // without the surface overhanging itself in plan.
+                return std::pair{ local, residual };
+            };
+            // Samples are absolute world centimetres; the terrain's transform is in the
+            // scene's rebased frame, so move each sample into it first. The local point
+            // whose surface lies at the sample's plan position is found by Newton's method
+            // from the level guess; where that stalls, from where a fixed-point iteration
+            // gets to, then from the closest point of a coarse grid over the parcel. Only a
+            // residual still over a centimetre is an overhang: no surface point lies there
+            // without the surface folding over itself in plan.
+            const auto toCell = [&](const PisteNetwork::Sample& sample)
+            {
+                const glm::vec3 absolute(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f);
+                const glm::vec3 rebased = scene.AbsoluteToRebased(absolute);
+                const glm::vec2 target(rebased.x, rebased.z);
+                const glm::vec2 level = inverseA * (target - t);
+                auto [local, residual] = newton(level, target);
+                if (!(residual < 0.01f))
+                {
+                    glm::vec2 fixedPoint = level;
+                    for (i32 i = 0; i < 64; ++i)
+                        fixedPoint = inverseA * (target - t - b * heightAt(fixedPoint));
+                    if (const auto [found, error] = newton(fixedPoint, target); error < residual)
+                    {
+                        local = found;
+                        residual = error;
+                    }
+                }
+                if (!(residual < 0.01f))
+                {
+                    constexpr i32 kGrid = 64;
+                    glm::vec2 seed = local;
+                    f32 seedError = residual;
+                    for (i32 z = 0; z <= kGrid; ++z)
+                    {
+                        for (i32 x = 0; x <= kGrid; ++x)
+                        {
+                            const glm::vec2 candidate = parcel.Extent * glm::vec2(static_cast<f32>(x), static_cast<f32>(z)) / static_cast<f32>(kGrid);
+                            if (const f32 error = glm::length(planOf(candidate) - target); error < seedError)
+                            {
+                                seed = candidate;
+                                seedError = error;
+                            }
+                        }
+                    }
+                    if (const auto [found, error] = newton(seed, target); error < residual)
+                    {
+                        local = found;
+                        residual = error;
+                    }
+                }
                 if (!(residual < 0.01f))
                     unplaced = true;
                 return local * cellsPerMetre;

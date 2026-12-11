@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <set>
@@ -340,6 +341,20 @@ namespace Kestrel::Tests
     {
         ExpectARunAlongXInPlan(-45.0f, [](f32 z)
                                { return 256.0f - z; });
+    }
+
+    // Tilted 20 degrees with a cliff that nearly folds the plan map (nine rows, 240 m then
+    // 152.4 m): one plan point per position, near local z 40 m, but a Newton step from the
+    // flat guess overshoots so far that only a step under 1/64 of it gets closer.
+    TEST_F(KestrelOverlaysInPlan, RunCorridorsArePlacedWhereNewtonNeedsDeepDamping)
+    {
+        ExpectARunAlongXInPlan(20.0f, [](f32 z)
+                               {
+                                   constexpr std::array<f32, 9> kRows{ 240.0f, 240.0f, 240.0f, 240.0f, 152.4f, 152.4f, 152.4f, 152.4f, 152.4f };
+                                   const f32 at = std::clamp(z / 32.0f, 0.0f, 8.0f);
+                                   const auto row = std::min(static_cast<sizet>(at), sizet{ 7 });
+                                   return kRows[row] + (kRows[row + 1] - kRows[row]) * (at - static_cast<f32>(row));
+                               });
     }
 
     TEST(KestrelOverlayGrades, OnlyARankOrdersTwoGrades)
