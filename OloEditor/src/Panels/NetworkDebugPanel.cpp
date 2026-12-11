@@ -62,9 +62,21 @@ namespace OloEngine
                 static u16 serverPort = 27015;
                 ImGui::InputScalar("Port", ImGuiDataType_U16, &serverPort);
 
+                // Off: the server listens on 127.0.0.1 only, so a local test never
+                // raises the Windows Firewall prompt (issue #2007). On: every
+                // interface, for clients on other machines.
+                static bool acceptRemote = false;
+                ImGui::Checkbox("Accept LAN clients", &acceptRemote);
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("Off: listen on 127.0.0.1 only (this machine).\n"
+                                      "On: listen on all interfaces (other machines can connect).");
+                }
+
                 if (ImGui::Button("Start Server"))
                 {
-                    NetworkManager::StartServer(serverPort);
+                    NetworkManager::StartServer(serverPort, acceptRemote ? ENetworkBindScope::AllInterfaces
+                                                                         : ENetworkBindScope::Loopback);
                 }
 
                 ImGui::SameLine();

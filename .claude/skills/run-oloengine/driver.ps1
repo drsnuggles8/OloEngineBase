@@ -286,9 +286,10 @@ function Start-Editor {
         # is treated as a project path, so pass the flag verbatim.
         $psi.Arguments = "--rhi=$Rhi"
     }
-    # detached (launch): ShellExecute starts it in its own console so it
-    # survives this script exiting. inline (capture): inherit the console so
-    # the editor's log streams here, and we kill it ourselves before exiting.
+    # detached (launch): ShellExecute starts it outside this script's process
+    # tree so it survives this script exiting. inline (capture): a child we kill
+    # ourselves before exiting. The editor has no console window either way
+    # (Windows-subsystem link, #2007); its log is OloEngine.log, snapshotted per run.
     $psi.UseShellExecute = $detached
     return [System.Diagnostics.Process]::Start($psi)
 }

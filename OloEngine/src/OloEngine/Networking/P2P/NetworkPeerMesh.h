@@ -1,12 +1,14 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Networking/Core/NetworkBindScope.h"
 #include "OloEngine/Networking/Core/NetworkMessage.h"
 #include "OloEngine/Threading/Mutex.h"
 
 #include <steam/steamnetworkingsockets.h>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -85,9 +87,15 @@ namespace OloEngine
 
         // --- Transport (GNS) ---
 
-        // Start listening for incoming peer connections (host mode).
+        // Start listening for incoming peer connections (host mode). Loopback unless
+        // the caller asks for AllInterfaces (see ENetworkBindScope, issue #2007): a
+        // mesh whose peers are other machines must say so.
         // Returns false if GNS is unavailable.
-        bool StartListening(u16 port);
+        bool StartListening(u16 port, ENetworkBindScope scope = ENetworkBindScope::Loopback);
+
+        // The address the listen socket is bound to, as GNS reports it; nullopt when
+        // not listening.
+        [[nodiscard]] std::optional<SteamNetworkingIPAddr> GetListenAddress() const;
 
         // Establish a GNS connection to a specific peer by address.
         bool ConnectToPeer(u32 peerID, const std::string& address, u16 port);

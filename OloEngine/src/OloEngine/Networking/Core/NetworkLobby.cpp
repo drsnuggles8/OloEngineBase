@@ -252,7 +252,8 @@ namespace OloEngine
         }
     }
 
-    void NetworkLobby::CreateLobby(const std::string& name, u16 port, u32 maxPlayers)
+    void NetworkLobby::CreateLobby(const std::string& name, u16 port, u32 maxPlayers, ENetworkBindScope scope,
+                                   u16 discoveryPort)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -270,7 +271,7 @@ namespace OloEngine
         m_InLobby = true;
         m_Ready = false;
 
-        // Open the discovery beacon socket bound to kDiscoveryPort
+        // Open the discovery beacon socket bound to discoveryPort
         SocketType sock = CreateNonBlockingUDPSocket();
         if (sock != kInvalidSocket)
         {
@@ -280,19 +281,20 @@ namespace OloEngine
 
             sockaddr_in bindAddr{};
             bindAddr.sin_family = AF_INET;
-            bindAddr.sin_addr.s_addr = INADDR_ANY;
-            bindAddr.sin_port = htons(kDiscoveryPort);
+            bindAddr.sin_addr.s_addr = htonl(NetworkBindAddressIPv4(scope));
+            bindAddr.sin_port = htons(discoveryPort);
 
             if (bind(sock, reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) == kSocketError)
             {
-                OLO_CORE_WARN("[NetworkLobby] Failed to bind discovery beacon on port {} (error {})", kDiscoveryPort,
-                              GetLastSocketError());
+                OLO_CORE_WARN("[NetworkLobby] Failed to bind discovery beacon on UDP port {}, {} (error {})",
+                              discoveryPort, NetworkBindScopeDescription(scope), GetLastSocketError());
                 CloseSocketHandle(sock);
             }
             else
             {
                 m_DiscoverySocket = static_cast<u64>(sock);
-                OLO_CORE_INFO("[NetworkLobby] Discovery beacon active on UDP port {}", kDiscoveryPort);
+                OLO_CORE_INFO("[NetworkLobby] Discovery beacon active on UDP port {}, bound to {}",
+                              GetDiscoveryPort().value_or(discoveryPort), NetworkBindScopeDescription(scope));
             }
         }
         else
@@ -385,12 +387,53 @@ namespace OloEngine
         m_PlayerCountProvider = std::move(provider);
     }
 
-    void NetworkLobby::FindLobbies(std::function<void(const std::vector<LobbyInfo>&)> callback) const
+    std::optional<u32> NetworkLobby::GetDiscoveryBindAddress() const
+    {
+        if (m_DiscoverySocket == UINT64_MAX)
+        {
+            return std::nullopt;
+        }
+        sockaddr_in bound{};
+        socklen_t len = sizeof(bound);
+        if (getsockname(static_cast<SocketType>(m_DiscoverySocket), reinterpret_cast<sockaddr*>(&bound), &len) ==
+            kSocketError)
+        {
+            return std::nullopt;
+        }
+        return ntohl(bound.sin_addr.s_addr);
+    }
+
+    std::optional<u16> NetworkLobby::GetDiscoveryPort() const
+    {
+        if (m_DiscoverySocket == UINT64_MAX)
+        {
+            return std::nullopt;
+        }
+        sockaddr_in bound{};
+        socklen_t len = sizeof(bound);
+        if (getsockname(static_cast<SocketType>(m_DiscoverySocket), reinterpret_cast<sockaddr*>(&bound), &len) ==
+            kSocketError)
+        {
+            return std::nullopt;
+        }
+        return ntohs(bound.sin_port);
+    }
+
+    void NetworkLobby::FindLobbies(std::function<void(const std::vector<LobbyInfo>&)> callback,
+                                   ENetworkBindScope scope, u16 discoveryPort) const
     {
         OLO_PROFILE_FUNCTION();
 
         if (!callback)
         {
+            return;
+        }
+        if (discoveryPort == 0)
+        {
+            // 0 means "any free port" only when binding a beacon; a probe needs the
+            // port a beacon actually holds (NetworkLobby::GetDiscoveryPort).
+            OLO_CORE_WARN("[NetworkLobby] FindLobbies: discovery port 0 is not a port to probe; returning empty");
+            callback({});
             return;
         }
 
@@ -403,14 +446,18 @@ namespace OloEngine
             return;
         }
 
-        // Enable broadcast
-        int bcast = 1;
-        setsockopt(sock, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&bcast), sizeof(bcast));
+        const bool lan = scope == ENetworkBindScope::AllInterfaces;
+        if (lan)
+        {
+            int bcast = 1;
+            setsockopt(sock, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&bcast), sizeof(bcast));
+        }
 
-        // Bind to any port so we can receive responses
+        // Bind an ephemeral port to receive the responses on: every interface for
+        // LAN discovery, 127.0.0.1 for the loopback probe.
         sockaddr_in bindAddr{};
         bindAddr.sin_family = AF_INET;
-        bindAddr.sin_addr.s_addr = INADDR_ANY;
+        bindAddr.sin_addr.s_addr = htonl(NetworkBindAddressIPv4(scope));
         bindAddr.sin_port = 0;
         if (bind(sock, reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) == kSocketError)
         {
@@ -420,19 +467,31 @@ namespace OloEngine
             return;
         }
 
-        // Send the probe to the directed broadcast of every local subnet (plus
-        // limited broadcast as a fallback) so hosts on any attached interface
-        // can answer — not just the default route.
+        // LAN: send the probe to the directed broadcast of every local subnet (plus
+        // limited broadcast as a fallback) so hosts on any attached interface can
+        // answer — not just the default route. Loopback: 127.0.0.1 only.
         u8 probe[5];
         std::memcpy(probe, &kDiscoveryMagic, sizeof(u32));
         probe[4] = kProbeRequest;
 
-        for (const in_addr& target : CollectBroadcastTargets())
+        std::vector<in_addr> targets;
+        if (lan)
+        {
+            targets = CollectBroadcastTargets();
+        }
+        else
+        {
+            in_addr loopback{};
+            loopback.s_addr = htonl(NetworkBindAddressIPv4(ENetworkBindScope::Loopback));
+            targets.push_back(loopback);
+        }
+
+        for (const in_addr& target : targets)
         {
             sockaddr_in broadcastAddr{};
             broadcastAddr.sin_family = AF_INET;
             broadcastAddr.sin_addr = target;
-            broadcastAddr.sin_port = htons(kDiscoveryPort);
+            broadcastAddr.sin_port = htons(discoveryPort);
 
             sendto(sock, reinterpret_cast<const char*>(probe), sizeof(probe), 0,
                    reinterpret_cast<sockaddr*>(&broadcastAddr), sizeof(broadcastAddr));

@@ -34,6 +34,16 @@ set_target_properties(OloEditorCore PROPERTIES FOLDER "Applications")
 # Configure the OloEditor target using our common properties
 olo_configure_app(OloEditor)
 
+# No console window, in every config (issue #2007). Every log line already reaches
+# OloEditor/OloEngine.log and the editor's Console panel, so the window beside the
+# editor only cost screen space. /ENTRY:mainCRTStartup keeps the shared main() from
+# EntryPoint.h instead of WinMain. MSVC is true for both cl and clang-cl, and
+# lld-link takes the same flags. `--console` attaches one back at run time
+# (OloEngine/Core/ProcessConsole.h).
+if(WIN32 AND MSVC)
+    target_link_options(OloEditor PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+endif()
+
 # Set up common include directories
 olo_set_common_include_directories(OloEditor)
 

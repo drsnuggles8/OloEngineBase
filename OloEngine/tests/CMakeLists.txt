@@ -1533,6 +1533,7 @@ add_executable(OloEngine-Tests
 		# (MCP/McpPassTimings.h), no extra editor TU pulled in.
 		MCP/McpPassTimingsTest.cpp
 		Rendering/GpuTimingValidityTest.cpp
+		Rendering/BenchmarkCommitShaTest.cpp
 		Rendering/BenchmarkExportValidityTest.cpp
 		Rendering/PropertyTests/GpuTimingPoolEvidenceTest.cpp
 		Rendering/PropertyTests/RendererMemoryAccountingEvidenceTest.cpp

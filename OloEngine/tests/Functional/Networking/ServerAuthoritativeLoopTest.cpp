@@ -76,7 +76,7 @@ namespace
     // almost never contend), and linear-probe from there (a genuine clash — with the
     // other suites below, or with whatever else the CI box has open — still resolves
     // instead of failing).
-    constexpr u16 kPortRangeBase = 27200; // above NetworkIntegrationTest's 27099
+    constexpr u16 kPortRangeBase = 27200; // above NetworkIntegrationTest's 27100-27163
     constexpr u16 kPortRangeSpan = 600;
     constexpr i32 kMaxPortProbes = 64;
 

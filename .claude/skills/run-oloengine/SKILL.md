@@ -291,8 +291,10 @@ Start-Sleep 5; Stop-Process -Id $p.Id -Force
 Select-String "Listening on port" "$env:TEMP\oloserver.log"
 ```
 
-Expected: `[Server] Listening on port 7777` (defaults: port 7777, 64 players,
-60 Hz). Override with CLI args parsed by `ServerConfigSerializer::ParseCommandLine`.
+Expected: `[Server] Listening on port 7777, bound to 127.0.0.1 only ...` (defaults: port 7777,
+loopback, 64 players, 60 Hz). Override with CLI args parsed by
+`ServerConfigSerializer::ParseCommandLine`; `--bind any` listens on every interface, which raises
+the Windows Firewall prompt the first time a new binary path does it.
 
 ## Test
 
@@ -322,6 +324,7 @@ Useless from a non-interactive/disconnected session (no visible window to see).
 
 - **`SetForegroundWindow` from a background process is silently blocked by Windows.** So `-Method screen` (desktop BitBlt at the window rect) captures whatever is actually on top — in testing it grabbed the VS Code window sitting over OloEditor, not OloEditor. The driver defaults to `-Method print` (`PrintWindow` with `PW_RENDERFULLCONTENT`), which copies the window's *own* surface regardless of z-order/occlusion. Only use `-Method screen` if you've confirmed the "correct" OloEditor is the visible top-most window.
 - **The editor shows a warmup splash for loading shaders for ~10–25 s before the real dockspace UI renders.** Capturing too early gets the splash, not the editor. Default `-SettleSeconds 30` clears it. First launch is slowest (SPIR-V cross-compile + GL link of 42 PBR variants); later launches hit the mesh/shader cache and are faster.
+- **The editor has no console window** (Windows-subsystem link, #2007): read `OloEditor\OloEngine.log` (or the per-run snapshot), not a console. `--console` attaches one for a human watching live.
 - **`-Action launch` must detach the process** (the driver uses `UseShellExecute=$true` for it). An earlier version started the editor as a console child of the launching `pwsh`; when that `pwsh` exited, the editor died with it ("Renderer Memory Tracker shutdown" right after launch) and the follow-up `shot` found no window. `capture` is immune because one `pwsh` owns the whole launch→shot→kill sequence.
 - **Working directory must be `OloEditor\`.** Editor, runtime, and server resolve shaders, assets, and Mono assemblies relative to it. The driver sets this for you; the raw exe will fail to find shaders if run from elsewhere.
 - **The editor and server both write `OloEngine.log` to the cwd (`OloEditor\OloEngine.log`), truncating on open** — a server run clobbers the editor's log and vice-versa, and the *next* editor launch wipes the previous run's log. That's why the driver snapshots it to `shots\<name>.log` per run; for the server, use `-RedirectStandardOutput` instead of relying on the shared file.

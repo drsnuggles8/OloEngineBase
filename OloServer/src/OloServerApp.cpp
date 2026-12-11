@@ -38,7 +38,9 @@ namespace OloEngine
 
         void OnAttach() override
         {
-            OLO_CORE_INFO("[Server] Starting server on port {}", m_Config.Port);
+            OLO_CORE_INFO("[Server] Starting server on port {}, bound to {}{}", m_Config.Port,
+                          NetworkBindScopeDescription(m_Config.Bind),
+                          m_Config.Bind == ENetworkBindScope::Loopback ? " — pass --bind any to accept remote players" : "");
             OLO_CORE_INFO("[Server] Max players: {}", m_Config.MaxPlayers);
             OLO_CORE_INFO("[Server] Tick rate: {} Hz", m_Config.TickRate);
 
@@ -80,7 +82,7 @@ namespace OloEngine
                 return;
             }
 
-            if (!NetworkManager::StartServer(m_Config.Port))
+            if (!NetworkManager::StartServer(m_Config.Port, m_Config.Bind))
             {
                 Application::Get().CloseWithFailure("[Server] Failed to start network server on port " +
                                                     std::to_string(m_Config.Port) + " — aborting startup");
@@ -97,7 +99,8 @@ namespace OloEngine
             // does not mean 60 Hz of wire traffic.
             NetworkManager::SetSnapshotRate(m_Config.SnapshotRate);
 
-            OLO_CORE_INFO("[Server] Listening on port {} (snapshot rate {} Hz)", m_Config.Port, m_Config.SnapshotRate);
+            OLO_CORE_INFO("[Server] Listening on port {}, bound to {} (snapshot rate {} Hz)", m_Config.Port,
+                          NetworkBindScopeDescription(m_Config.Bind), m_Config.SnapshotRate);
         }
 
         void OnDetach() override

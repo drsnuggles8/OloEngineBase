@@ -7,6 +7,8 @@
 
 #include <steam/steamnetworkingsockets.h>
 
+#include <cstdlib>
+
 namespace OloEngine
 {
     FThread NetworkThread::s_Thread;
@@ -31,6 +33,19 @@ namespace OloEngine
 
         s_TickRateHz.store(tickRateHz, std::memory_order_release);
         s_Running.store(true, std::memory_order_release);
+
+        // An exit() that skips NetworkManager::Shutdown still destroys s_Thread, and
+        // FThread's destructor asserts on a thread that was never joined: in Debug a
+        // message box then blocks the exit forever. Mono's fatal handler does exactly
+        // that when mscorlib is missing (an app started from the wrong directory).
+        // Registered here, after the log and the named-thread manager exist, so it
+        // runs before they are torn down; after a normal Shutdown, Stop is a no-op.
+        // An exit() on the network thread itself is safe too: FThread::IsJoinable is
+        // false on the owning thread, so Stop does not join and the destructor does
+        // not assert.
+        static const bool s_StopRegisteredAtExit = std::atexit([]
+                                                               { NetworkThread::Stop(); }) == 0;
+        (void)s_StopRegisteredAtExit;
 
         s_Thread = FThread(
             "OloEngine::NetworkThread",
