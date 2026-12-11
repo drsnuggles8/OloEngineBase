@@ -54,9 +54,6 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        // A scene without an enabled clock draws its fog as authored.
-        Renderer3D::SetFogLightLevel(1.0f);
-
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         for (auto entity : view)
         {
@@ -84,6 +81,11 @@ namespace OloEngine
     void TimeOfDaySystem::Apply(Scene& scene)
     {
         OLO_PROFILE_FUNCTION();
+
+        // A scene without an enabled clock draws its fog as authored. Apply
+        // runs on the render path in Edit and Play alike, so this also clears
+        // the level a clock left behind when it is disabled or removed.
+        Renderer3D::SetFogLightLevel(1.0f);
 
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         for (auto entity : view)

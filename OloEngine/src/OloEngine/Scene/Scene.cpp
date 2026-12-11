@@ -67,6 +67,7 @@
 #include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/Renderer/TimeOfDaySky.h"
+#include "OloEngine/Core/MonotonicTime.h"
 #include "OloEngine/Renderer/ProceduralSky.h"
 #include "OloEngine/Renderer/StarNestSky.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
@@ -10355,7 +10356,11 @@ namespace OloEngine
                     TimeOfDaySky::Frame frame;
                     frame.ClockHours = static_cast<f64>(std::max(tod.m_DayOfYear, 1) - 1) * 24.0 +
                                        static_cast<f64>(tod.m_TimeOfDayHours);
-                    frame.RealSeconds = static_cast<f64>(Time::GetTime());
+                    // A double clock: the f32 seconds-since-start loses
+                    // milliseconds within a day of uptime. A mocked clock
+                    // (deterministic captures) is taken as it is.
+                    frame.RealSeconds = Time::HasMockTime() ? static_cast<f64>(Time::GetTime())
+                                                            : FMonotonicTimePoint::Now().ToSeconds();
                     frame.MinSpanHours = static_cast<f64>(tod.m_RebakeQuantumGameMinutes) / 60.0;
                     frame.InputsHash = inputsHash;
                     frame.Resolution = sky.m_CubemapResolution;
@@ -10365,6 +10370,8 @@ namespace OloEngine
                 else
                 {
                     // No time-of-day driver: the classic authored Preetham bake.
+                    // A clock that was turned off leaves no keyframes resident.
+                    sky.m_TimeOfDaySky.Release();
                     PreethamParameters params;
                     params.SunDirection = sky.m_SunDirection;
                     params.Turbidity = sky.m_Turbidity;

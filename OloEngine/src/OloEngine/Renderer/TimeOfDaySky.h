@@ -75,13 +75,13 @@ namespace OloEngine
         }
 
       private:
-        [[nodiscard]] Ref<EnvironmentMap> Bake(const AtmosphereSkyParameters& parameters, u32 resolution);
+        [[nodiscard]] Ref<EnvironmentMap> Bake(const AtmosphereSkyParameters& parameters, u32 resolution, u64 inputsHash);
         [[nodiscard]] Ref<EnvironmentMap> PresentFrame(const Frame& frame, const ParametersAt& parametersAt);
         // One stage of the next keyframe per frame while the clock runs: the
         // sky, then the irradiance, then the prefilter map. A whole bake in one
         // frame is a few milliseconds of GPU work at once, four times a second
         // at a fast clock; split, it is a third of that on three frames.
-        void AdvancePreparation(const Frame& frame, const ParametersAt& parametersAt);
+        void AdvancePreparation(const Frame& frame, const ParametersAt& parametersAt, bool bakedThisFrame);
         [[nodiscard]] bool EnsureTargets(u32 resolution);
         [[nodiscard]] bool RenderLiveSky(const AtmosphereSkyParameters& parameters);
 
@@ -101,7 +101,21 @@ namespace OloEngine
         Ref<UniformBuffer> m_SkyCameraUBO;
         Ref<UniformBuffer> m_SkyUBO;
         SkyBake::RenderTargets m_SkyTargets;
-        IBLPrecompute::CubemapBlendTargets m_BlendTargets;
+        // One per target: their mip sizes differ, so one cache would recreate
+        // its framebuffers on every blend.
+        IBLPrecompute::CubemapBlendTargets m_IrradianceBlendTargets;
+        IBLPrecompute::CubemapBlendTargets m_PrefilterBlendTargets;
+        // A blend that failed (its shader or a framebuffer missing) is not
+        // retried, nor its error logged again, until Reset.
+        bool m_BlendUnavailable = false;
+        // A keyframe bake that failed for these inputs is not retried until
+        // they change or Reset (the generator logs why, once).
+        bool m_BakeFailed = false;
+        u64 m_BakeFailedInputsHash = 0;
+        // The clock of the previous frame: keyframes are prepared only while
+        // it runs forward.
+        f64 m_PreviousClockHours = 0.0;
+        bool m_HasPreviousClock = false;
 
         // What the targets hold, so an unmoved clock re-renders nothing.
         u64 m_LiveSkyHash = 0;

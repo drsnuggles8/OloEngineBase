@@ -13,6 +13,7 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 
+#include <cmath>
 #include <limits>
 
 namespace OloEngine
@@ -20,7 +21,7 @@ namespace OloEngine
     TimeOfDaySky::TimeOfDaySky() = default;
     TimeOfDaySky::~TimeOfDaySky() = default;
 
-    Ref<EnvironmentMap> TimeOfDaySky::Bake(const AtmosphereSkyParameters& parameters, u32 resolution)
+    Ref<EnvironmentMap> TimeOfDaySky::Bake(const AtmosphereSkyParameters& parameters, u32 resolution, u64 inputsHash)
     {
         ++m_BakeCount;
         // Keyframes recur several times a second at a fast clock: no GPU wait
@@ -30,7 +31,14 @@ namespace OloEngine
         config.Recurring = true;
         config.SharedBRDFLut = m_BRDFLut;
         Ref<EnvironmentMap> baked = AtmosphereSky::Generate(parameters, resolution, config);
-        if (baked && !m_BRDFLut)
+        if (!baked)
+        {
+            m_BakeFailed = true;
+            m_BakeFailedInputsHash = inputsHash;
+            OLO_CORE_ERROR("TimeOfDaySky: the keyframe bake failed (see above); the time-of-day sky is not retried until its inputs change or Force Rebake");
+            return nullptr;
+        }
+        if (!m_BRDFLut)
             m_BRDFLut = baked->GetBRDFLutMap();
         return baked;
     }
@@ -38,6 +46,9 @@ namespace OloEngine
     void TimeOfDaySky::Reset()
     {
         m_Next = {};
+        m_BlendUnavailable = false;
+        m_BakeFailed = false;
+        m_HasPreviousClock = false;
         m_Schedule.Reset();
         m_Earlier.Reset();
         m_Later.Reset();
@@ -118,16 +129,27 @@ namespace OloEngine
         // of the time-of-day sky runs inside this scope.
         OLO_PERF_SCOPE_AUTO("TimeOfDaySky::Present");
 
+        // A bake that failed for these very inputs is not retried every frame.
+        if (m_BakeFailed && m_BakeFailedInputsHash == frame.InputsHash)
+            return nullptr;
+        m_BakeFailed = false;
+
+        const u64 bakesBefore = m_BakeCount;
         Ref<EnvironmentMap> presented = PresentFrame(frame, parametersAt);
-        AdvancePreparation(frame, parametersAt);
+        const bool movedForward = m_HasPreviousClock && frame.ClockHours > m_PreviousClockHours;
+        m_PreviousClockHours = frame.ClockHours;
+        m_HasPreviousClock = std::isfinite(frame.ClockHours);
+        if (movedForward)
+            AdvancePreparation(frame, parametersAt, m_BakeCount != bakesBefore);
         return presented;
     }
 
-    void TimeOfDaySky::AdvancePreparation(const Frame& frame, const ParametersAt& parametersAt)
+    void TimeOfDaySky::AdvancePreparation(const Frame& frame, const ParametersAt& parametersAt, bool bakedThisFrame)
     {
-        // Only while the clock runs forward, and once a first bake has made the
-        // BRDF table the prepared keyframe shares.
-        if (m_Next.Ready || !m_BRDFLut || !m_Later || m_Schedule.RateHoursPerSecond() <= 0.0)
+        // Only while the clock runs forward (the caller checks), never in a
+        // frame that already baked a keyframe whole, and once a first bake has
+        // made the BRDF table the prepared keyframe shares.
+        if (bakedThisFrame || m_Next.Ready || !m_BRDFLut || !m_Later || m_Schedule.RateHoursPerSecond() <= 0.0)
             return;
 
         ShaderLibrary& library = Renderer3D::GetShaderLibrary();
@@ -215,14 +237,14 @@ namespace OloEngine
         {
             case SkyKeyframeSchedule::Action::Restart:
                 m_Next = {};
-                m_Earlier = Bake(parametersAt(step.BakeHours), frame.Resolution);
+                m_Earlier = Bake(parametersAt(step.BakeHours), frame.Resolution, frame.InputsHash);
                 m_Later = m_Earlier;
                 break;
             case SkyKeyframeSchedule::Action::ExtendForward:
                 // The prepared keyframe (if any) was not ready or no longer fits.
                 m_Next = {};
                 m_Earlier = m_Later;
-                m_Later = Bake(parametersAt(step.BakeHours), frame.Resolution);
+                m_Later = Bake(parametersAt(step.BakeHours), frame.Resolution, frame.InputsHash);
                 break;
             case SkyKeyframeSchedule::Action::AdoptPrepared:
                 m_Earlier = m_Later;
@@ -232,7 +254,7 @@ namespace OloEngine
             case SkyKeyframeSchedule::Action::ExtendBackward:
                 m_Next = {};
                 m_Later = m_Earlier;
-                m_Earlier = Bake(parametersAt(step.BakeHours), frame.Resolution);
+                m_Earlier = Bake(parametersAt(step.BakeHours), frame.Resolution, frame.InputsHash);
                 break;
             case SkyKeyframeSchedule::Action::Keep:
                 break;
@@ -264,15 +286,24 @@ namespace OloEngine
         }
 
         const f32 factor = m_Schedule.BlendFactor();
+        if (m_BlendUnavailable)
+            return m_Later;
         if (!Math::BitwiseEqual(factor, m_BlendedFactor) || m_BlendedEarlier != m_Earlier.Raw() || m_BlendedLater != m_Later.Raw())
         {
             ShaderLibrary& library = Renderer3D::GetShaderLibrary();
             const bool irradiance = IBLPrecompute::BlendCubemaps(m_Earlier->GetIrradianceMap(), m_Later->GetIrradianceMap(), factor,
-                                                                 m_Irradiance, 1, library, m_BlendTargets);
-            const bool prefilter = IBLPrecompute::BlendCubemaps(m_Earlier->GetPrefilterMap(), m_Later->GetPrefilterMap(), factor,
-                                                                m_Prefilter, IBLPrecompute::PrefilterMipLevels, library, m_BlendTargets);
+                                                                 m_Irradiance, 1, library, m_IrradianceBlendTargets);
+            const bool prefilter = irradiance &&
+                                   IBLPrecompute::BlendCubemaps(m_Earlier->GetPrefilterMap(), m_Later->GetPrefilterMap(), factor,
+                                                                m_Prefilter, IBLPrecompute::PrefilterMipLevels, library, m_PrefilterBlendTargets);
             if (!irradiance || !prefilter)
+            {
+                // Logged once by BlendCubemaps; the keyframes show unblended,
+                // stepping as before, until Reset.
+                m_BlendUnavailable = true;
+                OLO_CORE_ERROR("TimeOfDaySky: the IBL blend is unavailable; the sky shows its keyframes unblended until Force Rebake");
                 return m_Later;
+            }
             m_BlendedFactor = factor;
             m_BlendedEarlier = m_Earlier.Raw();
             m_BlendedLater = m_Later.Raw();

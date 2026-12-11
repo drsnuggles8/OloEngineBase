@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Atmosphere/SkyKeyframeSchedule.h"
+#include "OloEngine/Math/Math.h"
 
 #include <algorithm>
 #include <cmath>
@@ -67,11 +68,15 @@ namespace OloEngine
                     }
                 }
             }
-            // A clock that is not finite was replaced above; a wall clock that
-            // went backwards starts the next sample from here.
-            m_HasSample = true;
-            m_LastClockHours = clockHours;
-            m_LastRealSeconds = realSeconds;
+            // A sample spans real time: a wall clock that did not move keeps
+            // the last sample, so the next one measures the clock's whole move
+            // over the whole time. One that went backwards starts anew here.
+            if (!m_HasSample || !Math::BitwiseEqual(realSeconds, m_LastRealSeconds))
+            {
+                m_HasSample = true;
+                m_LastClockHours = clockHours;
+                m_LastRealSeconds = realSeconds;
+            }
         }
 
         m_ClockHours = clockHours;
