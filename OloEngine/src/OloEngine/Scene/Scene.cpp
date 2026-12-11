@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <string_view>
 #include <unordered_set>
@@ -65,6 +66,7 @@
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
 #include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Renderer/AtmosphereSky.h"
+#include "OloEngine/Renderer/TimeOfDaySky.h"
 #include "OloEngine/Renderer/ProceduralSky.h"
 #include "OloEngine/Renderer/StarNestSky.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
@@ -10260,45 +10262,14 @@ namespace OloEngine
 
                 if (timeOfDay)
                 {
-                    // Quantize the clock to the rebake quantum so the hash —
-                    // and therefore the expensive 6-face + IBL bake — only
-                    // moves on those steps, never per frame (the sun's
-                    // continuous motion is carried by the directional light;
-                    // the baked sky follows in quantized steps).
-                    const f32 quantizedHours = Ephemeris::QuantizeTimeHours(
-                        timeOfDay->m_TimeOfDayHours, timeOfDay->m_RebakeQuantumGameMinutes);
-                    EphemerisInputs ephemerisIn;
-                    ephemerisIn.TimeOfDayHours = quantizedHours;
-                    ephemerisIn.DayOfYear = timeOfDay->m_DayOfYear;
-                    ephemerisIn.LatitudeDegrees = timeOfDay->m_LatitudeDegrees;
-                    ephemerisIn.NorthOffsetDegrees = timeOfDay->m_NorthOffsetDegrees;
-                    ephemerisIn.MoonPhase = timeOfDay->m_MoonPhase;
-                    ephemerisIn.MirrorAzimuth = timeOfDay->m_MirrorAzimuth;
-                    const SunMoonState quantized = Ephemeris::ComputeSunMoon(ephemerisIn);
-
-                    AtmosphereSkyParameters ap;
-                    ap.Day.SunDirection = quantized.SunDirection;
-                    ap.Day.Turbidity = sky.m_Turbidity;
-                    ap.Day.Exposure = timeOfDay->m_SkyExposureDay;
-                    ap.Day.SunIntensity = sky.m_SunIntensity;
-                    ap.Day.SunDiskSize = sky.m_SunDiskSize;
-                    ap.Day.ShowSunDisk = sky.m_ShowSunDisk;
-                    ap.MoonDirection = quantized.MoonDirection;
-                    ap.MoonDiskSize = timeOfDay->m_MoonDiskSize;
-                    ap.MoonIlluminatedFraction = quantized.MoonIlluminatedFraction;
-                    ap.MoonIntensity = 1.0f;
-                    ap.StarIntensity = timeOfDay->m_StarIntensity;
-                    ap.NightBlendFactor = Ephemeris::NightBlend(quantized.SunElevationRadians);
-                    ap.NightBrightness = timeOfDay->m_SkyExposureNight;
-                    // Sidereal-ish: the star dome rotates once per game day.
-                    ap.StarRotationRadians = quantizedHours / 24.0f * 2.0f * glm::pi<f32>();
-
-                    // Cloud tint for IBL/reflections (bucketed so it hash-gates
-                    // cleanly): coverage from the weather director's blend when
-                    // one is enabled, else the cloudscape's authored value. Only
-                    // the first cloudscape / weather entity is consulted (one
-                    // cloudscape drives the scene), so these are single lookups,
-                    // not loops.
+                    // Bake inputs other than the clock: the weather's cloud tint
+                    // for IBL/reflections (bucketed so it hash-gates cleanly),
+                    // from the weather director's blend when one is enabled,
+                    // else the cloudscape's authored value. Only the first
+                    // cloudscape / weather entity is consulted (one cloudscape
+                    // drives the scene).
+                    f32 cloudCoverage = 0.0f;
+                    f32 cloudWetness = 0.0f;
                     {
                         auto cloudView = m_Registry.view<CloudscapeComponent>();
                         if (auto cloudIt = cloudView.begin(); cloudIt != cloudView.end())
@@ -10318,18 +10289,78 @@ namespace OloEngine
                                         wetness = weather.m_Blended.CloudWetness;
                                     }
                                 }
-                                ap.CloudCoverage = std::round(std::clamp(coverage, 0.0f, 1.0f) * 20.0f) / 20.0f;
-                                ap.CloudWetness = std::round(std::clamp(wetness, 0.0f, 1.0f) * 10.0f) / 10.0f;
+                                cloudCoverage = std::round(std::clamp(coverage, 0.0f, 1.0f) * 20.0f) / 20.0f;
+                                cloudWetness = std::round(std::clamp(wetness, 0.0f, 1.0f) * 10.0f) / 10.0f;
                             }
                         }
                     }
 
-                    hash = AtmosphereSky::HashParameters(ap, sky.m_CubemapResolution);
-                    if (!sky.m_EnvironmentMap || hash != sky.m_LastBakeHash)
+                    // The sky at a continuous game hour: (day of year - 1) * 24
+                    // + hour of day. The keyframes ahead of the clock may fall on
+                    // the next day.
+                    const TimeOfDayComponent& tod = *timeOfDay;
+                    const auto parametersAt = [&tod, &sky, cloudCoverage, cloudWetness](f64 hours)
                     {
-                        baked = AtmosphereSky::Generate(ap, sky.m_CubemapResolution);
-                        bakeAttempted = true;
+                        const f64 dayIndex = std::floor(hours / 24.0);
+                        EphemerisInputs ephemerisIn;
+                        ephemerisIn.TimeOfDayHours = static_cast<f32>(hours - dayIndex * 24.0);
+                        ephemerisIn.DayOfYear = static_cast<i32>(std::fmod(std::fmod(dayIndex, 365.0) + 365.0, 365.0)) + 1;
+                        ephemerisIn.LatitudeDegrees = tod.m_LatitudeDegrees;
+                        ephemerisIn.NorthOffsetDegrees = tod.m_NorthOffsetDegrees;
+                        ephemerisIn.MoonPhase = tod.m_MoonPhase;
+                        ephemerisIn.MirrorAzimuth = tod.m_MirrorAzimuth;
+                        const SunMoonState state = Ephemeris::ComputeSunMoon(ephemerisIn);
+
+                        AtmosphereSkyParameters ap;
+                        ap.Day.SunDirection = state.SunDirection;
+                        ap.Day.Turbidity = sky.m_Turbidity;
+                        ap.Day.Exposure = tod.m_SkyExposureDay;
+                        ap.Day.SunIntensity = sky.m_SunIntensity;
+                        ap.Day.SunDiskSize = sky.m_SunDiskSize;
+                        ap.Day.ShowSunDisk = sky.m_ShowSunDisk;
+                        ap.MoonDirection = state.MoonDirection;
+                        ap.MoonDiskSize = tod.m_MoonDiskSize;
+                        ap.MoonIlluminatedFraction = state.MoonIlluminatedFraction;
+                        ap.MoonIntensity = 1.0f;
+                        ap.StarIntensity = tod.m_StarIntensity;
+                        ap.NightBlendFactor = Ephemeris::NightBlend(state.SunElevationRadians);
+                        ap.NightBrightness = tod.m_SkyExposureNight;
+                        // Sidereal-ish: the star dome rotates once per game day.
+                        ap.StarRotationRadians = ephemerisIn.TimeOfDayHours / 24.0f * 2.0f * glm::pi<f32>();
+                        ap.CloudCoverage = cloudCoverage;
+                        ap.CloudWetness = cloudWetness;
+                        return ap;
+                    };
+
+                    // Everything the bakes read besides the clock: the sky at a
+                    // fixed reference hour carries the authored sky, exposure,
+                    // cloud and resolution inputs, and the frame's own fields
+                    // follow. A change restarts the keyframes.
+                    u64 inputsHash = AtmosphereSky::HashParameters(parametersAt(0.0), sky.m_CubemapResolution);
+                    for (const f32 value : { tod.m_LatitudeDegrees, tod.m_NorthOffsetDegrees, tod.m_MoonPhase,
+                                             tod.m_MirrorAzimuth ? 1.0f : 0.0f })
+                    {
+                        u32 bits = 0;
+                        std::memcpy(&bits, &value, sizeof(bits));
+                        inputsHash = (inputsHash ^ bits) * 1099511628211ULL;
                     }
+                    inputsHash = inputsHash == 0 ? 1 : inputsHash; // 0 is the editor's "force a rebake"
+
+                    // The inspector's Force Rebake and a resolution change zero
+                    // the hash: drop the keyframes so the next frame bakes anew.
+                    TimeOfDaySky& timeline = sky.m_TimeOfDaySky.Get();
+                    if (sky.m_LastBakeHash == 0)
+                        timeline.Reset();
+
+                    TimeOfDaySky::Frame frame;
+                    frame.ClockHours = static_cast<f64>(std::max(tod.m_DayOfYear, 1) - 1) * 24.0 +
+                                       static_cast<f64>(tod.m_TimeOfDayHours);
+                    frame.RealSeconds = static_cast<f64>(Time::GetTime());
+                    frame.MinSpanHours = static_cast<f64>(tod.m_RebakeQuantumGameMinutes) / 60.0;
+                    frame.InputsHash = inputsHash;
+                    frame.Resolution = sky.m_CubemapResolution;
+                    sky.m_EnvironmentMap = timeline.Present(frame, parametersAt);
+                    sky.m_LastBakeHash = inputsHash;
                 }
                 else
                 {

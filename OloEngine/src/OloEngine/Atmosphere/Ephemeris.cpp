@@ -86,17 +86,6 @@ namespace OloEngine
                                         cosElev * std::cos(azimuth)));
     }
 
-    f32 Ephemeris::QuantizeTimeHours(f32 hours, f32 quantumGameMinutes)
-    {
-        const f32 wrapped = WrapHours(std::isfinite(hours) ? hours : 12.0f);
-        const f32 quantum = (std::isfinite(quantumGameMinutes) && quantumGameMinutes > 0.0f)
-                                ? quantumGameMinutes
-                                : 5.0f;
-        const f32 minutes = wrapped * 60.0f;
-        const f32 quantized = std::floor(minutes / quantum) * quantum;
-        return WrapHours(quantized / 60.0f);
-    }
-
     SunMoonState Ephemeris::ComputeSunMoon(const EphemerisInputs& inputs)
     {
         // Sanitize: every field can arrive from YAML / scripts / network.

@@ -7,6 +7,9 @@
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/UniformBuffer.h"
+
+#include <array>
 
 namespace OloEngine
 {
@@ -18,6 +21,18 @@ namespace OloEngine
     class IBLPrecompute
     {
       public:
+        // The roughness levels GeneratePrefilterMapAdvanced writes (mips 0 to 4,
+        // roughness 0 to 1); the levels below them stay unwritten.
+        static constexpr u32 PrefilterMipLevels = 5;
+
+        // What BlendCubemaps draws into, kept by its caller so a blend each
+        // frame reuses one framebuffer per mip size and one parameter block.
+        struct CubemapBlendTargets
+        {
+            std::array<Ref<Framebuffer>, 16> PerMip;
+            Ref<UniformBuffer> Params;
+        };
+
         // Release the lazily-created static cube mesh. Must run before the
         // graphics context dies: the mesh's vertex arrays are VMA
         // allocations, and a static Ref surviving into vmaDestroyAllocator
@@ -59,6 +74,15 @@ namespace OloEngine
                                                  const Ref<TextureCubemap>& prefilterMap,
                                                  ShaderLibrary& shaderLibrary,
                                                  const IBLConfiguration& config);
+        // Writes mix(from, to, factor) into `target` for mip levels
+        // [0, mipLevels) (issue #1993: a time-of-day sky blends the IBL maps of
+        // its two keyframe bakes). All three cubemaps share size and mip chain.
+        // Returns false, with an error logged, when the CubemapBlend shader or a
+        // target cannot be had; `target` is then left as it was.
+        [[nodiscard]] static bool BlendCubemaps(const Ref<TextureCubemap>& from, const Ref<TextureCubemap>& to, f32 factor,
+                                                const Ref<TextureCubemap>& target, u32 mipLevels,
+                                                ShaderLibrary& shaderLibrary, CubemapBlendTargets& targets);
+
         static void GenerateBRDFLutAdvanced(const Ref<Texture2D>& brdfLutMap,
                                             ShaderLibrary& shaderLibrary,
                                             const IBLConfiguration& config);
@@ -90,6 +114,9 @@ namespace OloEngine
         // full rationale.
         static void RenderToCubemap(const Ref<TextureCubemap>& cubemap, const Ref<Shader>& shader,
                                     const Ref<Mesh>& cubeMesh, u32 mipLevel = 0);
+        // The same into a caller's framebuffer of the mip's size.
+        static void RenderToCubemap(const Ref<TextureCubemap>& cubemap, const Ref<Shader>& shader,
+                                    const Ref<Mesh>& cubeMesh, u32 mipLevel, Ref<Framebuffer> framebuffer);
 
         // Render to texture helper
         static void RenderToTexture(const Ref<Texture2D>& texture, const Ref<Shader>& shader);

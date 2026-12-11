@@ -66,11 +66,6 @@ namespace OloEngine
                                                                      f32 azimuthRadians,
                                                                      f32 northOffsetRadians);
 
-        // Quantize a time-of-day to whole steps of `quantumGameMinutes` so the
-        // sky-bake parameter hash only moves on those steps (the no-per-frame-
-        // rebake acceptance criterion). Returns hours in [0, 24).
-        [[nodiscard]] static f32 QuantizeTimeHours(f32 hours, f32 quantumGameMinutes);
-
         // ── Lighting-drive curves (day → golden hour → twilight → night) ──
         // All pure functions of sun elevation so the whole light curve is
         // unit-testable without a scene.

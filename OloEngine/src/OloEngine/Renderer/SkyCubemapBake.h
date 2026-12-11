@@ -8,6 +8,8 @@ namespace OloEngine
     class TextureCubemap;
     class Shader;
     class UniformBuffer;
+    class Framebuffer;
+    class Mesh;
 
     namespace SkyBake
     {
@@ -32,5 +34,22 @@ namespace OloEngine
                                               Ref<Shader> shader,
                                               Ref<UniformBuffer> cameraUBO,
                                               Ref<UniformBuffer> skyUBO);
+
+        // What a repeated bake draws through, kept by the caller: a sky
+        // re-rendered every frame (TimeOfDaySky, issue #1993) reuses one
+        // framebuffer and cube mesh instead of allocating them per call.
+        struct RenderTargets
+        {
+            Ref<Framebuffer> FaceTarget;
+            Ref<Mesh> CubeMesh;
+        };
+
+        // The same bake through `targets`, filled on first use and re-made
+        // when the cubemap's size changes.
+        [[nodiscard]] bool RenderSkyToCubemap(Ref<TextureCubemap> cubemap,
+                                              Ref<Shader> shader,
+                                              Ref<UniformBuffer> cameraUBO,
+                                              Ref<UniformBuffer> skyUBO,
+                                              RenderTargets& targets);
     } // namespace SkyBake
 } // namespace OloEngine

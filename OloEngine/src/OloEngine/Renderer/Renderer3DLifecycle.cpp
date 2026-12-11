@@ -104,6 +104,7 @@ namespace
         "assets/shaders/IrradianceFromSH.glsl",
         "assets/shaders/IBLPrefilter.glsl",
         "assets/shaders/IBLPrefilterImportance.glsl",
+        "assets/shaders/CubemapBlend.glsl",
         "assets/shaders/BRDFIntegrationAdvanced.glsl",
         "assets/shaders/Skybox.glsl",
         "assets/shaders/Skybox_GBuffer.glsl",

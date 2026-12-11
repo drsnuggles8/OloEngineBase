@@ -1,0 +1,59 @@
+# Time-of-day sky: keyframe bakes and the blend between them
+
+How a `ProceduralSkyComponent` driven by a `TimeOfDayComponent` follows a moving clock without
+lighting steps (issue #1993). The code is `Scene::LoadAndRenderSkybox`,
+`Renderer/TimeOfDaySky.{h,cpp}` and `Atmosphere/SkyKeyframeSchedule.{h,cpp}`.
+
+## What the frame shows
+
+- **The sky the camera sees** is the `AtmosphereSky` shader rendered into the sky's cubemap at the
+  clock's own time, every frame the clock moves. That is six faces at the component's
+  `CubemapResolution`, so the sun, moon and stars move continuously and never show twice.
+- **The ambient light** (the irradiance and prefilter maps) needs a convolution that costs
+  milliseconds. It is baked at **keyframes**, and the frame shows a GPU blend of the two keyframes
+  around the clock (`IBLPrecompute::BlendCubemaps`, `CubemapBlend.glsl`, every face and every
+  roughness level). Between keyframes the ambient light is linear in time; across a keyframe it is
+  continuous.
+- **On a keyframe** (the first frame, a paused clock that has not moved since) the keyframe's own
+  bake is shown unchanged.
+
+## When it bakes
+
+`SkyKeyframeSchedule` keeps one keyframe at or behind the clock and one ahead of it. When the clock
+passes the later one, it becomes the earlier and a new one is baked a **span** further on.
+
+- The span is the component's `RebakeQuantumGameMinutes` (the least game time between bakes),
+  widened so that bakes come at most once per `kMinRealSecondsBetweenBakes` (0.25 s) of real time
+  at the clock's measured rate, and at least two frames apart. A faster clock blends across more
+  game time; it does not bake more often.
+- A clock that jumps out of the bracket (an editor scrub, a load, a year wrap), a change to any
+  other bake input (sky parameters, exposure, latitude, north offset, moon phase, cloud tint,
+  resolution) and the inspector's **Force Rebake** restart the pair with one bake at the clock.
+- A copy of the component (Play mode, an undo snapshot) starts with no keyframes and bakes its own:
+  the blend writes its textures in place, so two scenes never share them.
+
+| clock | span | bakes per real second |
+|---|---|---|
+| paused | none after the first | 0 |
+| 60x (KESTREL speed 1), quantum 10 min | 10 game minutes | 0.1 |
+| 3600x (speed 4) | 15 game minutes | 4 |
+| 21600x (speed 5) | 1.5 game hours | 4 |
+
+## Cost
+
+Per frame while the clock moves: one six-face sky render at `CubemapResolution` plus its mip
+chain, and the blend of the 32x32 irradiance map and the five 128x128-and-down prefilter levels.
+Per keyframe: one full `AtmosphereSky::Generate` (cubemap, irradiance, prefilter and BRDF table).
+The figures measured for #1993 are in its pull request.
+
+## Verifying it
+
+- `SkyKeyframeScheduleTest` pins the schedule on the CPU: the clock stays between its keyframes,
+  bakes respect the real-time floor at speeds 1, 4 and 5, and a keyframe change does not jump.
+- `ProceduralSkyBakeTest.BlendCubemapsWritesTheMixOfItsSourcesOnEveryFaceAndLevel` and
+  `ProceduralSkyBakeTest.TimeOfDaySkyShowsAKeyframeAsItIsAndBlendsBetweenTwo` pin the GPU blend on
+  both backends.
+- `AllPaths/TimeOfDaySkyEvidence.*` runs dusk at 3600x on every rendering path, writes
+  `TimeOfDaySky_<Backend>_<Path>_<hhmm>.png` and asserts no frame's change dwarfs the mean.
+- Smoothness over time is judged by eye from a live frame sequence; a per-frame colour-change
+  metric supports that review and never replaces it.

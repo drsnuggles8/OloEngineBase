@@ -1,0 +1,103 @@
+#pragma once
+
+#include "OloEngine/Atmosphere/SkyKeyframeSchedule.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/AtmosphereSky.h"
+#include "OloEngine/Renderer/IBLPrecompute.h"
+#include "OloEngine/Renderer/SkyCubemapBake.h"
+
+#include <functional>
+
+namespace OloEngine
+{
+    class EnvironmentMap;
+    class Texture2D;
+    class TextureCubemap;
+    class UniformBuffer;
+
+    // The environment a time-of-day sky presents each frame (issue #1993).
+    //
+    // The sky the camera sees is re-rendered from the analytic AtmosphereSky
+    // shader at the clock's own time whenever the clock moves: that is six
+    // small faces, so the sun, moon and stars move continuously and never
+    // ghost. The irradiance and prefilter maps need a convolution that costs
+    // milliseconds, so they are baked at the keyframes SkyKeyframeSchedule
+    // picks and blended on the GPU between the two around the clock.
+    //
+    // Exactly on a keyframe (the first frame, a paused clock that has not moved
+    // since its restart) the keyframe's own bake is presented unchanged, which
+    // is what the old quantized bake showed at the same time.
+    class TimeOfDaySky : public RefCounted
+    {
+      public:
+        TimeOfDaySky();
+        ~TimeOfDaySky() override;
+
+        struct Frame
+        {
+            f64 ClockHours = 0.0;   // continuous game hours: (day of year - 1) * 24 + hour
+            f64 RealSeconds = 0.0;  // monotonic wall clock
+            f64 MinSpanHours = 0.0; // the authored rebake quantum, in game hours
+            u64 InputsHash = 0;     // every bake input other than the clock
+            u32 Resolution = 256;   // sky cubemap face size
+        };
+
+        // The sky parameters at a continuous game hour.
+        using ParametersAt = std::function<AtmosphereSkyParameters(f64 hours)>;
+
+        // Bakes what the schedule asks for, then returns the environment map to
+        // bind this frame. Null only when no bake has succeeded yet.
+        [[nodiscard]] Ref<EnvironmentMap> Present(const Frame& frame, const ParametersAt& parametersAt);
+
+        // Forget the keyframes: the next Present restarts with one bake.
+        void Reset();
+
+        [[nodiscard]] const SkyKeyframeSchedule& GetSchedule() const
+        {
+            return m_Schedule;
+        }
+        // Keyframe bakes taken since construction (diagnostics and tests).
+        [[nodiscard]] u64 GetBakeCount() const
+        {
+            return m_BakeCount;
+        }
+        // Frames that re-rendered the live sky or re-blended the IBL.
+        [[nodiscard]] u64 GetBlendCount() const
+        {
+            return m_BlendCount;
+        }
+
+      private:
+        [[nodiscard]] Ref<EnvironmentMap> Bake(const AtmosphereSkyParameters& parameters, u32 resolution);
+        [[nodiscard]] bool EnsureTargets(u32 resolution);
+        [[nodiscard]] bool RenderLiveSky(const AtmosphereSkyParameters& parameters);
+
+        SkyKeyframeSchedule m_Schedule;
+        Ref<EnvironmentMap> m_Earlier;
+        Ref<EnvironmentMap> m_Later;
+        Ref<Texture2D> m_BRDFLut; // shared by every keyframe after the first
+
+        // What the blend writes, owned here so the handles the frame binds stay
+        // stable while the clock runs.
+        Ref<TextureCubemap> m_Sky;
+        Ref<TextureCubemap> m_Irradiance;
+        Ref<TextureCubemap> m_Prefilter;
+        Ref<EnvironmentMap> m_Presented;
+        u32 m_TargetResolution = 0;
+
+        Ref<UniformBuffer> m_SkyCameraUBO;
+        Ref<UniformBuffer> m_SkyUBO;
+        SkyBake::RenderTargets m_SkyTargets;
+        IBLPrecompute::CubemapBlendTargets m_BlendTargets;
+
+        // What the targets hold, so an unmoved clock re-renders nothing.
+        u64 m_LiveSkyHash = 0;
+        f32 m_BlendedFactor = -1.0f;
+        const EnvironmentMap* m_BlendedEarlier = nullptr;
+        const EnvironmentMap* m_BlendedLater = nullptr;
+
+        u64 m_BakeCount = 0;
+        u64 m_BlendCount = 0;
+    };
+} // namespace OloEngine

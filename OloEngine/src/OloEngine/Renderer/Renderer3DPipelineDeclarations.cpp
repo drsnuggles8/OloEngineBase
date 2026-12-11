@@ -183,7 +183,7 @@ namespace OloEngine
         // the IBL bake's attachments.
         declare("IBLPrecompute", IBLPrecompute::CubemapBakeAttachments(),
                 { "EquirectangularToCubemap", "IrradianceConvolutionAdvanced", "IBLPrefilter", "IBLPrefilterImportance",
-                  "IrradianceFromSH", "ProceduralSky", "AtmosphereSky", "StarNestSky" });
+                  "IrradianceFromSH", "ProceduralSky", "AtmosphereSky", "StarNestSky", "CubemapBlend" });
         declare("IBLPrecompute", IBLPrecompute::LutBakeAttachments(), { "BRDFIntegrationAdvanced" });
         declare("ImpostorBaker", ImpostorBaker::BakeAttachments(), { "Impostor_Bake" });
         declare("ReflectionProbeBaker", ReflectionProbeBaker::DistanceCaptureAttachments(), { "ReflectionProbe_Distance" });
