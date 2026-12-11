@@ -102,9 +102,11 @@ object. Until then a test or fixture binds the lift to a placed building as its 
 `Kestrel.Lifts`, one row per lift by ID: `LiftId`, `TypeKey`, `ConstructionObject`, `Built` (1 when the
 object exists) and `BuiltAt`,
 `Kind` (0 surface, 1 aerial), `State` (`Running`, `Closing`, `TestRun`, `Stopped`), `Cause`,
-`RatedPerHour`, `ActualPerHour` (boarded in the last 60 minutes), `QueueLength`, `QueueBeginners`,
-`WaitSeconds` (the expected wait of a rider joining now: the next carrier, then the seats the queue
-ahead needs at its loading shares), `OnLine`,
+`RatedPerHour`, `ActualPerHour` (boarded in the whole-minute buckets of the last 60 minutes: exact on
+the 60 s grid; at a sub-minute instant the oldest bucket counts whole), `QueueLength`, `QueueBeginners`,
+`WaitSeconds` (an estimate for a rider joining now: the next carrier, then the seats the queue ahead
+needs at its loading shares; the joining rider's own missed seats and the lift's loading credit are not
+counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
 `PowerWatts`.

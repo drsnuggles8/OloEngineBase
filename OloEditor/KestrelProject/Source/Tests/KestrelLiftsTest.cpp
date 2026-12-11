@@ -654,6 +654,15 @@ namespace Kestrel::Tests
     // A removed lifts record takes its rows with it.
     TEST_F(KestrelLifts, RemovingTheLiftsRecordClearsItsViews)
     {
+        // With no lift yet, only the policy row: it goes too.
+        auto empty = Scene::Create();
+        empty->SetRenderingEnabled(false);
+        StartWorld(*empty);
+        ASSERT_EQ(empty->GetGameState().Views.GetColumn<u32>(L::kPolicyView, "Staffing").size(), 1u);
+        Simulation::WorldEntity(*empty).RemoveComponent<KestrelLiftsComponent>();
+        empty->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_TRUE(empty->GetGameState().Views.GetColumn<u32>(L::kPolicyView, "Staffing").empty());
+
         StartWorld(*m_Scene);
         AddLift(*m_Scene, 170, "kestrel.lift.rope_tow", 0);
         ASSERT_EQ(m_Scene->GetGameState().Views.GetColumn<u64>(L::kView, "LiftId").size(), 1u);
@@ -795,8 +804,7 @@ namespace Kestrel::Tests
         refused([](L::Lift& broken)
                 {
                     broken.BeginnerPercent = 0xFFFF'FFFFu;
-                    broken.IntermediatePercent = 1;
-                }, "skill shares whose 32-bit sum wraps below 100");
+                    broken.IntermediatePercent = 1; }, "skill shares whose 32-bit sum wraps below 100");
         refused([](L::Lift& broken)
                 { broken.RiseMetres = 901; }, "a rise above the length");
         refused([](L::Lift& broken)

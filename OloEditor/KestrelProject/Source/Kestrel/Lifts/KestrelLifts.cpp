@@ -376,7 +376,7 @@ namespace Kestrel::Lifts
                 {
                     const u64 day = from - from % kSecondsPerDay;
                     const u64 opening = from <= day + config.LiftsOpenSecond ? day + config.LiftsOpenSecond
-                                                                              : day + kSecondsPerDay + config.LiftsOpenSecond;
+                                                                             : day + kSecondsPerDay + config.LiftsOpenSecond;
                     next = std::min(next, std::max(from, opening - opening % config.TickSeconds));
                 }
             }
@@ -715,8 +715,10 @@ namespace Kestrel::Lifts
             return it != lifts.BuiltAtCache.end() && it->Object == object ? std::optional<u64>(it->BuiltAt) : std::nullopt;
         }
 
-        // The expected wait of a rider joining now: the seats the queue ahead needs
-        // at its skills' loading shares, at the machine's carrier rate.
+        // An estimate of the wait of a rider joining now: the next carrier, then
+        // the seats the queue ahead needs at its skills' loading shares at the
+        // machine's carrier rate. The joining rider's own missed seats and the
+        // lift's current loading credit are not counted.
         u32 ExpectedWaitSeconds(const Lift& lift, const Machine& machine, bool disruption)
         {
             u64 seatHundredths = 0;
@@ -747,7 +749,7 @@ namespace Kestrel::Lifts
             if (!lifts)
             {
                 // The record is gone (removed in the inspector): so are its rows.
-                if (views.GetVersion(kView) != 0 && !views.GetColumn<u64>(kView, "LiftId").empty())
+                if (!views.GetColumn<u64>(kView, "LiftId").empty() || !views.GetColumn<u32>(kPolicyView, "Staffing").empty())
                 {
                     (void)views.BeginPublish(kView, 0);
                     (void)views.BeginPublish(kPolicyView, 0);
