@@ -85,11 +85,13 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
 9. **The card cell sets how far a card averages its lock (#1558).** A wide card reads the body's
    shadow across its ribbon (receiving no scene shadow recovered a third of the dog's step) and shows
-   its lock's mean tip, not its outer tips. At the 12 mm cell the adult dogs' cards were 7-9% darker
-   than their strands; at 9 mm both coverage and energy are within the 5% bar. **Size the cell by
-   the strands a card stands for, not by the dog.** The full-fur breeds (#1608, #1621: 1.6-2.0M
-   strands, over 100 strands a card at 9 mm) fell 5-10% short again at 9 mm; at 6 mm (60-70 a card,
-   the golden's 45 at 12 mm) Bernese and Samoyed are within 4% at every hand-over distance.
+   its lock's mean tip, not its outer tips. In the original measurements, a cell of `0.012` root-UV
+   units left the adult dogs' cards 7–9% darker than their strands. A cell of `0.009` met the 5%
+   coverage and energy limits. **Size the cell by the strands a card stands for.** For the full-fur
+   breeds (#1608, #1621) with 1.6–2.0 million strands, `0.009` gave over 100 strands per card
+   and fell 5–10% short. The earlier `0.006` cook measured within 4% at each stop
+   with 60–70 strands per card. The golden had 45 strands per card at `0.012`. The
+   [current measurements](#the-dogs-hand-over-held-1533) supersede that result.
    `tools/dog-authoring/set_card_tier.py` re-authors a committed archive's cell. Widening the fibre
    lobes by the members' tangent spread does not help: 0.25 rad moved the step 1.2%.
 
@@ -340,8 +342,8 @@ smallest threshold the policy keeps; 0 reads as unset and falls back to 256. Car
 and send 3.6-4.8% less light, inside the near ladder's 5% step bar.
 
 For #1879 the December 6 AMD showcase measured cards in both arms after a strand-cache
-demotion. With the actual tiers verified on OpenGL, the 6 mm archives gave first-stop energy
-ratios of 0.948 for Bernese and 0.946 for Samoyed. Re-cooking the card tier with 5 mm cells
+demotion. With the actual tiers verified on OpenGL, the `0.006` root-UV cells gave first-stop energy
+ratios of 0.948 for Bernese and 0.946 for Samoyed. Re-cooking the card tier with `0.005` cells
 raised those ratios to 0.971 and 0.959 respectively. All four stops per breed passed the
 original 5% coverage and energy limits. The base groom sections and bindings matched
 byte-for-byte in both cooks.
@@ -350,8 +352,8 @@ The split at 22 m is a record, printed only with `OLO_DOG_HANDOVER_SPLIT=1` (sin
 more holds). Cards over strands in energy (#1533's puppy): 0.960 shipped, 0.953 at kappa 0,
 0.941 without the sky, 1.110 with single scattering only, 0.985 unlit. Unshadowed, cards are darker
 than their strands in every lobe; the coat's self-shadow darkens the strands more, which offsets most
-of it. The adult dogs (#1558) broke that balance at the 12 mm cell (0.91-0.94); rule 9 is the fix,
-and the test now runs for every breed at the golden's distances scaled to the dog.
+of it. The adult dogs (#1558) broke that balance at a cell of `0.012` root-UV units (0.91–0.94).
+The test runs for every breed at the golden's distances scaled to the dog.
 
 ## What does not help
 

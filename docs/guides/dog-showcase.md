@@ -47,7 +47,7 @@ back at the origin.
    `build_dog_groom.py`, which grows the coat on the exported mesh and writes it as Alembic hair
    curves to `Models/Dog/Dog.abc`, beside the model: the coat's source, committed through Git LFS.
    Edit its card tier in place with `tools/dog-authoring/set_card_tier.py` rather than re-exporting
-   it. The golden's archive uses a 6 mm root-UV cell.
+   it. The golden's archive uses a cell of `0.006` root-UV units.
 2. **The cooked coat, its binding, the skin profiles and the scene**:
    `OLO_DOG_EXPORT=1 OloEngine-Tests --gtest_filter=DogShowcaseEvidenceTest.ExportsTheLiveScene`,
    run from `OloEditor/`. The fixture cooks the `.abc` with `AlembicGroomImporter`, binds it exactly

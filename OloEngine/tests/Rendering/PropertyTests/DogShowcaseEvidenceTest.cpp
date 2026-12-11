@@ -398,10 +398,8 @@ namespace OloEngine::Tests
                 // Never absolute; project-relative where the editor imports it, so
                 // its "Import as Groom" writes the bytes this ships.
                 options.ProvenancePath = rig.CoatSource;
-                // THE CARD TIER IS THE ARCHIVE'S (#1558): build_dog_groom.py writes the
-                // breed's -- a 1.2 cm root-UV cell for a subject seen close, where the
-                // horses' 5 cm default made one card of a cheek -- so the editor's
-                // "Import as Groom", which passes none, cooks this same coat.
+                // The archive authors the card cell and point count (#1558).
+                // Using that metadata matches the editor's "Import as Groom" cook.
                 options.BuildCardLod = true;
                 const auto imported = AlembicGroomImporter::Import(abc, options);
                 if (!imported.Succeeded())
@@ -6612,12 +6610,12 @@ namespace OloEngine::Tests
     // the sky, the multiple scattering, the fibre model and the scene shadow the
     // coat receives. Unshadowed, a card is darker than its strands in every
     // lobe; the coat's self-shadow darkens the strands more, which offsets most
-    // of it. On the adult dogs (#1558) the 12 mm card cell left the cards 7-9%
+    // of it. On the adult dogs (#1558), a cell of 0.012 root-UV units left the cards 7-9%
     // darker: a wide card reads the body's shadow across its ribbon (receiving
     // no scene shadow recovered a third of the step) and averages its lock's
-    // tips away. The 9 mm cell kept both within the bar on those coats; the
-    // full-fur breeds, over 100 strands a card at 9 mm, needed 6 mm in #1608
-    // and #1621. Their 5 mm cooks keep the current hand-over within the bar
+    // tips away. The 0.009 cell kept both within the bar on those coats. The
+    // full-fur breeds, over 100 strands a card at 0.009, needed 0.006 in #1608
+    // and #1621. Their 0.005 cooks keep the current hand-over within the bar
     // (#1879, groom-card-coverage.md).
     // =========================================================================
     void DogShowcaseEvidenceTest::TheCardHandOverStepsTheCoatWithinTheNearLaddersBar()
