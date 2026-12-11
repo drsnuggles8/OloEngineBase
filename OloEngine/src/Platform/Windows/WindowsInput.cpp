@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/ScopedGameplayInputCapture.h"
 
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/SyntheticInput.h"
@@ -72,11 +73,15 @@ namespace OloEngine
 
     void Input::OnCharTyped(const u32 codepoint)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return;
         s_TypedCharsPending.push_back(codepoint);
     }
 
     glm::vec2 Input::GetMouseScrollDelta()
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return {};
         return s_ScrollFrame;
     }
 
@@ -87,6 +92,8 @@ namespace OloEngine
 
     void Input::OnMouseScrolled(const f32 xOffset, const f32 yOffset)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return;
         if (std::isfinite(xOffset) && std::isfinite(yOffset))
         {
             s_ScrollPending += glm::vec2(xOffset, yOffset);
@@ -139,6 +146,8 @@ namespace OloEngine
 
     bool Input::IsKeyPressed(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         if (SyntheticInput::IsKeyDown(key))
             return true;
         auto* const window = TryGetGlfwWindow();
@@ -150,6 +159,8 @@ namespace OloEngine
 
     bool Input::IsKeyJustPressed(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         const auto k = static_cast<i32>(key);
         if (k < 0 || k >= s_MaxKeys)
         {
@@ -160,6 +171,8 @@ namespace OloEngine
 
     bool Input::IsKeyJustReleased(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         const auto k = static_cast<i32>(key);
         if (k < 0 || k >= s_MaxKeys)
         {
@@ -170,18 +183,24 @@ namespace OloEngine
 
     bool Input::WasKeyPressedSinceScriptTick(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         const auto k = static_cast<i32>(key);
         return k >= 0 && k < s_MaxKeys && s_PressedSinceScriptTick[k];
     }
 
     bool Input::WasKeyReleasedSinceScriptTick(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         const auto k = static_cast<i32>(key);
         return k >= 0 && k < s_MaxKeys && s_ReleasedSinceScriptTick[k];
     }
 
     void Input::OnKeyAction(const KeyCode key, const bool pressed)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return;
         const auto k = static_cast<i32>(key);
         if (k < 0 || k >= s_MaxKeys)
             return;
@@ -199,6 +218,8 @@ namespace OloEngine
 
     bool Input::IsMouseButtonPressed(const MouseCode button)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         if (SyntheticInput::IsMouseButtonDown(button))
             return true;
         auto* const window = TryGetGlfwWindow();

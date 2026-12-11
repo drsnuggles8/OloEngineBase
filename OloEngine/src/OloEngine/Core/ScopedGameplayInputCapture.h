@@ -1,0 +1,35 @@
+#pragma once
+
+#include "OloEngine/Core/Input.h"
+
+namespace OloEngine
+{
+    // An overlay can consume polled keyboard and mouse controls while simulation
+    // continues. Window events still reach the overlay's UI backend.
+    class ScopedGameplayInputCapture
+    {
+      public:
+        ScopedGameplayInputCapture()
+        {
+            ++s_Count;
+            Input::EndScriptTick();
+        }
+
+        ~ScopedGameplayInputCapture()
+        {
+            --s_Count;
+            Input::EndScriptTick();
+        }
+
+        ScopedGameplayInputCapture(const ScopedGameplayInputCapture&) = delete;
+        ScopedGameplayInputCapture& operator=(const ScopedGameplayInputCapture&) = delete;
+
+        [[nodiscard]] static bool IsActive()
+        {
+            return s_Count > 0;
+        }
+
+      private:
+        inline static u32 s_Count = 0;
+    };
+} // namespace OloEngine

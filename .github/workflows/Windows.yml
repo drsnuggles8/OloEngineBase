@@ -1132,6 +1132,24 @@ jobs:
           --verify test_results/kestrel-tests.xml
         exit $LASTEXITCODE
 
+    - name: Set up Python for the HTTPS fixture
+      id: feedback-python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+
+    - name: Verify feedback delivery and replay through the local HTTPS fixture
+      shell: pwsh
+      timeout-minutes: 5
+      env:
+        FEEDBACK_PYTHON: ${{ steps.feedback-python.outputs.python-path }}
+      run: |
+        & $env:FEEDBACK_PYTHON tools/feedback_service/test_kestrel_e2e.py `
+          --tests build/GameModule/KestrelProject/${{ env.BUILD_TYPE }}/Kestrel-Tests.exe `
+          --server bin/${{ env.BUILD_TYPE }}/OloServer/OloServer.exe `
+          --output test_results/kestrel-feedback
+        exit $LASTEXITCODE
+
     - name: Upload Kestrel-Tests results
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1140,6 +1158,8 @@ jobs:
         path: |
           test_results/kestrel-tests.xml
           test_results/kestrel-fixture/*.json
+          test_results/kestrel-feedback/*.json
+          test_results/kestrel-feedback/*.xml
         if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------

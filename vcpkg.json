@@ -12,7 +12,8 @@
     "entt",
     {
       "name": "cpp-httplib",
-      "default-features": false
+      "default-features": false,
+      "features": ["openssl"]
     },
     {
       "name": "gamenetworkingsockets",
