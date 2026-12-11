@@ -197,10 +197,13 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u64 PublishedConstruction = ~0ull;
 
-        // The gates of every lift the view was last published with, hashed: a gate
-        // can shut without the clock moving (a network edit while paused).
+        // The piste network's revision and the content fingerprint the view was
+        // last published with: a gate can shut, or a machine change, without the
+        // clock moving (a network edit or a content reload while paused).
         OLO_SERIALIZE(Skip)
-        u64 PublishedStatusHash = 0;
+        u64 PublishedNetwork = ~0ull;
+        OLO_SERIALIZE(Skip)
+        u64 PublishedContent = ~0ull;
 
         // The construction objects' build seconds, by ID, for the view, and the
         // construction revision they were read at.

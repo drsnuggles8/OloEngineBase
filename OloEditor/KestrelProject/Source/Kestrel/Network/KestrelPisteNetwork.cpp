@@ -84,6 +84,12 @@ namespace Kestrel::PisteNetwork
         return component ? &component->State : nullptr;
     }
 
+    u64 RevisionOf(const Scene& scene)
+    {
+        const auto* component = FindComponent<const KestrelPisteNetworkComponent>(scene);
+        return component ? component->Revision : 0;
+    }
+
     Graph Network::BuildGraph() const
     {
         Graph result;
@@ -316,7 +322,9 @@ namespace Kestrel::PisteNetwork
     void RegisterNetwork(GameModuleRegistry& registry)
     {
         registry.SetSaveGameSerializer<KestrelPisteNetworkComponent>([](FArchive& archive, KestrelPisteNetworkComponent& network)
-                                                                     { network.State.Serialize(archive); });
+                                                                     {
+                                                                         network.State.Serialize(archive);
+                                                                         ++network.Revision; });
         auto add = [&registry]<typename T>(std::string_view name, auto check, auto apply)
         {
             registry.AddCommand<T>(std::string(name), [check](const Scene& scene, const T& edit)
@@ -325,7 +333,10 @@ namespace Kestrel::PisteNetwork
                                        const Network empty;
                                        const auto reason = std::invoke(check, existing ? *existing : empty, edit);
                                        return reason.empty() ? GameCommandVerdict::Accept() : GameCommandVerdict::Refuse(std::string(reason)); }, [apply](Scene& scene, const T& edit)
-                                   { std::invoke(apply, Ensure(scene).State, edit); });
+                                   {
+                                       auto& network = Ensure(scene);
+                                       std::invoke(apply, network.State, edit);
+                                       ++network.Revision; });
         };
         auto check = [](const Network& network, const auto& edit)
         { return network.Check(edit); };
@@ -346,6 +357,9 @@ namespace Kestrel::PisteNetwork
                                            return content && ValidRatings(edit, *content)
                                                       ? GameCommandVerdict::Accept()
                                                       : GameCommandVerdict::Refuse("Select three loaded piste rating IDs from the same regional convention."); }, [](Scene& scene, const PisteEdit& edit)
-                                       { Ensure(scene).State.Apply(edit); });
+                                       {
+                                           auto& network = Ensure(scene);
+                                           network.State.Apply(edit);
+                                           ++network.Revision; });
     }
 } // namespace Kestrel::PisteNetwork

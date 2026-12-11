@@ -249,8 +249,8 @@ namespace Kestrel.UI
             if (lift.OperatingCostPerDay is long daily)
                 text.Append($"Operating cost {KestrelMoney.FormatMoney(daily)} per day\n");
             text.Append(lift.Staff is int staff ? $"Staff {Number(staff)}\n" : "Staff unavailable\n");
-            if (lift.PowerKilowatts is int power)
-                text.Append($"Power {Number(power)} kW\n");
+            if (lift.PowerKilowatts is float power)
+                text.Append($"Power {power.ToString(power < 10 ? "0.#" : "N0", s_Culture)} kW\n");
             text.Append($"Length {Number(lift.LengthM)} m, vertical {Number(lift.VerticalM)} m");
             return text.ToString();
         }

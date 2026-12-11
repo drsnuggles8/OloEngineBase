@@ -231,10 +231,11 @@ namespace Kestrel::Lifts
         {
             if (lift.CarrierPhaseMs >= machine.IntervalMs)
             {
-                // Only a save from other content can hold one: this world's machine
-                // never leaves a phase of a whole interval. Said, then reduced.
+                // The machine never leaves a phase of a whole interval; a save from
+                // other content or a content reload in a live world can. Said, then
+                // reduced modulo the interval.
                 if (!std::exchange(lifts.PhaseErrorReported, true))
-                    OLO_ERROR("[Kestrel.Lifts] Lift {} has a carrier phase of {} ms, past its {} ms interval; it is reduced to the interval.",
+                    OLO_ERROR("[Kestrel.Lifts] Lift {} has a carrier phase of {} ms, past its {} ms interval; it is reduced modulo the interval.",
                               lift.Id, lift.CarrierPhaseMs, machine.IntervalMs);
                 lift.CarrierPhaseMs %= machine.IntervalMs;
             }
@@ -257,7 +258,10 @@ namespace Kestrel::Lifts
                     }
                     lift.LoadCredit -= 100;
                     lift.WaitSecondsToday += passesAt - std::min(passesAt, front.Since);
-                    lift.Line.Add(Rider{ front.Id, passesAt + ride, front.Level });
+                    // FIFO by arrival: a machine that changed with the content (a
+                    // shorter unload, a faster rope) never lets a rider overtake.
+                    const u64 arrives = std::max(passesAt + ride, lift.OnLine() > 0 ? lift.Line.Last().Since : 0);
+                    lift.Line.Add(Rider{ front.Id, arrives, front.Level });
                     --lift.Queued[static_cast<u32>(front.Level)];
                     ++lift.QueueHead;
                     ++lift.BoardedToday;
@@ -570,7 +574,12 @@ namespace Kestrel::Lifts
                     return;
                 }
                 lifts.Staffing = static_cast<StaffingPolicy>(staffing);
+                // A load may land on a component that already holds lifts: start
+                // from fresh records, so no derived count or cache survives it.
+                lifts.Operated.Reset();
                 lifts.Operated.SetNum(static_cast<i32>(count));
+                lifts.BuiltAtCache.Reset();
+                lifts.BuiltAtRevision = ~0ull;
             }
             for (Lift& lift : lifts.Operated)
             {
@@ -674,15 +683,12 @@ namespace Kestrel::Lifts
             const u64 construction = site ? site->Revision : 0;
             const auto content = Content::ForScene(scene);
             const OperatingPhase phase = PhaseAt(scene, now);
-            // Every gate, O(lifts): a network edit can shut one while nothing else moves.
-            u64 statusHash = 0xcbf29ce484222325ull;
-            for (const Lift& lift : lifts->Operated)
-            {
-                const Status status = Evaluate(scene, *lifts, lift, MachineFor(content.Raw(), lift).has_value(), phase);
-                statusHash = (statusHash ^ (static_cast<u64>(status.State) << 32 | static_cast<u64>(status.Cause))) * 0x100000001b3ull;
-            }
+            // Everything a row reads: the lifts, the clock, the construction
+            // lifecycle, the network and the content. An idle frame stops here.
+            const u64 network = PisteNetwork::RevisionOf(scene);
+            const u64 fingerprint = content ? content->GetFingerprint().Value : 0;
             if (lifts->PublishedRevision == lifts->Revision && lifts->PublishedNow == now && lifts->PublishedConstruction == construction &&
-                lifts->PublishedStatusHash == statusHash && views.GetVersion(kView) != 0)
+                lifts->PublishedNetwork == network && lifts->PublishedContent == fingerprint && views.GetVersion(kView) != 0)
                 return;
             RefreshBuiltAt(scene, *lifts, construction);
             auto rows = views.BeginPublish(kView, static_cast<u32>(lifts->Operated.Num()));
@@ -753,7 +759,8 @@ namespace Kestrel::Lifts
             lifts->PublishedRevision = lifts->Revision;
             lifts->PublishedNow = now;
             lifts->PublishedConstruction = construction;
-            lifts->PublishedStatusHash = statusHash;
+            lifts->PublishedNetwork = network;
+            lifts->PublishedContent = fingerprint;
         }
 
         void DigestRiders(CanonicalHasher& hasher, const TArray<Rider>& riders, u32 head)
@@ -811,7 +818,8 @@ namespace Kestrel::Lifts
         const auto unload = type.GetInteger(kUnloadSeconds);
         const auto power = type.GetNumber(kPowerKilowatts);
         if (!kind || !capacity || !speed || !spacing || !rated || !energy || !maintenance || !unload || !power || !std::isfinite(*speed) ||
-            !std::isfinite(*spacing) || !std::isfinite(*power) || *speed <= 0.0 || *spacing <= 0.0)
+            !std::isfinite(*spacing) || !std::isfinite(*power) || *speed <= 0.0 || *spacing <= 0.0 || *power <= 0.0 || *unload < 0 ||
+            *unload > 120 || *capacity < 1 || *rated < 1 || *energy < 0 || *maintenance < 0)
             return std::nullopt;
         Machine machine;
         machine.Aerial = *kind == "Aerial";
@@ -823,7 +831,7 @@ namespace Kestrel::Lifts
         for (u32 skill = 0; skill < kSkillCount; ++skill)
         {
             const auto share = type.GetInteger(kLoading[skill]);
-            if (!share)
+            if (!share || *share < 1 || *share > 100)
                 return std::nullopt;
             machine.LoadingPercent[skill] = static_cast<u32>(*share);
         }

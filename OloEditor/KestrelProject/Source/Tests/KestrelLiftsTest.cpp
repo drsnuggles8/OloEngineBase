@@ -631,6 +631,24 @@ namespace Kestrel::Tests
             EXPECT_EQ(loaded.Operated[0].QueueLength(), 2u);
             EXPECT_EQ(loaded.Operated[0].Queue[0].Level, L::Skill::Beginner);
             EXPECT_EQ(loaded.Operated[0].Line[0].Since, 400u);
+            EXPECT_EQ(loaded.Operated[0].Queued, (std::array<u32, L::kSkillCount>{ 1, 0, 1 }));
+        }
+        {
+            // A load into a component that already holds lifts (the engine's
+            // AddDefault returns an existing one) starts from fresh records: no
+            // derived count or cache of the old lift survives it.
+            KestrelLiftsComponent existing = lifts;
+            existing.Operated[0].Queued = { 50, 7, 3 };
+            existing.Operated[0].CachedContent = 99;
+            existing.BuiltAtCache.Add({ 1, 2 });
+            existing.BuiltAtRevision = 4;
+            FMemoryReader reader(bytes);
+            info->SerializeSaveGame(reader, &existing);
+            ASSERT_FALSE(reader.IsError());
+            EXPECT_EQ(existing.Operated[0].Queued, (std::array<u32, L::kSkillCount>{ 1, 0, 1 }));
+            EXPECT_FALSE(existing.Operated[0].CachedContent.has_value());
+            EXPECT_TRUE(existing.BuiltAtCache.IsEmpty());
+            EXPECT_EQ(existing.BuiltAtRevision, ~0ull);
         }
 
         u32 savedVersion = 0;
@@ -680,8 +698,14 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         AddLift(*m_Scene, 115, "kestrel.lift.rope_tow", 0);
         RunUntil(*m_Scene, At(8, 45));
-        for (u32 rider = 0; rider < L::kMaxQueue; ++rider)
-            ASSERT_TRUE(L::Join(*m_Scene, 115, rider + 1, static_cast<L::Skill>(rider % 3))) << rider;
+        // Filled directly (a million Join calls would dwarf the suite), then the
+        // last two riders through the seam.
+        auto& lift = const_cast<L::Lift&>(LiftOf(*m_Scene, 115));
+        lift.Queue.SetNum(static_cast<i32>(L::kMaxQueue - 1));
+        for (u32 rider = 0; rider + 1 < L::kMaxQueue; ++rider)
+            lift.Queue[static_cast<i32>(rider)] = { rider + 1, At(8, 45), static_cast<L::Skill>(rider % 3) };
+        lift.Queued = { (L::kMaxQueue - 1 + 2) / 3, (L::kMaxQueue - 1 + 1) / 3, (L::kMaxQueue - 1) / 3 };
+        ASSERT_TRUE(L::Join(*m_Scene, 115, L::kMaxQueue, L::Skill::Expert));
         std::string reason;
         EXPECT_FALSE(L::Join(*m_Scene, 115, 0, L::Skill::Expert, &reason));
         EXPECT_NE(reason.find("queue is full"), std::string::npos) << reason;
@@ -695,7 +719,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
         EXPECT_EQ(StateDigest::Compute(*restored), before);
         restored->OnUpdateRuntime(Timestep{ 0.0f });
-        EXPECT_EQ(Published<u32>(*restored, 115, "QueueBeginners"), L::kMaxQueue / 3 + 1) << "the per-skill counts are rebuilt on load";
+        EXPECT_EQ(Published<u32>(*restored, 115, "QueueBeginners"), (L::kMaxQueue - 1 + 2) / 3) << "the per-skill counts are rebuilt on load";
     }
 
     // The lifts are in the digest: a rider in a queue changes it, and the part
