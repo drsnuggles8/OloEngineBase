@@ -20,9 +20,14 @@ Turning that choice off clears those previews and selections.
 The client saves the report and its selected attachments in
 `%LOCALAPPDATA%/KESTREL/FeedbackQueue` before attempting delivery. A confirmed receipt removes
 the local copy. Connection failures and rate limits leave the report queued. The form explains the
-result and offers **Retry a queued report** and **Delete a queued report**. Retrying preserves the
-report ID and attachment bytes. A definitive rejection, such as a report over the receiver limit,
-keeps the draft open so you can edit it and send it again. The local queue holds up to 16 reports.
+result and offers **Retry a queued report** and **Delete a queued report**. If the receipt is
+confirmed and the local copy cannot be removed, the form confirms delivery with a warning and
+the local copy still includes its attachments.
+
+Retrying preserves the report ID and attachment bytes. If the receiver rejects a new submission,
+the form keeps its draft open so you can edit it and send it again. If the receiver rejects a
+queued report on retry, you can delete the queued copy and start a fresh draft. The local queue
+holds up to 16 reports.
 
 ## Run a synthetic fixture
 
