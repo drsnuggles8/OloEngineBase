@@ -321,11 +321,13 @@ namespace Kestrel::Overlays
                 const glm::vec4 local = parcel.WorldToLocal * glm::vec4(scene.AbsoluteToRebased(absolute), 1.0f);
                 return glm::vec2(local.x, local.z) * cellsPerMetre;
             };
-            // A width is world centimetres; the field is in the terrain's local metres, so a
-            // scaled terrain converts it through its world-to-local scale (mean of x and z).
-            const f32 localPerWorld =
-                0.5f * (glm::length(glm::vec3(parcel.WorldToLocal[0])) + glm::length(glm::vec3(parcel.WorldToLocal[2])));
-            const f32 cellsPerWidthCm = 0.005f * localPerWorld * 0.5f * (cellsPerMetre.x + cellsPerMetre.y); // half width, cm to cells
+            // A width is world centimetres; widths and distances are measured in world metres
+            // through the map from a cell offset to the world's XZ plane, so a scaled
+            // (even non-uniformly) or rotated terrain paints the true width in every direction.
+            const glm::mat4 localToWorld = glm::inverse(parcel.WorldToLocal);
+            const glm::mat2 cellToWorld(glm::vec2(localToWorld[0].x, localToWorld[0].z) / cellsPerMetre.x,
+                                        glm::vec2(localToWorld[2].x, localToWorld[2].z) / cellsPerMetre.y);
+            constexpr f32 kHalfWidthMetresPerCm = 0.005f;
             for (const Painted& run : runs)
             {
                 const u8 classIndex = run.Class;
@@ -338,8 +340,8 @@ namespace Kestrel::Overlays
                     const auto& samples = corridor->second.Samples;
                     for (i32 i = 0; i + 1 < samples.Num(); ++i)
                     {
-                        PaintStrip(field, toCell(samples[i]), toCell(samples[i + 1]), static_cast<f32>(samples[i].Width) * cellsPerWidthCm,
-                                   static_cast<f32>(samples[i + 1].Width) * cellsPerWidthCm, classIndex);
+                        PaintStrip(field, toCell(samples[i]), toCell(samples[i + 1]), static_cast<f32>(samples[i].Width) * kHalfWidthMetresPerCm,
+                                   static_cast<f32>(samples[i + 1].Width) * kHalfWidthMetresPerCm, classIndex, cellToWorld);
                     }
                 }
             }

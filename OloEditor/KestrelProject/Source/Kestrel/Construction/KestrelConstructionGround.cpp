@@ -489,7 +489,10 @@ namespace Kestrel::Construction
                 // The cell's mean slope along each axis, from its four corners.
                 const f32 dx = 0.5f * ((heights[i + 1] - heights[i]) + (heights[i + stride + 1] - heights[i + stride])) * riseX;
                 const f32 dz = 0.5f * ((heights[i + stride] - heights[i]) + (heights[i + stride + 1] - heights[i + 1])) * riseZ;
-                const glm::vec3 normal = normalMatrix * glm::vec3(-dx, 1.0f, -dz);
+                // Normalised first, so a large uniform scale leaves a flat cell flat.
+                const glm::vec3 mapped = normalMatrix * glm::vec3(-dx, 1.0f, -dz);
+                const f32 mappedLength = glm::length(mapped);
+                const glm::vec3 normal = mappedLength > 0.0f && std::isfinite(mappedLength) ? mapped / mappedLength : glm::vec3(0.0f);
                 const f32 horizontal = std::sqrt(normal.x * normal.x + normal.z * normal.z);
                 // A normal at or past horizontal is a vertical or overhanging cell: steeper than any band.
                 percent[static_cast<i32>(z * cells + x)] =

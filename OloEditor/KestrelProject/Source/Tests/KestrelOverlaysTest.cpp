@@ -198,6 +198,47 @@ namespace Kestrel::Tests
         EXPECT_EQ(moved, 0) << "the corridors moved with the origin";
     }
 
+    // A run 20 m wide is painted 20 m wide in both directions on a terrain scaled 2:1.
+    TEST_F(KestrelOverlays, RunCorridorsKeepTheirWidthOnANonUniformlyScaledTerrain)
+    {
+        Entity terrain = *m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        terrain.GetComponent<TransformComponent>().Scale = { 2.0f, 1.0f, 1.0f }; // 512 x 256 m in the world
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });                              // propagate the world transform, as every frame does
+        const auto corridor = [&](Id first, Point a, Point b)
+        {
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ first, a, NodeKind::Access }));
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ first + 1, b, NodeKind::Access }));
+            CorridorEdit edit;
+            edit.Edge = Link{ first + 2, first, first + 1, 60, 20 };
+            edit.SampleCount = 2;
+            edit.Samples[0] = { a, 1'000, 2'000 };
+            edit.Samples[1] = { b, 0, 2'000 };
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, edit));
+        };
+        ASSERT_NO_FATAL_FAILURE(corridor(10, { 10'000, 2'000 }, { 10'000, 22'000 }));  // along z at x = 100 m
+        ASSERT_NO_FATAL_FAILURE(corridor(20, { 30'000, 15'000 }, { 48'000, 15'000 })); // along x at z = 150 m
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(1, "Along z", 12, kBlue, kBlue)));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(2, "Along x", 22, kBlue, kBlue)));
+
+        TerrainOverlayField field;
+        u64 id = 0;
+        std::string reason;
+        ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, field, id, reason)) << reason;
+        // The terrain is 256 m square locally: world metres per cell are 512 / W along x and 256 / H along z.
+        const f32 metresPerCellX = 512.0f / static_cast<f32>(field.Width);
+        const f32 metresPerCellZ = 256.0f / static_cast<f32>(field.Height);
+        u32 across = 0;
+        const auto rowZ = static_cast<u32>(120.0f / metresPerCellZ);
+        for (u32 x = 0; x < field.Width; ++x)
+            across += field.At(x, rowZ) != kTerrainOverlayNoData ? 1u : 0u; // only the corridor along z crosses z = 120 m
+        EXPECT_NEAR(static_cast<f32>(across) * metresPerCellX, 20.0f, 2.0f * metresPerCellX) << "a corridor along z, measured across x";
+        across = 0;
+        const auto columnX = static_cast<u32>(390.0f / metresPerCellX);
+        for (u32 z = 0; z < field.Height; ++z)
+            across += field.At(columnX, z) != kTerrainOverlayNoData ? 1u : 0u;
+        EXPECT_NEAR(static_cast<f32>(across) * metresPerCellZ, 20.0f, 2.0f * metresPerCellZ) << "a corridor along x, measured across z";
+    }
+
     TEST_F(KestrelOverlays, RunDifficultyFollowsTheNetworkAndSlopeDoesNot)
     {
         const u64 runs = Overlays::Revision(*m_Scene, Overlays::Kind::RunDifficulty);

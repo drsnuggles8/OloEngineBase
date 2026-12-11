@@ -268,6 +268,9 @@ namespace Kestrel.UI
         {
             Requested = overlay;
             Problem = null;
+            // The revision first: anything that changes while the field is built shows as a
+            // newer revision at the next poll, so the overlay is redrawn rather than left stale.
+            ulong revision = overlay == MapOverlay.None ? 0 : m_Source.Revision(overlay);
             OverlayDescription description = overlay == MapOverlay.None ? new OverlayDescription()
                                                                          : OverlayDescription.Parse(m_Source.Describe(overlay));
             if (overlay != MapOverlay.None)
@@ -303,7 +306,7 @@ namespace Kestrel.UI
             Active = overlay;
             Description = description;
             m_SinceCheck = 0;
-            m_ShownRevision = Active == MapOverlay.None ? 0 : m_Source.Revision(Active);
+            m_ShownRevision = Active == MapOverlay.None ? 0 : revision;
             ++Version;
         }
 

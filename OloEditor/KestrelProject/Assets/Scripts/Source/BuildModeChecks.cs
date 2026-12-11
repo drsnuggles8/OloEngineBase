@@ -126,9 +126,16 @@ namespace Kestrel
                 ? "Slope\n0\tsolid\t0 0 1\tUp to 25 %: Blue grade\n4\tdots\t0.5 0.1 0.7\tOver 100 %: steeper than any grade\n--"
                 : "Run difficulty\n--";
 
+            public bool ChangeWhileBuilding;
+
             public string GetField(MapOverlay overlay, out byte[] classes, out int width, out int height, out ulong terrain)
             {
                 ++Fields;
+                if (ChangeWhileBuilding)
+                {
+                    ChangeWhileBuilding = false;
+                    ++Rev;
+                }
                 classes = Refusal == null ? new byte[] { 0, 1, 1, TerrainOverlay.NoData } : null;
                 width = height = Refusal == null ? 2 : 0;
                 terrain = Refusal == null ? 77UL : 0;
@@ -241,6 +248,16 @@ namespace Kestrel
                         control.Description.Legend.Length == 0,
                     "an overlay that never reached the map is reported, with no legend rows");
             display.Lose = false;
+
+            // The state changes while the field is being built: the shown revision is the one
+            // read before the build, so the next poll sees the change and redraws.
+            source.ChangeWhileBuilding = true;
+            control.Set(MapOverlay.Slope);
+            int built = source.Fields;
+            control.Update(0.0f);
+            control.Update(0.0f);
+            control.Update(1.1f);
+            Require(source.Fields == built + 1, "a change during the build redraws the overlay at the next poll");
         }
 
         // Geometry only: economy is the module's refusal reason, never a fit.
