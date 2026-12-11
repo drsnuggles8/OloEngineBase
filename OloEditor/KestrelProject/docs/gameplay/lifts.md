@@ -1,0 +1,130 @@
+# Operated lifts: the machine, queues, gates, costs, views and save
+
+Status: technical contract of the native module (#1743), implemented 2026-12-11. It applies
+[G-07](guests-and-networks.md#g-07) (visible queues; skill mix and lift type set actual throughput; the
+disruption is toggleable), [AUD-21](guests-and-networks.md#aud-21) (scale evidence from the first lift
+work), [G-17](guests-and-networks.md#g-17) (camera, rendering and speed never change it) and the
+construction lifecycle of [construction transactions](construction-transactions.md#lifecycle). Every
+number in the lift content is a placeholder tunable; nothing here is human-playtested. Wind holds,
+breakdowns and repair are #1864's; guests are #1745's; staff are #1750's; lift construction is #1741's.
+
+**A lift is a machine with a queue at its bottom station: carriers pass the loading point at a fixed
+interval, each offers its seats to the front of the queue, and a rider takes a seat when its skill's
+loading share has added up to a whole seat.** Code: `Source/Kestrel/Lifts/` (`KestrelLifts.h` is the API).
+
+## The machine
+
+A `LiftType` definition (schema 3, [content definitions](../validation/content-definitions.md#lifttype))
+describes the machine. Per simulated tick (60 s), in integers only:
+
+| quantity | rule |
+|---|---|
+| carrier interval | `CarrierSpacing / RopeSpeed`, rounded once to whole milliseconds |
+| carriers in a tick | `(phase + 60 000 ms) / interval`; the remainder is the next tick's phase |
+| seats per carrier | `CarrierCapacity`, offered to the front of the queue in turn |
+| a seat taken | the lift's load credit gains the front rider's loading share (`BeginnerLoading`, `IntermediateLoading`, `ExpertLoading`, percent); at 100 the rider boards and 100 is spent, below it the seat leaves empty |
+| ride time | `ceil(LengthMetres / RopeSpeed)` seconds from the carrier's pass to the top station |
+| capacity | `CarrierCapacity x 3600 / interval` riders an hour; `RatedCapacity` is the catalogue figure the machine must deliver within 5 % |
+
+A queue of beginners with a 60 % share fills three seats in five. A mixed queue's throughput is the
+machine's capacity divided by the seats its riders need (`share_s / loading_s`, summed). The loading
+shares are G-07's disruption: `Kestrel.SetLiftLoadingDisruption` switches it off, and then every rider
+takes the seat offered. On is the designed default. The deterministic credit replaces a random draw per
+seat, so a test measures the exact rate and two runs never differ; whether that feels right is a
+playtest question.
+
+## Gates
+
+A lift runs when every gate is open. The first shut one, in this order, is its `Cause`:
+
+| cause | gate |
+|---|---|
+| `UnknownType` | its `LiftType` is in the world's pinned content |
+| `NotInNetwork` | its segment is a lift segment of the [piste network](piste-network.md) |
+| `NotBuilt` | its construction object exists |
+| `UnderConstruction` | the object is not red |
+| `TestRun` | the object is not yellow. A yellow lift is in state `TestRun`: no public riders, nobody may join, no running cost (the test run's cost is the construction test expense) |
+| `TemporaryClosure` | the object has no daily, weather or safety closure |
+| `NoOperators` | the staffing policy is satisfied |
+| `OutOfSeason`, `AfterHours` | the clock is in the operating day of the ski season |
+
+**Staffing.** The game requires operators, and staff do not exist until #1750, so no lift runs in a
+new game. `Kestrel.Test.SatisfyLiftStaffing` sets the explicit test-only `FixtureSatisfied` policy,
+logs a warning, and the `Kestrel.LiftPolicy` view publishes it. It is never a default. When #1750
+lands, an unstaffed lift stays at `NoOperators`.
+
+**The end of the day.** After the operating day the queue closes to newcomers and the lift, in state
+`Closing`, serves the riders already in it, then stops once its line is empty. It costs its running
+cost until then. A lift stopped by any other gate turns its queue away and unloads its line at once.
+
+## Riders
+
+A rider is an ID, a skill and a time: when it joined (in the queue) or when it arrives at the top
+(on the line). Queues and lines are FIFO. `Lifts::Join(scene, lift, rider, skill)` is the seam guests
+(#1745) join through; it is refused, with the cause, unless the lift is `Running`. The arrival hand-off
+back to the guest is #1745's to add; today the lift counts arrivals.
+
+Until guests exist, `Kestrel.Test.SetLiftDemand` drives a lift's queue: riders an hour, and the
+beginner and intermediate shares (experts are the rest). Owed fractions of a rider carry over, so
+the demand never drifts. Each tick's riders join at its start, beginners first.
+
+## Costs
+
+A running or closing lift accrues `EnergyCostPerHour` and `MaintenanceCostPerHour` per second of
+operation; whole minor units post every tick to the resort book as `Energy` and `Maintenance` expense
+([ledger](ledger.md#rules)), in the tick's month. The part below one minor unit carries over per lift,
+so an hour posts exactly the hourly rate. A refused posting stays owed (`UnpostedCost` in the policy
+view), is logged once and retried every tick.
+
+## Commands
+
+| command | payload | does |
+|---|---|---|
+| `Kestrel.RegisterLift` | segment, `LiftType` handle, construction object, length and rise in metres | registers a lift for operation. Refused for a type not in the content or not researched (the [research](research.md) reason), a segment that is not a lift segment, a missing construction object, a length outside 1 to 20 000 m, a rise above the length, or a segment already registered |
+| `Kestrel.RemoveLift` | lift | refused while riders queue or ride |
+| `Kestrel.SetLiftLoadingDisruption` | 1 or 0 | G-07's toggle |
+| `Kestrel.Test.SatisfyLiftStaffing` | 1 or 0 | test-only staffing policy |
+| `Kestrel.Test.SetLiftDemand` | lift, riders an hour, beginner and intermediate percent | the test rider source |
+
+The lift tool (#1741) issues `Kestrel.RegisterLift` once it has built the line and the construction
+object. Until then a test or fixture binds the lift to a placed building as its station.
+
+## State views
+
+`Kestrel.Lifts`, one row per lift by ID: `LiftId`, `TypeKey`, `ConstructionObject`, `BuiltAt`,
+`Kind` (0 surface, 1 aerial), `State` (`Running`, `Closing`, `TestRun`, `Stopped`), `Cause`,
+`RatedPerHour`, `ActualPerHour` (boarded in the last 60 minutes), `QueueLength`, `QueueBeginners`,
+`WaitSeconds` (the expected wait of a rider joining now, at the queue's loading shares), `OnLine`,
+`LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
+`SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour`.
+`Kestrel.LiftPolicy` has one row: `Staffing`, `LoadingDisruption`, `UnpostedCost`. The day's figures
+reset at midnight. The queue overlay (#1861) reads the same view.
+
+The HUD's services line reads them: lifts running, riders an hour against capacity, and the longest
+queue with its wait. The lift panel names the cause in words, including slow loading ("less skilled
+riders missed 18 % of the seats today") and demand above capacity. Condition (#1864), revenue per lift
+(none: passes are sold for the domain, #1751) and staff (#1750) show as unavailable.
+
+## Save and digest
+
+The lifts are a save-game block (format 1): the policy, then every lift with its demand, accumulators,
+queue, line, remainders, today's figures and the last hour's boardings. A save from another format, or
+one this module could not have written (out of order, a line not in arrival order, an accumulator out of
+range, a skill outside the enum, a rise above the length), refuses the whole load with an error. The
+[digest section](../validation/deterministic-core.md#the-state-digest) `Kestrel.Lifts` (digest version 13)
+covers the same fields. `KestrelReplayTest`'s `Lifts` scenario replays lift commands to the same
+digest at every speed, budget, camera and preset, and on the editor's fixed-step path.
+
+## Scale
+
+The `kestrel.cp1.lifts` [headless fixture](../validation/headless-fixture.md#lift-fixture) runs 48
+lifts of all four types at 110 % of their rated capacity with a mixed-skill queue for an operating
+day. `KestrelLiftsScale` runs it in `Kestrel-Tests`; the CPU per simulated hour comes from OloServer.
+
+## Open and not built
+
+- The tunables: every `LiftType` number (G-07's rate is experimental), the deterministic credit as
+  the loading model, the demand source's ordering, and whether running cost accrues while a lift
+  runs empty.
+- Load and unload times, mid-route falls on surface lifts (G-07) and a queue that guests leave.
+- Revenue per ride: passes are sold for the domain, not per lift ([economy](economy.md)).

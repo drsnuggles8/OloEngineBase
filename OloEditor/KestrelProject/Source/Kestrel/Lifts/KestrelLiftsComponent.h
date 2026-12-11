@@ -1,0 +1,174 @@
+#pragma once
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Scene/ComponentReflection.h"
+
+#include <array>
+
+namespace Kestrel::Lifts
+{
+    // How well a rider boards (G-07). Mirrored by RiderSkill in
+    // Assets/Scripts/Source/UI/ResortStateView.cs.
+    enum class Skill : u8
+    {
+        Beginner,
+        Intermediate,
+        Expert,
+        Count,
+    };
+    inline constexpr u32 kSkillCount = static_cast<u32>(Skill::Count);
+
+    // One rider in a queue (Since: the simulated second it joined) or on the
+    // line (Since: the simulated second it arrives at the top station).
+    struct Rider
+    {
+        u64 Id = 0;
+        u64 Since = 0;
+        Skill Level = Skill::Expert;
+    };
+
+    // Riders boarded in one simulated minute: the actual-throughput window.
+    struct MinuteCount
+    {
+        u64 Minute = 0; // simulated second / 60
+        u32 Riders = 0;
+    };
+
+    // One operated lift (issue #1743). Id is the lift's directed segment in the
+    // piste network; Type the LiftType definition's stable ID. Everything here is
+    // authoritative state: saved, digested and changed only by the lift commands
+    // and the lift clock listener (KestrelLifts.h).
+    struct Lift
+    {
+        u64 Id = 0;
+        OloEngine::FString Type;
+        u64 ConstructionObject = 0;
+        u32 LengthMetres = 0;
+        u32 RiseMetres = 0;
+        u64 RegisteredAt = 0;
+
+        // The test rider source (Kestrel.Test.SetLiftDemand), riders per hour
+        // and the beginner and intermediate shares in percent; experts are the rest.
+        u32 DemandPerHour = 0;
+        u32 BeginnerPercent = 0;
+        u32 IntermediatePercent = 0;
+        // Owed fractions of a rider per skill, in rider x 360 000 units
+        // (3 600 seconds x 100 percent), so demand never drifts.
+        std::array<u64, kSkillCount> DemandCredit{};
+
+        // Milliseconds since the last carrier passed the loading point.
+        u32 CarrierPhaseMs = 0;
+        // The front rider's boarding attempts so far, in percent of a seat (G-07).
+        u32 LoadCredit = 0;
+
+        // FIFO queues, consumed from their Head.
+        OloEngine::TArray<Rider> Queue;
+        u32 QueueHead = 0;
+        OloEngine::TArray<Rider> Line;
+        u32 LineHead = 0;
+
+        // Running cost owed below one minor unit, in minor-unit seconds (< 3 600).
+        u64 EnergyRemainder = 0;
+        u64 MaintenanceRemainder = 0;
+
+        // Since 00:00 today (reset by the Day event).
+        u64 BoardedToday = 0;
+        u64 DeliveredToday = 0;
+        u64 TurnedAwayToday = 0;
+        u64 SeatsOfferedToday = 0;
+        u64 SeatsMissedToday = 0;
+        u64 WaitSecondsToday = 0;
+        i64 CostToday = 0;
+
+        // Boardings in the minutes of the last hour that had any, oldest first.
+        OloEngine::TArray<MinuteCount> RecentMinutes;
+
+        [[nodiscard]] u32 QueueLength() const
+        {
+            return static_cast<u32>(Queue.Num()) - QueueHead;
+        }
+        [[nodiscard]] u32 OnLine() const
+        {
+            return static_cast<u32>(Line.Num()) - LineHead;
+        }
+    };
+
+    // Who runs the lifts. Staff are #1750's; until then no lift can open in the
+    // game. FixtureSatisfied is the explicit test-only policy the amendment of
+    // #1743 asks for, set only by Kestrel.Test.SatisfyLiftStaffing and shown as
+    // such in the lift view: never a default.
+    enum class StaffingPolicy : u8
+    {
+        Required,
+        FixtureSatisfied,
+    };
+} // namespace Kestrel::Lifts
+
+namespace OloEngine
+{
+    template<>
+    struct TIsTriviallyRelocatable<Kestrel::Lifts::Lift>
+    {
+        using Record = Kestrel::Lifts::Lift;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Record::Type)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::Queue)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::Line)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RecentMinutes)>;
+    };
+} // namespace OloEngine
+
+namespace Kestrel
+{
+    // The world's operated lifts (issue #1743). One per scene, on the world
+    // entity (Lifts::Ensure creates it on the first registration). Everything is
+    // runtime state, saved with a save-game and covered by the state digest; only
+    // the lift commands and the lift clock listener change it.
+    struct KestrelLiftsComponent
+    {
+        // Every registered lift, sorted by Id.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Lifts::Lift> Operated;
+
+        OLO_SERIALIZE(Skip)
+        Lifts::StaffingPolicy Staffing = Lifts::StaffingPolicy::Required;
+
+        // G-07's skill disruption: beginners and intermediates miss seats. The
+        // player may switch it off; on is the designed default.
+        OLO_SERIALIZE(Skip)
+        bool LoadingDisruption = true;
+
+        // The next ID the test rider source gives a rider.
+        OLO_SERIALIZE(Skip)
+        u64 NextTestRider = 1;
+
+        // Running cost the ledger refused, by account, retried every tick (minor units).
+        OLO_SERIALIZE(Skip)
+        i64 UnpostedEnergy = 0;
+        OLO_SERIALIZE(Skip)
+        i64 UnpostedMaintenance = 0;
+
+        // Changes with every change above. Not saved and not part of the state:
+        // it tells the view publisher whether to publish again.
+        OLO_SERIALIZE(Skip)
+        u64 Revision = 0;
+
+        // The publisher's bookkeeping: what the Kestrel.Lifts view was last
+        // published from. A lift's state also follows the clock and the
+        // construction lifecycle, so their changes publish again too.
+        OLO_SERIALIZE(Skip)
+        u64 PublishedRevision = ~0ull;
+        OLO_SERIALIZE(Skip)
+        u64 PublishedNow = ~0ull;
+        OLO_SERIALIZE(Skip)
+        u64 PublishedConstruction = ~0ull;
+
+        // Whether a ledger refusal or a missing view was already logged: the
+        // error is said once per occurrence, not every tick. Not state.
+        OLO_SERIALIZE(Skip)
+        bool PostingErrorReported = false;
+        OLO_SERIALIZE(Skip)
+        bool ViewErrorReported = false;
+    };
+} // namespace Kestrel

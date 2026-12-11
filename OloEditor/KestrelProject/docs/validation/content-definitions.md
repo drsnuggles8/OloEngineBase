@@ -27,11 +27,11 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 
 The five buildings are the values the build mode carried as C# literals before #1843, unchanged, except that the ski school now needs the Ski school technology (#1752); the First-aid hut (#1752) needs Mountain first aid. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
 
-The HUD marks lifts unavailable until native lift operation (#1743) supplies their state. The HUD seam fixture carries sample lift values for presenter tests. When a system first needs staffing or operating cost per lift type, they become `LiftType` fields with a schema version bump.
+Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the machine from the `LiftType` fields and the HUD reads its `Kestrel.Lifts` view. The HUD seam fixture carries sample lift values for presenter tests. Staffing per lift type becomes a field, with a schema version bump, when staff (#1750) need it.
 
 ### LiftType
 
-IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`.
+IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 3 (#1743 added the operated machine).
 
 | field | kind | rule |
 |---|---|---|
@@ -39,6 +39,10 @@ IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`.
 | `Kind` | enum `Surface`, `Aerial` | |
 | `CarrierCapacity` | integer 1–200 | passengers per tow bar, chair or cabin |
 | `RopeSpeed` | number 0.1–15 | metres per second |
+| `CarrierSpacing` | number 1–1000 | metres of rope between two carriers; with `RopeSpeed` it sets the carrier interval |
+| `RatedCapacity` | integer 1–10 000 | the catalogue's riders an hour, which the machine must deliver within 5 % under a saturated queue (`KestrelLifts.RatedCapacity*` tests) |
+| `BeginnerLoading`, `IntermediateLoading`, `ExpertLoading` | integer 1–100 | percent of offered seats a rider of that skill takes ([G-07](../gameplay/guests-and-networks.md#g-07)) |
+| `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer ≥ 0 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense |
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |
 

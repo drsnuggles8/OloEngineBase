@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -155,9 +156,10 @@ namespace Kestrel::World
         // leaves the scene as it found it.
         const auto rate = ReadOptional(data, "clock_rate", 1, 10'000'000);
         const auto month = ReadOptional(data, "clock_start_month", 1, 12);
+        const auto year = ReadOptional(data, "clock_start_year", 1900, 2100);
         const auto capital = ReadOptional(data, "opening_capital_minor", 0, 1'000'000'000);
-        if (const auto* existing = Clock::Find(scene); month && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
-            throw std::invalid_argument("clock_start_month applies to a clock that has not started");
+        if (const auto* existing = Clock::Find(scene); (month || year) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
+            throw std::invalid_argument("clock_start_month and clock_start_year apply to a clock that has not started");
 
         PrepareSimulation(scene, params.Seed);
         KestrelClockComponent& clock = Clock::Ensure(scene);
@@ -165,10 +167,15 @@ namespace Kestrel::World
             clock.Speed1Rate = static_cast<u32>(*rate);
         if (month)
             clock.StartMonth = static_cast<u32>(*month);
+        if (year)
+            clock.StartYear = static_cast<i32>(*year);
 
         OpenBook(scene, clock, capital);
         // The research record exists from the first instant, empty (#1752).
         (void)Research::Ensure(scene);
+        // So are the operated lifts, with no lift and the staffing policy the
+        // game requires (#1743).
+        (void)Lifts::Ensure(scene);
         // The site's ground is read at world start (the module's StartWorld, right
         // after this in Scene::OnRuntimeStart), once the scene's terrain is ready.
     }

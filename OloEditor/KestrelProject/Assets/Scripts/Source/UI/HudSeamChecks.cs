@@ -122,6 +122,7 @@ namespace Kestrel.UI
             BuildingStatusIsInWordsFromTheLifecycle();
             AdvanceTargetsBecomeOneCommandOnTheClocksCalendar();
             AdvanceStopConditionsAndRefusalsAreInWords();
+            LiftOperationIsInWordsAndMissingValuesAreSaid();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
         }
@@ -301,7 +302,7 @@ namespace Kestrel.UI
                 if (resort.Speed == SimSpeed.Paused)
                     resort.RequestSpeed(SimSpeed.Speed5); // resume after the breakdown stop
                 resort.Advance(1.0f);
-                long revenue = resort.FindLift(PlaceholderResort.ChairId).RevenueToday;
+                long revenue = resort.FindLift(PlaceholderResort.ChairId).RevenueToday.Value;
                 if (resort.Date.Day != lastDay)
                 {
                     resetAtMidnight |= revenue < lastRevenue;
@@ -357,7 +358,7 @@ namespace Kestrel.UI
                 resort.RequestSpeed(speed);
                 for (int i = 0; i < 100000 && resort.StopReason == null; ++i)
                     resort.Advance(frame);
-                return resort.FindLift(PlaceholderResort.ChairId).RevenueToday;
+                return resort.FindLift(PlaceholderResort.ChairId).RevenueToday.Value;
             }
 
             long slow = RevenueAtStop(SimSpeed.Speed1, 0.25f);
@@ -507,6 +508,29 @@ namespace Kestrel.UI
             dialog.Select(AdvanceTarget.NextMorning);
             Expect(!dialog.Submit(view, commands), "no clock, no advance");
             ExpectEqual("Cannot advance: the clock is unavailable", dialog.StatusText(view), "said in words");
+        }
+
+        // The native lift view (#1743): the HUD's statuses and causes come from the
+        // published state and cause, and a value the simulation does not produce is
+        // said to be unavailable, never shown as 0.
+        private static void LiftOperationIsInWordsAndMissingValuesAreSaid()
+        {
+            ExpectEqual(LiftStatus.Running, LiftCauses.Status(LiftOperation.Closing, LiftCause.AfterHours), "a lift serving its last queue runs");
+            ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.TestRun, LiftCause.TestRun), "a test run carries no public riders");
+            ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.Stopped, LiftCause.NoOperators), "no operators stops it");
+            ExpectEqual(LiftStatus.Closed, LiftCauses.Status(LiftOperation.Stopped, LiftCause.AfterHours), "after hours it is closed");
+            foreach (LiftCause cause in Enum.GetValues(typeof(LiftCause)))
+                Expect(cause == LiftCause.None || !string.IsNullOrEmpty(LiftCauses.Describe(cause)), $"cause {cause} is said in words");
+            string slow = LiftCauses.QueueCause(120, 540, 900, 1000, 400);
+            Expect(slow != null && slow.StartsWith("Slow loading: less skilled riders missed 40 %"), $"slow loading names its share: '{slow}'");
+            ExpectEqual("More riders arrive than the lift can carry", LiftCauses.QueueCause(120, 880, 900, 1000, 10), "demand above capacity");
+            ExpectEqual(null, LiftCauses.QueueCause(0, 300, 900, 1000, 0), "a lift with no queue and no lost seats has no queue cause");
+            ExpectEqual("No lifts built yet", HudFormat.LiftOperations(new List<ILiftView>()), "an empty lift list is a fact, not unavailable");
+
+            var resort = new PlaceholderResort(() => 0);
+            ILiftView chair = resort.FindLift(PlaceholderResort.ChairId);
+            Expect(HudFormat.LiftDetail(chair).Contains("Staff 5"), "the placeholder's staff still show");
+            Expect(!HudFormat.LiftDetail(chair).Contains("Running cost today"), "a running cost the view does not hold is left out");
         }
 
         private static void AdvanceStopConditionsAndRefusalsAreInWords()

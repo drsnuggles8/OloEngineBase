@@ -1,52 +1,88 @@
-# KESTREL lift type definitions (issue #1843). Schema: LiftType version 2,
+# KESTREL lift type definitions (issues #1843, #1743). Schema: LiftType version 3,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#lifttype.
 #
-# PLACEHOLDER VALUES. Research reads RequiresTech (the Kestrel.Unlocks view, #1752);
-# nothing builds lifts yet (#1741), and every number here is an unselected
-# tunable (OPEN_QUESTIONS.md: prices and technology dates remain tunable). They
-# exist so the schema and the fingerprint run on real data; the lift work
-# replaces them with balanced values.
+# The machine (#1743, docs/gameplay/lifts.md): a carrier passes the loading point
+# every CarrierSpacing / RopeSpeed seconds with CarrierCapacity seats, so the
+# machine delivers CarrierCapacity x 3600 x RopeSpeed / CarrierSpacing riders an
+# hour. RatedCapacity is the catalogue figure the machine must deliver to within
+# 5 % under a saturated queue of experts (KestrelLifts.RatedCapacity*). The
+# loading shares are G-07's skill disruption: the percentage of offered seats a
+# rider of that skill takes.
+#
+# PLACEHOLDER VALUES. Research reads RequiresTech (the Kestrel.Unlocks view,
+# #1752). Every number here is an unselected tunable (OPEN_QUESTIONS.md: prices
+# and technology dates remain tunable; G-07: the disruption rate is experimental).
+# The capacities are plausible for the 1950s, not researched figures; the owner's
+# balancing pass replaces them.
 Definitions:
   - Type: LiftType
     Id: kestrel.lift.rope_tow
-    SchemaVersion: 2
+    SchemaVersion: 3
     Name: Rope tow
     Kind: Surface
     CarrierCapacity: 1
     RopeSpeed: 2.5
+    CarrierSpacing: 15.0
+    RatedCapacity: 600
+    BeginnerLoading: 70
+    IntermediateLoading: 90
+    ExpertLoading: 100
+    EnergyCostPerHour: 3
+    MaintenanceCostPerHour: 2
     BaseCost: 2000
     CostPerMetre: 5
     RequiresTech: [kestrel.tech.rope_tow]
 
   - Type: LiftType
     Id: kestrel.lift.t_bar
-    SchemaVersion: 2
+    SchemaVersion: 3
     Name: T-bar
     Kind: Surface
     CarrierCapacity: 2
     RopeSpeed: 3.0
+    CarrierSpacing: 24.0
+    RatedCapacity: 900
+    BeginnerLoading: 60
+    IntermediateLoading: 85
+    ExpertLoading: 100
+    EnergyCostPerHour: 7
+    MaintenanceCostPerHour: 5
     BaseCost: 8000
     CostPerMetre: 20
     RequiresTech: [kestrel.tech.t_bar]
 
   - Type: LiftType
     Id: kestrel.lift.single_chair
-    SchemaVersion: 2
+    SchemaVersion: 3
     Name: Single chairlift
     Kind: Aerial
     CarrierCapacity: 1
     RopeSpeed: 2.0
+    CarrierSpacing: 15.0
+    RatedCapacity: 480
+    BeginnerLoading: 85
+    IntermediateLoading: 95
+    ExpertLoading: 100
+    EnergyCostPerHour: 9
+    MaintenanceCostPerHour: 8
     BaseCost: 20000
     CostPerMetre: 60
     RequiresTech: [kestrel.tech.chairlift]
 
   - Type: LiftType
     Id: kestrel.lift.double_chair
-    SchemaVersion: 2
+    SchemaVersion: 3
     Name: Double chairlift
     Kind: Aerial
     CarrierCapacity: 2
     RopeSpeed: 2.2
+    CarrierSpacing: 18.0
+    RatedCapacity: 880
+    BeginnerLoading: 75
+    IntermediateLoading: 92
+    ExpertLoading: 100
+    EnergyCostPerHour: 14
+    MaintenanceCostPerHour: 10
     BaseCost: 32000
     CostPerMetre: 85
     RequiresTech: [kestrel.tech.double_chairlift]

@@ -1,0 +1,214 @@
+#pragma once
+
+// KESTREL's operated lifts (issue #1743): 1950s rope tows, T-bars and chairs as
+// machines with a queue at the bottom station, a rated and an actual hourly
+// throughput, a ride time and a running cost.
+//
+// The machine, per simulated tick (60 s), in integers only:
+//
+//   carriers that pass the loading point = (phase + 60 000 ms) / interval, where
+//     interval = CarrierSpacing / RopeSpeed (the LiftType definition, rounded to
+//     whole milliseconds once);
+//   each carrier offers CarrierCapacity seats to the front of the queue;
+//   a rider takes a seat when its skill's loading share has accumulated a whole
+//     seat (G-07, deterministic: a 60 % beginner fills three seats in five);
+//   a boarded rider arrives at the top station RideSeconds = ceil(Length /
+//     RopeSpeed) after its carrier passed;
+//   running cost accrues per second of operation and posts to the ledger every
+//     tick as Energy and Maintenance expense.
+//
+// A lift runs only when every gate is open, and the view names the first one
+// that is shut: its network segment exists, its construction object exists and
+// is green with no temporary closure (yellow: a test run with no public riders,
+// #1850), its operators are there (#1750; until then the explicit test-only
+// fixture policy), the ski season and the operating day. After the operating
+// day the queue closes to newcomers and the lift serves the riders already in
+// it, then stops. A lift stopped by any other gate turns its queue away and
+// unloads its line at once (wind holds and breakdowns with riders on the line
+// are #1864's).
+//
+// Riders join through Join (the seam guests, #1745, will use) or through the
+// test rider source (Kestrel.Test.SetLiftDemand), which stands in for guests.
+//
+// The contract (commands, views, refusals, save and digest) is written up in
+// OloEditor/KestrelProject/docs/gameplay/lifts.md.
+
+#include "Kestrel/Lifts/KestrelLiftsComponent.h"
+
+#include "OloEngine/Content/ContentDatabase.h"
+#include "OloEngine/Project/GameModule/GameCommands.h"
+
+#include <array>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace OloEngine
+{
+    class CanonicalHasher;
+    class GameModuleRegistry;
+    class Scene;
+} // namespace OloEngine
+
+namespace Kestrel::Clock
+{
+    struct SceneListener;
+}
+
+namespace Kestrel::Lifts
+{
+    // Commands.
+    inline constexpr std::string_view kRegisterCommand = "Kestrel.RegisterLift";
+    inline constexpr std::string_view kRemoveCommand = "Kestrel.RemoveLift";
+    inline constexpr std::string_view kSetLoadingDisruptionCommand = "Kestrel.SetLiftLoadingDisruption";
+    // Test-only: the staffing fixture policy and the test rider source.
+    inline constexpr std::string_view kSatisfyStaffingCommand = "Kestrel.Test.SatisfyLiftStaffing";
+    inline constexpr std::string_view kSetDemandCommand = "Kestrel.Test.SetLiftDemand";
+
+    // Scheduler names.
+    inline constexpr std::string_view kStateChannel = "Kestrel.LiftsState";
+    inline constexpr std::string_view kPublishSystem = "Kestrel.LiftsPublish";
+
+    // One row per lift, by Id ascending. Columns:
+    //   LiftId u64, TypeKey u64 (the LiftType's ContentRef), ConstructionObject u64,
+    //   BuiltAt u64 (the construction object's, 0 when unknown),
+    //   Kind u32 (0 surface, 1 aerial), State u32 (LiftState), Cause u32 (StopCause),
+    //   RatedPerHour u32, ActualPerHour u32 (boarded in the last 60 minutes),
+    //   QueueLength u32, QueueBeginners u32, WaitSeconds u32 (the expected wait of a
+    //   rider joining now), OnLine u32, LengthMetres u32, RiseMetres u32, RideSeconds u32,
+    //   BoardedToday u64, TurnedAwayToday u64, SeatsOfferedToday u64, SeatsMissedToday u64,
+    //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units).
+    inline constexpr std::string_view kView = "Kestrel.Lifts";
+    // One row: Staffing u32 (StaffingPolicy), LoadingDisruption u32 (1 or 0),
+    // UnpostedCost i64 (minor units the ledger refused, retried every tick).
+    inline constexpr std::string_view kPolicyView = "Kestrel.LiftPolicy";
+
+    // Mirrored by LiftOperation in Assets/Scripts/Source/UI/ResortStateView.cs.
+    enum class LiftState : u32
+    {
+        Running, // carrying public riders
+        Closing, // the operating day is over; serving the queue that is left
+        TestRun, // yellow: running empty for its test (#1850)
+        Stopped, // a gate is shut; Cause says which
+    };
+
+    // The first shut gate, in the order they are checked. Mirrored by LiftCause
+    // in Assets/Scripts/Source/UI/ResortStateView.cs.
+    enum class StopCause : u32
+    {
+        None,              // running
+        NotInNetwork,      // its segment is not in the piste network
+        NotBuilt,          // its construction object does not exist
+        UnderConstruction, // red
+        TestRun,           // yellow: no public riders
+        TemporaryClosure,  // green with a daily, weather or safety closure
+        NoOperators,       // staffing required and not available (#1750)
+        OutOfSeason,       // outside the ski season
+        AfterHours,        // outside the operating day
+        UnknownType,       // its LiftType is not in this world's content
+    };
+
+    // Why, in words for the player and the log.
+    [[nodiscard]] std::string_view Describe(StopCause cause);
+
+    // ── Commands ────────────────────────────────────────────────────────────
+
+    // Registers a lift for operation. Segment is the lift's directed segment in
+    // the piste network, Construction the object whose lifecycle it follows.
+    // The lift tool (#1741) issues it once it builds both.
+    struct RegisterLiftCommand
+    {
+        u64 Segment = 0;
+        OloEngine::ContentRef Type;
+        u64 Construction = 0;
+        u32 LengthMetres = 0;
+        u32 RiseMetres = 0;
+    };
+    static_assert(sizeof(RegisterLiftCommand) == 32);
+
+    struct RemoveLiftCommand
+    {
+        u64 Lift = 0;
+    };
+    static_assert(sizeof(RemoveLiftCommand) == 8);
+
+    // Enabled 1 switches G-07's skill disruption on, 0 off.
+    struct LoadingDisruptionCommand
+    {
+        u32 Enabled = 1;
+        u32 Reserved = 0;
+    };
+    static_assert(sizeof(LoadingDisruptionCommand) == 8);
+
+    // Test-only. Enabled 1 sets StaffingPolicy::FixtureSatisfied, 0 Required.
+    struct SatisfyStaffingCommand
+    {
+        u32 Enabled = 1;
+        u32 Reserved = 0;
+    };
+    static_assert(sizeof(SatisfyStaffingCommand) == 8);
+
+    // Test-only. RidersPerHour join the lift's queue while it is running, the
+    // given shares as beginners and intermediates and the rest as experts.
+    struct SetDemandCommand
+    {
+        u64 Lift = 0;
+        u32 RidersPerHour = 0;
+        u16 BeginnerPercent = 0;
+        u16 IntermediatePercent = 0;
+    };
+    static_assert(sizeof(SetDemandCommand) == 16);
+
+    // ── Queries ─────────────────────────────────────────────────────────────
+
+    // A LiftType's machine, derived from its definition.
+    struct Machine
+    {
+        bool Aerial = false;
+        u32 CarrierCapacity = 1;
+        u32 IntervalMs = 1; // between carriers at the loading point
+        u32 RatedPerHour = 0;
+        std::array<u32, kSkillCount> LoadingPercent{ 100, 100, 100 };
+        i64 EnergyPerHour = 0;      // minor units
+        i64 MaintenancePerHour = 0; // minor units
+        u32 RopeSpeedMm = 1'000;    // millimetres per second
+    };
+    [[nodiscard]] std::optional<Machine> MachineOf(const OloEngine::ContentDefinition& type);
+
+    // The machine's hourly capacity as its carriers deliver it: CarrierCapacity
+    // seats per IntervalMs.
+    [[nodiscard]] u32 MachineCapacityPerHour(const Machine& machine);
+
+    // Seconds from the loading point to the top station.
+    [[nodiscard]] u32 RideSeconds(const Machine& machine, u32 lengthMetres);
+
+    struct Status
+    {
+        LiftState State = LiftState::Stopped;
+        StopCause Cause = StopCause::NotBuilt;
+    };
+
+    [[nodiscard]] const KestrelLiftsComponent* Find(const OloEngine::Scene& scene);
+    KestrelLiftsComponent& Ensure(OloEngine::Scene& scene);
+    [[nodiscard]] const Lift* FindLift(const KestrelLiftsComponent& lifts, u64 id);
+
+    // The lift's state at the scene's current instant.
+    [[nodiscard]] Status StatusOf(const OloEngine::Scene& scene, const Lift& lift);
+
+    // The seam guests (#1745) join through: the rider queues at the lift's bottom
+    // station now. Refused (with the reason in outReason) unless the lift is Running.
+    [[nodiscard]] bool Join(OloEngine::Scene& scene, u64 lift, u64 rider, Skill skill, std::string* outReason = nullptr);
+
+    // The commands' own paths, exposed for tests; gameplay submits the commands.
+    [[nodiscard]] OloEngine::GameCommandVerdict Validate(const OloEngine::Scene& scene, const RegisterLiftCommand& command);
+    [[nodiscard]] OloEngine::GameCommandVerdict Apply(OloEngine::Scene& scene, const RegisterLiftCommand& command);
+
+    // The Kestrel.Lifts digest section (deterministic-core.md).
+    void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
+
+    // The clock listener that runs the lifts tick by tick.
+    [[nodiscard]] Clock::SceneListener ClockListener();
+
+    // The save-game serializer, the commands, the publisher and the views.
+    void Register(OloEngine::GameModuleRegistry& registry);
+} // namespace Kestrel::Lifts

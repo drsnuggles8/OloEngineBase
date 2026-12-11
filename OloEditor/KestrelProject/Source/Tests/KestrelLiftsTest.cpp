@@ -1,0 +1,694 @@
+// OLO_TEST_LAYER: Functional
+
+#include "OloEnginePCH.h"
+
+// Operated lifts (issue #1743): rated capacity per type under a saturated queue,
+// throughput by skill mix (G-07), the construction lifecycle and staffing gates,
+// the operating day, running costs in the ledger, the published view, refusals,
+// save/load and the digest. The replay of lift commands at every speed is a
+// scenario of the invariance suite in KestrelReplayTest.cpp; scale is
+// KestrelLiftsScaleTest.cpp.
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelCalendar.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Serialization/Archive.h"
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstring>
+#include <format>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace C = Construction;
+    namespace L = Lifts;
+
+    namespace
+    {
+        constexpr u64 kTerrainId = 18743001;
+        constexpr u64 kSiteId = 18743002;
+        constexpr u64 kHour = 3'600;
+        // The worlds start at 00:00 on Monday 6 January 1958: inside the ski
+        // season, and late enough for every 1950-65 lift type.
+        constexpr i32 kStartYear = 1958;
+
+        constexpr u64 At(u32 hour, u32 minute = 0)
+        {
+            return static_cast<u64>(hour) * kHour + static_cast<u64>(minute) * 60;
+        }
+
+        template<typename T>
+        GameCommandReceipt Submit(Scene& scene, std::string_view command, const T& payload)
+        {
+            return scene.GetGameState().Commands.Submit(scene, command, payload);
+        }
+
+        template<typename T>
+        void Apply(Scene& scene, std::string_view command, const T& payload)
+        {
+            const auto receipt = Submit(scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            const auto outcome = scene.GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        }
+
+        // A refusal at submission: nothing changes, and the reason says why in words.
+        template<typename T>
+        void ExpectRefused(Scene& scene, std::string_view command, const T& payload, std::string_view reason)
+        {
+            const auto before = StateDigest::Compute(scene);
+            const auto receipt = Submit(scene, command, payload);
+            EXPECT_FALSE(receipt.Accepted) << command;
+            EXPECT_NE(receipt.Reason.find(reason), std::string::npos) << receipt.Reason;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(StateDigest::Compute(scene), before);
+        }
+
+        i64 ContentInteger(std::string_view id, std::string_view field)
+        {
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto* definition = content && content->Database ? content->Database->Find(id) : nullptr;
+            EXPECT_NE(definition, nullptr) << id;
+            return definition ? definition->GetInteger(field).value_or(-1) : -1;
+        }
+
+        void RunUntil(Scene& scene, u64 when)
+        {
+            // Speed 0: as fast as the step budget allows (none in these worlds).
+            Apply(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, 0 });
+            for (int i = 0; i < 100'000 && Clock::Now(scene) < when; ++i)
+                scene.OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(scene), when);
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+        }
+
+        // A site in a world that starts on
+        // 6 January `year`, with every lift technology of the year researched
+        // and, unless `staffed` is false, the test-only staffing fixture policy.
+        void StartWorld(Scene& scene, i32 year = kStartYear, bool staffed = true)
+        {
+            Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
+            terrain.AddComponent<TerrainComponent>();
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 1'000'000;
+            auto& clock = Clock::Ensure(scene);
+            clock.StartYear = year;
+            clock.StartMonth = 1;
+            clock.StartDay = 6;
+            scene.PrepareNewGameWorld({});
+            auto& started = Clock::Ensure(scene);
+            started.Pacing.Speed = 0;
+            started.State.Now = 0;
+            started.DriveTimeOfDay = false;
+            started.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            if (year >= 1958)
+            {
+                for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
+                    Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
+            }
+            if (staffed)
+                Apply(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
+        }
+
+        // A hut as the lift's construction object (the lift tool, #1741, will build
+        // the lift itself), tested and, unless `open` is false, opened.
+        u64 BuildStation(Scene& scene, u32 slot, bool open = true)
+        {
+            C::PlacementCommand hut;
+            hut.Definition = ContentRef::FromId("kestrel.building.hut");
+            hut.QuotedCost = ContentInteger("kestrel.building.hut", "Cost");
+            hut.X = 20.0f + 25.0f * static_cast<f32>(slot % 8);
+            hut.Z = 20.0f + 25.0f * static_cast<f32>(slot / 8);
+            Apply(scene, C::kPlace, hut);
+            const u64 object = C::Find(scene)->Buildings.Last().Id;
+            Apply(scene, C::kTest, C::ObjectCommand{ object });
+            if (open)
+            {
+                // The test run takes the site's TestDurationSeconds (#1850).
+                RunUntil(scene, Clock::Now(scene) + C::Find(scene)->TestDurationSeconds);
+                Apply(scene, C::kOpen, C::ObjectCommand{ object });
+            }
+            return object;
+        }
+
+        // The lift's line in the piste network: two stations and the directed segment.
+        void AddLine(Scene& scene, u64 segment)
+        {
+            using namespace PisteNetwork;
+            const Id bottom = segment * 2;
+            const i32 x = static_cast<i32>(segment) * 2'000;
+            Apply(scene, kEditNode, Node{ bottom, { x, 0 }, NodeKind::LiftStation });
+            Apply(scene, kEditNode, Node{ bottom + 1, { x, 100'000 }, NodeKind::LiftStation });
+            // Travel time and the riders the line holds are the network's own figures.
+            Apply(scene, kEditLift, Link{ segment, bottom, bottom + 1, 300, 200 });
+        }
+
+        L::RegisterLiftCommand Registration(u64 segment, std::string_view type, u64 object, u32 length = 800)
+        {
+            return { segment, ContentRef::FromId(type), object, length, length / 3 };
+        }
+
+        // A lift of `type` on segment `segment`, built in station slot `slot`.
+        u64 AddLift(Scene& scene, u64 segment, std::string_view type, u32 slot, bool open = true)
+        {
+            const u64 object = BuildStation(scene, slot, open);
+            AddLine(scene, segment);
+            Apply(scene, L::kRegisterCommand, Registration(segment, type, object));
+            return object;
+        }
+
+        const L::Lift& LiftOf(const Scene& scene, u64 segment)
+        {
+            const auto* lifts = L::Find(scene);
+            const L::Lift* lift = lifts ? L::FindLift(*lifts, segment) : nullptr;
+            EXPECT_NE(lift, nullptr) << segment;
+            static const L::Lift s_None;
+            return lift ? *lift : s_None;
+        }
+
+        Ledger::Money Balance(const Scene& scene, Ledger::Account account)
+        {
+            const auto* ledger = Ledger::Find(scene);
+            const auto* book = ledger ? Ledger::FindBook(*ledger, C::kBook) : nullptr;
+            EXPECT_NE(book, nullptr);
+            return book ? Ledger::Balance(*book, account) : -1;
+        }
+
+        // One published column of one lift's row, or ~0 when the lift has no row.
+        template<typename T>
+        T Published(Scene& scene, u64 segment, std::string_view column)
+        {
+            const auto& views = scene.GetGameState().Views;
+            const auto ids = views.GetColumn<u64>(L::kView, "LiftId");
+            for (sizet row = 0; row < ids.size(); ++row)
+            {
+                if (ids[row] == segment)
+                    return views.GetColumn<T>(L::kView, column)[row];
+            }
+            ADD_FAILURE() << "lift " << segment << " has no row in " << L::kView;
+            return static_cast<T>(~0ull);
+        }
+
+        constexpr std::array<std::string_view, 4> kTypes = { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair",
+                                                             "kestrel.lift.double_chair" };
+    } // namespace
+
+    using KestrelLifts = KestrelSceneTest;
+
+    // Acceptance: each 1950-65 type delivers its rated hourly capacity within 5 %
+    // under a saturated queue. Experts only, so the skill disruption takes no seat.
+    TEST_F(KestrelLifts, RatedCapacityEachTypeDeliversItsRatedHourlyCapacityUnderASaturatedQueue)
+    {
+        StartWorld(*m_Scene);
+        for (u32 i = 0; i < kTypes.size(); ++i)
+        {
+            AddLift(*m_Scene, 10 + i, kTypes[i], i);
+            const auto rated = static_cast<u32>(ContentInteger(kTypes[i], "RatedCapacity"));
+            Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 10 + i, rated * 3, 0, 0 });
+        }
+
+        // An hour of warm-up fills the queues; the next hour is measured.
+        RunUntil(*m_Scene, At(9, 30));
+        std::array<u64, kTypes.size()> before{};
+        for (u32 i = 0; i < kTypes.size(); ++i)
+            before[i] = LiftOf(*m_Scene, 10 + i).BoardedToday;
+        RunUntil(*m_Scene, At(10, 30));
+
+        for (u32 i = 0; i < kTypes.size(); ++i)
+        {
+            const L::Lift& lift = LiftOf(*m_Scene, 10 + i);
+            const auto rated = static_cast<f64>(ContentInteger(kTypes[i], "RatedCapacity"));
+            const u64 hour = lift.BoardedToday - before[i];
+            EXPECT_GT(lift.QueueLength(), rated) << kTypes[i] << ": the queue stays saturated";
+            EXPECT_NEAR(static_cast<f64>(hour), rated, rated * 0.05) << kTypes[i];
+            EXPECT_EQ(lift.SeatsMissedToday, 0u) << kTypes[i] << ": experts take every seat";
+            EXPECT_EQ(Published<u32>(*m_Scene, 10 + i, "RatedPerHour"), static_cast<u32>(rated));
+            EXPECT_EQ(Published<u32>(*m_Scene, 10 + i, "ActualPerHour"), hour) << "the view's last 60 minutes are the measured hour";
+            EXPECT_EQ(Published<u32>(*m_Scene, 10 + i, "State"), static_cast<u32>(L::LiftState::Running));
+            RecordProperty(std::string(kTypes[i]), std::format("{} riders in an hour, rated {}", hour, rated));
+        }
+    }
+
+    // The machine's own figure agrees with the catalogue: spacing and rope speed
+    // deliver the rated capacity, so the content cannot drift from what it claims.
+    TEST(KestrelLiftsContent, RatedCapacityEveryTypesMachineDeliversItsCatalogueFigure)
+    {
+        const auto content = GameModuleHost::GetActiveContent();
+        ASSERT_TRUE(content && content->Database);
+        const auto types = content->Database->GetDefinitions(Content::kLiftType);
+        ASSERT_EQ(types.Num(), static_cast<i32>(kTypes.size()));
+        for (const ContentDefinition* type : types)
+        {
+            const auto machine = L::MachineOf(*type);
+            ASSERT_TRUE(machine) << type->Id.ToView();
+            const auto rated = static_cast<f64>(machine->RatedPerHour);
+            EXPECT_NEAR(static_cast<f64>(L::MachineCapacityPerHour(*machine)), rated, rated * 0.05) << type->Id.ToView();
+            EXPECT_EQ(machine->LoadingPercent[static_cast<u32>(L::Skill::Expert)], 100u) << "an expert never misses a seat";
+        }
+    }
+
+    // Acceptance: throughput by skill mix (G-07). Beginners miss seats at the
+    // type's loading share; a mixed queue's throughput is the rated capacity over
+    // the seats its riders need; switching the disruption off restores it.
+    TEST_F(KestrelLifts, ThroughputFollowsTheSkillMixOfTheQueue)
+    {
+        StartWorld(*m_Scene);
+        struct Mix
+        {
+            u16 Beginners;
+            u16 Intermediates;
+        };
+        constexpr std::array<Mix, 4> kMixes = { Mix{ 0, 0 }, Mix{ 100, 0 }, Mix{ 0, 100 }, Mix{ 50, 0 } };
+        const f64 rated = static_cast<f64>(ContentInteger("kestrel.lift.t_bar", "RatedCapacity"));
+        const f64 beginner = static_cast<f64>(ContentInteger("kestrel.lift.t_bar", "BeginnerLoading")) / 100.0;
+        const f64 intermediate = static_cast<f64>(ContentInteger("kestrel.lift.t_bar", "IntermediateLoading")) / 100.0;
+        for (u32 i = 0; i < kMixes.size(); ++i)
+        {
+            AddLift(*m_Scene, 20 + i, "kestrel.lift.t_bar", i);
+            Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 20 + i, static_cast<u32>(rated) * 3, kMixes[i].Beginners, kMixes[i].Intermediates });
+        }
+
+        const auto measure = [&](u64 from, u64 to)
+        {
+            RunUntil(*m_Scene, from);
+            std::array<u64, kMixes.size()> before{};
+            for (u32 i = 0; i < kMixes.size(); ++i)
+                before[i] = LiftOf(*m_Scene, 20 + i).BoardedToday;
+            RunUntil(*m_Scene, to);
+            std::array<f64, kMixes.size()> perHour{};
+            for (u32 i = 0; i < kMixes.size(); ++i)
+                perHour[i] = static_cast<f64>(LiftOf(*m_Scene, 20 + i).BoardedToday - before[i]) * kHour / static_cast<f64>(to - from);
+            return perHour;
+        };
+
+        const auto disrupted = measure(At(9, 30), At(10, 30));
+        // Seats per rider are 1 / share; the hour's riders are its seats over that.
+        const std::array<f64, 4> expected = { rated, rated * beginner, rated * intermediate, rated / (0.5 / beginner + 0.5) };
+        for (u32 i = 0; i < kMixes.size(); ++i)
+        {
+            EXPECT_NEAR(disrupted[i], expected[i], rated * 0.02) << "mix " << i;
+            RecordProperty(std::format("mix_{}_{}_beginners_{}_intermediates", i, kMixes[i].Beginners, kMixes[i].Intermediates),
+                           std::format("{:.0f} riders an hour, expected {:.0f}", disrupted[i], expected[i]));
+        }
+        EXPECT_LT(disrupted[1], disrupted[3]);
+        EXPECT_LT(disrupted[3], disrupted[0]);
+        EXPECT_GT(LiftOf(*m_Scene, 21).SeatsMissedToday, 0u);
+        EXPECT_EQ(Published<u64>(*m_Scene, 21, "SeatsMissedToday"), LiftOf(*m_Scene, 21).SeatsMissedToday);
+        EXPECT_GT(Published<u32>(*m_Scene, 21, "QueueBeginners"), 0u);
+        EXPECT_GT(Published<u32>(*m_Scene, 21, "WaitSeconds"), Published<u32>(*m_Scene, 20, "WaitSeconds") / 2)
+            << "a queue of beginners waits longer per rider";
+
+        // G-07's toggle: the player switches the disruption off.
+        Apply(*m_Scene, L::kSetLoadingDisruptionCommand, L::LoadingDisruptionCommand{ 0, 0 });
+        const auto smooth = measure(At(11), At(12));
+        for (u32 i = 0; i < kMixes.size(); ++i)
+            EXPECT_NEAR(smooth[i], rated, rated * 0.02) << "mix " << i << " without the disruption";
+    }
+
+    // Acceptance (#1850): a yellow lift takes no public riders. It runs its test
+    // empty, nobody may join, and it costs nothing beyond the test expense; once
+    // opened it carries riders.
+    TEST_F(KestrelLifts, AYellowLiftTakesNoPublicRiders)
+    {
+        StartWorld(*m_Scene);
+        const u64 object = AddLift(*m_Scene, 30, "kestrel.lift.t_bar", 0, false);
+        ASSERT_EQ(C::QueryAvailability(*m_Scene, object)->Status, C::Lifecycle::Yellow);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 30, 2'000, 30, 30 });
+        const Ledger::Money energy = Balance(*m_Scene, Ledger::Account::Energy);
+        const Ledger::Money maintenance = Balance(*m_Scene, Ledger::Account::Maintenance);
+
+        RunUntil(*m_Scene, At(10));
+        const L::Lift& yellow = LiftOf(*m_Scene, 30);
+        EXPECT_EQ(yellow.QueueLength(), 0u);
+        EXPECT_EQ(yellow.BoardedToday, 0u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 30, "State"), static_cast<u32>(L::LiftState::TestRun));
+        EXPECT_EQ(Published<u32>(*m_Scene, 30, "Cause"), static_cast<u32>(L::StopCause::TestRun));
+        std::string reason;
+        EXPECT_FALSE(L::Join(*m_Scene, 30, 7, L::Skill::Expert, &reason));
+        EXPECT_NE(reason.find("Test run"), std::string::npos) << reason;
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Energy), energy);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Maintenance), maintenance);
+
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ object });
+        RunUntil(*m_Scene, At(10, 30));
+        EXPECT_GT(LiftOf(*m_Scene, 30).BoardedToday, 0u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 30, "State"), static_cast<u32>(L::LiftState::Running));
+        EXPECT_TRUE(L::Join(*m_Scene, 30, 7, L::Skill::Expert, &reason)) << reason;
+    }
+
+    // Acceptance (#1844): running costs post to the ledger, balanced, as Energy
+    // and Maintenance at the type's hourly rates, by the minute, exactly.
+    TEST_F(KestrelLifts, RunningCostsPostBalancedToTheLedgerByTheMinute)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 40, "kestrel.lift.t_bar", 0);
+        RunUntil(*m_Scene, At(8, 30));
+        const Ledger::Money energy = Balance(*m_Scene, Ledger::Account::Energy);
+        const Ledger::Money maintenance = Balance(*m_Scene, Ledger::Account::Maintenance);
+        const Ledger::Money cash = Balance(*m_Scene, Ledger::Account::Cash);
+        EXPECT_EQ(LiftOf(*m_Scene, 40).CostToday, 0) << "nothing runs before the lifts open";
+
+        // Ninety minutes: a running lift costs its hourly rates whether or not it carries anyone.
+        RunUntil(*m_Scene, At(10));
+        const i64 energyPerHour = ContentInteger("kestrel.lift.t_bar", "EnergyCostPerHour");
+        const i64 maintenancePerHour = ContentInteger("kestrel.lift.t_bar", "MaintenanceCostPerHour");
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Energy) - energy, energyPerHour * 3 / 2);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Maintenance) - maintenance, maintenancePerHour * 3 / 2);
+        EXPECT_EQ(cash - Balance(*m_Scene, Ledger::Account::Cash), (energyPerHour + maintenancePerHour) * 3 / 2);
+        EXPECT_EQ(LiftOf(*m_Scene, 40).CostToday, (energyPerHour + maintenancePerHour) * 3 / 2);
+        EXPECT_EQ(Published<i64>(*m_Scene, 40, "CostToday"), (energyPerHour + maintenancePerHour) * 3 / 2);
+        EXPECT_EQ(Published<i64>(*m_Scene, 40, "CostPerHour"), energyPerHour + maintenancePerHour);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+        const auto month = Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, { kStartYear, 1 });
+        EXPECT_EQ(month.Flow(Ledger::Account::Energy), Balance(*m_Scene, Ledger::Account::Energy)) << "January's own expense";
+        EXPECT_EQ(month.Capex, ContentInteger("kestrel.building.hut", "Cost")) << "the station's capex; running cost is never capex";
+
+        // A whole day: the lift stops at 16:30 and costs nothing after.
+        RunUntil(*m_Scene, At(23));
+        EXPECT_EQ(LiftOf(*m_Scene, 40).CostToday, (energyPerHour + maintenancePerHour) * 8);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
+    // The staffing gate: until #1750 no lift runs in the game. The fixture policy
+    // is explicit and test-only; a new world requires staff.
+    TEST_F(KestrelLifts, WithoutTheTestStaffingPolicyNoLiftRuns)
+    {
+        StartWorld(*m_Scene, kStartYear, false);
+        ASSERT_NE(L::Find(*m_Scene), nullptr) << "a new world has its lifts record from the first instant";
+        EXPECT_EQ(L::Find(*m_Scene)->Staffing, L::StaffingPolicy::Required) << "never a default";
+        AddLift(*m_Scene, 50, "kestrel.lift.rope_tow", 0);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 50, 500, 0, 0 });
+        const Ledger::Money energy = Balance(*m_Scene, Ledger::Account::Energy);
+        RunUntil(*m_Scene, At(10));
+        EXPECT_EQ(LiftOf(*m_Scene, 50).BoardedToday, 0u);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Energy), energy);
+        EXPECT_EQ(Published<u32>(*m_Scene, 50, "State"), static_cast<u32>(L::LiftState::Stopped));
+        EXPECT_EQ(Published<u32>(*m_Scene, 50, "Cause"), static_cast<u32>(L::StopCause::NoOperators));
+        EXPECT_NE(L::Describe(L::StopCause::NoOperators).find("#1750"), std::string_view::npos);
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u32>(L::kPolicyView, "Staffing")[0], static_cast<u32>(L::StaffingPolicy::Required));
+
+        Apply(*m_Scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
+        RunUntil(*m_Scene, At(11));
+        EXPECT_GT(LiftOf(*m_Scene, 50).BoardedToday, 0u);
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u32>(L::kPolicyView, "Staffing")[0], static_cast<u32>(L::StaffingPolicy::FixtureSatisfied));
+    }
+
+    // The operating day: at closing time the queue closes to newcomers, the lift
+    // serves the riders already in it and stops once its line is empty. Every
+    // rider who boarded arrives; nobody is turned away.
+    TEST_F(KestrelLifts, AtClosingTimeTheLiftServesItsQueueAndThenStops)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 60, "kestrel.lift.t_bar", 0);
+        const auto rated = static_cast<u32>(ContentInteger("kestrel.lift.t_bar", "RatedCapacity"));
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 60, rated * 6 / 5, 20, 40 });
+
+        RunUntil(*m_Scene, At(8, 29));
+        EXPECT_EQ(LiftOf(*m_Scene, 60).QueueLength(), 0u) << "nobody queues before the lifts open";
+        EXPECT_EQ(Published<u32>(*m_Scene, 60, "Cause"), static_cast<u32>(L::StopCause::AfterHours));
+        RunUntil(*m_Scene, At(16, 30));
+        const u64 joined = L::Find(*m_Scene)->NextTestRider;
+        ASSERT_GT(LiftOf(*m_Scene, 60).QueueLength(), 0u);
+        RunUntil(*m_Scene, At(16, 45));
+        EXPECT_EQ(L::Find(*m_Scene)->NextTestRider, joined) << "the queue is closed to newcomers";
+        EXPECT_EQ(Published<u32>(*m_Scene, 60, "State"), static_cast<u32>(L::LiftState::Closing));
+
+        RunUntil(*m_Scene, At(23));
+        const L::Lift& lift = LiftOf(*m_Scene, 60);
+        EXPECT_EQ(lift.QueueLength(), 0u);
+        EXPECT_EQ(lift.OnLine(), 0u);
+        EXPECT_EQ(lift.TurnedAwayToday, 0u);
+        EXPECT_EQ(lift.BoardedToday, lift.DeliveredToday);
+        EXPECT_EQ(lift.BoardedToday, joined - 1);
+        EXPECT_GT(lift.CostToday, (ContentInteger("kestrel.lift.t_bar", "EnergyCostPerHour") + ContentInteger("kestrel.lift.t_bar", "MaintenanceCostPerHour")) * 8)
+            << "serving the last queue costs running time past closing";
+        EXPECT_EQ(Published<u32>(*m_Scene, 60, "State"), static_cast<u32>(L::LiftState::Stopped));
+
+        // Midnight starts a new day's figures.
+        RunUntil(*m_Scene, At(24, 1));
+        EXPECT_EQ(LiftOf(*m_Scene, 60).BoardedToday, 0u);
+        EXPECT_EQ(LiftOf(*m_Scene, 60).CostToday, 0);
+    }
+
+    // Closing a lift (red) mid-day turns its queue away and unloads its line.
+    TEST_F(KestrelLifts, ClosingALiftTurnsItsQueueAwayAndUnloadsItsLine)
+    {
+        StartWorld(*m_Scene);
+        const u64 object = AddLift(*m_Scene, 70, "kestrel.lift.double_chair", 0);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 70, 2'000, 0, 0 });
+        RunUntil(*m_Scene, At(10));
+        const u32 queued = LiftOf(*m_Scene, 70).QueueLength();
+        const u32 riding = LiftOf(*m_Scene, 70).OnLine();
+        const u64 delivered = LiftOf(*m_Scene, 70).DeliveredToday;
+        ASSERT_GT(queued, 0u);
+        ASSERT_GT(riding, 0u);
+
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ object });
+        EXPECT_EQ(Published<u32>(*m_Scene, 70, "Cause"), static_cast<u32>(L::StopCause::UnderConstruction));
+        RunUntil(*m_Scene, At(10, 1));
+        const L::Lift& lift = LiftOf(*m_Scene, 70);
+        EXPECT_EQ(lift.QueueLength(), 0u);
+        EXPECT_EQ(lift.OnLine(), 0u);
+        EXPECT_EQ(lift.TurnedAwayToday, queued);
+        EXPECT_EQ(lift.DeliveredToday, delivered + riding);
+        EXPECT_EQ(Published<u32>(*m_Scene, 70, "QueueLength"), 0u);
+    }
+
+    // Registration and the other commands refuse with a reason and change nothing.
+    TEST_F(KestrelLifts, CommandsRefuseWhatTheWorldCannotDo)
+    {
+        StartWorld(*m_Scene, 1950);
+        const u64 object = BuildStation(*m_Scene, 0);
+        AddLine(*m_Scene, 80);
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.funicular", object), "not in this world's content");
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.building.hut", object), "not in this world's content");
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.t_bar", object), "Needs research");
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(81, "kestrel.lift.rope_tow", object), "piste network");
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object + 99), "construction object");
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object, 0), "1 to 20000 m");
+        auto steep = Registration(80, "kestrel.lift.rope_tow", object, 300);
+        steep.RiseMetres = 301;
+        ExpectRefused(*m_Scene, L::kRegisterCommand, steep, "rises no more than its length");
+
+        Apply(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object));
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object), "already registered");
+        ExpectRefused(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 81, 100, 0, 0 }, "no registered lift");
+        ExpectRefused(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 80, 100, 60, 41 }, "at most 100 %");
+        ExpectRefused(*m_Scene, L::kSetLoadingDisruptionCommand, L::LoadingDisruptionCommand{ 2, 0 }, "0 or 1");
+        ExpectRefused(*m_Scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 5 }, "Reserved is 0");
+
+        // A lift with riders cannot be removed; an empty one can.
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 80, 3'000, 0, 0 });
+        RunUntil(*m_Scene, At(9));
+        ExpectRefused(*m_Scene, L::kRemoveCommand, L::RemoveLiftCommand{ 80 }, "let it empty first");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ object });
+        RunUntil(*m_Scene, At(9, 1));
+        Apply(*m_Scene, L::kRemoveCommand, L::RemoveLiftCommand{ 80 });
+        EXPECT_TRUE(L::Find(*m_Scene)->Operated.IsEmpty());
+        ExpectRefused(*m_Scene, L::kRemoveCommand, L::RemoveLiftCommand{ 80 }, "no registered lift");
+    }
+
+    // Removing the lift's line or its station building stops it with that cause.
+    TEST_F(KestrelLifts, ALiftWhoseLineOrBuildingIsGoneStopsAndSaysWhy)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 90, "kestrel.lift.rope_tow", 0);
+        Apply(*m_Scene, PisteNetwork::kRemove, PisteNetwork::Removal{ 90, PisteNetwork::ElementKind::Segment });
+        RunUntil(*m_Scene, At(9));
+        EXPECT_EQ(Published<u32>(*m_Scene, 90, "Cause"), static_cast<u32>(L::StopCause::NotInNetwork));
+        EXPECT_EQ(LiftOf(*m_Scene, 90).CostToday, 0);
+    }
+
+    // Saves round-trip the lifts with their queues and riders on the line: the
+    // restored world has the same digest and continues to the same state.
+    TEST_F(KestrelLifts, SaveRestoresQueuesAndRidersAndContinuesWithTheSameDigest)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 100, "kestrel.lift.t_bar", 0);
+        AddLift(*m_Scene, 101, "kestrel.lift.single_chair", 1);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 100, 1'500, 30, 30 });
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 700, 10, 50 });
+        RunUntil(*m_Scene, At(10, 17));
+        ASSERT_GT(LiftOf(*m_Scene, 100).QueueLength(), 0u);
+        ASSERT_GT(LiftOf(*m_Scene, 101).OnLine(), 0u);
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(StateDigest::Compute(*restored), before);
+        EXPECT_EQ(LiftOf(*restored, 100).QueueLength(), LiftOf(*m_Scene, 100).QueueLength());
+        EXPECT_EQ(LiftOf(*restored, 101).OnLine(), LiftOf(*m_Scene, 101).OnLine());
+        EXPECT_EQ(L::Find(*restored)->Staffing, L::StaffingPolicy::FixtureSatisfied);
+
+        for (auto scene : { m_Scene, restored })
+            RunUntil(*scene, At(13));
+        EXPECT_NE(StateDigest::Compute(*restored), before);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    // A save from another lift format, or lifts this module could not have
+    // written, is refused with the whole load and an error naming the reason.
+    TEST_F(KestrelLifts, AnOldOrInconsistentLiftSaveIsRefusedLoudly)
+    {
+        const GameComponentInfo* info = GameModuleHost::FindActiveComponent("KestrelLiftsComponent");
+        ASSERT_NE(info, nullptr);
+        KestrelLiftsComponent lifts;
+        lifts.Staffing = L::StaffingPolicy::FixtureSatisfied;
+        L::Lift lift;
+        lift.Id = 7;
+        lift.Type = FString("kestrel.lift.t_bar");
+        lift.ConstructionObject = 1850ull << 48;
+        lift.LengthMetres = 900;
+        lift.RiseMetres = 300;
+        lift.Queue.Add({ 11, 100, L::Skill::Beginner });
+        lift.Queue.Add({ 12, 160, L::Skill::Expert });
+        lift.Line.Add({ 10, 400, L::Skill::Intermediate });
+        lift.RecentMinutes.Add({ 2, 3 });
+        lifts.Operated.Add(lift);
+        const auto write = [&](KestrelLiftsComponent& component)
+        {
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            info->SerializeSaveGame(writer, &component);
+            return bytes;
+        };
+        const std::vector<u8> bytes = write(lifts);
+        {
+            KestrelLiftsComponent loaded;
+            FMemoryReader reader(bytes);
+            info->SerializeSaveGame(reader, &loaded);
+            ASSERT_FALSE(reader.IsError());
+            ASSERT_EQ(loaded.Operated.Num(), 1);
+            EXPECT_EQ(loaded.Staffing, L::StaffingPolicy::FixtureSatisfied);
+            EXPECT_EQ(loaded.Operated[0].QueueLength(), 2u);
+            EXPECT_EQ(loaded.Operated[0].Queue[0].Level, L::Skill::Beginner);
+            EXPECT_EQ(loaded.Operated[0].Line[0].Since, 400u);
+        }
+
+        u32 savedVersion = 0;
+        std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
+        ASSERT_EQ(savedVersion, 1u) << "the format version leads the block";
+        for (const u32 other : { 0u, 2u })
+        {
+            auto foreign = bytes;
+            std::memcpy(foreign.data(), &other, sizeof(other));
+            KestrelLiftsComponent loaded;
+            FMemoryReader reader(foreign);
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(reader.IsError()) << "format " << other << " is refused";
+            EXPECT_TRUE(loaded.Operated.IsEmpty()) << "and leaves nothing behind";
+        }
+
+        // Each of these is written by nothing this module does.
+        const auto refused = [&](auto&& corrupt, std::string_view what)
+        {
+            KestrelLiftsComponent broken = lifts;
+            corrupt(broken.Operated[0]);
+            const auto brokenBytes = write(broken);
+            KestrelLiftsComponent loaded;
+            FMemoryReader reader(brokenBytes);
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(reader.IsError()) << what;
+            EXPECT_TRUE(loaded.Operated.IsEmpty()) << what;
+        };
+        refused([](L::Lift& broken)
+                { broken.Line.Add({ 13, 300, L::Skill::Expert }); }, "a line out of arrival order");
+        refused([](L::Lift& broken)
+                { broken.LoadCredit = 100; }, "a whole seat of unused load credit");
+        refused([](L::Lift& broken)
+                { broken.RiseMetres = 901; }, "a rise above the length");
+        refused([](L::Lift& broken)
+                { broken.Type = FString("kestrel.building.hut"); }, "a lift that is not a lift type");
+        refused([](L::Lift& broken)
+                { broken.Queue[0].Level = static_cast<L::Skill>(7); }, "a rider skill outside the enum");
+    }
+
+    // The lifts are in the digest: a rider in a queue changes it, and the part
+    // that differs names the lifts section (the negative control of the golden
+    // digest in KestrelStateDigestTest).
+    TEST_F(KestrelLifts, ARiderInAQueueChangesTheDigestInTheLiftsSection)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 110, "kestrel.lift.rope_tow", 0);
+        RunUntil(*m_Scene, At(9));
+        const auto before = StateDigest::ComputeParts(*m_Scene);
+        ASSERT_TRUE(L::Join(*m_Scene, 110, 42, L::Skill::Beginner));
+        const auto after = StateDigest::ComputeParts(*m_Scene);
+        ASSERT_EQ(before.size(), after.size());
+        std::vector<std::string> changed;
+        for (sizet i = 0; i < before.size(); ++i)
+        {
+            if (before[i].Value != after[i].Value)
+                changed.push_back(before[i].Name);
+        }
+        EXPECT_EQ(changed, std::vector<std::string>{ "Kestrel.Lifts" });
+    }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    // The player's readout: the HUD's services line reads the published lift view,
+    // says how many lifts run and names the longest queue with its wait.
+    class KestrelLiftsHud : public KestrelScriptTest
+    {
+    };
+
+    TEST_F(KestrelLiftsHud, TheServicesLineShowsTheLiftsQueueAndWait)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 120, "kestrel.lift.t_bar", 0);
+        AddLift(*m_Scene, 121, "kestrel.lift.rope_tow", 1, false);
+        const auto rated = static_cast<u32>(ContentInteger("kestrel.lift.t_bar", "RatedCapacity"));
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 120, rated * 2, 50, 0 });
+        RunUntil(*m_Scene, At(9, 30));
+
+        m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
+        Entity feed = m_Scene->CreateEntity("Feed Text 0");
+        feed.AddComponent<UITextComponent>();
+        Entity hud = m_Scene->CreateEntity("Kestrel.UI.KestrelHud");
+        hud.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
+        ScriptEngine::OnCreateEntity(hud);
+        ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hud.GetUUID()));
+        RunFrames(2, 0.0f);
+
+        const std::string& line = feed.GetComponent<UITextComponent>().m_Text;
+        const u32 queue = LiftOf(*m_Scene, 120).QueueLength();
+        ASSERT_GT(queue, 0u);
+        EXPECT_TRUE(line.starts_with("Lifts 1 of 2 running")) << line;
+        // The HUD groups thousands ("1,128").
+        std::string grouped = std::to_string(queue);
+        for (sizet at = grouped.size(); at > 3; at -= 3)
+            grouped.insert(at - 3, ",");
+        EXPECT_NE(line.find("longest queue " + grouped + " at"), std::string::npos) << line;
+        EXPECT_NE(line.find("at T-bar 120"), std::string::npos) << line;
+        EXPECT_NE(line.find("min)"), std::string::npos) << line;
+    }
+#endif
+} // namespace Kestrel::Tests
