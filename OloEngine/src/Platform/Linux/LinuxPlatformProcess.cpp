@@ -3,7 +3,6 @@
 
 #include "OloEnginePCH.h"
 #include "OloEngine/HAL/PlatformProcess.h"
-#include "OloEngine/Core/Log.h"
 
 #ifdef OLO_PLATFORM_LINUX
 
@@ -12,10 +11,8 @@
 #include <unistd.h>
 #include <sys/syscall.h>
 #include <sys/resource.h> // For setpriority, PRIO_PROCESS
-#include <sys/wait.h>     // For WEXITSTATUS (RunHiddenCaptureStdout)
 #include <atomic>         // For the once-per-process refusal reports
 #include <cerrno>         // For errno (setpriority result check)
-#include <cstdio>         // For popen (RunHiddenCaptureStdout)
 #include <cstring>        // For strncpy
 #include <string>         // For std::to_string
 #include <system_error>   // For a probe thread that cannot be started
@@ -304,47 +301,6 @@ namespace OloEngine
             }
             pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &CpuSet);
         }
-    }
-
-    std::optional<std::string> FPlatformProcess::RunHiddenCaptureStdout(const std::string& commandLine,
-                                                                        u32 timeoutMs)
-    {
-        // No console window to avoid here; stderr is discarded like the callers' old
-        // "2>/dev/null". coreutils `timeout` enforces the deadline (exit 124 when it
-        // fires, a non-zero status like any other failure) and kills the command. It
-        // execs its first argument, which is why the contract is one program plus
-        // plain arguments, no shell syntax.
-        const u32 seconds = (timeoutMs + 999) / 1000;
-        const std::string command =
-            "timeout --kill-after=1 " + std::to_string(seconds == 0 ? 1 : seconds) + " " + commandLine + " 2>/dev/null";
-        FILE* pipe = ::popen(command.c_str(), "r");
-        if (!pipe)
-        {
-            return std::nullopt;
-        }
-        std::string output;
-        char buffer[256];
-        while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr)
-        {
-            output += buffer;
-        }
-        const int status = ::pclose(pipe);
-        if (status != 0)
-        {
-            const int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-            if (code == 124 || code == 137)
-            {
-                OLO_CORE_WARN("[Process] '{}' did not finish within {} ms; killed", commandLine, timeoutMs);
-            }
-            else if (code == 127)
-            {
-                OLO_CORE_WARN("[Process] Could not start '{}' (exit 127: the program, or coreutils `timeout`, "
-                              "is not on PATH)",
-                              commandLine);
-            }
-            return std::nullopt;
-        }
-        return output;
     }
 
 } // namespace OloEngine

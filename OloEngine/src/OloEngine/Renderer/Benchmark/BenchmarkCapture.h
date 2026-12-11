@@ -615,9 +615,15 @@ namespace OloEngine::Benchmark
     /// Frame-level draw/triangle/instance counters + tracked GPU memory.
     [[nodiscard]] RendererCounters SnapshotRendererCounters();
 
-    /// `git rev-parse HEAD`, degraded to "unknown" — provenance metadata for
-    /// result.json, never something a capture may fail over.
+    /// The HEAD commit of the checkout around the working directory, degraded to
+    /// "unknown" — provenance metadata for result.json, never something a capture
+    /// may fail over. Read from the .git metadata, no git process (issue #2007).
     [[nodiscard]] std::string QueryCommitShaViaGit();
+
+    /// HEAD's commit as recorded under the nearest `.git` at or above `startDirectory`:
+    /// a checkout or a linked worktree (`gitdir:` file, `commondir`), a detached HEAD,
+    /// a loose ref or `packed-refs`. "unknown" when none of them yields a full SHA.
+    [[nodiscard]] std::string ReadCommitShaFromGitMetadata(const std::filesystem::path& startDirectory);
 
     /// The machine tag result.json records — same key the perf history uses,
     /// so captures and timings join. `overrideTag` (e.g. --olo-perf-machine)

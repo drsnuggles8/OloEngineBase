@@ -20,7 +20,7 @@ namespace OloEngine::ProcessConsole
         // not a console (NUL). A console handle the shell passed down is not one; it
         // is reopened like a missing handle. Called after the attach, on the handle
         // saved before it: only then does GetConsoleMode tell a console from NUL.
-        [[nodiscard]] bool IsRedirected(HANDLE handle)
+        [[nodiscard]] bool IsRedirected(HANDLE handle, bool charMayBeRedirect)
         {
             if (handle == nullptr || handle == INVALID_HANDLE_VALUE)
             {
@@ -32,7 +32,7 @@ namespace OloEngine::ProcessConsole
                 return true;
             }
             DWORD mode = 0;
-            return type == FILE_TYPE_CHAR && !::GetConsoleMode(handle, &mode);
+            return charMayBeRedirect && type == FILE_TYPE_CHAR && !::GetConsoleMode(handle, &mode);
         }
 
         // Point one CRT stream and its Win32 std handle at the console, unless the
@@ -99,9 +99,13 @@ namespace OloEngine::ProcessConsole
             return EState::AttachFailed;
         }
 
-        const bool hadOut = IsRedirected(originalOut);
-        const bool hadErr = IsRedirected(originalErr);
-        const bool hadIn = IsRedirected(originalIn);
+        // After AllocConsole a character handle that is not this console is either NUL
+        // or another console's handle, and the two cannot be told apart: reopen it on
+        // the new console. After AttachConsole it can only be NUL, which is kept.
+        const bool charMayBeRedirect = state == EState::AttachedToParent;
+        const bool hadOut = IsRedirected(originalOut, charMayBeRedirect);
+        const bool hadErr = IsRedirected(originalErr, charMayBeRedirect);
+        const bool hadIn = IsRedirected(originalIn, charMayBeRedirect);
         ReopenOnConsole(stdout, STD_OUTPUT_HANDLE, "CONOUT$", "w", hadOut, originalOut);
         ReopenOnConsole(stderr, STD_ERROR_HANDLE, "CONOUT$", "w", hadErr, originalErr);
         ReopenOnConsole(stdin, STD_INPUT_HANDLE, "CONIN$", "r", hadIn, originalIn);

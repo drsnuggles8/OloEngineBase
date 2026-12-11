@@ -3,13 +3,11 @@
 
 #include "OloEnginePCH.h"
 #include "OloEngine/HAL/PlatformProcess.h"
-#include "OloEngine/Core/Log.h"
 
 #ifdef OLO_PLATFORM_WINDOWS
 
 #include "Platform/Windows/WindowsHWrapper.h"
-#include <algorithm> // For std::min
-#include <malloc.h>  // For _alloca
+#include <malloc.h> // For _alloca
 #include <vector>
 
 namespace OloEngine
@@ -140,168 +138,6 @@ namespace OloEngine
         GroupAffinity.Group = ProcessorGroup;
 
         ::SetThreadGroupAffinity(::GetCurrentThread(), &GroupAffinity, nullptr);
-    }
-
-    std::optional<std::string> FPlatformProcess::RunHiddenCaptureStdout(const std::string& commandLine, u32 timeoutMs)
-    {
-        SECURITY_ATTRIBUTES inherit{};
-        inherit.nLength = sizeof(inherit);
-        inherit.bInheritHandle = TRUE;
-
-        HANDLE readEnd = nullptr;
-        HANDLE writeEnd = nullptr;
-        if (!::CreatePipe(&readEnd, &writeEnd, &inherit, 0))
-        {
-            OLO_CORE_WARN("[Process] Could not create a pipe for '{}' (error {})", commandLine, ::GetLastError());
-            return std::nullopt;
-        }
-        ::SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
-
-        // The child inherits exactly one handle, its stdout. Without the list it would
-        // inherit every inheritable handle in the process, including a pipe another
-        // thread is setting up at the same moment, and that pipe would then never see
-        // end of file until this child exits.
-        SIZE_T attributeSize = 0;
-        ::InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeSize);
-        std::vector<u8> attributeStorage(attributeSize);
-        auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
-        HANDLE inherited[] = { writeEnd };
-        if (!::InitializeProcThreadAttributeList(attributes, 1, 0, &attributeSize) ||
-            !::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited),
-                                         nullptr, nullptr))
-        {
-            OLO_CORE_WARN("[Process] Could not restrict handle inheritance for '{}' (error {})", commandLine,
-                          ::GetLastError());
-            ::CloseHandle(readEnd);
-            ::CloseHandle(writeEnd);
-            return std::nullopt;
-        }
-
-        STARTUPINFOEXA startup{};
-        startup.StartupInfo.cb = sizeof(startup);
-        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        startup.StartupInfo.hStdInput = nullptr;
-        startup.StartupInfo.hStdOutput = writeEnd;
-        startup.StartupInfo.hStdError = nullptr; // discarded, as the callers' old "2>nul" did
-        startup.lpAttributeList = attributes;
-
-        // One program and its arguments, started directly: no shell in between, so
-        // nothing resolves an unqualified cmd.exe and a timeout reaches the program
-        // itself. A program that exists only as a .cmd/.bat shim does not start; that
-        // is logged below.
-        std::string mutableCommand = commandLine;
-        PROCESS_INFORMATION process{};
-        const BOOL started = ::CreateProcessA(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE,
-                                              CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
-                                              nullptr, nullptr, &startup.StartupInfo, &process);
-        const DWORD startError = ::GetLastError();
-        ::DeleteProcThreadAttributeList(attributes);
-        // Our copy of the write end must close, or the read loop never sees end of file.
-        ::CloseHandle(writeEnd);
-        if (!started)
-        {
-            OLO_CORE_WARN("[Process] Could not start '{}' (error {}); it must be an executable on PATH, not a "
-                          ".cmd/.bat shim",
-                          commandLine, startError);
-            ::CloseHandle(readEnd);
-            return std::nullopt;
-        }
-
-        // A job lets a timeout end everything the program started, not just the
-        // program. Only a timeout uses it: a command that succeeds may leave detached
-        // children (git's background maintenance) running.
-        HANDLE job = ::CreateJobObjectA(nullptr, nullptr);
-        if (job == nullptr || !::AssignProcessToJobObject(job, process.hProcess))
-        {
-            OLO_CORE_WARN("[Process] '{}' runs outside a job (error {}): a timeout ends only the program, not "
-                          "what it started",
-                          commandLine, ::GetLastError());
-            if (job != nullptr)
-            {
-                ::CloseHandle(job);
-                job = nullptr;
-            }
-        }
-        ::ResumeThread(process.hThread);
-
-        std::string output;
-        const ULONGLONG deadline = ::GetTickCount64() + timeoutMs;
-        bool timedOut = false;
-        for (;;)
-        {
-            // Checked on every pass, so a child that never stops writing is still cut off.
-            if (::GetTickCount64() >= deadline)
-            {
-                timedOut = true;
-                break;
-            }
-            DWORD available = 0;
-            if (!::PeekNamedPipe(readEnd, nullptr, 0, nullptr, &available, nullptr))
-            {
-                break; // the child closed its end: everything has been read
-            }
-            if (available > 0)
-            {
-                char buffer[256];
-                DWORD read = 0;
-                if (!::ReadFile(readEnd, buffer, (std::min<DWORD>)(available, static_cast<DWORD>(sizeof(buffer))), &read,
-                                nullptr) ||
-                    read == 0)
-                {
-                    break;
-                }
-                output.append(buffer, read);
-                continue;
-            }
-            // Nothing to read: done once the program has exited and the pipe is still
-            // empty, even if something it started keeps a copy of stdout open.
-            if (::WaitForSingleObject(process.hProcess, 10) == WAIT_OBJECT_0)
-            {
-                DWORD left = 0;
-                if (!::PeekNamedPipe(readEnd, nullptr, 0, nullptr, &left, nullptr) || left == 0)
-                {
-                    break;
-                }
-            }
-        }
-
-        // The pipe can close before the process ends; whatever is still running when
-        // the deadline passes is killed, never left behind.
-        if (!timedOut)
-        {
-            const ULONGLONG now = ::GetTickCount64();
-            const DWORD remaining = now >= deadline ? 0 : static_cast<DWORD>(deadline - now);
-            timedOut = ::WaitForSingleObject(process.hProcess, remaining) != WAIT_OBJECT_0;
-        }
-        if (timedOut)
-        {
-            if (job != nullptr)
-            {
-                ::TerminateJobObject(job, 1);
-            }
-            ::TerminateProcess(process.hProcess, 1);
-            ::WaitForSingleObject(process.hProcess, 5000);
-        }
-        if (job != nullptr)
-        {
-            ::CloseHandle(job);
-        }
-        DWORD exitCode = 1;
-        ::GetExitCodeProcess(process.hProcess, &exitCode);
-        ::CloseHandle(process.hThread);
-        ::CloseHandle(process.hProcess);
-        ::CloseHandle(readEnd);
-
-        if (timedOut)
-        {
-            OLO_CORE_WARN("[Process] '{}' did not finish within {} ms; killed", commandLine, timeoutMs);
-            return std::nullopt;
-        }
-        if (exitCode != 0)
-        {
-            return std::nullopt;
-        }
-        return output;
     }
 
 } // namespace OloEngine

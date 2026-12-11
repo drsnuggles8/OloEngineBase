@@ -51,10 +51,14 @@ namespace OloEngine
                                                        []
                                                        {
                                                            // exit() called on the network thread itself
-                                                           // cannot join it: only clear the flag.
+                                                           // cannot join it. Clear the flag and move the
+                                                           // handle into a deliberately leaked FThread, so
+                                                           // static teardown finds nothing joinable to
+                                                           // assert on; the process is exiting anyway.
                                                            if (t_OnNetworkThread)
                                                            {
                                                                s_Running.store(false, std::memory_order_release);
+                                                               static_cast<void>(new FThread(std::move(s_Thread)));
                                                                return;
                                                            }
                                                            NetworkThread::Stop();
