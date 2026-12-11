@@ -56,7 +56,7 @@ slot 1 again from a fresh build tree with one consumer edited:
 | plain ccache, 1→2→1 | **fail**, previous definition in slot 2 | direct hit, all 9 paths name slot 2 |
 | plain ccache, 2→1→2 | **fail**, mirror image | all name slot 1 |
 | launcher, both orders | pass | direct hit on its own `.pch` |
-| no `base_dir` (the AMD conformance job) | n/a | PCH misses across slots: keys carry the root |
+| no `base_dir` | n/a | PCH misses across slots: keys carry the root |
 
 `scripts/check-ccache-pch-two-root.sh` is this reproduction. It runs in `vulkan-off.yml` on the
 box, with plain ccache as a control that must fail and the launcher as the arm that must pass.
@@ -86,6 +86,20 @@ without measuring it.
   The launcher is POSIX-only for that reason, and a Windows reproduction is not evidence.
 - Local `dev-cached` is clang-cl, so it is unaffected: the MSVC frontend's PCH is already
   disabled under caching (`CompilerCache.cmake`, the `_olo_pch_uncacheable` block).
+
+## GCC can reuse an incompatible header within one checkout
+
+Use ccache dependency mode for CMake's GCC PCH producers and use a fresh namespace when
+switching an existing cache. CMake emits `-MD`, so ccache can key the PCH on the contents of
+the dependency headers. The launcher applies this to GCC PCH generation. Ordinary object
+compiles keep their cache settings.
+
+On the AMD nightlies for #2011, GCC reported both definitions of `TUniqueLock` at the same
+absolute path. GCC can retrieve a `.gch` through ccache's preprocessor fallback. Changing a
+comment or an annotation that expands away can leave the preprocessed key unchanged even
+though GCC's `#pragma once` bookkeeping sees different header bytes. A later direct hit can
+still pick up that stale entry. [ccache issue #1615](https://github.com/ccache/ccache/issues/1615)
+has a minimal example.
 
 Related: [self-hosted-ccache-slot-multiplier.md](self-hosted-ccache-slot-multiplier.md) (why
 the slots share a cache), [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md)

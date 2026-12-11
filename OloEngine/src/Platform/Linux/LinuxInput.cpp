@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/ScopedGameplayInputCapture.h"
 
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/SyntheticInput.h"
@@ -75,11 +76,15 @@ namespace OloEngine
 
     void Input::OnCharTyped(const u32 codepoint)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return;
         s_TypedCharsPending.push_back(codepoint);
     }
 
     glm::vec2 Input::GetMouseScrollDelta()
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return {};
         return s_ScrollFrame;
     }
 
@@ -90,6 +95,8 @@ namespace OloEngine
 
     void Input::OnMouseScrolled(const f32 xOffset, const f32 yOffset)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return;
         if (std::isfinite(xOffset) && std::isfinite(yOffset))
         {
             s_ScrollPending += glm::vec2(xOffset, yOffset);
@@ -142,6 +149,8 @@ namespace OloEngine
 
     bool Input::IsKeyPressed(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         if (SyntheticInput::IsKeyDown(key))
             return true;
         auto* const window = TryGetGlfwWindow();
@@ -153,6 +162,8 @@ namespace OloEngine
 
     bool Input::IsKeyJustPressed(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         const auto k = static_cast<i32>(key);
         if (k < 0 || k >= s_MaxKeys)
         {
@@ -163,6 +174,8 @@ namespace OloEngine
 
     bool Input::IsKeyJustReleased(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         const auto k = static_cast<i32>(key);
         if (k < 0 || k >= s_MaxKeys)
         {
@@ -173,18 +186,24 @@ namespace OloEngine
 
     bool Input::WasKeyPressedSinceScriptTick(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         const auto k = static_cast<i32>(key);
         return k >= 0 && k < s_MaxKeys && s_PressedSinceScriptTick[k];
     }
 
     bool Input::WasKeyReleasedSinceScriptTick(const KeyCode key)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         const auto k = static_cast<i32>(key);
         return k >= 0 && k < s_MaxKeys && s_ReleasedSinceScriptTick[k];
     }
 
     void Input::OnKeyAction(const KeyCode key, const bool pressed)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return;
         const auto k = static_cast<i32>(key);
         if (k < 0 || k >= s_MaxKeys)
             return;
@@ -202,6 +221,8 @@ namespace OloEngine
 
     bool Input::IsMouseButtonPressed(const MouseCode button)
     {
+        if (ScopedGameplayInputCapture::IsActive())
+            return false;
         if (SyntheticInput::IsMouseButtonDown(button))
             return true;
         auto* const window = TryGetGlfwWindow();
@@ -213,6 +234,17 @@ namespace OloEngine
 
     glm::vec2 Input::GetMousePosition()
     {
+        if (ScopedGameplayInputCapture::IsActive())
+        {
+            if (auto* const window = TryGetGlfwWindow())
+            {
+                i32 width = 0;
+                i32 height = 0;
+                GLFWAPI::glfwGetWindowSize(window, &width, &height);
+                return { static_cast<f32>(width) * 0.5f, static_cast<f32>(height) * 0.5f };
+            }
+        }
+
         // A synthetic cursor override wins outright (it is only ever set while an
         // injected input plan is in flight): the physical cursor is somewhere else
         // entirely, and every consumer here wants the position the editor is being

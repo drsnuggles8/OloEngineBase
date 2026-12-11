@@ -515,7 +515,7 @@ jobs:
           -DCMAKE_PREFIX_PATH="$VULKAN_SDK"
           -DVulkan_LIBRARY="$OLO_VULKAN_LIBRARY"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
-          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER="/bin/sh;$GITHUB_WORKSPACE/scripts/ccache-pch-launcher.sh;ccache"
           -DOLO_VIDEO_FFMPEG=OFF
           -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF
           -DOLO_LINK_JOBS=1

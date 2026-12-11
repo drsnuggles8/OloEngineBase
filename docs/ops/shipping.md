@@ -311,7 +311,9 @@ disclaimer, and the GeoSphere Austria climate notices, each with its source and 
 The launcher's header shows the build ID, the commit and the content fingerprint of the
 running world; the log carries the same fingerprint on its `[GameContent]` and
 `[Playtest] Content fingerprint:` lines.
-The feedback entry depends on #1852.
+Choose **Feedback (F8)** in the launcher or press **F8** in the sandbox. The
+[playtest feedback guide](../guides/playtest-feedback.md) covers attachment review, local queueing
+and synthetic verification with the private HTTPS fixture.
 
 **Benchmark** runs for about two minutes on the shell scene until #1757 supplies
 the stress scene and camera path. For a scripted run, add `-Benchmark` to

@@ -332,6 +332,14 @@ target_link_libraries(OloEngine
 	ZLIB::ZLIB
 )
 
+# The reporter's transport is the only engine translation unit using httplib.
+# Keep its socket and TLS configuration local while linking the static dependency.
+target_link_libraries(OloEngine "$<LINK_ONLY:httplib::httplib>")
+set_property(SOURCE src/OloEngine/Feedback/FeedbackClient.cpp TARGET_DIRECTORY OloEngine APPEND
+	PROPERTY COMPILE_DEFINITIONS "$<TARGET_PROPERTY:httplib::httplib,INTERFACE_COMPILE_DEFINITIONS>")
+set_property(SOURCE src/OloEngine/Feedback/FeedbackClient.cpp TARGET_DIRECTORY OloEngine APPEND
+	PROPERTY INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:httplib::httplib,INTERFACE_INCLUDE_DIRECTORIES>")
+
 # Deliberately NOT linked: Vulkan::Vulkan (vulkan-1.lib). volk's contract is that
 # vulkan-1 is never statically linked — the loader is dlopen'd at runtime. Worse
 # than redundant, the import lib is actively harmful here: its function THUNKS

@@ -14,6 +14,8 @@
 set(_kestrel_windows_sources)
 if(WIN32)
     list(APPEND _kestrel_windows_sources
+        Kestrel/Playtest/PlaytestFeedback.cpp
+        Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
         Kestrel/Playtest/PlaytestShell.h)
 endif()

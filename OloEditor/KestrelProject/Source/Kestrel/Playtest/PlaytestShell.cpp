@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "PlaytestShell.h"
+#include "PlaytestFeedback.h"
 
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/Environment.h"
@@ -334,6 +335,8 @@ namespace Kestrel
                     ImGui::TextWrapped("The benchmark report could not be saved. See OloEngine.log for details.");
                 if (ImGui::Button("Credits", buttonSize))
                     m_ShowCredits = true;
+                if (ImGui::Button("Feedback (F8)", buttonSize))
+                    choice = Choice::Feedback;
                 if (ImGui::Button("Quit", buttonSize))
                     choice = Choice::Quit;
             }
@@ -357,6 +360,7 @@ namespace Kestrel
         struct PlaytestSession
         {
             PlaytestShell Shell;
+            std::unique_ptr<FeedbackPanel> Feedback;
             // What the launcher drew last frame; the next Frame acts on it.
             PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
             u32 LauncherFrames = 0;
@@ -388,6 +392,7 @@ namespace Kestrel
             auto& session = s_Session.emplace();
             session.Shell.Start(std::string(launch.BuildId), std::string(launch.Commit),
                                 Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
+            session.Feedback = CreatePlaytestFeedback();
             session.Smoke = launch.HasArgument("--playtest-smoke");
             session.Benchmark = launch.HasArgument("--playtest-benchmark");
             if (launch.HasArgument("--playtest-credits"))
@@ -431,12 +436,20 @@ namespace Kestrel
 
         void PlaytestDraw()
         {
-            if (!s_Session || !s_Session->OnShell)
+            if (!s_Session)
                 return;
             auto& session = *s_Session;
+            if (!session.OnShell)
+            {
+                session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
+                return;
+            }
             if (session.Benchmark && session.LauncherFrames == 0)
                 session.Shell.StartBenchmark();
             session.LastChoice = session.Shell.Draw();
+            if (session.LastChoice == PlaytestShell::Choice::Feedback)
+                session.Feedback->Open();
+            session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
             if (++session.LauncherFrames == SmokeTestTickCount && session.Smoke)
             {
                 OLO_CORE_INFO("[Playtest] Launcher rendered and exiting");
@@ -446,6 +459,13 @@ namespace Kestrel
 
         bool PlaytestKeyPressed(KeyCode key, Scene& running)
         {
+            if (s_Session && key == Key::F8)
+            {
+                s_Session->Feedback->Open();
+                return true;
+            }
+            if (s_Session && s_Session->Feedback->IsOpen())
+                return true;
             if (!s_Session || key != Key::F5 || !s_Session->OnSandbox)
                 return false;
             const auto queued = SaveGameManager::QuickSave(running, {},
