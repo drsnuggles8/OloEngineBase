@@ -18,6 +18,20 @@ game owns its schemas and its data. KESTREL's are in
 | `GameModuleHost::GetActiveContent` | `Project/GameModule/GameModuleHost.h` | the open project's content, rebuilt when a definition file changes |
 | `OloEngine.GameContent` | `OloEngine-ScriptCore` | read-only C# access: IDs and typed fields |
 
+## Content or a progression asset?
+
+**World state that every player of a world shares, and that saves, replays and the state digest
+depend on, is content; a character's progression is a progression asset.** A tech tree whose nodes
+unlock buildings for a resort is content: it is pinned when the world starts, fingerprinted, and its
+references to buildings and lift types are checked by the same validator
+([KESTREL's research](../../OloEditor/KestrelProject/docs/gameplay/research.md), #1752). The game
+module keeps the researched list and derives each node's status from it, the pinned definitions and
+the calendar. `SkillTreeDatabase` ([ADR 0006](../adr/0006-progression-databases-as-assetmanager-assets.md))
+is per-character RPG progression gated by level and skill points; it is neither pinned per world nor
+part of a content fingerprint, so generalising it for a year gate would give the tree two sources of
+truth. A gate other than a year (a research total, a reputation) is a schema field and a rule in the
+game module, not an engine change.
+
 ## Declaring a schema
 
 ```cpp

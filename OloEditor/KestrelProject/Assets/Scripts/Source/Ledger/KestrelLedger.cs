@@ -31,6 +31,7 @@ namespace Kestrel
         Grooming,
         Marketing,
         Administration,
+        Research,
         OtherExpense,
         Interest,
         Depreciation,

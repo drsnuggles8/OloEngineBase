@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -166,6 +167,8 @@ namespace Kestrel::World
             clock.StartMonth = static_cast<u32>(*month);
 
         OpenBook(scene, clock, capital);
+        // The research record exists from the first instant, empty (#1752).
+        (void)Research::Ensure(scene);
         // The site's ground is read at world start (the module's StartWorld, right
         // after this in Scene::OnRuntimeStart), once the scene's terrain is ready.
     }

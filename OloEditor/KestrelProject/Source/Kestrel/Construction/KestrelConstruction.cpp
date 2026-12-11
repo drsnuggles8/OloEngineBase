@@ -5,6 +5,7 @@
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "OloEngine/Core/Application.h"
@@ -180,7 +181,13 @@ namespace Kestrel::Construction
                 return verdict;
             if (site.RightHolder != kBook.Owner)
                 return Verdict::Refuse("The resort has no construction rights on this parcel.");
-            if (!definition.GetReferences("RequiresTech").empty())
+            // The pinned content scheme is the one this definition came from.
+            if (const auto content = Content::ForScene(scene))
+            {
+                if (std::string locked; !Research::AreUnlocked(scene, *content, definition.GetReferences(Research::kRequiresTechField), &locked))
+                    return Verdict::Refuse(std::move(locked));
+            }
+            else if (!definition.GetReferences(Research::kRequiresTechField).empty())
                 return Verdict::Refuse("The technology required for this building is unavailable.");
             quote.Definition = definition.Id;
             quote.Cost = definition.GetInteger("Cost").value();

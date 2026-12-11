@@ -586,7 +586,7 @@ namespace Kestrel::Ledger
         // Bumped by any change to what is written below, its order or the chart of
         // accounts. An older save is refused, not migrated: there are no saves in
         // the wild to keep (no external users yet).
-        constexpr u32 kSaveFormatVersion = 2;
+        constexpr u32 kSaveFormatVersion = 3; // 3: the Research expense account (#1752)
         // Far above any real ledger. A count is also checked against the bytes left
         // in the save before anything is allocated (SerializeRecords).
         constexpr u32 kMaxSavedRecords = 1u << 22;

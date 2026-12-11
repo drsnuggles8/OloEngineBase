@@ -24,9 +24,11 @@ namespace Kestrel
         // once a second so an edited definition reaches the tools as it reaches the
         // fingerprint, and before every click or redo that pays.
         private const float ContentCheckSeconds = 1.0f;
-        private readonly BuildToolCatalog m_Catalog = new BuildToolCatalog(
-            () => GameContent.Revision,
-            () => (BuildingCatalog.Load(out string problem), problem));
+        // Research (#1752) decides which buildings are offered; an unlock reaches the
+        // tools on the next frame, not the next content check.
+        private readonly ResearchAvailability m_Availability = new ResearchAvailability();
+        private readonly BuildToolCatalog m_Catalog;
+        private ulong m_SeenUnlocks;
         private float m_SinceContentCheck;
         private string m_LoggedProblem;
 
@@ -86,8 +88,18 @@ namespace Kestrel
                 LogCatalogProblem();
         }
 
+        public StrategyBuildMode()
+        {
+            m_Catalog = ResearchAvailability.CreateBuildTools(m_Availability);
+        }
+
         private void RefreshBuildingsWhenContentChanges(float dt)
         {
+            if (m_Availability.Revision != m_SeenUnlocks)
+            {
+                m_SeenUnlocks = m_Availability.Revision;
+                RefreshBuildingsIfStale();
+            }
             m_SinceContentCheck += dt;
             if (m_SinceContentCheck < ContentCheckSeconds)
                 return;

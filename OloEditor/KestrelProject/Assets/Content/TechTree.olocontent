@@ -1,10 +1,18 @@
-# KESTREL tech nodes (issue #1843). Schema: TechNode version 2,
-# OloEditor/KestrelProject/docs/validation/content-definitions.md#technode.
+# KESTREL tech tree, 1950 to about 1965 (issues #1843, #1752). Schema: TechNode
+# version 2, OloEditor/KestrelProject/docs/validation/content-definitions.md#technode.
+# How research reads it: OloEditor/KestrelProject/docs/gameplay/research.md.
 #
-# PLACEHOLDER VALUES. No research system exists yet; technology dates and costs
-# remain tunable (OPEN_QUESTIONS.md). The prerequisites form the chain the lift
-# types above depend on, which the validator checks for cycles.
+# A node is researchable from its Year (the calendar year, P-11's slice rule) once
+# every prerequisite is unlocked. A node with ResearchCost 0 needs no research: it
+# is known as soon as its year and prerequisites are. ResearchCost is in whole
+# currency units and posts to the ledger as a Research expense.
+#
+# PLACEHOLDER VALUES. The years follow the history loosely and every cost is an
+# unselected tunable (EXP-08: research budget and pacing are open; T-06: exact
+# costs, gates and branches remain open). They exist so the tree runs on real
+# data; the owner's balancing pass replaces them.
 Definitions:
+  # Lifts.
   - Type: TechNode
     Id: kestrel.tech.rope_tow
     SchemaVersion: 2
@@ -23,7 +31,63 @@ Definitions:
   - Type: TechNode
     Id: kestrel.tech.chairlift
     SchemaVersion: 2
-    Name: Chairlifts
+    Name: Single chairlifts
     Year: 1955
     ResearchCost: 15000
     Prerequisites: [kestrel.tech.t_bar]
+
+  - Type: TechNode
+    Id: kestrel.tech.double_chairlift
+    SchemaVersion: 2
+    Name: Double chairlifts
+    Year: 1958
+    ResearchCost: 25000
+    Prerequisites: [kestrel.tech.chairlift]
+
+  # Grooming: packing by foot, then rollers, then machines.
+  - Type: TechNode
+    Id: kestrel.tech.boot_packing
+    SchemaVersion: 2
+    Name: Boot packing
+    Year: 1950
+    ResearchCost: 0
+
+  - Type: TechNode
+    Id: kestrel.tech.roller_packing
+    SchemaVersion: 2
+    Name: Snow rollers
+    Year: 1952
+    ResearchCost: 3000
+    Prerequisites: [kestrel.tech.boot_packing]
+
+  - Type: TechNode
+    Id: kestrel.tech.machine_grooming
+    SchemaVersion: 2
+    Name: Machine grooming
+    Year: 1962
+    ResearchCost: 20000
+    Prerequisites: [kestrel.tech.roller_packing]
+
+  # Snowmaking.
+  - Type: TechNode
+    Id: kestrel.tech.snow_guns
+    SchemaVersion: 2
+    Name: Snow guns
+    Year: 1963
+    ResearchCost: 30000
+    Prerequisites: [kestrel.tech.roller_packing]
+
+  # Guest services.
+  - Type: TechNode
+    Id: kestrel.tech.ski_school
+    SchemaVersion: 2
+    Name: Ski school
+    Year: 1950
+    ResearchCost: 1500
+
+  - Type: TechNode
+    Id: kestrel.tech.first_aid
+    SchemaVersion: 2
+    Name: Mountain first aid
+    Year: 1950
+    ResearchCost: 800

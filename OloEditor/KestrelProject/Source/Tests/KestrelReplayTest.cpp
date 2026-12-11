@@ -20,8 +20,10 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelRngDomains.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -179,6 +181,76 @@ namespace Kestrel::Tests
             return s_Trace;
         }
 
+        Research::ResearchCommand ResearchOf(std::string_view id)
+        {
+            Research::ResearchCommand command;
+            command.Node = ContentRef::FromId(id);
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto* node = content && content->Database ? content->Database->Find(command.Node) : nullptr;
+            command.QuotedCost = node ? node->GetInteger("ResearchCost").value() : 0;
+            return command;
+        }
+
+        // Research (#1752): the T-bar researched twice in one batch (the second is
+        // refused when applied), the ski school researched and then built, across
+        // speeds and an advance. The fixture's book is too small for research, so
+        // the owner's contribution is made before recording and the trace starts
+        // from that saved state.
+        GameTrace RecordResearchTrace()
+        {
+            const auto fixture = FoundationFixture();
+            const auto configuration = FoundationConfiguration();
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
+            EXPECT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+
+            u32 frame = 0;
+            auto frames = [&](u32 count)
+            {
+                for (u32 i = 0; i < count; ++i)
+                    EditorFrame(*scene, frame++);
+            };
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            frames(20);
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.ski_school"));
+            frames(20);
+            auto school = Hut(30.0f, 30.0f);
+            school.Definition = ContentRef::FromId("kestrel.building.ski_school");
+            const auto content = GameModuleHost::GetActiveContent();
+            school.QuotedCost = content->Database->Find(school.Definition)->GetInteger("Cost").value();
+            Submit(*scene, Construction::kPlace, school);
+            frames(20);
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+            frames(20);
+            const u64 now = Clock::Now(*scene);
+            Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ now + 4 * 3600, 0, 0 });
+            for (u32 i = 0; i < 5000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
+                frames(1);
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.first_aid"));
+            frames(30);
+
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& ResearchTrace()
+        {
+            static const GameTrace s_Trace = RecordResearchTrace();
+            return s_Trace;
+        }
+
         GameReplayReport Replay(const GameTrace& trace, const GameReplayOptions& options = {}, void (*prepare)(Scene&) = nullptr)
         {
             std::string error;
@@ -234,6 +306,26 @@ namespace Kestrel::Tests
         EXPECT_EQ(trace.Checkpoints.front().AfterSequence, 0u);
         EXPECT_EQ(trace.Checkpoints.back().AfterSequence, trace.Commands.size());
         EXPECT_FALSE(trace.Checkpoints.back().Parts.empty());
+    }
+
+    // Research commands are journalled like every other command: the refused
+    // second T-bar is in the trace with its reason, and replay reaches every
+    // checkpoint (the invariance suite below runs it under every variant).
+    TEST(KestrelReplay, TheResearchTraceJournalsResearchAndReplaysToTheSameDigest)
+    {
+        const auto& trace = ResearchTrace();
+        ASSERT_EQ(trace.Commands.size(), 7u);
+        EXPECT_EQ(trace.Initial.at("kind"), "save");
+        EXPECT_EQ(trace.Commands[0].Name, Research::kResearchCommand);
+        EXPECT_TRUE(trace.Commands[0].Applied);
+        EXPECT_FALSE(trace.Commands[1].Applied);
+        EXPECT_NE(trace.Commands[1].Reason.find("already researched"), std::string::npos) << trace.Commands[1].Reason;
+        EXPECT_TRUE(trace.Commands[2].Applied) << "the ski school researched";
+        EXPECT_TRUE(trace.Commands[3].Applied) << "and then built: " << trace.Commands[3].Reason;
+        EXPECT_TRUE(trace.Commands[6].Applied) << trace.Commands[6].Reason;
+        const auto report = Replay(trace);
+        ASSERT_TRUE(report.Matched) << Describe(report);
+        EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
     }
 
     TEST(KestrelReplay, ATraceRoundTripsThroughItsFileAndText)
@@ -511,6 +603,7 @@ namespace Kestrel::Tests
         // Later systems add themselves here (see the file comment).
         const InvarianceScenario kScenarios[] = {
             { "Foundation", &FoundationTrace },
+            { "Research", &ResearchTrace },
         };
 
         struct InvarianceVariant

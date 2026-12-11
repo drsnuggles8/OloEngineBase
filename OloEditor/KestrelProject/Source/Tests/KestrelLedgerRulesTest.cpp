@@ -382,6 +382,7 @@ namespace Kestrel::Tests
             { ExpenseCategory::Grooming, Account::Grooming },
             { ExpenseCategory::Marketing, Account::Marketing },
             { ExpenseCategory::Administration, Account::Administration },
+            { ExpenseCategory::Research, Account::Research },
             { ExpenseCategory::OtherExpense, Account::OtherExpense },
         };
         static_assert(std::size(revenue) == static_cast<sizet>(RevenueCategory::Count));

@@ -58,6 +58,7 @@ namespace Kestrel.UI
         private StrategyBuildMode m_BuildMode;
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
+        private ResearchPanel m_Research; // #1752
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
                                 m_LiftGlyph, m_LiftDetailsLabel;
         private UIPanelComponent m_LiftBadge;
@@ -138,6 +139,8 @@ namespace Kestrel.UI
             SetText(Text("Advance Go Label"), "Go");
             SetText(Text("Advance Cancel Label"), "Cancel");
 
+            m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
+
             ApplyStyle();
             m_Visibility.SetShown(m_LiftPanel, false);
             m_Visibility.SetShown(m_AdvanceDialog, false);
@@ -153,7 +156,14 @@ namespace Kestrel.UI
 
             ++m_UpdateCount;
             m_Resort.Refresh();
+            // One contextual panel at a time: opening research closes the advance
+            // dialog, and the reverse.
+            bool advanceWasOpen = m_Advance.IsOpen;
             HandleAdvanceInput();
+            if (!advanceWasOpen && m_Advance.IsOpen)
+                m_Research.Close();
+            if (m_Research.Update() && m_Advance.IsOpen)
+                m_Advance.Close();
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
             HandlePanelInput();
@@ -179,6 +189,8 @@ namespace Kestrel.UI
                 CanvasRect.Contains(m_Speed, cursor, viewport, s_Reference))
                 return true;
             if (m_AdvanceDialog != null && m_Advance.IsOpen && CanvasRect.Contains(m_AdvanceDialog, cursor, viewport, s_Reference))
+                return true;
+            if (m_Research != null && m_Research.Contains(cursor, viewport))
                 return true;
             if (m_LiftPanel != null && m_Visibility.IsShown(m_LiftPanel) &&
                 CanvasRect.Contains(m_LiftPanel, cursor, viewport, s_Reference))

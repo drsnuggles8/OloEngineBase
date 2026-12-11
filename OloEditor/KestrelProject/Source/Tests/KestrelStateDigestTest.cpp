@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(11);
+            hasher.WriteU32(12);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -154,6 +154,9 @@ namespace Kestrel::Tests
                 hasher.WriteF32(0.0f);
                 hasher.WriteU32(0);
             }
+            // Version 12: the researched list (#1752), empty in these scenes.
+            hasher.BeginSection("Kestrel.Research");
+            hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Simulation");
             hasher.WriteU64(worldSeed);
             hasher.WriteU32(static_cast<u32>(kRngDomainCount));
@@ -262,7 +265,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v11@f10d426f45ebce2d:b271d3f79fc351df");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v12@63fd29463b5d1c86:46b659f62fc55bf3");
         RecordProperty("canonical_digest", golden.ToString());
     }
 
