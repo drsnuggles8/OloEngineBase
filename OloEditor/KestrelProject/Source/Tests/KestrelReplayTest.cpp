@@ -426,10 +426,20 @@ namespace Kestrel::Tests
         const auto queued = offline.Submit(report);
         ASSERT_EQ(queued.Code, FeedbackResultCode::Queued) << *queued.Message;
         EXPECT_EQ(queued.Pending, 1);
-        const auto entry = std::ranges::find_if(std::filesystem::directory_iterator(directory), [](const auto& file)
-                                                { return file.path().extension() == ".json"; });
-        ASSERT_NE(entry, std::filesystem::directory_iterator());
-        std::ifstream pending(entry->path(), std::ios::binary);
+        // A loop, not std::ranges::find_if: a temporary directory_iterator is an rvalue range, so
+        // find_if returns std::ranges::dangling, which libstdc++ refuses to dereference.
+        const auto firstJson = [](const std::filesystem::path& queueDirectory) -> std::filesystem::path
+        {
+            for (const auto& file : std::filesystem::directory_iterator(queueDirectory))
+            {
+                if (file.path().extension() == ".json")
+                    return file.path();
+            }
+            return {};
+        };
+        const auto entry = firstJson(directory);
+        ASSERT_FALSE(entry.empty());
+        std::ifstream pending(entry, std::ios::binary);
         const auto wire = Json::parse(pending);
         pending.close();
         ASSERT_EQ(wire["attachments"].size(), 1u);
@@ -438,11 +448,9 @@ namespace Kestrel::Tests
         report.DiagnosticsConsented = false;
         const auto withoutDiagnostics = FreshTempDir("KestrelFeedback.WithoutDiagnostics") / "queue";
         ASSERT_EQ(FeedbackClient(withoutDiagnostics, {}).Submit(report).Code, FeedbackResultCode::Queued);
-        const auto strippedEntry = std::ranges::find_if(std::filesystem::directory_iterator(withoutDiagnostics),
-                                                        [](const auto& file)
-                                                        { return file.path().extension() == ".json"; });
-        ASSERT_NE(strippedEntry, std::filesystem::directory_iterator());
-        std::ifstream stripped(strippedEntry->path(), std::ios::binary);
+        const auto strippedEntry = firstJson(withoutDiagnostics);
+        ASSERT_FALSE(strippedEntry.empty());
+        std::ifstream stripped(strippedEntry, std::ios::binary);
         EXPECT_TRUE(Json::parse(stripped)["attachments"].empty());
 
         const auto origin = Env::Get("OLO_FEEDBACK_TEST_ORIGIN");
