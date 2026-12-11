@@ -18,10 +18,10 @@ namespace OloEngine::ProcessConsole
     {
         // A redirect the parent set up: a file, a pipe, or a character device that is
         // not a console (NUL). A console handle the shell passed down is not one; it
-        // is reopened like a missing handle.
-        [[nodiscard]] bool IsRedirected(DWORD stdHandle)
+        // is reopened like a missing handle. Called after the attach, on the handle
+        // saved before it: only then does GetConsoleMode tell a console from NUL.
+        [[nodiscard]] bool IsRedirected(HANDLE handle)
         {
-            const HANDLE handle = ::GetStdHandle(stdHandle);
             if (handle == nullptr || handle == INVALID_HANDLE_VALUE)
             {
                 return false;
@@ -81,9 +81,6 @@ namespace OloEngine::ProcessConsole
 
         // Taken before the console exists: a handle the parent passed in (a
         // redirect) is the user's choice and stays.
-        const bool hadOut = IsRedirected(STD_OUTPUT_HANDLE);
-        const bool hadErr = IsRedirected(STD_ERROR_HANDLE);
-        const bool hadIn = IsRedirected(STD_INPUT_HANDLE);
         const HANDLE originalOut = ::GetStdHandle(STD_OUTPUT_HANDLE);
         const HANDLE originalErr = ::GetStdHandle(STD_ERROR_HANDLE);
         const HANDLE originalIn = ::GetStdHandle(STD_INPUT_HANDLE);
@@ -102,6 +99,9 @@ namespace OloEngine::ProcessConsole
             return EState::AttachFailed;
         }
 
+        const bool hadOut = IsRedirected(originalOut);
+        const bool hadErr = IsRedirected(originalErr);
+        const bool hadIn = IsRedirected(originalIn);
         ReopenOnConsole(stdout, STD_OUTPUT_HANDLE, "CONOUT$", "w", hadOut, originalOut);
         ReopenOnConsole(stderr, STD_ERROR_HANDLE, "CONOUT$", "w", hadErr, originalErr);
         ReopenOnConsole(stdin, STD_INPUT_HANDLE, "CONIN$", "r", hadIn, originalIn);

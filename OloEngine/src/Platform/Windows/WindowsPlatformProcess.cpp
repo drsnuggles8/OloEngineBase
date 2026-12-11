@@ -185,10 +185,11 @@ namespace OloEngine
         startup.StartupInfo.hStdError = nullptr; // discarded, as the callers' old "2>nul" did
         startup.lpAttributeList = attributes;
 
-        // Through cmd.exe, as _popen did, so a command that is a .cmd/.bat shim (some
-        // git installs put git.cmd on PATH) still resolves. CREATE_NO_WINDOW keeps cmd
-        // itself from opening a console.
-        std::string mutableCommand = "cmd.exe /d /s /c \"" + commandLine + "\"";
+        // One program and its arguments, started directly: no shell in between, so
+        // nothing resolves an unqualified cmd.exe and a timeout reaches the program
+        // itself. A program that exists only as a .cmd/.bat shim does not start; that
+        // is logged below.
+        std::string mutableCommand = commandLine;
         PROCESS_INFORMATION process{};
         const BOOL started = ::CreateProcessA(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE,
                                               CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
@@ -199,20 +200,23 @@ namespace OloEngine
         ::CloseHandle(writeEnd);
         if (!started)
         {
-            OLO_CORE_WARN("[Process] Could not start '{}' (error {})", commandLine, startError);
+            OLO_CORE_WARN("[Process] Could not start '{}' (error {}); it must be an executable on PATH, not a "
+                          ".cmd/.bat shim",
+                          commandLine, startError);
             ::CloseHandle(readEnd);
             return std::nullopt;
         }
 
-        // cmd.exe starts the real command as its own child: a job object lets a timeout
-        // end the whole tree, not just cmd, and ends it too if this process dies first.
+        // A job lets a timeout end everything the program started, not just the
+        // program. Only a timeout uses it: a command that succeeds may leave detached
+        // children (git's background maintenance) running.
         HANDLE job = ::CreateJobObjectA(nullptr, nullptr);
-        if (job != nullptr)
+        if (job == nullptr || !::AssignProcessToJobObject(job, process.hProcess))
         {
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            if (!::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
-                !::AssignProcessToJobObject(job, process.hProcess))
+            OLO_CORE_WARN("[Process] '{}' runs outside a job (error {}): a timeout ends only the program, not "
+                          "what it started",
+                          commandLine, ::GetLastError());
+            if (job != nullptr)
             {
                 ::CloseHandle(job);
                 job = nullptr;
@@ -249,7 +253,16 @@ namespace OloEngine
                 output.append(buffer, read);
                 continue;
             }
-            ::WaitForSingleObject(process.hProcess, 10);
+            // Nothing to read: done once the program has exited and the pipe is still
+            // empty, even if something it started keeps a copy of stdout open.
+            if (::WaitForSingleObject(process.hProcess, 10) == WAIT_OBJECT_0)
+            {
+                DWORD left = 0;
+                if (!::PeekNamedPipe(readEnd, nullptr, 0, nullptr, &left, nullptr) || left == 0)
+                {
+                    break;
+                }
+            }
         }
 
         // The pipe can close before the process ends; whatever is still running when
@@ -271,7 +284,7 @@ namespace OloEngine
         }
         if (job != nullptr)
         {
-            ::CloseHandle(job); // KILL_ON_JOB_CLOSE: nothing it started outlives this call
+            ::CloseHandle(job);
         }
         DWORD exitCode = 1;
         ::GetExitCodeProcess(process.hProcess, &exitCode);

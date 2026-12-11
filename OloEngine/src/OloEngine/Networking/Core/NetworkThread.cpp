@@ -15,6 +15,13 @@ namespace OloEngine
     std::atomic<bool> NetworkThread::s_Running{ false };
     std::atomic<u32> NetworkThread::s_TickRateHz{ 60 };
 
+    namespace
+    {
+        // True on the network thread, so the atexit handler never joins the thread
+        // that is running it.
+        thread_local bool t_OnNetworkThread = false;
+    } // namespace
+
     void NetworkThread::Start(u32 tickRateHz)
     {
         OLO_PROFILE_FUNCTION();
@@ -40,7 +47,18 @@ namespace OloEngine
         // that when mscorlib is missing (an app started from the wrong directory).
         // Registered here, after the log and the named-thread manager exist, so it
         // runs before they are torn down; after a normal Shutdown, Stop is a no-op.
-        static const bool s_StopRegisteredAtExit = std::atexit([] { NetworkThread::Stop(); }) == 0;
+        static const bool s_StopRegisteredAtExit = std::atexit(
+                                                       []
+                                                       {
+                                                           // exit() called on the network thread itself
+                                                           // cannot join it: only clear the flag.
+                                                           if (t_OnNetworkThread)
+                                                           {
+                                                               s_Running.store(false, std::memory_order_release);
+                                                               return;
+                                                           }
+                                                           NetworkThread::Stop();
+                                                       }) == 0;
         (void)s_StopRegisteredAtExit;
 
         s_Thread = FThread(
@@ -90,6 +108,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         OLO_CORE_TRACE("[NetworkThread] Thread started (ID: {})", FPlatformTLS::GetCurrentThreadId());
+        t_OnNetworkThread = true;
 
         Tasks::FNamedThreadManager::Get().AttachToThread(Tasks::ENamedThread::NetworkThread);
 

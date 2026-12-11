@@ -127,15 +127,17 @@ namespace OloEngine
         static void* GetCurrentThreadHandle();
 
         /**
-         * @brief Run a command line, wait up to timeoutMs, and return what it wrote to stdout.
+         * @brief Run one program with its arguments, wait up to timeoutMs, and return what it
+         *        wrote to stdout.
          *
-         * Runs through the shell (cmd.exe /c on Windows, sh -c on Linux) like _popen did, so a
-         * .cmd shim resolves; stderr is discarded. No console window opens on Windows
-         * (CREATE_NO_WINDOW). This replaces _popen, which opens a console in a
-         * Windows-subsystem program such as OloEditor (issue #2007) and, per its
-         * documentation, can return a stream that never ends. nullopt when the command cannot
-         * start, exits non-zero, or runs past the timeout; on a timeout it is killed with
-         * everything it started (a job object on Windows, coreutils `timeout` on Linux).
+         * `commandLine` is a program on PATH plus plain arguments: no shell syntax (pipes,
+         * `&&`, redirects, variable assignments), and on Windows an executable, not a .cmd
+         * shim. stderr is discarded. No console window opens on Windows (CREATE_NO_WINDOW).
+         * This replaces _popen, which opens a console in a Windows-subsystem program such as
+         * OloEditor (issue #2007) and, per its documentation, can return a stream that never
+         * ends. nullopt when the program cannot start, exits non-zero, or runs past the
+         * timeout; on a timeout it is killed with what it started (a job object on Windows,
+         * coreutils `timeout` on Linux). Start failures and timeouts are logged.
          */
         [[nodiscard]] static std::optional<std::string> RunHiddenCaptureStdout(const std::string& commandLine,
                                                                                u32 timeoutMs);

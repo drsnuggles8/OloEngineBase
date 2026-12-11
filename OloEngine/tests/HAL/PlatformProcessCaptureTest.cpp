@@ -52,10 +52,10 @@ TEST(PlatformProcessCapture, TimeoutKillsTheChild)
 // A child that never stops writing is still cut off at the deadline.
 TEST(PlatformProcessCapture, TimeoutStopsAnEndlessWriter)
 {
-    // A shell loop: output is always waiting in the pipe, which is the case the
-    // read loop used to spin in without looking at the clock.
+    // A loop that writes without pause: output is always waiting in the pipe, which
+    // is the case the read loop used to spin in without looking at the clock.
 #ifdef OLO_PLATFORM_WINDOWS
-    constexpr const char* kEndless = "for /l %i in (0,0,1) do @echo x";
+    constexpr const char* kEndless = "powershell -NoProfile -NonInteractive -Command while($true){'x'}";
 #else
     constexpr const char* kEndless = "sh -c 'while :; do echo x; done'";
 #endif
