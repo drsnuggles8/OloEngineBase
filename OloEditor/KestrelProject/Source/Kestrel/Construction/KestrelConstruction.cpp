@@ -313,7 +313,6 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
-
         bool Intersect(const TArray<u32>& a, const TArray<u32>& b)
         {
             i32 i = 0, j = 0;

@@ -462,7 +462,7 @@ namespace Kestrel::Tests
     {
         SyntheticContent content(m_Scene);
         auto& site = SetupConstructionSite(*m_Scene);
-        Apply(*m_Scene, C::kPlace, Request(160.0f)); // 1: a hut beside the grading
+        Apply(*m_Scene, C::kPlace, Request(160.0f));                                                           // 1: a hut beside the grading
         Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 100, 30, 12, 3.0f)); // 2
 
         // The quote names the grading; a placement that leaves it out, or names
@@ -530,9 +530,9 @@ namespace Kestrel::Tests
             auto camera = scene->CreateEntity("Camera");
             camera.AddComponent<CameraComponent>().Primary = true;
             camera.GetComponent<TransformComponent>().Translation.z = static_cast<f32>(speed) * 70.0f;
-            Apply(*scene, C::kPlace, Square(*scene, C::Kind::Grade, "kestrel.work.grade", 60, 60, 10, 1.5f));   // 1
-            Apply(*scene, C::kPlace, Square(*scene, C::Kind::Clear, "kestrel.work.clear", 160, 60, 10));       // 2
-            Apply(*scene, C::kPlace, Shaped(*scene, C::Kind::Trail, "kestrel.work.trail", { { 200, 120 }, { 200, 220 } }, 3.0f)); // 3
+            Apply(*scene, C::kPlace, Square(*scene, C::Kind::Grade, "kestrel.work.grade", 60, 60, 10, 1.5f));                       // 1
+            Apply(*scene, C::kPlace, Square(*scene, C::Kind::Clear, "kestrel.work.clear", 160, 60, 10));                            // 2
+            Apply(*scene, C::kPlace, Shaped(*scene, C::Kind::Trail, "kestrel.work.trail", { { 200, 120 }, { 200, 220 } }, 3.0f));   // 3
             Apply(*scene, C::kPlace, Shaped(*scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 120, 120 }, { 120, 220 } }, 1.0f)); // 4
             auto hut = Request(60.0f);
             hut.Points[0].y = 60.0f;
@@ -563,8 +563,8 @@ namespace Kestrel::Tests
     {
         SyntheticContent content(m_Scene);
         SetupConstructionSite(*m_Scene);
-        BuildAndOpen(*m_Scene, LiftLine(*m_Scene, 40.0f));                                                       // 1
-        Apply(*m_Scene, C::kPlace, TrailLine(*m_Scene, 60.0f));                                                  // 2
+        BuildAndOpen(*m_Scene, LiftLine(*m_Scene, 40.0f));                                                      // 1
+        Apply(*m_Scene, C::kPlace, TrailLine(*m_Scene, 60.0f));                                                 // 2
         Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 150, 150, 10, 1.5f)); // 3
         Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 200, 60, 10));        // 4
         auto hut = Request(150.0f);
