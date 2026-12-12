@@ -482,7 +482,7 @@ namespace Kestrel::Tests
 
         // A replacement whose new site lies on a newer clearing is refused by the
         // preview, which cannot propose a source the command could not name.
-        BuildAndOpen(*m_Scene, Request(120.0f)); // 2
+        BuildAndOpen(*m_Scene, Request(120.0f));                                                         // 2
         Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 200, 30, 10)); // 3
         auto moved = Request(200.0f);
         moved.Object = 2;
