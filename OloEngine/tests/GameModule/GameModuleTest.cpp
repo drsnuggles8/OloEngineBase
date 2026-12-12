@@ -1081,6 +1081,43 @@ namespace OloEngine::Tests
         EXPECT_FALSE(scene->TryGetEntityWithUUID(marker).has_value());
     }
 
+    // A digest may read scene state the save restores besides entities: here a
+    // dialogue variable. The staged world carries it before the digest is
+    // compared, so the module's own save restores (before, the staged world had
+    // none and every such save was refused as a mismatch).
+    namespace
+    {
+        void RegisterDialogueDigestTestGameModule(GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.SetStateDigest([](const Scene& scene)
+                                    {
+                                        GameStateDigest digest;
+                                        digest.Scheme = "test-quest";
+                                        digest.Version = 1;
+                                        digest.Value = static_cast<u64>(scene.GetDialogueVariables().GetInt("quest", 0));
+                                        return digest; });
+        }
+    } // namespace
+
+    TEST(GameModuleSaveGameTest, ADigestOfSavedSceneStateIsComparedOnAStagedWorldThatHoldsIt)
+    {
+        GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterDialogueDigestTestGameModule };
+        ASSERT_TRUE(module.IsInstalled());
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        scene->CreateEntity("Counter").AddComponent<GameModuleTestCounter>().Step = 1.0f;
+        scene->GetDialogueVariables().SetInt("quest", 7);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(save.empty());
+        scene->GetDialogueVariables().SetInt("quest", 2);
+
+        EXPECT_EQ(SaveGameSerializer::Validate(*scene, save), SaveGameRestoreResult::Restored);
+        EXPECT_EQ(scene->GetDialogueVariables().GetInt("quest", 0), 2) << "a validation changed the scene";
+        EXPECT_EQ(SaveGameSerializer::Restore(*scene, save), SaveGameRestoreResult::Restored);
+        EXPECT_EQ(scene->GetDialogueVariables().GetInt("quest", 0), 7);
+    }
+
     // ── The editor's paths ──────────────────────────────────────────────────────
 
     // The inspector's Add Component entry, a field edit and Remove component, as the

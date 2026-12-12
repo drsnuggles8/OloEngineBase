@@ -521,7 +521,7 @@ namespace OloEngine
             {
                 m_PendingSceneLoad.Reset();
                 m_PendingSceneLoadSaveSlot.Reset();
-                m_QueuedCheckpointLoad.Reset();
+                ClearQueuedCheckpointLoad();
             }
         }
 
@@ -560,7 +560,7 @@ namespace OloEngine
             if (!m_PendingSceneLoad.IsEmpty())
             {
                 m_PendingReload = false;
-                m_QueuedCheckpointLoad.Reset();
+                ClearQueuedCheckpointLoad();
             }
         }
         // Continue-game transition: the host loads the target scene, restores
@@ -577,7 +577,7 @@ namespace OloEngine
             m_PendingSceneLoad = path;
             m_PendingSceneLoadSaveSlot = saveSlot;
             m_PendingReload = false;
-            m_QueuedCheckpointLoad.Reset();
+            ClearQueuedCheckpointLoad();
         }
         void ClearPendingSceneLoad()
         {
@@ -591,11 +591,14 @@ namespace OloEngine
         // OnUpdateRuntimeFixed (a script's OnUpdate, a dialogue action, a
         // visual-script node, a physics contact) must not replace the registry
         // under the loops and the system still on the stack. SaveGameManager::Load
-        // checks the file, queues its path here and returns
-        // SaveLoadResult::Queued. The scene restores it as soon as the update
-        // returns, through the same stop, restore and start path a host's load
-        // between ticks takes. The script cannot read the restored state on the
-        // line after its call; it sees it from the next tick on.
+        // stages and checks the save, queues its validated payload here and
+        // returns SaveLoadResult::Queued. The scene restores that payload (the
+        // file is not read again) as soon as the update returns, through the same
+        // stop, restore and start path a host's load between ticks takes. The
+        // script cannot read the restored state on the line after its call; it
+        // sees it from the next tick on. Only an OnCreate run by OnRuntimeStart
+        // loads synchronously; one of an entity spawned during a tick is inside
+        // the tick and is queued like any other.
         //
         // A queued checkpoint load, a scene load and a reload are one request
         // with three targets: whichever was asked for last during a tick wins.
@@ -613,9 +616,10 @@ namespace OloEngine
         {
             return m_QueuedCheckpointLoad.ToStdString();
         }
-        void QueueCheckpointLoad(std::string_view saveFilePath)
+        void QueueCheckpointLoad(std::string_view saveFilePath, std::vector<u8> payload)
         {
             m_QueuedCheckpointLoad = saveFilePath;
+            m_QueuedCheckpointPayload = std::move(payload);
             if (!m_QueuedCheckpointLoad.IsEmpty())
             {
                 m_PendingReload = false;
@@ -1741,8 +1745,15 @@ namespace OloEngine
         // here must not stop the runtime under its caller.
         bool m_InRuntimeTick = false;
         bool StopRuntimeForCheckpoint();
-        // The save file QueueCheckpointLoad recorded during this tick. Empty = none.
+        // The save QueueCheckpointLoad recorded during this tick: its file (for
+        // messages) and its validated payload. Empty = none.
         FString m_QueuedCheckpointLoad;
+        std::vector<u8> m_QueuedCheckpointPayload;
+        void ClearQueuedCheckpointLoad()
+        {
+            m_QueuedCheckpointLoad.Reset();
+            m_QueuedCheckpointPayload = {};
+        }
         // Restores the queued checkpoint, once no update is on the stack.
         void ApplyQueuedCheckpointLoad();
         void UpdateRuntimeTick(Timestep ts);

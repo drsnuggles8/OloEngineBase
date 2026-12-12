@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -40,7 +41,9 @@ namespace
     struct ScopedProject
     {
         Ref<Project> Previous = Project::GetActive();
-        Ref<AssetManagerBase> PreviousAssets = Project::GetAssetManager();
+        // GetAssetManager asserts when none is installed, the usual state when
+        // this suite runs alone.
+        Ref<AssetManagerBase> PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
         explicit ScopedProject(const char* name)
         {
             ProjectConfig config;
@@ -79,7 +82,7 @@ namespace
         const std::vector<u8> payload = SaveGameSerializer::CaptureSceneState(scene);
         ASSERT_FALSE(payload.empty());
         SaveGameHeader header;
-        SaveGameManager::StampGameModule(header);
+        SaveGameManager::StampGameModule(header, scene);
         header.EntityCount = 1;
         header.PayloadUncompressedSize = payload.size();
         if (change)
@@ -178,6 +181,32 @@ TEST(SaveGameIncompatibleSave, OnlyAnUnloadableSaveIsBackedUpAndOnlyOnce)
     EXPECT_EQ(Bytes(first.Copy), Bytes(older));
     EXPECT_EQ(SaveGameManager::BackUpUnloadableSave(older).Copy, first.Copy);
     EXPECT_EQ(FilesIn(incompatible), 1) << "the same file was copied twice";
+}
+
+// An existing file at the backup's name is reused only when it is the same
+// bytes: a truncated copy (an interrupted earlier backup) is written again, and
+// a directory in the way fails the backup instead of passing for one.
+TEST(SaveGameIncompatibleSave, ABackupIsReusedOnlyWhenItHoldsTheSameBytes)
+{
+    ScopedProject project("incompatible-reuse");
+    Ref<Scene> source = MakeScene(1.0f);
+    const fs::path older = SaveGameManager::GetSaveFilePath("older");
+    ASSERT_NO_FATAL_FAILURE(WriteSave(older, *source, [](SaveGameHeader& header)
+                                      { header.FormatVersion = kSaveGameFormatVersion - 1; }));
+    const std::vector<char> bytes = Bytes(older);
+    const fs::path incompatible = SaveGameManager::GetSaveDirectory() / "Incompatible";
+    const fs::path copy = incompatible / std::format("older-{:08x}.olosave", Hash::CRC32(bytes.data(), bytes.size()));
+    fs::create_directories(incompatible);
+    std::ofstream(copy, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size() / 2));
+
+    const SaveBackup rewritten = SaveGameManager::BackUpUnloadableSave(older);
+    ASSERT_FALSE(rewritten.Failed);
+    EXPECT_EQ(rewritten.Copy, copy);
+    EXPECT_EQ(Bytes(copy), bytes) << "a truncated backup was reused";
+
+    fs::remove(copy);
+    fs::create_directories(copy);
+    EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(older).Failed) << "a directory passed for a backup";
 }
 
 // A save never overwrites a file this build cannot load unless the copy was made:

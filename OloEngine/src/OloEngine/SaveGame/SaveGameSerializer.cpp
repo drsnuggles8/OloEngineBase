@@ -1319,7 +1319,23 @@ namespace OloEngine
         // nothing.
         if (savedModule && savedModule->Digest)
         {
+            // The staged world holds everything the save restores, not only its
+            // entities: a digest may read the saved settings, dialogue variables,
+            // world origin or pinned content. Copies: the live scene gets the
+            // originals only after this check passes.
+            staging->m_PostProcessSettings = postProcess;
+            staging->m_SnowSettings = snow;
+            staging->m_FogSettings = fog;
+            staging->m_WindSettings = wind;
+            staging->m_SnowAccumulationSettings = snowAccum;
+            staging->m_SnowEjectaSettings = snowEjecta;
+            staging->m_SkinDiffusionSettings = skinDiffusion;
+            staging->m_PrecipitationSettings = precipitation;
+            staging->m_StreamingSettings = streaming;
+            staging->m_DialogueVariables = dialogueVariables;
             staging->m_WorldOrigin = worldOrigin;
+            if (restoredContent)
+                staging->GetGameState().Content = restoredContent;
             const GameStateDigest restoredDigest = GameModuleHost::GetActive()->GetStateDigest()(*staging);
             if (!(restoredDigest == *savedModule->Digest))
             {
@@ -1447,7 +1463,7 @@ namespace OloEngine
             TGuardValue<bool> committed(scene.m_BlockCheckpointLoad, false);
             scene.OnRuntimeStart();
         }
-        return restored ? SaveGameRestoreResult::Restored : SaveGameRestoreResult::Refused;
+        return restored ? SaveGameRestoreResult::Restored : SaveGameRestoreResult::PartiallyRestored;
     }
 
     bool SaveGameSerializer::RestoreSceneState(Scene& scene, const std::vector<u8>& data)

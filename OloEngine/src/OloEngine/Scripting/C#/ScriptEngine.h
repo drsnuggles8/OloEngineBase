@@ -1,4 +1,5 @@
 #pragma once
+#include "OloEngine/Containers/Array.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/Entity.h"
 

@@ -1941,7 +1941,7 @@ namespace OloEngine
         m_PendingReload = false;
         m_PendingSceneLoad.Reset();
         m_PendingSceneLoadSaveSlot.Reset();
-        m_QueuedCheckpointLoad.Reset();
+        ClearQueuedCheckpointLoad();
         // Discard interpolation snapshots so the first rendered frame of a fresh
         // run draws the exact tick-0 pose (no blend from a stale prior run).
         m_InterpPrev.clear();
@@ -4223,13 +4223,15 @@ namespace OloEngine
         if (m_QueuedCheckpointLoad.IsEmpty() || m_InRuntimeTick)
             return;
         const std::filesystem::path path(m_QueuedCheckpointLoad.ToStdString());
-        m_QueuedCheckpointLoad.Reset();
-        // The file passed its checks when the load was queued; a restore that
-        // still fails (a malformed block, a digest mismatch) leaves this world as
-        // it is, and SaveGameManager::GetLastLoadFailure says why.
-        if (const SaveLoadResult result = SaveGameManager::LoadFile(*this, path); result != SaveLoadResult::Success)
+        const std::vector<u8> payload = std::move(m_QueuedCheckpointPayload);
+        ClearQueuedCheckpointLoad();
+        // The payload was staged and checked when the load was queued. What can
+        // still fail here (the world being stopped, a script's ISaveable reader
+        // after the commit) is reported by SaveGameManager::GetLastLoadFailure.
+        if (const SaveLoadResult result = SaveGameManager::ApplyQueuedLoad(*this, path, payload); result != SaveLoadResult::Success)
         {
-            OLO_CORE_ERROR("[Scene] The save-game load queued during the last tick failed: '{}', {}. The world is unchanged.",
+            OLO_CORE_ERROR("[Scene] The save-game load queued during the last tick did not complete: '{}', {}. "
+                           "SaveGameManager::GetLastLoadFailure() says what happened.",
                            path.string(), ToString(result));
         }
     }

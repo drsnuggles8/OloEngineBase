@@ -20,7 +20,11 @@ namespace OloEngine
         // The staged world does not reproduce the save's state digest (#1755).
         StateMismatch,
         // Asked for during teardown or another restore's commit: not the save's fault.
-        Busy
+        Busy,
+        // The world was replaced, and then a script's ISaveable reader refused its
+        // block. Those readers run against the live script instances, after the
+        // commit, so no validation can run them earlier.
+        PartiallyRestored
     };
 
     // Captures and restores full scene state (components + settings) to/from binary.

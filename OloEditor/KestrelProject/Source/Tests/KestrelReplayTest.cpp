@@ -874,12 +874,13 @@ namespace Kestrel::Tests
     {
         // The save file the game writes: the header stamped with the active
         // module and its save version, the payload compressed.
-        void WriteSaveFile(const std::filesystem::path& path, const std::vector<u8>& payload, std::optional<u32> saveVersion = std::nullopt)
+        void WriteSaveFile(const std::filesystem::path& path, const Scene& scene, const std::vector<u8>& payload,
+                           std::optional<u32> saveVersion = std::nullopt)
         {
             std::vector<u8> compressed;
             ASSERT_TRUE(SaveGameFile::Compress(payload, compressed));
             SaveGameHeader header;
-            SaveGameManager::StampGameModule(header);
+            SaveGameManager::StampGameModule(header, scene);
             if (saveVersion)
                 header.GameModuleSaveVersion = *saveVersion;
             header.SetCompression(SaveGameCompression::Zlib);
@@ -948,7 +949,7 @@ namespace Kestrel::Tests
         scene->OnRuntimeStop();
 
         const auto path = FreshTempDir("KestrelSaveResume.MidRun") / "midrun.olosave";
-        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, save));
+        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save));
         auto resumed = Scene::Create();
         resumed->SetRenderingEnabled(false);
         resumed->PinGameContent();
@@ -983,7 +984,7 @@ namespace Kestrel::Tests
         const auto directory = FreshTempDir("KestrelSaveResume.OtherVersion");
         const auto path = directory / "other.olosave";
         const u32 other = kSaveVersion + 1;
-        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, save, other));
+        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save, other));
         for (int attempt = 0; attempt < 2; ++attempt)
         {
             SCOPED_TRACE(attempt);
@@ -1003,8 +1004,44 @@ namespace Kestrel::Tests
             << "a second refusal of the same file made a second copy";
 
         // Positive control: the same payload under this build's version loads.
-        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, save));
+        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save));
         EXPECT_EQ(SaveGameManager::LoadFile(*scene, path), SaveLoadResult::Success);
+        scene->OnRuntimeStop();
+    }
+
+    // A save pinned to content the project does not offer is known from its
+    // header (#1755): it is refused before its payload is read, and a save about
+    // to overwrite it keeps a copy, as for another save version.
+    TEST(KestrelSaveResume, ASaveOfOtherContentIsRefusedAtTheHeaderAndKeptBeforeAnOverwrite)
+    {
+        auto scene = PrepareGameFixtureScene(FoundationFixture(), FoundationConfiguration(), kSeed);
+        scene->OnRuntimeStart();
+        EditorFrame(*scene, 0);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(save.empty());
+        const auto before = StateDigest::Compute(*scene);
+        const auto path = FreshTempDir("KestrelSaveResume.OtherContent") / "other.olosave";
+
+        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save));
+        EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(path).Copy.empty()) << "a loadable save was backed up";
+        {
+            // Another content fingerprint, in the header only.
+            std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+            ASSERT_TRUE(file.is_open());
+            u64 other = 0;
+            file.seekg(static_cast<std::streamoff>(offsetof(SaveGameHeader, GameContentHash)));
+            file.read(reinterpret_cast<char*>(&other), sizeof(other));
+            other ^= 0x5A5A5A5Au;
+            file.seekp(static_cast<std::streamoff>(offsetof(SaveGameHeader, GameContentHash)));
+            file.write(reinterpret_cast<const char*>(&other), sizeof(other));
+        }
+        EXPECT_EQ(SaveGameManager::LoadFile(*scene, path), SaveLoadResult::UnsupportedVersion);
+        EXPECT_EQ(StateDigest::Compute(*scene), before) << "a refused load changed the world";
+        const auto& failure = SaveGameManager::GetLastLoadFailure();
+        EXPECT_NE(failure.Message.find("game content"), std::string::npos) << failure.Message;
+        const SaveBackup kept = SaveGameManager::BackUpUnloadableSave(path);
+        EXPECT_FALSE(kept.Failed);
+        EXPECT_EQ(kept.Copy, failure.Backup) << "the overwrite guard and the refusal disagree about the copy";
         scene->OnRuntimeStop();
     }
 

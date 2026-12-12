@@ -29,13 +29,26 @@ namespace OloEngine
 		}
 
 		/// <summary>
-		/// Loads a save into the running scene. From OnCreate, or between ticks, the
-		/// restore happens before the call returns. From OnUpdate, a dialogue action, a
-		/// visual-script node or a physics contact, the save is checked and the call
-		/// returns <see cref="SaveLoadResult.Queued"/>: the scene restores it when the
+		/// Loads a save into the running scene.
+		/// <para>
+		/// From an OnCreate run when the scene starts, or between ticks, the restore
+		/// happens before the call returns. Everywhere inside a tick (OnUpdate, a
+		/// dialogue action, a visual-script node, a physics contact, and the OnCreate
+		/// of an entity spawned during the tick) the call returns
+		/// <see cref="SaveLoadResult.Queued"/>: the scene restores the save when the
 		/// tick ends, so the restored state is readable from the next tick, not on the
-		/// next line. The save is staged and checked before it is queued, so one that
-		/// would be refused still returns its error at once (see LastLoadFailureMessage).
+		/// next line.
+		/// </para>
+		/// <para>
+		/// The save is read, staged and checked before it is queued, and the checked
+		/// copy is what the tick's end restores (the file is not read again), so a save
+		/// that would be refused returns its error here (see LastLoadFailureMessage).
+		/// Two things can still stop a queued load: a scene load, a reload or another
+		/// Load asked for later in the same tick replaces it (the last request wins),
+		/// and a script's ISaveable reader can refuse its own block after the world was
+		/// replaced. The second is reported through LastLoadResult and
+		/// LastLoadFailureMessage.
+		/// </para>
 		/// </summary>
 		public static SaveLoadResult Load(string slotName)
 		{
@@ -60,8 +73,10 @@ namespace OloEngine
 
 		/// <summary>
 		/// Why the last Load or QuickLoad failed: Success after one that succeeded
-		/// or was queued. A queued load was already checked, so it restores at the
-		/// end of the tick unless the world is being stopped.
+		/// or was queued. A queued load that then does not complete at the end of the
+		/// tick (see <see cref="Load"/>) sets it then; one that completes leaves it as
+		/// a later call set it. A queued load replaced by a later request is not a
+		/// failure and does not set it.
 		/// </summary>
 		public static SaveLoadResult LastLoadResult
 			=> (SaveLoadResult)InternalCalls.SaveGame_GetLastLoadFailureResult();

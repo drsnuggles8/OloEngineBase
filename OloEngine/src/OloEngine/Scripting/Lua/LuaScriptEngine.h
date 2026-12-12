@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/UUID.h"
 #include "OloEngine/Scene/Entity.h"
 
 #include <string>

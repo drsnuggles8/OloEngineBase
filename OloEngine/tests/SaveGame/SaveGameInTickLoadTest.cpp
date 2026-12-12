@@ -157,7 +157,7 @@ namespace
         const auto payload = SaveGameSerializer::CaptureSceneState(*scene);
         ASSERT_FALSE(payload.empty());
         SaveGameHeader header;
-        SaveGameManager::StampGameModule(header);
+        SaveGameManager::StampGameModule(header, *scene);
         header.EntityCount = static_cast<u32>(scene->GetAllEntitiesWith<IDComponent>().size());
         header.PayloadUncompressedSize = payload.size();
         SaveGameMetadata metadata;
@@ -218,12 +218,16 @@ namespace
         EXPECT_TRUE(unchanged.value_or(false)) << "the world changed before the tick ended";
     }
 
-    constexpr const char* kLoaderLua = R"(
+    // The loader also asks for a save that does not exist after queuing the real
+    // one. That later failure is what GetLastLoadFailure reports once the queued
+    // load has completed: a queued load's success does not wipe it.
+    constexpr const char* kLoaderThenMissingLua = R"(
         return {
             OnUpdate = function(id)
                 if inTickLoadResult == nil then
                     inTickLoadResult = SaveGame.Load("intick")
                     inTickWorldUnchanged = entity_utils.find_by_name("After save") ~= nil
+                    inTickLaterResult = SaveGame.Load("missing")
                 end
             end
         })";
@@ -233,10 +237,18 @@ namespace
         InTickCase testCase;
         testCase.AddTrigger = [](Scene& scene, const fs::path& assets)
         {
-            std::ofstream(assets / "Loader.lua") << kLoaderLua;
+            std::ofstream(assets / "Loader.lua") << kLoaderThenMissingLua;
             scene.CreateEntity("Loader").AddComponent<LuaScriptComponent>().ScriptFile = "Loader.lua";
         };
-        testCase.CheckTriggerObservations = &ExpectLuaObservedAQueuedLoad;
+        testCase.CheckTriggerObservations = []
+        {
+            ExpectLuaObservedAQueuedLoad();
+            const sol::optional<int> later = (*Scripting::GetState())["inTickLaterResult"];
+            EXPECT_EQ(later.value_or(-1), static_cast<int>(SaveLoadResult::FileNotFound));
+            EXPECT_EQ(SaveGameManager::GetLastLoadFailure().Result, SaveLoadResult::FileNotFound)
+                << "the queued load's success wiped the failure of the load asked for after it";
+            EXPECT_EQ(SaveGameManager::GetLastLoadFailure().Slot, "missing");
+        };
         RunInTickLoad(projectDir, testCase);
     }
 
@@ -429,7 +441,7 @@ namespace
         ASSERT_GT(payload.size(), 16u);
         payload.resize(payload.size() - 8);
         SaveGameHeader header;
-        SaveGameManager::StampGameModule(header);
+        SaveGameManager::StampGameModule(header, *scene);
         header.PayloadUncompressedSize = payload.size();
         ASSERT_TRUE(SaveGameFile::Write(SaveGameManager::GetSaveFilePath("broken"), header, {}, {}, payload));
         const OloEngine::UUID marker = scene->CreateEntity("After save").GetUUID();

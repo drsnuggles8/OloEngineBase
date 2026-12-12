@@ -74,8 +74,9 @@ namespace OloEngine
     // 54: material and tile-material records omit the closure selector.
     // 55: SubmeshComponent removed (#1933).
     // 56: save the world origin and the pinned module content fingerprint (#1982, #1984).
-    // 57: the header and the payload record the active game module and its save
-    //     version; the payload carries the module's state digest (#1755).
+    // 57: the header and the payload record the active game module, its save
+    //     version and the world's content; the payload carries the module's
+    //     state digest (#1755).
     static constexpr u32 kSaveGameFormatVersion = 57;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
@@ -102,7 +103,7 @@ namespace OloEngine
         u32 GameModuleHash = 0;
         u32 GameModuleSaveVersion = 0;
 
-        // u64 block (56 bytes)
+        // u64 block (64 bytes)
         u64 MetadataOffset = 0;
         u64 MetadataSize = 0;
         u64 ThumbnailOffset = 0;
@@ -110,8 +111,11 @@ namespace OloEngine
         u64 PayloadOffset = 0;
         u64 PayloadSize = 0;             // Compressed size on disk
         u64 PayloadUncompressedSize = 0; // Original size before compression
+        // FNV-1a 64 of the content fingerprint the world was pinned to (0: none),
+        // so a save whose content the project lacks is known from its header too.
+        u64 GameContentHash = 0;
 
-        u8 Reserved[128 - 88] = {}; // Padding to exactly 128 bytes
+        u8 Reserved[128 - 96] = {}; // Padding to exactly 128 bytes
 
         // A save is readable only if it carries the right magic and exactly the
         // current FormatVersion. Any other version, older or newer, is rejected.

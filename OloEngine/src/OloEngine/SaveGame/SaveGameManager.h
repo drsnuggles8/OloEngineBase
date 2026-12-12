@@ -135,14 +135,21 @@ namespace OloEngine
         // one that succeeded or was queued.
         [[nodiscard]] static const SaveLoadFailure& GetLastLoadFailure();
 
-        // Records the active game module and its save version in a header, as
-        // every save this manager writes does. A header without a module stays 0.
-        static void StampGameModule(SaveGameHeader& header);
+        // Records the active game module, its save version and the content `scene`
+        // is pinned to in a header, as every save this manager writes does. A
+        // header without a module (or content) keeps 0 there.
+        static void StampGameModule(SaveGameHeader& header, const Scene& scene);
+
+        // Restores a payload LoadFile validated and queued on `scene` during a tick
+        // (Scene calls this when the tick returns). Records only a failure in
+        // GetLastLoadFailure: a success leaves whatever was asked for since.
+        static SaveLoadResult ApplyQueuedLoad(Scene& scene, const std::filesystem::path& path, const std::vector<u8>& payload);
 
         // Copies the save at `path` to Incompatible/<stem>-<crc32>.olosave beside it
-        // when this build cannot load it (by its header), once per distinct file.
-        // A loadable or missing file needs no copy. A save about to overwrite a
-        // slot calls it first and is refused when the copy failed.
+        // when this build cannot load it (its header, its content or a failed
+        // checksum), once per distinct file. A loadable or missing file needs no
+        // copy. A save about to overwrite a slot calls it first and is refused
+        // when the copy failed.
         static SaveBackup BackUpUnloadableSave(const std::filesystem::path& path);
 
         // --- Enumeration ---

@@ -89,7 +89,8 @@ instance (`Could not find ScriptInstance` every frame, a frozen HUD).
 **A load requested inside a tick is queued and restored when the tick returns (#2001).**
 `SaveGame.Load` / `QuickLoad` from `OnUpdate`, a dialogue action, a visual-script node or a
 physics contact checks the save in full (header, checksum, and a staged restore with its digest:
-`SaveGameSerializer::Validate`), records its path (`Scene::QueueCheckpointLoad`) and returns
+`SaveGameSerializer::Validate`), queues the checked payload (`Scene::QueueCheckpointLoad`; the file
+is not read again) and returns
 `SaveLoadResult::Queued`; a bad save fails at once, and `SaveGame.LastLoadFailureMessage` (Lua
 `SaveGame.GetLastLoadFailure()`) says why. `OnUpdateRuntime` / `OnUpdateRuntimeFixed` restore it
 after their tick guard is released, through the same stop, restore and start path; a fixed-step
@@ -99,7 +100,8 @@ the last one asked for in a tick wins. Restoring under the caller had freed the 
 dialogue or visual-script system, or the Jolt scene mid-step, and left script entities without
 instances.
 
-Lua and C# can also call `SaveGame.Load(slot)` synchronously from `OnCreate`.
+Lua and C# can also call `SaveGame.Load(slot)` synchronously from an `OnCreate` that
+`OnRuntimeStart` runs (not from one of an entity spawned during a tick, which is queued).
 The call validates the checkpoint, stops the runtime while its original registry is
 still available, installs the checkpoint, and starts the restored scripts before
 returning. An actor whose callback is already on the stack keeps its instance if
