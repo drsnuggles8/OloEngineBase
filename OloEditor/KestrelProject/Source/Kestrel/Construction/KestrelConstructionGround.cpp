@@ -576,6 +576,15 @@ namespace Kestrel::Construction
             return fn(parcel, ground);
         }
 
+        // Whether f32 rounding collapsed a quad: a zero-length edge or no area.
+        bool IsDegenerate(const Footprint& quad)
+        {
+            const glm::dvec2 a(quad.Points[0]), b(quad.Points[1]), d(quad.Points[3]);
+            const glm::dvec2 ab = b - a;
+            const glm::dvec2 ad = d - a;
+            return !(ab.x * ad.y - ab.y * ad.x > 0.0) || !(glm::dot(ab, ab) > 0.0) || !(glm::dot(ad, ad) > 0.0);
+        }
+
         // The cells whose world bounds may meet the footprint, after checking that
         // the footprint stays on the parcel.
         Verdict CellRange(const Parcel& parcel, const Footprint& footprint, glm::ivec2& first, glm::ivec2& last)
@@ -622,7 +631,10 @@ namespace Kestrel::Construction
                         glm::any(glm::greaterThanEqual(cell + parcel.CellLow, footprintHigh)))
                         continue;
                     parcel.Quad(quad, cell, 1.0f, true);
-                    if (!Shape::Overlaps(footprint, quad))
+                    // Far from the origin, f32 can collapse a cell's edge. A cell
+                    // whose bounds meet the footprint and whose quad is degenerate
+                    // counts as covered: skipping it would skip its slope check.
+                    if (!IsDegenerate(quad) && !Shape::Overlaps(footprint, quad))
                         continue;
                     if (const auto verdict = fn(static_cast<u32>(x), static_cast<u32>(z)); !verdict.Accepted)
                         return verdict;

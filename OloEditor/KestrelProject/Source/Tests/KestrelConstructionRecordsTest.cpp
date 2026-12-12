@@ -522,6 +522,45 @@ namespace Kestrel::Tests
         (void)site;
     }
 
+    // Far from the origin f32 collapses the parcel's cell quads to lines; a cell
+    // under the footprint still counts as covered, so its slope is checked.
+    TEST_F(KestrelConstruction, CellsFarFromTheOriginAreStillCheckedForSlope)
+    {
+        auto& site = CreateConstructionSite(*m_Scene);
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        // A 256-sample field, flat but for a steep plateau in its middle.
+        const auto path = FreshTempDir("FarOriginTerrain") / "height.pgm";
+        constexpr i32 resolution = 256;
+        std::vector<char> heights(resolution * resolution, 0);
+        for (i32 z = 118; z < 138; ++z)
+        {
+            for (i32 x = 118; x < 138; ++x)
+                heights[static_cast<sizet>(z * resolution + x)] = static_cast<char>((x + z) % 2 == 0 ? 120 : 0);
+        }
+        {
+            std::ofstream file(path, std::ios::binary);
+            file << "P5\n256 256\n255\n";
+            file.write(heights.data(), static_cast<std::streamsize>(heights.size()));
+        }
+        auto& surface = terrain->GetComponent<TerrainComponent>();
+        surface.m_HeightmapPath = path.string();
+        surface.m_WorldSizeX = 255.0f;
+        surface.m_WorldSizeZ = 255.0f;
+        auto& transform = terrain->GetComponent<TransformComponent>();
+        transform.Translation = { 33'554'432.0f, 0.0f, 33'554'432.0f };
+        transform.SetRotationEuler({ 0.0f, glm::radians(45.0f), 0.0f });
+        transform.Scale = { 0.5f, 1.0f, 8.0f };
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_TRUE(site.TerrainFingerprint);
+        const glm::vec4 centre = transform.GetTransform() * glm::vec4(128.0f, 0.0f, 128.0f, 1.0f);
+        auto onPlateau = Request(centre.x);
+        onPlateau.Points[0].y = centre.z;
+        const auto refused = Submit(*m_Scene, C::kPlace, onPlateau);
+        EXPECT_FALSE(refused.Accepted) << "a footprint on the jagged plateau";
+        EXPECT_NE(refused.Reason.find("too steep"), std::string::npos) << refused.Reason;
+    }
+
     TEST_F(KestrelConstruction, WhatStandsOnGradedOrClearedGroundNamesItAndUndoWaitsForIt)
     {
         SyntheticContent content(m_Scene);
