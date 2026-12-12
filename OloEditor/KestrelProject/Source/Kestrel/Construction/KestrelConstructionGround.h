@@ -26,8 +26,9 @@ namespace Kestrel::Construction
         f32 Height = 0.0f;
         // A hash of the mapping and every height the covered cells read.
         u64 Signature = 0;
-        // The present grade- and clear-kind records whose effect reaches a sample
-        // the covered cells read, ascending by Id.
+        // The present grade-kind records whose offset reaches a sample the
+        // covered cells read, and the clear-kind records that clear a sample
+        // whose nearest-sample region the footprint overlaps, ascending by Id.
         OloEngine::TArray<u64> Grades;
         OloEngine::TArray<u64> Clears;
     };
@@ -54,10 +55,11 @@ namespace Kestrel::Construction
                                                                 const FootprintQuery& query, GroundSample& result,
                                                                 TerrainRead read = TerrainRead::VerifySource);
 
-    // The height-field samples the footprint's covered cells read, ascending.
-    [[nodiscard]] OloEngine::GameCommandVerdict CoveredSamples(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
-                                                               const Footprint& footprint, OloEngine::TArray<u32>& samples,
-                                                               TerrainRead read = TerrainRead::VerifySource);
+    // The present records (not `exclude`) whose covered cells read any of the
+    // ascending `samples`, in Id order: one verified read of the parcel for all.
+    [[nodiscard]] OloEngine::GameCommandVerdict RecordsOnSamples(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                 const OloEngine::TArray<u32>& samples, u64 exclude,
+                                                                 OloEngine::TArray<u64>& records, TerrainRead read = TerrainRead::VerifySource);
 
     // A grade-kind record's delta: every sample strictly inside the footprint is
     // brought to the world height `target`. `moved` is the cut plus fill in cubic

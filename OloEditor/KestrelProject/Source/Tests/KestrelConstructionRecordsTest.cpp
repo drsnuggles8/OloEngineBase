@@ -74,6 +74,8 @@ namespace Kestrel::Tests
                     << "Definitions:\n"
                        "  - Type: Building\n    Id: kestrel.building.hut\n    SchemaVersion: 2\n    Name: Hut\n    MenuOrder: 1\n"
                        "    Size: [7, 4, 7]\n    Cost: 250\n"
+                       "  - Type: Building\n    Id: kestrel.building.post\n    SchemaVersion: 2\n    Name: Post\n    MenuOrder: 2\n"
+                       "    Size: [0.1, 1, 0.1]\n    Cost: 1\n"
                        "  - Type: LiftType\n    Id: kestrel.lift.test_line\n    SchemaVersion: 3\n    Name: Test line\n    Kind: Surface\n"
                        "    CarrierCapacity: 1\n    RopeSpeed: 2.5\n    CarrierSpacing: 15.0\n    RatedCapacity: 600\n"
                        "    BeginnerLoading: 70\n    IntermediateLoading: 90\n    ExpertLoading: 100\n    UnloadSeconds: 2\n"
@@ -456,6 +458,68 @@ namespace Kestrel::Tests
         Apply(*copy, C::kPlace, Square(*copy, C::Kind::Grade, "kestrel.work.grade", 100, 100, 10, 5.0f));
         EXPECT_FLOAT_EQ(Height(*copy, { 100, 100 }), 5.0f);
         EXPECT_FLOAT_EQ(Height(*m_Scene, { 100, 100 }), 2.0f);
+    }
+
+    // Review findings on the footprint and its ground (#1990).
+    TEST_F(KestrelConstruction, FootprintsAreMeasuredInTheParcelsOwnFrame)
+    {
+        SyntheticContent content(m_Scene);
+        auto& site = SetupConstructionSite(*m_Scene);
+
+        // Far from the origin, f32 rounds a 0.1 m rectangle to a line: refused, not committed.
+        const auto distant = Submit(*m_Scene, C::kPlace, C::BuildingAt(ContentRef::FromId("kestrel.building.post"), Ledger::ToMinorUnits(1), 16'777'248.0f, 30.0f));
+        EXPECT_FALSE(distant.Accepted);
+        EXPECT_NE(distant.Reason.find("invalid dimensions"), std::string::npos) << distant.Reason;
+
+        // A forest clearing ending at x = 10.25 clears the sample near x = 10; a hut
+        // from x = 10.6 does not stand in its nearest-sample region, so it need not
+        // name the clearing.
+        Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Clear, "kestrel.work.clear", { { 2, 20 }, { 10.25f, 20 }, { 10.25f, 40 }, { 2, 40 } })); // 1
+        auto beside = Request(14.1f);
+        const auto quote = C::QuotePlacement(*m_Scene, beside);
+        EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        EXPECT_EQ(quote.Required.ForestSource, 0u);
+
+        // A replacement whose new site lies on a newer clearing is refused by the
+        // preview, which cannot propose a source the command could not name.
+        BuildAndOpen(*m_Scene, Request(120.0f)); // 2
+        Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 200, 30, 10)); // 3
+        auto moved = Request(200.0f);
+        moved.Object = 2;
+        const auto replacement = C::QuotePlacement(*m_Scene, moved);
+        EXPECT_FALSE(replacement.Verdict.Accepted);
+        EXPECT_NE(replacement.Verdict.Reason.find("newer than this construction"), std::string::npos) << replacement.Verdict.Reason;
+
+        // On a parcel turned 45 degrees, a 1 m corridor whose centre line runs 1.2 m
+        // inside the edge stays on it; 0.9 m inside, it leaves.
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        auto rotated = Scene::Create();
+        rotated->SetRenderingEnabled(false);
+        rotated->PinGameContent();
+        auto& turnedSite = CreateConstructionSite(*rotated);
+        auto turned = rotated->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(turned);
+        turned->GetComponent<TransformComponent>().SetRotationEuler({ 0.0f, glm::radians(45.0f), 0.0f });
+        rotated->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_TRUE(turnedSite.TerrainFingerprint);
+        const glm::mat4 model = turned->GetComponent<TransformComponent>().GetTransform();
+        const auto world = [&](f32 x, f32 z)
+        {
+            const glm::vec4 p = model * glm::vec4(x, 0.0f, z, 1.0f);
+            return glm::vec2(p.x, p.z);
+        };
+        const auto corridor = [&](f32 inside)
+        {
+            const glm::vec2 a = world(60.0f, inside);
+            const glm::vec2 b = world(120.0f, inside);
+            return C::QuotePlacement(*rotated, Shaped(*rotated, C::Kind::Trail, "kestrel.work.trail", { a, b }, 1.0f));
+        };
+        EXPECT_TRUE(corridor(1.2f).Verdict.Accepted) << corridor(1.2f).Verdict.Reason;
+        const auto outside = corridor(0.9f);
+        EXPECT_FALSE(outside.Verdict.Accepted);
+        EXPECT_NE(outside.Verdict.Reason.find("leaves the construction parcel"), std::string::npos) << outside.Verdict.Reason;
+        (void)site;
     }
 
     TEST_F(KestrelConstruction, WhatStandsOnGradedOrClearedGroundNamesItAndUndoWaitsForIt)

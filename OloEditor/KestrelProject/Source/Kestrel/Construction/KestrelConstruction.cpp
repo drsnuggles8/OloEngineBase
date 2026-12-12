@@ -300,6 +300,9 @@ namespace Kestrel::Construction
                 const auto size = glm::vec3(request.Definition->GetVec3("Size").value());
                 quote.Size = size;
                 quote.Shape = Shape::Rectangle(request.Shape.Points[0], { size.x, size.z });
+                // Far from the origin, f32 can round a small rectangle to a line.
+                if (!Shape::Normalize(quote.Shape).empty())
+                    return Verdict::Refuse("The construction footprint has invalid dimensions.");
                 return Verdict::Accept();
             }
             quote.Shape = request.Shape;
@@ -313,37 +316,21 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
-        bool Intersect(const TArray<u32>& a, const TArray<u32>& b)
-        {
-            i32 i = 0, j = 0;
-            while (i < a.Num() && j < b.Num())
-            {
-                if (a[i] == b[j])
-                    return true;
-                if (a[i] < b[j])
-                    ++i;
-                else
-                    ++j;
-            }
-            return false;
-        }
-
         // A grading may move the ground only under records it relies on: their
         // undo then waits for the grading's, so every foundation stays the ground
-        // its record was built on.
+        // its record was built on. Never under a record a lift runs on: the lift
+        // runs as the line it registered (Lifts::Validate).
         Verdict CheckGradedGround(const Scene& scene, const Site& site, u64 id, const Quote& quote, const TArray<u32>& changed)
         {
-            if (changed.IsEmpty())
-                return Verdict::Accept();
-            for (const Record& record : site.Records)
+            TArray<u64> under;
+            if (const auto verdict = RecordsOnSamples(scene, site, changed, id, under, quote.Read); !verdict.Accepted)
+                return verdict;
+            for (const u64 other : under)
             {
-                if (!record.Present || record.Id == id || record.Parcel != site.Parcel || record.Id == quote.Required.Support ||
-                    record.Id == quote.Required.TerrainSource || record.Id == quote.Required.ForestSource)
-                    continue;
-                TArray<u32> under;
-                if (const auto verdict = CoveredSamples(scene, site, record.Shape, under, quote.Read); !verdict.Accepted)
-                    return verdict;
-                if (Intersect(changed, under))
+                const Record& record = *FindPresent(site, other);
+                if (Lifts::RunsOn(scene, other))
+                    return Verdict::Refuse("The grading would move the ground under a running lift.");
+                if (other != quote.Required.Support && other != quote.Required.TerrainSource && other != quote.Required.ForestSource)
                     return Verdict::Refuse(Named("The grading would move the ground under an existing {}.", record.Kind));
             }
             return Verdict::Accept();
@@ -422,6 +409,10 @@ namespace Kestrel::Construction
                 if (const auto verdict = CheckRequiredUses(request, quote.Required); !verdict.Accepted)
                     return verdict;
             }
+            // A preview proposes these sources: they must be ones the command could
+            // name (older present records of the right kind), or the quote says why.
+            else if (const auto verdict = CheckUses(site, id, quote.Required); !verdict.Accepted)
+                return Verdict::Refuse("The footprint lies on a grading or clearing newer than this construction: place it as a new one.");
             quote.Foundation = ground.Signature;
             quote.Center = { anchor.x, ground.Height + quote.Size.y * 0.5f, anchor.y };
 

@@ -525,6 +525,15 @@ namespace Kestrel::Tests
         replacement.Object = object;
         replacement.QuotedCost = C::QuotePlacement(*m_Scene, replacement).Cost;
         ExpectRefused(*m_Scene, C::kModify, replacement, "A lift runs on this construction");
+
+        // Nor does a grading move the ground under its line, even one that names
+        // the lift's record as its support.
+        // The parcel's samples are 32 m apart: the ramp covers the ones beside the line.
+        const std::array<glm::vec2, 4> ramp{ glm::vec2{ 1.0f, 250.0f }, glm::vec2{ 70.0f, 250.0f }, glm::vec2{ 70.0f, 340.0f },
+                                             glm::vec2{ 1.0f, 340.0f } };
+        auto grading = C::ShapeAt(C::Kind::Grade, ContentRef::FromId("kestrel.work.grade"), 0, ramp, 0.0f, 30.0f);
+        grading.Uses.Support = object;
+        ExpectRefused(*m_Scene, C::kPlace, grading, "under a running lift");
     }
 
     // Registration and the other commands refuse with a reason and change nothing.

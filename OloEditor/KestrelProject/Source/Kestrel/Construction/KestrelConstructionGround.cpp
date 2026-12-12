@@ -454,13 +454,45 @@ namespace Kestrel::Construction
                 return Origin + static_cast<f32>(x) * StepX + static_cast<f32>(z) * StepZ;
             }
 
-            [[nodiscard]] std::optional<glm::vec2> Uv(glm::vec2 world) const
+            [[nodiscard]] glm::vec2 LocalUv(glm::vec2 world) const
             {
                 const glm::vec4 local = Inverse * glm::vec4(world.x, 0.0f, world.y, 1.0f);
-                const glm::vec2 uv = glm::vec2(local.x, local.z) / Extent;
+                return glm::vec2(local.x, local.z) / Extent;
+            }
+
+            [[nodiscard]] std::optional<glm::vec2> Uv(glm::vec2 world) const
+            {
+                const glm::vec2 uv = LocalUv(world);
                 if (!Math::IsFinite(uv) || glm::any(glm::lessThan(uv, glm::vec2(0.0f))) || glm::any(glm::greaterThan(uv, glm::vec2(1.0f))))
                     return std::nullopt;
                 return uv;
+            }
+
+            // How far, in UV, a world disc of `radius` reaches along each local
+            // axis: the radius times the length of that axis's horizontal row of
+            // the inverse map.
+            [[nodiscard]] glm::vec2 UvReach(f32 radius) const
+            {
+                const f32 alongX = glm::length(glm::vec2(Inverse[0][0], Inverse[2][0]));
+                const f32 alongZ = glm::length(glm::vec2(Inverse[0][2], Inverse[2][2]));
+                return glm::vec2(radius * alongX, radius * alongZ) / Extent;
+            }
+
+            // The parallelogram around `center` spanned by half of each step
+            // (`scale` 0.5, a sample's nearest-sample region) or a cell from its
+            // first corner (`center` the corner, `scale` 1, `fromCorner`),
+            // counter-clockwise.
+            void Quad(Footprint& quad, glm::vec2 origin, f32 scale, bool fromCorner) const
+            {
+                const glm::vec2 x = StepX * scale;
+                const glm::vec2 z = StepZ * scale;
+                const glm::vec2 base = fromCorner ? origin : origin - 0.5f * (x + z);
+                std::array<glm::vec2, 4> corners{ base, base + x, base + x + z, base + z };
+                if (x.x * z.y - x.y * z.x < 0.0f)
+                    std::swap(corners[1], corners[3]);
+                quad.Points.SetNum(4);
+                for (i32 i = 0; i < 4; ++i)
+                    quad.Points[i] = corners[static_cast<sizet>(i)];
             }
 
             [[nodiscard]] f32 Height(const Overlay& overlay, u32 x, u32 z, u64* grade = nullptr) const
@@ -548,20 +580,20 @@ namespace Kestrel::Construction
         // the footprint stays on the parcel.
         Verdict CellRange(const Parcel& parcel, const Footprint& footprint, glm::ivec2& first, glm::ivec2& last)
         {
+            // A corridor is its points' discs and the hull between them, so its
+            // parcel-space bounds are the bounds of those discs.
             glm::vec2 lowUv(1.0f), highUv(0.0f);
-            const glm::vec2 reach(footprint.HalfWidth);
+            const glm::vec2 reach = parcel.UvReach(footprint.HalfWidth);
             for (const glm::vec2 point : footprint.Points)
             {
-                const std::array<glm::vec2, 4> corners{ point - reach, glm::vec2{ point.x - reach.x, point.y + reach.y },
-                                                        glm::vec2{ point.x + reach.x, point.y - reach.y }, point + reach };
-                for (const glm::vec2 corner : corners)
-                {
-                    const auto uv = parcel.Uv(corner);
-                    if (!uv)
-                        return Verdict::Refuse("The footprint leaves the construction parcel.");
-                    lowUv = glm::min(lowUv, *uv);
-                    highUv = glm::max(highUv, *uv);
-                }
+                const glm::vec2 uv = parcel.LocalUv(point);
+                const glm::vec2 low = uv - reach;
+                const glm::vec2 high = uv + reach;
+                if (!Math::IsFinite(low) || !Math::IsFinite(high) || glm::any(glm::lessThan(low, glm::vec2(0.0f))) ||
+                    glm::any(glm::greaterThan(high, glm::vec2(1.0f))))
+                    return Verdict::Refuse("The footprint leaves the construction parcel.");
+                lowUv = glm::min(lowUv, low);
+                highUv = glm::max(highUv, high);
             }
             const auto lastCell = glm::ivec2(static_cast<i32>(parcel.Resolution) - 2);
             const auto cellsAcross = static_cast<f32>(parcel.Resolution - 1);
@@ -578,20 +610,19 @@ namespace Kestrel::Construction
             glm::ivec2 first{ 0 }, last{ 0 };
             if (const auto verdict = CellRange(parcel, footprint, first, last); !verdict.Accepted)
                 return verdict;
-            Footprint box;
-            box.Points.SetNum(4);
+            glm::vec2 footprintLow{ 0.0f }, footprintHigh{ 0.0f };
+            Shape::Bounds(footprint, footprintLow, footprintHigh);
+            Footprint quad;
             for (i32 z = first.y; z <= last.y; ++z)
             {
                 for (i32 x = first.x; x <= last.x; ++x)
                 {
                     const glm::vec2 cell = parcel.SampleAt(static_cast<u32>(x), static_cast<u32>(z));
-                    const glm::vec2 low = cell + parcel.CellLow;
-                    const glm::vec2 high = cell + parcel.CellHigh;
-                    box.Points[0] = low;
-                    box.Points[1] = { high.x, low.y };
-                    box.Points[2] = high;
-                    box.Points[3] = { low.x, high.y };
-                    if (!Shape::Overlaps(footprint, box))
+                    if (glm::any(glm::lessThanEqual(cell + parcel.CellHigh, footprintLow)) ||
+                        glm::any(glm::greaterThanEqual(cell + parcel.CellLow, footprintHigh)))
+                        continue;
+                    parcel.Quad(quad, cell, 1.0f, true);
+                    if (!Shape::Overlaps(footprint, quad))
                         continue;
                     if (const auto verdict = fn(static_cast<u32>(x), static_cast<u32>(z)); !verdict.Accepted)
                         return verdict;
@@ -642,12 +673,6 @@ namespace Kestrel::Construction
                     samples[i] = parcel.Height(overlay, corners[i].x, corners[i].y, &grade);
                     if (grade)
                         AddUnique(result.Grades, grade);
-                    const u32 index = parcel.Index(corners[i].x, corners[i].y);
-                    for (const Record* clear : overlay.Set->Clears)
-                    {
-                        if (clear->Id != overlay.Exclude && Clears(*clear, index))
-                            AddUnique(result.Clears, clear->Id);
-                    }
                 }
                 for (f32 sample : samples)
                 {
@@ -663,6 +688,30 @@ namespace Kestrel::Construction
                 return Verdict::Accept(); });
             if (!verdict.Accepted)
                 return verdict;
+            // The forest a footprint stands in: the samples whose nearest-sample
+            // region it overlaps, as a forest query reads the nearest sample.
+            if (!overlay.Set->Clears.IsEmpty())
+            {
+                glm::ivec2 first{ 0 }, last{ 0 };
+                if (const auto range = CellRange(parcel, *query.Shape, first, last); !range.Accepted)
+                    return range;
+                Footprint region;
+                for (i32 z = first.y; z <= last.y + 1; ++z)
+                {
+                    for (i32 x = first.x; x <= last.x + 1; ++x)
+                    {
+                        parcel.Quad(region, parcel.SampleAt(static_cast<u32>(x), static_cast<u32>(z)), 0.5f, false);
+                        if (!Shape::Overlaps(*query.Shape, region))
+                            continue;
+                        const u32 index = parcel.Index(static_cast<u32>(x), static_cast<u32>(z));
+                        for (const Record* clear : overlay.Set->Clears)
+                        {
+                            if (clear->Id != overlay.Exclude && Clears(*clear, index))
+                                AddUnique(result.Clears, clear->Id);
+                        }
+                    }
+                }
+            }
             if (!parcel.Uv(query.Anchor))
                 return Verdict::Refuse("The footprint leaves the construction parcel.");
             result.Height = parcel.WorldHeight(overlay, query.Anchor);
@@ -701,20 +750,30 @@ namespace Kestrel::Construction
             return cached->Verdict; });
     }
 
-    GameCommandVerdict CoveredSamples(const Scene& scene, const KestrelConstructionComponent& site, const Footprint& footprint,
-                                      TArray<u32>& samples, TerrainRead read)
+    GameCommandVerdict RecordsOnSamples(const Scene& scene, const KestrelConstructionComponent& site, const TArray<u32>& samples, u64 exclude,
+                                        TArray<u64>& records, TerrainRead read)
     {
-        samples.Reset();
+        records.Reset();
+        if (samples.IsEmpty())
+            return Verdict::Accept();
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache&)
                           {
-            const auto verdict = ForEachCoveredCell(parcel, footprint, [&](u32 x, u32 z)
-                                                    {
-                for (const u32 index : { parcel.Index(x, z), parcel.Index(x + 1, z), parcel.Index(x, z + 1), parcel.Index(x + 1, z + 1) })
-                    samples.Add(index);
-                return Verdict::Accept(); });
-            std::sort(samples.begin(), samples.end());
-            samples.SetNum(static_cast<i32>(std::unique(samples.begin(), samples.end()) - samples.begin()));
-            return verdict; });
+            for (const Record& record : site.Records)
+            {
+                if (!record.Present || record.Id == exclude || record.Parcel != site.Parcel)
+                    continue;
+                bool reads = false;
+                const auto verdict = ForEachCoveredCell(parcel, record.Shape, [&](u32 x, u32 z)
+                                                        {
+                    for (const u32 index : { parcel.Index(x, z), parcel.Index(x + 1, z), parcel.Index(x, z + 1), parcel.Index(x + 1, z + 1) })
+                        reads = reads || std::binary_search(samples.begin(), samples.end(), index);
+                    return Verdict::Accept(); });
+                if (!verdict.Accepted)
+                    return verdict;
+                if (reads)
+                    records.Add(record.Id);
+            }
+            return Verdict::Accept(); });
     }
 
     GameCommandVerdict BuildGrade(const Scene& scene, const KestrelConstructionComponent& site, const Footprint& footprint, f32 target,
