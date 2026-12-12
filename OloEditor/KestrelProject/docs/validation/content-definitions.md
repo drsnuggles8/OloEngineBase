@@ -22,7 +22,8 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 | `MenuOrder` | integer 1–99 | key order, lowest first, ties by ID; gameplay, since it decides which key (and how many presses) reaches each building |
 | `Size` | vec3, each 0.1–500 | width, height, depth in metres: the footprint and height placement checks |
 | `Cost` | integer ≥ 0 | whole currency units charged on placement |
-| `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]` |
+| `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]`; tints the build box of a building without a model |
+| `Mesh` | string | presentation; optional, default empty: the building's model as its decimal `MeshSource` asset handle, drawn base-down across `Size` ([art pipeline](../../../../docs/guides/kestrel-art-pipeline.md)); empty draws the tinted build box |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; construction refuses the building until research unlocks them ([research](../gameplay/research.md)) |
 
 The five buildings are the values the build mode carried as C# literals before #1843, unchanged, except that the ski school now needs the Ski school technology (#1752); the First-aid hut (#1752) needs Mountain first aid. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
