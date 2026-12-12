@@ -76,7 +76,8 @@ namespace Kestrel::Construction
 
     // The world height of the ground at a point, present grades applied; empty
     // outside the parcel or without readable terrain.
-    [[nodiscard]] std::optional<f32> ReadGroundHeight(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
+    [[nodiscard]] std::optional<f32> ReadGroundHeight(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point,
+                                                      TerrainRead read = TerrainRead::Preview);
 
     // Whether a present clear-kind record clears the forest at the height-field
     // sample nearest to the point.
@@ -84,13 +85,14 @@ namespace Kestrel::Construction
 
     void InitializeParcel(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
 
-    // The fingerprint of the parcel terrain's height field: its source re-checked
-    // through the same throttled preview read placement uses (at most every 250 ms),
-    // so a replaced height map shows without a placement first; 0 without one.
+    // The fingerprint of the ground: the parcel terrain's height field, its source
+    // re-checked through the same throttled preview read placement uses (at most
+    // every 250 ms) so a replaced height map shows without a placement first, and
+    // the present grades; 0 without a height field.
     [[nodiscard]] u64 ReadHeightFingerprint(const OloEngine::Scene& scene, const KestrelConstructionComponent& site);
 
-    // The parcel terrain's gradient in percent (100 x rise over run) for each cell of
-    // its authored height field, row-major, row 0 along the terrain's local z = 0
+    // The parcel ground's gradient in percent (100 x rise over run) for each cell of
+    // its height field, present grades applied, row-major, row 0 along the terrain's local z = 0
     // edge. `cells` is the side of the square grid (the height field's resolution
     // minus one). False, with `reason`, when the parcel has no readable terrain.
     [[nodiscard]] bool ReadParcelGradients(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,

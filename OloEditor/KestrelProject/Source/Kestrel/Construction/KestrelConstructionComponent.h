@@ -6,6 +6,7 @@
 #include "OloEngine/Scene/ComponentReflection.h"
 
 #include <glm/glm.hpp>
+#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -48,6 +49,16 @@ namespace Kestrel::Construction
         Safety = 1u << 2,
     };
     inline constexpr u32 kClosureMask = Daily | Weather | Safety;
+
+    // A process-unique, never repeated stamp for the site's grade and clear
+    // effects: every committed change and every load takes a new one, so a cache
+    // keyed on it cannot mistake one world's records for another's (scene copies
+    // share the ground cache).
+    inline u64 NextEffectStamp()
+    {
+        static std::atomic<u64> s_Stamp{ 0 };
+        return ++s_Stamp;
+    }
 
     // The most points a footprint has: a placement command carries them inline.
     inline constexpr u32 kMaxShapePoints = 16;
@@ -204,6 +215,9 @@ namespace Kestrel
         OloEngine::TArray<u64> Redo;
         OLO_SERIALIZE(Skip)
         u64 NextId = 1;
+        // Not state: the stamp of the records' current effects (NextEffectStamp).
+        OLO_SERIALIZE(Skip)
+        u64 EffectStamp = 0;
         OLO_SERIALIZE(Skip)
         u64 Revision = 0;
         OLO_SERIALIZE(Skip)

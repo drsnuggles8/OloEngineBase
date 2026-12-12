@@ -516,6 +516,15 @@ namespace Kestrel::Tests
         ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(85, "kestrel.lift.rope_tow", object, 20'000), "300 m long");
         Apply(*m_Scene, L::kRegisterCommand, Registration(85, "kestrel.lift.rope_tow", object, 300));
         EXPECT_EQ(LiftOf(*m_Scene, 85).LengthMetres, 300u);
+
+        // One record builds one lift, and its line is not replaced under the lift.
+        AddLine(*m_Scene, 86);
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(86, "kestrel.lift.rope_tow", object, 300), "Another lift already runs");
+        const std::array<glm::vec2, 2> longer{ glm::vec2{ 20.0f, 20.0f }, glm::vec2{ 20.0f, 520.0f } };
+        auto replacement = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, longer, 0.5f);
+        replacement.Object = object;
+        replacement.QuotedCost = C::QuotePlacement(*m_Scene, replacement).Cost;
+        ExpectRefused(*m_Scene, C::kModify, replacement, "A lift runs on this construction");
     }
 
     // Registration and the other commands refuse with a reason and change nothing.

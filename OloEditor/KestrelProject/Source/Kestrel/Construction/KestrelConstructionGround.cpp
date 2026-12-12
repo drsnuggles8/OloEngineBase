@@ -66,12 +66,12 @@ namespace Kestrel::Construction
     } // namespace
 
     // The present records with a terrain or forest delta, and a hash of those
-    // deltas: rebuilt only when the site's records change (its Revision, or the
-    // storage they live in), not on every query, because the build preview
-    // quotes every frame.
+    // deltas: rebuilt only when the site's effects change (its EffectStamp, which
+    // is never repeated, or the storage the records live in), not on every query,
+    // because the build preview quotes every frame.
     struct EffectSet
     {
-        u64 Revision = ~0ull;
+        u64 Stamp = ~0ull;
         const Record* Storage = nullptr;
         i32 Count = -1;
         TArray<const Record*> Grades;
@@ -358,11 +358,11 @@ namespace Kestrel::Construction
         Overlay MakeOverlay(const KestrelConstructionComponent& site, GroundCache& ground, u64 exclude)
         {
             EffectSet& set = ground.Effects;
-            if (set.Revision != site.Revision || set.Storage != site.Records.GetData() || set.Count != site.Records.Num())
+            if (set.Stamp != site.EffectStamp || set.Storage != site.Records.GetData() || set.Count != site.Records.Num())
             {
                 set.Grades.Reset();
                 set.Clears.Reset();
-                set.Revision = site.Revision;
+                set.Stamp = site.EffectStamp;
                 set.Storage = site.Records.GetData();
                 set.Count = site.Records.Num();
                 CanonicalHasher key;
@@ -395,6 +395,30 @@ namespace Kestrel::Construction
             key.WriteU64(set.Key);
             key.WriteU64(exclude);
             return { &set, exclude, key.Finish() };
+        }
+
+        // The authored height plus the present grades' offsets at a sample, in the
+        // field's normalised units. `grade` receives the record whose nonzero
+        // offset applies there, if any.
+        f32 GroundAt(const GroundCache& cache, const Overlay& overlay, u32 x, u32 z, u64* grade = nullptr)
+        {
+            f32 height = cache.Heights[static_cast<i32>(z * cache.Resolution + x)];
+            for (const Record* record : overlay.Set->Grades)
+            {
+                if (record->Id == overlay.Exclude)
+                    continue;
+                const TerrainDelta& delta = record->Terrain;
+                if (x < delta.X0 || z < delta.Z0 || x - delta.X0 >= delta.Width || z - delta.Z0 >= delta.Depth)
+                    continue;
+                const f32 offset = delta.Offsets[static_cast<i32>((z - delta.Z0) * delta.Width + (x - delta.X0))];
+                if (offset > 0.0f || offset < 0.0f)
+                {
+                    height += offset;
+                    if (grade)
+                        *grade = record->Id;
+                }
+            }
+            return height;
         }
 
         bool Clears(const Record& clear, u32 sample)
@@ -439,28 +463,9 @@ namespace Kestrel::Construction
                 return uv;
             }
 
-            // The authored height plus the present grades' offsets at a sample,
-            // in the field's normalised units. `grade` receives the record whose
-            // nonzero offset applies there, if any.
             [[nodiscard]] f32 Height(const Overlay& overlay, u32 x, u32 z, u64* grade = nullptr) const
             {
-                f32 height = Cache->Heights[static_cast<i32>(Index(x, z))];
-                for (const Record* record : overlay.Set->Grades)
-                {
-                    if (record->Id == overlay.Exclude)
-                        continue;
-                    const TerrainDelta& delta = record->Terrain;
-                    if (x < delta.X0 || z < delta.Z0 || x - delta.X0 >= delta.Width || z - delta.Z0 >= delta.Depth)
-                        continue;
-                    const f32 offset = delta.Offsets[static_cast<i32>((z - delta.Z0) * delta.Width + (x - delta.X0))];
-                    if (offset > 0.0f || offset < 0.0f)
-                    {
-                        height += offset;
-                        if (grade)
-                            *grade = record->Id;
-                    }
-                }
-                return height;
+                return GroundAt(*Cache, overlay, x, z, grade);
             }
 
             // World height of a world X/Z point on the ground, bilinear over the
@@ -777,10 +782,10 @@ namespace Kestrel::Construction
             return Verdict::Accept(); });
     }
 
-    std::optional<f32> ReadGroundHeight(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
+    std::optional<f32> ReadGroundHeight(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point, TerrainRead read)
     {
         std::optional<f32> height;
-        (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
+        (void)WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                          {
             if (parcel.Uv(point))
             {
@@ -817,7 +822,11 @@ namespace Kestrel::Construction
         std::scoped_lock lock(site.Ground->Mutex);
         if (NeedsBakedTerrain(terrain) || !ReadForPlacement(terrain, *site.Ground, TerrainRead::Preview))
             return 0;
-        return site.Ground->HeightFingerprint;
+        // The ground the slope is read from: the authored field and the present grades.
+        CanonicalHasher hash;
+        hash.WriteU64(site.Ground->HeightFingerprint);
+        hash.WriteU64(MakeOverlay(site, *site.Ground, 0).Key);
+        return hash.Finish();
     }
 
     bool ReadParcelGradients(const Scene& scene, const KestrelConstructionComponent& site, TArray<f32>& percent, u32& cells,
@@ -868,17 +877,22 @@ namespace Kestrel::Construction
         // Metres of height per unit of the normalised field, over metres per cell.
         const f32 riseX = terrain.m_HeightScale / (terrain.m_WorldSizeX / across);
         const f32 riseZ = terrain.m_HeightScale / (terrain.m_WorldSizeZ / across);
-        const auto& heights = ground.Heights;
+        // The ground placement checks: authored heights and the present grades.
+        const Overlay overlay = MakeOverlay(site, ground, 0);
+        const auto height = [&](u32 x, u32 z)
+        { return GroundAt(ground, overlay, x, z); };
         percent.SetNumUninitialized(static_cast<i32>(cells * cells));
         for (u32 z = 0; z < cells; ++z)
         {
             for (u32 x = 0; x < cells; ++x)
             {
-                const auto i = static_cast<i32>(z * resolution + x);
-                const auto stride = static_cast<i32>(resolution);
                 // The cell's mean slope along each axis, from its four corners.
-                const f32 dx = 0.5f * ((heights[i + 1] - heights[i]) + (heights[i + stride + 1] - heights[i + stride])) * riseX;
-                const f32 dz = 0.5f * ((heights[i + stride] - heights[i]) + (heights[i + stride + 1] - heights[i + 1])) * riseZ;
+                const f32 h00 = height(x, z);
+                const f32 h10 = height(x + 1, z);
+                const f32 h01 = height(x, z + 1);
+                const f32 h11 = height(x + 1, z + 1);
+                const f32 dx = 0.5f * ((h10 - h00) + (h11 - h01)) * riseX;
+                const f32 dz = 0.5f * ((h01 - h00) + (h11 - h10)) * riseZ;
                 // Normalised first, so a large uniform scale leaves a flat cell flat.
                 const glm::vec3 mapped = normalMatrix * glm::vec3(-dx, 1.0f, -dz);
                 const f32 mappedLength = glm::length(mapped);

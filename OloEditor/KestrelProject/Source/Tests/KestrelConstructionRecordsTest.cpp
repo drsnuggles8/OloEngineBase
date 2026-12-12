@@ -10,6 +10,7 @@
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelTestSupport.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -21,6 +22,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -412,6 +414,48 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(Height(*m_Scene, graded), 2.0f);
         EXPECT_TRUE(C::IsForestCleared(*m_Scene, cleared));
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
+    // The slope overlay reads the ground placement checks: a grading changes the
+    // bands and the overlay's height fingerprint.
+    TEST_F(KestrelConstruction, TheSlopeOverlayReadsGradedGround)
+    {
+        SyntheticContent content(m_Scene);
+        const auto& site = SetupConstructionSite(*m_Scene);
+        TArray<f32> flat;
+        u32 cells = 0;
+        std::string reason;
+        ASSERT_TRUE(C::ReadParcelGradients(*m_Scene, site, flat, cells, reason)) << reason;
+        const u64 before = C::ReadHeightFingerprint(*m_Scene, site);
+        EXPECT_FLOAT_EQ(*std::max_element(flat.begin(), flat.end()), 0.0f);
+        Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 100, 100, 10, 2.0f));
+        TArray<f32> graded;
+        ASSERT_TRUE(C::ReadParcelGradients(*m_Scene, site, graded, cells, reason)) << reason;
+        EXPECT_GT(*std::max_element(graded.begin(), graded.end()), 100.0f) << "2 m over a 1 m cell at the grading's edge";
+        EXPECT_NE(C::ReadHeightFingerprint(*m_Scene, site), before);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
+        EXPECT_EQ(C::ReadHeightFingerprint(*m_Scene, site), before) << "the undone grading leaves the ground as it was";
+    }
+
+    // Scene copies share the decoded ground (GroundCache): each still reads its
+    // own records' grades, before and after either changes them.
+    TEST_F(KestrelConstruction, SceneCopiesEachReadTheirOwnGradedGround)
+    {
+        SyntheticContent content(m_Scene);
+        SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 100, 100, 10, 2.0f));
+        Ref<Scene> copy = Scene::Copy(m_Scene);
+        copy->SetRenderingEnabled(false);
+        copy->PinGameContent();
+        ASSERT_NE(C::Find(*copy), nullptr);
+        ASSERT_EQ(C::Find(*copy)->Ground, C::Find(*m_Scene)->Ground) << "the cache is shared, which is what this test is about";
+        EXPECT_FLOAT_EQ(Height(*copy, { 100, 100 }), 2.0f);
+        Apply(*copy, C::kUndo, C::ObjectCommand{});
+        EXPECT_FLOAT_EQ(Height(*copy, { 100, 100 }), 0.0f);
+        EXPECT_FLOAT_EQ(Height(*m_Scene, { 100, 100 }), 2.0f) << "the original keeps its grading";
+        Apply(*copy, C::kPlace, Square(*copy, C::Kind::Grade, "kestrel.work.grade", 100, 100, 10, 5.0f));
+        EXPECT_FLOAT_EQ(Height(*copy, { 100, 100 }), 5.0f);
+        EXPECT_FLOAT_EQ(Height(*m_Scene, { 100, 100 }), 2.0f);
     }
 
     TEST_F(KestrelConstruction, WhatStandsOnGradedOrClearedGroundNamesItAndUndoWaitsForIt)

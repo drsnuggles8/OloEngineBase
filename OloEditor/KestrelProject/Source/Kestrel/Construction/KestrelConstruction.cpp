@@ -6,6 +6,7 @@
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -550,6 +551,7 @@ namespace Kestrel::Construction
             void Commit()
             {
                 ++Draft.Revision;
+                Draft.EffectStamp = NextEffectStamp();
                 m_Site = std::move(Draft);
                 m_Ledger = std::move(LedgerDraft);
             }
@@ -676,6 +678,9 @@ namespace Kestrel::Construction
                     return Verdict::Refuse("Paid structural modifications require a construction that has opened.");
                 if (record->Kind != request.Kind)
                     return Verdict::Refuse(Named("A paid replacement keeps the construction's kind: this one is a {}.", record->Kind));
+                // A lift runs as the line its record paid for (Lifts::Validate).
+                if (Lifts::RunsOn(scene, record->Id))
+                    return Verdict::Refuse("A lift runs on this construction. Remove the lift before replacing its line.");
                 if (const auto verdict = CheckRemoval(scene, *site, *record); !verdict.Accepted)
                     return verdict;
                 id = record->Id;
@@ -1166,7 +1171,8 @@ namespace Kestrel::Construction
         std::optional<f32> first;
         for (i32 i = 0; i < record->Shape.Points.Num(); ++i)
         {
-            const auto height = ReadGroundHeight(scene, *site, record->Shape.Points[i]);
+            // A command's measurement: the verified terrain read, not the preview's throttle.
+            const auto height = ReadGroundHeight(scene, *site, record->Shape.Points[i], TerrainRead::VerifySource);
             if (!height)
                 return std::nullopt;
             if (previous)

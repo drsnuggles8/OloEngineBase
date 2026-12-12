@@ -951,6 +951,13 @@ namespace Kestrel::Lifts
         return static_cast<u32>((millimetres + machine.RopeSpeedMm - 1) / machine.RopeSpeedMm) + machine.UnloadSeconds;
     }
 
+    bool RunsOn(const Scene& scene, u64 constructionObject)
+    {
+        const Component* lifts = Find(scene);
+        return lifts && std::ranges::any_of(lifts->Operated, [constructionObject](const Lift& lift)
+                                            { return lift.ConstructionObject == constructionObject; });
+    }
+
     const KestrelLiftsComponent* Find(const Scene& scene)
     {
         const Component* found = nullptr;
@@ -1060,6 +1067,8 @@ namespace Kestrel::Lifts
         const Component* lifts = Find(scene);
         if (lifts && FindLift(*lifts, command.Segment))
             return Verdict::Refuse("This lift segment is already registered as a lift.");
+        if (RunsOn(scene, command.Construction))
+            return Verdict::Refuse("Another lift already runs on this construction record: one record builds one lift.");
         if (lifts && lifts->Operated.Num() >= static_cast<i32>(kMaxLifts))
             return Verdict::Refuse(std::format("A world operates at most {} lifts.", kMaxLifts));
         return Verdict::Accept();
