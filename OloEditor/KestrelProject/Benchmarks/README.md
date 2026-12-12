@@ -39,7 +39,7 @@ clients. Reject any shared capture.
 
 From the repository root, run the Release test executable with
 `--gtest_filter=AllPaths/MountainTerrainEvidence.*`, then repeat with
-`--olo-rhi=vulkan`. Set `OLO_MOUNTAIN_ZOOM=1` for 241 consecutive Forward frames
+`--olo-rhi=vulkan`. Pass `--olo-mountain-zoom` for 241 consecutive Forward frames
 from 50 m to 8 km, logarithmic in distance. The camera pitch rises from 60° to
 84.693°. Inspect `Mountain_*_Zoom000.png` through `Zoom240.png` in
 `OloEditor/assets/tests/visual/`. The same suite captures the ridge with and

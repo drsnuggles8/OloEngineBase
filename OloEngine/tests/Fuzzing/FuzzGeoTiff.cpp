@@ -16,15 +16,32 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/Import/ElevationImport.h"
 #include "OloEngine/Terrain/Import/GeoTiff.h"
+#include "OloEngine/Terrain/TerrainData.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <sstream>
+#include <string>
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 {
     if (size == 0 || size > static_cast<size_t>(1 << 26))
         return 0;
+
+    // The recipe travels with the elevation data. Exercise its bounded
+    // grid and local filenames without opening any referenced asset.
+    if (data[0] == '{' && size <= 65536)
+    {
+        std::istringstream input(std::string(reinterpret_cast<const char*>(data), size));
+        if (const auto recipe = OloEngine::TerrainRecipe::Parse(input, {}))
+        {
+            if (recipe->Radius < 1 || recipe->Radius > 4 || recipe->Heightmap.has_parent_path() ||
+                recipe->HorizonDirectory.has_parent_path())
+                __builtin_trap();
+        }
+        return 0;
+    }
 
     OloEngine::GeoRaster raster;
     OloEngine::FString error;

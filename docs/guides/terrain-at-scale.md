@@ -20,7 +20,7 @@ A 4096² array would cost 64 MiB without adding source detail. Revisit this choi
 #1855 needs narrower authorable grades or a finer survey becomes available.
 
 The simulation uses the resident field for both height and slope (G-17, EXP-17 and AUD-18).
-`Scene::OnRuntimeStart` pins the recipe field before gameplay starts. A server needs no
+`Scene::PinGameContent` pins the recipe field on startup or the first headless step. A server needs no
 GPU. `TerrainGroundSampler::HeightAt` and `SlopeDegreesAt` return empty outside the
 field. Within a batch both queries use the same samples and transforms. The horizon
 supplies no gameplay, picking or collision surface. `Scene::CpuTerrainHeights` defaults
@@ -70,9 +70,11 @@ Enable tessellation for the GPU quadtree. Recipe nodes split by the projected si
 one quad at the nearest point of the node footprint. All nodes use the same vertical
 distance to the field's height range. A shared vertex therefore uses the same
 distance on both sides of a seam. The vertex shader collapses odd grid coordinates
-onto their parent over the last 30% of each transition and locks the outside rim to
-the neighbouring 64-quad grid. Height filtering follows projected spacing continuously
-and uses the exact border posts at the rim. Each distant tile draws one fixed mesh.
+onto their parent over the last 30% of each transition. The visible rim retains
+all the centre's posts. The four adjacent tiles split just their border triangles
+to match, so even an edit halfway between coarse posts stays visible. Height filtering
+follows projected spacing continuously and uses the exact border posts at the rim.
+Each distant tile draws one fixed mesh.
 Shadow cascades retain independent caster culling including off-camera terrain.
 The strategy benchmark uses a 1,800 m directional shadow range.
 

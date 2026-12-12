@@ -42,6 +42,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <vector>
 
 using namespace OloEngine;
@@ -303,6 +304,34 @@ class TerrainSculptCollisionTest : public FunctionalTest
     std::vector<f32> m_Heights;
 };
 
+TEST_F(TerrainSculptCollisionTest, BothHeadlessEntryPointsPinRecipeHeightsBeforeRendering)
+{
+    for (const bool fixed : { false, true })
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        auto& surface = scene->CreateEntity("Massif").AddComponent<TerrainComponent>();
+        surface.m_HeightmapPath = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) /
+                                   "KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json")
+                                      .string();
+        surface.m_WorldSizeX = surface.m_WorldSizeZ = 10000.0f;
+        surface.m_HeightScale = 1500.0f;
+        surface.m_CollisionEnabled = false;
+        ASSERT_FALSE(surface.m_TerrainData);
+        const Timestep step{ 1.0f / 60.0f };
+        if (fixed)
+            scene->OnUpdateRuntimeFixed(step, 1.0f / 60.0f);
+        else
+            scene->OnUpdateRuntime(step);
+        ASSERT_TRUE(surface.m_TerrainData);
+        EXPECT_FALSE(surface.m_TerrainData->GetGPUHeightmap());
+        EXPECT_FALSE(surface.m_Streamer);
+        const TerrainGroundSampler ground(*scene);
+        EXPECT_NEAR(ground.HeightAt(5000, 5000).value_or(-1), 601.58f, 0.02f);
+        EXPECT_GT(ground.SlopeDegreesAt(5000, 5000).value_or(-1), 0.0f);
+    }
+}
+
 TEST_F(TerrainSculptCollisionTest, GameplayEditUpdatesTheResidentFieldAndCollisionWithoutRendering)
 {
     auto& terrain = m_Terrain.GetComponent<TerrainComponent>();
@@ -310,12 +339,12 @@ TEST_F(TerrainSculptCollisionTest, GameplayEditUpdatesTheResidentFieldAndCollisi
     heights.Init(0.0f, kSculptRes * kSculptRes);
     terrain.m_TerrainData = TerrainData::FromCPUHeights(kSculptRes, std::move(heights));
     const TerrainGroundSampler ground(GetScene());
-    ASSERT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre), 0.0f);
-    ASSERT_EQ(ground.SlopeDegreesAt(96, kSculptCentre), 0.0f);
+    ASSERT_FLOAT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre).value_or(-1), 0.0f);
+    ASSERT_FLOAT_EQ(ground.SlopeDegreesAt(96, kSculptCentre).value_or(-1), 0.0f);
     const std::vector<f32> plateau(65 * 65, 0.5f);
     ASSERT_TRUE(GetScene().EditTerrainHeights(m_Terrain, 96, 96, 65, 65, plateau));
     EXPECT_FALSE(terrain.m_TerrainData->GetGPUHeightmap());
-    EXPECT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre), kRidgeSurfaceY);
+    EXPECT_FLOAT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre).value_or(-1), kRidgeSurfaceY);
     EXPECT_GT(ground.SlopeDegreesAt(96, kSculptCentre).value_or(0.0f), 20.0f);
     RayCastInfo ray;
     ray.m_Origin = { kSculptCentre, 50.0f, kSculptCentre };

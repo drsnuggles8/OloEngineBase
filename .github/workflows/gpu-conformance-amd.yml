@@ -713,7 +713,6 @@ jobs:
             FILTER="${OLO_GTEST_FILTER:-CrowdVisualEvidence.*}"
           fi
           if [ "$OLO_RUN_MOUNTAIN_BENCHMARK" = true ]; then
-            export OLO_MOUNTAIN_ZOOM=1
             FILTER="${OLO_GTEST_FILTER:-AllPaths/MountainTerrainEvidence.*}"
           fi
           case "$FILTER" in
@@ -760,6 +759,7 @@ jobs:
             --olo-perf-machine=selfhosted-amd-navi10-linux \
             ${{ inputs.golden_rebase && '--olo-golden-rebase' || '' }} \
             ${{ inputs.perf_rebase && '--olo-perf-rebase' || '' }} \
+            ${{ inputs.mountain_benchmark && '--olo-mountain-zoom' || '' }} \
             --gtest_catch_exceptions=1 \
             --olo-rss-report=../test_results/gpu_amd_rss.tsv \
             --gtest_filter="$FILTER" \

@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 #include <filesystem>
+#include <iosfwd>
 #include <span>
 #include <string>
 #include <optional>
@@ -24,6 +25,7 @@ namespace OloEngine
         i32 Radius = 0;
 
         [[nodiscard]] static std::optional<TerrainRecipe> Read(const std::filesystem::path& file);
+        [[nodiscard]] static std::optional<TerrainRecipe> Parse(std::istream& input, const std::filesystem::path& directory);
         [[nodiscard]] static std::string TileName(i32 x, i32 z);
     };
 

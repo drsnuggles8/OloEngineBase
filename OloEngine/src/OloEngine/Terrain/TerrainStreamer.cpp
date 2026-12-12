@@ -38,24 +38,26 @@ namespace OloEngine
                       m_Config.TileWorldSize, m_Config.LoadRadius, m_Config.MaxLoadedTiles);
     }
 
-    bool TerrainStreamer::MatchesHorizon(const Ref<TerrainData>& centre, f32 side, f32 heightScale) const
+    bool TerrainStreamer::MatchesHorizon(const Ref<TerrainData>& centre, glm::vec2 extent, f32 heightScale) const
     {
-        return m_Centre && m_Centre.Raw() == centre.Raw() && Math::BitwiseEqual(m_Config.TileWorldSize, side) &&
+        return m_Centre && m_Centre.Raw() == centre.Raw() && Math::BitwiseEqual(m_HorizonExtent, extent) &&
                Math::BitwiseEqual(m_Config.HeightScale, heightScale);
     }
 
-    void TerrainStreamer::InitializeHorizon(const Ref<TerrainData>& centre, f32 side, f32 heightScale)
+    void TerrainStreamer::InitializeHorizon(const Ref<TerrainData>& centre, glm::vec2 extent, f32 heightScale)
     {
         UnloadAll();
         m_Centre = nullptr;
-        if (!centre || !centre->GetRecipe() || !std::isfinite(side) || side <= 0.0f ||
+        if (!centre || !centre->GetRecipe() || !std::isfinite(extent.x) || extent.x <= 0.0f ||
+            !std::isfinite(extent.y) || extent.y <= 0.0f ||
             !std::isfinite(heightScale) || heightScale <= 0.0f)
             return;
         m_Centre = centre;
         m_CentreRevision = centre->GetHeightRevision();
         const auto& recipe = *centre->GetRecipe();
         const i32 radius = recipe.Radius;
-        m_Config.TileWorldSize = side;
+        m_HorizonExtent = extent;
+        m_Config.TileWorldSize = extent.x;
         m_Config.TileResolution = TerrainChunk::CHUNK_RESOLUTION + 1;
         m_Config.HeightScale = heightScale;
         m_Config.LoadRadius = static_cast<u32>(radius);
@@ -346,12 +348,12 @@ namespace OloEngine
         tile->GridZ = gridZ;
         tile->TileResolution = m_Config.TileResolution;
         tile->WorldSizeX = m_Config.TileWorldSize;
-        tile->WorldSizeZ = m_Config.TileWorldSize;
+        tile->WorldSizeZ = m_Centre ? m_HorizonExtent.y : m_Config.TileWorldSize;
         tile->HeightScale = m_Config.HeightScale;
         tile->WorldOrigin = glm::vec3(
             static_cast<f32>(gridX) * m_Config.TileWorldSize,
             0.0f,
-            static_cast<f32>(gridZ) * m_Config.TileWorldSize);
+            static_cast<f32>(gridZ) * tile->WorldSizeZ);
         tile->LastUsedFrame = m_CurrentFrame;
         tile->SetState(TerrainTile::State::Loading);
 

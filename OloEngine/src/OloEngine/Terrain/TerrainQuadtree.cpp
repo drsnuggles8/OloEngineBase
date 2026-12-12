@@ -319,7 +319,10 @@ namespace OloEngine
         // Calculate screen-space error to decide whether to use this node
         // or recurse into children
         // If error is below threshold, this node is fine — render at this LOD
-        if (f32 screenError = CalculateScreenSpaceError(node, cameraPos, viewProjection, viewportHeight); screenError < m_Config.TargetTriangleSize)
+        const bool rim = m_Config.ContinuousLod &&
+                         (node.MinX <= 0.0f || node.MinZ <= 0.0f || node.MaxX >= 1.0f || node.MaxZ >= 1.0f);
+        if (f32 screenError = CalculateScreenSpaceError(node, cameraPos, viewProjection, viewportHeight);
+            !rim && screenError < m_Config.TargetTriangleSize)
         {
             node.LODLevel = node.Depth;
 
@@ -448,6 +451,17 @@ namespace OloEngine
     TerrainChunkLODData TerrainQuadtree::GetChunkLODData(const TerrainQuadNode& node) const
     {
         TerrainChunkLODData data{};
+
+        if (m_Config.ContinuousLod)
+        {
+            // The CPU path submits whole 64-quad chunks even for a
+            // coarse node. They already contain every source post.
+            // Subdividing them by the root factor would multiply that
+            // full-resolution mesh by 64² at the most distant pose.
+            data.TessFactors = glm::vec4(1.0f);
+            data.TessFactors2 = glm::vec4(1.0f, 0.0f, static_cast<f32>(m_MaxDepth), 1.0f);
+            return data;
+        }
 
         // Base tessellation factor for this LOD level
         u32 lodIdx = std::min(node.LODLevel, TerrainLODConfig::MAX_LOD_LEVELS - 1);

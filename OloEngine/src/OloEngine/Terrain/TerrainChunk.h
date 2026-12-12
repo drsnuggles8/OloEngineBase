@@ -8,6 +8,7 @@
 #include "OloEngine/Terrain/TerrainVertex.h"
 
 #include <algorithm>
+#include <span>
 #include <glm/glm.hpp>
 #include "OloEngine/Containers/Array.h"
 
@@ -38,6 +39,10 @@ namespace OloEngine
 
         // Upload staged geometry to GPU (must be called on main/GL thread)
         void UploadToGPU();
+
+        // Split just the triangles touching the playable field, preserving
+        // its complete, ordered border without refining a whole horizon tile.
+        void RefineHorizonEdge(glm::ivec2 tile, std::span<const f32> metres);
 
         [[nodiscard]] const Ref<VertexArray>& GetVertexArray() const
         {

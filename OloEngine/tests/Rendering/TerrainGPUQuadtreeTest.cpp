@@ -144,7 +144,9 @@ namespace OloEngine::Tests
                                                              glm::vec3(maxX, nodeMinMaxY[0].y, maxZ));
                         const f32 distance = std::max(glm::length(cameraPos - (continuous ? nearest : nodeCenter)), 0.001f);
                         const f32 screenError = (nodeWorldSize * projScale) / distance;
-                        if (screenError >= targetTriangleSize)
+                        const u32 side = 1u << node.Level;
+                        const bool rim = continuous && (node.X == 0 || node.Y == 0 || node.X + 1 == side || node.Y + 1 == side);
+                        if (rim || screenError >= targetTriangleSize)
                         {
                             result.SplitMap[NodeIndex_GLSLEquivalent(node.Level, node.X, node.Y)] = 1;
                             const u32 childLevel = node.Level + 1u;
@@ -500,6 +502,13 @@ namespace OloEngine::Tests
                     std::set<GpuNodeCoord> cpuSelected;
                     for (const TerrainQuadNode* node : cpuTree.GetSelectedNodes())
                     {
+                        if (continuous)
+                        {
+                            const auto lod = cpuTree.GetChunkLODData(*node);
+                            for (i32 i = 0; i < 4; ++i)
+                                EXPECT_FLOAT_EQ(lod.TessFactors[i], 1.0f);
+                            EXPECT_FLOAT_EQ(lod.TessFactors2.y, 0.0f);
+                        }
                         const u32 span = 1u << node->Depth;
                         cpuSelected.insert({ node->Depth,
                                              static_cast<u32>(std::lround(node->MinX * static_cast<f32>(span))),

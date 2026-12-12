@@ -9,6 +9,7 @@
 
 #include <glm/glm.hpp>
 #include <optional>
+#include <span>
 #include "OloEngine/Containers/Array.h"
 
 namespace OloEngine
@@ -36,7 +37,8 @@ namespace OloEngine
 
         // A horizon tile has only one level. No picker, node buffers or
         // per-view compute dispatches are needed for its fixed grid.
-        void GenerateHorizonChunk(const TerrainData& data, f32 side, f32 heightScale);
+        void GenerateHorizonChunk(const TerrainData& data, glm::vec2 extent, f32 heightScale,
+                                  glm::ivec2 tile, std::span<const f32> edgeMetres);
 
         // Rebuild a single chunk (for brush editing)
         void RebuildChunk(const TerrainData& terrainData, u32 chunkX, u32 chunkZ,

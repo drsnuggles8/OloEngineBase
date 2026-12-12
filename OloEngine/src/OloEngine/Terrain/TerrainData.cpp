@@ -26,6 +26,11 @@ namespace OloEngine
         std::ifstream input(file);
         if (!input)
             return std::nullopt;
+        return Parse(input, file.parent_path());
+    }
+
+    std::optional<TerrainRecipe> TerrainRecipe::Parse(std::istream& input, const std::filesystem::path& parent)
+    {
         try
         {
             const auto root = nlohmann::json::parse(input);
@@ -43,9 +48,13 @@ namespace OloEngine
             if (!leaf(heightmap) || !heightmap.ends_with(".png") || !leaf(directory) ||
                 !radius.is_number_unsigned() || radius < 1 || radius > 4 || horizon.at("TileResolution") != 65)
                 return std::nullopt;
-            return TerrainRecipe{ file.parent_path() / heightmap, file.parent_path() / directory, radius.get<i32>() };
+            return TerrainRecipe{ parent / heightmap, parent / directory, radius.get<i32>() };
         }
         catch (const nlohmann::json::exception&)
+        {
+            return std::nullopt;
+        }
+        catch (const std::filesystem::filesystem_error&)
         {
             return std::nullopt;
         }

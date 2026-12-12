@@ -678,7 +678,7 @@ namespace OloEngine::Tests
         EXPECT_FALSE(scene->EditTerrainHeights(entity, 0, 0, ~0u, 1, grade));
         EXPECT_EQ(data->GetHeightRevision(), revision);
         const TerrainGroundSampler ground(*scene);
-        EXPECT_EQ(ground.HeightAt(0, 0), 1125.0f);
+        EXPECT_FLOAT_EQ(ground.HeightAt(0, 0).value_or(-1), 1125.0f);
         EXPECT_GT(ground.SlopeDegreesAt(0, 0).value_or(0.0f), 0.0f);
         EXPECT_FALSE(ground.HeightAt(-1, -1));
         EXPECT_FALSE(ground.SlopeDegreesAt(-1, -1));
@@ -692,6 +692,42 @@ namespace OloEngine::Tests
             ASSERT_TRUE(tile.MatchCentreBorder(*data));
             EXPECT_FALSE(tile.MatchCentreBorder(*data)) << "an unchanged edge must not trigger another upload";
             EXPECT_FLOAT_EQ(tile.GetTerrainData()->GetHeightAt(static_cast<f32>(-x), static_cast<f32>(-z)), grade[0]);
+        }
+    }
+
+    TEST(KestrelSliceTerrain, AGradeBetweenCoarsePostsReachesEverySideOfTheHorizon)
+    {
+        auto data = TerrainData::LoadResident(TerrainDir() / "SliceValley.terrain.json");
+        ASSERT_TRUE(data && data->GetRecipe());
+        constexpr u32 post = 8; // midway between the first two coarse samples
+        const u32 last = data->GetResolution() - 1;
+        for (const auto& [x, z] : { std::pair{ -1, 0 }, std::pair{ 1, 0 }, std::pair{ 0, -1 }, std::pair{ 0, 1 } })
+        {
+            TerrainTile tile;
+            tile.GridX = x;
+            tile.GridZ = z;
+            tile.HeightScale = 1500.0f;
+            ASSERT_TRUE(tile.LoadHorizon((data->GetRecipe()->HorizonDirectory / TerrainRecipe::TileName(x, z)).string()));
+            ASSERT_TRUE(tile.MatchCentreBorder(*data));
+            const u32 col = x == 0 ? post : (x > 0 ? last : 0);
+            const u32 row = z == 0 ? post : (z > 0 ? last : 0);
+            const std::array<f32, 1> grade{ 1.0f };
+            ASSERT_TRUE(data->ReplaceRegion(col, row, 1, 1, grade));
+            ASSERT_TRUE(tile.MatchCentreBorder(*data));
+            const auto edge = tile.CentreEdgeMetres();
+            ASSERT_EQ(edge.size(), last + 1);
+            EXPECT_FLOAT_EQ(edge[post], 1500.0f);
+            for (u32 i = 0; i <= last; ++i)
+            {
+                const u32 sample = (z == 0 ? i : row) * (last + 1) + (x == 0 ? i : col);
+                EXPECT_TRUE(Math::BitwiseEqual(edge[i], data->GetHeightData()[sample] * tile.HeightScale));
+            }
+            TerrainChunk chunk;
+            chunk.BuildGeometry(*tile.GetTerrainData(), 0, 0, 1, 1, 10000, 8000, tile.HeightScale);
+            const u32 original = chunk.GetIndexCount();
+            chunk.RefineHorizonEdge({ x, z }, edge);
+            EXPECT_EQ(chunk.GetIndexCount(), original + (last - 64) * 3);
+            EXPECT_GE(chunk.GetBounds().Max.y, edge[post]);
         }
     }
 

@@ -465,6 +465,23 @@ namespace OloEngine::Tests
         }
     }
 
+    TEST(TerrainHeightmapTest, InteriorCollapsesOntoTheParentButTheSharedRimKeepsEveryPost)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ShaderProbeHarness harness(8, 8, "assets/shaders/tests/ShaderUnit_TerrainGridMorph.glsl");
+        harness.Draw(0);
+        std::vector<f32> pixels;
+        harness.ReadRgbaFloat(pixels);
+        ASSERT_EQ(pixels.size(), 8u * 8u * 4u);
+        for (sizet i = 0; i < pixels.size(); i += 4)
+        {
+            EXPECT_FLOAT_EQ(pixels[i], 513.0f / 1024);
+            EXPECT_FLOAT_EQ(pixels[i + 1], 0.5f);
+            EXPECT_FLOAT_EQ(pixels[i + 2], 513.0f / 1024);
+            EXPECT_FLOAT_EQ(pixels[i + 3], 513.0f / 1024);
+        }
+    }
+
     TEST(TerrainHeightmapTest, FlatHeightmapProducesUpNormal)
     {
         OLO_ENSURE_GPU_OR_SKIP();

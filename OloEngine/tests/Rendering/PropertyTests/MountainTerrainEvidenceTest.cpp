@@ -2,6 +2,8 @@
 #include "OloEnginePCH.h"
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
+#include "../../TestOptions.h"
+#include "OloEngine/Math/Math.h"
 
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -19,7 +21,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <iostream>
@@ -30,8 +31,10 @@ namespace OloEngine::Tests
 {
     namespace
     {
-        constexpr u32 kWidth = 960;
-        constexpr u32 kHeight = 540;
+        // The viewport height controls the split distance. A half-size
+        // capture would exercise different transitions from the benchmark.
+        constexpr u32 kWidth = 1920;
+        constexpr u32 kHeight = 1080;
 
         const char* PathName(RenderingPath path)
         {
@@ -153,6 +156,13 @@ namespace OloEngine::Tests
         const auto headless = gameplay();
         ASSERT_TRUE(headless.first && headless.second);
         EXPECT_GT(*headless.second, 0.0f);
+        const auto verifyGameplay = [&]()
+        {
+            const auto actual = gameplay();
+            ASSERT_TRUE(actual.first && actual.second);
+            EXPECT_TRUE(Math::BitwiseEqual(*actual.first, *headless.first));
+            EXPECT_TRUE(Math::BitwiseEqual(*actual.second, *headless.second));
+        };
         m_Camera.SetPose({ 0, 2601, -3464.10f }, glm::radians(180.0f), glm::radians(30.0f));
         RunEditorFrames(m_Camera, 1);
         ASSERT_TRUE(surface.m_Streamer);
@@ -165,11 +175,14 @@ namespace OloEngine::Tests
         ASSERT_TRUE(south && south->GetMaterial() && south->GetMaterial()->GetSplatmap(0));
         EXPECT_NE(south->GetMaterial()->GetSplatmap(0), surface.m_Material->GetSplatmap(0));
         EXPECT_EQ(south->GetMaterial()->GetSplatmap(0)->GetWidth(), 65u);
-        EXPECT_EQ(gameplay(), headless);
+        verifyGameplay();
         RunEditorFrames(m_Camera, 24);
         ASSERT_EQ(Renderer3D::GetRendererSettings().Path, GetParam());
         ASSERT_TRUE(surface.m_ChunkManager && surface.m_ChunkManager->GetGPUQuadtree());
-        EXPECT_TRUE(surface.m_ChunkManager->GetGPUQuadtree()->HasDispatched());
+        if (TerrainChunkManager::IsGpuDrivenLODEnabled())
+            EXPECT_TRUE(surface.m_ChunkManager->GetGPUQuadtree()->HasDispatched());
+        else
+            EXPECT_FALSE(surface.m_ChunkManager->GetSelectedChunks().IsEmpty());
         ASSERT_TRUE(surface.m_VirtualTexture);
         const auto& stats = surface.m_VirtualTexture->GetStats();
         std::cout << "[Mountain] VT pages " << stats.m_ResidentTiles << ", bytes " << stats.m_CacheBytes << '\n';
@@ -179,7 +192,7 @@ namespace OloEngine::Tests
         std::vector<u8> ridge;
         ASSERT_NO_FATAL_FAILURE(Save("Ridge", ridge));
         ASSERT_NO_FATAL_FAILURE(FarView("Native"));
-        EXPECT_EQ(gameplay(), headless);
+        verifyGameplay();
         {
             struct Restore
             {
@@ -204,7 +217,7 @@ namespace OloEngine::Tests
             }
         }
 
-        const bool zoom = GetParam() == RenderingPath::Forward && std::getenv("OLO_MOUNTAIN_ZOOM");
+        const bool zoom = GetParam() == RenderingPath::Forward && Options().MountainZoom;
         const u32 steps = zoom ? 240u : 2u;
         for (u32 i = 0; i <= steps; ++i)
         {
@@ -213,7 +226,7 @@ namespace OloEngine::Tests
             const f32 pitch = glm::radians(60.0f + 24.693f * t);
             m_Camera.SetPose({ 0, 601.0f + distance * std::sin(pitch), distance * std::cos(pitch) }, 0, pitch);
             RunEditorFrames(m_Camera, i == 0 ? 16 : 1);
-            EXPECT_EQ(gameplay(), headless);
+            verifyGameplay();
             if (zoom || i == 0)
             {
                 std::vector<u8> frame;
@@ -226,7 +239,13 @@ namespace OloEngine::Tests
         const std::array<f32, 1> peak{ 1.0f };
         RunInFrame([&]()
                    { ASSERT_TRUE(GetScene().EditTerrainHeights(m_Terrain, 0, 0, 1, 1, peak)); });
+        RunInFrame([&]()
+                   { ASSERT_TRUE(GetScene().EditTerrainHeights(m_Terrain, 8, 0, 1, 1, peak)); });
         RunEditorFrames(m_Camera, 2);
+        const auto north = streamer->GetTile(0, -1);
+        ASSERT_TRUE(north);
+        ASSERT_EQ(north->CentreEdgeMetres().size(), 1025u);
+        EXPECT_FLOAT_EQ(north->CentreEdgeMetres()[8], 1500.0f);
         ASSERT_EQ(data.Raw(), surface.m_TerrainData.Raw());
         const auto& pyramid = surface.m_ChunkManager->GetQuadtree().GetNodeHeightPyramid();
         ASSERT_FALSE(pyramid.IsEmpty());
@@ -242,7 +261,7 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(Save("RidgeGraded", ridge));
         streamer->UnloadAll();
         RunEditorFrames(m_Camera, 6);
-        EXPECT_EQ(gameplay(), headless);
+        verifyGameplay();
         EXPECT_EQ(streamer->GetLoadedTileCount(), 0u);
         std::vector<u8> bare;
         ASSERT_NO_FATAL_FAILURE(Save("RidgeNoHorizon", bare));

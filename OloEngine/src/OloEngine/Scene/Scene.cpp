@@ -1902,13 +1902,6 @@ namespace OloEngine
         // Edges latched while nothing ran scripts (edit mode) belong to no tick.
         EndScriptInputTick();
         m_IsRunning = true;
-        // A recipe's central field is gameplay state. Pin it before module
-        // startup, even on a server with no physics or graphics context.
-        for (auto [entity, terrain] : m_Registry.view<TerrainComponent>().each())
-        {
-            if (!terrain.m_StreamingEnabled && !terrain.m_TerrainData && terrain.m_HeightmapPath.ends_with(".terrain.json"))
-                terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
-        }
         PinGameContent();
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
@@ -5096,6 +5089,13 @@ namespace OloEngine
 
     void Scene::PinGameContent()
     {
+        // Also runs when a headless client steps directly, before any
+        // application, renderer, physics scene or game module exists.
+        for (auto [entity, terrain] : m_Registry.view<TerrainComponent>().each())
+        {
+            if (!terrain.m_StreamingEnabled && !terrain.m_TerrainData && terrain.m_HeightmapPath.ends_with(".terrain.json"))
+                terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
+        }
         if (m_GameState && m_GameState->Content)
             return;
         if (const auto* module = GameModuleHost::GetActive(); module && !module->GetContentTypes().empty())
@@ -15062,11 +15062,12 @@ namespace OloEngine
                         // the central mesh.
                         if (!terrain.m_TerrainData->GetGPUHeightmap() && terrain.m_TerrainData->GetResolution() > 0)
                             terrain.m_TerrainData->UploadToGPU();
+                        const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
                         if (terrain.m_TerrainData->GetRecipe() &&
-                            (!terrain.m_Streamer || !terrain.m_Streamer->MatchesHorizon(terrain.m_TerrainData, terrain.m_WorldSizeX, terrain.m_HeightScale)))
+                            (!terrain.m_Streamer || !terrain.m_Streamer->MatchesHorizon(terrain.m_TerrainData, extent, terrain.m_HeightScale)))
                         {
                             terrain.m_Streamer = Ref<TerrainStreamer>::Create();
-                            terrain.m_Streamer->InitializeHorizon(terrain.m_TerrainData, terrain.m_WorldSizeX, terrain.m_HeightScale);
+                            terrain.m_Streamer->InitializeHorizon(terrain.m_TerrainData, extent, terrain.m_HeightScale);
                         }
 
                         // Build chunks + quadtree
@@ -15806,6 +15807,14 @@ namespace OloEngine
                                     gpuPatchMesh = &mesh;
                             }
                             const bool gpuDriven = (gpuPatchMesh != nullptr);
+                            const auto& tree = chunkMgr.GetQuadtree();
+                            if (tree.GetConfig().ContinuousLod && !tree.GetNodeHeightPyramid().IsEmpty())
+                            {
+                                const auto eye = TerrainLodMetric::FootprintEye(tileCull.CameraPos, tree.GetNodeHeightPyramid()[0]);
+                                const f32 scale = TerrainLodMetric::QuadProjectionScale(tileCull.ViewProjection, viewportHeight);
+                                terrainUBOData.PatchMorph = glm::vec4(eye, scale / targetTrianglePixels);
+                                terrainUBOData.GpuPatchGridRes = static_cast<i32>(TerrainGPUQuadtree::kPatchGridResolution);
+                            }
                             if (gpuDriven)
                             {
                                 const auto& patchMesh = *gpuPatchMesh;
@@ -15820,13 +15829,6 @@ namespace OloEngine
                                 gpuUBO.TessFactors2 = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
                                 gpuUBO.GpuDrivenMode = 1;
                                 gpuUBO.GpuPatchGridRes = static_cast<i32>(TerrainGPUQuadtree::kPatchGridResolution);
-                                const auto& tree = chunkMgr.GetQuadtree();
-                                if (tree.GetConfig().ContinuousLod && !tree.GetNodeHeightPyramid().IsEmpty())
-                                {
-                                    const auto eye = TerrainLodMetric::FootprintEye(tileCull.CameraPos, tree.GetNodeHeightPyramid()[0]);
-                                    const f32 scale = TerrainLodMetric::QuadProjectionScale(tileCull.ViewProjection, viewportHeight);
-                                    gpuUBO.PatchMorph = glm::vec4(eye, scale / targetTrianglePixels);
-                                }
 
                                 auto* packet = Renderer3D::DrawTerrainPatch(
                                     patchMesh->GetRHIHandle(),
@@ -15926,6 +15928,7 @@ namespace OloEngine
                                 const auto& snow = Renderer3D::GetSnowAccumulationSettings();
                                 const bool snowDisplaces = snow.Enabled && std::abs(snow.MaxDepth * snow.DisplacementScale) > 0.0f;
                                 ShaderBindingLayout::TerrainUBO shadowUBO = terrainUBOData;
+                                shadowUBO.PatchMorph = glm::vec4(0.0f);
                                 shadowUBO.TessFactors = glm::vec4((useTess && snowDisplaces) ? 4.0f : 1.0f);
                                 shadowUBO.TessFactors2 = glm::vec4(0.0f, useTess ? 0.0f : 1.0f, 0.0f, 1.0f);
                                 const auto sourceRange = terrainData ? terrainData->GetHeightRange() : std::optional<glm::vec2>{ glm::vec2(0.0f, 1.0f) };

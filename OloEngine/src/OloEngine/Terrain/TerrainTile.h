@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 #include <string>
 #include <atomic>
+#include <span>
 
 namespace OloEngine
 {
@@ -52,6 +53,10 @@ namespace OloEngine
         [[nodiscard]] bool LoadHorizon(const std::string& path);
         // True only when this tile has changes to publish.
         [[nodiscard]] bool MatchCentreBorder(const TerrainData& centre);
+        [[nodiscard]] std::span<const f32> CentreEdgeMetres() const
+        {
+            return { m_CentreEdge.GetData(), static_cast<sizet>(m_CentreEdge.Num()) };
+        }
         void BuildHorizonResources();
 
         // Create flat heightmap of given resolution
@@ -101,6 +106,7 @@ namespace OloEngine
         Ref<TerrainData> m_TerrainData;
         Ref<TerrainChunkManager> m_ChunkManager;
         Ref<TerrainMaterial> m_Material;
+        TArray<f32> m_CentreEdge;
 
         std::atomic<State> m_State{ State::Unloaded };
     };

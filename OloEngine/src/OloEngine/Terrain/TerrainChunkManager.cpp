@@ -52,12 +52,15 @@ namespace OloEngine
         return s_GpuDrivenLODEnabled.load();
     }
 
-    void TerrainChunkManager::GenerateHorizonChunk(const TerrainData& data, f32 side, f32 heightScale)
+    void TerrainChunkManager::GenerateHorizonChunk(const TerrainData& data, glm::vec2 extent, f32 heightScale,
+                                                   glm::ivec2 tile, std::span<const f32> edgeMetres)
     {
         TessellationEnabled = false;
         m_NumChunksX = m_NumChunksZ = 1;
         m_Chunks.SetNum(1);
-        m_Chunks[0].Build(data, 0, 0, 1, 1, side, side, heightScale);
+        m_Chunks[0].BuildGeometry(data, 0, 0, 1, 1, extent.x, extent.y, heightScale);
+        m_Chunks[0].RefineHorizonEdge(tile, edgeMetres);
+        m_Chunks[0].UploadToGPU();
     }
 
     void TerrainChunkManager::GenerateAllChunks(const TerrainData& terrainData,

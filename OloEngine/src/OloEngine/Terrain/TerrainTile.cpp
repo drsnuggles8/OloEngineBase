@@ -49,6 +49,21 @@ namespace OloEngine
             return false;
         const f32 step = 1.0f / static_cast<f32>(last);
         bool changed = false;
+        if (GridX == 0 || GridZ == 0)
+        {
+            const auto& samples = centre.GetHeightData();
+            const u32 n = centre.GetResolution();
+            changed = static_cast<u32>(m_CentreEdge.Num()) != n;
+            m_CentreEdge.SetNum(static_cast<i32>(n));
+            for (u32 i = 0; i < n; ++i)
+            {
+                const u32 col = GridX == 0 ? i : (GridX > 0 ? n - 1 : 0);
+                const u32 row = GridZ == 0 ? i : (GridZ > 0 ? n - 1 : 0);
+                const f32 h = samples[row * n + col] * HeightScale;
+                changed = changed || !Math::BitwiseEqual(m_CentreEdge[i], h);
+                m_CentreEdge[i] = h;
+            }
+        }
         for (u32 z = GridZ < 0 ? last : 0; z <= (GridZ > 0 ? 0u : last); ++z)
             for (u32 x = GridX < 0 ? last : 0; x <= (GridX > 0 ? 0u : last); ++x)
             {
@@ -66,7 +81,8 @@ namespace OloEngine
         m_Material = nullptr; // recompute the weight maps from the edited border
         m_TerrainData->UploadToGPU();
         m_ChunkManager = Ref<TerrainChunkManager>::Create();
-        m_ChunkManager->GenerateHorizonChunk(*m_TerrainData, WorldSizeX, HeightScale);
+        m_ChunkManager->GenerateHorizonChunk(*m_TerrainData, { WorldSizeX, WorldSizeZ }, HeightScale,
+                                             { GridX, GridZ }, CentreEdgeMetres());
         SetState(State::Ready);
     }
 
@@ -111,6 +127,7 @@ namespace OloEngine
 
         m_ChunkManager = nullptr;
         m_TerrainData = nullptr;
+        m_CentreEdge.Reset();
         m_Material = nullptr;
         SetState(State::Unloaded);
     }
