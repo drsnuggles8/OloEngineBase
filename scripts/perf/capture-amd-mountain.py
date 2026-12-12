@@ -1,5 +1,6 @@
 """Paired, hardware-only captures. Run in OloEditor on the Radeon runner."""
 import csv
+import errno
 import hashlib
 from pathlib import Path
 import statistics
@@ -10,6 +11,17 @@ OUT = Path("../test_results/mountain").resolve()
 ROOT = Path("KestrelProject/Benchmarks")
 NODE = Path("/dev/dri/renderD128")
 GPU = Path("/sys/class/drm/renderD128/device")
+
+
+def utilisation():
+    # The driver's counter can return EBUSY on a power-state transition.
+    # Keep tracing the clients, which are the independent isolation check.
+    try:
+        return (GPU / "gpu_busy_percent").read_text().strip()
+    except OSError as error:
+        if error.errno != errno.EBUSY:
+            raise
+        return "unavailable"
 
 
 def capture(arm, trial, manifest):
@@ -35,7 +47,7 @@ def capture(arm, trial, manifest):
                             peak_kib = max(peak_kib, int(line.split()[1]))
                 except (FileNotFoundError, ProcessLookupError):
                     break
-                busy = (GPU / "gpu_busy_percent").read_text().strip()
+                busy = utilisation()
                 print(time.time(), proc.pid, busy, peak_kib, " ".join(pids), sep="\t", file=trace)
                 time.sleep(0.25)
     if proc.returncode or not observed or shared or not peak_kib:
