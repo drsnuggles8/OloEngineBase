@@ -35,6 +35,34 @@ namespace OloEngine
                       m_Config.TileWorldSize, m_Config.LoadRadius, m_Config.MaxLoadedTiles);
     }
 
+    std::optional<TileCoord> TerrainStreamerConfig::WindowOffset(u32 ordinal) const
+    {
+        if (ordinal >= MaxLoadedTiles)
+            return std::nullopt;
+        if (!ordinal)
+            return TileCoord{};
+        // The inner (2r-1)^2 requests precede ring r. Each edge owns
+        // its starting corner and leaves the end corner to the next edge.
+        const auto radius = (static_cast<u32>(std::sqrt(static_cast<f64>(ordinal))) + 1u) / 2u;
+        if (radius > LoadRadius)
+            return std::nullopt;
+        const u32 width = 2 * radius;
+        const u32 along = ordinal - (width - 1) * (width - 1);
+        const auto r = static_cast<i32>(radius);
+        const auto offset = static_cast<i32>(along % width) - r;
+        switch (along / width)
+        {
+            case 0:
+                return TileCoord{ offset, -r };
+            case 1:
+                return TileCoord{ r, offset };
+            case 2:
+                return TileCoord{ -offset, r };
+            default:
+                return TileCoord{ -r, -offset };
+        }
+    }
+
     void TerrainStreamer::Update(const glm::vec3& cameraPos, u64 frameNumber)
     {
         OLO_PROFILE_FUNCTION();
@@ -57,33 +85,17 @@ namespace OloEngine
             return;
         const auto cameraTileX = static_cast<i32>(tileX);
         const auto cameraTileZ = static_cast<i32>(tileZ);
-        const auto radius = static_cast<i32>(m_Config.LoadRadius);
-
-        // Mark all tiles in the load radius as needed. One exclusive lock spans the
-        // whole scan; the loop body is fast and the per-iteration lock the previous
-        // implementation took had no concurrency benefit.
+        // Asking for more tiles than can remain resident reloads the
+        // evicted tiles every frame, even under a stationary camera.
         {
             TUniqueLock<FSharedMutex> lock(m_TileMutex);
-            for (i32 dz = -radius; dz <= radius; ++dz)
+            for (u32 ordinal = 0; const auto offset = m_Config.WindowOffset(ordinal); ++ordinal)
             {
-                for (i32 dx = -radius; dx <= radius; ++dx)
-                {
-                    i32 gx = cameraTileX + dx;
-                    i32 gz = cameraTileZ + dz;
-                    TileCoord coord{ gx, gz };
-
-                    auto it = m_Tiles.find(coord);
-                    if (it != m_Tiles.end())
-                    {
-                        // Tile exists — update LRU timestamp
-                        it->second->LastUsedFrame = frameNumber;
-                    }
-                    else
-                    {
-                        // Need to load this tile
-                        RequestTileLoad(gx, gz);
-                    }
-                }
+                const TileCoord coord{ cameraTileX + offset->X, cameraTileZ + offset->Z };
+                if (auto it = m_Tiles.find(coord); it != m_Tiles.end())
+                    it->second->LastUsedFrame = frameNumber;
+                else
+                    RequestTileLoad(coord.X, coord.Z);
             }
         }
 
@@ -263,10 +275,11 @@ namespace OloEngine
 
         // Check if already pending
         TileCoord coord{ gridX, gridZ };
-        for (const auto& pending : m_PendingLoads)
+        for (auto& pending : m_PendingLoads)
         {
             if (pending.Coord == coord)
             {
+                pending.Tile->LastUsedFrame = m_CurrentFrame;
                 return;
             }
         }

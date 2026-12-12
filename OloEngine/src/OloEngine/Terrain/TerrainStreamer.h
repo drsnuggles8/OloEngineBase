@@ -7,6 +7,7 @@
 #include "OloEngine/Threading/SharedMutex.h"
 
 #include <glm/glm.hpp>
+#include <optional>
 #include "OloEngine/Containers/String.h"
 #include <unordered_map>
 #include "OloEngine/Containers/Array.h"
@@ -69,6 +70,10 @@ namespace OloEngine
         // Empty for a malformed pattern. Only the two coordinate slots
         // are substitutions. Never interpret a scene string as printf code.
         [[nodiscard]] FString TilePath(i32 x, i32 z) const;
+
+        // Camera-centred streaming only. Visit concentric square rings,
+        // stopping at the first of the radius and the resident tile budget.
+        [[nodiscard]] std::optional<TileCoord> WindowOffset(u32 ordinal) const;
     };
 
     // Manages a grid of terrain tiles, streaming them in/out based on camera proximity.

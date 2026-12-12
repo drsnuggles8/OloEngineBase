@@ -114,6 +114,28 @@ TEST(TerrainBrushFootprint, TenWorldMetresOnADoubledXAxisCoversFiveLocalMetres)
     EXPECT_FLOAT_EQ(result[43 * res + 32], 0.25f);
 }
 
+TEST(TerrainTileLoading, CameraWindowDoesNotRequestMoreThanItCanKeep)
+{
+    TerrainStreamerConfig config;
+    std::array<bool, 25> seen{};
+    for (u32 i = 0; i < seen.size(); ++i)
+    {
+        const auto offset = config.WindowOffset(i);
+        ASSERT_TRUE(offset);
+        ASSERT_LE(std::max(std::abs(offset->X), std::abs(offset->Z)), 2);
+        const auto index = static_cast<sizet>((offset->Z + 2) * 5 + offset->X + 2);
+        ASSERT_FALSE(seen[index]);
+        seen[index] = true;
+    }
+    EXPECT_FALSE(config.WindowOffset(25));
+    config.MaxLoadedTiles = 0;
+    EXPECT_FALSE(config.WindowOffset(0));
+    config.MaxLoadedTiles = 10;
+    config.LoadRadius = 1;
+    EXPECT_TRUE(config.WindowOffset(8));
+    EXPECT_FALSE(config.WindowOffset(9));
+}
+
 TEST(TerrainTileLoading, PatternUsesBothSignedCoordinatesAndCannotTruncateThem)
 {
     TerrainStreamerConfig config;
