@@ -25,6 +25,7 @@
 #include "OloEngine/Renderer/EmbeddedModelTexture.h"
 #include "OloEngine/Renderer/GltfPhysicalMaterial.h"
 #include "OloEngine/Renderer/Model.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
@@ -1397,6 +1398,14 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         TArray<Ref<Texture2D>> textures;
+
+        // Without a graphics device there is nothing to create a texture on: a headless
+        // import (the asset validator, a server) reads geometry and material factors only.
+        // Texture2D::Create would dereference the missing context (#1930).
+        if (!RenderCommand::IsDeviceAvailable())
+        {
+            return textures;
+        }
 
         // Albedo/base-color/emissive textures encode authored colour in sRGB;
         // the GPU should convert to linear on sample. Normal / metallic /

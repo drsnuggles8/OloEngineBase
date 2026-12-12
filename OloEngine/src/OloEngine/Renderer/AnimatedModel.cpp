@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/EmbeddedModelTexture.h"
 #include "OloEngine/Renderer/GltfPhysicalMaterial.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Animation/MorphTargets/MorphTarget.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetSet.h"
 #include "OloEngine/Renderer/PercentDecodingAssimpIO.h"
@@ -1802,6 +1803,12 @@ namespace OloEngine
                                                                i32 semanticIndex)
     {
         TArray<Ref<Texture2D>> textures;
+
+        // No graphics device, no textures: see Model::LoadMaterialTextures (#1930).
+        if (!RenderCommand::IsDeviceAvailable())
+        {
+            return textures;
+        }
 
         // Colour textures (albedo / base-color / emissive) live in sRGB space
         // and need GPU linearisation. Data textures (normal / metallic /
