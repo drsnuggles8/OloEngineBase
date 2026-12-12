@@ -560,6 +560,17 @@ namespace OloEngine
         return it->second;
     }
 
+    TArray<UUID> ScriptEngine::GetEntityInstanceIDs()
+    {
+        TArray<UUID> ids;
+        if (!s_Data)
+            return ids;
+        ids.Reserve(static_cast<i32>(s_Data->EntityInstances.size()));
+        for (const auto& [id, instance] : s_Data->EntityInstances)
+            ids.Add(id);
+        return ids;
+    }
+
     Ref<ScriptClass> ScriptEngine::GetEntityClass(const std::string& name)
     {
         // s_Data is null until ScriptEngine::Init() runs. Callers on the
@@ -934,6 +945,10 @@ namespace OloEngine
     Ref<ScriptInstance> ScriptEngine::GetEntityScriptInstance(UUID)
     {
         return nullptr;
+    }
+    TArray<UUID> ScriptEngine::GetEntityInstanceIDs()
+    {
+        return {};
     }
     Ref<ScriptClass> ScriptEngine::GetEntityClass(const std::string&)
     {

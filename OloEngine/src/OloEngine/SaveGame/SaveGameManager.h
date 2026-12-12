@@ -22,6 +22,12 @@ namespace OloEngine
         SaveGameMetadata Metadata;
         u64 FileSizeBytes = 0;
         bool HasThumbnail = false;
+        // False for a save this build cannot load: another save format, another
+        // game module or another module save version (#1755). It is listed so the
+        // player sees it and why; loading it is refused and backs it up. Metadata
+        // is empty when the save format is another one.
+        bool Compatible = true;
+        std::string IncompatibleReason;
     };
 
     // Save/Load operation result
@@ -36,8 +42,32 @@ namespace OloEngine
         NoActiveScene,
         IOError,
         InvalidInput,
-        Pending,           // Async save dispatched, result delivered via callback
-        UnsupportedVersion // An .olosave of another FormatVersion; re-save it with the build that wrote it
+        Pending,            // Async save dispatched, result delivered via callback
+        UnsupportedVersion, // An .olosave of another FormatVersion; re-save it with the build that wrote it
+        Queued              // A load asked for inside a tick: checked, and restored when the tick returns (#2001)
+    };
+
+    // The enumerator's name ("UnsupportedVersion"), for logs and messages.
+    [[nodiscard]] std::string_view ToString(SaveLoadResult result);
+
+    // What BackUpUnloadableSave did: Copy is the copy it made (empty when the
+    // file needed none); Failed is set when the file needed one and the copy
+    // could not be made, and nothing may overwrite the file then.
+    struct SaveBackup
+    {
+        std::filesystem::path Copy;
+        bool Failed = false;
+    };
+
+    // Why the last load failed, worded for the player (#1755). Game thread.
+    struct SaveLoadFailure
+    {
+        SaveLoadResult Result = SaveLoadResult::Success;
+        std::string Slot;
+        // Empty after a load that succeeded or was queued.
+        std::string Message;
+        // The copy of the refused save under Saves/Incompatible/, when one was made.
+        std::filesystem::path Backup;
     };
 
     // Callback for async save completion
@@ -53,7 +83,11 @@ namespace OloEngine
     // - The completion callback is invoked on the game thread on the next frame
     // - Returns SaveLoadResult::Pending on successful dispatch
     //
-    // Load operations (Load, QuickLoad) are synchronous and return immediately.
+    // Load operations (Load, QuickLoad) are synchronous between ticks. Called
+    // inside a tick (Scene::DefersCheckpointLoads: a script's OnUpdate, a
+    // dialogue action, a visual-script node, a physics contact) they check the
+    // file, queue the restore on the scene and return SaveLoadResult::Queued; the
+    // scene restores it when the tick returns (#2001).
     class SaveGameManager
     {
       public:
@@ -89,6 +123,35 @@ namespace OloEngine
 
         // Load from the most recent quick-save
         static SaveLoadResult QuickLoad(Scene& scene);
+
+        // Load the save file at `path`: what Load does once the slot is resolved.
+        // A save this build cannot load (another save format, game module or module
+        // save version, a damaged file, or a world that does not reproduce its
+        // recorded digest) is refused with the scene unchanged, copied to
+        // Incompatible/ beside it, and explained in GetLastLoadFailure() (#1755).
+        static SaveLoadResult LoadFile(Scene& scene, const std::filesystem::path& path);
+
+        // The last Load / LoadFile / QuickLoad's failure; Result is Success after
+        // one that succeeded or was queued.
+        [[nodiscard]] static const SaveLoadFailure& GetLastLoadFailure();
+
+        // Records the active game module, its save version and the content `scene`
+        // is pinned to in a header, as every save this manager writes does. A
+        // header without a module (or content) keeps 0 there.
+        static void StampGameModule(SaveGameHeader& header, const Scene& scene);
+
+        // Restores a payload LoadFile validated and queued on `scene` during a tick
+        // (Scene calls this when the tick returns). Records only a failure in
+        // GetLastLoadFailure: a success leaves whatever was asked for since.
+        static SaveLoadResult ApplyQueuedLoad(Scene& scene, const std::filesystem::path& path, const std::vector<u8>& payload);
+
+        // Copies the save at `path` to Incompatible/<stem>-<crc32>.olosave beside it
+        // when this build cannot load it (its header, its content or a failed
+        // checksum), once per distinct file. A loadable or missing file needs no
+        // copy, and neither does one whose header matches `replacement` (the save
+        // about to overwrite it: an older state of the same world). A save about to
+        // overwrite a slot calls it first and is refused when the copy failed.
+        static SaveBackup BackUpUnloadableSave(const std::filesystem::path& path, const SaveGameHeader* replacement = nullptr);
 
         // --- Enumeration ---
 

@@ -74,7 +74,10 @@ namespace OloEngine
     // 54: material and tile-material records omit the closure selector.
     // 55: SubmeshComponent removed (#1933).
     // 56: save the world origin and the pinned module content fingerprint (#1982, #1984).
-    static constexpr u32 kSaveGameFormatVersion = 56;
+    // 57: the header and the payload record the active game module, its save
+    //     version and the world's content; the payload carries the module's
+    //     state digest (#1755).
+    static constexpr u32 kSaveGameFormatVersion = 57;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)
@@ -87,15 +90,20 @@ namespace OloEngine
 #pragma pack(push, 1)
     struct SaveGameHeader
     {
-        // u32 block (24 bytes)
+        // u32 block (32 bytes)
         u32 Magic = kSaveGameMagic;
         u32 FormatVersion = kSaveGameFormatVersion;
         u32 EngineVersion = 1; // Bump with breaking engine changes
         u32 Flags = 0;         // SaveGameCompression bits
         u32 ChecksumCRC32 = 0; // CRC32 over everything after the header
         u32 EntityCount = 0;
+        // The game module that wrote the save (FNV-1a of its name; 0: none) and
+        // its save version (GameModuleRegistry::SetSaveVersion), so a load list
+        // can tell an incompatible save without reading the payload (#1755).
+        u32 GameModuleHash = 0;
+        u32 GameModuleSaveVersion = 0;
 
-        // u64 block (56 bytes)
+        // u64 block (64 bytes)
         u64 MetadataOffset = 0;
         u64 MetadataSize = 0;
         u64 ThumbnailOffset = 0;
@@ -103,8 +111,11 @@ namespace OloEngine
         u64 PayloadOffset = 0;
         u64 PayloadSize = 0;             // Compressed size on disk
         u64 PayloadUncompressedSize = 0; // Original size before compression
+        // FNV-1a 64 of the content fingerprint the world was pinned to (0: none),
+        // so a save whose content the project lacks is known from its header too.
+        u64 GameContentHash = 0;
 
-        u8 Reserved[128 - 80] = {}; // Padding to exactly 128 bytes
+        u8 Reserved[128 - 96] = {}; // Padding to exactly 128 bytes
 
         // A save is readable only if it carries the right magic and exactly the
         // current FormatVersion. Any other version, older or newer, is rejected.

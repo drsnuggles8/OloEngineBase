@@ -2,6 +2,8 @@
 #include "SaveGameManager.h"
 
 #include "OloEngine/Core/FileSystem.h"
+#include "OloEngine/Core/Hash.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameFile.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Project/Project.h"
@@ -12,6 +14,9 @@
 #include "Platform/Steam/SteamManager.h"
 
 #include <cctype>
+#include <format>
+#include <optional>
+#include <set>
 #include <chrono>
 #include <fstream>
 #include <mutex>
@@ -20,6 +25,285 @@
 
 namespace OloEngine
 {
+    std::string_view ToString(SaveLoadResult result)
+    {
+        switch (result)
+        {
+            case SaveLoadResult::Success:
+                return "Success";
+            case SaveLoadResult::FileNotFound:
+                return "FileNotFound";
+            case SaveLoadResult::CorruptedFile:
+                return "CorruptedFile";
+            case SaveLoadResult::ChecksumMismatch:
+                return "ChecksumMismatch";
+            case SaveLoadResult::DecompressionFailed:
+                return "DecompressionFailed";
+            case SaveLoadResult::SerializationFailed:
+                return "SerializationFailed";
+            case SaveLoadResult::NoActiveScene:
+                return "NoActiveScene";
+            case SaveLoadResult::IOError:
+                return "IOError";
+            case SaveLoadResult::InvalidInput:
+                return "InvalidInput";
+            case SaveLoadResult::Pending:
+                return "Pending";
+            case SaveLoadResult::UnsupportedVersion:
+                return "UnsupportedVersion";
+            case SaveLoadResult::Queued:
+                return "Queued";
+        }
+        return "Unknown";
+    }
+
+    namespace
+    {
+        SaveLoadFailure s_LastLoadFailure;
+
+        // Why a header this build reads is still not loadable here: another game
+        // module, or another save version of the active one (#1755).
+        struct Incompatibility
+        {
+            std::string Reason;   // for the load list
+            std::string Sentence; // for the player, a whole sentence
+        };
+
+        // The hash a header records for the game content a world is pinned to, or
+        // for the content the project offers now: 0 without content.
+        [[nodiscard]] u64 ContentHash(const std::optional<ContentFingerprint>& fingerprint)
+        {
+            return fingerprint ? Hash::FNV1a64(fingerprint->ToString()) : 0u;
+        }
+
+        [[nodiscard]] u64 ActiveContentHash()
+        {
+            const GameModuleRegistry* module = GameModuleHost::GetActive();
+            if (!module || module->GetContentTypes().empty())
+                return 0u;
+            const Ref<GameContentState> content = GameModuleHost::GetActiveContent();
+            return content && content->Database ? Hash::FNV1a64(content->Database->GetFingerprint().ToString()) : 0u;
+        }
+
+        [[nodiscard]] std::optional<Incompatibility> GameModuleIncompatibility(const SaveGameHeader& header)
+        {
+            const GameModuleRegistry* module = GameModuleHost::GetActive();
+            const std::string name(module ? GameModuleHost::GetActiveName() : std::string_view{});
+            const u32 activeHash = module ? Hash::GenerateFNVHash(name) : 0u;
+            if (header.GameModuleHash != activeHash)
+            {
+                if (module)
+                    return Incompatibility{ "made by another game, not " + name,
+                                            "This save was made by another game, not " + name + "." };
+                return Incompatibility{ "made by a game this project does not run",
+                                        "This save was made by a game this project does not run." };
+            }
+            if (module && header.GameModuleSaveVersion != module->GetSaveVersion())
+            {
+                return Incompatibility{ std::format("{} save version {}; this build loads {}", name, header.GameModuleSaveVersion, module->GetSaveVersion()),
+                                        std::format("This save was made by another version of {} (save version {}; this build loads {}).",
+                                                    name, header.GameModuleSaveVersion, module->GetSaveVersion()) };
+            }
+            // The content the world was pinned to must be what the project offers
+            // (#1755): the payload refuses other content, so the header says so too,
+            // and a save about to replace such a file keeps a copy.
+            if (header.GameContentHash != ActiveContentHash())
+            {
+                return Incompatibility{ "made with game content this project does not have",
+                                        "This save was made with game content this project does not have." };
+            }
+            return std::nullopt;
+        }
+
+        [[nodiscard]] Incompatibility FormatIncompatibility(const SaveGameHeader& header)
+        {
+            return { std::format("save format {}; this build loads {}", header.FormatVersion, kSaveGameFormatVersion),
+                     std::format("This save was made by another version of the game (save format {}; this build loads {}).",
+                                 header.FormatVersion, kSaveGameFormatVersion) };
+        }
+
+        // The file's bytes, or nullopt for anything but a readable regular file. A
+        // stream over a directory throws on some standard libraries (libstdc++).
+        [[nodiscard]] std::optional<std::vector<char>> ReadAll(const std::filesystem::path& path)
+        {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec))
+                return std::nullopt;
+            try
+            {
+                std::ifstream input(path, std::ios::binary);
+                if (!input)
+                    return std::nullopt;
+                std::vector<char> bytes{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+                if (input.bad())
+                    return std::nullopt;
+                return bytes;
+            }
+            catch (const std::exception& e)
+            {
+                OLO_CORE_ERROR("[SaveGameManager] Reading '{}' failed: {}", path.string(), e.what());
+                return std::nullopt;
+            }
+        }
+
+        // Saves this session refused to load and could not copy aside: their header
+        // and checksum may be fine while their payload is not, so nothing may
+        // overwrite one until a copy exists (BackUpUnloadableSave). Game thread.
+        std::set<std::filesystem::path> s_RefusedWithoutCopy;
+
+        // The key a file has in s_RefusedWithoutCopy: one spelling for every path
+        // to it, so "Saves/../Saves/x.olosave" finds what "Saves/x.olosave" left.
+        [[nodiscard]] std::filesystem::path RefusalKey(const std::filesystem::path& path)
+        {
+            return std::filesystem::absolute(path).lexically_normal();
+        }
+
+        // Copies a save into Incompatible/ beside it, named by its CRC32 so the same
+        // file is copied once. An existing copy is reused only when its bytes are
+        // the file's; a new one is written under a temporary name and renamed into
+        // place, so an interrupted copy never passes for one. Returns the copy, or
+        // empty when it could not be made (logged).
+        [[nodiscard]] std::filesystem::path CopyToIncompatible(const std::filesystem::path& path)
+        {
+            const std::optional<std::vector<char>> bytes = ReadAll(path);
+            if (!bytes)
+            {
+                OLO_CORE_ERROR("[SaveGameManager] Cannot back up '{}': it cannot be read", path.string());
+                return {};
+            }
+            const u32 crc = Hash::CRC32(bytes->data(), bytes->size());
+            const std::filesystem::path directory = path.parent_path() / "Incompatible";
+            const std::filesystem::path copy = directory / std::format("{}-{:08x}{}", path.stem().string(), crc, path.extension().string());
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(copy, ec))
+            {
+                if (const auto existing = ReadAll(copy); existing && *existing == *bytes)
+                    return copy;
+                OLO_CORE_WARN("[SaveGameManager] '{}' exists but is not a copy of '{}'; writing it again", copy.string(), path.string());
+            }
+            std::filesystem::create_directories(directory, ec);
+            const std::filesystem::path partial = copy.string() + ".partial";
+            {
+                std::ofstream output(partial, std::ios::binary | std::ios::trunc);
+                output.write(bytes->data(), static_cast<std::streamsize>(bytes->size()));
+                output.close();
+                if (!output)
+                {
+                    OLO_CORE_ERROR("[SaveGameManager] Cannot back up '{}' to '{}': the copy could not be written", path.string(), copy.string());
+                    std::filesystem::remove(partial, ec);
+                    return {};
+                }
+            }
+            std::filesystem::rename(partial, copy, ec);
+            if (ec)
+            {
+                OLO_CORE_ERROR("[SaveGameManager] Cannot back up '{}' to '{}': {}", path.string(), copy.string(), ec.message());
+                std::filesystem::remove(partial, ec);
+                return {};
+            }
+            OLO_CORE_WARN("[SaveGameManager] Backed up '{}' to '{}'", path.string(), copy.string());
+            return copy;
+        }
+
+        // The header of a file this build cannot load, with the reason; nullopt for
+        // a loadable or missing file.
+        [[nodiscard]] std::optional<Incompatibility> HeaderIncompatibility(const std::filesystem::path& path, SaveGameHeader& header)
+        {
+            switch (SaveGameFile::ProbeHeader(path, header))
+            {
+                case SaveGameFile::HeaderStatus::Ok:
+                    return GameModuleIncompatibility(header);
+                case SaveGameFile::HeaderStatus::UnsupportedVersion:
+                    return FormatIncompatibility(header);
+                case SaveGameFile::HeaderStatus::Unreadable:
+                    break;
+            }
+            return Incompatibility{ "not a readable save file", "This file is not a readable save." };
+        }
+
+        // A load that did not complete: records why for the player and, when the
+        // file itself is at fault, copies it before anything can overwrite it
+        // (#1755). `loaded`: the world was replaced before the failure.
+        SaveLoadResult RecordLoadFailure(const std::filesystem::path& path, SaveLoadResult result, const std::string& sentence,
+                                         bool backUp, bool loaded = false)
+        {
+            s_LastLoadFailure = {};
+            s_LastLoadFailure.Result = result;
+            s_LastLoadFailure.Slot = path.stem().string();
+            s_LastLoadFailure.Backup = backUp ? CopyToIncompatible(path) : std::filesystem::path{};
+            if (backUp && s_LastLoadFailure.Backup.empty())
+                s_RefusedWithoutCopy.insert(RefusalKey(path));
+            s_LastLoadFailure.Message = sentence + (loaded ? "" : " It was not loaded.");
+            if (backUp)
+            {
+                s_LastLoadFailure.Message += s_LastLoadFailure.Backup.empty()
+                                                 ? " A copy could not be made, so the file was left where it is (see OloEngine.log)."
+                                                 : " A copy is kept at " + s_LastLoadFailure.Backup.string() + ".";
+            }
+            OLO_CORE_ERROR("[SaveGameManager] {}: {}", path.string(), s_LastLoadFailure.Message);
+            return result;
+        }
+
+        // Records a restore that did not complete; Success for one that did.
+        SaveLoadResult RecordRestoreResult(const std::filesystem::path& path, SaveGameRestoreResult restore)
+        {
+            switch (restore)
+            {
+                case SaveGameRestoreResult::Restored:
+                    return SaveLoadResult::Success;
+                case SaveGameRestoreResult::IncompatibleModuleVersion:
+                    return RecordLoadFailure(path, SaveLoadResult::UnsupportedVersion,
+                                             "This save was made by another game or another version of it (see OloEngine.log).", true);
+                case SaveGameRestoreResult::StateMismatch:
+                    return RecordLoadFailure(path, SaveLoadResult::SerializationFailed,
+                                             "This save does not restore the world it recorded (see OloEngine.log).", true);
+                case SaveGameRestoreResult::Refused:
+                    return RecordLoadFailure(path, SaveLoadResult::SerializationFailed, "This save could not be restored (see OloEngine.log).", true);
+                case SaveGameRestoreResult::Busy:
+                    return RecordLoadFailure(path, SaveLoadResult::SerializationFailed,
+                                             "A save cannot be loaded while the world is being stopped or restored.", false);
+                case SaveGameRestoreResult::PartiallyRestored:
+                    return RecordLoadFailure(path, SaveLoadResult::SerializationFailed,
+                                             "This save was loaded, but a script could not restore its own saved state from it (see OloEngine.log).",
+                                             true, true);
+            }
+            return SaveLoadResult::SerializationFailed;
+        }
+
+        // A save file as the load list shows it, including one this build cannot
+        // load, with the reason (#1755). nullopt for a file that is not a save.
+        [[nodiscard]] std::optional<SaveFileInfo> DescribeSaveFile(const std::filesystem::path& path)
+        {
+            SaveFileInfo info;
+            info.FilePath = path;
+            SaveGameHeader header;
+            switch (SaveGameFile::ProbeHeader(path, header))
+            {
+                case SaveGameFile::HeaderStatus::Ok:
+                    if (!SaveGameFile::ReadMetadata(path, header, info.Metadata))
+                        return std::nullopt;
+                    if (const auto incompatible = GameModuleIncompatibility(header))
+                    {
+                        info.Compatible = false;
+                        info.IncompatibleReason = incompatible->Reason;
+                    }
+                    break;
+                case SaveGameFile::HeaderStatus::UnsupportedVersion:
+                    info.Compatible = false;
+                    info.IncompatibleReason = FormatIncompatibility(header).Reason;
+                    break;
+                case SaveGameFile::HeaderStatus::Unreadable:
+                    return std::nullopt;
+            }
+            std::error_code ec;
+            info.FileSizeBytes = std::filesystem::file_size(path, ec);
+            if (ec)
+                info.FileSizeBytes = 0;
+            info.HasThumbnail = info.Compatible && info.Metadata.ThumbnailAvailable;
+            return info;
+        }
+    } // namespace
+
     // Static member definitions
     std::atomic<f32> SaveGameManager::s_AutoSaveInterval{ 0.0f };
     std::atomic<f32> SaveGameManager::s_AutoSaveTimer{ 0.0f };
@@ -487,6 +771,7 @@ namespace OloEngine
         if (!IsValidSlotName(slotName))
         {
             OLO_CORE_ERROR("[SaveGameManager] Invalid slot name: '{}'", slotName);
+            s_LastLoadFailure = { SaveLoadResult::InvalidInput, slotName, "That is not a valid save name.", {} };
             return SaveLoadResult::InvalidInput;
         }
 
@@ -504,9 +789,24 @@ namespace OloEngine
             if (!RestoreSaveFromCloud(path, slotName))
             {
                 OLO_CORE_ERROR("[SaveGameManager] Save file not found: {}", path.string());
+                s_LastLoadFailure = { SaveLoadResult::FileNotFound, slotName, "This save could not be found.", {} };
                 return SaveLoadResult::FileNotFound;
             }
         }
+
+        return LoadFile(scene, path);
+    }
+
+    SaveLoadResult SaveGameManager::LoadFile(Scene& scene, const std::filesystem::path& path)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        const std::string slotName = path.stem().string();
+        s_LastLoadFailure = {};
+        s_LastLoadFailure.Slot = slotName;
+
+        if (!std::filesystem::exists(path))
+            return RecordLoadFailure(path, SaveLoadResult::FileNotFound, "This save could not be found.", false);
 
         // Header before checksum: a save of another FormatVersion is rejected as such, with
         // the message naming the fix (SaveGameFile::ProbeHeader), not reported as corruption.
@@ -516,37 +816,97 @@ namespace OloEngine
             case SaveGameFile::HeaderStatus::Ok:
                 break;
             case SaveGameFile::HeaderStatus::UnsupportedVersion:
-                OLO_CORE_ERROR("[SaveGameManager] Save '{}' is format v{}, this build loads only v{}: {}",
-                               slotName, header.FormatVersion, kSaveGameFormatVersion, path.string());
-                return SaveLoadResult::UnsupportedVersion;
+                return RecordLoadFailure(path, SaveLoadResult::UnsupportedVersion, FormatIncompatibility(header).Sentence, true);
             case SaveGameFile::HeaderStatus::Unreadable:
-                OLO_CORE_ERROR("[SaveGameManager] Failed to read header: {}", path.string());
-                return SaveLoadResult::CorruptedFile;
+                return RecordLoadFailure(path, SaveLoadResult::CorruptedFile, "This file is not a readable save.", true);
         }
+        if (const auto incompatible = GameModuleIncompatibility(header))
+            return RecordLoadFailure(path, SaveLoadResult::UnsupportedVersion, incompatible->Sentence, true);
 
         if (!SaveGameFile::ValidateChecksum(path))
-        {
-            OLO_CORE_ERROR("[SaveGameManager] Checksum validation failed: {}", path.string());
-            return SaveLoadResult::ChecksumMismatch;
-        }
+            return RecordLoadFailure(path, SaveLoadResult::ChecksumMismatch, "This save is damaged: its checksum does not match its contents.", true);
 
-        // Read payload
         std::vector<u8> payload;
         if (!SaveGameFile::ReadPayload(path, payload))
+            return RecordLoadFailure(path, SaveLoadResult::IOError, "This save could not be read or decompressed.", true);
+
+        // Inside a tick the registry cannot be replaced under the caller and the
+        // loops above it (#2001). The save is staged and checked now, so a bad one
+        // is refused to this caller; a good one's payload is queued (the file is not
+        // read again), and the scene restores it when the tick returns.
+        if (scene.DefersCheckpointLoads())
         {
-            OLO_CORE_ERROR("[SaveGameManager] Failed to read/decompress payload: {}", path.string());
-            return SaveLoadResult::IOError;
+            if (const SaveLoadResult refused = RecordRestoreResult(path, SaveGameSerializer::Validate(scene, payload));
+                refused != SaveLoadResult::Success)
+                return refused;
+            scene.QueueCheckpointLoad(path.string(), std::move(payload));
+            OLO_CORE_INFO("[SaveGameManager] Load of '{}' requested inside a tick: queued until the tick ends", slotName);
+            return SaveLoadResult::Queued;
         }
 
-        // Restore scene state
-        if (!SaveGameSerializer::RestoreSceneState(scene, payload))
-        {
-            OLO_CORE_ERROR("[SaveGameManager] Failed to restore scene state from: {}", path.string());
-            return SaveLoadResult::SerializationFailed;
-        }
-
+        if (const SaveLoadResult result = RecordRestoreResult(path, SaveGameSerializer::Restore(scene, payload)); result != SaveLoadResult::Success)
+            return result;
         OLO_CORE_INFO("[SaveGameManager] Loaded save: {}", slotName);
         return SaveLoadResult::Success;
+    }
+
+    SaveLoadResult SaveGameManager::ApplyQueuedLoad(Scene& scene, const std::filesystem::path& path, const std::vector<u8>& payload)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        // A success leaves GetLastLoadFailure alone: it belongs to whatever was
+        // asked for since this load was queued. A failure replaces it, as the news
+        // the caller of the queued load has not had yet.
+        if (const SaveLoadResult result = RecordRestoreResult(path, SaveGameSerializer::Restore(scene, payload)); result != SaveLoadResult::Success)
+            return result;
+        OLO_CORE_INFO("[SaveGameManager] Loaded save: {} (queued during the last tick)", path.stem().string());
+        return SaveLoadResult::Success;
+    }
+
+    const SaveLoadFailure& SaveGameManager::GetLastLoadFailure()
+    {
+        return s_LastLoadFailure;
+    }
+
+    void SaveGameManager::StampGameModule(SaveGameHeader& header, const Scene& scene)
+    {
+        const GameModuleRegistry* module = GameModuleHost::GetActive();
+        header.GameModuleHash = module ? Hash::GenerateFNVHash(GameModuleHost::GetActiveName()) : 0u;
+        header.GameModuleSaveVersion = module ? module->GetSaveVersion() : 0u;
+        header.GameContentHash = module && !module->GetContentTypes().empty()
+                                     ? ContentHash(GameModuleHost::GetSceneContentFingerprint(scene))
+                                     : 0u;
+    }
+
+    SaveBackup SaveGameManager::BackUpUnloadableSave(const std::filesystem::path& path, const SaveGameHeader* replacement)
+    {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec))
+            return {};
+        // A header this build loads and an intact checksum: the file is a save this
+        // build can load, and replacing it loses nothing it could not save again.
+        SaveGameHeader header;
+        const bool loadable = !HeaderIncompatibility(path, header);
+        // So is one the replacement matches (same format, module, save version and
+        // content): an older state of the same world, as loadable as the new one.
+        // A world pinned to content the project no longer offers (D-1) would
+        // otherwise copy its previous save on every autosave.
+        const bool sameAsReplacement = replacement && header.Magic == kSaveGameMagic && header.FormatVersion == kSaveGameFormatVersion &&
+                                       header.GameModuleHash == replacement->GameModuleHash &&
+                                       header.GameModuleSaveVersion == replacement->GameModuleSaveVersion &&
+                                       header.GameContentHash == replacement->GameContentHash;
+        // A save this session refused to load (its payload, not its header) and
+        // could not copy is not taken for loadable however its header reads.
+        const std::filesystem::path key = RefusalKey(path);
+        const bool refusedWithoutCopy = s_RefusedWithoutCopy.contains(key);
+        if (!refusedWithoutCopy && (loadable || sameAsReplacement) && SaveGameFile::ValidateChecksum(path))
+            return {};
+        SaveBackup backup;
+        backup.Copy = CopyToIncompatible(path);
+        backup.Failed = backup.Copy.empty();
+        if (!backup.Failed)
+            s_RefusedWithoutCopy.erase(key);
+        return backup;
     }
 
     SaveLoadResult SaveGameManager::QuickLoad(Scene& scene)
@@ -576,6 +936,7 @@ namespace OloEngine
         if (bestSlot.empty())
         {
             OLO_CORE_WARN("[SaveGameManager] No quick-save found");
+            s_LastLoadFailure = { SaveLoadResult::FileNotFound, {}, "There is no quick-save to load.", {} };
             return SaveLoadResult::FileNotFound;
         }
 
@@ -608,20 +969,9 @@ namespace OloEngine
                     continue;
                 }
 
-                SaveGameHeader header;
-                SaveGameMetadata metadata;
-                if (SaveGameFile::ReadMetadata(entry.path(), header, metadata))
+                if (auto info = DescribeSaveFile(entry.path()))
                 {
-                    SaveFileInfo info;
-                    info.FilePath = entry.path();
-                    info.Metadata = metadata;
-                    info.FileSizeBytes = entry.file_size(ec);
-                    if (ec)
-                    {
-                        info.FileSizeBytes = 0;
-                    }
-                    info.HasThumbnail = metadata.ThumbnailAvailable;
-                    saves.push_back(std::move(info));
+                    saves.push_back(std::move(*info));
                 }
             }
         }
@@ -659,20 +1009,9 @@ namespace OloEngine
                     continue;
                 }
 
-                SaveGameHeader header;
-                SaveGameMetadata metadata;
-                if (SaveGameFile::ReadMetadata(localPath, header, metadata))
+                if (auto info = DescribeSaveFile(localPath))
                 {
-                    SaveFileInfo info;
-                    info.FilePath = localPath;
-                    info.Metadata = metadata;
-                    info.FileSizeBytes = std::filesystem::file_size(localPath, ec);
-                    if (ec)
-                    {
-                        info.FileSizeBytes = 0;
-                    }
-                    info.HasThumbnail = metadata.ThumbnailAvailable;
-                    saves.push_back(std::move(info));
+                    saves.push_back(std::move(*info));
                 }
             }
         }
@@ -988,6 +1327,32 @@ namespace OloEngine
 
         auto path = GetSaveFilePath(slotName);
 
+        // The module and its save version, read on the game thread like the rest of
+        // the capture (#1755). A file in this slot that this build cannot load is
+        // copied aside before the write below replaces it: nothing is silently lost.
+        SaveGameHeader moduleStamp;
+        StampGameModule(moduleStamp, scene);
+        if (moduleStamp.GameContentHash != ActiveContentHash())
+        {
+            OLO_CORE_WARN("[SaveGameManager] Saving '{}' from a world pinned to game content this project no longer offers: "
+                          "the save loads only where that content is present. Start a new world to save on the current content.",
+                          slotName);
+        }
+        if (BackUpUnloadableSave(path, &moduleStamp).Failed)
+        {
+            OLO_CORE_ERROR("[SaveGameManager] Not saving to '{}': it holds a save this build cannot load, and it could not "
+                           "be copied to Incompatible/ first. Save to another slot, or free the disk and try again.",
+                           path.string());
+            if (callback)
+            {
+                Tasks::EnqueueGameThreadTask(
+                    [callback, slotName]()
+                    { callback(SaveLoadResult::IOError, slotName); },
+                    "SaveAsyncBackupFailed");
+            }
+            return SaveLoadResult::IOError;
+        }
+
         // --- Dispatch compression + I/O to background thread ---
         Tasks::Launch(
             "SaveGameToDisk",
@@ -995,6 +1360,7 @@ namespace OloEngine
              thumbnailPNG = std::move(thumbnailPNG),
              metadata,
              entityCount,
+             moduleStamp,
              path,
              slotName,
              callback,
@@ -1013,6 +1379,9 @@ namespace OloEngine
                 // Build header
                 SaveGameHeader header;
                 header.EntityCount = entityCount;
+                header.GameModuleHash = moduleStamp.GameModuleHash;
+                header.GameModuleSaveVersion = moduleStamp.GameModuleSaveVersion;
+                header.GameContentHash = moduleStamp.GameContentHash;
                 if (compressed)
                 {
                     header.SetCompression(SaveGameCompression::Zlib);

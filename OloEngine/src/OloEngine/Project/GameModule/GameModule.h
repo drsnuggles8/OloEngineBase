@@ -199,6 +199,14 @@ namespace OloEngine
         // changes it. A module without one simply has no digest to show.
         void SetStateDigest(GameStateDigestFn digest);
 
+        // The module's save version (#1755): one number for the layout of every
+        // save block the module writes. A save records it in its header and its
+        // payload, and a save of any other version is refused before anything is
+        // restored, backed up, and reported; there are no migrations (KESTREL
+        // decision D-6). Bump it once per change to any block's layout. A module
+        // that never sets it saves version 1.
+        void SetSaveVersion(u32 version);
+
         // Initialize authoritative inputs after the scene has been loaded and its
         // transforms propagated, before runtime script callbacks.
         void SetWorldStart(GameWorldStartFn start);
@@ -305,6 +313,11 @@ namespace OloEngine
             return m_StateDigest;
         }
 
+        [[nodiscard]] u32 GetSaveVersion() const
+        {
+            return m_SaveVersion;
+        }
+
         [[nodiscard]] const GameFixtureHooks& GetFixtureHooks() const
         {
             return m_FixtureHooks;
@@ -361,6 +374,8 @@ namespace OloEngine
         std::vector<GameStateViewDecl> m_StateViews;
         std::vector<GameScriptBinding> m_ScriptBindings;
         GameStateDigestFn m_StateDigest;
+        u32 m_SaveVersion = 1;
+        bool m_SaveVersionSet = false;
         GameWorldStartFn m_WorldStart = nullptr;
         GameWorldRebaseFn m_WorldRebase = nullptr;
         GameRestorePresentationFn m_RestorePresentation = nullptr;

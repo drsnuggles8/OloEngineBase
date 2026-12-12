@@ -43,6 +43,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Content definitions: schemas, IDs and the content fingerprint](validation/content-definitions.md) — technical contract of the native module (#1843).
 - [Slice Valley weather](validation/climate-weather.md) — climate provenance, local queries, forecasts and verification (#1735).
 - [Simulation clock and calendar](validation/simulation-clock.md) — technical contract of the native module (#1842): the tick model, the calendar, speeds, stop conditions and rate reporting.
+- [Save and resume: the versioned KESTREL save](validation/save-and-resume.md) — technical contract of the native module (#1755): what a save holds, the save version, refusal, backup and the message.
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)
 - [Scenario catalogue](content/scenario-catalogue.md) — candidate scenarios.
