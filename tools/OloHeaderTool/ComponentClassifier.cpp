@@ -220,10 +220,13 @@ namespace OloHeaderTool
 
     // Whether the `'` at `at` is a C++14 digit separator (`10'000`, `0xFF'FF`)
     // rather than the start of a character literal: the token it continues began
-    // with a digit. A literal's encoding prefix (`u8'a'`, `L'a'`) begins with a
-    // letter, and a plain literal follows a non-identifier character.
+    // with a digit and the number goes on after it. A literal's encoding prefix
+    // (`u8'a'`, `L'a'`) begins with a letter, a plain literal follows a
+    // non-identifier character, and `0'/*'` is the number 0 then a literal.
     static bool IsDigitSeparator(const std::string& src, size_t at)
     {
+        if (at + 1 >= src.size() || !(std::isalnum(static_cast<unsigned char>(src[at + 1])) || src[at + 1] == '_'))
+            return false;
         size_t start = at;
         while (start > 0)
         {

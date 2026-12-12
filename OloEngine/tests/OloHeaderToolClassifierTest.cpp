@@ -212,6 +212,15 @@ namespace OloEngine::Tests
         EXPECT_EQ(info.fields[0].member, "Refund");
         EXPECT_EQ(info.fields[1].member, "Recovery");
         EXPECT_EQ(info.fields[3].member, "Count");
+
+        // A number followed by a character literal is not a separator: `0'/*'`
+        // must not open a block comment that swallows the struct.
+        const auto literal = Classify(R"(
+            #define UNUSED 0'/*'
+            struct LiteralComponent { u32 Value; };
+        )");
+        ASSERT_TRUE(literal.contains("LiteralComponent"));
+        EXPECT_EQ(literal.at("LiteralComponent").fields.size(), 1u);
     }
 
     TEST(OloHeaderToolClassifier, AMemberOfAnAmbiguousRecordNameIsRefused)
