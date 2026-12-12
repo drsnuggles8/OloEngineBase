@@ -17,10 +17,11 @@ Each system saves its component in its own block, and each block also refuses a 
 | Construction lifecycle | `KestrelConstructionComponent` | 4 | [construction transactions](../gameplay/construction-transactions.md#state-saves-and-the-digest) |
 | Research and unlocks | `KestrelResearchComponent` | 1 | [research](../gameplay/research.md) |
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
+| Lifts | `KestrelLiftsComponent` | 1 | [lifts](../gameplay/lifts.md) |
 | Weather | `KestrelWeatherComponent` | 2 | [weather](climate-weather.md) |
 | Geographic reference | `KestrelGeoReferenceComponent` | none of its own | — |
 
-The world's content IDs and fingerprint travel in the engine's `GameContent` block: a save whose content is not available is refused ([content definitions](content-definitions.md)). Lifts and guests register their blocks in their own issues; the integrated CP3 save is verified in [#1867](https://github.com/drsnuggles8/OloEngineBase/issues/1867).
+The world's content IDs and fingerprint travel in the engine's `GameContent` block: a save whose content is not available is refused ([content definitions](content-definitions.md)). Guests register their blocks in their own issue; the integrated CP3 save is verified in [#1867](https://github.com/drsnuggles8/OloEngineBase/issues/1867).
 
 ## The KESTREL save version
 

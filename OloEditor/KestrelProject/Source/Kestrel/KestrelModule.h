@@ -23,6 +23,6 @@ namespace Kestrel
     // until release (decision D-6). Bump it once per PR that changes any block's
     // layout, in the same change as that block's own version.
     // 1: clock 3, simulation 2, probe 2, ledger 3, construction 4, research 1,
-    //    piste network 2, weather 2 (#1755).
+    //    piste network 2, weather 2, lifts 1 (#1755, #1743).
     inline constexpr u32 kSaveVersion = 1;
 } // namespace Kestrel

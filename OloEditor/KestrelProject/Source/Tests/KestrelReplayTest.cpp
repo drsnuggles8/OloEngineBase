@@ -1017,9 +1017,12 @@ namespace Kestrel::Tests
         Submit(*scene, Construction::kPlace, Hut(60.0f, 30.0f));
         frames(*scene, 20);
 
-        // The save, and the unsaved run recorded on from the same instant.
+        // The save, written as the game writes it while the world runs, and the
+        // unsaved run recorded on from the same instant.
         const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
         ASSERT_FALSE(save.empty());
+        const auto path = FreshTempDir("KestrelSaveResume.MidRun") / "midrun.olosave";
+        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save));
         const auto savedDigest = StateDigest::Compute(*scene);
         GameTraceRecorder::Options options;
         options.CheckpointInterval = kHourCheckpoints;
@@ -1043,8 +1046,6 @@ namespace Kestrel::Tests
         ASSERT_GE(trace->Checkpoints.size(), 3u) << "the unsaved run spans several checkpoints";
         scene->OnRuntimeStop();
 
-        const auto path = FreshTempDir("KestrelSaveResume.MidRun") / "midrun.olosave";
-        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save));
         auto resumed = Scene::Create();
         resumed->SetRenderingEnabled(false);
         resumed->PinGameContent();
@@ -1152,6 +1153,7 @@ namespace Kestrel::Tests
             { "KestrelConstructionComponent", 4 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelLedgerComponent", 3 },
+            { "KestrelLiftsComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
