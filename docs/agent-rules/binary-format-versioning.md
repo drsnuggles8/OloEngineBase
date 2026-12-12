@@ -68,7 +68,8 @@ older archive.
 
 | Format | Version constant | On mismatch |
 |---|---|---|
-| Save game (`.olosave`) | `kSaveGameFormatVersion` (`SaveGame/SaveGameTypes.h`) | rejected: re-save (`SaveLoadResult::UnsupportedVersion`) |
+| Save game (`.olosave`) | `kSaveGameFormatVersion` (`SaveGame/SaveGameTypes.h`) | rejected: re-save (`SaveLoadResult::UnsupportedVersion`); the file is backed up to `Saves/Incompatible/` and the player is told why |
+| A game module's save blocks | `GameModuleRegistry::SetSaveVersion` (KESTREL: `Kestrel::kSaveVersion`), recorded in the save header and payload | rejected like the save format, before anything is restored ([native-game-module.md](../guides/native-game-module.md#save-version)) |
 | Asset pack (`.olopack`) | `AssetPackFile::Version` (`Serialization/AssetPackFile.h`) | rejected: rebuild the pack |
 | Mesh cache (`.omesh`) | `OMeshFormat::CurrentVersion` (`Serialization/MeshBinaryFormat.h`) | rejected: re-imported from the source |
 | Animation cache | `AnimationBinarySerializer` header version | rejected: re-imported from the source |

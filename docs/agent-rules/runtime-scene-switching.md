@@ -84,11 +84,24 @@ after** (`Scene::StopRuntimeForCheckpoint`): the editor's Quick Load during Play
 and a startup script's load alike. The restarted session is the Continue transition's: simulation
 tick and time from 0, the run seed applied again, `PlayOnStart` cinematics started. Before #1989
 only the startup path restarted, and an in-Play Quick Load left every script entity without an
-instance (`Could not find ScriptInstance` every frame, a frozen HUD). A load requested from
-inside a tick (`OnUpdate`, a dialogue action, a physics callback) cannot stop the runtime under its
-own caller, so it only swaps the registry; see #2001.
+instance (`Could not find ScriptInstance` every frame, a frozen HUD).
 
-Lua and C# can also call `SaveGame.Load(slot)` synchronously from `OnCreate`.
+**A load requested inside a tick is queued and restored when the tick returns (#2001).**
+`SaveGame.Load` / `QuickLoad` from `OnUpdate`, a dialogue action, a visual-script node or a
+physics contact checks the save in full (header, checksum, and a staged restore with its digest:
+`SaveGameSerializer::Validate`), queues the checked payload (`Scene::QueueCheckpointLoad`; the file
+is not read again) and returns
+`SaveLoadResult::Queued`; a bad save fails at once, and `SaveGame.LastLoadFailureMessage` (Lua
+`SaveGame.GetLastLoadFailure()`) says why. `OnUpdateRuntime` / `OnUpdateRuntimeFixed` restore it
+after their tick guard is released, through the same stop, restore and start path; a fixed-step
+frame runs no further step once one has queued a load. The caller cannot read restored state on the line
+after the call, only from the next tick. A queued load, a scene load and a reload are one request:
+the last one asked for in a tick wins. Restoring under the caller had freed the running
+dialogue or visual-script system, or the Jolt scene mid-step, and left script entities without
+instances.
+
+Lua and C# can also call `SaveGame.Load(slot)` synchronously from an `OnCreate` that
+`OnRuntimeStart` runs (not from one of an entity spawned during a tick, which is queued).
 The call validates the checkpoint, stops the runtime while its original registry is
 still available, installs the checkpoint, and starts the restored scripts before
 returning. An actor whose callback is already on the stack keeps its instance if
@@ -101,7 +114,7 @@ their saved clocks and pause flags. New actors follow normal autoplay.
 
 A request that survives into the scene it caused is an infinite bounce: tick 0 of the new
 scene re-fires the switch, forever, at frame rate. `Scene::OnRuntimeStart` clears both
-`m_PendingReload`, `m_PendingSceneLoad`, and the paired save slot next to its existing
+`m_PendingReload`, `m_PendingSceneLoad`, the paired save slot and a queued checkpoint load next to its existing
 `ClearPendingEntityCommands()` for exactly the same reason that call is there. Pinned by
 `RuntimeSceneSwitchTest.AServicedRequestDoesNotRefireOnTheNewScene`.
 

@@ -7,6 +7,8 @@
 // The entry point itself is OloEngine::RegisterGameModule, declared by the engine
 // (OloEngine/Project/GameModule/GameModule.h) and defined in KestrelModule.cpp.
 
+#include "OloEngine/Core/Base.h"
+
 #include <string_view>
 
 namespace Kestrel
@@ -14,4 +16,13 @@ namespace Kestrel
     // The name Kestrel.oloproj asks for in `GameModule:`. Decided by this module's
     // CMake target (olo_add_game_module(Kestrel ...)); repeated here for the tests.
     inline constexpr std::string_view kModuleName = "Kestrel";
+
+    // KESTREL's save version (#1755, GameModuleRegistry::SetSaveVersion): one
+    // number for the layout of every save block the module writes. A save of any
+    // other version is refused, backed up and reported; there are no migrations
+    // until release (decision D-6). Bump it once per PR that changes any block's
+    // layout, in the same change as that block's own version.
+    // 1: clock 3, simulation 2, probe 2, ledger 3, construction 4, research 1,
+    //    piste network 2, weather 2, lifts 1 (#1755, #1743).
+    inline constexpr u32 kSaveVersion = 1;
 } // namespace Kestrel

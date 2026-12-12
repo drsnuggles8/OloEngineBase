@@ -1,5 +1,7 @@
 #pragma once
 
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/UUID.h"
 #include "OloEngine/Scene/Entity.h"
 
 #include <string>
@@ -24,5 +26,8 @@ namespace OloEngine
         // Scene lifecycle
         static void OnRuntimeStart(Scene* scene);
         static void OnRuntimeStop();
+
+        // The entities that hold a live script instance, in no particular order.
+        [[nodiscard("Store this!")]] static TArray<UUID> GetEntityInstanceIDs();
     };
 } // namespace OloEngine

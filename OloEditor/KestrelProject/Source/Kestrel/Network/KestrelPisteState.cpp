@@ -4,6 +4,7 @@
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
 
 #include <algorithm>
@@ -20,8 +21,8 @@ namespace Kestrel::PisteNetwork
     {
         constexpr u32 kSaveVersion = 2;
         constexpr u32 kMaxRecords = 1u << 20;
-        // The host's 100 MiB component limit includes two u32 identifying hashes.
-        constexpr i64 kMaxSaveBytes = 100 * 1024 * 1024 - 2 * sizeof(u32);
+        // The engine's bound on what a module component's save block may carry.
+        constexpr i64 kMaxSaveBytes = SaveGameSerializer::kMaxModuleComponentPayloadBytes;
 
         void EnforceSaveLimit(FArchive& ar)
         {
