@@ -266,6 +266,14 @@ namespace Kestrel::Guests
                 // will: staff recover a guest only when nothing is left.
                 const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : segment.Travel);
                 const bool late = HomeBySkiing(cache, tier, home, segment.To) == kUnreachable && reached + SlowestOf(guest, any) > close;
+                if (late)
+                {
+                    // Tried only if the guest still reaches the next lift on the way
+                    // while it takes riders (a lift here is boarded now, before close).
+                    const u32 board = HomeBoarding(cache, tier, home, segment.To);
+                    if (board == kUnreachable || reached + SlowestOf(guest, board) >= close)
+                        continue;
+                }
                 context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
                 context.Utilities.Add(late ? 1 : 0);
             }
@@ -327,7 +335,7 @@ namespace Kestrel::Guests
                 // Whether lift `index` is still worth heading for: reached before the
                 // lifts close, and home again from its top (G-05, G-14). `wait` is
                 // what the guest expects there (G-08).
-                const auto feasible = [&](u32 index, u64& wait)
+                const auto feasible = [&](u32 index, u64& wait, bool emptyQueue = false)
                 {
                     const RoutingLift& lift = cache.Lifts[static_cast<i32>(index)];
                     const Lifts::Lift* record = LiftRecord(context, lift.Id);
@@ -335,7 +343,9 @@ namespace Kestrel::Guests
                     if (!record || ski == kUnreachable || lift.TopRanks[tier - 1] == 0)
                         return false;
                     const u64 arrive = at + SpeedTravel(guest, ski);
-                    wait = lift.Bottom == node ? Lifts::WaitEstimateSeconds(context.World, *record) : Lifts::AverageWaitSecondsToday(*record);
+                    wait = emptyQueue            ? 0
+                           : lift.Bottom == node ? Lifts::WaitEstimateSeconds(context.World, *record)
+                                                 : Lifts::AverageWaitSecondsToday(*record);
                     return arrive < close && ReturnsFrom(guest, cache, tier, home, lift, arrive + wait + lift.Ride, close);
                 };
                 u64 expected = 0;
@@ -344,10 +354,20 @@ namespace Kestrel::Guests
                 // still leaves it a way home: choosing again here is a diversion.
                 const bool atTarget = available && cache.Lifts[target].Bottom == node;
                 bool keep = available && feasible(static_cast<u32>(target), expected);
-                if (keep && atTarget && guest.Committed == 0)
+                // At the target's bottom, the queue it sees is the cause of a new choice
+                // when the lift would do with an empty queue but not with this one, or
+                // when this queue is a surprise. Only that is a diversion.
+                bool queueCaused = false;
+                if (atTarget)
                 {
-                    const Lifts::Lift* record = LiftRecord(context, guest.Target);
-                    keep = expected <= static_cast<u64>(Lifts::AverageWaitSecondsToday(*record)) + Tuning::kSurpriseSeconds;
+                    u64 none = 0;
+                    const bool withoutQueue = feasible(static_cast<u32>(target), none, true);
+                    if (keep && guest.Committed == 0)
+                    {
+                        const Lifts::Lift* record = LiftRecord(context, guest.Target);
+                        keep = expected <= static_cast<u64>(Lifts::AverageWaitSecondsToday(*record)) + Tuning::kSurpriseSeconds;
+                    }
+                    queueCaused = !keep && withoutQueue;
                 }
                 if (!keep)
                 {
@@ -379,7 +399,7 @@ namespace Kestrel::Guests
                     const u64 chosenId = cache.Lifts[static_cast<i32>(chosen)].Id;
                     if (guest.Target != 0 && guest.Target != chosenId)
                     {
-                        if (atTarget && guest.Committed == 0)
+                        if (queueCaused && guest.Committed == 0)
                         {
                             ++context.Guests.DivertedToday;
                             guest.Committed = 1;

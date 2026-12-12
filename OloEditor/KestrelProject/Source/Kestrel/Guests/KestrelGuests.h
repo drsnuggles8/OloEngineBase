@@ -202,6 +202,7 @@ namespace Kestrel::Guests
     [[nodiscard]] u32 SkiToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node);
     [[nodiscard]] u32 HomeBySkiing(const RoutingCache& cache, u32 tier, u32 home, u32 node);
     [[nodiscard]] u32 HomeByAny(const RoutingCache& cache, u32 tier, u32 home, u32 node);
+    [[nodiscard]] u32 HomeBoarding(const RoutingCache& cache, u32 tier, u32 home, u32 node);
     // The index of `home` (a dense node index) in cache.Homes, or kUnreachable.
     [[nodiscard]] u32 HomeSlot(const RoutingCache& cache, u32 homeNode);
 } // namespace Kestrel::Guests

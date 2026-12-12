@@ -135,6 +135,9 @@ namespace Kestrel::Guests
         // [tier][home][node]: seconds home by skiing only, and with the running lifts.
         OloEngine::TArray<u32> HomeSki;
         OloEngine::TArray<u32> HomeAny;
+        // [tier][home][node]: seconds of skiing before the first lift on the
+        // shortest way home with lifts; kUnreachable when that way has no lift.
+        OloEngine::TArray<u32> HomeBoard;
     };
 } // namespace Kestrel::Guests
 

@@ -54,8 +54,9 @@ namespace Kestrel::Guests
         // Shortest times to `targets` over the reversed edges `allowed` admits.
         // `distance` is one row of N entries.
         template<typename Allowed>
+        // `via`, when given, receives each node's first segment on its shortest way.
         void ReverseDijkstra(const RoutingCache& cache, const TArray<u32>& inStart, const TArray<u32>& inSegments, u32 target,
-                             u32* distance, Allowed&& allowed)
+                             u32* distance, Allowed&& allowed, u32* via = nullptr)
         {
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
             std::fill(distance, distance + nodes, kUnreachable);
@@ -78,6 +79,8 @@ namespace Kestrel::Guests
                     if (next < distance[segment.From])
                     {
                         distance[segment.From] = static_cast<u32>(next);
+                        if (via)
+                            via[segment.From] = inSegments[static_cast<i32>(i)];
                         open.emplace(next, segment.From);
                     }
                 }
@@ -97,6 +100,7 @@ namespace Kestrel::Guests
             cache.ReachLifts.Reset();
             cache.HomeSki.Reset();
             cache.HomeAny.Reset();
+            cache.HomeBoard.Reset();
             cache.Valid = true;
 
             const auto* network = PisteNetwork::Find(scene);
@@ -205,6 +209,10 @@ namespace Kestrel::Guests
             cache.SkiToLift.SetNumUninitialized(static_cast<i32>(kTiers * liftCount * nodes));
             cache.HomeSki.SetNumUninitialized(static_cast<i32>(kTiers * homeCount * nodes));
             cache.HomeAny.SetNumUninitialized(static_cast<i32>(kTiers * homeCount * nodes));
+            cache.HomeBoard.SetNumUninitialized(static_cast<i32>(kTiers * homeCount * nodes));
+            TArray<u32> via;
+            via.SetNumUninitialized(static_cast<i32>(nodes));
+            TArray<u32> byDistance;
             for (u32 tier = 1; tier <= kTiers; ++tier)
             {
                 const auto ski = [tier](const RoutingSegment& segment)
@@ -218,7 +226,29 @@ namespace Kestrel::Guests
                 {
                     const u32 target = cache.Homes[static_cast<i32>(home)];
                     ReverseDijkstra(cache, inStart, inSegments, target, &cache.HomeSki[static_cast<i32>(((tier - 1) * homeCount + home) * nodes)], ski);
-                    ReverseDijkstra(cache, inStart, inSegments, target, &cache.HomeAny[static_cast<i32>(((tier - 1) * homeCount + home) * nodes)], any);
+                    const i32 row = static_cast<i32>(((tier - 1) * homeCount + home) * nodes);
+                    ReverseDijkstra(cache, inStart, inSegments, target, &cache.HomeAny[row], any, via.GetData());
+                    // The skiing before the first lift on each node's shortest way
+                    // home, filled nearest-first so every next node is known.
+                    byDistance.Reset();
+                    for (u32 node = 0; node < nodes; ++node)
+                    {
+                        cache.HomeBoard[row + static_cast<i32>(node)] = kUnreachable;
+                        if (cache.HomeAny[row + static_cast<i32>(node)] != kUnreachable)
+                            byDistance.Add(node);
+                    }
+                    std::stable_sort(byDistance.begin(), byDistance.end(), [&](u32 a, u32 b)
+                                     { return cache.HomeAny[row + static_cast<i32>(a)] < cache.HomeAny[row + static_cast<i32>(b)]; });
+                    for (const u32 node : byDistance)
+                    {
+                        if (node == target)
+                            continue;
+                        const RoutingSegment& first = cache.Segments[static_cast<i32>(via[static_cast<i32>(node)])];
+                        if (!first.Ski)
+                            cache.HomeBoard[row + static_cast<i32>(node)] = 0;
+                        else if (const u32 onward = cache.HomeBoard[row + static_cast<i32>(first.To)]; onward != kUnreachable)
+                            cache.HomeBoard[row + static_cast<i32>(node)] = first.Travel + onward;
+                    }
                 }
             }
 
@@ -334,6 +364,12 @@ namespace Kestrel::Guests
     {
         const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
         return cache.HomeAny[static_cast<i32>(((tier - 1) * static_cast<u32>(cache.Homes.Num()) + home) * nodes + node)];
+    }
+
+    u32 HomeBoarding(const RoutingCache& cache, u32 tier, u32 home, u32 node)
+    {
+        const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
+        return cache.HomeBoard[static_cast<i32>(((tier - 1) * static_cast<u32>(cache.Homes.Num()) + home) * nodes + node)];
     }
 
     u32 HomeSlot(const RoutingCache& cache, u32 homeNode)
