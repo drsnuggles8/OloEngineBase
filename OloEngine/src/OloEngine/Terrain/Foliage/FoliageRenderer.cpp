@@ -1832,6 +1832,9 @@ namespace OloEngine
         const f32 cardLane = MeshLayerCardLane(data);
         const f32 handoverStart = meshDrawable ? data.MeshFadeStartDistance : 0.0f;
         const f32 handoverEnd = meshDrawable ? data.MeshViewDistance : 0.0f;
+        // Every foliage fragment samples diffuse unconditionally. Match the
+        // bake and depth fallback instead of inheriting the last draw's atlas.
+        const auto albedo = data.AlbedoTexture ? data.AlbedoTexture : Renderer3D::GetWhiteTexture();
 
         // Near field: the authored plant mesh, one draw per submesh so a plant
         // whose bark and leaves are different materials renders as authored
@@ -1844,7 +1847,7 @@ namespace OloEngine
                 draw.VAO = data.MeshVAO;
                 draw.BaseIndex = part.BaseIndex;
                 draw.IndexCount = part.IndexCount;
-                draw.Albedo = part.Albedo ? part.Albedo : data.AlbedoTexture;
+                draw.Albedo = part.Albedo ? part.Albedo : albedo;
                 draw.IsAuthoredMesh = true;
                 draw.HandoverStart = handoverStart;
                 draw.HandoverEnd = handoverEnd;
@@ -1867,7 +1870,7 @@ namespace OloEngine
             draw.VAO = data.VAO;
             draw.BaseIndex = 0;
             draw.IndexCount = data.IndexCount;
-            draw.Albedo = data.AlbedoTexture;
+            draw.Albedo = albedo;
             draw.IsAuthoredMesh = false;
             draw.HandoverStart = handoverStart;
             draw.HandoverEnd = handoverEnd;
