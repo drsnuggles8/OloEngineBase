@@ -6,9 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <filesystem>
+#include <format>
 #include <limits>
+#include <string_view>
 
 namespace OloEngine
 {
@@ -242,11 +243,18 @@ namespace OloEngine
         m_Tiles.clear();
     }
 
-    FString TerrainStreamer::BuildTilePath(i32 gridX, i32 gridZ) const
+    FString TerrainStreamerConfig::TilePath(i32 x, i32 z) const
     {
-        char filename[256];
-        std::snprintf(filename, sizeof(filename), m_Config.TileFilePattern.GetData(), gridX, gridZ);
-        return m_Config.TileDirectory + "/" + filename;
+        const auto pattern = TileFilePattern.ToView();
+        const auto first = pattern.find('%');
+        if (first == std::string_view::npos || !pattern.substr(first).starts_with("%d"))
+            return {};
+        const auto second = pattern.find('%', first + 2);
+        if (second == std::string_view::npos || !pattern.substr(second).starts_with("%d") ||
+            pattern.find('%', second + 2) != std::string_view::npos)
+            return {};
+        return FString(std::format("{}/{}{}{}{}{}", TileDirectory.ToView(), pattern.substr(0, first), x,
+                                   pattern.substr(first + 2, second - first - 2), z, pattern.substr(second + 2)));
     }
 
     void TerrainStreamer::RequestTileLoad(i32 gridX, i32 gridZ)
@@ -277,7 +285,9 @@ namespace OloEngine
         tile->LastUsedFrame = m_CurrentFrame;
         tile->SetState(TerrainTile::State::Loading);
 
-        FString tilePath = BuildTilePath(gridX, gridZ);
+        const FString tilePath = m_Config.TilePath(gridX, gridZ);
+        if (tilePath.IsEmpty())
+            return;
 
         // Async load: CPU heightmap parsing happens on background thread
         // GPU upload deferred to ProcessCompletedLoads on the main thread

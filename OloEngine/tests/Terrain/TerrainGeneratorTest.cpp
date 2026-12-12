@@ -114,6 +114,22 @@ TEST(TerrainBrushFootprint, TenWorldMetresOnADoubledXAxisCoversFiveLocalMetres)
     EXPECT_FLOAT_EQ(result[43 * res + 32], 0.25f);
 }
 
+TEST(TerrainTileLoading, PatternUsesBothSignedCoordinatesAndCannotTruncateThem)
+{
+    TerrainStreamerConfig config;
+    config.TileDirectory = "tiles";
+    config.TileFilePattern = "tile_%d_%d.png";
+    EXPECT_EQ(config.TilePath(-3, 1).ToStdString(), "tiles/tile_-3_1.png");
+    const std::string prefix(260, 'a');
+    config.TileFilePattern = prefix + "_%d_%d.png";
+    EXPECT_EQ(config.TilePath(-3, 1).ToStdString(), "tiles/" + prefix + "_-3_1.png");
+    for (const char* bad : { "tile.png", "tile_%d.png", "%d_%d_%d", "%d_%s", "%d_%d%" })
+    {
+        config.TileFilePattern = bad;
+        EXPECT_TRUE(config.TilePath(0, 0).IsEmpty());
+    }
+}
+
 TEST(TerrainTileLoading, UnrepresentableLocalCameraDoesNotQueueAWrappedTile)
 {
     TerrainStreamer streamer;

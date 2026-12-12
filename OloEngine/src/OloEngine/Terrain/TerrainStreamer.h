@@ -65,6 +65,10 @@ namespace OloEngine
         // Pattern for tile filenames, %d/%d replaced by GridX/GridZ
         // e.g., "tile_%d_%d.raw"
         FString TileFilePattern = "tile_%d_%d.raw";
+
+        // Empty for a malformed pattern. Only the two coordinate slots
+        // are substitutions. Never interpret a scene string as printf code.
+        [[nodiscard]] FString TilePath(i32 x, i32 z) const;
     };
 
     // Manages a grid of terrain tiles, streaming them in/out based on camera proximity.
@@ -123,9 +127,6 @@ namespace OloEngine
         void UnloadAll();
 
       private:
-        // Build the file path for a tile at the given grid coordinates
-        [[nodiscard]] FString BuildTilePath(i32 gridX, i32 gridZ) const;
-
         // Request async load for a tile
         void RequestTileLoad(i32 gridX, i32 gridZ);
 
