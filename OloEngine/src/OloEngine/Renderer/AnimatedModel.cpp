@@ -8,7 +8,9 @@
 #include "OloEngine/Renderer/EmbeddedModelTexture.h"
 #include "OloEngine/Renderer/GltfPhysicalMaterial.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
+#include "OloEngine/Renderer/ModelTexturePath.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Project/Project.h"
 #include "OloEngine/Animation/MorphTargets/MorphTarget.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetSet.h"
 #include "OloEngine/Renderer/PercentDecodingAssimpIO.h"
@@ -1891,32 +1893,18 @@ namespace OloEngine
                 }
             }
 
-            // Validate texture path before any load attempt — reject absolute
-            // paths and parent-traversal ("..") to prevent directory escape.
+            // Validate the reference before any load attempt: it must resolve inside the
+            // project's asset directory, or the model's own without a project (ModelTexturePath.h).
+            std::string refusal;
+            const auto resolvedPath = ModelTexturePath::Resolve(std::filesystem::path(m_Directory.ToStdString()), std::filesystem::path(filename),
+                                                                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path(m_Directory.ToStdString()), refusal);
+            if (!resolvedPath)
             {
-                std::filesystem::path filenamePath(filename);
-                if (filenamePath.is_absolute())
-                {
-                    OLO_CORE_WARN("AnimatedModel::LoadMaterialTextures: Rejecting absolute texture path '{}'", filename);
-                    continue;
-                }
-                bool safe = true;
-                for (const auto& comp : filenamePath)
-                {
-                    if (comp == "..")
-                    {
-                        safe = false;
-                        break;
-                    }
-                }
-                if (!safe)
-                {
-                    OLO_CORE_WARN("AnimatedModel::LoadMaterialTextures: Rejecting texture path with traversal '{}'", filename);
-                    continue;
-                }
+                OLO_CORE_WARN("AnimatedModel::LoadMaterialTextures: Rejecting texture path '{}': {}", filename, refusal);
+                continue;
             }
 
-            std::filesystem::path path = std::filesystem::path(m_Directory.ToStdString()) / filename;
+            std::filesystem::path path = *resolvedPath;
             const std::string pathKey = path.string() + std::string(srgbSuffix);
 
             // Check if texture was loaded before

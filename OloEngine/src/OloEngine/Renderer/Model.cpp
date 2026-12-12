@@ -25,6 +25,7 @@
 #include "OloEngine/Renderer/EmbeddedModelTexture.h"
 #include "OloEngine/Renderer/GltfPhysicalMaterial.h"
 #include "OloEngine/Renderer/Model.h"
+#include "OloEngine/Renderer/ModelTexturePath.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/MeshSource.h"
@@ -1494,32 +1495,19 @@ namespace OloEngine
 
             std::filesystem::path relativePath = str.C_Str();
 
-            // Reject absolute paths and parent-traversal ("..") components
-            // before any load attempt — same guard pattern AnimatedModel uses,
-            // so malformed model files can't reach outside m_Directory.
-            if (relativePath.is_absolute())
+            // Before any load attempt: the reference must resolve inside the project's asset
+            // directory (or, with no project, the model's own), the same rule AnimatedModel uses,
+            // so a malformed model file cannot reach anywhere else (ModelTexturePath.h).
+            std::string refusal;
+            const auto resolvedPath = ModelTexturePath::Resolve(std::filesystem::path(m_Directory.ToStdString()), relativePath,
+                                                                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path(m_Directory.ToStdString()), refusal);
+            if (!resolvedPath)
             {
-                OLO_CORE_WARN("Model::LoadMaterialTextures: Rejecting absolute texture path '{}'", relativePath.string());
+                OLO_CORE_WARN("Model::LoadMaterialTextures: Rejecting texture path '{}': {}", relativePath.string(), refusal);
                 continue;
             }
-            {
-                bool safe = true;
-                for (const auto& comp : relativePath)
-                {
-                    if (comp == "..")
-                    {
-                        safe = false;
-                        break;
-                    }
-                }
-                if (!safe)
-                {
-                    OLO_CORE_WARN("Model::LoadMaterialTextures: Rejecting texture path with traversal '{}'", relativePath.string());
-                    continue;
-                }
-            }
 
-            std::filesystem::path texturePath = std::filesystem::path(m_Directory.ToStdString()) / relativePath;
+            std::filesystem::path texturePath = *resolvedPath;
 
             // A model file often names a texture that is not where it says: a folder
             // from the authoring machine, or a format converted after export
