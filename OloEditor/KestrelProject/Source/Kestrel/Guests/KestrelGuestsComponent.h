@@ -39,12 +39,12 @@ namespace Kestrel::Guests
     // authoritative state (saved and digested).
     struct Guest
     {
-        u64 Id = 0;     // Lifts::kGuestRiderBit | serial: its rider ID at the lifts too
-        u64 Home = 0;   // the access node it arrived at and leaves from
-        u64 Where = 0;  // Deciding: node; Skiing: segment; WithLift: lift
-        u64 Target = 0; // the lift it is heading for, 0 for none
-        u64 Since = 0;  // the second its activity began
-        u64 WakeAt = 0; // Deciding: its decision second; Skiing: the second it reaches the segment's end
+        u64 Id = 0;                  // Lifts::kGuestRiderBit | serial: its rider ID at the lifts too
+        u64 Home = 0;                // the access node it arrived at and leaves from
+        u64 Where = 0;               // Deciding: node; Skiing: segment; WithLift: lift
+        u64 Target = 0;              // the lift it is heading for, 0 for none
+        u64 Since = 0;               // the second its activity began
+        u64 WakeAt = 0;              // Deciding: its decision second; Skiing: the second it reaches the segment's end
         std::array<u64, 2> Recent{}; // the lifts it rode last, newest first (novelty)
         i64 Budget = 0;              // minor units left after the day pass
         u32 SkiedSeconds = 0;        // fatigue: seconds of skiing today
@@ -115,7 +115,7 @@ namespace Kestrel::Guests
         u64 Content = ~0ull;
         u64 LiftKey = ~0ull;
 
-        OloEngine::TArray<u64> NodeIds; // sorted; a node's dense index is its position
+        OloEngine::TArray<u64> NodeIds;  // sorted; a node's dense index is its position
         OloEngine::TArray<u32> OutStart; // CSR of outgoing segments, NodeIds.Num() + 1 entries
         OloEngine::TArray<u32> OutSegments;
         OloEngine::TArray<RoutingSegment> Segments; // open segments only, by Id
@@ -191,9 +191,20 @@ namespace Kestrel
 
         // ── Derived (rebuilt on load, never saved or digested) ───────────────
 
-        // Guests not departed, by activity.
+        // Departed records still in Present, the guests out by activity
+        // (Deciding, Skiing, WithLift) and the sum of their moods: kept as guests
+        // change, so the view needs no scan (Guests::Recount rebuilds them).
         OLO_SERIALIZE(Skip)
         u32 Departed = 0;
+        OLO_SERIALIZE(Skip)
+        std::array<u32, 3> Active{};
+        OLO_SERIALIZE(Skip)
+        u64 MoodSum = 0;
+        // Scratch for a choice's options, kept to avoid allocating every tick.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<i32> ScratchUtilities;
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<u32> ScratchOptions;
         // Deciding and Skiing guests by (WakeAt, Id): a min-heap.
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Guests::Wake> Wakes;

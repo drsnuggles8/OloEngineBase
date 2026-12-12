@@ -65,7 +65,7 @@ namespace Kestrel::Tests
         Json invariants = Json::object();
         GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, fixture, configuration.at("data"), metrics, invariants);
         SCOPED_TRACE(metrics.dump());
-        for (const char* name : { "guests_conserved", "guests_with_lifts_placed", "guest_revenue_posted", "guest_peak_reached", "lift_costs_posted",
+        for (const char* name : { "guests_conserved", "guest_counts_consistent", "guests_with_lifts_placed", "guest_revenue_posted", "guest_peak_reached", "lift_costs_posted",
                                   "ledger_balanced", "clock_delivery" })
         {
             ASSERT_TRUE(invariants.contains(name)) << name;

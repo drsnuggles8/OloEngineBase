@@ -609,6 +609,12 @@ namespace Kestrel
                     }
                 }
             }
+            const auto counted = Guests::CountGuests(*guests);
+            invariants["guest_counts_consistent"] = counted.Present == census.Present && counted.Deciding == census.Deciding &&
+                                                            counted.Skiing == census.Skiing && counted.WithLifts == census.WithLifts &&
+                                                            counted.MoodSum == census.MoodSum
+                                                        ? Json(true)
+                                                        : Json("the kept guest counts differ from the records");
             invariants["guests_with_lifts_placed"] = placed && riders == census.WithLifts
                                                          ? Json(true)
                                                          : Json("a guest rider is missing from its lift, or a lift holds a guest that is elsewhere");

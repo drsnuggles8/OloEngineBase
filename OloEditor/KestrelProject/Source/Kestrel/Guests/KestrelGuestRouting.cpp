@@ -279,16 +279,33 @@ namespace Kestrel::Guests
                     lift.TopRanks[tier - 1] = mask;
                 }
             }
-            for (RoutingLift& lift : cache.Lifts)
+            // Transfers chain (A's top is B's bottom, B's top is C's bottom): pass the
+            // terrain back until nothing changes, so the result never depends on the
+            // lifts' order. Each pass adds a bit or stops, so it ends.
+            TArray<std::array<u8, kTiers>> own;
+            for (const RoutingLift& lift : cache.Lifts)
+                own.Add(lift.TopRanks);
+            for (bool changed = true; changed;)
             {
-                for (u32 tier = 1; tier <= kTiers; ++tier)
+                changed = false;
+                for (i32 i = 0; i < cache.Lifts.Num(); ++i)
                 {
-                    if (lift.TopRanks[tier - 1] != 0)
-                        continue;
-                    for (const RoutingLift& onward : cache.Lifts)
+                    RoutingLift& lift = cache.Lifts[i];
+                    for (u32 tier = 1; tier <= kTiers; ++tier)
                     {
-                        if (onward.Bottom == lift.Top && &onward != &lift)
-                            lift.TopRanks[tier - 1] = static_cast<u8>(lift.TopRanks[tier - 1] | onward.TopRanks[tier - 1]);
+                        if (own[i][tier - 1] != 0)
+                            continue;
+                        u8 mask = lift.TopRanks[tier - 1];
+                        for (const RoutingLift& onward : cache.Lifts)
+                        {
+                            if (onward.Bottom == lift.Top && &onward != &lift)
+                                mask = static_cast<u8>(mask | onward.TopRanks[tier - 1]);
+                        }
+                        if (mask != lift.TopRanks[tier - 1])
+                        {
+                            lift.TopRanks[tier - 1] = mask;
+                            changed = true;
+                        }
                     }
                 }
             }

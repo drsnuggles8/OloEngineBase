@@ -29,8 +29,8 @@ Code: `Source/Kestrel/Guests/` (`KestrelGuests.h` is the API).
 | where | the node it decides at, the run it skis (with its start and end second), or the lift that holds it |
 | lateral | where across a run it skis, for presentation (#1863) |
 
-Snow quality and scenery are wants without an input yet: their terms join the utility when the snowpack
-(#1737) and scenery exist.
+Snow quality and scenery are wants without an input yet, so neither is in the record: #2021 adds them
+once the snowpack (#1737) gives runs a condition and the game says what scenery is.
 
 ## Arrivals and the day pass
 
@@ -62,7 +62,9 @@ station, scores every running lift it can reach by skiing safe runs:
 - plus its variety, unless the lift is one of the two it rode last.
 
 A lift is a candidate only if the guest reaches its bottom before the lifts close and can get home from
-its top: by safe runs, or by lifts it reaches before they close (G-05, G-14). With no candidate, it heads
+its top: by safe runs, or by lifts, at its own skiing speed, with 10 minutes to spare before they close
+(queues on the way home are not foreseen; G-05, G-14). A target already chosen is checked again the same
+way at every decision, and dropped when it fails. With no candidate, it heads
 home (`NoTerrain`, or `Closing` after the lifts close).
 
 **Which run toward it.** Among the safe runs leaving the node that bring the guest closer to the target
@@ -137,6 +139,7 @@ budget. `KestrelGuestsScale` runs the 1k rung in `Kestrel-Tests`.
 ## Open and not built
 
 - Every tunable above (EXP-05), the integer utility and its 8-point halving, unrated segments as black,
-  and the posted average wait as the information about lifts out of sight.
+  and the posted average wait as the information about lifts out of sight. The guest choice model in code
+  is a default, not a decision, like the [piste network model](piste-network.md).
 - Holiday guests and groups (G-01, G-04), needs and satisfaction (#1746), skill progression (#1859), the
   per-guest view and inspection (G-12), and a guest leaving a queue it has already joined (reneging).

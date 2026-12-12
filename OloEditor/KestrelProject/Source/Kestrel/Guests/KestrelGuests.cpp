@@ -89,6 +89,13 @@ namespace Kestrel::Guests
             return static_cast<u32>(std::max<u64>(1, static_cast<u64>(travel) * factor / 1'000));
         }
 
+        // A route's seconds for this guest: the table's typical skier, or longer for
+        // a slower one (lift rides do not slow down, so this errs on the safe side).
+        u64 SlowestOf(const Guest& guest, u32 seconds)
+        {
+            return std::max<u64>(seconds, SpeedTravel(guest, seconds));
+        }
+
         i32 TravelPoints(u64 seconds)
         {
             return static_cast<i32>(std::min<u64>(seconds * Tuning::kTravelPointsPerMinute / 60, 1'000));
@@ -121,9 +128,29 @@ namespace Kestrel::Guests
             return std::clamp(Tuning::kRunJoy + FitPoints(guest, rank), harder ? Tuning::kRunMisery : 0, Tuning::kRunJoy);
         }
 
-        void AddMood(Guest& guest, i32 delta)
+        void AddMood(Component& guests, Guest& guest, i32 delta)
         {
+            const u16 before = guest.Mood;
             guest.Mood = static_cast<u16>(std::clamp<i32>(static_cast<i32>(guest.Mood) + delta, 0, 1'000));
+            if (guest.Act != Activity::Departed)
+                guests.MoodSum = guests.MoodSum - before + guest.Mood;
+        }
+
+        // Moves a guest to `next`, keeping the derived counts (Census) current.
+        void SetActivity(Component& guests, Guest& guest, Activity next)
+        {
+            if (guest.Act == next)
+                return;
+            if (guest.Act != Activity::Departed)
+                --guests.Active[static_cast<u32>(guest.Act)];
+            if (next != Activity::Departed)
+                ++guests.Active[static_cast<u32>(next)];
+            else
+            {
+                guests.MoodSum -= guest.Mood;
+                ++guests.Departed;
+            }
+            guest.Act = next;
         }
 
         bool Recently(const Guest& guest, u64 lift)
@@ -141,8 +168,8 @@ namespace Kestrel::Guests
             const PisteNetwork::Network* Network = nullptr;
             const CalendarConfig& Config;
             KestrelRng& Rng;
-            TArray<i32> Utilities; // scratch
-            TArray<u32> Options;   // scratch
+            TArray<i32>& Utilities; // scratch, kept in the component
+            TArray<u32>& Options;
         };
 
         Component* FindWritable(Scene& scene)
@@ -178,19 +205,18 @@ namespace Kestrel::Guests
 
         void Depart(Context& context, Guest& guest, Departure reason)
         {
-            guest.Act = Activity::Departed;
+            SetActivity(context.Guests, guest, Activity::Departed);
             guest.Leaving = reason;
             ++context.Guests.LeftToday[static_cast<u32>(reason)];
-            ++context.Guests.Departed;
         }
 
         void StartSkiing(Context& context, Guest& guest, const RoutingSegment& segment, u64 at)
         {
-            guest.Act = Activity::Skiing;
+            SetActivity(context.Guests, guest, Activity::Skiing);
             guest.Where = segment.Id;
             guest.Since = at;
             guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
-            AddMood(guest, RunMood(guest, segment.Rank));
+            AddMood(context.Guests, guest, RunMood(guest, segment.Rank));
             ++context.Guests.Occupancy[segment.Id];
             PushWake(context.Guests, guest);
         }
@@ -199,7 +225,7 @@ namespace Kestrel::Guests
         {
             if (!Lifts::JoinAt(context.World, lift, guest.Id, LiftSkillOf(guest.Skill), at))
                 return false;
-            guest.Act = Activity::WithLift;
+            SetActivity(context.Guests, guest, Activity::WithLift);
             guest.Where = lift;
             guest.Target = lift;
             guest.Since = at;
@@ -235,7 +261,7 @@ namespace Kestrel::Guests
                     continue;
                 // A way home that needs a lift must reach it while lifts take riders.
                 const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : segment.Travel);
-                if (HomeBySkiing(cache, tier, home, segment.To) == kUnreachable && reached + any > close)
+                if (HomeBySkiing(cache, tier, home, segment.To) == kUnreachable && reached + SlowestOf(guest, any) > close)
                     continue;
                 context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
             }
@@ -263,12 +289,12 @@ namespace Kestrel::Guests
 
         // Whether a guest at the top of `lift` can still get home: down a run it
         // may ski, or by lifts that still take riders (G-05, G-14).
-        bool ReturnsFrom(const RoutingCache& cache, u32 tier, u32 home, const RoutingLift& lift, u64 atTop, u64 close)
+        bool ReturnsFrom(const Guest& guest, const RoutingCache& cache, u32 tier, u32 home, const RoutingLift& lift, u64 atTop, u64 close)
         {
             if (HomeBySkiing(cache, tier, home, lift.Top) != kUnreachable)
                 return true;
             const u32 any = HomeByAny(cache, tier, home, lift.Top);
-            return any != kUnreachable && atTop + any <= close;
+            return any != kUnreachable && atTop + SlowestOf(guest, any) + Tuning::kReturnMarginSeconds <= close;
         }
 
         // The recreational choice at `node`: which lift next, then which run toward it.
@@ -287,14 +313,28 @@ namespace Kestrel::Guests
                 const auto known = std::lower_bound(cache.Lifts.begin(), cache.Lifts.end(), guest.Target, [](const RoutingLift& lift, u64 key)
                                                     { return lift.Id < key; });
                 i32 target = known != cache.Lifts.end() && known->Id == guest.Target ? static_cast<i32>(known - cache.Lifts.begin()) : -1;
+                // Whether lift `index` is still worth heading for: reached before the
+                // lifts close, and home again from its top (G-05, G-14). `wait` is
+                // what the guest expects there (G-08).
+                const auto feasible = [&](u32 index, u64& wait)
+                {
+                    const RoutingLift& lift = cache.Lifts[static_cast<i32>(index)];
+                    const Lifts::Lift* record = LiftRecord(context, lift.Id);
+                    const u32 ski = SkiToLift(cache, tier, index, node);
+                    if (!record || ski == kUnreachable || lift.TopRanks[tier - 1] == 0)
+                        return false;
+                    const u64 arrive = at + SpeedTravel(guest, ski);
+                    wait = lift.Bottom == node ? Lifts::WaitEstimateSeconds(context.World, *record) : Lifts::AverageWaitSecondsToday(*record);
+                    return arrive < close && ReturnsFrom(guest, cache, tier, home, lift, arrive + wait + lift.Ride, close);
+                };
+                u64 expected = 0;
                 bool keep = target >= 0 && guest.Target != refused[0] && guest.Target != refused[1] &&
-                            SkiToLift(cache, tier, static_cast<u32>(target), node) != kUnreachable;
+                            feasible(static_cast<u32>(target), expected);
                 const bool atTarget = keep && cache.Lifts[target].Bottom == node;
                 if (atTarget)
                 {
                     const Lifts::Lift* record = LiftRecord(context, guest.Target);
-                    keep = record && Lifts::WaitEstimateSeconds(context.World, *record) <=
-                                         static_cast<u64>(Lifts::AverageWaitSecondsToday(*record)) + Tuning::kSurpriseSeconds;
+                    keep = expected <= static_cast<u64>(Lifts::AverageWaitSecondsToday(*record)) + Tuning::kSurpriseSeconds;
                 }
                 if (!keep)
                 {
@@ -306,20 +346,11 @@ namespace Kestrel::Guests
                     {
                         const u32 index = cache.ReachLifts[static_cast<i32>(i)];
                         const RoutingLift& lift = cache.Lifts[static_cast<i32>(index)];
-                        if (lift.Id == refused[0] || lift.Id == refused[1] || lift.TopRanks[tier - 1] == 0)
+                        u64 wait = 0;
+                        if (lift.Id == refused[0] || lift.Id == refused[1] || !feasible(index, wait))
                             continue;
-                        const Lifts::Lift* record = LiftRecord(context, lift.Id);
-                        if (!record)
-                            continue;
-                        const u64 arrive = at + SpeedTravel(guest, SkiToLift(cache, tier, index, node));
-                        if (arrive >= close)
-                            continue;
-                        // G-08: the queue it can see where it stands; the posted
-                        // average wait for every other lift.
-                        const u64 wait = lift.Bottom == node ? Lifts::WaitEstimateSeconds(context.World, *record) : Lifts::AverageWaitSecondsToday(*record);
-                        if (!ReturnsFrom(cache, tier, home, lift, arrive + wait + lift.Ride, close))
-                            continue;
-                        const i32 utility = TerrainFit(guest, lift.TopRanks[tier - 1]) - TravelPoints(arrive - at) - WaitPoints(guest, wait) +
+                        const u64 skiing = SpeedTravel(guest, SkiToLift(cache, tier, index, node));
+                        const i32 utility = TerrainFit(guest, lift.TopRanks[tier - 1]) - TravelPoints(skiing) - WaitPoints(guest, wait) +
                                             (Recently(guest, lift.Id) ? 0 : static_cast<i32>(guest.Variety));
                         context.Utilities.Add(utility);
                         context.Options.Add(index);
@@ -337,7 +368,7 @@ namespace Kestrel::Guests
                     {
                         if (atTarget)
                             ++context.Guests.DivertedToday;
-                        else if (target < 0 || SkiToLift(cache, tier, static_cast<u32>(target), node) == kUnreachable)
+                        else if (guest.Target != refused[0] && guest.Target != refused[1])
                             ++context.Guests.ReroutedToday;
                     }
                     guest.Target = chosenId;
@@ -437,7 +468,7 @@ namespace Kestrel::Guests
                 Depart(context, guest, Departure::Recovered);
                 return;
             }
-            guest.Act = Activity::Deciding;
+            SetActivity(context.Guests, guest, Activity::Deciding);
             guest.Where = segment->To;
             guest.Since = at;
             Decide(context, guest, at);
@@ -457,7 +488,7 @@ namespace Kestrel::Guests
                     continue;
                 const PisteNetwork::Segment* line = SegmentOf(context, handoff.Lift);
                 const u64 joined = guest->Since;
-                guest->Act = Activity::Deciding;
+                SetActivity(context.Guests, *guest, Activity::Deciding);
                 guest->Since = handoff.At;
                 guest->WakeAt = handoff.At;
                 switch (handoff.Kind)
@@ -473,13 +504,13 @@ namespace Kestrel::Guests
                         const u64 ride = record ? Lifts::RideSecondsOf(context.World, *record).value_or(0) : 0;
                         const u64 wait = handoff.At - std::min(handoff.At, joined + ride);
                         if (wait > Tuning::kToleratedWaitSeconds)
-                            AddMood(*guest, -static_cast<i32>(std::min<u64>((wait - Tuning::kToleratedWaitSeconds) * guest->Patience / 1'200, 1'000)));
+                            AddMood(context.Guests, *guest, -static_cast<i32>(std::min<u64>((wait - Tuning::kToleratedWaitSeconds) * guest->Patience / 1'200, 1'000)));
                         break;
                     }
                     case Lifts::HandoffKind::TurnedAway:
                         guest->Where = line ? line->From : 0;
                         ++context.Guests.TurnedAwayToday;
-                        AddMood(*guest, -static_cast<i32>(Tuning::kTurnedAwayMood));
+                        AddMood(context.Guests, *guest, -static_cast<i32>(Tuning::kTurnedAwayMood));
                         break;
                     case Lifts::HandoffKind::Fell:
                         // #2015 (D-19): a fallen rider is back at the bottom station,
@@ -499,7 +530,8 @@ namespace Kestrel::Guests
         void Arrive(Context& context, u64 start, u32 seconds)
         {
             Component& guests = context.Guests;
-            if (guests.Sources.IsEmpty() || Calendar::PhaseAt(start, context.Config) != OperatingPhase::LiftsOpen)
+            // Any open second of the tick counts: the opening need not lie on the tick grid.
+            if (guests.Sources.IsEmpty() || Calendar::PhaseSecondsBetween(start, start + seconds, context.Config).LiftsOpen == 0)
                 return;
             const u64 day = start - start % kSecondsPerDay;
             const u64 open = day + context.Config.LiftsOpenSecond;
@@ -519,7 +551,8 @@ namespace Kestrel::Guests
                     KestrelRng& rng = context.Rng;
                     // A fixed sequence of draws per visitor, whatever the price.
                     const u32 roll = rng.UniformU32(100);
-                    const u32 band = roll < source.BeginnerPercent ? 0u : roll < source.BeginnerPercent + source.IntermediatePercent ? 1u : 2u;
+                    const u32 band = roll < source.BeginnerPercent ? 0u : roll < source.BeginnerPercent + source.IntermediatePercent ? 1u
+                                                                                                                                     : 2u;
                     Guest guest;
                     guest.Skill = static_cast<u16>(Tuning::kSkillBands[band] + rng.UniformU32(Tuning::kSkillBands[band + 1] - Tuning::kSkillBands[band]));
                     guest.Challenge = static_cast<i16>(static_cast<i32>(rng.UniformU32(2 * Tuning::kChallengeSpread + 1)) - Tuning::kChallengeSpread);
@@ -546,6 +579,8 @@ namespace Kestrel::Guests
                     guest.Since = at;
                     guest.WakeAt = at;
                     guests.Present.Add(guest);
+                    ++guests.Active[static_cast<u32>(Activity::Deciding)];
+                    guests.MoodSum += guest.Mood;
                     ++guests.ArrivedToday;
                     PushWake(guests, guest);
                 }
@@ -585,7 +620,7 @@ namespace Kestrel::Guests
                     guests.Present[kept++] = guests.Present[i];
             }
             guests.Present.SetNum(kept, EAllowShrinking::No);
-            guests.Departed = 0;
+            Recount(guests);
             guests.Wakes.Reset();
             guests.Occupancy.clear();
             for (const Guest& guest : guests.Present)
@@ -632,8 +667,8 @@ namespace Kestrel::Guests
             if (!guests)
                 return;
             RefreshRouting(scene, guests->Routing, start);
-            Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config,
-                             Simulation::Rng(scene, RngDomain::Guests), {}, {} };
+            Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities,
+                             guests->ScratchOptions };
             TakeHandoffs(context);
             Arrive(context, start, seconds);
             const u64 end = start + seconds;
@@ -979,7 +1014,7 @@ namespace Kestrel::Guests
         return -std::abs(challenge - wanted) / static_cast<i32>(Tuning::kFitStep);
     }
 
-    Census CensusOf(const KestrelGuestsComponent& guests)
+    Census CountGuests(const KestrelGuestsComponent& guests)
     {
         Census census;
         for (const Guest& guest : guests.Present)
@@ -1002,6 +1037,25 @@ namespace Kestrel::Guests
             census.MoodSum += guest.Mood;
         }
         return census;
+    }
+
+    Census CensusOf(const KestrelGuestsComponent& guests)
+    {
+        Census census;
+        census.Deciding = guests.Active[static_cast<u32>(Activity::Deciding)];
+        census.Skiing = guests.Active[static_cast<u32>(Activity::Skiing)];
+        census.WithLifts = guests.Active[static_cast<u32>(Activity::WithLift)];
+        census.Present = census.Deciding + census.Skiing + census.WithLifts;
+        census.MoodSum = guests.MoodSum;
+        return census;
+    }
+
+    void Recount(KestrelGuestsComponent& guests)
+    {
+        const Census census = CountGuests(guests);
+        guests.Active = { census.Deciding, census.Skiing, census.WithLifts };
+        guests.MoodSum = census.MoodSum;
+        guests.Departed = static_cast<u32>(guests.Present.Num()) - census.Present;
     }
 
     const KestrelGuestsComponent* Find(const Scene& scene)

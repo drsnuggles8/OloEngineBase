@@ -102,6 +102,9 @@ namespace Kestrel::Guests
         // Diversion: at its target's bottom station a guest chooses again only when
         // the queue it sees is this much longer than the wait the lift posts.
         inline constexpr u32 kSurpriseSeconds = 5 * 60;
+        // A guest plans to be home this long before the lifts close when a lift
+        // is on its way home (queues on the way are not foreseen).
+        inline constexpr u32 kReturnMarginSeconds = 10 * 60;
         // Crowding: points on a run at or above its capacity.
         inline constexpr u32 kCrowdedPoints = 8;
         // Skiing speed: a guest takes TravelSeconds x (kSlowest - skill x kSpeedSlope / 1000) / 1000.
@@ -170,7 +173,12 @@ namespace Kestrel::Guests
         u32 WithLifts = 0;
         u64 MoodSum = 0;
     };
+    // From the counts the module keeps as guests change: no scan.
     [[nodiscard]] Census CensusOf(const KestrelGuestsComponent& guests);
+    // The same, counted guest by guest (the fixture checks the two agree).
+    [[nodiscard]] Census CountGuests(const KestrelGuestsComponent& guests);
+    // Recomputes the kept counts from the records (after a load or a direct edit).
+    void Recount(KestrelGuestsComponent& guests);
 
     // The Kestrel.Guests digest section (deterministic-core.md).
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);

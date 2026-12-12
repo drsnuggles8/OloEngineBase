@@ -27,8 +27,9 @@
 // unloads its line at once (wind holds and breakdowns with riders on the line
 // are #1864's).
 //
-// Riders join through Join (the seam guests, #1745, will use) or through the
-// test rider source (Kestrel.Test.SetLiftDemand), which stands in for guests.
+// Riders join through JoinAt (the seam guests, #1745, use; Join is the same at
+// the clock's Now), or through the test rider source (Kestrel.Test.SetLiftDemand)
+// in tests and fixtures. Guest riders are handed back through GuestHandoffs.
 //
 // The contract (commands, views, refusals, save and digest) is written up in
 // OloEditor/KestrelProject/docs/gameplay/lifts.md.

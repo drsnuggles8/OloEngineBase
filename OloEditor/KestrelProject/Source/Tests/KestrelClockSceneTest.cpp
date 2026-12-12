@@ -910,11 +910,13 @@ namespace Kestrel::Tests
             guest.Mood = 700;
             guests.Present.Add(guest);
             guests.NextSerial = 2;
+            Guests::Recount(guests);
             ++guests.Revision;
             RunFrames(1);
             EXPECT_NE(indicators.GetComponent<UITextComponent>().m_Text.find("Guests 1   |"), std::string::npos)
                 << indicators.GetComponent<UITextComponent>().m_Text;
             guests.Present.Reset();
+            Guests::Recount(guests);
             ++guests.Revision;
             RunFrames(1);
         }

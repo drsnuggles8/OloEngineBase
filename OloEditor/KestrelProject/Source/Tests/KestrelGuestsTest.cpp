@@ -117,7 +117,7 @@ namespace Kestrel::Tests
         // A world that starts at 00:00 on Monday 6 January 1958 (in the ski season,
         // late enough for every 1950-65 lift type), with every lift technology
         // researched and the test-only staffing policy.
-        void StartWorld(Scene& scene)
+        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             terrain.AddComponent<TerrainComponent>();
@@ -128,6 +128,8 @@ namespace Kestrel::Tests
             clock.StartYear = 1958;
             clock.StartMonth = 1;
             clock.StartDay = 6;
+            clock.TickSeconds = tickSeconds;
+            clock.LiftsOpenMinute = openMinute;
             scene.PrepareNewGameWorld({});
             auto& started = Clock::Ensure(scene);
             started.Pacing.Speed = 0;
@@ -257,11 +259,18 @@ namespace Kestrel::Tests
             return left;
         }
 
-        // Every arrival is on the mountain or has left for a counted reason.
+        // Every arrival is on the mountain or has left for a counted reason, and
+        // the counts the module keeps agree with its records.
         void ExpectConserved(const Scene& scene)
         {
             const auto& guests = GuestsOf(scene);
-            EXPECT_EQ(guests.ArrivedToday, G::CensusOf(guests).Present + LeftTotal(guests));
+            const auto census = G::CensusOf(guests);
+            const auto counted = G::CountGuests(guests);
+            EXPECT_EQ(guests.ArrivedToday, census.Present + LeftTotal(guests));
+            EXPECT_EQ(census.Present, counted.Present);
+            EXPECT_EQ(census.Skiing, counted.Skiing);
+            EXPECT_EQ(census.WithLifts, counted.WithLifts);
+            EXPECT_EQ(census.MoodSum, counted.MoodSum);
         }
 
         // The guest riders in each lift's queue and line, by lift.
@@ -358,8 +367,7 @@ namespace Kestrel::Tests
                            ++skiing;
                            if (mountain.RankOf(guest.Where) > G::TierOf(guest.Skill))
                                ++unsafe;
-                       }
-                   });
+                       } });
 
         EXPECT_GT(skiing, 1'000u) << "guests skied all morning";
         EXPECT_EQ(unsafe, 0u) << "no guest ever skied a run rated above what its skill allows";
@@ -400,8 +408,7 @@ namespace Kestrel::Tests
                        {
                            if (guest.Act == G::Activity::Skiing && guest.Where == 301)
                                before.insert(guest.Id);
-                       }
-                   });
+                       } });
         ASSERT_GT(before.size(), 10u) << "both runs carry skiers while open";
 
         Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 1, 0 });
@@ -418,8 +425,7 @@ namespace Kestrel::Tests
                                ++started;
                            if (guest.Where == 302 && guest.Since >= closed)
                                ++alternative;
-                       }
-                   });
+                       } });
         EXPECT_EQ(started, 0u) << "no guest starts down the closed run";
         EXPECT_GT(alternative, 0u) << "the open run carries them instead";
         EXPECT_EQ(GuestsOf(*m_Scene).Occupancy.count(301), 0u) << "the skiers already on it finished";
@@ -453,6 +459,45 @@ namespace Kestrel::Tests
         ASSERT_GT(guests.RidesToday, 1'000u);
         EXPECT_LE(guests.RunsToday, 3 * guests.RidesToday + guests.ArrivedToday) << "no guest wanders between the base area and the lifts";
         RecordProperty("runs_per_ride", std::format("{:.2f}", static_cast<f64>(guests.RunsToday) / static_cast<f64>(guests.RidesToday)));
+        ExpectConserved(*m_Scene);
+    }
+
+    // A day's visitors all arrive when the opening is off the tick grid: the tick
+    // that holds the opening counts its open seconds.
+    TEST_F(KestrelGuests, AllOfADaysVisitorsArriveWhenTheOpeningIsOffTheTickGrid)
+    {
+        StartWorld(*m_Scene, 900, 8 * 60 + 31);
+        (void)ThreeLifts(*m_Scene);
+        Arrivals(*m_Scene, 300);
+        RunUntil(*m_Scene, At(13));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(guests.ArrivedToday + guests.DeclinedToday, 300u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // A lift whose top only transfers to further lifts serves what they serve, in
+    // a chain of any length and whatever the lifts' IDs: here the only lift from
+    // the base area (101) leads through 102 and 103 to the one run.
+    TEST_F(KestrelGuests, AChainOfTransferLiftsServesTheTerrainAtItsEnd)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 50'000);
+        mountain.Node(12, 20'000, 90'000);
+        mountain.Node(13, 20'000, 130'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Lift(102, 11, 12, "kestrel.lift.double_chair");
+        mountain.Lift(103, 12, 13, "kestrel.lift.double_chair");
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 13, 10, 600, 1);
+        Arrivals(*m_Scene, 200);
+        RunUntil(*m_Scene, At(11));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->BoardedToday, 0u);
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 103)->BoardedToday, 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::NoTerrain)], 0u) << "the base lift is offered";
         ExpectConserved(*m_Scene);
     }
 
@@ -563,8 +608,7 @@ namespace Kestrel::Tests
                        {
                            if (guest.Act == G::Activity::Skiing && guest.Where == 302 && guest.Since >= At(16, 30))
                                ++inValleyAfterClose;
-                       }
-                   });
+                       } });
         const auto& guests = GuestsOf(*m_Scene);
         EXPECT_EQ(G::CensusOf(guests).Present, 0u) << "every day visitor went home";
         EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 0u) << "nobody was stranded";
@@ -639,6 +683,27 @@ namespace Kestrel::Tests
             RunUntil(*scene, At(15));
         EXPECT_NE(StateDigest::Compute(*restored), before);
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    // A save from before guests (#1745) has no guest block, like one made in a
+    // world that never had guests: it loads with no guests and takes arrivals after.
+    TEST_F(KestrelGuests, ASaveFromBeforeGuestsLoadsWithNoGuestsAndTakesArrivalsAfter)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        RunUntil(*m_Scene, At(8));
+        ASSERT_EQ(G::Find(*m_Scene), nullptr);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(G::Find(*restored), nullptr);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        Arrivals(*restored, 300);
+        RunUntil(*restored, At(11));
+        EXPECT_GT(GuestsOf(*restored).ArrivedToday, 0u);
+        EXPECT_GT(GuestsOf(*restored).RidesToday, 0u);
     }
 
     // D-6: a guest block from another format, or one this module could not have

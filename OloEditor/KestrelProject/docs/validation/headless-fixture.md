@@ -190,7 +190,8 @@ The report's `metrics.guests` holds the guests present and their peak, by activi
 declines, departures by reason, runs, rides, diversions, reroutes, turned-away queues, revenue against
 the ledger's `PassSales`, average mood and the network's size; `metrics.guests_by_hour` the guests out
 at each full hour. Invariants within the first day: `guests_conserved` (every arrival is out or left
-for a counted reason), `guests_with_lifts_placed` (every guest with a lift is in that lift's queue or
+for a counted reason), `guest_counts_consistent` (the counts the module keeps as guests change agree
+with a count of the records), `guests_with_lifts_placed` (every guest with a lift is in that lift's queue or
 line, and the lifts hold no other guest), `guest_revenue_posted`, `guest_peak_reached` and the lifts'
 `lift_costs_posted`. The CPU per simulated hour is `performance.cpu_seconds` over the run's simulated
 hours. `KestrelGuestsScale` runs the 1k rung inside `Kestrel-Tests`.
