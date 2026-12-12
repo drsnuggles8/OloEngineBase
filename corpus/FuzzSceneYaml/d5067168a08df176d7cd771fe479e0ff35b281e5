@@ -1,0 +1,32 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnessty: Ÿ123e
+    Entities:
+  - Entity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y      E     LaCapsuleCollider3DComponentonenntity: 1235
+    MaterialComprnent:
+      E  erialComponent:
+      E    paemempties:
+  - EntiRoughnessty: 123e
+    Entities:
+  - Entity: 0617
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   yled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y      E     LeCollider3DComponentonennt   E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L q  WiddDebugdisã|paemempone Enablåd:nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent:
+      E   yeColliÿÿÿÿ y   L a  WiddDebugdisc|paemempone Enablåd:nÿÿÿÿÿÿÿÿÿÿtiRoughnessty: 123ue
+    Entities:
+  - Entity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y      E     LaCapsuleCollider3DComponentonenntity: 1235
+    MaterialComprnent:
+      E  erialComponent:
+y   /@ne: {ing}

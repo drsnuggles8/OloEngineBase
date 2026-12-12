@@ -1,0 +1,23 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Vÿÿÿÿÿÿÿÿÿÿÿÿÿ Entity: 1236
+ØØØØØØØØØØØØØØØØØØØØØØ  FoliageComponent:
+  ØØØ    EnablugDisplacemenØ ersion: 2
+Entities:
+  - Entity: 1236
+    ity: 2472
+
+  - Entity: 1236
+    TerrainComponent:
+       - N- Entity:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿled: prue
+    555555555555555555555555555555555555555555555555555555555555555  L  -- N4 N4YAML9ExceptionE Entity: 1236
+    StructuralNodeComponent:
+    FoliageInteractionComponent: 1236TilemapComponent36
+    TerrainComponent:
+      Enabled: t×
+      Layers:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ^ÿÿÿ Entity: 2472
+ØØØØØØØØØØØØØØØØØØØØØØ  FoliageComponent:
+  ØØØ    EnablugDisplacemenØ $     -nt:t: tru treu
+e

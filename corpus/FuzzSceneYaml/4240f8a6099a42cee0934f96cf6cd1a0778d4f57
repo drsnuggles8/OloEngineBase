@@ -1,0 +1,25 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponentMaterL a  WindDebugd   E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay       - Namty: 36
+    L     - Namty: 36
+    AudioListenerComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCVeÿÿXrngleersion: 2-EntEities:ion( 2
+Entities:
+  - Entity: 1236
+ 
+    STilemapComponent     Wintities:
+  - Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Na|paemempememponš‘t:
+      Enabled: true
+    Entÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay ‡‡ÿÿÿô‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡  n    E     ememponent:
+      : Layent:
+        - Name:

@@ -1,0 +1,19 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTarget½ßßßßßÜœnabled: true
+  
+  - Entity: 1235
+    IKTargetComponcEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔuÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTarge:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    DestructibleComponent: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+ÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔgeC am

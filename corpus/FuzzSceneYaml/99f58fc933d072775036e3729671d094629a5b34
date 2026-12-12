@@ -1,0 +1,9 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entities:
+  - Entity: 1235
+    FluidComponent:
+      EUIm1235
+    MaterialComponent:
+      MaterialKind:

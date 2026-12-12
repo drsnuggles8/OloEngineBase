@@ -1,0 +1,23 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entit - N         ﬂPrefabComponent    WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranÁWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -0
+          WindLeafWeight: 2
+          WindDebugDi   ﬂﬂﬂﬂﬂt: 2
+          ClumpScaleInfluence:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranÁWeight: -2
+          WindStiffness: .nan
+          WindBranhWeight:d: 3
+Entities:
+  - Entiﬂﬂﬂty

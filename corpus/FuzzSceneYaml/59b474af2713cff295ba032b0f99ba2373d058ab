@@ -1,0 +1,120 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponent*MaterL a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   L a  WindDebugdis     En  E     E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled:BuoyancyComponents:
+        - Namty: 35
+    t   L     - Namty: 73
+    InstancedMeshComponent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 36
+    L     - Namty: 36
+    AudioListenerCompon™nt:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    DiscoveryReadoutComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTŸƒgetComponeEntity: 4005
+    ÿÿÿÿÿÿÿÿGroEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+      mponeEntityeC‘    IKTat:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilenstancedMeshComponent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿPhasÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay ontainerComponentMaterL a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   L a  WindDebugdis     En  E     E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  PindDebugdisc|paemempemempoÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  PindDebugdisc|paemempememponent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled:BuoyancyComponents:
+        - Namty: 35
+    t   NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     LerR1spawnComponentgdisc|paememponent:
+    àáEnabererCon  E   y   L a  Win    WindDëbugdisc|paememponent:
+      En  E   y   L a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§nent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entÿ     LerRespawnCled: true
+    Entitie§§§  L     - Namty: 73
+    InstancedMeshComponent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 36
+    L     - Namty: 36
+    AudioListenerCompon™nt:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    DiscoveryReadoutComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTŸƒgetComponeEntity: 4005
+    ÿÿÿÿÿÿÿÿGroEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled:BuoyancyComponents:
+        - Namty: 35
+    t   L     - Namty: 73
+    InstancedMeshComponent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 36
+    L     - Namty: 36
+    AudioListenerCompon™nt:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    DiscoveryReadoutComponent:
+  - Entity: 136
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTŸƒgetComponeEntity: 4005
+    ÿÿÿÿÿÿÿÿGroEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+      mponeEntityeC‘    IKTat:ent     Wintities:
+  - Entity: 1236
+    FoliageCTi   t:
+      E     emeName:

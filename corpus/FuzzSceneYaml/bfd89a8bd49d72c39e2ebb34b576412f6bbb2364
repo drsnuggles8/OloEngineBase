@@ -1,0 +1,6 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entytyin
+  - Entity: 1236
+    MeshComponent

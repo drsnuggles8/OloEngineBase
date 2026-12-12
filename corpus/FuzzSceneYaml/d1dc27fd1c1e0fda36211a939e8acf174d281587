@@ -1,0 +1,31 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTarget: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÐÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTa†getComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    LightProbeVolumeComponent:
+      œnabÌled: true
+  
+  - Entity:htComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔTargeetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    LightProbeVolumeComponent:
+      œnabÌled: truÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ%ÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled:ÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ®ÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔgeC am

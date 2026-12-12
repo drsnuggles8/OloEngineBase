@@ -1,0 +1,55 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Mate NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿWindBrÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿAnimalPathComponentÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentgdisc|paememponent:
+    àáEnabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCont:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§\XXX§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§nent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entÿ     LerRespawnCled: true
+    Entitie§§§§§§§§§§§§§§§§§§§§§leComponent:
+    Playe*rRigComponent:
+  - Entity: 1237
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentgdisc|paememponent:
+    àáEnabled: true
+    Entiti   E  åßÿÿÿÿÿÿÿÿÿ Lay    En  E   y   L a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§í§§§§§§§§§§leComponent:
+    Playe*rRigComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§ghtComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  §§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§nent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entÿ     LerRespawnCled: true
+    Entitie§§§§§§§§§§§§§§§§§§§§§leComponent:
+    Playe*rRigComponent:
+  - Entity: 1237
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ ememponent:
+      : Layent:
+        - Name:

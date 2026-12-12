@@ -1,0 +1,50 @@
+Scene: Wind-¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡UIProgressBarComponent‡‡‡  ‡‡ities:
+  - Entity: 1218
+ 
+    UICanrasComponent:
+    ‡‡‡‡‡…‡      Enaabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ%ÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntétytéty: 1235
+    LightProbeVolumeComponent:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ  SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ‘’pnt:
+     :
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡PickVolumesComponent‡‡‡‡‡‡‡‡ ‡‡‡‡‡sComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 4561
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡.‡‡‡‡‡‡‡‡‡  ng}

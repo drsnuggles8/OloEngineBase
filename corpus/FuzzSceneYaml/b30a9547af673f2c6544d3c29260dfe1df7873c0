@@ -1,0 +1,70 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemCÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    UIInputFieldComponent:
+      En    UIInputFieldComponent:
+    0 Enabled:ompo)nent:
+        
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - EntityponeEntity: 4005
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidCompone    t     Wintities:
+  - Entity: 1236
+    UIInputFieldComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    Terrant:
+  - Entity: 2472
+    Fo››››››››››››››››››››››››››››››››nt:
+            Wantiti,s:
+  - Entity    FoliageComponent:
+           Lay    WindDebugDisclepmaent:ent     Wintities:
+  - Entity: 1236
+    UIInputFieldComponent:
+      Enabled:ompo)nent:
+        
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››: 1236
+    LuaScriptComponentCinematicComponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    ntity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    Folia  L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Na|pa    Entÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ      Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    UIInputFieldComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: tcComponenrue
+      Layers:
+        - Na|paemempemempo111111111111111111111111111111111111111111111111nent:
+      Enabled: true
+    Entÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay ‡‡ÿÿÿô‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡  n    E     ememponent:
+      : Layent:
+        - Name:

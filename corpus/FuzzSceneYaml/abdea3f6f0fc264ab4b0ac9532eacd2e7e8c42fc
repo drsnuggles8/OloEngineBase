@@ -1,0 +1,55 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity:omponent:
+      E     Lay    WindDebugdisc|paememponent:
+      Eled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    /  E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿebugdisc|pa      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCompööööööööööööööööööööööööonent:
+      E  omponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDAensityLodFadeFractionind
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDeb: 4005
+    GroomLodComponent:
+      EnablComponÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent05
+    BuoyancyComponent:
+    ugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo››››››™›››››››››››ty: 1236
+    TilemapComponent:
+    àßºà Ragdoity: 1236
+    LuaScriptComponent:
+      Enabled: true
+      Layers:
+    ÿÿÿÿÿ     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿy onent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ™i“ 4ø - En?tity*ÿÿÿòûÖ - Ene ÿy ÿaLÿ    t:
+      E     emem      Layers:
+        - : Layent:
+        - Name:

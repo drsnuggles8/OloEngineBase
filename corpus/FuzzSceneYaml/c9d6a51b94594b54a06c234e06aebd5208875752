@@ -1,0 +1,51 @@
+Scene: WinzFûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûªûûûd¬z
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    LODGtity: 1236
+    Fiegolaÿÿÿÿÿÿÿÿÿÿÿÿÿÿudeers:
+        - Namty: 37
+    L     - Namty: 36
+    AudioListenerComponent:
+  - Entity: 1236
+    CloudscapeComponent: 72
+    L     - Namty:Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity:omponent:
+      E     Lay    WindDebugdisc|paememponent:
+      Eled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    /  E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿebugdisc|pa      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E  omponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliageComûÿÿÿnt:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDAensityLodFadeFractionind
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Nemponent:
+      Enabled: true
+    2ntities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      

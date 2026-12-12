@@ -1,0 +1,30 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 9991
+    FoliageComponent:
+    Entnent:
+    Player$igComponent:
+  - Entity: 4944
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingCompnentd: true
+      Layers:
+        -  - Entity: 4944
+    TilemapComponent:
+      E- ntnent:
+    Player$igComponent:
+  - Entity: 4944
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingCompnentd: true
+      Layers:
+        -  - Entity: 4944
+    TilemapComponent:
+      E  RagdollCom$onent:
+      EnableRetargetingCompnentd: true
+      Layers:
+        - N   : 4944
+    TilemapComponent:
+      E  RagdollCom$onent:
+ôÿÿÿ  EnableRetargeti {ing}

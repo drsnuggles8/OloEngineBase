@@ -1,0 +1,14 @@
+Scene: WindFujz
+Version: 2
+Entities:
+  - Ennt:
+       00000000000000000000 ponent: 1236
+    Til%emapComponeomponent:
+      E àßºàÿWindStiffnessÿÿÿdoityŸ:
+  - Entity: 6610
+    Fo››››››™››››ž››››››ty: 1236
+    UIIm@ageCompnent:
+    MeshComponent: 1235
+    LuaScript:
+      Enabled: true
+    Lay   /@ne: {ing}

@@ -1,0 +1,11 @@
+Scene: Wizz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:
+          WindLeafWeight: 2
+    #  ment: true
+nne: {inÿÿÿÿg}

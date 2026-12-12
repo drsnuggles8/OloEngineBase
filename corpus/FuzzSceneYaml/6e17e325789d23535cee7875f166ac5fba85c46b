@@ -1,0 +1,90 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialCobugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    Materiÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿonent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    Materiÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿaememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Enti Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacemet:
+      Enabled: true
+      Layers:
+      abled: true
+      Layers:mprnent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Enti Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+        Enabled:±true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+      Enablei: true
+      
+      EnableiG    Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOv     Layers:
+      aÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿaememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Enti Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacemet:
+      Enabled: true
+      Layers:
+      abled: true
+      Layers:mprnent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Enti Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+        Enabled:±true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+      Enablei: true
+      
+      EnableiG    Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOv     Layers:
+      abled: true
+      Layers:
+        - : Layers:
+        - Name:

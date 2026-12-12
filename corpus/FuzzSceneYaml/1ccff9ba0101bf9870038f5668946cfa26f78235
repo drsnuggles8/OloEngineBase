@@ -1,0 +1,8 @@
+Scene: WAnimalPanz
+Version: 2
+Entities:
+  - Entity: 7974
+    TilemapComponent:
+      Ebled: true
+      Layers:
+        - Nam7Spee

@@ -1,0 +1,34 @@
+Scene: WindF¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{  - Entyty: 1236
+ 
+    LODGroupComponent:
+      Enabled:36
+    AudioListenerComponent:
+  - Entity: 1236
+    Fponene  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      ÿÿÿÿÿÿLayers:
+        - Namty: 72
+    L     - Namty: 36
+    AudioListenerComponent:
+  - Entity: 1236
+    Fponene  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+    ¯ Layers:
+     oliageComponenôÿÿÿÿ™ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ¿ÿÿÿÿÿÿÿ:
+     
+    L     - Namty: 57
+    Instanc   Layers:
+        - Namty: 72
+    L     - Namty: 36
+    AudioListenerComponent:
+  - Entity: 12
+    ¯ Layers:
+        - Namty: 36
+    L     - Namty: 36
+    Lo{{{{{{{{acement: true
+nne: {ing}

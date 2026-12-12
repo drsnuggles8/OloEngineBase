@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Vebsion: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+   
+  - Entity: 1235
+    Fponent:
+      Enabled: true
+    es:ú  m Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+
+      Enablei: true
+    RRRRRRRRRRRRRScene: WindFuzz
+Version: 2
+Ey

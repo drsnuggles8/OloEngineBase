@@ -1,0 +1,68 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialCobugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialComponeialCobugdisc|paememponent:
+      Enabled: truE
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    Materia  Enay: 1235
+    MaterialComponent:
+    MaterialComponeialCobugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    PhaseComponent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCo  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      Enabled: true
+      Layer3:
+      abled: true
+      Layers:mprnent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: tr1ue
+    Entities:
+  - Entity: 1235
+    MaterialCo  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      Enabled: true
+      Layers:
+      abled: true
+      Layers:
+        - : Layers:
+      m a  N-e:

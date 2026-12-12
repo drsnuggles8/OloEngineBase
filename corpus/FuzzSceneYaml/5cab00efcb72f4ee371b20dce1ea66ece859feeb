@@ -1,0 +1,107 @@
+Scene: Wi.dFuzz
+Version: 2
+Entities:
+  - E: 1235
+    Fo›››››››››››››››››››››››››››››››››››››››››››››››››››p›››››››››››› l        Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+    :
+  - Entity: 1236
+    FogVolumeComponent:
+      En››››››››p››››››››››››         Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  Lay  ››         Wi››         Wintities:
+  - Entity: 1236
+    FogVolumeComponent: 
+     En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  Lay  ››         Wi››         Wintities:
+  - Entity: 1236
+    FogVolumeCïmponent:
+      En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  LuaScript   Wintities:
+  - Entity: 2472
+    FogVolumeComponent:
+    ››››››››››››››››››››››››››››››››››››››p››››››››››olumeComponSpotLightComponent›››››››››››››››››››››››››››››p›t:
+      Enabled: true
+    es:ú  m Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+
+      Enablei: true
+      L        Wintities:
+  - Entity: 1236
+    FogVolumeComopnent:
+      En  Enabsedÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVoluÿÿÿÿÿÿB  Lay  ››         Wi››         WintÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  Lay  ››         Wi››         Wintities:
+  - Entity: 1236
+    FogVolumeCompo :
+  - Entity: 1236
+    FogVolumeComponent:
+      En››››››››p››››››››››››         Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  Lay  ››         Wi››         Wintities:
+  - Entity: 1236
+    FogVolumeComponent: 
+     En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  Lay  ››         Wi››         Wintities:
+  - Entity: 1236
+    FogVolumeCïmponent:
+      En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  LuaScript   Wintities:
+  - Entity: 2472
+    FogVolumeComponent:
+    ››››››››››››››››››››››››››››››››››››››p››››››››››olumeComponSpotLightCompnt: 
+     En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  Lay  ››         Wi››         Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  LuaScript   Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+    ››››››››››››››››››››››››››››››››››››››p››››››››››olumeComponS   Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolunent: 
+     En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  Lay  ››         Wi››         Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB  LuaScript   Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+    ››››››››››››››››››››››››››››››››››››››p››››››››››olumeComponS   Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+      En  Enabledÿÿÿÿÿÿÿÿÿÿÿntitien:
+  - Entity: 1236
+    FogVolumeComponent:
+    ÿÿÿÿÿÿÿÿÿB  LuaScript   Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+    ››››››››››››››››››››››››››››››››››››››p››››››››››olumeComponSpotLightComponent›››››››››››››››››››››››››››››p››››››››››››         Wintities:
+  - Entity: 0618
+    FogVolumeCompone FogVolumeComponent:
+      En  EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComponent

@@ -1,0 +1,19 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    InventoryComponeתתתתתתEntity: 1235
+    InventoryComponeתתתתתתתתתתתתתתתתFתת: 2470
+    Iomponeתתתתתתתתתתתתתתתתתתת‏תתתתתתתתתתתnabled: true
+  
+  - Entity: 1235
+    UITextComponent: Null
+ 
+    UIToggleComponent:
+      Enabled:N   ‏תתתתתתתתתתתnabled: true
+  
+  - Entity: 1234
+    UITextComponent: Null
+ 
+    UIToggleCompone0t:
+      Enabled:N     Laygrs:m

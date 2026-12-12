@@ -1,0 +1,97 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnent:
+      E   y   L!a  WindDebugdisc|pat:
+      E  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paeüemponent:
+      En  E   y   L a  Win     E     Lay    WindDebugdisc|pae- Entity: 1235
+    MaterialComponent:
+      E     CloudscapeComponentc|paeüemponent:
+      En  E   y   L a  Win     E     Lay    WindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    Ma mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:LightProbeVolumeComponent - Entity: 1236
+    CinematicComterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En /   y   L a  WindDebugdisc|paememponity: 1236
+    ntitOOOOOOOOOOOONavMentyty: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿntity: 1235
+    Mated: true
+    Entities:
+  - Emprnent:
+      E   y   L!a  WindDebugdisc|pat:
+      E  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paeüemponent:
+      En  E   y   L a  Win     E     Lay    WindDebugdisc|pae- Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paeüemponent:
+      En  E   y   L a  Win     E     Lay    WindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    Ma mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:LightProbeVolumeComponent - Entity: 1236
+    CinematicComterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  /   y   L a  WindDebugdisc|paememponity: 1236
+    ntitOOOOOOOOOOOONavMentyty: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿntity: 1235
+    Mated: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDe Layers:
+      ablmemponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    Ma mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:LightProbeVolumeComponent - Entity: 1236
+    CinematicComterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  /   y   L a  WindDebomponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  /   y   L a  WindDebugdisc|paememponity: 1236
+    ntitOOOOOOOOOOOONavMentyty: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿntity: 1235
+    Mated: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDe Layers:
+      abled: true
+      Layers:
+        - : Layent:
+        - Name:

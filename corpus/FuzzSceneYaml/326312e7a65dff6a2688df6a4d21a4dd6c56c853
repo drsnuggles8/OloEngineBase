@@ -1,0 +1,36 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabled: true
+      LayersLayers:
+        -236
+    FoliageC‘’ponent:
+      Enabled: true
+    es:
+  - Ent- EntixtComponentliageCTilemapCo  - Entity: 1236
+    FootIKComponent:
+      Enabl:
+      nabled:UseImpostor Layers:
+        - Namonent:
+      Enabled: true
+      Layers:
+    Entity: 1236
+    FoliageComponent:
+      Enableompon:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    GroomWetnessComponent:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ- Entity: 1236
+    FoliageCompon:
+        - Name: Win236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+nt: true
+nne: {ing}

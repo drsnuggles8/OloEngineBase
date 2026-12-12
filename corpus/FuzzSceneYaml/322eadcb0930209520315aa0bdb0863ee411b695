@@ -1,0 +1,159 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCo      œnabled: true
+  
+  - Enti IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 123Ç
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightCompnt:
+      lyaEabners:
+      Üß- yerstities:
+  - Entity: 7974
+    NavAgenttities:
+  - Entity: 7794
+    NavAgentComponent:
+   
+  - Entity: 7974
+    DialogueComponHeonent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled   IKTargetComponeAntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeWindBranchWeightEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      E~abled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEnomponeEnt: 1235
+    IKTar™™™™™™™™™™™anvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ies:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ ‡‡‡‡‡‡‡‡‡‡‡‡ntity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ies:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ÿÿÿô‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡~‡‡‡vasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 4561
+ 
+    UFludioCmponentnt:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ÿÿÿô‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡~‡‡‡vasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 4561
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡s:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ies:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ ‡‡‡‡‡‡‡‡‡‡‡‡ntity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasCompon™™™getCompony:  1235
+    IKTargetComp.neEntity: 1235
+    SpotLightComponent:
+      Enablity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComp.neEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponNullity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      EÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔgeC am

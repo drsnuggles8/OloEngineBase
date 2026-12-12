@@ -1,0 +1,13 @@
+Scene: WziFnudz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemCo/ntainerComponentMaterL a  WindDebug2isc|paememponent:
+      EnaBled: true
+    PerceptionComponent: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetC   t omponent:
+    ?  E nablad: true
+    liag L   eC

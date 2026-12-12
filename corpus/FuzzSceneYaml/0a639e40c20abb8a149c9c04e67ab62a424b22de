@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    AircraftComponent:
+      Enabledrled: true
+      Layers:
+        n    Enabted :lrue
+    FluidComponent:
+  - Entity:}

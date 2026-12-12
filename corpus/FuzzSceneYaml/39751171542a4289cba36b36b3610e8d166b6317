@@ -1,0 +1,26 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - E:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc¶paeme Materiald: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿebugdisc(paemempememponent:
+      Enabled: true
+    EmentCoEntity: 1235
+    IKTargetComponent:
+      EnabÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔntéty: 1235
+    NoiseAnimationComponent: true
+  
+  - Entity: 1235
+    IKTargetCTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageC‘’pnt:
+      œnabled: trtÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔTÔÔÔÔÔÔÔ`ÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔgeC am

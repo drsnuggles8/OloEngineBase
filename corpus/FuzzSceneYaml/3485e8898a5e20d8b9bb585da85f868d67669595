@@ -1,0 +1,29 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 3126
+    ntity: 1236
+    FoliageCom@ponentÿÿÿÿÿs:
+  - Entity: 1
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      E  Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 9801
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ies:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡:
+  - Entityÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     Wintities:
+  - Entity: 1237
+    Fes:
+  - Entity: 1236
+    RetargetingComponent

@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTa(rgetCompone:
+      EnabargetComponent:
+      Enabled: true
+    liageÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      œ236
+    TileRendererComponent: 1235
+    IKTargeuComponent:
+      Enabled: true
+    l2age2C am

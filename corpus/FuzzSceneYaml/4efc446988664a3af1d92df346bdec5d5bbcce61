@@ -1,0 +1,13 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponentMaterL a  WindDebugdisc|paememponent:
+      EnaBled: true
+    AnimalPathComponent: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetC   t omponent:
+    ?  E nablad: true
+    liag L   eC

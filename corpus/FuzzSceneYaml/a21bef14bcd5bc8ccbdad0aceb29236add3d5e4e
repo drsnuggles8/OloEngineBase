@@ -1,0 +1,16 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E i poneUIInputFiemponentdDebugntdDebugdisc|panabled: true
+    Entÿÿÿÿÿÿÿ -ÜEntity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      Wi true
+    FluidCompone  ememponent:
+      Eiabled: true
+    FluidCgmponentEntity: 1235
+nComponent:
+      E     Lay  isc|paemFluidEmitterComponentemponent/En  E   :

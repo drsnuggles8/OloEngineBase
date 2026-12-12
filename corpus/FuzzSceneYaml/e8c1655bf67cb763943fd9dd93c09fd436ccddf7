@@ -1,0 +1,55 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent     GroundOffset - Entity: 1236
+    FoliageCTilemapCompo.ent     Wintities:t:
+      Enabled: true
+      Layers:
+        - TilemapCompon  Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enqbled:ompo)nent:
+      Enabled::
+      Enabled: true
+      Layers:
+   
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:omponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - SlopeSinkFactor:
+      Enabled: true
+      Lty: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+      Enabled::
+      Enabled: true
+      Layers:
+   
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:omponent:
+      Enabled::
+      Enabled:ity: 1236
+    F FoliageComponent:
+      Enabled:ompo)nent:
+      Enabled::
+      Enabled: true
+      Layers:
+   
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompopent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeComponent:
+      Enabled: true
+      Lay    WindDebugDisplacement: true
+nne: {éng}

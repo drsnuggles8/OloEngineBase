@@ -1,0 +1,16 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Fol Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBrani          WindBraﬂﬂﬂ_ﬂﬂﬂed: .inf
+          Wind                       Stiffness: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness   WindBranhWeight1236dBranhWeight1236: -1
+          MaxSlopeAngle: .nan
+          WindBranchWeight: .inf
+          Wi      Layers:
+        - N         WindBrani    UˇˇˇˇgeComponentﬂplacement: true

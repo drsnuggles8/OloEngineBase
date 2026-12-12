@@ -1,0 +1,13 @@
+Scene: WindFuzzName
+Version: 2
+on: 2
+Entities:
+  - Entity: 1235
+    ent:
+      E     Lay    WindDebugdonent:
+      Ety: 4005
+    GroomLodComponent:
+      mponeEntityeC‘ t
+    NavMeshBoundsComponent:
+  - Eities:
+  - EntityComp   eC am

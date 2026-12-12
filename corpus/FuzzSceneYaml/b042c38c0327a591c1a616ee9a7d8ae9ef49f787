@@ -1,0 +1,27 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Vehicity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComp?nent:
+      E  RagdollC6
+    Vehicity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity:: 1236
+    TilemapComponenent:
+  - Entity: 1236
+    TilemapComp?nent:
+      E  RagdollC6
+    Vehicity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargers:
+        nntity: 1236
+    F}

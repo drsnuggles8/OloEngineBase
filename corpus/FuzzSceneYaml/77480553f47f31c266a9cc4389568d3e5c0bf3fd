@@ -1,0 +1,31 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCo      œnabled: true
+  
+  - Entity: 1235
+    IKT‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled:ue
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+         œnabÌled: true
+  
+  - Entity: 1235
+    IKVar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ0ÔÔÔÔÔÔÔÔÔÔÔÔÔgdC am

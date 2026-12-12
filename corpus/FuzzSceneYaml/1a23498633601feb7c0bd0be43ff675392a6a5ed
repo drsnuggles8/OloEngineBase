@@ -1,0 +1,33 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTL rutComponeEntit - Entity: 12s5
+    IKTargetComponeEntity: 1+35
+    UISliderComponent:
+      Enabled: true
+    lShadowFullPixelSizeiageC‘’pnt:
+      œnabled: true
+  
+  - Entity:ies:
+  - Entity: 1235
+    IKy: 1235
+    UISliderComponent:
+      Enabled: true
+    lShalPixelSizeiageC‘’pnt:
+      œnabled: true
+  
+  - Entity:ies:
+  - Entity: 1235
+    IKy: 1235
+    UISliderComponent:
+      EnC‘’pnt:
+      œnabled: true
+  
+  - Entity:ies:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetCometCo!mponeEntity: 1235
+    UISliderComponent:
+      ENabled: true
+    lShadowFullPi%xelSizeiageC‘’pnC am

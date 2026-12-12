@@ -1,0 +1,44 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCo      œnabled: true
+  
+  - E—tity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔ”ÔÔÔÔÔÔÔÔØÔĞÔntéty: 1235
+    IKTargeit   IKTargetComponeEntity: 0617
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gepCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      EnanabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:nabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTNormalStrengthargetComponeEntity: 1235
+    SprgetCo        œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    WeatherStateComponent: 1235
+    SpotLight¿’onent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔgeC am

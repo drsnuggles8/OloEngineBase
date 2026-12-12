@@ -1,0 +1,66 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnen   E  erialComponeememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ ay    WindDebugdisc|paememponeÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo››››››™›››››››››››ty: 1236
+    TilemapComponent:
+      Layers:
+       Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entiÿÿ Lay    t:
+    ? E     ememponent:
+      Enabled: true
+    Entittities:
+  - Entity: 1235
+    MaterialComponaterialComponent:
+      E!   ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿebugdisc|paememponent:
+      En    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     LDebugdisc|paemempont:
+      En    MaterialComronent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo››››››™›››››››››››%y: 1236
+    TilemapComponent:
+      Layers:
+       Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entiÿÿ Lay    t:
+      E     ememponent:
+      Enabled: true
+    Entittities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      Eled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E!   ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿebugdisc|paemempon[ent:
+      En    MaterialComponent:
+      E     Lay    Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+    Wintities:
+  - Entity: 1235
+    Fes:
+  - Eotity: 1236
+    TilemapComponent:
+      Layers:
+        - : Layent:
+        - Name:

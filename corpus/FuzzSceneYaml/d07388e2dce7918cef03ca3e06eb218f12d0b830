@@ -1,0 +1,7 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+ 
+    SpriteRendererComponent: 4005
+    Gr:

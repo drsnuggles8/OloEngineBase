@@ -1,0 +1,39 @@
+Scene: WindFJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    AftCompMaxThnt:
+      Ena····ntities:
+  - Entity: 1235
+    UIButtonComponent:
+      Ena········ntities:
+  - Entity: 1235
+    AircraftComponent:
+      Ena········ Lzayersnabled: true
+      MaxThnt:
+      Ena····ntities:
+  - Entity: 2506
+    UIButtonCompo···ntities:
+  - Entity: 2506
+    UIButtonComponent:
+      Ena··············&···bdel·: true
+      Lz Ena····ntities:
+  - Entity: 1235
+    UIButtonComponent:
+      Ena········*··  UIButtonComponent:
+      Ena·s:
+  - Entity: 1235
+    UIButtonComponent:
+      Ena········*··  UIButtonComponent:
+      Ena········ntities:
+  - Entity: 1235
+    AircraftComponent:
+      Ena········ Lzayersnabled: true
+      MaxThnt:
+      Ena····ntities:
+  - Entity: 2506
+    UIButtonComponent:
+      Ena··············&···bdel·: true
+      Lz Ena····ntities····&···bdel·: true
+      Lzayersnabrust: nt
+rDene: {ing}

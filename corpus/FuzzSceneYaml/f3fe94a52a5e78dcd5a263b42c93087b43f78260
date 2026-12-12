@@ -1,0 +1,8 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+       nntt yi:1236
+    FoliageColaty: 1235
+    emempon: {ing}

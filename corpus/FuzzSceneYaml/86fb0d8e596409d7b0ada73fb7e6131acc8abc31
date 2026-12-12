@@ -1,0 +1,40 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Eannel: 1nan
+    Fo2iageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindSfWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2
+          WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N   ight: -1
+          WindLeafWeight: 2
+          SplatmapChannel: .qqqqqqqqqqqqqqqqqqnan
+          WindBranhWeigEannel: .nan
+    FoliageComponet:
+      Enabled: true
+      Layers:
+        - N         Win  WindBraﬂﬂﬂﬂﬂﬂﬂed: .inf
+          SindStiffness: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          Wind  bugDi  ﬂﬂt: 2
+          WindDebugDisplacies:
+  - Entity: 3236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N   ight: -1
+          WindLeafWeight: 2
+          SplatmapChannel: .qqqqqqqqqqqqqqqqqqnan
+          WindBranhWeighWindDebugDi     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2
+          WindDebugDisplacies:236: -1
+          WindCtiffness: .nan
+          Wind   WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2ˇˇ
+          WindDebugDisplacement: true

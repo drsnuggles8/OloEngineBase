@@ -1,0 +1,13 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTar IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: rue
+    liageC‘’pnt:
+      ue
+  
+  - Entity: 1275
+    AnimalBudgetComponent: 1235
+    IKTargearEntity: 1

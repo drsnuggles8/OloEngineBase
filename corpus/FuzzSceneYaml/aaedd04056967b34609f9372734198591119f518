@@ -1,0 +1,22 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E memponenntity: 1235
+    MaorlaCitety: 1235
+    UIWorldAnchorComponent:
+      E true    Lay    ©ŸnindDebugdisc|paemem      E     Lay    WindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 0113
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paemt:
+      E     En  E   y   L a  Win›Debugdis&c|paememponent:
+      EnÄbled: true
+    E - Entity: 0617
+    UIWorldAnchorComponent:
+      E     Lay    ©ŸndDebugdisc|paememponent:
+      En  E   y   L a     - Name:

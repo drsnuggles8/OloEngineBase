@@ -1,0 +1,8 @@
+Scene: WinF~duz
+Version: 2
+Entities:
+  - Entity: 1235
+    InventoryComponeתתתתתתתתתתתתתתתתתתתתתתתתתnabled: true
+  
+  - Entity: 1235
+    UITextComponent: 1      Enable

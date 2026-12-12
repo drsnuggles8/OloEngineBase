@@ -1,0 +1,18 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComp›››››››››››››››››››››nt:LightProbeVolumeComponent - Entity: 1236
+    Cine“‹–œ¼’ponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FEntity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        -Layent:
+        - Name:
