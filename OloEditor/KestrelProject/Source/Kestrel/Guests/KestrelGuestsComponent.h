@@ -135,9 +135,9 @@ namespace Kestrel::Guests
         // [tier][home][node]: seconds home by skiing only, and with the running lifts.
         OloEngine::TArray<u32> HomeSki;
         OloEngine::TArray<u32> HomeAny;
-        // [tier][home][node]: seconds of skiing before the first lift on the
-        // shortest way home with lifts; kUnreachable when that way has no lift.
-        OloEngine::TArray<u32> HomeBoard;
+        // [tier][home][node]: the latest moment to leave the node and still get
+        // home, as seconds before the lifts close (Guests::HomeSlackOf, GetsHome).
+        OloEngine::TArray<i64> HomeSlack;
     };
 } // namespace Kestrel::Guests
 
@@ -211,8 +211,7 @@ namespace Kestrel
         OloEngine::TArray<i32> ScratchUtilities;
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<u32> ScratchOptions;
-        OLO_SERIALIZE(Skip)
-        OloEngine::TArray<u32> ScratchOrder;
+
         // Deciding and Skiing guests by (WakeAt, Id): a min-heap.
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Guests::Wake> Wakes;

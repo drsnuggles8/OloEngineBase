@@ -462,6 +462,57 @@ namespace Kestrel::Tests
         ExpectConserved(*m_Scene);
     }
 
+    // The way-home table keeps the latest moment to leave a node over every way
+    // home, each lift boarded before closing: from X, the short run to lift B
+    // beats the long run to lift A; from Y, the deadline of the second lift (C)
+    // on its way home reaches back through the first (D) and the runs between.
+    TEST_F(KestrelGuests, TheWayHomeTableKeepsTheLatestDepartureOverEveryRouteAndLift)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000, N::NodeKind::Junction); // X
+        mountain.Node(20, 30'000, 20'000);                        // A bottom
+        mountain.Node(21, 30'000, 80'000);                        // A top
+        mountain.Node(30, 50'000, 20'000);                        // B bottom
+        mountain.Node(31, 50'000, 80'000);                        // B top
+        mountain.Node(40, 70'000, 10'000, N::NodeKind::Junction); // Y
+        mountain.Node(50, 80'000, 20'000);                        // D bottom
+        mountain.Node(51, 80'000, 80'000);                        // D top
+        mountain.Node(60, 90'000, 20'000);                        // C bottom
+        mountain.Node(61, 90'000, 80'000);                        // C top
+        mountain.Lift(120, 20, 21, "kestrel.lift.rope_tow");
+        mountain.Lift(130, 30, 31, "kestrel.lift.rope_tow");
+        mountain.Lift(150, 50, 51, "kestrel.lift.rope_tow");
+        mountain.Lift(160, 60, 61, "kestrel.lift.rope_tow");
+        mountain.Run(201, 10, 20, 1'000, 1); // the long way, to A
+        mountain.Run(202, 10, 30, 100, 1);   // the short way, to B
+        mountain.Run(203, 21, kHome, 60, 1);
+        mountain.Run(204, 31, kHome, 60, 1);
+        mountain.Run(205, 40, 50, 100, 1);
+        mountain.Run(206, 51, 60, 50, 1);
+        mountain.Run(207, 61, kHome, 60, 1);
+        RunUntil(*m_Scene, At(10));
+        G::RoutingCache cache;
+        G::RefreshRouting(*m_Scene, cache, Clock::Now(*m_Scene));
+        const u32 home = G::HomeSlot(cache, G::NodeIndex(cache, kHome));
+        const auto slack = [&](N::Id node)
+        { return G::HomeSlackOf(cache, 1, home, G::NodeIndex(cache, node)); };
+        const i64 slow = G::Tuning::kSlowest;
+        // X: board B (1 s before closing at the latest) after 100 s of skiing at the slowest speed.
+        EXPECT_EQ(slack(10), 1 + 100 * slow / 1'000);
+        EXPECT_EQ(slack(20), 1) << "A's bottom: board before closing";
+        EXPECT_LT(slack(21), 0) << "A's top skis home: no deadline";
+        // Y: C must be boarded by closing, so D's ride and the run between come before it.
+        const auto ride = L::RideSecondsOf(*m_Scene, *L::FindLift(*L::Find(*m_Scene), 150));
+        ASSERT_TRUE(ride.has_value());
+        const i64 atD = std::max<i64>(1 + 50 * slow / 1'000 + *ride, 1);
+        EXPECT_EQ(slack(50), atD);
+        EXPECT_EQ(slack(40), atD + 100 * slow / 1'000);
+        const u64 close = At(16, 30);
+        EXPECT_TRUE(G::GetsHome(cache, 1, home, G::NodeIndex(cache, 40), close - static_cast<u64>(slack(40)), close));
+        EXPECT_FALSE(G::GetsHome(cache, 1, home, G::NodeIndex(cache, 40), close - static_cast<u64>(slack(40)) + 1, close));
+    }
+
     // A day's visitors all arrive when the opening is off the tick grid: the tick
     // that holds the opening counts its open seconds.
     TEST_F(KestrelGuests, AllOfADaysVisitorsArriveWhenTheOpeningIsOffTheTickGrid)

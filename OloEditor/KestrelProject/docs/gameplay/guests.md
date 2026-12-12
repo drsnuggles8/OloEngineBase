@@ -63,8 +63,9 @@ station, scores every running lift it can reach by skiing safe runs:
 - plus its variety, unless the lift is one of the two it rode last.
 
 A lift is a candidate only if the guest reaches its bottom before the lifts close and can get home from
-its top: by safe runs, or by lifts, at its own skiing speed, with 10 minutes to spare before they close
-(queues on the way home are not foreseen; G-05, G-14). A target already chosen is checked again the same
+its top: by safe runs, or by a way whose every lift it boards before closing, with 10 minutes to spare
+(G-05, G-14). The routing tables keep, per node, the latest moment to leave it and still get home that
+way, over every way home, at the slowest guest's skiing speed; queues on the way home are not foreseen. A target already chosen is checked again the same
 way at every decision, and dropped when it fails. With no candidate, it heads
 home (`NoTerrain`, or `Closing` after the lifts close).
 
@@ -82,10 +83,8 @@ a run when it closes finish it.
 
 **Leaving.** A guest leaves when it has skied its stamina (`Tired`), its mood is below 250 (`Unhappy`), or
 the lifts have closed (`Closing`). It then routes home by the shortest safe way (destination routing,
-G-06), taking a lift only while it takes riders. A way home that reaches its lifts before they close
-comes first; one that may not is still tried after those, but only if the guest reaches the next lift on
-that way while it takes riders (the routing tables keep the skiing before each node's first lift home).
-With no ordinary way home, staff bring it back at once
+G-06), among the ways that still get it home with every lift boarded before closing (the same latest-moment
+table). With no such way, staff bring it back at once
 (`Recovered`, G-14; fees and attribution stay open). At midnight anyone still out is recovered and
 logged; a day visitor never stays the night.
 

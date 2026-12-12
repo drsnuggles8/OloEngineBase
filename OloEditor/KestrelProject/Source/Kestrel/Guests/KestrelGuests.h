@@ -33,6 +33,7 @@
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
 #include <array>
+#include <limits>
 #include <string_view>
 
 namespace OloEngine
@@ -202,7 +203,13 @@ namespace Kestrel::Guests
     [[nodiscard]] u32 SkiToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node);
     [[nodiscard]] u32 HomeBySkiing(const RoutingCache& cache, u32 tier, u32 home, u32 node);
     [[nodiscard]] u32 HomeByAny(const RoutingCache& cache, u32 tier, u32 home, u32 node);
-    [[nodiscard]] u32 HomeBoarding(const RoutingCache& cache, u32 tier, u32 home, u32 node);
+    // HomeSlack's sentinels: no way home at all, and a way home with no lift.
+    inline constexpr i64 kNoWayHome = std::numeric_limits<i64>::max();
+    inline constexpr i64 kNoDeadline = -(i64{ 1 } << 40);
+    [[nodiscard]] i64 HomeSlackOf(const RoutingCache& cache, u32 tier, u32 home, u32 node);
+    // Whether a guest leaving `node` at `at` gets home by some way whose lifts it
+    // boards before `close`, `margin` seconds to spare (the slowest guest's speed).
+    [[nodiscard]] bool GetsHome(const RoutingCache& cache, u32 tier, u32 home, u32 node, u64 at, u64 close, u64 margin = 0);
     // The index of `home` (a dense node index) in cache.Homes, or kUnreachable.
     [[nodiscard]] u32 HomeSlot(const RoutingCache& cache, u32 homeNode);
 } // namespace Kestrel::Guests
