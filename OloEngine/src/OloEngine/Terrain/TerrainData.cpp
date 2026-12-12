@@ -35,13 +35,19 @@ namespace OloEngine
         try
         {
             const auto root = nlohmann::json::parse(input);
-            const auto& horizon = root.at("Crops").at("Horizon");
             const auto leaf = [](const std::string& name)
             {
                 return !name.empty() && name != "." && name != ".." &&
                        name.find_first_of("/\\:") == std::string::npos && name.find('\0') == std::string::npos;
             };
             const auto heightmap = root.at("Terrain").at("Heightmap").get<std::string>();
+            if (!leaf(heightmap) || !heightmap.ends_with(".png"))
+                return std::nullopt;
+            if (root.contains("Crops") && !root.at("Crops").is_object())
+                return std::nullopt;
+            if (!root.contains("Crops") || !root.at("Crops").contains("Horizon"))
+                return TerrainRecipe{ parent / heightmap, {}, 0 };
+            const auto& horizon = root.at("Crops").at("Horizon");
             const auto directory = horizon.at("Directory").get<std::string>();
             const auto& radius = horizon.at("RadiusTiles");
             const auto& resolution = horizon.at("TileResolution");
@@ -53,8 +59,7 @@ namespace OloEngine
                 return std::nullopt;
             // Each coarse tile is one fixed 64-quad patch. Bound both the
             // queue and the resident set before issuing any streaming work.
-            if (!leaf(heightmap) || !heightmap.ends_with(".png") || !leaf(directory) ||
-                !radius.is_number_unsigned() || radius < 1 || radius > 4)
+            if (!leaf(directory) || !radius.is_number_unsigned() || radius < 1 || radius > 4)
                 return std::nullopt;
             return TerrainRecipe{ parent / heightmap, parent / directory, radius.get<i32>(), resolution.get<u32>() };
         }

@@ -1,10 +1,14 @@
 # Terrain at strategy-camera distance
 
-Use a `.terrain.json` recipe as the terrain's `HeightmapPath` when a finite playable
-height field needs distant scenery. Leave `StreamingEnabled` off. That switch selects the
+Use a `.terrain.json` recipe as the terrain's `HeightmapPath` for a resident
+gameplay field with continuous LOD. A recipe as small as
+`{"Terrain":{"Heightmap":"centre.png"}}` works without a horizon.
+Leave `StreamingEnabled` off. That switch selects the
 older camera-centred tile grid, where gameplay can only query loaded tiles. Its default
 seven-by-seven window spans 1,792 m at 256 m per tile and its budget holds only 25 tiles.
-A high oblique camera can see much further than that.
+A high oblique camera can see much further than that. The moving grid accepts two
+signed decimal slots, including zero-padded names such as `tile_%03d_%03d.raw`.
+Invalid patterns disable requests and log an error at configuration time.
 
 The [Slice Valley recipe](../../OloEditor/KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json)
 and [strategy views](../../OloEditor/KestrelProject/Benchmarks/README.md) exercise
@@ -34,12 +38,14 @@ with a whole row-major rectangle of normalised replacement heights. The origin i
 sample index and the last row and column are inclusive only when covered by the counts.
 The hook rejects an invalid rectangle, non-finite or out-of-range values and a stale
 authoring mirror before the first write. Store old samples in the grading transaction
-for undo. Success means the CPU edit committed. Physics refreshes when active, the
-height texture regenerates its mips when present, and the next render rebuilds the
-chunk meshes, both min/max pyramids, shadow geometry and derived materials. Batch
-brush samples into one rectangle per transaction. The current rebuild covers the
-whole centre, so this is a grading hook for committed changes. Continuous editor
-sculpting still uses the GPU brush.
+for undo. Success means the CPU edit committed. Physics updates the dirty region
+once. Between views the renderer unions the edited rectangles and refreshes the
+affected chunk and shadow geometry plus the matching material weights, including
+the normal stencil. Interior grades keep all horizon meshes and materials.
+The height texture still regenerates its mip chain, the min/max pyramid is
+rebuilt, the virtual texture is invalidated and foliage placement is refreshed.
+Batch brush samples into one rectangle per transaction. Continuous editor sculpting
+still uses the GPU brush.
 
 ## Horizon
 
@@ -102,6 +108,8 @@ overlays stay on the playable
 
 Run `ElevationImport.*`, `KestrelSliceTerrain.*`, `TerrainLodMetric.*`,
 `TerrainGPUQuadtree.*` and `TerrainSculptCollisionTest.*` for the CPU contracts.
+The depth test `TessellatedRimAndFixedFanMeetAtTheSameHeights` measures both
+sides of a graded edge and repeats with a half-post shift on the GPU only.
 The [benchmark instructions](../../OloEditor/KestrelProject/Benchmarks/README.md)
 cover the device checks, zoom sequence and cost measurements.
 

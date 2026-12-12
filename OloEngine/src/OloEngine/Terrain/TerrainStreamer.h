@@ -16,6 +16,7 @@ namespace OloEngine
 {
     class Frustum;
     class TerrainMaterial;
+    struct TerrainLayerRule;
 
     // Key for the tile grid (hash-friendly pair of ints)
     struct TileCoord
@@ -121,6 +122,7 @@ namespace OloEngine
 
         // Set shared material for all tiles
         void SetMaterial(const Ref<TerrainMaterial>& material);
+        void PrepareHorizonWeights(const TArray<TerrainLayerRule>& source);
 
         // Stitch edges between loaded neighboring tiles
         void StitchLoadedTiles();
@@ -159,9 +161,10 @@ namespace OloEngine
         TArray<PendingLoad> m_PendingLoads;
 
         // Protects m_Tiles and m_SharedMaterial during async load completion.
-        // Reader/writer separation: GetReadyTiles / GetTile / GetLoadedTileCount /
-        // StitchLoadedTiles take shared locks; ProcessCompletedLoads / SetMaterial /
-        // EvictOverBudget / UnloadAll and the camera-tile scan in Update take exclusive locks.
+        // GetReadyTiles, GetTile and GetLoadedTileCount take shared locks.
+        // Publication, border changes, material changes and eviction take
+        // exclusive locks. A Ref extends lifetime, not the lock. Inspect
+        // mutable rendering resources only on the game thread.
         mutable FSharedMutex m_TileMutex;
 
         // Current frame number for LRU tracking of newly requested tiles

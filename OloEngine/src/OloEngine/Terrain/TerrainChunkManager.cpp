@@ -67,6 +67,7 @@ namespace OloEngine
                                                 f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
     {
         OLO_PROFILE_FUNCTION();
+        m_HeightEdits.reset();
 
         u32 resolution = terrainData.GetResolution();
         if (resolution == 0)
@@ -110,7 +111,54 @@ namespace OloEngine
             chunk.UploadToGPU();
         }
         BuildShadowTileMesh(worldSizeX, worldSizeZ);
+        RefreshTrees(terrainData, worldSizeX, worldSizeZ, heightScale);
+        OLO_CORE_INFO("TerrainChunkManager: Built {}x{} chunks ({} total), quadtree depth {} (GPU depth {})",
+                      m_NumChunksX, m_NumChunksZ, totalChunks, m_Quadtree.GetMaxDepth(), m_GPUQuadtree->GetMaxDepth());
+    }
 
+    void TerrainChunkManager::QueueHeightEdit(glm::uvec4 bounds)
+    {
+        if (m_HeightEdits)
+        {
+            bounds.x = std::min(bounds.x, m_HeightEdits->x);
+            bounds.y = std::min(bounds.y, m_HeightEdits->y);
+            bounds.z = std::max(bounds.z, m_HeightEdits->z);
+            bounds.w = std::max(bounds.w, m_HeightEdits->w);
+        }
+        m_HeightEdits = bounds;
+    }
+
+    std::optional<glm::uvec4> TerrainChunkManager::RefreshEditedChunks(const TerrainData& data, glm::vec2 extent, f32 heightScale)
+    {
+        if (!m_HeightEdits || data.GetResolution() < 2 || !IsBuilt())
+            return std::nullopt;
+        const auto bounds = *m_HeightEdits;
+        m_HeightEdits.reset();
+        const u32 last = data.GetResolution() - 1;
+        // One sample for the normal stencil plus one for interpolation.
+        // Include both chunks when a shared vertex is affected.
+        const auto firstChunk = [last](u32 low, u32 count)
+        {
+            return low > 2 ? static_cast<u32>((u64{ low - 2 } * count - 1) / last) : 0u;
+        };
+        const auto lastChunk = [last](u32 high, u32 count)
+        {
+            return std::min(count - 1, static_cast<u32>((u64{ high } + 1) * count / last));
+        };
+        const u32 x1 = lastChunk(bounds.z, m_NumChunksX);
+        const u32 z1 = lastChunk(bounds.w, m_NumChunksZ);
+        for (u32 z = firstChunk(bounds.y, m_NumChunksZ); z <= z1; ++z)
+            for (u32 x = firstChunk(bounds.x, m_NumChunksX); x <= x1; ++x)
+                RebuildChunk(data, x, z, extent.x, extent.y, heightScale);
+
+        // The whole-tile shadow grid stores only UVs. The picker shares
+        // the GPU pyramid, so it sees the new bounds with the next view.
+        RefreshTrees(data, extent.x, extent.y, heightScale);
+        return bounds;
+    }
+
+    void TerrainChunkManager::RefreshTrees(const TerrainData& terrainData, f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
+    {
         // Build quadtree for LOD selection
         // Max depth is ceil(log2) of number of chunks on one axis (so leaf = one chunk)
         u32 quadtreeDepth = 0;
@@ -135,11 +183,11 @@ namespace OloEngine
         {
             m_GPUQuadtree = Ref<TerrainGPUQuadtree>::Create();
         }
-        m_GPUQuadtree->Build(TerrainQuadtree::BuildHeightPyramid(terrainData, heightScale, gpuDepth),
-                             gpuDepth, worldSizeX, worldSizeZ);
-
-        OLO_CORE_INFO("TerrainChunkManager: Built {}x{} chunks ({} total), quadtree depth {} (GPU depth {})",
-                      m_NumChunksX, m_NumChunksZ, totalChunks, quadtreeDepth, gpuDepth);
+        if (gpuDepth == m_Quadtree.GetMaxDepth())
+            m_GPUQuadtree->Build(m_Quadtree.GetNodeHeightPyramid(), gpuDepth, worldSizeX, worldSizeZ);
+        else
+            m_GPUQuadtree->Build(TerrainQuadtree::BuildHeightPyramid(terrainData, heightScale, gpuDepth),
+                                 gpuDepth, worldSizeX, worldSizeZ);
     }
 
     void TerrainChunkManager::BuildShadowTileMesh(const f32 worldSizeX, const f32 worldSizeZ)

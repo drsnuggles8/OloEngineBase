@@ -339,37 +339,6 @@ namespace OloEngine
             }
         }
 
-        // Share the centre's layers, but never its splatmap or VT address.
-        // Each tile owns only two small weight maps. Extend rules that
-        // touch an endpoint to the signed horizon's full height range.
-        void PrepareHorizonWeights(const TerrainComponent& terrain, TArray<Ref<TerrainTile>>& tiles)
-        {
-            if (!terrain.m_AutoMaterial || !terrain.m_Material || !terrain.m_Material->IsBuilt() ||
-                terrain.m_LayerRules.IsEmpty())
-                return;
-            TArray<TerrainLayerRule> rules;
-            for (auto& tile : tiles)
-            {
-                if (tile->GetMaterial())
-                    continue;
-                if (rules.IsEmpty())
-                {
-                    rules = terrain.m_LayerRules;
-                    for (auto& rule : rules)
-                    {
-                        if (rule.MinHeight <= 0.0f)
-                            rule.MinHeight = -1.0f;
-                        if (rule.MaxHeight >= 1.0f)
-                            rule.MaxHeight = 3.0f;
-                    }
-                }
-                auto weights = Ref<TerrainMaterial>::Create();
-                TerrainGenerator::GenerateSplatmap(*weights, *tile->GetTerrainData(), rules, tile->TileResolution,
-                                                   tile->WorldSizeX, tile->WorldSizeZ, tile->HeightScale);
-                tile->SetMaterial(weights);
-            }
-        }
-
         [[nodiscard]] TerrainLocalCullInputs MakeTerrainLocalCullInputs(const glm::mat4& worldTransform,
                                                                         const glm::vec3& cameraWorldPos,
                                                                         const glm::mat4& worldViewProjection)
@@ -9683,11 +9652,15 @@ namespace OloEngine
             terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
         if (!terrain.m_TerrainData || !terrain.m_TerrainData->ReplaceRegion(x, z, width, depth, samples))
             return false;
-        // Never Regenerate(): it discards the edited CPU array. Rebuild
-        // both node pyramids, picker, shadow meshes, splats and foliage
-        // together before the next submission. Streaming reads the revision
-        // both for resident borders and when a pending load publishes.
-        terrain.m_NeedsRebuild = true;
+        // Keep the resident field. A full rebuild would repeat the Jolt
+        // update, recreate all chunk buffers and invalidate every tile's
+        // material even for a single interior post.
+        if (terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt() && !terrain.m_NeedsRebuild)
+            terrain.m_ChunkManager->QueueHeightEdit({ x, z, x + width, z + depth });
+        else
+            terrain.m_NeedsRebuild = true;
+        if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
+            foliage->m_NeedsRebuild = true;
         if (terrain.m_VirtualTexture)
             terrain.m_VirtualTexture->Invalidate();
         UpdateTerrainCollisionAfterEdit(terrainEntity, x, z, width, depth);
@@ -15087,7 +15060,7 @@ namespace OloEngine
                         if (!terrain.m_TerrainData->GetGPUHeightmap() && terrain.m_TerrainData->GetResolution() > 0)
                             terrain.m_TerrainData->UploadToGPU();
                         const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
-                        if (terrain.m_TerrainData->GetRecipe() &&
+                        if (terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Radius > 0 &&
                             (!terrain.m_Streamer || !terrain.m_Streamer->MatchesHorizon(terrain.m_TerrainData, extent, terrain.m_HeightScale)))
                         {
                             terrain.m_Streamer = Ref<TerrainStreamer>::Create();
@@ -15156,6 +15129,20 @@ namespace OloEngine
                         }
                     }
 
+                    // A committed grade updates only chunks and weights in
+                    // the footprint. Its collision body was updated in place.
+                    if (terrain.m_ChunkManager && terrain.m_TerrainData)
+                    {
+                        const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
+                        const auto edited = terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale);
+                        if (edited && terrain.m_AutoMaterial && !terrain.m_AutoSplatNeedsRebuild && terrain.m_Material &&
+                            terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
+                        {
+                            TerrainGenerator::RefreshSplatmapRegion(*terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
+                                                                    glm::vec3(extent, terrain.m_HeightScale), *edited);
+                        }
+                    }
+
                     // Auto-material: derive the splatmap from height/slope rules so
                     // procedurally generated terrain comes out textured (sand →
                     // grass → rock → snow) instead of a single flat layer. Runs
@@ -15188,7 +15175,11 @@ namespace OloEngine
                     }
 
                     if (Renderer3D::IsPrimaryViewFrame() && terrain.m_Streamer && terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe())
+                    {
                         terrain.m_Streamer->Update(glm::vec3(0.0f), m_TerrainFrameCounter);
+                        if (terrain.m_AutoMaterial && terrain.m_Material && terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
+                            terrain.m_Streamer->PrepareHorizonWeights(terrain.m_LayerRules);
+                    }
 
                     // ── Adaptive virtual texturing (issue #715) ──
                     //
@@ -15623,11 +15614,10 @@ namespace OloEngine
                     // shader being loaded. The streamer already advanced in the update loop
                     // above; nothing mutates its tile set between there and here.
                     TArray<Ref<TerrainTile>> readyTiles;
-                    const bool withHorizon = !terrain.m_StreamingEnabled && terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe().has_value();
+                    const bool withHorizon = !terrain.m_StreamingEnabled && terrain.m_TerrainData &&
+                                             terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Radius > 0;
                     if ((terrain.m_StreamingEnabled || withHorizon) && terrain.m_Streamer)
                         terrain.m_Streamer->GetReadyTiles(readyTiles);
-                    if (withHorizon)
-                        PrepareHorizonWeights(terrain, readyTiles);
 
                     // Per-tile collision (issue #469): when physics is live, keep a static
                     // height-field body per ready tile in step with the visual load/unload.

@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
+#include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Threading/SharedLock.h"
 #include "OloEngine/Threading/UniqueLock.h"
@@ -56,7 +57,7 @@ namespace OloEngine
     {
         UnloadAll();
         m_Centre = nullptr;
-        if (!centre || !centre->GetRecipe() || !std::isfinite(extent.x) || extent.x <= 0.0f ||
+        if (!centre || !centre->GetRecipe() || centre->GetRecipe()->Radius <= 0 || !std::isfinite(extent.x) || extent.x <= 0.0f ||
             !std::isfinite(extent.y) || extent.y <= 0.0f ||
             !std::isfinite(heightScale) || heightScale <= 0.0f)
             return;
@@ -124,9 +125,8 @@ namespace OloEngine
                 pending.Task.Wait();
             if (m_CentreRevision != m_Centre->GetHeightRevision() && m_Centre->HasCurrentCPUHeights())
             {
-                TArray<Ref<TerrainTile>> ready;
-                GetReadyTiles(ready);
-                for (auto& tile : ready)
+                TUniqueLock<FSharedMutex> lock(m_TileMutex);
+                for (auto& [coord, tile] : m_Tiles)
                     if (tile->MatchCentreBorder(*m_Centre))
                         tile->BuildHorizonResources();
                 m_CentreRevision = m_Centre->GetHeightRevision();
@@ -250,15 +250,44 @@ namespace OloEngine
         }
     }
 
+    // Share the centre's layers, but never its splatmap or VT address.
+    // Each tile owns only two small weight maps. Extend rules that
+    // touch an endpoint to the signed horizon's full height range.
+    void TerrainStreamer::PrepareHorizonWeights(const TArray<TerrainLayerRule>& source)
+    {
+        TUniqueLock<FSharedMutex> lock(m_TileMutex);
+        TArray<TerrainLayerRule> rules;
+        for (auto& [coord, tile] : m_Tiles)
+        {
+            if (tile->GetMaterial())
+                continue;
+            if (rules.IsEmpty())
+            {
+                rules = source;
+                for (auto& rule : rules)
+                {
+                    if (rule.MinHeight <= 0.0f)
+                        rule.MinHeight = -1.0f;
+                    if (rule.MaxHeight >= 1.0f)
+                        rule.MaxHeight = 3.0f;
+                }
+            }
+            auto weights = Ref<TerrainMaterial>::Create();
+            TerrainGenerator::GenerateSplatmap(*weights, *tile->GetTerrainData(), rules, tile->TileResolution,
+                                               tile->WorldSizeX, tile->WorldSizeZ, tile->HeightScale);
+            tile->SetMaterial(weights);
+        }
+    }
+
     void TerrainStreamer::StitchLoadedTiles()
     {
         OLO_PROFILE_FUNCTION();
 
-        // StitchEdge mutates the tile's GPU mesh, but the read-side aliasing here is
-        // safe: tile pointers are stable for the lifetime of the entry in m_Tiles, and
-        // the only writers (ProcessCompletedLoads / EvictOverBudget / UnloadAll) take
-        // an exclusive lock that excludes this scan.
-        TSharedLock<FSharedMutex> lock(m_TileMutex);
+        // The horizon already shares exact posts and a dense fan with
+        // the centre. Averaging those posts would move the shared edge.
+        if (m_Centre)
+            return;
+        TUniqueLock<FSharedMutex> lock(m_TileMutex);
         for (auto& [coord, tile] : m_Tiles)
         {
             if (tile->GetState() != TerrainTile::State::Ready)
@@ -267,13 +296,14 @@ namespace OloEngine
             }
 
             // Stitch +X neighbor
-            if (auto itPX = m_Tiles.find({ coord.X + 1, coord.Z }); itPX != m_Tiles.end() && itPX->second->GetState() == TerrainTile::State::Ready)
+            if (auto itPX = coord.X < std::numeric_limits<i32>::max() ? m_Tiles.find({ coord.X + 1, coord.Z }) : m_Tiles.end();
+                itPX != m_Tiles.end() && itPX->second->GetState() == TerrainTile::State::Ready)
             {
                 tile->StitchEdge(*itPX->second, 0);
             }
 
             // Stitch +Z neighbor
-            auto itPZ = m_Tiles.find({ coord.X, coord.Z + 1 });
+            auto itPZ = coord.Z < std::numeric_limits<i32>::max() ? m_Tiles.find({ coord.X, coord.Z + 1 }) : m_Tiles.end();
             if (itPZ != m_Tiles.end() && itPZ->second->GetState() == TerrainTile::State::Ready)
             {
                 tile->StitchEdge(*itPZ->second, 2);

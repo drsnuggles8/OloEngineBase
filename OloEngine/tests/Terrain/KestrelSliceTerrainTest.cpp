@@ -731,6 +731,19 @@ namespace OloEngine::Tests
         }
     }
 
+    TEST(KestrelSliceTerrain, AResidentRecipeNeedsNoHorizonAssets)
+    {
+        const auto file = TempFile("local.terrain.json");
+        fs::copy_file(LoadRecipe().Heightmap, file.parent_path() / "centre.png", fs::copy_options::overwrite_existing);
+        std::ofstream(file) << R"({"Terrain":{"Heightmap":"centre.png"}})";
+        auto data = TerrainData::LoadResident(file);
+        ASSERT_TRUE(data && data->GetRecipe());
+        EXPECT_EQ(data->GetRecipe()->Radius, 0);
+        EXPECT_TRUE(data->GetRecipe()->HorizonDirectory.empty());
+        EXPECT_EQ(data->GetResolution(), 1025u);
+        EXPECT_FALSE(data->GetGPUHeightmap());
+    }
+
     TEST(KestrelSliceTerrain, RecipeRejectsMissingFieldsUnsafePathsAndOversizedHorizons)
     {
         const auto file = TempFile("malformed.terrain.json");

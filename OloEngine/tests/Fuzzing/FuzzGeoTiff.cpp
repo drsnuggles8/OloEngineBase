@@ -36,7 +36,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         std::istringstream input(std::string(reinterpret_cast<const char*>(data), size));
         if (const auto recipe = OloEngine::TerrainRecipe::Parse(input, {}))
         {
-            if (recipe->Radius < 1 || recipe->Radius > 4 || recipe->Heightmap.has_parent_path() ||
+            if (recipe->Radius < 0 || recipe->Radius > 4 || (recipe->Radius == 0) != recipe->HorizonDirectory.empty() ||
+                recipe->Heightmap.has_parent_path() ||
                 recipe->HorizonDirectory.has_parent_path())
                 __builtin_trap();
         }
