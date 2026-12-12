@@ -78,6 +78,8 @@ Assets:
       - "Daily climate calibration (Zell am See and Schmittenhöhe)"
   - Path: Credits/
     Licence: KESTREL-Proprietary
+  - Path: Materials/
+    Licence: KESTREL-Proprietary
   - Path: Models/
     Licence: KESTREL-Proprietary
   - Path: Scenes/

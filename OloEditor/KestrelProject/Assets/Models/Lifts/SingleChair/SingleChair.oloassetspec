@@ -1,0 +1,17 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
+# Size is each part's bounding box in metres (x, y up, z along the line).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SingleChairTower.gltf
+      Kind: LiftTower
+      Size: [3.2, 9.3, 2.2]
+    - Mesh: SingleChairCarrier.gltf
+      Kind: LiftCarrier
+      Size: [0.58, 2.44, 0.93]
+    - Mesh: SingleChairValleyStation.gltf
+      Kind: LiftStation
+      Size: [9.25, 4.52, 7.1]
+    - Mesh: SingleChairTopStation.gltf
+      Kind: LiftStation
+      Size: [8.3, 5.81, 6.1]
