@@ -277,12 +277,6 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
 
     steps:
-      - name: Require independent benchmark dispatches
-        if: inputs.crowd_benchmark && inputs.mountain_benchmark
-        run: |
-          echo "::error::Select either crowd_benchmark or mountain_benchmark. Each has its own visual matrix."
-          exit 1
-
       # A self-hosted runner's workspace PERSISTS between jobs. Even with an
       # ephemeral runner the _work directory can survive re-registration, so
       # never assume a clean tree: a stale generated .inl or CMake cache from a
@@ -321,6 +315,14 @@ jobs:
           # .git/config where a later step or a compromised dependency can read
           # it — the same reasoning as Windows.yml's checkout.
           persist-credentials: false
+
+      # Start from a clean workspace even on rejection. The always() steps
+      # below must never pick up results from an earlier dispatch.
+      - name: Require independent benchmark dispatches
+        if: inputs.crowd_benchmark && inputs.mountain_benchmark
+        run: |
+          echo "::error::Select either crowd_benchmark or mountain_benchmark. Each has its own visual matrix."
+          exit 1
 
       # A self-hosted runner has whatever the box happens to have, and the runner
       # user's PATH is NOT the admin's. cmake and ninja were originally pip
