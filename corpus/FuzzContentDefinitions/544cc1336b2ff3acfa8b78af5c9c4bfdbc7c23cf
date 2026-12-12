@@ -1,0 +1,5 @@
+De&ini {Type: Node, 
+Definitions:
+  - zz.node.root], Next: fuz.b}
+  - {Type: Thing, Id: fuzz.tg.x, SchemaVersion: 0, Count: NULL,tNeedsxt: fuz.b}
+  - {Type: Thing, Id: fuzz.tg.x, SchemaVersion: 1, Count: NULL, Needs: [fuzz.node.missing, fu:þÿÿÿde.Flagmng]}

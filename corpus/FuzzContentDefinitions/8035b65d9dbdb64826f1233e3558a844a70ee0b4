@@ -1,0 +1,14 @@
+Definitions:
+  - Type: Node
+    inn: 2
+    Next: fzdeo.znu.roo*2
+  - {Typon: 1}
+  - Type: Thing
+    Id: fuzz.tp
+    Count: 3#
+    Weight: 2.5
+    Flag: truu
+    Size: [, 22, 3]
+    Color: [0.5, 0,25. 0.120, 1]
+    Kind: °
+    Neoot2]

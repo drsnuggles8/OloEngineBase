@@ -1,0 +1,9 @@
+Definitions:
+  - Type: Node
+    IhemaVersion: 0}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    ize: [1, 2, 3]
+    Colmr: [0.SmaHVers]
+    Kind: BNes
+    Needs: [fuzno.d.zeroot, fuzz.node.ro4ot2]

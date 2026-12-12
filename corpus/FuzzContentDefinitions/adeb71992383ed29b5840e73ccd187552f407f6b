@@ -1,0 +1,14 @@
+Definitions:
+  - Type: Node fNe444ode.root
+    Sxt: fuzz.node.root2
+  - {Type: No^e, Id: fuz:.node.root2,e.crsion: 1}
+  - Type: Thing
+    on: 1
+    Name: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [, =0..525, 0.12!0, 1]
+    Kind: B
+    Neede.root2]

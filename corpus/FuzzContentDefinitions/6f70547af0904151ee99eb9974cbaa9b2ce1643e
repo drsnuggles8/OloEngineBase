@@ -1,0 +1,8 @@
+Definitions:
+  - Typion: 1}
+  - Type: Thing
+    Id: fuzzi.thng.lamp
+    SchemaVersion: 2
+    Name: 0.125, 1]
+    Kind: !
+    Need[s: [fuzz.no.node.root2]

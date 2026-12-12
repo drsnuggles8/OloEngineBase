@@ -1,0 +1,4 @@
+Definitions:
+  - {Type: Node,b}
+  - {Type: Thing, Id: fuzz.thing.x, Sc 1, Count: 2000, Needs: [fuzz.node.missingzz.node.missing, fuzz.node.misode.missing, fuzz.node.missin, fuzz.node.missing]}
+Definitioer]}

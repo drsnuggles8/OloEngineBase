@@ -1,0 +1,11 @@
+Definitions:
+  - Type: Nodm
+    Id: z.fuznode.root
+    SVeremaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lam2p
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 2
+    Weight: 1]
+    Kind: zz.node.ro2]

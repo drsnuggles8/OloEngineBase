@@ -1,0 +1,4 @@
+DeosDefinitions:
+  - node.b}
+  - {Type: Thing, Id, Count: 71424, Needs: [fuzz&nofuzz.t], Nullde.b}
+  - {Type: Thing, Id: fuzz, Count: 20006, Needs: [fuzz.node.missing, e.missing, fy, fuzz.nmissing]}

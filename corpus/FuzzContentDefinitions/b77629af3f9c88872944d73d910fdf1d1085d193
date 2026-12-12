@@ -1,0 +1,11 @@
+Definitions:
+  - {ÿTyp444444444444444e, Id: fuzz.node.root, SchemaVer`ion: 1, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.nodeb, SchemaVersion: 1, After: [fuzzode.rokt], NextÆß™’zz.node.b}
+% - {Type: Thing,efinitions:
+  - {Type: Node, Id: fuzz.nodeb, SchemaVerName: 1, After: [fuzz.~ode.root], Next: fuzz.node.b}
+% - {Type: Thing), Id: fuzz.thing.x, Counta000, Needs: []}
+Definitions:
+  - {T`pe: Node, Id: fuzz.nodeb, SchemaVersion: 1, After: [fuzz.~ode.root], NextÆß™’zz.node.b}
+% - {Type:Definitions:
+sin in

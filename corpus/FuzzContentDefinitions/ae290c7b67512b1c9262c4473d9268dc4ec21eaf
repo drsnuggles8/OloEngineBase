@@ -1,0 +1,9 @@
+Definitions:
+  - Type: N‘’e
+    Id: fuzz.node.root
+    SchemaVersion: 2
+    Next: fuzz.node.root2
+  - {Type: NodIe, d: fuzz.no2, SchemaVersion: 1}
+  - Type: Thinde.root2
+  - {Type: Node :I fd,uzz.noaVersion: 1}
+  - Type: Thiition]g

@@ -1,0 +1,4 @@
+Definitions:
+  - {Type: }
+  - {Type: Thing,Id: fuzz.thing.x, eni1, Count: 0000000000000001284432530.b}
+  - {Type: Thing, Id: fuzz.tx, SchemaVersion∆ 2,F CBBBBB}

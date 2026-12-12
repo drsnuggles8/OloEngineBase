@@ -1,0 +1,11 @@
+Definitions:
+  - Ty::
+  - Type: N‘’e
+    Id: fuzz.node.root
+    SchemaVer: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root2, SchemSchemaVersion: 1}
+  - Type: Thin;g
+    Id: fuzz.thing.ot
+    SchemaVersNext: fuzz.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thin.node.Dr

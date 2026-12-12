@@ -1,0 +1,8 @@
+Definitions:
+  - Type: Node
+    : fuÜêÖ’nde.root
+    SchemaVersion: 1
+    Next: #uzz.node.oDt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: ±}
+  - Type: Thing
+    oId: z(.node.root2]

@@ -1,0 +1,33 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thig.lramp
+    SchemaemaVersion: 1
+    Nexu: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, ScheoaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 0
+    NaDefiniteons:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Counteons:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.node.root2, DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD*DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDSc˛ˇˇˇVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Coun4: 3
+    Weight: 2.5    Dame: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    ize: [0, 2, 3]
+    Color: [0.25, 0.2Kind: B
+  ≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈ot2, SchemaVersion: 

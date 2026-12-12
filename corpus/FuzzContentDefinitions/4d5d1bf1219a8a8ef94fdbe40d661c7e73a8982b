@@ -1,0 +1,13 @@
+Definitions:
+  - Type: Nuzz.node.root
+    ot2,e.crsion: 1}
+  - Type: Thing
+    on: 1
+    Name: Lamp
+    Count: >3
+    Weight: 25.
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [, =0..525, 0.120, 1]
+    Kind: B
+    Neede.root2]

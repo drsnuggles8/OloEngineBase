@@ -1,0 +1,4 @@
+Definitions:
+  - Type: Node
+    Id maVersion: 1
+    Next: !fuzz.node.root2
