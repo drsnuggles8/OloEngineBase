@@ -151,6 +151,13 @@ namespace OloEngine
         // overwrite one until a copy exists (BackUpUnloadableSave). Game thread.
         std::set<std::filesystem::path> s_RefusedWithoutCopy;
 
+        // The key a file has in s_RefusedWithoutCopy: one spelling for every path
+        // to it, so "Saves/../Saves/x.olosave" finds what "Saves/x.olosave" left.
+        [[nodiscard]] std::filesystem::path RefusalKey(const std::filesystem::path& path)
+        {
+            return std::filesystem::absolute(path).lexically_normal();
+        }
+
         // Copies a save into Incompatible/ beside it, named by its CRC32 so the same
         // file is copied once. An existing copy is reused only when its bytes are
         // the file's; a new one is written under a temporary name and renamed into
@@ -225,7 +232,7 @@ namespace OloEngine
             s_LastLoadFailure.Slot = path.stem().string();
             s_LastLoadFailure.Backup = backUp ? CopyToIncompatible(path) : std::filesystem::path{};
             if (backUp && s_LastLoadFailure.Backup.empty())
-                s_RefusedWithoutCopy.insert(std::filesystem::absolute(path));
+                s_RefusedWithoutCopy.insert(RefusalKey(path));
             s_LastLoadFailure.Message = sentence + (loaded ? "" : " It was not loaded.");
             if (backUp)
             {
@@ -890,7 +897,7 @@ namespace OloEngine
                                        header.GameContentHash == replacement->GameContentHash;
         // A save this session refused to load (its payload, not its header) and
         // could not copy is not taken for loadable however its header reads.
-        const std::filesystem::path key = std::filesystem::absolute(path);
+        const std::filesystem::path key = RefusalKey(path);
         const bool refusedWithoutCopy = s_RefusedWithoutCopy.contains(key);
         if (!refusedWithoutCopy && (loadable || sameAsReplacement) && SaveGameFile::ValidateChecksum(path))
             return {};

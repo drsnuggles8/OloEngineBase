@@ -234,6 +234,9 @@ TEST(SaveGameIncompatibleSave, ARefusedSaveThatCouldNotBeCopiedIsNotOverwrittenU
     EXPECT_TRUE(SaveGameManager::GetLastLoadFailure().Backup.empty());
     EXPECT_EQ(SaveGameManager::Save(*source, "broken"), SaveLoadResult::IOError) << "the refused save was overwritten without a copy";
     EXPECT_EQ(Bytes(broken), before);
+    // Another spelling of the same file ("Saves/../Saves/broken.olosave") is the same file.
+    const fs::path sameFile = broken.parent_path() / ".." / broken.parent_path().filename() / broken.filename();
+    EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(sameFile).Failed) << "another spelling of the refused file slipped past the guard";
 
     // Once a copy can be made, the guard lets the slot be replaced.
     fs::remove(incompatible);
