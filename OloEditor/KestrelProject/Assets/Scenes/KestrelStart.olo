@@ -59,6 +59,99 @@ Entities:
         - { Name: Meadow, BaseColor: [0.20, 0.31, 0.11], Roughness: 0.94, TilingScale: 1200 }
         - { Name: Rock, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
         - { Name: Snow, BaseColor: [0.88, 0.91, 0.96], Roughness: 0.71, TilingScale: 1600 }
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Spruce
+          MeshPath: Assets/Models/Conifers/Spruce.obj
+          Density: 0.009
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          MinHeight: 13
+          MaxHeight: 22
+          GroundOffset: -0.45
+          MinScale: 0.84
+          MaxScale: 1.16
+          ViewDistance: 480
+          FadeStartDistance: 250
+          LodStochasticCoverage: true
+          UseAuthoredMesh: true
+          MeshViewDistance: 57
+          MeshFadeStartDistance: 42
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.055, 0.151, 0.075]
+          Roughness: 0.86
+          UseImpostor: true
+          ImpostorStartDistance: 22
+          ImpostorTransitionBand: 14
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          CastShadows: true
+        - Name: Larch
+          MeshPath: Assets/Models/Conifers/Larch.obj
+          Density: 0.003
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1230
+          AltitudeFeather: 165
+          MinHeight: 12
+          MaxHeight: 20
+          GroundOffset: -0.45
+          MinScale: 0.84
+          MaxScale: 1.16
+          ViewDistance: 480
+          FadeStartDistance: 250
+          LodStochasticCoverage: true
+          UseAuthoredMesh: true
+          MeshViewDistance: 57
+          MeshFadeStartDistance: 42
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.152, 0.268, 0.084]
+          Roughness: 0.86
+          UseImpostor: true
+          ImpostorStartDistance: 22
+          ImpostorTransitionBand: 14
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          CastShadows: true
+        - Name: Pine
+          MeshPath: Assets/Models/Conifers/Pine.obj
+          Density: 0.003
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1300
+          AltitudeFeather: 165
+          MinHeight: 9
+          MaxHeight: 16
+          GroundOffset: -0.45
+          MinScale: 0.84
+          MaxScale: 1.16
+          ViewDistance: 480
+          FadeStartDistance: 250
+          LodStochasticCoverage: true
+          UseAuthoredMesh: true
+          MeshViewDistance: 57
+          MeshFadeStartDistance: 42
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.070, 0.185, 0.124]
+          Roughness: 0.86
+          UseImpostor: true
+          ImpostorStartDistance: 22
+          ImpostorTransitionBand: 14
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          CastShadows: true
     KestrelGeoReferenceComponent:
       LatitudeDegrees: 47.36
       LongitudeDegrees: 12.68

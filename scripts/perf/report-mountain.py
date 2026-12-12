@@ -49,6 +49,7 @@ def read_run(directory):
     # Repeated caster brackets are separate cascades in the same frame.
     # Never add a child to its parent, or a missing timestamp as zero.
     per_pass = defaultdict(list)
+    complete = {}
     with (directory / "measurement-passes.jsonl").open(encoding="utf-8") as stream:
         for line in stream:
             entry = json.loads(line)
@@ -59,9 +60,14 @@ def read_run(directory):
             grouped = defaultdict(list)
             for timing in entry["passes"]:
                 grouped[timing["pass"]].append(timing)
+            if entry["gpuFrameId"] in complete:
+                raise ValueError(f"duplicate pass frame in {directory}")
+            current = {}
+            complete[entry["gpuFrameId"]] = (camera, current)
             for name, group in grouped.items():
                 if all(t["status"] == "valid" for t in group):
-                    per_pass[camera, name].append(sum(duration(t["gpuMs"]) for t in group))
+                    current[name] = sum(duration(t["gpuMs"]) for t in group)
+                    per_pass[camera, name].append(current[name])
     frames = {}
     for pose in POSES:
         times = [ms for name, _, ms in valid.values() if name == pose]
@@ -70,7 +76,7 @@ def read_run(directory):
         frames[pose] = median(times)
     return {
         "device": provenance["gpuRenderer"], "backend": provenance["backend"],
-        "gpu": frames, "peak": peak, "rss": rss, "terrain": terrain,
+        "complete": list(complete.values()), "gpu": frames, "peak": peak, "rss": rss, "terrain": terrain,
         "passes": {key: median(times) for key, times in per_pass.items() if len(times) >= 100},
     }
 
@@ -130,7 +136,38 @@ def report(folder):
         print("|", name, "|", " | ".join(row), "|")
 
 
+def forest_report(folder):
+    pairs = [(read_run(folder / f"control-{i}"), read_run(folder / f"forest-{i}")) for i in range(3)]
+    devices = {(arm["device"], arm["backend"]) for pair in pairs for arm in pair}
+    if len(devices) != 1 or "5600" not in pairs[0][1]["device"]:
+        raise ValueError(f"expected a single RX 5600 XT, got {devices}")
+    print("### Forest GPU milliseconds at native 1920 × 1080")
+    print()
+    print("Each frame includes view culling, the foliage depth and colour passes, CSM culling and all casters.")
+    print("Add the positive part of the paired change in median terrain colour cost for canopy shading.")
+    print()
+    print("| pose | pair | frames | CSM casters median | canopy increment | median | p95 | frame delta |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    casters = "ShadowPass/Csm/FoliageCasters"
+    required = ("FoliageCull", "FoliagePrepassPass", "FoliagePass", "ShadowPass/Csm/FoliageCull", casters)
+    for pose in POSES:
+        for i, (base, forest) in enumerate(pairs):
+            color = (pose, "ScenePass/Color")
+            extra = max(0, forest["passes"][color] - base["passes"][color])
+            samples = sorted(sum(row[name] for name in required) + extra
+                             for camera, row in forest["complete"]
+                             if camera == pose and all(name in row for name in required))
+            if len(samples) < 100:
+                raise ValueError(f"incomplete foliage timings for {pose} pair {i}, {len(samples)} samples")
+            shadow = forest["passes"][pose, casters]
+            delta = forest["gpu"][pose] - base["gpu"][pose]
+            print(f"| {pose} | {i} | {len(samples)} | {shadow:.3f} | {extra:.3f} | "
+                  f"{median(samples):.3f} | {samples[math.ceil(0.95 * len(samples)) - 1]:.3f} | {delta:.3f} |")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    report(parser.parse_args().folder)
+    parser.add_argument("--forest", action="store_true")
+    args = parser.parse_args()
+    (forest_report if args.forest else report)(args.folder)
