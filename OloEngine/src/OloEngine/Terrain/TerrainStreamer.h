@@ -67,7 +67,9 @@ namespace OloEngine
         // e.g., "tile_%d_%d.raw"
         FString TileFilePattern = "tile_%d_%d.raw";
 
-        // Empty for a malformed pattern. Only the two coordinate slots
+        // Empty for a malformed pattern. Optional decimal field widths
+        // and zero padding are supported, e.g. tile_%03d_%03d.png.
+        // Only the two coordinate slots
         // are substitutions. Never interpret a scene string as printf code.
         [[nodiscard]] FString TilePath(i32 x, i32 z) const;
 

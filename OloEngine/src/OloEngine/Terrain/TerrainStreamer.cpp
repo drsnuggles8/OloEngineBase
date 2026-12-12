@@ -6,6 +6,7 @@
 #include "OloEngine/Threading/UniqueLock.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -34,6 +35,13 @@ namespace OloEngine
         UnloadAll();
         m_Centre = nullptr;
         m_Config = config;
+        if (m_Config.TilePath(0, 0).IsEmpty())
+        {
+            OLO_CORE_ERROR("TerrainStreamer: invalid tile pattern '{}', expected two signed decimal slots such as tile_%03d_%03d.png",
+                           m_Config.TileFilePattern.ToView());
+            m_Config.MaxLoadedTiles = 0;
+            return;
+        }
         OLO_CORE_INFO("TerrainStreamer: Initialized (tileSize={}, loadRadius={}, budget={})",
                       m_Config.TileWorldSize, m_Config.LoadRadius, m_Config.MaxLoadedTiles);
     }
@@ -127,7 +135,7 @@ namespace OloEngine
             return;
         }
 
-        if (!std::isfinite(m_Config.TileWorldSize) || !(m_Config.TileWorldSize > 0.0f))
+        if (m_Config.MaxLoadedTiles == 0 || !std::isfinite(m_Config.TileWorldSize) || !(m_Config.TileWorldSize > 0.0f))
         {
             return;
         }
@@ -323,16 +331,30 @@ namespace OloEngine
 
     FString TerrainStreamerConfig::TilePath(i32 x, i32 z) const
     {
-        const auto pattern = TileFilePattern.ToView();
-        const auto first = pattern.find('%');
-        if (first == std::string_view::npos || !pattern.substr(first).starts_with("%d"))
-            return {};
-        const auto second = pattern.find('%', first + 2);
-        if (second == std::string_view::npos || !pattern.substr(second).starts_with("%d") ||
-            pattern.find('%', second + 2) != std::string_view::npos)
-            return {};
-        return FString(std::format("{}/{}{}{}{}{}", TileDirectory.ToView(), pattern.substr(0, first), x,
-                                   pattern.substr(first + 2, second - first - 2), z, pattern.substr(second + 2)));
+        auto remaining = TileFilePattern.ToView();
+        FString result = TileDirectory + "/";
+        for (const i32 coord : { x, z })
+        {
+            const auto start = remaining.find('%');
+            if (start == std::string_view::npos)
+                return {};
+            result += FString(remaining.substr(0, start));
+            remaining.remove_prefix(start + 1);
+            const bool zeroPad = remaining.starts_with('0');
+            const auto digits = remaining.find_first_not_of("0123456789");
+            if (digits == std::string_view::npos || (remaining[digits] != 'd' && remaining[digits] != 'i'))
+                return {};
+            u32 width = 0;
+            if (digits > 0)
+            {
+                const auto parsed = std::from_chars(remaining.data(), remaining.data() + digits, width);
+                if (parsed.ec != std::errc{} || width > 255)
+                    return {};
+            }
+            result += FString(zeroPad ? std::format("{:0{}}", coord, width) : std::format("{:{}}", coord, width));
+            remaining.remove_prefix(digits + 1);
+        }
+        return remaining.contains('%') ? FString{} : result + FString(remaining);
     }
 
     void TerrainStreamer::RequestTileLoad(i32 gridX, i32 gridZ)
@@ -350,6 +372,9 @@ namespace OloEngine
             }
         }
 
+        const FString tilePath = m_Config.TilePath(gridX, gridZ);
+        if (tilePath.IsEmpty())
+            return;
         auto tile = Ref<TerrainTile>::Create();
         tile->GridX = gridX;
         tile->GridZ = gridZ;
@@ -365,9 +390,6 @@ namespace OloEngine
         tile->SetState(TerrainTile::State::Loading);
 
         const bool horizon = static_cast<bool>(m_Centre);
-        const FString tilePath = m_Config.TilePath(gridX, gridZ);
-        if (tilePath.IsEmpty())
-            return;
 
         // Async load: CPU heightmap parsing happens on background thread
         // GPU upload deferred to ProcessCompletedLoads on the main thread

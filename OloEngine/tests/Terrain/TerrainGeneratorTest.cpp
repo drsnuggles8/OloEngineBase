@@ -142,14 +142,23 @@ TEST(TerrainTileLoading, PatternUsesBothSignedCoordinatesAndCannotTruncateThem)
     config.TileDirectory = "tiles";
     config.TileFilePattern = "tile_%d_%d.png";
     EXPECT_EQ(config.TilePath(-3, 1).ToStdString(), "tiles/tile_-3_1.png");
+    config.TileFilePattern = "tile_%03d_%03d.raw";
+    EXPECT_EQ(config.TilePath(-3, 1).ToStdString(), "tiles/tile_-03_001.raw");
+    EXPECT_EQ(config.TilePath(1024, -15).ToStdString(), "tiles/tile_1024_-15.raw");
     const std::string prefix(260, 'a');
     config.TileFilePattern = prefix + "_%d_%d.png";
     EXPECT_EQ(config.TilePath(-3, 1).ToStdString(), "tiles/" + prefix + "_-3_1.png");
-    for (const char* bad : { "tile.png", "tile_%d.png", "%d_%d_%d", "%d_%s", "%d_%d%" })
+    for (const char* bad : { "tile.png", "tile_%d.png", "%d_%d_%d", "%d_%s", "%d_%d%", "%99999999999d_%d" })
     {
         config.TileFilePattern = bad;
         EXPECT_TRUE(config.TilePath(0, 0).IsEmpty());
     }
+    TerrainStreamer streamer;
+    streamer.Initialize(config);
+    EXPECT_EQ(streamer.GetConfig().MaxLoadedTiles, 0u);
+    streamer.Update({ 0, 0, 0 }, 1);
+    streamer.Update({ 0, 0, 0 }, 2);
+    EXPECT_EQ(streamer.GetLoadingTileCount(), 0u);
 }
 
 TEST(TerrainTileLoading, UnrepresentableLocalCameraDoesNotQueueAWrappedTile)
