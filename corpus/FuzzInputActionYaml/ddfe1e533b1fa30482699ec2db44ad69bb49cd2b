@@ -1,0 +1,4 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+     Name: t

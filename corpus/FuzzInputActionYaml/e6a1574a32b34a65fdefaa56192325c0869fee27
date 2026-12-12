@@ -1,0 +1,12 @@
+InputActionContexts:
+  - CoctionContexts:
+  - Context: Gameplay
+    Map:
+      e: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+            -     indings:
+            -      :   04      Bindings:
+            -     indings:
+            -      :   04

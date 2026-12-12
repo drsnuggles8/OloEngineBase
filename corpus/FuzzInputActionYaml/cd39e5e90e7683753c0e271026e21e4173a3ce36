@@ -1,0 +1,22 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Na    :	Tÿÿÿÿ
+      Actions:
+        -      Name: Test
+      Acmn - Names:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿ
+      Actions:
+        -      Name: Test
+      Actiies:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+      Actions:
+        -      Name: Ves !   t
+      ActionsŠn s:
+  - Context: Gameplay
+    Map:
+     e: 02

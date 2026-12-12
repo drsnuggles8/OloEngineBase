@@ -1,0 +1,8 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+            - TypeeyBoar   66

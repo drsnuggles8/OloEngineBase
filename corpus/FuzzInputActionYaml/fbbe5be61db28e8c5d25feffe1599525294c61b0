@@ -1,0 +1,11 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+        Actions:
+        - Names:
+  - Context: Gameplay
+    MapnContextxext: Gameplay
+    Map:
+      Name: Test
+      Actions:
+       - ju:       

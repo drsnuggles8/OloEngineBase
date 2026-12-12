@@ -1,0 +1,13 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+     y
+    Map: °t
+    onMap? : T
+  - Context: Gameplay
+    Map:
+      NameionCony
+    Map:
+      ame: Te°t
+      Ac: Gamay
+    Maode: 65

@@ -1,0 +1,8 @@
+InputActionContexts:
+  - Context: Gamlay
+    M:
+  - Context: Gamlay
+ 
+  - Context: Gamlay
+    Map:
+  - Context:  just_a

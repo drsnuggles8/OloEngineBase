@@ -1,0 +1,10 @@
+InputActionContexts:
+
+  - Context: Gameplay
+    t: eplay
+    Map:
+    ^^N^^^^^^^^Actns:
+  - Context: Gameplay
+    t: Gemeplay
+    Map:
+    ap:2

@@ -1,0 +1,9 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindigs:
+        -     Type: KeyBoard
+              65
