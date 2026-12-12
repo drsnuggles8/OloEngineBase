@@ -1732,7 +1732,6 @@ namespace OloEngine::Tests
         }
     }
 
-
     TEST_F(MultiViewFoliage, MeadowReproducesAcrossRasterSettings)
     {
         OLO_ENSURE_GPU_OR_SKIP();
