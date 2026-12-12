@@ -104,3 +104,13 @@ Run `ElevationImport.*`, `KestrelSliceTerrain.*`, `TerrainLodMetric.*`,
 `TerrainGPUQuadtree.*` and `TerrainSculptCollisionTest.*` for the CPU contracts.
 The [benchmark instructions](../../OloEditor/KestrelProject/Benchmarks/README.md)
 cover the device checks, zoom sequence and cost measurements.
+
+## Measured envelope
+
+The [RX 5600 XT run](https://github.com/drsnuggles8/OloEngineBase/actions/runs/48978262177)
+measured a 3.822 ms median terrain contribution across the ridge's colour, depth
+and terrain caster passes at 1080p. The whole-frame increase was 3.911 ms.
+Peak tracked terrain backing was 146.3 MiB. The [baseline](https://github.com/drsnuggles8/OloEngineBase/actions/runs/48961916967)
+cost 6.210 ms in the same passes at the ridge without the surrounding mountains.
+These are paired medians on Linux OpenGL. Check the combined workload again in
+#1757 before spending the small remaining margin.

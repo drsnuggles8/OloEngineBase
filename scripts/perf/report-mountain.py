@@ -93,6 +93,25 @@ def report(folder):
         delta = [full["gpu"][pose] - base["gpu"][pose] for base, full in pairs]
         print("|", pose, "|", " | ".join(f"{n:.3f}" for n in (frame, *delta, median(delta))), "|")
     print()
+    print("Terrain passes in GPU milliseconds. Subtract the matched control for colour and depth.")
+    print("The shadow caster bracket is already terrain-only. Total is the median of the three paired sums.")
+    print()
+    print("| pose | colour | depth prepass | terrain casters | total | largest paired sum |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: |")
+    for pose in POSES:
+        costs = []
+        for base, full in pairs:
+            color = (pose, "ScenePass/Color")
+            depth = (pose, "ScenePrepassPass/DepthPrepass")
+            shadow = (pose, "ShadowPass/Csm/TerrainCasters")
+            # Missing timestamps must fail the attribution, even when a
+            # complete full-frame sample exists. Zero is a valid duration.
+            costs.append((full["passes"][color] - base["passes"][color],
+                          full["passes"][depth] - base["passes"][depth], full["passes"][shadow]))
+        totals = [sum(parts) for parts in costs]
+        columns = [median(column) for column in zip(*costs)] + [median(totals), max(totals)]
+        print("|", pose, "|", " | ".join(f"{value:.3f}" for value in columns), "|")
+    print()
     for name in ("terrain", "peak", "rss"):
         values = [arm[name] for _, arm in pairs]
         if all(v is not None for v in values):

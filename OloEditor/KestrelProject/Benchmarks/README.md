@@ -26,8 +26,10 @@ The baseline commit is `c538ec7b6`. It needs the dispatch input
 `-f gtest_filter=KestrelSliceTerrain.CommittedHeightmapIsTheImportOfTheCommittedCrop`
 and uses the PNG directly with the original untessellated drawing path.
 
-Use the median of the three within-pair changes in GPU frame median for the workload
-increment. Inspect the raw pass rows for the main draw and terrain casters as well.
+For the terrain pass cost subtract each control's colour and depth prepass medians
+from the matching loaded scene's, then add only the measured terrain caster
+bracket. The result is the median of these three sums. Use the median of the
+three paired changes in GPU frame median for the full workload increment.
 A frame difference includes work that changes with depth coverage. Nested shadow
 rows are already within their parent. Treat an absent timing as unknown.
 This experiment measures typical GPU cost. It has too few frames for a p99 gate.

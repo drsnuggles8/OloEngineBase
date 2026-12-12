@@ -77,7 +77,7 @@ ticked when all of them close. Draft lines nobody has confirmed stay out until t
 - [ ] Simulation foundation (confirmed by the user on 2026-11-28): a native game module whose shared command and state interfaces C# only submits commands to; one simulation clock and calendar with pause, five speeds and intelligent advance; RNG domains and a canonical state digest; command traces and deterministic replay; versioned content definitions with a fingerprint; a double-entry resort ledger; a headless runner that measures a 1k–20k population ladder from the first guest simulation, plus 50k–200k stress runs (#1731, #1842, #1841, #1849, #1843, #1844, #1848)
 - [ ] Real terrain import: Copernicus GLO-30 elevation data turned into a full-scale terrain for one real mountain (about 10×10 km), with the attribution line (#1732)
 - [ ] The mountain at strategy-camera distance within budget
-  - [ ] [Terrain level of detail and horizon streaming](../guides/terrain-at-scale.md) (#1733)
+  - [x] [Terrain level of detail and horizon streaming](../guides/terrain-at-scale.md) (#1733, [RX 5600 XT measurements](https://github.com/drsnuggles8/OloEngineBase/actions/runs/48978262177))
   - [ ] Distant forest (#1734)
 - [ ] Seasons and climate: a full year, weather drawn from the location's climate (#1735, #1736)
 - [ ] Snowpack simulation: depth and quality from snowfall, melt, rain, wind and skier traffic; grooming; snowmaking that depends on cold, dry air; avalanche risk with occasional visible avalanche incidents, patrol response and consequences, never damaging lifts or buildings ([AUD-24](../../OloEditor/KestrelProject/docs/gameplay/snow-and-weather.md#aud-24)); opening and closing runs (#1737, #1738, #1739, #1858)
