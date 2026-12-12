@@ -72,6 +72,37 @@ void oloTerrainApplyGpuDrivenNode(inout vec3 position, inout vec2 texCoord, inou
     float span = 1.0 / float(1u << level);
     vec2 uv = (vec2(float(nodeX), float(nodeY)) + vec2(gi) / float(gridRes)) * span;
 
+    if (u_TerrainPatchMorph.w > 0.0)
+    {
+        // The fixed outer ring has exactly one root grid per tile. The
+        // centre's rim must keep that vertex set through every change of LOD.
+        if (min(uv.x, uv.y) <= 0.0 || max(uv.x, uv.y) >= 1.0)
+        {
+            uv = floor(uv * float(gridRes)) / float(gridRes);
+        }
+        else
+        {
+            // Both sides of a seam start at the same snapped UV. Collapse
+            // odd vertices towards their previous even neighbour. When the
+            // parent is selected, all of its children have already collapsed:
+            // distance to any post >= distance to the nearest point of the
+            // parent footprint. A very oblique patch can span several bands.
+            vec3 relative = vec3(uv.x * u_WorldSizeAndHeightScale.x, 0.0,
+                                 uv.y * u_WorldSizeAndHeightScale.y) - u_TerrainPatchMorph.xyz;
+            float splitSpan = length(relative) / (max(u_WorldSizeAndHeightScale.x,
+                                                     u_WorldSizeAndHeightScale.y) * u_TerrainPatchMorph.w);
+            for (uint i = 0u; i < level; ++i)
+            {
+                span *= 2.0;
+                float fraction = smoothstep(0.7 * span, span, splitSpan);
+                float cells = float(gridRes) / span;
+                uv = mix(uv, floor(uv * cells) / cells, fraction);
+                if (fraction < 1.0)
+                    break;
+            }
+        }
+    }
+
     texCoord = uv;
     // Y stays 0: the tess_eval stage overwrites it from the heightmap. It only
     // reads the incoming Y through the morph term, which the GPU-driven path

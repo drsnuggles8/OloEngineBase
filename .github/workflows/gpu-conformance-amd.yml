@@ -673,6 +673,7 @@ jobs:
           # $OLO_GTEST_FILTER it is only ever data.
           OLO_GTEST_FILTER: ${{ inputs.gtest_filter }}
           OLO_RUN_CROWD_BENCHMARK: ${{ inputs.crowd_benchmark }}
+          OLO_RUN_MOUNTAIN_BENCHMARK: ${{ inputs.mountain_benchmark }}
         run: |
           mkdir -p ../test_results
           # NetworkIntegrationTest is excluded by EVERY other job in this repo
@@ -710,6 +711,10 @@ jobs:
           if [ "$OLO_RUN_CROWD_BENCHMARK" = true ]; then
             export OLO_CROWD_MATRIX=1
             FILTER="${OLO_GTEST_FILTER:-CrowdVisualEvidence.*}"
+          fi
+          if [ "$OLO_RUN_MOUNTAIN_BENCHMARK" = true ]; then
+            export OLO_MOUNTAIN_ZOOM=1
+            FILTER="${OLO_GTEST_FILTER:-AllPaths/MountainTerrainEvidence.*}"
           fi
           case "$FILTER" in
             *-*) FILTER="$FILTER:NetworkIntegrationTest.*" ;;
@@ -834,14 +839,20 @@ jobs:
         working-directory: OloEditor
         env:
           MESA_LOADER_DRIVER_OVERRIDE: radeonsi
-        run: python3 ../scripts/perf/capture-amd-mountain.py
+        run: |
+          python3 ../scripts/perf/capture-amd-mountain.py
+          python3 ../scripts/perf/report-mountain.py ../test_results/mountain > ../test_results/mountain/report.md
+          cat ../test_results/mountain/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload mountain captures and render-node traces
         if: always() && github.event_name == 'workflow_dispatch' && inputs.mountain_benchmark
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mountain-benchmark-amd
-          path: test_results/mountain/
+          path: |
+            test_results/mountain/
+            OloEditor/assets/tests/visual/Mountain_*.png
+            test_results/gpu_amd.log
           if-no-files-found: error
 
       - name: Measure the native 1080p KESTREL crowd

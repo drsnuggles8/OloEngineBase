@@ -138,6 +138,9 @@ namespace OloEngine
         MemoryLifetime Lifetime = MemoryLifetime::Unattributed;
         u64 GpuLiveBytes = 0;
         u64 GpuRetiringBytes = 0;
+        // High-water mark of live plus retiring for this owner/lifetime.
+        // Peaks happen at different times and must never be summed.
+        u64 GpuPeakBytes = 0;
         u64 CpuLiveBytes = 0;
         u64 CpuRetiringBytes = 0;
         u32 AllocationCount = 0;
@@ -257,6 +260,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::Lifetime)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::GpuLiveBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::GpuRetiringBytes)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(MemoryOwnerRow::GpuPeakBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::CpuLiveBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::CpuRetiringBytes)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MemoryOwnerRow::AllocationCount)>::Value &&

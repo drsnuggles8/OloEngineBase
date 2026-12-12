@@ -33,6 +33,7 @@
 #include "Functional/FunctionalTest.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Physics3D/JoltShapes.h"
 #include "OloEngine/Physics3D/SceneQueries.h"
@@ -301,6 +302,29 @@ class TerrainSculptCollisionTest : public FunctionalTest
     Entity m_Terrain;
     std::vector<f32> m_Heights;
 };
+
+TEST_F(TerrainSculptCollisionTest, GameplayEditUpdatesTheResidentFieldAndCollisionWithoutRendering)
+{
+    auto& terrain = m_Terrain.GetComponent<TerrainComponent>();
+    TArray<f32> heights;
+    heights.Init(0.0f, kSculptRes * kSculptRes);
+    terrain.m_TerrainData = TerrainData::FromCPUHeights(kSculptRes, std::move(heights));
+    const TerrainGroundSampler ground(GetScene());
+    ASSERT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre), 0.0f);
+    ASSERT_EQ(ground.SlopeDegreesAt(96, kSculptCentre), 0.0f);
+    const std::vector<f32> plateau(65 * 65, 0.5f);
+    ASSERT_TRUE(GetScene().EditTerrainHeights(m_Terrain, 96, 96, 65, 65, plateau));
+    EXPECT_FALSE(terrain.m_TerrainData->GetGPUHeightmap());
+    EXPECT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre), kRidgeSurfaceY);
+    EXPECT_GT(ground.SlopeDegreesAt(96, kSculptCentre).value_or(0.0f), 20.0f);
+    RayCastInfo ray;
+    ray.m_Origin = { kSculptCentre, 50.0f, kSculptCentre };
+    ray.m_Direction = { 0, -1, 0 };
+    ray.m_MaxDistance = 100.0f;
+    SceneQueryHit hit;
+    ASSERT_TRUE(GetScene().GetPhysicsScene()->CastRay(ray, hit) && hit.HasHit());
+    EXPECT_NEAR(hit.m_Position.y, kRidgeSurfaceY, 0.3f);
+}
 
 TEST_F(TerrainSculptCollisionTest, SculptedRidgeRaisesCollisionSurface)
 {

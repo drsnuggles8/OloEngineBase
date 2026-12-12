@@ -3239,6 +3239,57 @@ TEST_F(VulkanPassSuite, GtaoIsOpenOnUniformDepthAndDarkensACrease)
 // compute ping-pong into the raw targets, driven by a scene-depth import) is
 // the remaining promotion for this tenant.
 // =============================================================================
+TEST_F(VulkanPassSuite, MountainSelectSplitsTheNearCornerButKeepsTheDistantParent)
+{
+    // One 10 km root. At this projection and target it splits within
+    // 2.5 km. The eye is 100 m from one corner but 7 km from the centre.
+    VulkanFrameArena::Get().BeginFrame(0);
+    auto shader = ComputeShader::Create("assets/shaders/compute/TerrainNodeSelect.comp");
+    ASSERT_TRUE(shader && shader->IsValid());
+    using Layout = ShaderBindingLayout;
+    UBOStructures::TerrainCullUBO params{};
+    for (auto& plane : params.FrustumPlanes)
+        plane = { 0, 0, 0, 1 }; // keep the entire footprint
+    params.SizeAndTarget = { 10000, 10000, 8, 1 };
+    params.LevelParams = { 1, 1, 64, 6 };
+    params.BufferParams = { 4, 2, 5, 0 };
+    auto ubo = UniformBuffer::Create(sizeof(params), Layout::UBO_TERRAIN_CULL);
+    auto state = StorageBuffer::Create(48, Layout::SSBO_TERRAIN_CULL_STATE, StorageBufferUsage::DynamicCopy);
+    auto bounds = StorageBuffer::Create(8, Layout::SSBO_TERRAIN_NODE_BOUNDS);
+    auto root = StorageBuffer::Create(4, Layout::SSBO_TERRAIN_NODE_LIST_IN);
+    auto children = StorageBuffer::Create(16, Layout::SSBO_TERRAIN_NODE_LIST_OUT, StorageBufferUsage::DynamicCopy);
+    auto visible = StorageBuffer::Create(8, Layout::SSBO_TERRAIN_VISIBLE_NODES, StorageBufferUsage::DynamicCopy);
+    auto splits = StorageBuffer::Create(4, Layout::SSBO_TERRAIN_SPLIT_MAP, StorageBufferUsage::DynamicCopy);
+    ASSERT_TRUE(ubo && state && bounds && root && children && visible && splits);
+    const glm::vec2 range{ 0, 1500 };
+    const u32 rootIndex = 0;
+    const std::array<u32, 12> initial{ 1 };
+    for (const bool nearCorner : { true, false })
+    {
+        params.CameraAndProjScale = { 0, nearCorner ? 1600.0f : 9500.0f, 0, 2 };
+        SubmitFrame([&]()
+                    {
+            ubo->SetData(&params, sizeof(params));
+            ubo->Bind();
+            state->SetData(initial.data(), sizeof(initial));
+            state->Bind();
+            bounds->SetData(&range, sizeof(range));
+            bounds->Bind();
+            root->SetData(&rootIndex, sizeof(rootIndex));
+            root->Bind();
+            children->Bind();
+            visible->Bind();
+            splits->Bind();
+            shader->Bind();
+            RenderCommand::DispatchCompute(1, 1, 1); });
+        std::array<u32, 4> counts{};
+        state->GetData(counts.data(), sizeof(counts));
+        EXPECT_EQ(counts[1], nearCorner ? 4u : 0u);
+        EXPECT_EQ(counts[2], nearCorner ? 0u : 1u);
+        EXPECT_EQ(counts[3], 0u);
+    }
+}
+
 TEST_F(VulkanPassSuite, GpuProducedStorageSeedsStayOrderedAcrossTwoDispatches)
 {
     auto shader = ComputeShader::Create("assets/shaders/compute/UploadOrderRead.comp");

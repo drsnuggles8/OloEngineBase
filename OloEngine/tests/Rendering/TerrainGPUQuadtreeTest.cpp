@@ -94,7 +94,7 @@ namespace OloEngine::Tests
                                                 const std::array<glm::vec4, 6>& planes,
                                                 const glm::vec3& cameraPos,
                                                 f32 projScale,
-                                                f32 targetTriangleSize)
+                                                f32 targetTriangleSize, bool continuous = false)
         {
             DescentResult result;
             result.SplitMap.assign(TerrainGPUQuadtree::TotalNodeCount(maxDepth), 0);
@@ -140,7 +140,9 @@ namespace OloEngine::Tests
                         // the division by the node's quads per edge.
                         const f32 nodeWorldSize = std::max(maxX - minX, maxZ - minZ);
                         const glm::vec3 nodeCenter = (boundsMin + boundsMax) * 0.5f;
-                        const f32 distance = std::max(glm::length(cameraPos - nodeCenter), 0.001f);
+                        const glm::vec3 nearest = glm::clamp(cameraPos, glm::vec3(minX, nodeMinMaxY[0].x, minZ),
+                                                             glm::vec3(maxX, nodeMinMaxY[0].y, maxZ));
+                        const f32 distance = std::max(glm::length(cameraPos - (continuous ? nearest : nodeCenter)), 0.001f);
                         const f32 screenError = (nodeWorldSize * projScale) / distance;
                         if (screenError >= targetTriangleSize)
                         {
@@ -480,44 +482,47 @@ namespace OloEngine::Tests
 
         u32 posesWithSplit = 0;
         u32 comparisons = 0;
-        for (const auto& [eye, viewProjection] : MakeCameraPoses(kWorldSizeX, kWorldSizeZ))
+        for (const bool continuous : { false, true })
         {
-            for (const f32 target : kTargetTriangleSizes)
+            for (const auto& [eye, viewProjection] : MakeCameraPoses(kWorldSizeX, kWorldSizeZ))
             {
-                TerrainQuadtree cpuTree;
-                cpuTree.BuildFromPyramid(pyramid, kWorldSizeX, kWorldSizeZ, kTestDepth);
-                cpuTree.GetConfig().TargetTriangleSize = target;
-                ASSERT_EQ(cpuTree.GetMaxDepth(), kTestDepth);
-
-                const Frustum frustum(viewProjection);
-                cpuTree.SelectLOD(frustum, eye, viewProjection, kViewportHeight);
-
-                std::set<GpuNodeCoord> cpuSelected;
-                for (const TerrainQuadNode* node : cpuTree.GetSelectedNodes())
+                for (const f32 target : kTargetTriangleSizes)
                 {
-                    const u32 span = 1u << node->Depth;
-                    cpuSelected.insert({ node->Depth,
-                                         static_cast<u32>(std::lround(node->MinX * static_cast<f32>(span))),
-                                         static_cast<u32>(std::lround(node->MinZ * static_cast<f32>(span))) });
+                    TerrainQuadtree cpuTree;
+                    cpuTree.BuildFromPyramid(pyramid, kWorldSizeX, kWorldSizeZ, kTestDepth);
+                    cpuTree.GetConfig().TargetTriangleSize = target;
+                    cpuTree.GetConfig().ContinuousLod = continuous;
+                    ASSERT_EQ(cpuTree.GetMaxDepth(), kTestDepth);
+
+                    const Frustum frustum(viewProjection);
+                    cpuTree.SelectLOD(frustum, eye, viewProjection, kViewportHeight);
+
+                    std::set<GpuNodeCoord> cpuSelected;
+                    for (const TerrainQuadNode* node : cpuTree.GetSelectedNodes())
+                    {
+                        const u32 span = 1u << node->Depth;
+                        cpuSelected.insert({ node->Depth,
+                                             static_cast<u32>(std::lround(node->MinX * static_cast<f32>(span))),
+                                             static_cast<u32>(std::lround(node->MinZ * static_cast<f32>(span))) });
+                    }
+
+                    const f32 projScale = TerrainLodMetric::QuadProjectionScale(viewProjection, kViewportHeight);
+                    const DescentResult gpu = RunDescent_GLSLEquivalent(
+                        pyramid, kTestDepth, kWorldSizeX, kWorldSizeZ,
+                        ExtractPlanes(frustum), eye, projScale, target, continuous);
+
+                    const std::set<GpuNodeCoord> gpuSelected(gpu.Visible.begin(), gpu.Visible.end());
+                    ASSERT_EQ(gpuSelected, cpuSelected)
+                        << "GPU descent and TerrainQuadtree::SelectNode disagree at target=" << target
+                        << " camera " << eye.x << "," << eye.y << "," << eye.z;
+                    ++comparisons;
+
+                    if (std::ranges::any_of(gpu.Visible, [](const GpuNodeCoord& n)
+                                            { return n.Level != kTestDepth; }))
+                        ++posesWithSplit;
                 }
-
-                const f32 projScale = TerrainLodMetric::QuadProjectionScale(viewProjection, kViewportHeight);
-                const DescentResult gpu = RunDescent_GLSLEquivalent(
-                    pyramid, kTestDepth, kWorldSizeX, kWorldSizeZ,
-                    ExtractPlanes(frustum), eye, projScale, target);
-
-                const std::set<GpuNodeCoord> gpuSelected(gpu.Visible.begin(), gpu.Visible.end());
-                ASSERT_EQ(gpuSelected, cpuSelected)
-                    << "GPU descent and TerrainQuadtree::SelectNode disagree at target=" << target
-                    << " camera " << eye.x << "," << eye.y << "," << eye.z;
-                ++comparisons;
-
-                if (std::ranges::any_of(gpu.Visible, [](const GpuNodeCoord& n)
-                                        { return n.Level != kTestDepth; }))
-                    ++posesWithSplit;
             }
         }
-
         EXPECT_GT(comparisons, 0u);
         // Guard against a vacuous pass: if every case selected only leaves, the
         // comparison would be satisfied by any descent that always recurses.

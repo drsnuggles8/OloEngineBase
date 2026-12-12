@@ -64,6 +64,7 @@ layout(std140, binding = 10) uniform TerrainParams {
     // albedo factor, w = wet roughness. All zero with no map, and the macro
     // step is then skipped. Packed by TerrainSurfaceShading::PackMacroParams.
     vec4 u_TerrainMacroParams;
+    vec4 u_TerrainPatchMorph;
 };
 
 #endif // TERRAIN_PARAMS_BLOCK_GLSL

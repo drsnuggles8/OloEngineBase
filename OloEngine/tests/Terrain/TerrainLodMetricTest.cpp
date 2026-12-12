@@ -96,6 +96,28 @@ namespace OloEngine::Tests
         EXPECT_NEAR(leaf * scale / 75.0f, 2.0f * 2.557f, 0.02f);
     }
 
+    TEST(TerrainLodMetric, ACornerUsesTheNearestPostAndEveryPostHasCollapsedAtTheSplit)
+    {
+        const glm::vec3 low{ 0, 400, 0 };
+        const glm::vec3 high{ 10000, 650, 10000 };
+        const auto corner = TerrainLodMetric::FootprintEye({ -300, 1900, 0 }, { 0, 1500 });
+        EXPECT_FLOAT_EQ(TerrainLodMetric::FootprintDistance(corner, low, high), 500.0f);
+        const auto inside = TerrainLodMetric::FootprintEye({ 300, 450, 600 }, { 0, 1500 });
+        EXPECT_FLOAT_EQ(TerrainLodMetric::FootprintDistance(inside, low, high), 0.0f);
+        const f32 threshold = 10000.0f * ExpectedScale() / 8.0f;
+        const glm::vec3 eye(0, threshold, 0);
+        EXPECT_FLOAT_EQ(TerrainLodMetric::FootprintDistance(eye, low, high), threshold);
+        // A child's 64 quads cover half the parent. Every second vertex
+        // therefore coincides with a parent sample when the band finishes.
+        for (u32 i = 0; i <= 128; ++i)
+        {
+            const f32 u = static_cast<f32>(i) / 128.0f;
+            const auto distance = glm::distance(eye, glm::vec3(u * 10000, 0, 0));
+            const auto t = glm::smoothstep(0.7f * threshold, threshold, distance);
+            EXPECT_FLOAT_EQ(glm::mix(u, std::floor(u * 64) / 64, t), static_cast<f32>(i / 2) / 64);
+        }
+    }
+
     TEST(TerrainLodMetric, ADegenerateViewSplitsNothing)
     {
         EXPECT_EQ(TerrainLodMetric::QuadProjectionScale(glm::mat4(0.0f), kViewportHeight), 0.0f);

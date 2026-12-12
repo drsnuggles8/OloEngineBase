@@ -337,6 +337,8 @@ namespace OloEngine
                                         "error grows with the square of the size)");
 
         const bool catmullRom = settings.Filter == ElevationResampleFilter::CatmullRom;
+        const auto frame = MakeFrame(settings.CentreLatDeg, settings.CentreLonDeg);
+        const glm::dvec3 up = glm::cross(frame.East, frame.North);
         const u32 n = settings.Resolution;
         const f64 rasterMidLon = dem.OriginLonDeg + 0.5 * static_cast<f64>(dem.Width - 1) * dem.PixelLonDeg;
         const f64 step = 1.0 / static_cast<f64>(n - 1);
@@ -374,6 +376,13 @@ namespace OloEngine
                         return FailImport(outError, std::format("DEM post (column {}, row {}) is no-data; terrain node ({}, {}) at "
                                                                 "{:.6f} N, {:.6f} E reads it",
                                                                 post.x, post.y, i, j, latLon.x, lon));
+                }
+
+                if (settings.ApplyCurvature)
+                {
+                    // Signed height of the ellipsoid above the shared plane.
+                    const auto surface = GeodeticToEcef(Radians(latLon.x), Radians(latLon.y));
+                    value += glm::dot(surface - frame.Origin, up);
                 }
 
                 // Catmull-Rom overshoots its posts; between -M, M, M, -M (M =
@@ -502,6 +511,71 @@ namespace OloEngine
             std::copy_n(src, window.Columns, crop.Samples.GetData() + u64{ r } * window.Columns);
         }
         out = std::move(crop);
+        return true;
+    }
+
+    bool MosaicEast(const GeoRaster& west, const GeoRaster& east, GeoRaster& out, FString& outError)
+    {
+        const auto valid = [](const GeoRaster& grid)
+        {
+            return grid.Width > 0 && grid.Height > 0 && u64{ grid.Width } * grid.Height == static_cast<u64>(grid.Samples.Num()) &&
+                   std::isfinite(grid.OriginLonDeg) && std::isfinite(grid.OriginLatDeg) &&
+                   std::isfinite(grid.PixelLonDeg) && std::isfinite(grid.PixelLatDeg) &&
+                   grid.PixelLonDeg > 0.0 && grid.PixelLatDeg > 0.0;
+        };
+        if (!valid(west) || !valid(east) || west.Height != east.Height ||
+            std::abs(west.ColumnOf(east.OriginLonDeg) - west.Width) > 1e-6 ||
+            std::abs(west.RowOf(east.OriginLatDeg)) > 1e-6 ||
+            std::abs(east.PixelLonDeg / west.PixelLonDeg - 1.0) * east.Width > 1e-6 ||
+            std::abs(east.PixelLatDeg / west.PixelLatDeg - 1.0) * east.Height > 1e-6)
+            return FailImport(outError, "mosaic requires adjacent, aligned west and east post grids");
+
+        const u64 count = (u64{ west.Width } + east.Width) * west.Height;
+        if (count > static_cast<u64>(std::numeric_limits<i32>::max()))
+            return FailImport(outError, "mosaic exceeds the sample limit");
+        GeoRaster joined;
+        joined.Width = west.Width + east.Width;
+        joined.Height = west.Height;
+        joined.PixelLonDeg = west.PixelLonDeg;
+        joined.PixelLatDeg = west.PixelLatDeg;
+        joined.OriginLonDeg = west.OriginLonDeg;
+        joined.OriginLatDeg = west.OriginLatDeg;
+        // A numeric marker in one source can be valid data in the other.
+        joined.NoData = std::numeric_limits<f32>::quiet_NaN();
+        joined.Samples.SetNumUninitialized(static_cast<i32>(count));
+        auto* dst = joined.Samples.GetData();
+        for (u32 row = 0; row < joined.Height; ++row)
+            for (const GeoRaster* source : { &west, &east })
+                for (u32 col = 0; col < source->Width; ++col)
+                {
+                    const f32 sample = source->At(col, row);
+                    *dst++ = IsNoData(*source, sample) ? *joined.NoData : sample;
+                }
+        out = std::move(joined);
+        return true;
+    }
+
+    bool ExtractElevationTile(const ImportedElevation& field, u32 tilesWide, u32 x, u32 z, ImportedElevation& tile, FString& error)
+    {
+        const u32 n = field.Resolution;
+        if (n < 2 || n > MaxResolution || u64{ n } * n != static_cast<u64>(field.HeightsMetres.Num()) ||
+            x >= tilesWide || z >= tilesWide || (n - 1) % tilesWide != 0)
+            return FailImport(error, "invalid tile coordinates or uneven elevation grid");
+
+        const u32 stride = (n - 1) / tilesWide;
+        ImportedElevation result;
+        result.Settings = field.Settings;
+        result.Resolution = stride + 1;
+        result.HeightsMetres.Reserve(static_cast<i32>(result.Resolution * result.Resolution));
+        for (u32 row = 0; row <= stride; ++row)
+        {
+            const u32 start = (z * stride + row) * n + x * stride;
+            result.HeightsMetres.Append(field.HeightsMetres.GetData() + start, static_cast<i32>(stride + 1));
+        }
+        const auto [low, high] = std::minmax_element(result.HeightsMetres.begin(), result.HeightsMetres.end());
+        result.MinMetres = *low;
+        result.MaxMetres = *high;
+        tile = std::move(result);
         return true;
     }
 

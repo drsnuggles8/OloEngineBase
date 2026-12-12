@@ -147,6 +147,8 @@
 #include "OloEngine/Terrain/TerrainSurfaceShading.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
+#include "OloEngine/Terrain/TerrainLodMetric.h"
+#include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/GameplayChannels.h"
 #include "OloEngine/Scene/SceneTransition.h"
@@ -312,6 +314,37 @@ namespace OloEngine
         // hard band exactly where the two thresholds disagree, which is a
         // "the terrain looks odd on slopes" bug rather than an obvious one.
         constexpr f32 kTerrainTriplanarSharpness = 8.0f;
+
+        // Share the centre's layers, but never its splatmap or VT address.
+        // Each tile owns only two small weight maps. Extend rules that
+        // touch an endpoint to the signed horizon's full height range.
+        void PrepareHorizonWeights(const TerrainComponent& terrain, TArray<Ref<TerrainTile>>& tiles)
+        {
+            if (!terrain.m_AutoMaterial || !terrain.m_Material || !terrain.m_Material->IsBuilt() ||
+                terrain.m_LayerRules.IsEmpty())
+                return;
+            TArray<TerrainLayerRule> rules;
+            for (auto& tile : tiles)
+            {
+                if (tile->GetMaterial())
+                    continue;
+                if (rules.IsEmpty())
+                {
+                    rules = terrain.m_LayerRules;
+                    for (auto& rule : rules)
+                    {
+                        if (rule.MinHeight <= 0.0f)
+                            rule.MinHeight = -1.0f;
+                        if (rule.MaxHeight >= 1.0f)
+                            rule.MaxHeight = 3.0f;
+                    }
+                }
+                auto weights = Ref<TerrainMaterial>::Create();
+                TerrainGenerator::GenerateSplatmap(*weights, *tile->GetTerrainData(), rules, tile->TileResolution,
+                                                   tile->WorldSizeX, tile->WorldSizeZ, tile->HeightScale);
+                tile->SetMaterial(weights);
+            }
+        }
 
         [[nodiscard]] TerrainLocalCullInputs MakeTerrainLocalCullInputs(const glm::mat4& worldTransform,
                                                                         const glm::vec3& cameraWorldPos,
@@ -1869,6 +1902,13 @@ namespace OloEngine
         // Edges latched while nothing ran scripts (edit mode) belong to no tick.
         EndScriptInputTick();
         m_IsRunning = true;
+        // A recipe's central field is gameplay state. Pin it before module
+        // startup, even on a server with no physics or graphics context.
+        for (auto [entity, terrain] : m_Registry.view<TerrainComponent>().each())
+        {
+            if (!terrain.m_StreamingEnabled && !terrain.m_TerrainData && terrain.m_HeightmapPath.ends_with(".terrain.json"))
+                terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
+        }
         PinGameContent();
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
@@ -9608,6 +9648,28 @@ namespace OloEngine
         }
     }
 
+    bool Scene::EditTerrainHeights(Entity terrainEntity, u32 x, u32 z, u32 width, u32 depth, std::span<const f32> samples)
+    {
+        if (!terrainEntity || terrainEntity.GetScene() != this || !terrainEntity.HasComponent<TerrainComponent>())
+            return false;
+        auto& terrain = terrainEntity.GetComponent<TerrainComponent>();
+        if (terrain.m_StreamingEnabled)
+            return false;
+        if (!terrain.m_TerrainData && !terrain.m_HeightmapPath.empty())
+            terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
+        if (!terrain.m_TerrainData || !terrain.m_TerrainData->ReplaceRegion(x, z, width, depth, samples))
+            return false;
+        // Never Regenerate(): it discards the edited CPU array. Rebuild
+        // both node pyramids, picker, shadow meshes, splats and foliage
+        // together before the next submission. Streaming reads the revision
+        // both for resident borders and when a pending load publishes.
+        terrain.m_NeedsRebuild = true;
+        if (terrain.m_VirtualTexture)
+            terrain.m_VirtualTexture->Invalidate();
+        UpdateTerrainCollisionAfterEdit(terrainEntity, x, z, width, depth);
+        return true;
+    }
+
     bool Scene::UpdateTerrainCollisionAfterEdit(Entity terrainEntity, u32 regionX, u32 regionZ,
                                                 u32 regionWidth, u32 regionHeight)
     {
@@ -14901,6 +14963,7 @@ namespace OloEngine
             for (auto entity : terrainView)
             {
                 auto& terrain = terrainView.get<TerrainComponent>(entity);
+                const RendererMemoryOwnerScope terrainMemory("Terrain", MemoryLifetime::Asset);
 
                 if (terrain.m_StreamingEnabled)
                 {
@@ -14971,7 +15034,8 @@ namespace OloEngine
                                 if (const std::filesystem::path file = ResolveContentPath(terrain.m_HeightmapPath);
                                     !file.empty())
                                 {
-                                    terrain.m_TerrainData->LoadFromFile(file.string());
+                                    if (auto data = TerrainData::LoadResident(file))
+                                        terrain.m_TerrainData = std::move(data);
                                 }
                             }
                             else if (terrain.m_ProceduralEnabled)
@@ -14991,6 +15055,18 @@ namespace OloEngine
                             {
                                 terrain.m_TerrainData->CreateFlat(256, 0.0f);
                             }
+                        }
+
+                        // A headless load and the first rendered frame share
+                        // the same samples. Start the ring reads while building
+                        // the central mesh.
+                        if (!terrain.m_TerrainData->GetGPUHeightmap() && terrain.m_TerrainData->GetResolution() > 0)
+                            terrain.m_TerrainData->UploadToGPU();
+                        if (terrain.m_TerrainData->GetRecipe() &&
+                            (!terrain.m_Streamer || !terrain.m_Streamer->MatchesHorizon(terrain.m_TerrainData, terrain.m_WorldSizeX, terrain.m_HeightScale)))
+                        {
+                            terrain.m_Streamer = Ref<TerrainStreamer>::Create();
+                            terrain.m_Streamer->InitializeHorizon(terrain.m_TerrainData, terrain.m_WorldSizeX, terrain.m_HeightScale);
                         }
 
                         // Build chunks + quadtree
@@ -15069,6 +15145,8 @@ namespace OloEngine
                             terrain.m_SplatmapGenResolution,
                             terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
                         terrain.m_AutoSplatNeedsRebuild = false;
+                        if (terrain.m_Streamer && terrain.m_TerrainData->GetRecipe())
+                            terrain.m_Streamer->SetMaterial(nullptr);
                         // The splatmap is a density MASK for foliage placement
                         // (FoliageLayer::SplatmapChannel), so a regenerated splatmap
                         // moves plants just as a regenerated height field does.
@@ -15083,6 +15161,9 @@ namespace OloEngine
                             terrain.m_VirtualTexture->Invalidate();
                         }
                     }
+
+                    if (Renderer3D::IsPrimaryViewFrame() && terrain.m_Streamer && terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe())
+                        terrain.m_Streamer->Update(glm::vec3(0.0f), m_TerrainFrameCounter);
 
                     // ── Adaptive virtual texturing (issue #715) ──
                     //
@@ -15483,6 +15564,7 @@ namespace OloEngine
                 auto terrainRenderView = m_Registry.view<TransformComponent, TerrainComponent>();
                 for (auto entity : terrainRenderView)
                 {
+                    const RendererMemoryOwnerScope terrainDrawMemory("Terrain", MemoryLifetime::Asset);
                     auto& terrain = terrainRenderView.get<TerrainComponent>(entity);
                     const TerrainFrame terrainFrame{ GetWorldTransform(entity) };
 
@@ -15516,8 +15598,11 @@ namespace OloEngine
                     // shader being loaded. The streamer already advanced in the update loop
                     // above; nothing mutates its tile set between there and here.
                     TArray<Ref<TerrainTile>> readyTiles;
-                    if (terrain.m_StreamingEnabled && terrain.m_Streamer)
+                    const bool withHorizon = !terrain.m_StreamingEnabled && terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe().has_value();
+                    if ((terrain.m_StreamingEnabled || withHorizon) && terrain.m_Streamer)
                         terrain.m_Streamer->GetReadyTiles(readyTiles);
+                    if (withHorizon)
+                        PrepareHorizonWeights(terrain, readyTiles);
 
                     // Per-tile collision (issue #469): when physics is live, keep a static
                     // height-field body per ready tile in step with the visual load/unload.
@@ -15555,8 +15640,6 @@ namespace OloEngine
 
                     if (terrainShader && !heightfieldSurfaceHidden)
                     {
-                        bool useTess = terrain.m_TessellationEnabled;
-
                         // Lambda to submit command packets for one chunk manager.
                         // The non-tessellated cull frustum is built PER TILE inside
                         // (from tileModel), so a streamed tile offset by WorldOrigin
@@ -15567,15 +15650,17 @@ namespace OloEngine
                         const f32 viewportHeight = static_cast<f32>(m_ViewportHeight);
                         auto submitChunkPackets = [&terrain, &terrainFrame, &splatmapID, &splatmap1ID,
                                                    &albedoArrayID, &normalArrayID, &armArrayID,
-                                                   &hasMaterial, &useTess, &terrainShader, &entityID,
+                                                   &hasMaterial, &terrainShader, &entityID,
                                                    &hasActiveShadows, &cullCameraPosition, &cullViewProjection, casterInstanceKey,
                                                    targetTrianglePixels, viewportHeight](TerrainChunkManager& chunkMgr,
                                                                                          const TerrainData* terrainData,
                                                                                          const TerrainMaterial* tileMaterial,
                                                                                          f32 worldSizeX, f32 worldSizeZ,
                                                                                          f32 heightScale,
-                                                                                         const glm::vec3& tileWorldOrigin)
+                                                                                         const glm::vec3& tileWorldOrigin,
+                                                                                         bool horizon)
                         {
+                            const bool useTess = !horizon && terrain.m_TessellationEnabled;
                             if (!chunkMgr.IsBuilt())
                             {
                                 return;
@@ -15608,8 +15693,9 @@ namespace OloEngine
                             // Per-tile material overrides entity material texture IDs
                             RHI::ResourceHandle tileSplatmapID = splatmapID, tileSplatmap1ID = splatmap1ID;
                             RHI::ResourceHandle tileAlbedoArrayID = albedoArrayID, tileNormalArrayID = normalArrayID, tileArmArrayID = armArrayID;
-                            bool tileHasMaterial = tileMaterial && tileMaterial->IsBuilt();
-                            if (tileHasMaterial && tileMaterial != terrain.m_Material.get())
+                            const bool tileHasMaterial = tileMaterial && tileMaterial->IsBuilt();
+                            const bool horizonWeights = horizon && tileMaterial && terrain.m_AutoMaterial && !terrain.m_LayerRules.IsEmpty();
+                            if ((tileHasMaterial || horizonWeights) && tileMaterial != terrain.m_Material.get())
                             {
                                 if (auto s0 = tileMaterial->GetSplatmap(0))
                                     tileSplatmapID = s0->GetRHIHandle();
@@ -15632,6 +15718,8 @@ namespace OloEngine
                             u32 res = terrainData ? std::max<u32>(1, terrainData->GetResolution()) : 256;
 
                             const TerrainMaterial* effectiveMat = tileHasMaterial ? tileMaterial : (hasMaterial ? terrain.m_Material.get() : nullptr);
+                            if (horizon && !horizonWeights)
+                                effectiveMat = nullptr;
                             u32 layerCount = effectiveMat ? effectiveMat->GetLayerCount() : 0;
                             f32 triplanarSharpness = kTerrainTriplanarSharpness;
                             terrainUBOData.TerrainParams = glm::vec4(
@@ -15663,7 +15751,7 @@ namespace OloEngine
                             // the terrain's VT SETTING (the condition the update
                             // pass creates the virtual texture on), not whether
                             // the cache happens to be ready this frame.
-                            const bool shadesThroughVirtualTexture = terrain.m_VirtualTextureEnabled && !terrain.m_StreamingEnabled;
+                            const bool shadesThroughVirtualTexture = !horizon && terrain.m_VirtualTextureEnabled && !terrain.m_StreamingEnabled;
                             terrainUBOData.LayerScale = TerrainSurfaceShading::PackLayerScale(!shadesThroughVirtualTexture);
 
                             // The macro map (issue #1721), from the material the
@@ -15671,7 +15759,7 @@ namespace OloEngine
                             RHI::ResourceHandle macroMapID{};
                             if (effectiveMat)
                             {
-                                if (const auto macroMap = effectiveMat->GetMacroMap())
+                                if (const auto macroMap = effectiveMat->GetMacroMap(); !horizon && macroMap)
                                     macroMapID = macroMap->GetRHIHandle();
                             }
                             terrainUBOData.MacroParams = TerrainSurfaceShading::PackMacroParams(macroMapID.IsValid());
@@ -15685,7 +15773,7 @@ namespace OloEngine
                             // VT branch off until the coarsest page is resident;
                             // without it the first frames sample a zeroed cache.
                             TerrainVTBindings vtBindings{};
-                            if (terrain.m_VirtualTexture && terrain.m_VirtualTexture->IsReadyForShading())
+                            if (!horizon && terrain.m_VirtualTexture && terrain.m_VirtualTexture->IsReadyForShading())
                             {
                                 terrain.m_VirtualTexture->FillShaderParams(
                                     terrainUBOData.VTParams0, terrainUBOData.VTParams1, terrainUBOData.VTParams2,
@@ -15732,6 +15820,13 @@ namespace OloEngine
                                 gpuUBO.TessFactors2 = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
                                 gpuUBO.GpuDrivenMode = 1;
                                 gpuUBO.GpuPatchGridRes = static_cast<i32>(TerrainGPUQuadtree::kPatchGridResolution);
+                                const auto& tree = chunkMgr.GetQuadtree();
+                                if (tree.GetConfig().ContinuousLod && !tree.GetNodeHeightPyramid().IsEmpty())
+                                {
+                                    const auto eye = TerrainLodMetric::FootprintEye(tileCull.CameraPos, tree.GetNodeHeightPyramid()[0]);
+                                    const f32 scale = TerrainLodMetric::QuadProjectionScale(tileCull.ViewProjection, viewportHeight);
+                                    gpuUBO.PatchMorph = glm::vec4(eye, scale / targetTrianglePixels);
+                                }
 
                                 auto* packet = Renderer3D::DrawTerrainPatch(
                                     patchMesh->GetRHIHandle(),
@@ -15784,6 +15879,8 @@ namespace OloEngine
                             else
                             {
                                 terrainUBOData.TessFactors = glm::vec4(1.0f);
+                                if (horizon)
+                                    terrainUBOData.TessFactors2.y = 1.0f; // fixed grid, exact shared border posts
                                 terrainUBOData.TessFactors2.w = 1.0f;
                                 TArray<const TerrainChunk*> visibleChunks;
                                 chunkMgr.GetVisibleChunks(tileCull.ViewFrustum, visibleChunks);
@@ -15943,7 +16040,7 @@ namespace OloEngine
                             }
                         };
 
-                        if (terrain.m_StreamingEnabled && terrain.m_Streamer)
+                        if (terrain.m_StreamingEnabled || withHorizon)
                         {
                             // Reuse the frame's ready-tile snapshot taken above (before the
                             // terrainShader gate) and shared with the collision reconcile —
@@ -15959,15 +16056,15 @@ namespace OloEngine
                                 submitChunkPackets(*chunkMgr, tile->GetTerrainData().get(),
                                                    tileMat ? tileMat.get() : nullptr,
                                                    tile->WorldSizeX, tile->WorldSizeZ, tile->HeightScale,
-                                                   tile->WorldOrigin);
+                                                   tile->WorldOrigin, withHorizon);
                             }
                         }
-                        else if (terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt())
+                        if (!terrain.m_StreamingEnabled && terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt())
                         {
                             submitChunkPackets(*terrain.m_ChunkManager, terrain.m_TerrainData.get(),
                                                nullptr,
                                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
-                                               glm::vec3(0.0f));
+                                               glm::vec3(0.0f), false);
                         }
                         else
                         {

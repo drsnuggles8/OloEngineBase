@@ -6,12 +6,27 @@
 #include "OloEngine/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
+#include <filesystem>
+#include <span>
 #include <string>
 #include <optional>
 #include "OloEngine/Containers/Array.h"
 
 namespace OloEngine
 {
+    // The part of a .terrain.json recipe a game ships. Source DEMs and
+    // authoring settings are unnecessary at runtime. Both paths are siblings
+    // of the recipe, which also makes the dependency set relocatable.
+    struct TerrainRecipe
+    {
+        std::filesystem::path Heightmap;
+        std::filesystem::path HorizonDirectory;
+        i32 Radius = 0;
+
+        [[nodiscard]] static std::optional<TerrainRecipe> Read(const std::filesystem::path& file);
+        [[nodiscard]] static std::string TileName(i32 x, i32 z);
+    };
+
     class TerrainData : public Asset
     {
       public:
@@ -22,6 +37,18 @@ namespace OloEngine
         // upload it. `path` is opened as given: resolve a scene's stored
         // HeightmapPath with ResolveContentPath first.
         bool LoadFromFile(const std::string& path);
+
+        // The game thread pins this same field before the first simulation
+        // tick. Neither loading nor editing it requires a graphics context.
+        [[nodiscard]] static Ref<TerrainData> LoadResident(const std::filesystem::path& path);
+        [[nodiscard]] const std::optional<TerrainRecipe>& GetRecipe() const
+        {
+            return m_Recipe;
+        }
+
+        // Normalised row-major replacement samples. Call Scene::EditTerrainHeights
+        // for a field owned by a scene so derived resources follow the edit.
+        [[nodiscard]] bool ReplaceRegion(u32 x, u32 z, u32 width, u32 depth, std::span<const f32> samples);
 
         // The decode half of LoadFromFile, with no TerrainData and no GPU in
         // the way: heights normalised to [0, 1], row-major, image row 0 first
@@ -191,6 +218,7 @@ namespace OloEngine
         }
 
       private:
+        std::optional<TerrainRecipe> m_Recipe;
         u32 m_Resolution = 0; // Heightmap is m_Resolution × m_Resolution
         // Mutable because SyncFromGPU() refreshes them from a const read
         // accessor — see the sync-point comment above.

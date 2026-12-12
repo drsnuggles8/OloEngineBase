@@ -47,6 +47,12 @@ namespace OloEngine
 
         // Load heightmap data from file (CPU-side, thread-safe for async use)
         bool LoadFromFile(const std::string& heightmapPath);
+        // The signed horizon spans [-1,3] times the central height scale.
+        // Decode on a worker. Stitch to the current CPU field at publication.
+        [[nodiscard]] bool LoadHorizon(const std::string& path);
+        // True only when this tile has changes to publish.
+        [[nodiscard]] bool MatchCentreBorder(const TerrainData& centre);
+        void BuildHorizonResources();
 
         // Create flat heightmap of given resolution
         void CreateFlat(u32 resolution, f32 defaultHeight = 0.0f);

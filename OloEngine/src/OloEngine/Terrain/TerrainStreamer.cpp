@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Threading/SharedLock.h"
 #include "OloEngine/Threading/UniqueLock.h"
 
@@ -30,9 +31,44 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        UnloadAll();
+        m_Centre = nullptr;
         m_Config = config;
         OLO_CORE_INFO("TerrainStreamer: Initialized (tileSize={}, loadRadius={}, budget={})",
                       m_Config.TileWorldSize, m_Config.LoadRadius, m_Config.MaxLoadedTiles);
+    }
+
+    bool TerrainStreamer::MatchesHorizon(const Ref<TerrainData>& centre, f32 side, f32 heightScale) const
+    {
+        return m_Centre && m_Centre.Raw() == centre.Raw() && Math::BitwiseEqual(m_Config.TileWorldSize, side) &&
+               Math::BitwiseEqual(m_Config.HeightScale, heightScale);
+    }
+
+    void TerrainStreamer::InitializeHorizon(const Ref<TerrainData>& centre, f32 side, f32 heightScale)
+    {
+        UnloadAll();
+        m_Centre = nullptr;
+        if (!centre || !centre->GetRecipe() || !std::isfinite(side) || side <= 0.0f ||
+            !std::isfinite(heightScale) || heightScale <= 0.0f)
+            return;
+        m_Centre = centre;
+        m_CentreRevision = centre->GetHeightRevision();
+        const auto& recipe = *centre->GetRecipe();
+        const i32 radius = recipe.Radius;
+        m_Config.TileWorldSize = side;
+        m_Config.TileResolution = TerrainChunk::CHUNK_RESOLUTION + 1;
+        m_Config.HeightScale = heightScale;
+        m_Config.LoadRadius = static_cast<u32>(radius);
+        m_Config.MaxLoadedTiles = static_cast<u32>((2 * radius + 1) * (2 * radius + 1) - 1);
+        m_Config.TileDirectory = recipe.HorizonDirectory.generic_string();
+        m_Config.TileFilePattern = "tile_%d_%d.png";
+        m_Config.TessellationEnabled = false;
+        // The entire horizon fits. Anchor it to the field, never to the eye:
+        // an oblique view can see the opposite rim from outside the box.
+        for (i32 z = -radius; z <= radius; ++z)
+            for (i32 x = -radius; x <= radius; ++x)
+                if (x != 0 || z != 0)
+                    RequestTileLoad(x, z);
     }
 
     std::optional<TileCoord> TerrainStreamerConfig::WindowOffset(u32 ordinal) const
@@ -66,6 +102,21 @@ namespace OloEngine
     void TerrainStreamer::Update(const glm::vec3& cameraPos, u64 frameNumber)
     {
         OLO_PROFILE_FUNCTION();
+
+        if (m_Centre)
+        {
+            if (m_CentreRevision != m_Centre->GetHeightRevision() && m_Centre->HasCurrentCPUHeights())
+            {
+                TArray<Ref<TerrainTile>> ready;
+                GetReadyTiles(ready);
+                for (auto& tile : ready)
+                    if (tile->MatchCentreBorder(*m_Centre))
+                        tile->BuildHorizonResources();
+                m_CentreRevision = m_Centre->GetHeightRevision();
+            }
+            ProcessCompletedLoads();
+            return;
+        }
 
         if (!std::isfinite(m_Config.TileWorldSize) || !(m_Config.TileWorldSize > 0.0f))
         {
@@ -121,10 +172,16 @@ namespace OloEngine
                 if (auto& tile = it->Tile; tile->GetState() == TerrainTile::State::Loaded)
                 {
                     // Build GPU resources on main thread
-                    tile->BuildGPUResources(
-                        m_Config.TessellationEnabled,
-                        m_Config.TargetTriangleSize,
-                        m_Config.MorphRegion);
+                    if (m_Centre)
+                    {
+                        (void)tile->MatchCentreBorder(*m_Centre);
+                        tile->BuildHorizonResources();
+                    }
+                    else
+                        tile->BuildGPUResources(
+                            m_Config.TessellationEnabled,
+                            m_Config.TargetTriangleSize,
+                            m_Config.MorphRegion);
 
                     if (m_SharedMaterial)
                     {
@@ -298,14 +355,21 @@ namespace OloEngine
         tile->LastUsedFrame = m_CurrentFrame;
         tile->SetState(TerrainTile::State::Loading);
 
+        const bool horizon = static_cast<bool>(m_Centre);
         const FString tilePath = m_Config.TilePath(gridX, gridZ);
         if (tilePath.IsEmpty())
             return;
 
         // Async load: CPU heightmap parsing happens on background thread
         // GPU upload deferred to ProcessCompletedLoads on the main thread
-        auto loadTask = Tasks::Launch("TerrainTileLoad", [tile, tilePath]() mutable -> bool
+        auto loadTask = Tasks::Launch("TerrainTileLoad", [tile, tilePath, horizon]() mutable -> bool
                                       {
+                if (horizon)
+                {
+                    const bool loaded = tile->LoadHorizon(tilePath.ToStdString());
+                    tile->SetState(loaded ? TerrainTile::State::Loaded : TerrainTile::State::Unloaded);
+                    return loaded;
+                }
                 if (std::filesystem::exists(tilePath.ToStdString()))
                 {
                     if (tile->LoadFromFile(tilePath.ToStdString()))

@@ -35,6 +35,23 @@ namespace OloEngine::TerrainLodMetric
     // TerrainChunk's mesh, which static_assert against it where they are defined.
     inline constexpr u32 kNodeQuads = 64u;
 
+    // Measure against the footprint's nearest point, with one vertical
+    // interval for the entire field. An oblique camera can sit right at a
+    // corner while the node centre is kilometres away. Every vertex then
+    // has a distance >= the split distance when a parent stops splitting.
+    // This lets both sides of any edge finish the same continuous morph.
+    [[nodiscard]] inline glm::vec3 FootprintEye(glm::vec3 eye, glm::vec2 heightRange)
+    {
+        eye.y -= glm::clamp(eye.y, heightRange.x, heightRange.y);
+        return eye;
+    }
+
+    [[nodiscard]] inline f32 FootprintDistance(glm::vec3 eye, glm::vec3 low, glm::vec3 high)
+    {
+        low.y = high.y = 0.0f;
+        return glm::length(eye - glm::clamp(eye, low, high));
+    }
+
     // Pixels one world metre spans at one metre of view distance, DIVIDED by
     // kNodeQuads: multiply by a node's world size over its distance for the
     // size of one of its quads on screen.

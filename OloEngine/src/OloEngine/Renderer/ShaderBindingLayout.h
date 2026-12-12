@@ -627,6 +627,10 @@ namespace OloEngine
             // was.
             glm::vec4 MacroParams{ 0.0f };
 
+            // xyz = terrain-local footprint eye, w = split distance per
+            // metre of node span. Zero for ordinary terrain and casters.
+            glm::vec4 PatchMorph{ 0.0f };
+
             static constexpr u32 GetSize()
             {
                 return sizeof(TerrainUBO);
@@ -647,7 +651,7 @@ namespace OloEngine
             // ordered Near, Far, Left, Right, Top, Bottom — Frustum::Planes order.
             glm::vec4 FrustumPlanes[6];
             glm::vec4 CameraAndProjScale{ 0.0f }; // xyz = terrain-local camera, w = projection scale
-            glm::vec4 SizeAndTarget{ 0.0f };      // x/y = world size X/Z, z = split threshold, w = unused
+            glm::vec4 SizeAndTarget{ 0.0f };      // x/y = world size X/Z, z = split threshold, w = continuous LOD
             glm::uvec4 LevelParams{ 0u };         // x = max depth, y = visible capacity, z = patch grid K, w = max seam delta
             glm::uvec4 BufferParams{ 0u };        // x = node list capacity, y = LOD map resolution, z = total nodes, w = patch index count
 
@@ -3016,11 +3020,11 @@ namespace OloEngine
     // 144 before issue #715 appended the three virtual-texture vec4s (-> 192);
     // slices 3+4 appended VTParams3 and the 64-sector x 2-vec4 adaptive table
     // (-> 2256); #1336 appended the ambient-ladder vec4 (-> 2272); #1721 the
-    // two-scale layer sampling and macro-map vec4s (-> 2304). Bumping this is
+    // two-scale layer sampling and macro-map vec4s (-> 2304), #1733 PatchMorph (-> 2320). Bumping this is
     // only half the edit: the GLSL block lives in
     // include/TerrainParamsBlock.glsl and is declared ONCE for all eight
     // terrain shaders (see that file for why).
-    static_assert(sizeof(UBOStructures::TerrainUBO) == 2304, "TerrainUBO unexpected size — update include/TerrainParamsBlock.glsl");
+    static_assert(sizeof(UBOStructures::TerrainUBO) == 2320, "TerrainUBO unexpected size — update include/TerrainParamsBlock.glsl");
     static_assert(sizeof(UBOStructures::BrushPreviewUBO) == 32, "BrushPreviewUBO unexpected size — update GLSL layout");
     // 48 before issue #433 appended the two impostor vec4s (-> 80); #1233
     // appended MeshParams and MeshViewPos (-> 112); #1234 appended the four

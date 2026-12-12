@@ -1,0 +1,90 @@
+# Terrain at strategy-camera distance
+
+Use a `.terrain.json` recipe as the terrain's `HeightmapPath` when a finite playable
+height field needs distant scenery. Leave `StreamingEnabled` off. That switch selects the
+older camera-centred tile grid, where gameplay can only query loaded tiles. Its default
+seven-by-seven window spans 1,792 m at 256 m per tile and its budget holds only 25 tiles.
+A high oblique camera can see much further than that.
+
+The [Slice Valley recipe](../../OloEditor/KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json)
+and [strategy views](../../OloEditor/KestrelProject/Benchmarks/README.md) exercise
+[the mountain milestone](../process/north-star.md) and [#1733](https://github.com/drsnuggles8/OloEngineBase/issues/1733).
+The game owns its crop, cameras and material choices. The engine owns sampling, streaming and drawing.
+
+## Gameplay field and edits
+
+For the 10 km valley, keep **1025 × 1025** samples at **9.765625 m** spacing.
+This is the actual [#1732 import](real-terrain-import.md), with 1024 intervals and
+shared endpoints. The CPU array occupies just over 4 MiB. It already oversamples GLO-30.
+A 4096² array would cost 64 MiB without adding source detail. Revisit this choice if
+#1855 needs narrower authorable grades or a finer survey becomes available.
+
+The simulation uses the resident field for both height and slope (G-17, EXP-17 and AUD-18).
+`Scene::OnRuntimeStart` pins the recipe field before gameplay starts. A server needs no
+GPU. `TerrainGroundSampler::HeightAt` and `SlopeDegreesAt` return empty outside the
+field. Within a batch both queries use the same samples and transforms. The horizon
+supplies no gameplay, picking or collision surface. `Scene::CpuTerrainHeights` defaults
+to the built field. The explicit `Authored` option reads the original source for callers
+such as world initialisation that deliberately exclude runtime changes.
+
+Call `Scene::EditTerrainHeights(entity, x, z, width, depth, samples)` on the game thread
+with a whole row-major rectangle of normalised replacement heights. The origin is a
+sample index and the last row and column are inclusive only when covered by the counts.
+The hook rejects an invalid rectangle, non-finite or out-of-range values and a stale
+authoring mirror before the first write. Store old samples in the grading transaction
+for undo. Success means the CPU edit committed. Physics refreshes when active, the
+height texture regenerates its mips when present, and the next render rebuilds the
+chunk meshes, both min/max pyramids, shadow geometry and derived materials. Batch
+brush samples into one rectangle per transaction. The current rebuild covers the
+whole centre, so this is a grading hook for committed changes. Continuous editor
+sculpting still uses the GPU brush.
+
+## Horizon
+
+The [D-15 decision](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990)
+includes the mountains beyond the playable square. The recipe names the central PNG
+in `Terrain.Heightmap` and sibling tile directory in `Crops.Horizon.Directory`.
+The importer joins adjacent west and east post grids **before** filtering, preserving
+the Catmull-Rom support across 13° E. Project every node of the outer crop onto one
+WGS 84 tangent frame. The signed dot product of the ellipsoid displacement and the
+frame's up vector lowers the distant elevations by about 70 m at 30 km. Gameplay
+heights retain their geoid datum.
+
+`RadiusTiles` ranges from 1 to 4. Each tile covers the same square extent as the
+centre and has 65 × 65 posts. The example uses radius 3, giving a 70 km square with
+48 tiles around a missing centre. The PNGs are named `tile_X_Z.png`, east positive
+X, south positive Z. Adjacent tiles share one row or column. Decode each grey value
+`h` as `(4h − 1) × HeightScale` above the entity origin. This accommodates valleys
+below the central base and summits above the local height range.
+
+`TerrainStreamer` queues this bounded set once. Workers decode the PNGs. The game
+thread matches the inner edges and corners to the latest central samples before
+upload, and refreshes the adjacent tiles when their source revision changes.
+The full ring stays available across camera cuts. A missing tile produces a load
+error. Package staging follows all tile references and the licence notice. The
+source GeoTIFFs are only needed for regeneration.
+
+## Rendering
+
+Enable tessellation for the GPU quadtree. Recipe nodes split by the projected size of
+one quad at the nearest point of the node footprint. All nodes use the same vertical
+distance to the field's height range. A shared vertex therefore uses the same
+distance on both sides of a seam. The vertex shader collapses odd grid coordinates
+onto their parent over the last 30% of each transition and locks the outside rim to
+the neighbouring 64-quad grid. Height filtering follows projected spacing continuously
+and uses the exact border posts at the rim. Each distant tile draws one fixed mesh.
+Shadow cascades retain independent caster culling including off-camera terrain.
+The strategy benchmark uses a 1,800 m directional shadow range.
+
+The adaptive virtual texture addresses only the central material. Its 16 × 16 physical
+cache holds at most 256 pages, with at most eight bakes per frame in the fixture.
+With auto-material enabled, each horizon tile builds its own 65 × 65 weight maps
+from the same elevation and slope rules and shares the central layer arrays.
+It cannot repeat the central splatmap or consume its cache pages. Terrain
+overlays stay on the playable
+[height span](terrain-data-overlay.md).
+
+Run `ElevationImport.*`, `KestrelSliceTerrain.*`, `TerrainLodMetric.*`,
+`TerrainGPUQuadtree.*` and `TerrainSculptCollisionTest.*` for the CPU contracts.
+The [benchmark instructions](../../OloEditor/KestrelProject/Benchmarks/README.md)
+cover the device checks, zoom sequence and cost measurements.

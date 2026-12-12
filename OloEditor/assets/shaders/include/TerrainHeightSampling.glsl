@@ -15,6 +15,20 @@
 // geometry that will really be emitted rather than guessing from distance.
 float oloTerrainHeightMip(vec2 uv0, vec2 uv1, vec2 uv2)
 {
+    if (u_TerrainPatchMorph.w > 0.0)
+    {
+        // Filtering follows the projected sample spacing continuously.
+        // Measuring a collapsing triangle here would change the height at
+        // the very same vertex depending on which side of a seam drew it.
+        vec2 uv = gl_TessCoord.x * uv0 + gl_TessCoord.y * uv1 + gl_TessCoord.z * uv2;
+        vec3 p = vec3(uv.x * u_WorldSizeAndHeightScale.x, 0.0, uv.y * u_WorldSizeAndHeightScale.y);
+        float side = max(u_WorldSizeAndHeightScale.x, u_WorldSizeAndHeightScale.y);
+        float span = min(1.0, distance(p, u_TerrainPatchMorph.xyz) / (side * u_TerrainPatchMorph.w));
+        float spacing = span * float(u_HeightmapResolution - 1) / float(u_TerrainGpuGridRes);
+        // The outermost edge shares exact level-zero posts with the ring.
+        float rim = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
+        return log2(max(1.0, spacing)) * smoothstep(0.0, 1.0 / float(u_TerrainGpuGridRes), rim);
+    }
     float edge0 = length(uv1 - uv2) / max(gl_TessLevelOuter[0], 1.0);
     float edge1 = length(uv2 - uv0) / max(gl_TessLevelOuter[1], 1.0);
     float edge2 = length(uv0 - uv1) / max(gl_TessLevelOuter[2], 1.0);

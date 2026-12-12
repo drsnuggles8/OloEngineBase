@@ -145,6 +145,7 @@ namespace OloEngine
                                    { "lifetime", ToString(row.Lifetime) },
                                    { "gpuLiveBytes", row.GpuLiveBytes },
                                    { "gpuRetiringBytes", row.GpuRetiringBytes },
+                                   { "gpuPeakBytes", row.GpuPeakBytes },
                                    { "cpuLiveBytes", row.CpuLiveBytes },
                                    { "cpuRetiringBytes", row.CpuRetiringBytes },
                                    { "committedBytes", row.CommittedBytes },

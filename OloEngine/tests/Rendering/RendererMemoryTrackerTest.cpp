@@ -381,6 +381,25 @@ namespace OloEngine::Tests
         cleanup.Selected = nullptr;
         EXPECT_EQ(tracker.GetOwnerGpuRetiringBytes(detailOwner), 256u);
         EXPECT_EQ(tracker.GetOwnerGpuRetiringBytes(sourceOwner), 0u);
+        const auto report = tracker.BuildReport();
+        bool sawSource = false;
+        bool sawDetail = false;
+        for (const auto& row : report.Owners)
+        {
+            if (row.Owner.ToView() == sourceOwner)
+            {
+                EXPECT_EQ(row.GpuLiveBytes, 512u);
+                EXPECT_EQ(row.GpuPeakBytes, 768u); // the alias never increased the peak
+                sawSource = true;
+            }
+            if (row.Owner.ToView() == detailOwner)
+            {
+                EXPECT_EQ(row.GpuRetiringBytes, 256u);
+                EXPECT_EQ(row.GpuPeakBytes, 256u);
+                sawDetail = true;
+            }
+        }
+        EXPECT_TRUE(sawSource && sawDetail);
         EXPECT_EQ(tracker.GetGpuResidentBytes(), gpuBefore + 768);
         EXPECT_FALSE(tracker.ReattributeBackingResource(backingKey, sourceOwner, MemoryLifetime::Asset));
         tracker.ReleaseRetired(cleanup.RetirementTicket);

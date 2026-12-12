@@ -359,9 +359,11 @@ namespace OloEngine
         f32 nodeWorldSizeZ = (node.MaxZ - node.MinZ) * m_WorldSizeZ;
         f32 nodeWorldSize = std::max(nodeWorldSizeX, nodeWorldSizeZ);
 
-        // Distance from camera to node center
-        glm::vec3 nodeCenter = (node.Bounds.Min + node.Bounds.Max) * 0.5f;
-        f32 distance = glm::length(cameraPos - nodeCenter);
+        const auto nodeCenter = (node.Bounds.Min + node.Bounds.Max) * 0.5f;
+        f32 distance = m_Config.ContinuousLod
+                           ? TerrainLodMetric::FootprintDistance(TerrainLodMetric::FootprintEye(cameraPos, m_NodeHeightPyramid[0]),
+                                                                 node.Bounds.Min, node.Bounds.Max)
+                           : glm::length(cameraPos - nodeCenter);
         distance = std::max(distance, 0.001f); // Avoid division by zero
 
         // The same scale TerrainGPUQuadtree::Dispatch uploads, so the two

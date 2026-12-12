@@ -14,10 +14,23 @@
     "HorizontalCrs": "EPSG:4326 (WGS 84), PixelIsPoint, 1 arc-second posts",
     "VerticalDatum": "EGM2008 geoid, metres"
   },
-  "Crop": {
-    "File": "SliceValley_GLO30_Crop.tif",
-    "MarginPosts": 4,
-    "Window": { "Row": 2138, "Column": 2205, "Rows": 333, "Columns": 487 }
+  "Crops": {
+    "Gameplay": {
+      "File": "SliceValley_GLO30_Crop.tif",
+      "MarginPosts": 4,
+      "Window": { "Row": 2138, "Column": 2205, "Rows": 333, "Columns": 487 }
+    },
+    "Horizon": {
+      "EastSource": {
+        "Tile": "Copernicus_DSM_COG_10_N47_00_E013_00_DEM",
+        "Url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N47_00_E013_00_DEM/Copernicus_DSM_COG_10_N47_00_E013_00_DEM.tif",
+        "Sha256": "0c5ae70d6d58212f8ecd001c0e1a88e374ea42457a16d8ca0ac971fc2c29c680"
+      },
+      "RadiusTiles": 3,
+      "TileResolution": 65,
+      "ApplyCurvature": true,
+      "Directory": "Horizon"
+    }
   },
   "Import": {
     "CentreLatDeg": 47.36,

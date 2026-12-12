@@ -14,6 +14,9 @@ Entities:
       Intensity: 2.1
       CastShadows: true
       MaxShadowDistance: 1800
+      ShadowDepthBiasTexels: 8
+      ShadowNormalBias: 0.1
+      CascadeSplitLambda: 0.8
     ProceduralSkyComponent:
       EnableSkybox: true
       EnableIBL: true
@@ -39,11 +42,17 @@ Entities:
       Rotation: [0, 0, 0]
       Scale: [1, 1, 1]
     TerrainComponent:
-      HeightmapPath: KestrelProject/Assets/Terrain/SliceValley/SliceValley_Height.png
+      HeightmapPath: KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json
       WorldSizeX: 10000
       WorldSizeZ: 10000
       HeightScale: 1500
-      TessellationEnabled: false
+      TessellationEnabled: true
+      TargetTriangleSize: 6
+      VirtualTextureEnabled: true
+      VTAdaptiveEnabled: true
+      VTCacheTilesWide: 16
+      VTMaxTileBakesPerFrame: 8
+      VTCompressedCache: true
       AutoMaterial: true
       SplatmapGenResolution: 1024
       LayerResolution: 256

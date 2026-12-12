@@ -34,6 +34,10 @@ namespace OloEngine
         void GenerateAllChunks(const TerrainData& terrainData,
                                f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
 
+        // A horizon tile has only one level. No picker, node buffers or
+        // per-view compute dispatches are needed for its fixed grid.
+        void GenerateHorizonChunk(const TerrainData& data, f32 side, f32 heightScale);
+
         // Rebuild a single chunk (for brush editing)
         void RebuildChunk(const TerrainData& terrainData, u32 chunkX, u32 chunkZ,
                           f32 worldSizeX, f32 worldSizeZ, f32 heightScale);

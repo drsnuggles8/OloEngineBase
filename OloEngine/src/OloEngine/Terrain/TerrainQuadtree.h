@@ -30,6 +30,7 @@ namespace OloEngine
         f32 MorphRegion = 0.3f;
         // Target screen-space triangle size in pixels
         f32 TargetTriangleSize = 8.0f;
+        bool ContinuousLod = false; // recipe grids with a shared horizon rim
     };
 
     // Represents a single quadtree node — covers a rectangular region of terrain

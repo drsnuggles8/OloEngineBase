@@ -17,8 +17,9 @@ namespace OloEngine
     // none does (off every terrain, or no height field built yet). The field is
     // sampled in the terrain entity's own space, the mapping the nav-mesh bake
     // and the terrain chunks use, so a moved or Y-turned terrain answers
-    // correctly. The height field is built by the rendered scene update, so a
-    // headless scene has none. Issue #1259: ground-following animals and the
+    // correctly. A terrain recipe pins its heights at runtime start even
+    // headless. Its visual horizon never contributes gameplay samples.
+    // Issue #1259: ground-following animals and the
     // acceptance scene's camera-clearance contract both read it.
     //
     // The sampler gathers the scene's terrains and their inverse world matrices
@@ -31,6 +32,7 @@ namespace OloEngine
         explicit TerrainGroundSampler(const Scene& scene);
 
         [[nodiscard]] std::optional<f32> HeightAt(f32 x, f32 z) const;
+        [[nodiscard]] std::optional<f32> SlopeDegreesAt(f32 x, f32 z) const;
         [[nodiscard]] bool IsEmpty() const
         {
             return m_Terrains.IsEmpty();
@@ -47,6 +49,7 @@ namespace OloEngine
             f32 HeightScale = 1.0f;
         };
         TArray<Terrain> m_Terrains;
+        [[nodiscard]] const Terrain* FindSurface(f32 x, f32 z, glm::vec2& uv) const;
         TArray<Ref<TerrainData>> m_ResidentTiles;
     };
 

@@ -92,7 +92,8 @@ TEST(ShaderBindingLayout, TerrainUBOSizeStable)
     // declaration shared by all eight terrain shaders, so bumping this number
     // and forgetting the shader is a single-file fix rather than the
     // thirteen-copy hunt it used to be.
-    EXPECT_EQ(sizeof(UBOStructures::TerrainUBO), 2304u);
+    EXPECT_EQ(offsetof(UBOStructures::TerrainUBO, PatchMorph), 2304u);
+    EXPECT_EQ(sizeof(UBOStructures::TerrainUBO), 2320u);
 }
 
 TEST(ShaderBindingLayout, BrushPreviewUBOSizeStable)

@@ -102,6 +102,11 @@ namespace OloEngine
 
         void Initialize(const TerrainStreamerConfig& config);
 
+        // Finite recipe extent. The central field remains on the entity
+        // for gameplay, collision, picking and the adaptive material cache.
+        void InitializeHorizon(const Ref<TerrainData>& centre, f32 side, f32 heightScale);
+        [[nodiscard]] bool MatchesHorizon(const Ref<TerrainData>& centre, f32 side, f32 heightScale) const;
+
         // Call each frame with the camera position. Determines which tiles are needed,
         // queues loads for missing tiles, and evicts tiles over the budget.
         void Update(const glm::vec3& cameraPos, u64 frameNumber);
@@ -139,6 +144,8 @@ namespace OloEngine
         void EvictOverBudget();
 
         TerrainStreamerConfig m_Config;
+        Ref<TerrainData> m_Centre;
+        u64 m_CentreRevision = 0;
         Ref<TerrainMaterial> m_SharedMaterial;
 
         // All known tiles, keyed by grid coordinate

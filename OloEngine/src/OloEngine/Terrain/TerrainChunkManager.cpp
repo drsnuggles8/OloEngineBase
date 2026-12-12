@@ -52,6 +52,14 @@ namespace OloEngine
         return s_GpuDrivenLODEnabled.load();
     }
 
+    void TerrainChunkManager::GenerateHorizonChunk(const TerrainData& data, f32 side, f32 heightScale)
+    {
+        TessellationEnabled = false;
+        m_NumChunksX = m_NumChunksZ = 1;
+        m_Chunks.SetNum(1);
+        m_Chunks[0].Build(data, 0, 0, 1, 1, side, side, heightScale);
+    }
+
     void TerrainChunkManager::GenerateAllChunks(const TerrainData& terrainData,
                                                 f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
     {
@@ -71,8 +79,13 @@ namespace OloEngine
         }
 
         // Determine chunk grid size based on heightmap resolution (ceil to ensure full coverage)
-        m_NumChunksX = std::max(1u, (resolution + TerrainChunk::CHUNK_RESOLUTION - 1) / TerrainChunk::CHUNK_RESOLUTION);
-        m_NumChunksZ = std::max(1u, (resolution + TerrainChunk::CHUNK_RESOLUTION - 1) / TerrainChunk::CHUNK_RESOLUTION);
+        // The last post of a recipe grid closes the last cell. Counting
+        // it as another cell would turn 16 chunks into 17 and double the
+        // maximum quadtree resolution beyond what the source contains.
+        m_Quadtree.GetConfig().ContinuousLod = terrainData.GetRecipe().has_value();
+        const u32 cells = terrainData.GetRecipe() ? resolution - 1 : resolution;
+        m_NumChunksX = std::max(1u, (cells + TerrainChunk::CHUNK_RESOLUTION - 1) / TerrainChunk::CHUNK_RESOLUTION);
+        m_NumChunksZ = m_NumChunksX;
 
         u32 totalChunks = m_NumChunksX * m_NumChunksZ;
         m_Chunks.SetNum(totalChunks, EAllowShrinking::No);
@@ -289,6 +302,7 @@ namespace OloEngine
         inputs.ViewProjection = viewProjection;
         inputs.ViewportHeight = viewportHeight;
         inputs.TargetTriangleSize = targetTriangleSize;
+        inputs.ContinuousLod = m_Quadtree.GetConfig().ContinuousLod;
 
         if (!m_GPUQuadtree->Dispatch(inputs))
         {
