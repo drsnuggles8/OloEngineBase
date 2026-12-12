@@ -1,0 +1,1019 @@
+// OLO_TEST_LAYER: Functional
+
+#include "OloEnginePCH.h"
+
+// Guests (issue #1745): day visitors choosing lifts and runs on small piste
+// networks. Skill-weighted, safety-bounded choice (G-02, G-06); a closed run or
+// lift reroutes the next choice; a long queue diverts some guests (G-07, G-08);
+// everyone is home by closing by a safe route (G-05, G-14); the day pass posts to
+// the ledger; save/load, the digest, refusals and the lift hand-off seam. The
+// replay at every speed is a scenario of the invariance suite in
+// KestrelReplayTest.cpp; scale is KestrelGuestsScaleTest.cpp.
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Serialization/Archive.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstring>
+#include <format>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace C = Construction;
+    namespace G = Guests;
+    namespace L = Lifts;
+    namespace N = PisteNetwork;
+
+    namespace
+    {
+        constexpr u64 kTerrainId = 18745001;
+        constexpr u64 kSiteId = 18745002;
+        constexpr u64 kHour = 3'600;
+        constexpr N::Id kHome = 1;
+
+        constexpr u64 At(u32 hour, u32 minute = 0)
+        {
+            return static_cast<u64>(hour) * kHour + static_cast<u64>(minute) * 60;
+        }
+
+        template<typename T>
+        GameCommandReceipt Submit(Scene& scene, std::string_view command, const T& payload)
+        {
+            return scene.GetGameState().Commands.Submit(scene, command, payload);
+        }
+
+        template<typename T>
+        void Apply(Scene& scene, std::string_view command, const T& payload)
+        {
+            const auto receipt = Submit(scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            const auto outcome = scene.GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        }
+
+        template<typename T>
+        void ExpectRefused(Scene& scene, std::string_view command, const T& payload, std::string_view reason)
+        {
+            const auto before = StateDigest::Compute(scene);
+            const auto receipt = Submit(scene, command, payload);
+            EXPECT_FALSE(receipt.Accepted) << command;
+            EXPECT_NE(receipt.Reason.find(reason), std::string::npos) << receipt.Reason;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(StateDigest::Compute(scene), before);
+        }
+
+        i64 ContentInteger(std::string_view id, std::string_view field)
+        {
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto* definition = content && content->Database ? content->Database->Find(id) : nullptr;
+            EXPECT_NE(definition, nullptr) << id;
+            return definition ? definition->GetInteger(field).value_or(-1) : -1;
+        }
+
+        void RunUntil(Scene& scene, u64 when)
+        {
+            Apply(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, 0 });
+            for (int i = 0; i < 100'000 && Clock::Now(scene) < when; ++i)
+                scene.OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(scene), when);
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+        }
+
+        // Runs to `when` a minute at a time, calling `sample` after each minute.
+        template<typename Sample>
+        void RunSampled(Scene& scene, u64 when, Sample&& sample)
+        {
+            for (u64 at = Clock::Now(scene) + 60; at <= when; at += 60)
+            {
+                RunUntil(scene, at);
+                sample();
+            }
+        }
+
+        // A world that starts at 00:00 on Monday 6 January 1958 (in the ski season,
+        // late enough for every 1950-65 lift type), with every lift technology
+        // researched and the test-only staffing policy.
+        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30)
+        {
+            Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
+            terrain.AddComponent<TerrainComponent>();
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 1'000'000;
+            auto& clock = Clock::Ensure(scene);
+            clock.StartYear = 1958;
+            clock.StartMonth = 1;
+            clock.StartDay = 6;
+            clock.TickSeconds = tickSeconds;
+            clock.LiftsOpenMinute = openMinute;
+            scene.PrepareNewGameWorld({});
+            auto& started = Clock::Ensure(scene);
+            started.Pacing.Speed = 0;
+            started.State.Now = 0;
+            started.DriveTimeOfDay = false;
+            started.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
+                Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
+            Apply(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
+        }
+
+        // A hut, tested and opened: the construction object a lift or a run follows.
+        u64 BuildObject(Scene& scene, u32 slot)
+        {
+            C::PlacementCommand hut;
+            hut.Definition = ContentRef::FromId("kestrel.building.hut");
+            hut.QuotedCost = ContentInteger("kestrel.building.hut", "Cost");
+            hut.X = 20.0f + 25.0f * static_cast<f32>(slot % 8);
+            hut.Z = 20.0f + 25.0f * static_cast<f32>(slot / 8);
+            Apply(scene, C::kPlace, hut);
+            const u64 object = C::Find(scene)->Buildings.Last().Id;
+            Apply(scene, C::kTest, C::ObjectCommand{ object });
+            const u64 tick = Clock::Find(scene)->TickSeconds;
+            const u64 ready = Clock::Now(scene) + C::Find(scene)->TestDurationSeconds;
+            RunUntil(scene, (ready + tick - 1) / tick * tick);
+            Apply(scene, C::kOpen, C::ObjectCommand{ object });
+            return object;
+        }
+
+        template<sizet Size>
+        void CopyText(std::array<char, Size>& target, std::string_view text)
+        {
+            target.fill('\0');
+            std::copy_n(text.data(), std::min(text.size(), Size - 1), target.data());
+        }
+
+        constexpr std::array<std::string_view, 4> kRatings = { "", "kestrel.piste_rule.eu_blue", "kestrel.piste_rule.eu_red",
+                                                               "kestrel.piste_rule.eu_black" };
+
+        // A small mountain built through the network and lift commands.
+        class Mountain
+        {
+          public:
+            explicit Mountain(Scene& scene) : m_Scene(scene)
+            {
+                Node(kHome, 0, 0, N::NodeKind::Access);
+            }
+
+            void Node(N::Id id, i32 x, i32 z, N::NodeKind kind = N::NodeKind::LiftStation)
+            {
+                m_At[id] = { x, z };
+                Apply(m_Scene, N::kEditNode, N::Node{ id, { x, z }, kind });
+            }
+
+            // A ski segment of `rank` (0: unrated, no piste) as its own named piste.
+            void Run(N::Id id, N::Id from, N::Id to, u32 travel, u32 rank, u64 object = 0, u32 capacity = 200)
+            {
+                N::CorridorEdit corridor;
+                corridor.Edge = { id, from, to, travel, capacity, object };
+                corridor.SampleCount = 3;
+                const N::Point a = m_At.at(from), b = m_At.at(to);
+                corridor.Samples[0] = { a, 100'000, 3'000 };
+                corridor.Samples[1] = { { (a.X + b.X) / 2 + static_cast<i32>(id % 7) * 1'500, (a.Z + b.Z) / 2 }, 90'000, 3'000 };
+                corridor.Samples[2] = { b, 80'000, 3'000 };
+                Apply(m_Scene, N::kEditCorridor, corridor);
+                m_Rank[id] = rank == 0 ? G::Tuning::kUnratedRank : rank;
+                if (rank == 0)
+                    return;
+                N::PisteEdit piste;
+                piste.Key = id;
+                piste.SegmentCount = 1;
+                piste.Segments[0] = id;
+                CopyText(piste.Name, std::format("Run {}", id));
+                CopyText(piste.Assessed, kRatings[rank]);
+                CopyText(piste.Advertised, kRatings[rank]);
+                CopyText(piste.Current, kRatings[rank]);
+                Apply(m_Scene, N::kEditPiste, piste);
+            }
+
+            // A lift of `type` from `bottom` to `top`, on its own opened hut.
+            u64 Lift(N::Id id, N::Id bottom, N::Id top, std::string_view type, u32 length = 600)
+            {
+                const u64 object = BuildObject(m_Scene, m_Slot++);
+                Apply(m_Scene, N::kEditLift, N::Link{ id, bottom, top, 300, 200, object });
+                Apply(m_Scene, L::kRegisterCommand, L::RegisterLiftCommand{ id, ContentRef::FromId(type), object, length, length / 3 });
+                return object;
+            }
+
+            u64 Object(u32 slot)
+            {
+                (void)slot;
+                return BuildObject(m_Scene, m_Slot++);
+            }
+
+            [[nodiscard]] u32 RankOf(u64 segment) const
+            {
+                const auto found = m_Rank.find(segment);
+                return found != m_Rank.end() ? found->second : 0;
+            }
+
+          private:
+            Scene& m_Scene;
+            std::map<N::Id, N::Point> m_At;
+            std::map<N::Id, u32> m_Rank;
+            u32 m_Slot = 0;
+        };
+
+        void Arrivals(Scene& scene, u32 visitors, u16 beginners = 34, u16 intermediates = 33)
+        {
+            Apply(scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ kHome, visitors, beginners, intermediates });
+        }
+
+        const KestrelGuestsComponent& GuestsOf(const Scene& scene)
+        {
+            const auto* guests = G::Find(scene);
+            EXPECT_NE(guests, nullptr);
+            static const KestrelGuestsComponent s_None;
+            return guests ? *guests : s_None;
+        }
+
+        u64 LeftTotal(const KestrelGuestsComponent& guests)
+        {
+            u64 left = 0;
+            for (const u64 count : guests.LeftToday)
+                left += count;
+            return left;
+        }
+
+        // Every arrival is on the mountain or has left for a counted reason, and
+        // the counts the module keeps agree with its records.
+        void ExpectConserved(const Scene& scene)
+        {
+            const auto& guests = GuestsOf(scene);
+            const auto census = G::CensusOf(guests);
+            const auto counted = G::CountGuests(guests);
+            EXPECT_EQ(guests.ArrivedToday, census.Present + LeftTotal(guests));
+            EXPECT_EQ(census.Present, counted.Present);
+            EXPECT_EQ(census.Skiing, counted.Skiing);
+            EXPECT_EQ(census.WithLifts, counted.WithLifts);
+            EXPECT_EQ(census.MoodSum, counted.MoodSum);
+        }
+
+        // The guest riders in each lift's queue and line, by lift.
+        std::map<u64, std::vector<u64>> RidersByLift(const Scene& scene)
+        {
+            std::map<u64, std::vector<u64>> riders;
+            if (const auto* lifts = L::Find(scene))
+            {
+                for (const L::Lift& lift : lifts->Operated)
+                {
+                    for (u32 i = lift.QueueHead; i < static_cast<u32>(lift.Queue.Num()); ++i)
+                        riders[lift.Id].push_back(lift.Queue[static_cast<i32>(i)].Id);
+                    for (u32 i = lift.LineHead; i < static_cast<u32>(lift.Line.Num()); ++i)
+                        riders[lift.Id].push_back(lift.Line[static_cast<i32>(i)].Id);
+                }
+            }
+            return riders;
+        }
+
+        Ledger::Money Balance(const Scene& scene, Ledger::Account account)
+        {
+            const auto* ledger = Ledger::Find(scene);
+            const auto* book = ledger ? Ledger::FindBook(*ledger, C::kBook) : nullptr;
+            EXPECT_NE(book, nullptr);
+            return book ? Ledger::Balance(*book, account) : -1;
+        }
+
+        // Three lifts serving one rank each: blue (10), red (20), black (30), each
+        // reached from the base area and back by short blue connectors.
+        Mountain ThreeLifts(Scene& scene)
+        {
+            Mountain mountain(scene);
+            for (u32 i = 1; i <= 3; ++i)
+            {
+                const N::Id bottom = 10 * i, top = 10 * i + 1;
+                mountain.Node(bottom, static_cast<i32>(i) * 20'000, 10'000);
+                mountain.Node(top, static_cast<i32>(i) * 20'000, 90'000);
+            }
+            for (u32 i = 1; i <= 3; ++i)
+            {
+                const N::Id bottom = 10 * i, top = 10 * i + 1;
+                mountain.Lift(100 + i, bottom, top, "kestrel.lift.t_bar");
+                mountain.Run(200 + i, kHome, bottom, 60, 1);
+                mountain.Run(210 + i, bottom, kHome, 60, 1);
+                mountain.Run(220 + i, top, bottom, 300, i);
+            }
+            return mountain;
+        }
+    } // namespace
+
+    using KestrelGuests = KestrelSceneTest;
+
+    // Acceptance (as amended): choice is skill-weighted and safety-bounded, and
+    // probabilistic among safe options. A guest never skis a run rated above
+    // what its skill allows (TierOf); beginners ride only the lift that serves
+    // them; experts drift to the steepest open terrain without riding it alone.
+    TEST_F(KestrelGuests, ChoiceIsSkillWeightedAndSafetyBoundedOnASmallGraph)
+    {
+        StartWorld(*m_Scene);
+        const Mountain mountain = ThreeLifts(*m_Scene);
+        Arrivals(*m_Scene, 900);
+
+        // Rides by ability tier and by experts, per lift: a rider counts once per
+        // ride, when it first appears in the lift's queue or line (a ride and the
+        // runs after it last minutes, so every ride spans a sample and two never merge).
+        std::map<u64, std::set<u64>> previous;
+        std::map<u32, std::map<u64, u32>> byTier;
+        std::map<u64, u32> byExperts;
+        u64 unsafe = 0;
+        u64 skiing = 0;
+        RunSampled(*m_Scene, At(13), [&]
+                   {
+                       const auto& guests = GuestsOf(*m_Scene);
+                       std::map<u64, std::set<u64>> current;
+                       for (const auto& [lift, riders] : RidersByLift(*m_Scene))
+                       {
+                           for (const u64 rider : riders)
+                           {
+                               const G::Guest* guest = G::FindGuest(guests, rider);
+                               ASSERT_NE(guest, nullptr);
+                               current[lift].insert(rider);
+                               if (previous[lift].contains(rider))
+                                   continue;
+                               ++byTier[G::TierOf(guest->Skill)][lift];
+                               if (guest->Skill >= G::Tuning::kSkillBands[2])
+                                   ++byExperts[lift];
+                           }
+                       }
+                       previous = std::move(current);
+                       for (const G::Guest& guest : guests.Present)
+                       {
+                           if (guest.Act != G::Activity::Skiing)
+                               continue;
+                           ++skiing;
+                           if (mountain.RankOf(guest.Where) > G::TierOf(guest.Skill))
+                               ++unsafe;
+                       } });
+
+        EXPECT_GT(skiing, 1'000u) << "guests skied all morning";
+        EXPECT_EQ(unsafe, 0u) << "no guest ever skied a run rated above what its skill allows";
+        // Tier 1 (skill below 250): only the blue lift's terrain is safe.
+        EXPECT_GT(byTier[1][101], 20u);
+        EXPECT_EQ(byTier[1][102] + byTier[1][103], 0u) << "tier-1 guests never ride to red or black terrain";
+        EXPECT_EQ(byTier[2][103], 0u) << "tier-2 guests never ride to black terrain";
+        EXPECT_GT(byTier[2][102], 0u) << "tier-2 guests do ride to red terrain";
+        // Experts prefer the steepest open terrain, and still choose otherwise sometimes.
+        EXPECT_GT(byExperts[103], byExperts[102]);
+        EXPECT_GT(byExperts[103], byExperts[101]);
+        EXPECT_GT(byExperts[101] + byExperts[102], 0u) << "the choice is probabilistic, not a rule";
+        ExpectConserved(*m_Scene);
+        RecordProperty("expert_rides_blue_red_black", std::format("{} {} {}", byExperts[101], byExperts[102], byExperts[103]));
+    }
+
+    // Acceptance: closing a run reroutes guests on the next choice. A run bound to
+    // a construction object closes with a closure on it; from then on no guest
+    // starts down it, and the parallel run carries them.
+    TEST_F(KestrelGuests, AClosedRunIsAvoidedFromTheNextChoice)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        const u64 trail = mountain.Object(1);
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1, trail);
+        mountain.Run(302, 11, 10, 300, 1);
+        Arrivals(*m_Scene, 500);
+
+        std::set<u64> before;
+        RunSampled(*m_Scene, At(11), [&]
+                   {
+                       for (const G::Guest& guest : GuestsOf(*m_Scene).Present)
+                       {
+                           if (guest.Act == G::Activity::Skiing && guest.Where == 301)
+                               before.insert(guest.Id);
+                       } });
+        ASSERT_GT(before.size(), 10u) << "both runs carry skiers while open";
+
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 1, 0 });
+        const u64 closed = Clock::Now(*m_Scene);
+        u64 started = 0;
+        u64 alternative = 0;
+        RunSampled(*m_Scene, At(13), [&]
+                   {
+                       for (const G::Guest& guest : GuestsOf(*m_Scene).Present)
+                       {
+                           if (guest.Act != G::Activity::Skiing)
+                               continue;
+                           if (guest.Where == 301 && guest.Since >= closed)
+                               ++started;
+                           if (guest.Where == 302 && guest.Since >= closed)
+                               ++alternative;
+                       } });
+        EXPECT_EQ(started, 0u) << "no guest starts down the closed run";
+        EXPECT_GT(alternative, 0u) << "the open run carries them instead";
+        EXPECT_EQ(GuestsOf(*m_Scene).Occupancy.count(301), 0u) << "the skiers already on it finished";
+        ExpectConserved(*m_Scene);
+    }
+
+    // A guest heads for the lift it chose: at a base area with a dozen connectors
+    // it takes the one toward its lift, never a run away from it. A ride is
+    // followed by its run down and at most the two connectors to another lift.
+    TEST_F(KestrelGuests, AGuestHeadsStraightForTheLiftItChose)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        constexpr u32 kLifts = 12;
+        for (u32 i = 0; i < kLifts; ++i)
+        {
+            mountain.Node(100 + 2 * i, static_cast<i32>(i) * 20'000, 10'000);
+            mountain.Node(101 + 2 * i, static_cast<i32>(i) * 20'000, 90'000);
+        }
+        for (u32 i = 0; i < kLifts; ++i)
+        {
+            const N::Id bottom = 100 + 2 * i;
+            mountain.Lift(1'000 + i, bottom, bottom + 1, "kestrel.lift.double_chair");
+            mountain.Run(2'000 + i, kHome, bottom, 60, 1);
+            mountain.Run(3'000 + i, bottom, kHome, 60, 1);
+            mountain.Run(4'000 + i, bottom + 1, bottom, 300, 1);
+        }
+        Arrivals(*m_Scene, 600);
+        RunUntil(*m_Scene, At(14));
+        const auto& guests = GuestsOf(*m_Scene);
+        ASSERT_GT(guests.RidesToday, 1'000u);
+        EXPECT_LE(guests.RunsToday, 3 * guests.RidesToday + guests.ArrivedToday) << "no guest wanders between the base area and the lifts";
+        RecordProperty("runs_per_ride", std::format("{:.2f}", static_cast<f64>(guests.RunsToday) / static_cast<f64>(guests.RidesToday)));
+        ExpectConserved(*m_Scene);
+    }
+
+    // The way-home table keeps the latest moment to leave a node over every way
+    // home, each lift boarded before closing: from X, the short run to lift B
+    // beats the long run to lift A; from Y, the deadline of the second lift (C)
+    // on its way home reaches back through the first (D) and the runs between.
+    TEST_F(KestrelGuests, TheWayHomeTableKeepsTheLatestDepartureOverEveryRouteAndLift)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000, N::NodeKind::Junction); // X
+        mountain.Node(20, 30'000, 20'000);                        // A bottom
+        mountain.Node(21, 30'000, 80'000);                        // A top
+        mountain.Node(30, 50'000, 20'000);                        // B bottom
+        mountain.Node(31, 50'000, 80'000);                        // B top
+        mountain.Node(40, 70'000, 10'000, N::NodeKind::Junction); // Y
+        mountain.Node(50, 80'000, 20'000);                        // D bottom
+        mountain.Node(51, 80'000, 80'000);                        // D top
+        mountain.Node(60, 90'000, 20'000);                        // C bottom
+        mountain.Node(61, 90'000, 80'000);                        // C top
+        mountain.Lift(120, 20, 21, "kestrel.lift.rope_tow");
+        mountain.Lift(130, 30, 31, "kestrel.lift.rope_tow");
+        mountain.Lift(150, 50, 51, "kestrel.lift.rope_tow");
+        mountain.Lift(160, 60, 61, "kestrel.lift.rope_tow");
+        mountain.Run(201, 10, 20, 1'000, 1); // the long way, to A
+        mountain.Run(202, 10, 30, 100, 1);   // the short way, to B
+        mountain.Run(203, 21, kHome, 60, 1);
+        mountain.Run(204, 31, kHome, 60, 1);
+        mountain.Run(205, 40, 50, 100, 1);
+        mountain.Run(206, 51, 60, 50, 1);
+        mountain.Run(207, 61, kHome, 60, 1);
+        RunUntil(*m_Scene, At(10));
+        G::RoutingCache cache;
+        G::RefreshRouting(*m_Scene, cache, Clock::Now(*m_Scene));
+        const u32 home = G::HomeSlot(cache, G::NodeIndex(cache, kHome));
+        const auto slack = [&](N::Id node)
+        { return G::HomeSlackOf(cache, 1, home, G::NodeIndex(cache, node)); };
+        const i64 slow = G::Tuning::kSlowest;
+        // X: board B (1 s before closing at the latest) after 100 s of skiing at the slowest speed.
+        EXPECT_EQ(slack(10), 1 + 100 * slow / 1'000);
+        EXPECT_EQ(slack(20), 1) << "A's bottom: board before closing";
+        // An expert's tier skis at its least skilled guest's speed, not tier 1's.
+        EXPECT_EQ(G::HomeSlackOf(cache, 3, home, G::NodeIndex(cache, 10)), 1 + 100 * (slow - 550 * G::Tuning::kSpeedSlope / 1'000) / 1'000);
+        EXPECT_LT(slack(21), 0) << "A's top skis home: no deadline";
+        // Y: C must be boarded by closing, so D's ride and the run between come before it.
+        const auto ride = L::RideSecondsOf(*m_Scene, *L::FindLift(*L::Find(*m_Scene), 150));
+        ASSERT_TRUE(ride.has_value());
+        const i64 atD = std::max<i64>(1 + 50 * slow / 1'000 + *ride, 1);
+        EXPECT_EQ(slack(50), atD);
+        EXPECT_EQ(slack(40), atD + 100 * slow / 1'000);
+        const u64 close = At(16, 30);
+        EXPECT_TRUE(G::GetsHome(cache, 1, home, G::NodeIndex(cache, 40), close - static_cast<u64>(slack(40)), close));
+        EXPECT_FALSE(G::GetsHome(cache, 1, home, G::NodeIndex(cache, 40), close - static_cast<u64>(slack(40)) + 1, close));
+    }
+
+    // A day's visitors all arrive when the opening is off the tick grid: the tick
+    // that holds the opening counts its open seconds.
+    TEST_F(KestrelGuests, AllOfADaysVisitorsArriveWhenTheOpeningIsOffTheTickGrid)
+    {
+        StartWorld(*m_Scene, 900, 8 * 60 + 31);
+        (void)ThreeLifts(*m_Scene);
+        Arrivals(*m_Scene, 300);
+        RunUntil(*m_Scene, At(13));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(guests.ArrivedToday + guests.DeclinedToday, 300u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // Guests arriving inside the tick that holds the opening see the lifts open:
+    // with hour-long ticks and a 09:30 opening, nobody leaves for want of a lift.
+    TEST_F(KestrelGuests, GuestsInTheTickThatHoldsTheOpeningSeeTheLiftsOpen)
+    {
+        StartWorld(*m_Scene, 3'600, 9 * 60 + 30);
+        (void)ThreeLifts(*m_Scene);
+        Arrivals(*m_Scene, 300);
+        RunUntil(*m_Scene, At(12));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_GT(guests.ArrivedToday, 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::NoTerrain)], 0u);
+        EXPECT_GT(guests.RidesToday, 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // A queue its lift cannot clear by midnight: the guests still in it are taken
+    // off the lift and recovered, and the night's recoveries survive the reset.
+    TEST_F(KestrelGuests, GuestsStillWithALiftAtMidnightAreRecovered)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.rope_tow");
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1);
+        // Test riders far beyond the tow's capacity, so its queue outlasts the night.
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 60'000, 0, 0 });
+        Arrivals(*m_Scene, 300);
+        RunUntil(*m_Scene, At(23, 59));
+        ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u) << "guests are still in the queue before midnight";
+        RunUntil(*m_Scene, At(24, 1));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u);
+        EXPECT_GT(guests.RecoveredOvernight, 0u);
+        const auto riders = RidersByLift(*m_Scene);
+        const auto queue = riders.find(101);
+        const bool guestLeft = queue != riders.end() && std::ranges::any_of(queue->second, [](u64 id)
+                                                                            { return (id & L::kGuestRiderBit) != 0; });
+        EXPECT_FALSE(guestLeft) << "no guest rider is left with the lift";
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u64>(G::kView, "RecoveredLastNight")[0], guests.RecoveredOvernight);
+    }
+
+    // An access node removed from the network sells no passes, and its source can
+    // still be removed by setting zero visitors.
+    TEST_F(KestrelGuests, ARemovedAccessNodeSellsNothingAndItsSourceCanBeRemoved)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        Mountain(*m_Scene).Node(99, -40'000, 0, N::NodeKind::Access);
+        Apply(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ 99, 500, 30, 30 });
+        Apply(*m_Scene, N::kRemove, N::Removal{ 99, N::ElementKind::Node });
+        RunUntil(*m_Scene, At(12));
+        EXPECT_EQ(GuestsOf(*m_Scene).ArrivedToday, 0u);
+        EXPECT_EQ(GuestsOf(*m_Scene).RevenueToday, 0);
+        Apply(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ 99, 0, 0, 0 });
+        EXPECT_TRUE(GuestsOf(*m_Scene).Sources.IsEmpty());
+    }
+
+    // Removing the guest record republishes the default row, price included.
+    TEST_F(KestrelGuests, RemovingTheGuestRecordRepublishesTheDefaultRow)
+    {
+        StartWorld(*m_Scene);
+        Apply(*m_Scene, G::kSetDayPassPriceCommand, G::SetDayPassPriceCommand{ 700 });
+        RunFrames(1);
+        auto& views = m_Scene->GetGameState().Views;
+        ASSERT_EQ(views.GetColumn<i64>(G::kView, "DayPassPrice")[0], 700);
+        Simulation::WorldEntity(*m_Scene).RemoveComponent<KestrelGuestsComponent>();
+        RunFrames(1);
+        EXPECT_EQ(views.GetColumn<i64>(G::kView, "DayPassPrice")[0], KestrelGuestsComponent{}.DayPassPrice);
+    }
+
+    // A lift whose top only transfers to further lifts serves what they serve, in
+    // a chain of any length and whatever the lifts' IDs: here the only lift from
+    // the base area (101) leads through 102 and 103 to the one run.
+    TEST_F(KestrelGuests, AChainOfTransferLiftsServesTheTerrainAtItsEnd)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 50'000);
+        mountain.Node(12, 20'000, 90'000);
+        mountain.Node(13, 20'000, 130'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Lift(102, 11, 12, "kestrel.lift.double_chair");
+        mountain.Lift(103, 12, 13, "kestrel.lift.double_chair");
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 13, 10, 600, 1);
+        Arrivals(*m_Scene, 200);
+        RunUntil(*m_Scene, At(11));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->BoardedToday, 0u);
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 103)->BoardedToday, 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::NoTerrain)], 0u) << "the base lift is offered";
+        ExpectConserved(*m_Scene);
+    }
+
+    // A lift that closes turns its queue back to the guests, who choose again and
+    // reach another lift: none of them is lost, and none joins the closed lift.
+    TEST_F(KestrelGuests, AClosedLiftTurnsItsQueueBackAndItsGuestsReroute)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(20, 40'000, 10'000);
+        mountain.Node(21, 40'000, 90'000);
+        const u64 first = mountain.Lift(101, 10, 11, "kestrel.lift.rope_tow");
+        mountain.Lift(102, 20, 21, "kestrel.lift.t_bar");
+        for (const N::Id bottom : { N::Id{ 10 }, N::Id{ 20 } })
+        {
+            mountain.Run(200 + bottom, kHome, bottom, 60, 1);
+            mountain.Run(250 + bottom, bottom, kHome, 60, 1);
+            mountain.Run(300 + bottom, bottom + 1, bottom, 300, 1);
+        }
+        Arrivals(*m_Scene, 1'200);
+        RunUntil(*m_Scene, At(10, 30));
+        ASSERT_GT(L::FindLift(*L::Find(*m_Scene), 101)->QueueLength(), 0u) << "the rope tow has a queue when it closes";
+
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ first, 1, 0 });
+        RunUntil(*m_Scene, At(10, 32));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_GT(guests.TurnedAwayToday, 0u);
+        EXPECT_GT(guests.ReroutedToday, 0u) << "the guests whose lift closed chose another";
+        u64 joinedClosed = 0;
+        RunSampled(*m_Scene, At(12), [&]
+                   { joinedClosed += RidersByLift(*m_Scene)[101].size(); });
+        EXPECT_EQ(joinedClosed, 0u) << "nobody joins the closed lift";
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // Acceptance: a long queue diverts some guests to other lifts. Guests choose
+    // their next lift from the posted average waits (G-08) and see the real queue
+    // only when they reach its bottom station; a long queue there sends some of
+    // them on to the other lift. A control day without the queue diverts fewer.
+    TEST_F(KestrelGuests, ALongQueueDivertsSomeGuestsToAnotherLift)
+    {
+        const auto day = [](Scene& scene, bool longQueue)
+        {
+            StartWorld(scene);
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Node(20, 40'000, 10'000);
+            mountain.Node(21, 40'000, 90'000);
+            mountain.Lift(101, 10, 11, "kestrel.lift.rope_tow");
+            mountain.Lift(102, 20, 21, "kestrel.lift.rope_tow");
+            mountain.Run(210, kHome, 10, 60, 1);
+            mountain.Run(220, kHome, 20, 240, 1);
+            mountain.Run(230, 10, 20, 60, 1);
+            mountain.Run(240, 20, 10, 60, 1);
+            mountain.Run(250, 10, kHome, 60, 1);
+            mountain.Run(260, 20, kHome, 60, 1);
+            mountain.Run(310, 11, 10, 300, 1);
+            mountain.Run(320, 21, 20, 300, 1);
+            if (longQueue)
+                Apply(scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 2'400, 0, 0 });
+            Arrivals(scene, 400);
+            RunUntil(scene, At(11, 30));
+            return GuestsOf(scene).DivertedToday;
+        };
+        const u64 diverted = day(*m_Scene, true);
+        auto control = Scene::Create();
+        control->SetRenderingEnabled(false);
+        control->PinGameContent();
+        const u64 controlDiverted = day(*control, false);
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->QueueLength(), 200u) << "the first lift's queue is long";
+        EXPECT_GT(diverted, 20u) << "the long queue sends guests on to the other lift";
+        EXPECT_GT(diverted, controlDiverted * 2) << "far more than on a day without the queue";
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, L::FindLift(*L::Find(*control), 102)->BoardedToday);
+        RecordProperty("diverted_long_queue_vs_control", std::format("{} vs {}", diverted, controlDiverted));
+    }
+
+    // Closing time (G-05, G-14): every guest is home after the lifts close, by a
+    // safe route, and none is stranded. The side valley's lift (40) is the only
+    // way home from its bottom, so a guest takes the run there only while that
+    // lift still takes riders.
+    TEST_F(KestrelGuests, EveryoneGetsHomeByASafeRouteAfterClosing)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(40, 60'000, 60'000);
+        mountain.Node(41, 60'000, 120'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Lift(140, 40, 41, "kestrel.lift.t_bar");
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1);
+        mountain.Run(302, 11, 40, 240, 1); // into the side valley
+        mountain.Run(303, 41, kHome, 420, 1);
+        Arrivals(*m_Scene, 700);
+
+        u64 inValleyAfterClose = 0;
+        RunSampled(*m_Scene, At(18), [&]
+                   {
+                       if (Clock::Now(*m_Scene) <= At(16, 30))
+                           return;
+                       for (const G::Guest& guest : GuestsOf(*m_Scene).Present)
+                       {
+                           if (guest.Act == G::Activity::Skiing && guest.Where == 302 && guest.Since >= At(16, 30))
+                               ++inValleyAfterClose;
+                       } });
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u) << "every day visitor went home";
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 0u) << "nobody was stranded";
+        EXPECT_GT(guests.LeftToday[static_cast<u32>(G::Departure::Closing)], 0u) << "the last guests left at closing";
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 140)->BoardedToday, 0u) << "the side valley was skied";
+        EXPECT_EQ(inValleyAfterClose, 0u) << "nobody skis into the valley once its lift is closed";
+        ExpectConserved(*m_Scene);
+    }
+
+    // The day pass posts to the ledger as PassSales, balanced; a pass above a
+    // visitor's budget is G-03's no-visit alternative.
+    TEST_F(KestrelGuests, DayPassRevenueIsPostedAndAPriceAboveTheBudgetTurnsVisitorsAway)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        Apply(*m_Scene, G::kSetDayPassPriceCommand, G::SetDayPassPriceCommand{ 1'500 });
+        Arrivals(*m_Scene, 600);
+        RunUntil(*m_Scene, At(12));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_GT(guests.ArrivedToday, 0u);
+        EXPECT_GT(guests.DeclinedToday, 0u) << "some budgets are below 1 500";
+        EXPECT_EQ(guests.RevenueToday, static_cast<i64>(guests.ArrivedToday) * 1'500);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::PassSales), guests.RevenueToday);
+        EXPECT_EQ(guests.UnpostedRevenue, 0);
+        EXPECT_TRUE(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)).empty());
+        const auto& views = m_Scene->GetGameState().Views;
+        EXPECT_EQ(views.GetColumn<i64>(G::kView, "RevenueToday")[0], guests.RevenueToday);
+        EXPECT_EQ(views.GetColumn<u32>(G::kView, "Present")[0], G::CensusOf(guests).Present);
+        EXPECT_EQ(views.GetColumn<u64>(G::kView, "DeclinedToday")[0], guests.DeclinedToday);
+
+        // Above every budget: nobody comes.
+        Apply(*m_Scene, G::kSetDayPassPriceCommand, G::SetDayPassPriceCommand{ G::Tuning::kBudgetMax + 1 });
+        const u64 arrived = guests.ArrivedToday;
+        RunUntil(*m_Scene, At(13));
+        EXPECT_EQ(GuestsOf(*m_Scene).ArrivedToday, arrived);
+    }
+
+    // A world without guests publishes zero guests, so the HUD reads 0.
+    TEST_F(KestrelGuests, AWorldWithoutGuestsPublishesNone)
+    {
+        StartWorld(*m_Scene);
+        RunFrames(2);
+        const auto& views = m_Scene->GetGameState().Views;
+        ASSERT_EQ(views.GetColumn<u32>(G::kView, "Present").size(), 1u);
+        EXPECT_EQ(views.GetColumn<u32>(G::kView, "Present")[0], 0u);
+        EXPECT_EQ(G::Find(*m_Scene), nullptr) << "publishing creates nothing";
+    }
+
+    // Saves round-trip the guests in every activity: the restored world has the
+    // same digest and continues to the same state.
+    TEST_F(KestrelGuests, SaveRestoresTheGuestsAndContinuesWithTheSameDigest)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        Arrivals(*m_Scene, 800);
+        RunUntil(*m_Scene, At(11, 17));
+        const auto census = G::CensusOf(GuestsOf(*m_Scene));
+        ASSERT_GT(census.Skiing, 0u);
+        ASSERT_GT(census.WithLifts, 0u);
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(StateDigest::Compute(*restored), before);
+        EXPECT_EQ(G::CensusOf(GuestsOf(*restored)).Present, census.Present);
+        EXPECT_EQ(GuestsOf(*restored).Wakes.Num(), GuestsOf(*m_Scene).Wakes.Num() - 0) << "the wake heap is rebuilt";
+
+        for (auto scene : { m_Scene, restored })
+            RunUntil(*scene, At(15));
+        EXPECT_NE(StateDigest::Compute(*restored), before);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    // A save from before guests (#1745) has no guest block, like one made in a
+    // world that never had guests: it loads with no guests and takes arrivals after.
+    TEST_F(KestrelGuests, ASaveFromBeforeGuestsLoadsWithNoGuestsAndTakesArrivalsAfter)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        RunUntil(*m_Scene, At(8));
+        ASSERT_EQ(G::Find(*m_Scene), nullptr);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(G::Find(*restored), nullptr);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        Arrivals(*restored, 300);
+        RunUntil(*restored, At(11));
+        EXPECT_GT(GuestsOf(*restored).ArrivedToday, 0u);
+        EXPECT_GT(GuestsOf(*restored).RidesToday, 0u);
+    }
+
+    // D-6: a guest block from another format, or one this module could not have
+    // written, refuses the load with an error.
+    TEST_F(KestrelGuests, AnOldOrInconsistentGuestSaveIsRefusedLoudly)
+    {
+        const GameComponentInfo* info = GameModuleHost::FindActiveComponent("KestrelGuestsComponent");
+        ASSERT_NE(info, nullptr);
+        KestrelGuestsComponent guests;
+        guests.NextSerial = 3;
+        guests.Sources.Add({ kHome, 500, 30, 40, 7 });
+        G::Guest skier;
+        skier.Id = L::kGuestRiderBit | 1;
+        skier.Home = kHome;
+        skier.Where = 301;
+        skier.Since = 100;
+        skier.WakeAt = 400;
+        skier.Skill = 420;
+        skier.Mood = 700;
+        skier.StaminaSeconds = 9'000;
+        skier.Act = G::Activity::Skiing;
+        G::Guest queuing = skier;
+        queuing.Id = L::kGuestRiderBit | 2;
+        queuing.Where = 101;
+        queuing.WakeAt = 0;
+        queuing.Act = G::Activity::WithLift;
+        guests.Present.Add(skier);
+        guests.Present.Add(queuing);
+        const auto write = [&](KestrelGuestsComponent& component)
+        {
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            info->SerializeSaveGame(writer, &component);
+            return bytes;
+        };
+        const std::vector<u8> bytes = write(guests);
+        {
+            KestrelGuestsComponent loaded;
+            FMemoryReader reader(bytes);
+            info->SerializeSaveGame(reader, &loaded);
+            ASSERT_FALSE(reader.IsError());
+            ASSERT_EQ(loaded.Present.Num(), 2);
+            EXPECT_EQ(loaded.Present[1].Act, G::Activity::WithLift);
+            EXPECT_EQ(loaded.Wakes.Num(), 1) << "only the skier waits on the clock";
+            EXPECT_EQ(loaded.Occupancy.at(301), 1u);
+            EXPECT_EQ(loaded.Sources[0].Credit, 7u);
+        }
+        u32 savedVersion = 0;
+        std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
+        ASSERT_EQ(savedVersion, 1u) << "the format version leads the block";
+        for (const u32 other : { 0u, 2u })
+        {
+            auto foreign = bytes;
+            std::memcpy(foreign.data(), &other, sizeof(other));
+            KestrelGuestsComponent loaded;
+            FMemoryReader reader(foreign);
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(reader.IsError()) << "format " << other << " is refused";
+            EXPECT_TRUE(loaded.Present.IsEmpty()) << "and leaves nothing behind";
+        }
+        const auto refused = [&](auto&& corrupt, std::string_view what)
+        {
+            KestrelGuestsComponent broken = guests;
+            corrupt(broken);
+            const auto brokenBytes = write(broken);
+            KestrelGuestsComponent loaded;
+            FMemoryReader reader(brokenBytes);
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(reader.IsError()) << what;
+            EXPECT_TRUE(loaded.Present.IsEmpty()) << what;
+        };
+        refused([](KestrelGuestsComponent& broken)
+                { std::swap(broken.Present[0], broken.Present[1]); }, "guests out of ID order");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Id = 1; }, "an ID without the guest rider bit");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.NextSerial = 2; }, "an ID this world never gave");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Skill = 1'001; }, "a skill above the scale");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].WakeAt = 50; }, "a run that ends before it starts");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Committed = 2; }, "a commitment flag other than 0 or 1");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Sources[0].Credit = G::Tuning::kArrivalWindowSeconds; }, "a whole visitor of unused arrival credit");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Sources[0].BeginnerPercent = 80; }, "a skill mix above 100 %");
+    }
+
+    // A seeded day is digest-deterministic: the same commands give the same
+    // digest. Negative control: reseeding the guests' random domain alone gives
+    // other choices, hence another digest, with the same arrivals counted.
+    TEST_F(KestrelGuests, ASeededDayIsDigestDeterministic)
+    {
+        const auto day = [](Scene& scene, bool reseed)
+        {
+            StartWorld(scene);
+            (void)ThreeLifts(scene);
+            if (reseed)
+                Apply(scene, Simulation::kReseedCommand, ReseedFutureUncertaintyCommand{ 1745, RngDomainBit(RngDomain::Guests), 0 });
+            Arrivals(scene, 600);
+            RunUntil(scene, At(17));
+            return StateDigest::Compute(scene);
+        };
+        const auto first = day(*m_Scene, false);
+        auto again = Scene::Create();
+        again->SetRenderingEnabled(false);
+        again->PinGameContent();
+        EXPECT_EQ(day(*again, false), first);
+        auto reseeded = Scene::Create();
+        reseeded->SetRenderingEnabled(false);
+        reseeded->PinGameContent();
+        EXPECT_NE(day(*reseeded, true), first);
+        EXPECT_EQ(GuestsOf(*reseeded).ArrivedToday + GuestsOf(*reseeded).DeclinedToday,
+                  GuestsOf(*m_Scene).ArrivedToday + GuestsOf(*m_Scene).DeclinedToday)
+            << "the arrivals are counted, not drawn";
+    }
+
+    // Negative control for the digest: one guest's changed want changes exactly
+    // the Kestrel.Guests part, and nothing else.
+    TEST_F(KestrelGuests, OneGuestsChangeIsSeenInTheGuestsSectionAlone)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        Arrivals(*m_Scene, 200);
+        RunUntil(*m_Scene, At(9));
+        ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u);
+        const auto before = StateDigest::ComputeParts(*m_Scene);
+        auto& guests = *const_cast<KestrelGuestsComponent*>(G::Find(*m_Scene));
+        guests.Present[0].Variety ^= 1;
+        const auto after = StateDigest::ComputeParts(*m_Scene);
+        ASSERT_EQ(before.size(), after.size());
+        std::vector<std::string> changed;
+        for (sizet i = 0; i < before.size(); ++i)
+        {
+            if (before[i].Value != after[i].Value)
+                changed.push_back(before[i].Name);
+        }
+        EXPECT_EQ(changed, std::vector<std::string>{ "Kestrel.Guests" });
+    }
+
+    TEST_F(KestrelGuests, MalformedGuestCommandsAreRefusedWithTheirReason)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        ExpectRefused(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ 10, 100, 30, 30 }, "access node");
+        ExpectRefused(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ 99, 100, 30, 30 }, "access node");
+        ExpectRefused(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ kHome, 100, 60, 50 }, "100 %");
+        ExpectRefused(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ kHome, G::kMaxVisitorsPerDay + 1, 0, 0 }, "visitors a day");
+        ExpectRefused(*m_Scene, G::kSetDayPassPriceCommand, G::SetDayPassPriceCommand{ -1 }, "minor units");
+        ExpectRefused(*m_Scene, G::kSetDayPassPriceCommand, G::SetDayPassPriceCommand{ G::kMaxDayPassPrice + 1 }, "minor units");
+        // Zero visitors removes a source.
+        Arrivals(*m_Scene, 100);
+        ASSERT_EQ(GuestsOf(*m_Scene).Sources.Num(), 1);
+        Arrivals(*m_Scene, 0);
+        EXPECT_TRUE(GuestsOf(*m_Scene).Sources.IsEmpty());
+    }
+
+    // The #2015 seam (D-19): a rider a lift hands back as fallen is at the bottom
+    // station and makes its own next choice there.
+    TEST_F(KestrelGuests, AFallenRiderChoosesItsNextMoveAtTheBottomStation)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        Arrivals(*m_Scene, 300);
+        RunUntil(*m_Scene, At(10));
+        const auto& guests = GuestsOf(*m_Scene);
+        const auto riding = std::ranges::find_if(guests.Present, [](const G::Guest& guest)
+                                                 { return guest.Act == G::Activity::WithLift; });
+        ASSERT_NE(riding, guests.Present.end());
+        const u64 id = riding->Id;
+        const u64 lift = riding->Where;
+        // As #2015's surface-lift fall will: the lift lets go of the rider and hands it back.
+        ASSERT_TRUE(L::Release(*m_Scene, lift, id)) << "the rider is in the live part of its lift's queue or line";
+        auto& lifts = *const_cast<KestrelLiftsComponent*>(L::Find(*m_Scene));
+        lifts.GuestHandoffs.Add(L::Handoff{ id, lift, Clock::Now(*m_Scene), L::HandoffKind::Fell });
+        RunUntil(*m_Scene, At(10, 1));
+        const G::Guest* fallen = G::FindGuest(GuestsOf(*m_Scene), id);
+        ASSERT_NE(fallen, nullptr);
+        EXPECT_NE(fallen->Act, G::Activity::Departed);
+        EXPECT_TRUE(lifts.GuestHandoffs.IsEmpty()) << "the hand-off is taken in the tick";
+        // It chose again from the bottom station: queuing (here or elsewhere) or skiing on.
+        EXPECT_TRUE(fallen->Act == G::Activity::WithLift || fallen->Act == G::Activity::Skiing || fallen->Act == G::Activity::Deciding);
+        ExpectConserved(*m_Scene);
+    }
+} // namespace Kestrel::Tests

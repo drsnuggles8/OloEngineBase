@@ -76,7 +76,8 @@ column buffers and advances its revision when the visible state changes.
 | Funds | Cash of the book `Kestrel.ConstructionSite` names (`ResortId`, `OwnerId`), from `Kestrel.LedgerBalances`. Read only while `Kestrel.LedgerPublish` holds one serial before and after the read; without a site row, a complete publish or that book, funds are unavailable |
 | Placed buildings | `Kestrel.Buildings` columns `Id`, `DefinitionKey` (named from the content catalog), `Center`, `Size`, `Paid`, `Lifecycle`, `Closures`, `BuiltAt`. The build date is the native `BuiltAt` on the clock's calendar, so it survives a save and load |
 | Weather | `Kestrel.Weather`: the day's precipitation kind, temperature and cloud, and tomorrow's forecast |
-| Guests, rating | Unavailable until guest simulation (#1745) and reputation (#1860) supply the data |
+| Guests | `Kestrel.Guests` column `Present` ([guests](../../OloEditor/KestrelProject/docs/gameplay/guests.md), #1745): the day visitors on the mountain. The module publishes the row in every world, so a world without guests reads "Guests 0" |
+| Rating | Unavailable until reputation (#1860) supplies the data |
 | Lifts | `Kestrel.Lifts` ([operated lifts](../../OloEditor/KestrelProject/docs/gameplay/lifts.md), #1743): one row per lift with its state and cause, rated and actual riders an hour, queue, expected wait, seats missed today and running cost today. The services line in the feed says how many run, their riders against capacity and the longest queue with its wait; the lift panel names the cause in words. Condition (#1864) and staff (#1750) show as unavailable; there is no revenue line, since passes are sold for the domain, not per lift (#1751) |
 | Notifications | Unavailable until lift disruption alerts (#1864) supply the data |
 

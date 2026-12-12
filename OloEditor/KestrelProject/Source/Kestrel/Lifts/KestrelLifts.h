@@ -27,8 +27,9 @@
 // unloads its line at once (wind holds and breakdowns with riders on the line
 // are #1864's).
 //
-// Riders join through Join (the seam guests, #1745, will use) or through the
-// test rider source (Kestrel.Test.SetLiftDemand), which stands in for guests.
+// Riders join through JoinAt (the seam guests, #1745, use; Join is the same at
+// the clock's Now), or through the test rider source (Kestrel.Test.SetLiftDemand)
+// in tests and fixtures. Guest riders are handed back through GuestHandoffs.
 //
 // The contract (commands, views, refusals, save and digest) is written up in
 // OloEditor/KestrelProject/docs/gameplay/lifts.md.
@@ -191,10 +192,37 @@ namespace Kestrel::Lifts
 
     // The lift's state at the scene's current instant.
     [[nodiscard]] Status StatusOf(const OloEngine::Scene& scene, const Lift& lift);
+    // The lift's state at simulated second `at` (a decision instant within the
+    // tick being simulated): the gates are read at `at`.
+    [[nodiscard]] Status StatusAt(const OloEngine::Scene& scene, const Lift& lift, u64 at);
 
-    // The seam guests (#1745) join through: the rider queues at the lift's bottom
-    // station now. Refused (with the reason in outReason) unless the lift is Running.
+    // Takes a guest rider out of the lift's queue or off its line without a
+    // hand-off (the guests recover a day visitor still with a lift at midnight).
+    // Returns whether the rider was there.
+    bool Release(OloEngine::Scene& scene, u64 lift, u64 rider);
+
+    // The rider queues at the lift's bottom station now. Refused (with the reason
+    // in outReason) unless the lift is Running.
     [[nodiscard]] bool Join(OloEngine::Scene& scene, u64 lift, u64 rider, Skill skill, std::string* outReason = nullptr);
+
+    // The seam guests (#1745) join through: as Join, at simulated second `at` of
+    // the tick being simulated (the guest's decision instant, at or after the
+    // clock's Now): the gates are read at `at`, and the rider's wait starts there.
+    // A rider whose ID carries kGuestRiderBit is handed back (GuestHandoffs).
+    [[nodiscard]] bool JoinAt(OloEngine::Scene& scene, u64 lift, u64 rider, Skill skill, u64 at, std::string* outReason = nullptr);
+
+    // The view's WaitSeconds for a running lift: the wait a rider joining now
+    // would have, estimated (KestrelLifts.cpp, ExpectedWaitSeconds). 0 for a lift
+    // whose type is not in the content.
+    [[nodiscard]] u32 WaitEstimateSeconds(const OloEngine::Scene& scene, const Lift& lift);
+
+    // Today's average wait of the riders boarded so far (the view's
+    // AverageWaitSecondsToday): what the resort posts at its lifts.
+    [[nodiscard]] u32 AverageWaitSecondsToday(const Lift& lift);
+
+    // The lift's ride, loading point to clear of the top station, from the
+    // world's content; empty for a lift whose type is not in it.
+    [[nodiscard]] std::optional<u32> RideSecondsOf(const OloEngine::Scene& scene, const Lift& lift);
 
     // The commands' own paths, exposed for tests; gameplay submits the commands.
     [[nodiscard]] OloEngine::GameCommandVerdict Validate(const OloEngine::Scene& scene, const RegisterLiftCommand& command);

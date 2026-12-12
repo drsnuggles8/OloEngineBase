@@ -33,6 +33,8 @@ Accumulated gotchas from dialogue/quest, inventory, Jolt joints and ragdolls, De
 
 27. **Use the composed pose for world-space consumers and write through the current parent frame.** [Navigation, singular physics parents, terrain and tilted water](notes-gameplay-physics-nav-details.md#reading-and-writing-composed-poses-between-ticks)
 
+28. **Register a module system that declares `.Before("Scripts")` before the module systems it must not reorder.** The scheduler breaks ties by registration order, so `Scripts` waits for a late registration, and every module system registered ahead of it that is ready by then also runs before `Scripts`. [Details](notes-gameplay-physics-nav-details.md#18-before-scripts-on-a-late-registration-reorders-other-systems-issue-1745)
+
 ---
 
 Full text, with the failures that taught these rules, the measurements and the derivations:

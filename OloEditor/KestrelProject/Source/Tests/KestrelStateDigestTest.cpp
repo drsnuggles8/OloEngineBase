@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(13);
+            hasher.WriteU32(14);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -95,6 +95,20 @@ namespace Kestrel::Tests
             }
             hasher.BeginSection("Kestrel.Construction");
             hasher.WriteBool(false); // The reference scenes have no construction site.
+            // Version 14: the guests (#1745), the default record in these scenes:
+            // the placeholder day-pass price, the first serial, nothing today, no
+            // arrival source and no guest.
+            hasher.BeginSection("Kestrel.Guests");
+            hasher.WriteI64(500);
+            hasher.WriteU64(1);
+            hasher.WriteI64(0);
+            for (int count = 0; count < 2 + 6 + 5; ++count)
+                hasher.WriteU64(0);
+            hasher.WriteI64(0);
+            hasher.WriteU32(0);
+            hasher.WriteU64(0); // recovered overnight
+            hasher.WriteU64(0);
+            hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Ledger");
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
             hasher.WriteU32(ledger.FinancialYearStartMonth);
@@ -275,7 +289,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v13@1a669dd204b2e551:07ccbce1c2ebb22d");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v14@47cb86619d82215c:4509b491f0ddda49");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

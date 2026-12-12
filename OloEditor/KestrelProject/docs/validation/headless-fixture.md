@@ -166,3 +166,46 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
   --run-fixture KestrelProject/Fixtures/cp1-lifts.json --seeds 42 `
   --config KestrelProject/Fixtures/cp1-lifts-batch.json --report ../build-cached/cp1-lifts.json
 ```
+
+<a id="guest-fixture"></a>
+
+## Guest fixture
+
+The [guest fixture](../../Fixtures/cp1-guests.json) (#1745, [AUD-21](../gameplay/guests-and-networks.md#aud-21))
+starts on 1 January 1958 and builds a representative busy region through the game's commands: one base
+area (the access node) and `groups` lift groups, each a base lift to a mid station and an upper lift to a
+summit, blue, red and black runs down to each lift, short connectors and a red run across to the next
+group. The lifts cycle through the four 1950-65 types; a hut per group (up to 64, then shared) stands in
+for the station buildings until the lift tool (#1741). Day visitors arrive at the base area over the
+three hours from the opening with the configured skill mix; everything else is the [guests](../gameplay/guests.md)
+simulation itself: passes, choices, queues, rides and the way home.
+
+The [ladder](../../Fixtures/cp1-guests-ladder.json) runs 1 080 steps (00:00 to 18:00, one tick a step)
+at 1k, 5k, 10k and 20k concurrent guests (`min_peak`, checked) and the 50k, 100k and 200k stress rungs.
+The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
+then runs 60 steps (one second of engine time, the clock's rate window) at each player speed under the
+editor's 8 000 µs step budget and the speeds' default rates, so every window starts at the busiest hour;
+`metrics.guests.rate` reports the rate the clock achieved and whether it saturated, or `null` with
+`rate_status` unavailable when the run ended before a complete rate window.
+
+The report's `metrics.guests` holds the guests present and their peak, by activity, arrivals,
+declines, departures by reason, the last night's recoveries, runs, rides, diversions, reroutes, turned-away queues, revenue against
+the ledger's `PassSales`, average mood and the network's size; `metrics.guests_by_hour` the guests out
+at each full hour. Invariants within the first day: `guests_conserved` (every arrival is out or left
+for a counted reason), `guest_counts_consistent` (the counts the module keeps as guests change agree
+with a count of the records), `guests_with_lifts_placed` (every guest with a lift is in that lift's queue or
+line, and the lifts hold no other guest), `guest_revenue_posted`, `guest_peak_reached` and the lifts'
+`lift_costs_posted`. The CPU per simulated hour is `performance.cpu_seconds` over the run's simulated
+hours. `KestrelGuestsScale` runs the 1k rung inside `Kestrel-Tests`.
+
+Run each rung in its own process for isolated peak memory, from `OloEditor/` with a Release build:
+
+```powershell
+New-Item -ItemType Directory -Force ../build-cached | Out-Null
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp1-guests-ladder.json --report ../build-cached/cp1-guests-ladder.json
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp1-guests-speeds.json --report ../build-cached/cp1-guests-speeds.json
+```

@@ -10,6 +10,7 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -273,7 +274,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelClockScene, TheProductionListenerRegistryDeclaresItsOrderAndSchedulerChannels)
     {
         const auto listeners = Clock::ListenerRegistry();
-        ASSERT_EQ(listeners.size(), 3u);
+        ASSERT_EQ(listeners.size(), 4u);
         EXPECT_EQ(listeners[0].Name, "Ledger");
         EXPECT_TRUE(listeners[0].RngDomains.empty());
         EXPECT_NE(listeners[0].CloseMonth, nullptr);
@@ -284,6 +285,10 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[2].Name, "Lifts") << "after the ledger, whose month it posts into";
         EXPECT_EQ(listeners[2].CloseMonth, nullptr);
         EXPECT_TRUE(listeners[2].RngDomains.empty()) << "the lift machine draws no random numbers";
+        EXPECT_EQ(listeners[3].Name, "Guests") << "after the lifts, whose hand-offs it takes in the same tick";
+        EXPECT_EQ(listeners[3].CloseMonth, nullptr);
+        ASSERT_EQ(listeners[3].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[3].RngDomains.front(), RngDomain::Guests);
 
         const auto systems = GameModuleHost::GetActive()->GetSystems();
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);
@@ -291,7 +296,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(clock->Writes, (std::vector<std::string>{
                                      std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
                                      std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather),
-                                     std::string(Lifts::kStateChannel) }));
+                                     std::string(Lifts::kStateChannel), std::string(Guests::kStateChannel),
+                                     Simulation::RngChannel(RngDomain::Guests) }));
     }
 
     TEST_F(KestrelClockScene, TheFirstStepGivesTheWorldItsClockAtTheStartDateAndStartSpeed)
@@ -889,10 +895,31 @@ namespace Kestrel::Tests
         Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
         RunFrames(1);
         EXPECT_EQ(indicators.GetComponent<UITextComponent>().m_Text,
-                  "Sun 1 Jan 1950  00:00   |   Weather unavailable   |   Funds unavailable   |   Guests unavailable   |   Rating unavailable");
+                  "Sun 1 Jan 1950  00:00   |   Weather unavailable   |   Funds unavailable   |   Guests 0   |   Rating unavailable");
         EXPECT_EQ(availability.GetComponent<UITextComponent>().m_Text, "Lifts unavailable   |   Notifications unavailable");
         EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Paused");
         EXPECT_EQ(probe->GetFieldValue<i32>("MaxSpeed"), 5);
+        {
+            // The guest indicator reads the Kestrel.Guests view (#1745): one guest
+            // waiting at the base area while the clock is paused.
+            auto& guests = Guests::Ensure(*m_Scene);
+            Guests::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | 1;
+            guest.Home = guest.Where = 1;
+            guest.StaminaSeconds = 3'600;
+            guest.Mood = 700;
+            guests.Present.Add(guest);
+            guests.NextSerial = 2;
+            Guests::Recount(guests);
+            ++guests.Revision;
+            RunFrames(1);
+            EXPECT_NE(indicators.GetComponent<UITextComponent>().m_Text.find("Guests 1   |"), std::string::npos)
+                << indicators.GetComponent<UITextComponent>().m_Text;
+            guests.Present.Reset();
+            Guests::Recount(guests);
+            ++guests.Revision;
+            RunFrames(1);
+        }
         RunFrames(1);
         EXPECT_TRUE(probe->GetFieldValue<bool>("StableRevision")) << "an identical publish does not change the UI revision";
 

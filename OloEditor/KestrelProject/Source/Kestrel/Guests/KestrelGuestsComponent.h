@@ -1,0 +1,246 @@
+#pragma once
+
+#include "Kestrel/Lifts/KestrelLiftsComponent.h"
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Scene/ComponentReflection.h"
+
+#include <array>
+#include <unordered_map>
+
+namespace Kestrel::Guests
+{
+    // What a guest is doing. Mirrored nowhere yet: the per-guest view is #1863's.
+    enum class Activity : u8
+    {
+        Deciding, // at the node Where, choosing at WakeAt
+        Skiing,   // on the ski segment Where since Since; at its end at WakeAt
+        WithLift, // queuing for or riding the lift Where (the lift holds it)
+        Departed, // gone home; its record is dropped at the next compaction
+    };
+
+    // Why a guest is leaving (or left). None while it is skiing for fun.
+    enum class Departure : u8
+    {
+        None,
+        Tired,     // skied its stamina
+        Unhappy,   // its mood fell below the threshold
+        Closing,   // the lifts closed
+        NoTerrain, // nothing it can and wants to ride is open
+        Recovered, // stranded with no ordinary way home: staff brought it back (G-14)
+        Count,
+    };
+    inline constexpr u32 kDepartureCount = static_cast<u32>(Departure::Count);
+
+    // One day visitor (G-01) on the mountain: an individual with continuous
+    // characteristics (G-02), wants and a budget, where it is and what it is
+    // doing. Plain data in one contiguous array, sorted by Id; every field is
+    // authoritative state (saved and digested).
+    struct Guest
+    {
+        u64 Id = 0;                  // Lifts::kGuestRiderBit | serial: its rider ID at the lifts too
+        u64 Home = 0;                // the access node it arrived at and leaves from
+        u64 Where = 0;               // Deciding: node; Skiing: segment; WithLift: lift
+        u64 Target = 0;              // the lift it is heading for, 0 for none
+        u64 Since = 0;               // the second its activity began
+        u64 WakeAt = 0;              // Deciding: its decision second; Skiing: the second it reaches the segment's end
+        std::array<u64, 2> Recent{}; // the lifts it rode last, newest first (novelty)
+        i64 Budget = 0;              // minor units left after the day pass
+        u32 SkiedSeconds = 0;        // fatigue: seconds of skiing today
+        u32 StaminaSeconds = 0;      // it is tired at this many
+        u16 Skill = 0;               // 0 (first day) to 1000 (racer)
+        i16 Challenge = 0;           // wants: how much harder than its skill it likes its runs
+        u16 Patience = 0;            // wants: utility points lost per 10 minutes of queue
+        u16 Variety = 0;             // wants: utility points for a lift it did not just ride
+        u16 Mood = 0;                // 0 to 1000; unhappy below the threshold
+        u16 Runs = 0;                // ski segments finished today
+        u16 Rides = 0;               // lift rides finished today
+        i8 Lateral = 0;              // where across a run it skis, -128 (left edge) to 127 (right edge)
+        Activity Act = Activity::Deciding;
+        Departure Leaving = Departure::None;
+        // 1 once it diverted from a queue: it joins its next target's queue as it
+        // finds it, until it has ridden (a guest hops queues at most once).
+        u8 Committed = 0;
+    };
+
+    // Day visitors arriving through one access node (the stand-in demand source,
+    // Kestrel.Test.SetGuestArrivals, until #1751's demand): VisitorsPerDay over
+    // the arrival window, with the given skill mix.
+    struct ArrivalSource
+    {
+        u64 Node = 0;
+        u32 VisitorsPerDay = 0;
+        u32 BeginnerPercent = 0;
+        u32 IntermediatePercent = 0;
+        // Owed fractions of a visitor, in visitor x window-seconds units.
+        u64 Credit = 0;
+    };
+
+    // A pending decision: the guest Id wakes at At. The heap order (At, Id) is
+    // the order guests act in within a tick.
+    struct Wake
+    {
+        u64 At = 0;
+        u64 Id = 0;
+    };
+
+    // The derived routing tables (KestrelGuestRouting.cpp), rebuilt when the
+    // network, construction lifecycle, content or the set of running lifts change.
+    struct RoutingSegment
+    {
+        u64 Id = 0;
+        u32 From = 0; // dense node indices
+        u32 To = 0;
+        u32 Travel = 0;   // seconds for a typical skier, or the lift's ride
+        u32 Capacity = 0; // skiers the segment holds comfortably; 0 = unlimited
+        i32 Lift = -1;    // index into RoutingLift, for a running lift's segment
+        u8 Rank = 0;      // the published difficulty, 1 (easiest) to 3; 0 for a lift
+        bool Ski = true;
+    };
+
+    struct RoutingLift
+    {
+        u64 Id = 0;
+        u32 Bottom = 0; // dense node indices
+        u32 Top = 0;
+        u32 Ride = 0;
+        // Per ability tier: the ranks a guest of that tier can ski down from the
+        // top (bit r for rank r), the terrain the lift serves it.
+        std::array<u8, 3> TopRanks{};
+    };
+
+    struct RoutingCache
+    {
+        bool Valid = false;
+        u64 NetworkRevision = ~0ull;
+        u64 ConstructionRevision = ~0ull;
+        u64 Content = ~0ull;
+        u64 LiftKey = ~0ull;
+        // The operating phase of the instant it was last refreshed at: a decision
+        // in another phase (the lifts opened or closed within a tick) refreshes it.
+        u8 Phase = 0xFF;
+
+        OloEngine::TArray<u64> NodeIds;  // sorted; a node's dense index is its position
+        OloEngine::TArray<u32> OutStart; // CSR of outgoing segments, NodeIds.Num() + 1 entries
+        OloEngine::TArray<u32> OutSegments;
+        OloEngine::TArray<RoutingSegment> Segments; // open segments only, by Id
+        OloEngine::TArray<RoutingLift> Lifts;       // running lifts only, by Id
+        OloEngine::TArray<u32> Homes;               // access nodes, dense indices ascending
+
+        // [tier][lift][node]: seconds of skiing from the node to the lift's bottom
+        // on runs the tier may ski, kUnreachable when none.
+        OloEngine::TArray<u32> SkiToLift;
+        // [tier][node]: CSR of the lifts reachable by skiing from the node (indices
+        // into Lifts), for the candidates of a choice.
+        OloEngine::TArray<u32> ReachStart;
+        OloEngine::TArray<u32> ReachLifts;
+        // [tier][home][node]: seconds home by skiing only, and with the running lifts.
+        OloEngine::TArray<u32> HomeSki;
+        OloEngine::TArray<u32> HomeAny;
+        // [tier][home][node]: the latest moment to leave the node and still get
+        // home, as seconds before the lifts close (Guests::HomeSlackOf, GetsHome).
+        OloEngine::TArray<i64> HomeSlack;
+    };
+} // namespace Kestrel::Guests
+
+namespace Kestrel
+{
+    // The guests on the mountain (issue #1745). One per scene, on the world
+    // entity (Guests::Ensure creates it on the first guest command). Everything
+    // marked as state is saved with a save-game and covered by the state digest;
+    // only the guest commands and the guest clock listener change it.
+    struct KestrelGuestsComponent
+    {
+        // ── State ────────────────────────────────────────────────────────────
+
+        // Every guest on the mountain, sorted by Id. Departed records stay until
+        // the next compaction; they are neither saved nor digested.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Guests::Guest> Present;
+
+        // The arrival sources, sorted by Node.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Guests::ArrivalSource> Sources;
+
+        // The day pass, minor units (#1751 owns its price setting; this is the
+        // placeholder it starts from).
+        OLO_SERIALIZE(Skip)
+        i64 DayPassPrice = 500;
+
+        // The next guest's serial (its Id is Lifts::kGuestRiderBit | serial).
+        OLO_SERIALIZE(Skip)
+        u64 NextSerial = 1;
+
+        // Pass revenue the ledger refused, retried every tick (minor units).
+        OLO_SERIALIZE(Skip)
+        i64 UnpostedRevenue = 0;
+
+        // Since 00:00 today (reset by the Day event).
+        OLO_SERIALIZE(Skip)
+        u64 ArrivedToday = 0;
+        OLO_SERIALIZE(Skip)
+        u64 DeclinedToday = 0; // the pass was above their budget (G-03's no-visit alternative)
+        OLO_SERIALIZE(Skip)
+        std::array<u64, Guests::kDepartureCount> LeftToday{};
+        OLO_SERIALIZE(Skip)
+        u64 RunsToday = 0;
+        OLO_SERIALIZE(Skip)
+        u64 RidesToday = 0;
+        OLO_SERIALIZE(Skip)
+        u64 DivertedToday = 0; // saw the queue at its target and chose another lift
+        OLO_SERIALIZE(Skip)
+        u64 ReroutedToday = 0; // its target or the way to it closed
+        OLO_SERIALIZE(Skip)
+        u64 TurnedAwayToday = 0; // a lift turned its queue away
+        OLO_SERIALIZE(Skip)
+        i64 RevenueToday = 0;
+        OLO_SERIALIZE(Skip)
+        u32 PeakToday = 0;
+        // Guests still out at the last midnight, recovered by staff then: kept past
+        // that midnight's reset so the day that ended keeps its count.
+        OLO_SERIALIZE(Skip)
+        u64 RecoveredOvernight = 0;
+
+        // ── Derived (rebuilt on load, never saved or digested) ───────────────
+
+        // Departed records still in Present, the guests out by activity
+        // (Deciding, Skiing, WithLift) and the sum of their moods: kept as guests
+        // change, so the view needs no scan (Guests::Recount rebuilds them).
+        OLO_SERIALIZE(Skip)
+        u32 Departed = 0;
+        OLO_SERIALIZE(Skip)
+        std::array<u32, 3> Active{};
+        OLO_SERIALIZE(Skip)
+        u64 MoodSum = 0;
+        // Scratch for a choice's options, kept to avoid allocating every tick.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<i32> ScratchUtilities;
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<u32> ScratchOptions;
+
+        // Deciding and Skiing guests by (WakeAt, Id): a min-heap.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Guests::Wake> Wakes;
+        // Skiers on each ski segment, for congestion (G-07).
+        OLO_SERIALIZE(Skip)
+        std::unordered_map<u64, u32> Occupancy;
+        OLO_SERIALIZE(Skip)
+        Guests::RoutingCache Routing;
+
+        // Changes with every change above. Not saved and not part of the state:
+        // it tells the view publisher whether to publish again.
+        OLO_SERIALIZE(Skip)
+        u64 Revision = 0;
+        OLO_SERIALIZE(Skip)
+        u64 PublishedRevision = ~0ull;
+
+        // Whether a refusal was already logged. Not state.
+        OLO_SERIALIZE(Skip)
+        bool RevenueErrorReported = false;
+        OLO_SERIALIZE(Skip)
+        bool StaleSourceReported = false;
+        OLO_SERIALIZE(Skip)
+        bool ViewErrorReported = false;
+    };
+} // namespace Kestrel

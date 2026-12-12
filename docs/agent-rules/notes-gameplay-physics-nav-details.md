@@ -446,3 +446,20 @@ a captured point counts as the eye tile's when it is over its footprint
 plane (`EyeTileSurfaceBand`). Another tile keeps its own captured height.
 Take the nearest of the four depth texels there, never a filtered sample, or
 a silhouette under upscaling reconstructs a point past the tile.
+
+## 18. Before Scripts on a late registration reorders other systems (issue #1745)
+
+**Rule:** register a module system that declares `.Before("Scripts")` early in the module's
+`RegisterGameModule`, before the systems whose order relative to `Scripts` other code relies on.
+
+The scheduler orders by declared edges and breaks ties by registration index; the engine's `Scripts`
+system has a low index, so it normally runs as soon as its own predecessors are done. KESTREL's guest
+view publisher declared `.Before("Scripts")` so the managed HUD reads this tick's guests (as the clock's
+presentation system does). Registered after the lifts, it gave `Scripts` a predecessor with a high
+index: by the time it was ready, the probe's simulate and publish systems (registered earlier, ready
+since the clock ran) had run too, so `Scripts` moved after them. `KestrelProbeScript.ACSharpCommandIsValidatedAppliedAndReadBackThroughTheView`,
+which asserts the script reads the view published by the previous step, failed with `SeenTicks` 2
+instead of 1. Dropping the publisher's `.After(Lifts::kPublishSystem)` edge did not help; registering
+the guest module before the probe module did. A missing edge hidden by the tie-break is rule 1's
+failure; this is the converse, a real edge whose late registration moves unrelated systems.
+

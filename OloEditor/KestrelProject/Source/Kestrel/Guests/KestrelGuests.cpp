@@ -1,0 +1,1264 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Guests/KestrelGuests.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Time/KestrelCalendar.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Serialization/ArchiveExtensions.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <format>
+#include <limits>
+#include <string>
+#include <utility>
+
+namespace Kestrel::Guests
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        using Verdict = GameCommandVerdict;
+        using Component = KestrelGuestsComponent;
+
+        // 1: the policy, the arrival sources, every guest on the mountain (#1745).
+        constexpr u32 kSaveVersion = 1;
+        constexpr u32 kGuestBytes = 6 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4;
+        constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
+
+        // ── Weighted choice ─────────────────────────────────────────────────
+
+        // kWeight[d]: 2^16 x 2^(-d/8), the weight of an option d points below the
+        // best, by integer steps only (bit-identical on every compiler; D-2).
+        // Never 0, so every safe option keeps a chance.
+        constexpr u32 kMaxPointGap = 127;
+        constexpr std::array<u32, kMaxPointGap + 1> MakeWeights()
+        {
+            // round(2^(-1/8) x 2^32)
+            constexpr u64 kStep = 3'938'502'377ull;
+            std::array<u32, kMaxPointGap + 1> weights{};
+            u64 weight = 1ull << 32;
+            for (u32 gap = 0; gap <= kMaxPointGap; ++gap)
+            {
+                weights[gap] = static_cast<u32>(std::max<u64>(1, weight >> 16));
+                weight = (weight * kStep) >> 32;
+            }
+            return weights;
+        }
+        constexpr auto kWeight = MakeWeights();
+        static_assert(kWeight[0] == 1u << 16 && kWeight[8] == 1u << 15, "eight points halve the weight");
+
+        // One draw from the Guests domain: the index of the option chosen, each
+        // weighted by its utility. `utilities` is not empty.
+        u32 Choose(KestrelRng& rng, const TArray<i32>& utilities)
+        {
+            const i32 best = *std::max_element(utilities.begin(), utilities.end());
+            u64 total = 0;
+            for (const i32 utility : utilities)
+                total += kWeight[std::min<u32>(static_cast<u32>(best - utility), kMaxPointGap)];
+            // At most 2^16 options of at most 2^16 each: the sum fits a draw.
+            u32 pick = rng.UniformU32(static_cast<u32>(std::min<u64>(total, std::numeric_limits<u32>::max())));
+            for (i32 i = 0; i < utilities.Num(); ++i)
+            {
+                const u32 weight = kWeight[std::min<u32>(static_cast<u32>(best - utilities[i]), kMaxPointGap)];
+                if (pick < weight)
+                    return static_cast<u32>(i);
+                pick -= weight;
+            }
+            return static_cast<u32>(utilities.Num() - 1);
+        }
+
+        // ── The guest's arithmetic ──────────────────────────────────────────
+
+        u32 SpeedTravel(const Guest& guest, u32 travel)
+        {
+            const u64 factor = Tuning::kSlowest - static_cast<u64>(guest.Skill) * Tuning::kSpeedSlope / 1'000;
+            return static_cast<u32>(std::max<u64>(1, static_cast<u64>(travel) * factor / 1'000));
+        }
+
+        i32 TravelPoints(u64 seconds)
+        {
+            return static_cast<i32>(std::min<u64>(seconds * Tuning::kTravelPointsPerMinute / 60, 1'000));
+        }
+
+        i32 WaitPoints(const Guest& guest, u64 seconds)
+        {
+            return static_cast<i32>(std::min<u64>(seconds * guest.Patience / 600, 1'000));
+        }
+
+        // The best fit among the ranks in `mask` (bit r for rank r).
+        i32 TerrainFit(const Guest& guest, u8 mask)
+        {
+            i32 best = std::numeric_limits<i32>::min();
+            for (u32 rank = 1; rank <= 3; ++rank)
+            {
+                if ((mask & (1u << rank)) != 0)
+                    best = std::max(best, FitPoints(guest, rank));
+            }
+            return best;
+        }
+
+        // A run's effect on mood: up to kRunJoy less one per fit point. A run easier
+        // than the guest wants is dull at worst; only one harder than it wants costs
+        // mood, down to kRunMisery.
+        i32 RunMood(const Guest& guest, u32 rank)
+        {
+            const i32 wanted = static_cast<i32>(guest.Skill) + guest.Challenge;
+            const bool harder = static_cast<i32>(Tuning::kRankChallenge[std::min<u32>(rank, 3)]) > wanted;
+            return std::clamp(Tuning::kRunJoy + FitPoints(guest, rank), harder ? Tuning::kRunMisery : 0, Tuning::kRunJoy);
+        }
+
+        void AddMood(Component& guests, Guest& guest, i32 delta)
+        {
+            const u16 before = guest.Mood;
+            guest.Mood = static_cast<u16>(std::clamp<i32>(static_cast<i32>(guest.Mood) + delta, 0, 1'000));
+            if (guest.Act != Activity::Departed)
+                guests.MoodSum = guests.MoodSum - before + guest.Mood;
+        }
+
+        // Moves a guest to `next`, keeping the derived counts (Census) current.
+        void SetActivity(Component& guests, Guest& guest, Activity next)
+        {
+            if (guest.Act == next)
+                return;
+            if (guest.Act != Activity::Departed)
+                --guests.Active[static_cast<u32>(guest.Act)];
+            if (next != Activity::Departed)
+                ++guests.Active[static_cast<u32>(next)];
+            else
+            {
+                guests.MoodSum -= guest.Mood;
+                ++guests.Departed;
+            }
+            guest.Act = next;
+        }
+
+        bool Recently(const Guest& guest, u64 lift)
+        {
+            return guest.Recent[0] == lift || guest.Recent[1] == lift;
+        }
+
+        // ── The tick's context ──────────────────────────────────────────────
+
+        struct Context
+        {
+            Scene& World;
+            Component& Guests;
+            KestrelLiftsComponent* LiftsState = nullptr;
+            const PisteNetwork::Network* Network = nullptr;
+            const CalendarConfig& Config;
+            KestrelRng& Rng;
+            TArray<i32>& Utilities; // scratch, kept in the component
+            TArray<u32>& Options;
+        };
+
+        Component* FindWritable(Scene& scene)
+        {
+            return const_cast<Component*>(Find(std::as_const(scene)));
+        }
+
+        Guest* FindWritableGuest(Component& guests, u64 id)
+        {
+            return const_cast<Guest*>(FindGuest(guests, id));
+        }
+
+        void PushWake(Component& guests, const Guest& guest)
+        {
+            guests.Wakes.Add(Wake{ guest.WakeAt, guest.Id });
+            std::push_heap(guests.Wakes.begin(), guests.Wakes.end(), [](const Wake& a, const Wake& b)
+                           { return a.At != b.At ? a.At > b.At : a.Id > b.Id; });
+        }
+
+        Wake PopWake(Component& guests)
+        {
+            std::pop_heap(guests.Wakes.begin(), guests.Wakes.end(), [](const Wake& a, const Wake& b)
+                          { return a.At != b.At ? a.At > b.At : a.Id > b.Id; });
+            const Wake wake = guests.Wakes.Last();
+            guests.Wakes.Pop(EAllowShrinking::No);
+            return wake;
+        }
+
+        u64 CloseOf(const CalendarConfig& config, u64 at)
+        {
+            return at - at % kSecondsPerDay + config.LiftsCloseSecond;
+        }
+
+        void Depart(Context& context, Guest& guest, Departure reason)
+        {
+            SetActivity(context.Guests, guest, Activity::Departed);
+            guest.Leaving = reason;
+            ++context.Guests.LeftToday[static_cast<u32>(reason)];
+        }
+
+        void StartSkiing(Context& context, Guest& guest, const RoutingSegment& segment, u64 at)
+        {
+            SetActivity(context.Guests, guest, Activity::Skiing);
+            guest.Where = segment.Id;
+            guest.Since = at;
+            guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
+            AddMood(context.Guests, guest, RunMood(guest, segment.Rank));
+            ++context.Guests.Occupancy[segment.Id];
+            PushWake(context.Guests, guest);
+        }
+
+        bool Join(Context& context, Guest& guest, u64 lift, u64 at)
+        {
+            if (!Lifts::JoinAt(context.World, lift, guest.Id, LiftSkillOf(guest.Skill), at))
+                return false;
+            SetActivity(context.Guests, guest, Activity::WithLift);
+            guest.Where = lift;
+            guest.Target = lift;
+            guest.Since = at;
+            guest.WakeAt = 0;
+            return true;
+        }
+
+        const Lifts::Lift* LiftRecord(const Context& context, u64 id)
+        {
+            return context.LiftsState ? Lifts::FindLift(*context.LiftsState, id) : nullptr;
+        }
+
+        // Destination routing home (G-06, G-14): the option with the shortest way
+        // home, lifts included while they take riders; none means stranded.
+        void HeadHome(Context& context, Guest& guest, u64 at, u32 node, u32 home, u32 homeNode)
+        {
+            const RoutingCache& cache = context.Guests.Routing;
+            if (node == homeNode)
+            {
+                Depart(context, guest, guest.Leaving);
+                return;
+            }
+            const u32 tier = TierOf(guest.Skill);
+            const u64 close = CloseOf(context.Config, at);
+            // Destination routing over one distance, with progress: down safe runs
+            // whenever the guest can ski home from here (that distance), otherwise by
+            // the shortest way with lifts among the ways that still get it home. Every
+            // step shortens the distance it follows, and the guest only switches from
+            // the lift distance to the ski one, so it never goes round in circles.
+            const bool skiing = HomeBySkiing(cache, tier, home, node) != kUnreachable;
+            const auto distance = [&](u32 to)
+            { return skiing ? HomeBySkiing(cache, tier, home, to) : HomeByAny(cache, tier, home, to); };
+            const u32 here = distance(node);
+            context.Options.Reset();
+            for (u32 i = cache.OutStart[static_cast<i32>(node)]; i < cache.OutStart[static_cast<i32>(node) + 1]; ++i)
+            {
+                const RoutingSegment& segment = cache.Segments[static_cast<i32>(cache.OutSegments[static_cast<i32>(i)])];
+                if ((segment.Ski && segment.Rank > tier) || (skiing && !segment.Ski))
+                    continue;
+                const u32 onward = distance(segment.To);
+                if (onward == kUnreachable || onward >= here)
+                    continue;
+                // With lifts, only a way that gets it home, its lifts boarded before they close.
+                const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : segment.Travel);
+                if (!skiing && !GetsHome(cache, tier, home, segment.To, reached, close))
+                    continue;
+                context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
+            }
+            // The shortest way home first; equal ways in segment-ID order (the CSR's order).
+            std::stable_sort(context.Options.begin(), context.Options.end(), [&](u32 a, u32 b)
+                             {
+                                 const RoutingSegment& left = cache.Segments[static_cast<i32>(a)];
+                                 const RoutingSegment& right = cache.Segments[static_cast<i32>(b)];
+                                 return static_cast<u64>(left.Travel) + distance(left.To) < static_cast<u64>(right.Travel) + distance(right.To); });
+            for (const u32 option : context.Options)
+            {
+                const RoutingSegment& segment = cache.Segments[static_cast<i32>(option)];
+                if (segment.Ski)
+                {
+                    StartSkiing(context, guest, segment, at);
+                    return;
+                }
+                if (Join(context, guest, segment.Id, at))
+                    return;
+            }
+            // Stranded: no ordinary way home. Recovery is independent of payment (G-14).
+            Depart(context, guest, Departure::Recovered);
+        }
+
+        // Whether a guest at the top of `lift` can still get home: down a run it
+        // may ski, or by lifts that still take riders (G-05, G-14).
+        bool ReturnsFrom(const RoutingCache& cache, u32 tier, u32 home, const RoutingLift& lift, u64 atTop, u64 close)
+        {
+            return GetsHome(cache, tier, home, lift.Top, atTop, close, Tuning::kReturnMarginSeconds);
+        }
+
+        // The recreational choice at `node`: which lift next, then which run toward it.
+        void Recreate(Context& context, Guest& guest, u64 at, u32 node, u32 home, u32 homeNode)
+        {
+            const RoutingCache& cache = context.Guests.Routing;
+            const u32 tier = TierOf(guest.Skill);
+            const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
+            const u64 close = CloseOf(context.Config, at);
+            std::array<u64, 2> refused{};
+            for (u32 attempt = 0; attempt < 3; ++attempt)
+            {
+                // The target stays chosen while it runs and can be reached. At its
+                // bottom station the guest sees the real queue, and chooses again only
+                // when it is worse than the wait the lift posts (a diversion, G-08).
+                const auto known = std::lower_bound(cache.Lifts.begin(), cache.Lifts.end(), guest.Target, [](const RoutingLift& lift, u64 key)
+                                                    { return lift.Id < key; });
+                i32 target = known != cache.Lifts.end() && known->Id == guest.Target ? static_cast<i32>(known - cache.Lifts.begin()) : -1;
+                // Whether lift `index` is still worth heading for: reached before the
+                // lifts close, and home again from its top (G-05, G-14). `wait` is
+                // what the guest expects there (G-08).
+                const auto feasible = [&](u32 index, u64& wait, bool emptyQueue = false)
+                {
+                    const RoutingLift& lift = cache.Lifts[static_cast<i32>(index)];
+                    const Lifts::Lift* record = LiftRecord(context, lift.Id);
+                    const u32 ski = SkiToLift(cache, tier, index, node);
+                    if (!record || ski == kUnreachable || lift.TopRanks[tier - 1] == 0)
+                        return false;
+                    const u64 arrive = at + SpeedTravel(guest, ski);
+                    wait = emptyQueue            ? 0
+                           : lift.Bottom == node ? Lifts::WaitEstimateSeconds(context.World, *record)
+                                                 : Lifts::AverageWaitSecondsToday(*record);
+                    return arrive < close && ReturnsFrom(cache, tier, home, lift, arrive + wait + lift.Ride, close);
+                };
+                u64 expected = 0;
+                const bool available = target >= 0 && guest.Target != refused[0] && guest.Target != refused[1];
+                // Standing at its target's bottom, whether or not the queue there
+                // still leaves it a way home: choosing again here is a diversion.
+                const bool atTarget = available && cache.Lifts[target].Bottom == node;
+                bool keep = available && feasible(static_cast<u32>(target), expected);
+                // At the target's bottom, the queue it sees is the cause of a new choice
+                // when the lift would do with an empty queue but not with this one, or
+                // when this queue is a surprise. Only that is a diversion.
+                bool queueCaused = false;
+                if (atTarget)
+                {
+                    u64 none = 0;
+                    const bool withoutQueue = feasible(static_cast<u32>(target), none, true);
+                    if (keep && guest.Committed == 0)
+                    {
+                        const Lifts::Lift* record = LiftRecord(context, guest.Target);
+                        keep = expected <= static_cast<u64>(Lifts::AverageWaitSecondsToday(*record)) + Tuning::kSurpriseSeconds;
+                    }
+                    queueCaused = !keep && withoutQueue;
+                }
+                if (!keep)
+                {
+                    context.Utilities.Reset();
+                    context.Options.Reset();
+                    const u32 first = cache.ReachStart[static_cast<i32>((tier - 1) * nodes + node)];
+                    const u32 last = cache.ReachStart[static_cast<i32>((tier - 1) * nodes + node) + 1];
+                    for (u32 i = first; i < last; ++i)
+                    {
+                        const u32 index = cache.ReachLifts[static_cast<i32>(i)];
+                        const RoutingLift& lift = cache.Lifts[static_cast<i32>(index)];
+                        u64 wait = 0;
+                        if (lift.Id == refused[0] || lift.Id == refused[1] || !feasible(index, wait))
+                            continue;
+                        const u64 skiing = SpeedTravel(guest, SkiToLift(cache, tier, index, node));
+                        const i32 utility = TerrainFit(guest, lift.TopRanks[tier - 1]) - TravelPoints(skiing) - WaitPoints(guest, wait) +
+                                            (Recently(guest, lift.Id) ? 0 : static_cast<i32>(guest.Variety));
+                        context.Utilities.Add(utility);
+                        context.Options.Add(index);
+                    }
+                    if (context.Options.IsEmpty())
+                    {
+                        // Nothing it can and wants to ride: it leaves.
+                        guest.Leaving = at >= close ? Departure::Closing : Departure::NoTerrain;
+                        HeadHome(context, guest, at, node, home, homeNode);
+                        return;
+                    }
+                    const u32 chosen = context.Options[static_cast<i32>(Choose(context.Rng, context.Utilities))];
+                    const u64 chosenId = cache.Lifts[static_cast<i32>(chosen)].Id;
+                    if (guest.Target != 0 && guest.Target != chosenId)
+                    {
+                        if (queueCaused && guest.Committed == 0)
+                        {
+                            ++context.Guests.DivertedToday;
+                            guest.Committed = 1;
+                        }
+                        else if (atTarget)
+                            ++context.Guests.ReroutedToday;
+                        else if (guest.Target != refused[0] && guest.Target != refused[1])
+                            ++context.Guests.ReroutedToday;
+                    }
+                    guest.Target = chosenId;
+                    target = static_cast<i32>(chosen);
+                }
+
+                const RoutingLift& lift = cache.Lifts[target];
+                if (lift.Bottom == node)
+                {
+                    if (Join(context, guest, lift.Id, at))
+                        return;
+                    // Refused (it closed or its queue is full): choose again without it.
+                    refused[attempt % 2] = lift.Id;
+                    continue;
+                }
+
+                // Which run toward it: skill fit, the detour, crowding (G-06, G-07).
+                // Only runs that bring the guest closer to its target are options, so
+                // a guest never wanders away from it or loops.
+                context.Utilities.Reset();
+                context.Options.Reset();
+                const u32 here = SkiToLift(cache, tier, static_cast<u32>(target), node);
+                const Lifts::Lift* targetRecord = LiftRecord(context, lift.Id);
+                const u64 posted = targetRecord ? Lifts::AverageWaitSecondsToday(*targetRecord) : 0;
+                for (u32 i = cache.OutStart[static_cast<i32>(node)]; i < cache.OutStart[static_cast<i32>(node) + 1]; ++i)
+                {
+                    const RoutingSegment& segment = cache.Segments[static_cast<i32>(cache.OutSegments[static_cast<i32>(i)])];
+                    if (!segment.Ski || segment.Rank > tier)
+                        continue;
+                    const u32 onward = SkiToLift(cache, tier, static_cast<u32>(target), segment.To);
+                    if (onward == kUnreachable || onward >= here)
+                        continue;
+                    // This run's own timing must still reach the lift before it closes
+                    // and leave a way home from its top: a longer run can miss both.
+                    const u64 arrive = at + SpeedTravel(guest, segment.Travel) + SpeedTravel(guest, onward);
+                    if (arrive >= close || !ReturnsFrom(cache, tier, home, lift, arrive + posted + lift.Ride, close))
+                        continue;
+                    const u64 detour = static_cast<u64>(segment.Travel) + onward - std::min<u64>(here, static_cast<u64>(segment.Travel) + onward);
+                    const auto occupied = context.Guests.Occupancy.find(segment.Id);
+                    const bool crowded = segment.Capacity > 0 && occupied != context.Guests.Occupancy.end() && occupied->second >= segment.Capacity;
+                    context.Utilities.Add(FitPoints(guest, segment.Rank) - TravelPoints(SpeedTravel(guest, static_cast<u32>(detour))) -
+                                          (crowded ? static_cast<i32>(Tuning::kCrowdedPoints) : 0));
+                    context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
+                }
+                if (context.Options.IsEmpty())
+                    break;
+                StartSkiing(context, guest, cache.Segments[static_cast<i32>(context.Options[static_cast<i32>(Choose(context.Rng, context.Utilities))])], at);
+                return;
+            }
+            guest.Leaving = at >= close ? Departure::Closing : Departure::NoTerrain;
+            HeadHome(context, guest, at, node, home, homeNode);
+        }
+
+        // The guest at node `guest.Where` acts at `at`.
+        void Decide(Context& context, Guest& guest, u64 at)
+        {
+            // The lifts can open or close inside a tick whose hours are off its grid:
+            // a decision in another phase than the tables were built in sees the
+            // lifts as they are at its own second.
+            if (static_cast<u8>(Calendar::PhaseAt(at, context.Config)) != context.Guests.Routing.Phase)
+                RefreshRouting(context.World, context.Guests.Routing, at);
+            const RoutingCache& cache = context.Guests.Routing;
+            const u32 node = NodeIndex(cache, guest.Where);
+            const u32 homeNode = NodeIndex(cache, guest.Home);
+            const u32 home = homeNode == kUnreachable ? kUnreachable : HomeSlot(cache, homeNode);
+            if (node == kUnreachable || home == kUnreachable)
+            {
+                // Its node or its way out was removed from the network under it.
+                Depart(context, guest, Departure::Recovered);
+                return;
+            }
+            if (guest.Leaving == Departure::None)
+            {
+                if (guest.SkiedSeconds >= guest.StaminaSeconds)
+                    guest.Leaving = Departure::Tired;
+                else if (guest.Mood < Tuning::kUnhappyMood)
+                    guest.Leaving = Departure::Unhappy;
+                else if (at >= CloseOf(context.Config, at) || Calendar::PhaseAt(at, context.Config) != OperatingPhase::LiftsOpen)
+                    guest.Leaving = Departure::Closing;
+            }
+            if (guest.Leaving != Departure::None)
+                HeadHome(context, guest, at, node, home, homeNode);
+            else
+                Recreate(context, guest, at, node, home, homeNode);
+        }
+
+        // The network's segment `id`, or null.
+        const PisteNetwork::Segment* SegmentOf(const Context& context, u64 id)
+        {
+            if (!context.Network)
+                return nullptr;
+            const auto& segments = context.Network->GetGraph().Segments;
+            const auto found = segments.find(id);
+            return found != segments.end() ? &found->second : nullptr;
+        }
+
+        // A run's end: the guest is at the segment's end node and acts there.
+        void FinishRun(Context& context, Guest& guest, u64 at)
+        {
+            auto occupied = context.Guests.Occupancy.find(guest.Where);
+            if (occupied != context.Guests.Occupancy.end() && --occupied->second == 0)
+                context.Guests.Occupancy.erase(occupied);
+            guest.SkiedSeconds += static_cast<u32>(std::min<u64>(guest.WakeAt - guest.Since, std::numeric_limits<u32>::max() - guest.SkiedSeconds));
+            guest.Runs = static_cast<u16>(std::min<u32>(guest.Runs + 1u, 0xFFFF));
+            ++context.Guests.RunsToday;
+            const PisteNetwork::Segment* segment = SegmentOf(context, guest.Where);
+            if (!segment)
+            {
+                Depart(context, guest, Departure::Recovered);
+                return;
+            }
+            SetActivity(context.Guests, guest, Activity::Deciding);
+            guest.Where = segment->To;
+            guest.Since = at;
+            Decide(context, guest, at);
+        }
+
+        // ── The lift hand-off ───────────────────────────────────────────────
+
+        void TakeHandoffs(Context& context)
+        {
+            if (!context.LiftsState)
+                return;
+            TArray<Lifts::Handoff>& handoffs = context.LiftsState->GuestHandoffs;
+            for (const Lifts::Handoff& handoff : handoffs)
+            {
+                Guest* guest = FindWritableGuest(context.Guests, handoff.Rider);
+                if (!guest || guest->Act != Activity::WithLift)
+                    continue;
+                const PisteNetwork::Segment* line = SegmentOf(context, handoff.Lift);
+                const u64 joined = guest->Since;
+                SetActivity(context.Guests, *guest, Activity::Deciding);
+                guest->Since = handoff.At;
+                guest->WakeAt = handoff.At;
+                switch (handoff.Kind)
+                {
+                    case Lifts::HandoffKind::Delivered:
+                    {
+                        guest->Where = line ? line->To : 0;
+                        guest->Rides = static_cast<u16>(std::min<u32>(guest->Rides + 1u, 0xFFFF));
+                        ++context.Guests.RidesToday;
+                        guest->Recent = { handoff.Lift, guest->Recent[0] };
+                        guest->Target = 0;
+                        guest->Committed = 0;
+                        const Lifts::Lift* record = LiftRecord(context, handoff.Lift);
+                        const u64 ride = record ? Lifts::RideSecondsOf(context.World, *record).value_or(0) : 0;
+                        const u64 wait = handoff.At - std::min(handoff.At, joined + ride);
+                        if (wait > Tuning::kToleratedWaitSeconds)
+                            AddMood(context.Guests, *guest, -static_cast<i32>(std::min<u64>((wait - Tuning::kToleratedWaitSeconds) * guest->Patience / 1'200, 1'000)));
+                        break;
+                    }
+                    case Lifts::HandoffKind::TurnedAway:
+                        guest->Where = line ? line->From : 0;
+                        ++context.Guests.TurnedAwayToday;
+                        AddMood(context.Guests, *guest, -static_cast<i32>(Tuning::kTurnedAwayMood));
+                        break;
+                    case Lifts::HandoffKind::Fell:
+                        // #2015 (D-19): a fallen rider is back at the bottom station,
+                        // and what it does next is its own choice, made here.
+                        guest->Where = line ? line->From : 0;
+                        break;
+                }
+                PushWake(context.Guests, *guest);
+            }
+            handoffs.Reset();
+        }
+
+        // ── Arrivals ────────────────────────────────────────────────────────
+
+        // Day visitors owed for [start, start + seconds): the sources' arrival
+        // windows run from the opening for kArrivalWindowSeconds.
+        void Arrive(Context& context, u64 start, u32 seconds)
+        {
+            Component& guests = context.Guests;
+            // Any open second of the tick counts: the opening need not lie on the tick grid.
+            if (guests.Sources.IsEmpty() || Calendar::PhaseSecondsBetween(start, start + seconds, context.Config).LiftsOpen == 0)
+                return;
+            const u64 day = start - start % kSecondsPerDay;
+            const u64 open = day + context.Config.LiftsOpenSecond;
+            const u64 windowEnd = std::min(open + Tuning::kArrivalWindowSeconds, day + context.Config.LiftsCloseSecond);
+            const u64 from = std::max(start, open);
+            const u64 to = std::min(start + seconds, windowEnd);
+            if (from >= to)
+                return;
+            const u64 inWindow = to - from;
+            for (ArrivalSource& source : guests.Sources)
+            {
+                // A source whose access node was removed from the network sells nothing:
+                // nobody could enter there. Said once; it is removed by setting 0 visitors.
+                const u32 entrance = NodeIndex(guests.Routing, source.Node);
+                if (entrance == kUnreachable || HomeSlot(guests.Routing, entrance) == kUnreachable)
+                {
+                    if (!std::exchange(guests.StaleSourceReported, true))
+                        OLO_WARN("[Kestrel.Guests] Arrival source at node {} is not an access node of the piste network: no visitors arrive there.",
+                                 source.Node);
+                    continue;
+                }
+                source.Credit += static_cast<u64>(source.VisitorsPerDay) * inWindow;
+                const u64 visitors = source.Credit / Tuning::kArrivalWindowSeconds;
+                source.Credit %= Tuning::kArrivalWindowSeconds;
+                for (u64 i = 0; i < visitors; ++i)
+                {
+                    KestrelRng& rng = context.Rng;
+                    // A fixed sequence of draws per visitor, whatever the price.
+                    const u32 roll = rng.UniformU32(100);
+                    const u32 band = roll < source.BeginnerPercent ? 0u : roll < source.BeginnerPercent + source.IntermediatePercent ? 1u
+                                                                                                                                     : 2u;
+                    Guest guest;
+                    guest.Skill = static_cast<u16>(Tuning::kSkillBands[band] + rng.UniformU32(Tuning::kSkillBands[band + 1] - Tuning::kSkillBands[band]));
+                    guest.Challenge = static_cast<i16>(static_cast<i32>(rng.UniformU32(2 * Tuning::kChallengeSpread + 1)) - Tuning::kChallengeSpread);
+                    guest.Patience = static_cast<u16>(Tuning::kPatienceMin + rng.UniformU32(Tuning::kPatienceMax - Tuning::kPatienceMin + 1));
+                    guest.Variety = static_cast<u16>(rng.UniformU32(Tuning::kVarietyMax + 1));
+                    guest.StaminaSeconds = Tuning::kStaminaMin + rng.UniformU32(Tuning::kStaminaMax - Tuning::kStaminaMin + 1);
+                    guest.Mood = static_cast<u16>(Tuning::kMoodMin + rng.UniformU32(Tuning::kMoodMax - Tuning::kMoodMin + 1));
+                    guest.Budget = Tuning::kBudgetMin + rng.UniformU32(Tuning::kBudgetMax - Tuning::kBudgetMin + 1);
+                    guest.Lateral = static_cast<i8>(static_cast<i32>(rng.UniformU32(256)) - 128);
+                    const u64 at = from + rng.UniformU32(static_cast<u32>(inWindow));
+                    // G-03's no-visit alternative: a pass above the budget, or a
+                    // world already holding the most guests it can.
+                    if (guest.Budget < guests.DayPassPrice || static_cast<u32>(guests.Present.Num()) - guests.Departed >= kMaxGuests)
+                    {
+                        ++guests.DeclinedToday;
+                        continue;
+                    }
+                    guest.Budget -= guests.DayPassPrice;
+                    guests.RevenueToday += guests.DayPassPrice;
+                    guests.UnpostedRevenue += guests.DayPassPrice;
+                    guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+                    guest.Home = source.Node;
+                    guest.Where = source.Node;
+                    guest.Since = at;
+                    guest.WakeAt = at;
+                    guests.Present.Add(guest);
+                    ++guests.Active[static_cast<u32>(Activity::Deciding)];
+                    guests.MoodSum += guest.Mood;
+                    ++guests.ArrivedToday;
+                    PushWake(guests, guest);
+                }
+            }
+        }
+
+        // ── Revenue ─────────────────────────────────────────────────────────
+
+        void PostRevenue(Scene& scene, Component& guests, Ledger::LedgerMonth month)
+        {
+            if (guests.UnpostedRevenue <= 0)
+                return;
+            auto* ledger = Ledger::Find(scene);
+            const auto error = ledger ? Ledger::RecordRevenue(*ledger, Construction::kBook, month, Ledger::RevenueCategory::PassSales, guests.UnpostedRevenue)
+                                      : Ledger::PostingError::UnknownBook;
+            if (error == Ledger::PostingError::None)
+            {
+                guests.UnpostedRevenue = 0;
+                guests.RevenueErrorReported = false;
+                return;
+            }
+            if (!std::exchange(guests.RevenueErrorReported, true))
+                OLO_ERROR("[Kestrel.Guests] The ledger refused the day-pass revenue ({}): {} minor units stay owed and are retried every tick.",
+                          Ledger::Describe(error), guests.UnpostedRevenue);
+        }
+
+        // ── Derived state ───────────────────────────────────────────────────
+
+        // Drops departed records and rebuilds the wake heap and the occupancy from
+        // the guests that remain (a load, a compaction).
+        void Rebuild(Component& guests)
+        {
+            i32 kept = 0;
+            for (i32 i = 0; i < guests.Present.Num(); ++i)
+            {
+                if (guests.Present[i].Act != Activity::Departed)
+                    guests.Present[kept++] = guests.Present[i];
+            }
+            guests.Present.SetNum(kept, EAllowShrinking::No);
+            Recount(guests);
+            guests.Wakes.Reset();
+            guests.Occupancy.clear();
+            for (const Guest& guest : guests.Present)
+            {
+                if (guest.Act == Activity::Deciding || guest.Act == Activity::Skiing)
+                    PushWake(guests, guest);
+                if (guest.Act == Activity::Skiing)
+                    ++guests.Occupancy[guest.Where];
+            }
+        }
+
+        // ── The clock listener ──────────────────────────────────────────────
+
+        u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
+        {
+            const Component* guests = Find(scene);
+            if (!guests)
+                return Clock::kNever;
+            const auto* lifts = Lifts::Find(scene);
+            if ((lifts && !lifts->GuestHandoffs.IsEmpty()) || guests->UnpostedRevenue > 0)
+                return from;
+            u64 next = Clock::kNever;
+            if (!guests->Wakes.IsEmpty())
+            {
+                const u64 at = guests->Wakes[0].At;
+                next = std::max(from, at - at % config.TickSeconds);
+            }
+            const bool arriving = std::ranges::any_of(guests->Sources, [](const ArrivalSource& source)
+                                                      { return source.VisitorsPerDay > 0; });
+            if (arriving)
+            {
+                const u64 day = from - from % kSecondsPerDay;
+                const u64 open = day + config.LiftsOpenSecond;
+                const u64 windowEnd = std::min<u64>(open + Tuning::kArrivalWindowSeconds, day + config.LiftsCloseSecond);
+                const u64 opening = from < windowEnd ? open : open + kSecondsPerDay;
+                next = std::min(next, std::max(from, opening - opening % config.TickSeconds));
+            }
+            return next;
+        }
+
+        void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
+        {
+            Component* guests = FindWritable(scene);
+            if (!guests)
+                return;
+            RefreshRouting(scene, guests->Routing, start);
+            Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities,
+                             guests->ScratchOptions };
+            TakeHandoffs(context);
+            Arrive(context, start, seconds);
+            const u64 end = start + seconds;
+            while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At < end)
+            {
+                const Wake wake = PopWake(*guests);
+                Guest* guest = FindWritableGuest(*guests, wake.Id);
+                // A stale entry: the guest moved on or left since it was queued.
+                if (!guest || guest->WakeAt != wake.At || (guest->Act != Activity::Deciding && guest->Act != Activity::Skiing))
+                    continue;
+                const u64 at = std::max(wake.At, start);
+                if (guest->Act == Activity::Skiing)
+                    FinishRun(context, *guest, at);
+                else
+                    Decide(context, *guest, at);
+            }
+            const CalendarDate date = Calendar::DateOf(start, config);
+            PostRevenue(scene, *guests, Ledger::LedgerMonth{ date.Year, date.Month });
+            const u32 present = static_cast<u32>(guests->Present.Num()) - guests->Departed;
+            guests->PeakToday = std::max(guests->PeakToday, present);
+            if (guests->Departed > 1'024 && guests->Departed * 4 > static_cast<u32>(guests->Present.Num()))
+                Rebuild(*guests);
+            ++guests->Revision;
+        }
+
+        void OnEvent(Scene& scene, const CalendarConfig&, ClockState&, const ClockEvent& event)
+        {
+            if (event.Class != ClockEventClass::Day || event.Sequence != 0)
+                return;
+            Component* guests = FindWritable(scene);
+            if (!guests)
+                return;
+            // Day visitors do not stay the night: anyone still out at midnight
+            // (stranded with no way home) is brought back by staff (G-14).
+            // A guest still queuing or riding at midnight (a queue its lift could not
+            // clear by then) is taken off the lift without a hand-off and recovered too.
+            u64 recovered = 0;
+            for (Guest& guest : guests->Present)
+            {
+                if (guest.Act == Activity::Departed)
+                    continue;
+                if (guest.Act == Activity::WithLift)
+                    (void)Lifts::Release(scene, guest.Where, guest.Id);
+                guest.Act = Activity::Departed;
+                guest.Leaving = Departure::Recovered;
+                ++recovered;
+            }
+            // Kept past the reset of the day's figures, for the day that just ended.
+            guests->RecoveredOvernight = recovered;
+            if (recovered > 0)
+                OLO_WARN("[Kestrel.Guests] {} guests were still out at midnight and were brought back by staff.", recovered);
+            guests->ArrivedToday = 0;
+            guests->DeclinedToday = 0;
+            guests->LeftToday = {};
+            guests->RunsToday = 0;
+            guests->RidesToday = 0;
+            guests->DivertedToday = 0;
+            guests->ReroutedToday = 0;
+            guests->TurnedAwayToday = 0;
+            guests->RevenueToday = 0;
+            Rebuild(*guests);
+            guests->PeakToday = static_cast<u32>(guests->Present.Num());
+            ++guests->Revision;
+        }
+
+        // ── Commands ────────────────────────────────────────────────────────
+
+        Verdict ValidatePrice(const Scene&, const SetDayPassPriceCommand& command)
+        {
+            return command.Price >= 0 && command.Price <= kMaxDayPassPrice
+                       ? Verdict::Accept()
+                       : Verdict::Refuse(std::format("A day pass costs 0 to {} minor units.", kMaxDayPassPrice));
+        }
+
+        Verdict ValidateArrivals(const Scene& scene, const SetArrivalsCommand& command)
+        {
+            // Removing a source needs only the source: its node may be gone already.
+            const Component* existing = Find(scene);
+            if (command.VisitorsPerDay == 0 && existing && std::ranges::any_of(existing->Sources, [&](const ArrivalSource& source)
+                                                                               { return source.Node == command.Node; }))
+                return Verdict::Accept();
+            const auto* network = PisteNetwork::Find(scene);
+            const auto node = network ? network->GetNodes().find(command.Node) : decltype(network->GetNodes().end()){};
+            if (!network || node == network->GetNodes().end() || node->second.Kind != PisteNetwork::NodeKind::Access)
+                return Verdict::Refuse("Guests arrive at an access node of the piste network.");
+            if (command.VisitorsPerDay > kMaxVisitorsPerDay || command.BeginnerPercent + command.IntermediatePercent > 100)
+                return Verdict::Refuse(std::format("At most {} visitors a day, and the beginner and intermediate shares add up to at most 100 %.",
+                                                   kMaxVisitorsPerDay));
+            const Component* guests = Find(scene);
+            if (guests && command.VisitorsPerDay > 0 && guests->Sources.Num() >= static_cast<i32>(kMaxSources) &&
+                !std::ranges::any_of(guests->Sources, [&](const ArrivalSource& source)
+                                     { return source.Node == command.Node; }))
+                return Verdict::Refuse(std::format("A world has at most {} arrival sources.", kMaxSources));
+            return Verdict::Accept();
+        }
+
+        void ApplyArrivals(Scene& scene, const SetArrivalsCommand& command)
+        {
+            if (!ValidateArrivals(scene, command).Accepted)
+                return;
+            Component& guests = Ensure(scene);
+            auto at = std::lower_bound(guests.Sources.begin(), guests.Sources.end(), command.Node, [](const ArrivalSource& source, u64 key)
+                                       { return source.Node < key; });
+            const i32 index = static_cast<i32>(at - guests.Sources.begin());
+            const bool exists = at != guests.Sources.end() && at->Node == command.Node;
+            if (command.VisitorsPerDay == 0)
+            {
+                if (exists)
+                    guests.Sources.RemoveAt(index);
+            }
+            else
+            {
+                ArrivalSource source{ command.Node, command.VisitorsPerDay, command.BeginnerPercent, command.IntermediatePercent, 0 };
+                if (exists)
+                {
+                    source.Credit = guests.Sources[index].Credit;
+                    guests.Sources[index] = source;
+                }
+                else
+                    guests.Sources.Insert(source, index);
+            }
+            ++guests.Revision;
+        }
+
+        // ── Save ────────────────────────────────────────────────────────────
+
+        void SerializeGuest(FArchive& ar, Guest& guest)
+        {
+            u8 act = static_cast<u8>(guest.Act);
+            u8 leaving = static_cast<u8>(guest.Leaving);
+            ar << guest.Id << guest.Home << guest.Where << guest.Target << guest.Since << guest.WakeAt;
+            ar << guest.Recent[0] << guest.Recent[1] << guest.Budget << guest.SkiedSeconds << guest.StaminaSeconds;
+            ar << guest.Skill << guest.Challenge << guest.Patience << guest.Variety << guest.Mood << guest.Runs << guest.Rides;
+            ar << guest.Lateral << act << leaving << guest.Committed;
+            if (ar.IsLoading())
+            {
+                guest.Act = static_cast<Activity>(act);
+                guest.Leaving = static_cast<Departure>(leaving);
+            }
+        }
+
+        // Why a loaded guest could not have been produced by this module, or empty.
+        std::string CheckLoaded(const Guest& guest, const Guest* previous, u64 nextSerial)
+        {
+            if (previous && previous->Id >= guest.Id)
+                return "guests are not in ID order";
+            if ((guest.Id & Lifts::kGuestRiderBit) == 0 || (guest.Id & ~Lifts::kGuestRiderBit) == 0 || (guest.Id & ~Lifts::kGuestRiderBit) >= nextSerial)
+                return "a guest's ID is not one this world gave";
+            if (static_cast<u8>(guest.Act) >= static_cast<u8>(Activity::Departed) || static_cast<u8>(guest.Leaving) >= kDepartureCount ||
+                guest.Leaving == Departure::Recovered)
+                return "a guest's activity or departure is out of range";
+            if (guest.Home == 0 || guest.Where == 0 || guest.Skill > 1'000 || guest.Mood > 1'000 || guest.Budget < 0 || guest.StaminaSeconds == 0)
+                return "a guest's characteristics are out of range";
+            if (guest.Committed > 1)
+                return "a guest's commitment flag is out of range";
+            if (guest.Act == Activity::Skiing && guest.WakeAt < guest.Since)
+                return "a guest ends its run before it started";
+            return {};
+        }
+
+        void SerializeSave(FArchive& ar, Component& guests)
+        {
+            u32 version = kSaveVersion;
+            ar << version;
+            if (ar.IsLoading() && version != kSaveVersion)
+            {
+                OLO_ERROR("[Kestrel.Guests] The save's guests are format {}; this build reads format {}. The load is refused rather than "
+                          "misreading the guests on the mountain: load a save made by this build, or start a new game.",
+                          version, kSaveVersion);
+                guests = {};
+                ar.SetError();
+                return;
+            }
+            ar << guests.DayPassPrice << guests.NextSerial << guests.UnpostedRevenue;
+            ar << guests.ArrivedToday << guests.DeclinedToday;
+            for (u64& left : guests.LeftToday)
+                ar << left;
+            ar << guests.RunsToday << guests.RidesToday << guests.DivertedToday << guests.ReroutedToday << guests.TurnedAwayToday
+               << guests.RevenueToday << guests.PeakToday << guests.RecoveredOvernight;
+            u32 sources = static_cast<u32>(guests.Sources.Num());
+            ar << sources;
+            if (ar.IsLoading())
+            {
+                if (ar.IsError() || sources > kMaxSources || !CountFitsRemainingBytes(ar, static_cast<u64>(sources) * kSourceBytes))
+                {
+                    OLO_ERROR("[Kestrel.Guests] The save's guest block is truncated or out of range ({} arrival sources); the load is refused.", sources);
+                    guests = {};
+                    ar.SetError();
+                    return;
+                }
+                guests.Sources.Reset();
+                guests.Sources.SetNum(static_cast<i32>(sources));
+            }
+            for (ArrivalSource& source : guests.Sources)
+                ar << source.Node << source.VisitorsPerDay << source.BeginnerPercent << source.IntermediatePercent << source.Credit;
+            // Departed records are not state: only the guests still out are written.
+            u32 count = static_cast<u32>(guests.Present.Num()) - (ar.IsLoading() ? 0 : guests.Departed);
+            ar << count;
+            if (ar.IsLoading())
+            {
+                if (ar.IsError() || count > kMaxGuests || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * kGuestBytes))
+                {
+                    OLO_ERROR("[Kestrel.Guests] The save's guest block is truncated or out of range ({} guests); the load is refused.", count);
+                    guests = {};
+                    ar.SetError();
+                    return;
+                }
+                guests.Present.Reset();
+                guests.Present.SetNum(static_cast<i32>(count));
+                for (Guest& guest : guests.Present)
+                {
+                    SerializeGuest(ar, guest);
+                    if (ar.IsError())
+                        break;
+                }
+            }
+            else
+            {
+                for (Guest& guest : guests.Present)
+                {
+                    if (guest.Act != Activity::Departed)
+                        SerializeGuest(ar, guest);
+                }
+            }
+            if (!ar.IsLoading())
+                return;
+            if (ar.IsError())
+            {
+                OLO_ERROR("[Kestrel.Guests] The save's guest block is truncated or malformed; the load is refused.");
+                guests = {};
+                return;
+            }
+            std::string problem;
+            if (guests.NextSerial == 0 || guests.UnpostedRevenue < 0 || guests.DayPassPrice < 0 || guests.DayPassPrice > kMaxDayPassPrice)
+                problem = "the guest policy is out of range";
+            for (i32 i = 0; problem.empty() && i < guests.Sources.Num(); ++i)
+            {
+                const ArrivalSource& source = guests.Sources[i];
+                if ((i > 0 && guests.Sources[i - 1].Node >= source.Node) || source.Node == 0 || source.VisitorsPerDay == 0 ||
+                    source.VisitorsPerDay > kMaxVisitorsPerDay || static_cast<u64>(source.BeginnerPercent) + source.IntermediatePercent > 100 ||
+                    source.Credit >= Tuning::kArrivalWindowSeconds)
+                    problem = std::format("arrival source {} is out of range", i);
+            }
+            for (i32 i = 0; problem.empty() && i < guests.Present.Num(); ++i)
+            {
+                if (auto issue = CheckLoaded(guests.Present[i], i > 0 ? &guests.Present[i - 1] : nullptr, guests.NextSerial); !issue.empty())
+                    problem = std::format("guest {}: {}", i, issue);
+            }
+            if (!problem.empty())
+            {
+                OLO_ERROR("[Kestrel.Guests] The save's guests are inconsistent ({}); the load is refused.", problem);
+                guests = {};
+                ar.SetError();
+                return;
+            }
+            guests.Routing = {};
+            Rebuild(guests);
+            ++guests.Revision;
+        }
+
+        // ── View ────────────────────────────────────────────────────────────
+
+        // Whether the published Kestrel.Guests row is the one a world without
+        // guests publishes.
+        template<typename Views>
+        bool PublishedIsDefault(const Views& views)
+        {
+            if (views.template GetColumn<u32>(kView, "Present").size() != 1)
+                return false;
+            const Component none;
+            for (const char* column : { "Present", "PeakToday", "Deciding", "Skiing", "WithLifts", "AverageMood" })
+            {
+                if (views.template GetColumn<u32>(kView, column)[0] != 0)
+                    return false;
+            }
+            for (const char* column : { "ArrivedToday", "DeclinedToday", "LeftTiredToday", "LeftUnhappyToday", "LeftClosingToday",
+                                        "LeftNoTerrainToday", "RecoveredToday", "RunsToday", "RidesToday", "DivertedToday", "ReroutedToday",
+                                        "TurnedAwayToday", "RecoveredLastNight" })
+            {
+                if (views.template GetColumn<u64>(kView, column)[0] != 0)
+                    return false;
+            }
+            return views.template GetColumn<i64>(kView, "DayPassPrice")[0] == none.DayPassPrice &&
+                   views.template GetColumn<i64>(kView, "RevenueToday")[0] == 0 && views.template GetColumn<i64>(kView, "UnpostedRevenue")[0] == 0;
+        }
+
+        void Publish(Scene& scene, Timestep)
+        {
+            Component* found = FindWritable(scene);
+            auto& views = scene.GetGameState().Views;
+            // A world without guests has none: the view says 0, not unavailable.
+            static Component s_None;
+            Component& guests = found ? *found : s_None;
+            if (found && guests.PublishedRevision == guests.Revision && views.GetVersion(kView) != 0)
+                return;
+            // Without a component the row is the default one: skip only when every
+            // column already holds it (the row may be what a removed component left).
+            if (!found && views.GetVersion(kView) != 0 && PublishedIsDefault(views))
+                return;
+            auto row = views.BeginPublish(kView, 1);
+            if (!row.IsValid())
+            {
+                if (found && !std::exchange(guests.ViewErrorReported, true))
+                    OLO_ERROR("[Kestrel.Guests] The active module does not declare the {} view; guests cannot be shown.", kView);
+                return;
+            }
+            const Census census = CensusOf(guests);
+            row.Column<u32>("Present")[0] = census.Present;
+            row.Column<u32>("PeakToday")[0] = std::max(guests.PeakToday, census.Present);
+            row.Column<u32>("Deciding")[0] = census.Deciding;
+            row.Column<u32>("Skiing")[0] = census.Skiing;
+            row.Column<u32>("WithLifts")[0] = census.WithLifts;
+            row.Column<u64>("ArrivedToday")[0] = guests.ArrivedToday;
+            row.Column<u64>("DeclinedToday")[0] = guests.DeclinedToday;
+            row.Column<u64>("LeftTiredToday")[0] = guests.LeftToday[static_cast<u32>(Departure::Tired)];
+            row.Column<u64>("LeftUnhappyToday")[0] = guests.LeftToday[static_cast<u32>(Departure::Unhappy)];
+            row.Column<u64>("LeftClosingToday")[0] = guests.LeftToday[static_cast<u32>(Departure::Closing)];
+            row.Column<u64>("LeftNoTerrainToday")[0] = guests.LeftToday[static_cast<u32>(Departure::NoTerrain)];
+            row.Column<u64>("RecoveredToday")[0] = guests.LeftToday[static_cast<u32>(Departure::Recovered)];
+            row.Column<u64>("RunsToday")[0] = guests.RunsToday;
+            row.Column<u64>("RidesToday")[0] = guests.RidesToday;
+            row.Column<u64>("DivertedToday")[0] = guests.DivertedToday;
+            row.Column<u64>("ReroutedToday")[0] = guests.ReroutedToday;
+            row.Column<u64>("TurnedAwayToday")[0] = guests.TurnedAwayToday;
+            row.Column<u32>("AverageMood")[0] = census.Present > 0 ? static_cast<u32>(census.MoodSum / census.Present) : 0;
+            row.Column<i64>("DayPassPrice")[0] = guests.DayPassPrice;
+            row.Column<i64>("RevenueToday")[0] = guests.RevenueToday;
+            row.Column<i64>("UnpostedRevenue")[0] = guests.UnpostedRevenue;
+            row.Column<u64>("RecoveredLastNight")[0] = guests.RecoveredOvernight;
+            guests.PublishedRevision = guests.Revision;
+        }
+
+        void DigestGuest(CanonicalHasher& hasher, const Guest& guest)
+        {
+            hasher.WriteU64(guest.Id);
+            hasher.WriteU64(guest.Home);
+            hasher.WriteU64(guest.Where);
+            hasher.WriteU64(guest.Target);
+            hasher.WriteU64(guest.Since);
+            hasher.WriteU64(guest.WakeAt);
+            hasher.WriteU64(guest.Recent[0]);
+            hasher.WriteU64(guest.Recent[1]);
+            hasher.WriteI64(guest.Budget);
+            hasher.WriteU32(guest.SkiedSeconds);
+            hasher.WriteU32(guest.StaminaSeconds);
+            hasher.WriteU16(guest.Skill);
+            hasher.WriteU16(static_cast<u16>(guest.Challenge));
+            hasher.WriteU16(guest.Patience);
+            hasher.WriteU16(guest.Variety);
+            hasher.WriteU16(guest.Mood);
+            hasher.WriteU16(guest.Runs);
+            hasher.WriteU16(guest.Rides);
+            hasher.WriteU8(static_cast<u8>(guest.Lateral));
+            hasher.WriteU8(static_cast<u8>(guest.Act));
+            hasher.WriteU8(static_cast<u8>(guest.Leaving));
+            hasher.WriteU8(guest.Committed);
+        }
+    } // namespace
+
+    u32 TierOf(u32 skill)
+    {
+        u32 tier = 1;
+        for (u32 rank = 2; rank <= 3; ++rank)
+        {
+            if (Tuning::kRankChallenge[rank] <= skill + Tuning::kSafetyMargin)
+                tier = rank;
+        }
+        return tier;
+    }
+
+    Lifts::Skill LiftSkillOf(u32 skill)
+    {
+        if (skill < Tuning::kSkillBands[1])
+            return Lifts::Skill::Beginner;
+        return skill < Tuning::kSkillBands[2] ? Lifts::Skill::Intermediate : Lifts::Skill::Expert;
+    }
+
+    i32 FitPoints(const Guest& guest, u32 rank)
+    {
+        const i32 wanted = std::max(0, static_cast<i32>(guest.Skill) + guest.Challenge);
+        const i32 challenge = static_cast<i32>(Tuning::kRankChallenge[std::min<u32>(rank, 3)]);
+        return -std::abs(challenge - wanted) / static_cast<i32>(Tuning::kFitStep);
+    }
+
+    Census CountGuests(const KestrelGuestsComponent& guests)
+    {
+        Census census;
+        for (const Guest& guest : guests.Present)
+        {
+            switch (guest.Act)
+            {
+                case Activity::Deciding:
+                    ++census.Deciding;
+                    break;
+                case Activity::Skiing:
+                    ++census.Skiing;
+                    break;
+                case Activity::WithLift:
+                    ++census.WithLifts;
+                    break;
+                case Activity::Departed:
+                    continue;
+            }
+            ++census.Present;
+            census.MoodSum += guest.Mood;
+        }
+        return census;
+    }
+
+    Census CensusOf(const KestrelGuestsComponent& guests)
+    {
+        Census census;
+        census.Deciding = guests.Active[static_cast<u32>(Activity::Deciding)];
+        census.Skiing = guests.Active[static_cast<u32>(Activity::Skiing)];
+        census.WithLifts = guests.Active[static_cast<u32>(Activity::WithLift)];
+        census.Present = census.Deciding + census.Skiing + census.WithLifts;
+        census.MoodSum = guests.MoodSum;
+        return census;
+    }
+
+    void Recount(KestrelGuestsComponent& guests)
+    {
+        const Census census = CountGuests(guests);
+        guests.Active = { census.Deciding, census.Skiing, census.WithLifts };
+        guests.MoodSum = census.MoodSum;
+        guests.Departed = static_cast<u32>(guests.Present.Num()) - census.Present;
+    }
+
+    const KestrelGuestsComponent* Find(const Scene& scene)
+    {
+        const Component* found = nullptr;
+        u64 foundId = 0;
+        auto view = scene.GetAllEntitiesWith<IDComponent, Component>();
+        for (const auto entity : view)
+        {
+            const auto id = static_cast<u64>(view.get<IDComponent>(entity).ID);
+            if (!found || id < foundId)
+            {
+                found = &view.get<Component>(entity);
+                foundId = id;
+            }
+        }
+        return found;
+    }
+
+    KestrelGuestsComponent& Ensure(Scene& scene)
+    {
+        if (Component* existing = FindWritable(scene))
+            return *existing;
+        return Simulation::WorldEntity(scene).AddComponent<Component>();
+    }
+
+    const Guest* FindGuest(const KestrelGuestsComponent& guests, u64 id)
+    {
+        const auto it = std::lower_bound(guests.Present.begin(), guests.Present.end(), id, [](const Guest& guest, u64 key)
+                                         { return guest.Id < key; });
+        return it != guests.Present.end() && it->Id == id ? &*it : nullptr;
+    }
+
+    void Digest(const Scene& scene, CanonicalHasher& hasher)
+    {
+        const Component* found = Find(scene);
+        const Component empty;
+        const Component& guests = found ? *found : empty;
+        hasher.WriteI64(guests.DayPassPrice);
+        hasher.WriteU64(guests.NextSerial);
+        hasher.WriteI64(guests.UnpostedRevenue);
+        hasher.WriteU64(guests.ArrivedToday);
+        hasher.WriteU64(guests.DeclinedToday);
+        for (const u64 left : guests.LeftToday)
+            hasher.WriteU64(left);
+        hasher.WriteU64(guests.RunsToday);
+        hasher.WriteU64(guests.RidesToday);
+        hasher.WriteU64(guests.DivertedToday);
+        hasher.WriteU64(guests.ReroutedToday);
+        hasher.WriteU64(guests.TurnedAwayToday);
+        hasher.WriteI64(guests.RevenueToday);
+        hasher.WriteU32(guests.PeakToday);
+        hasher.WriteU64(guests.RecoveredOvernight);
+        hasher.WriteU64(static_cast<u64>(guests.Sources.Num()));
+        for (const ArrivalSource& source : guests.Sources)
+        {
+            hasher.WriteU64(source.Node);
+            hasher.WriteU32(source.VisitorsPerDay);
+            hasher.WriteU32(source.BeginnerPercent);
+            hasher.WriteU32(source.IntermediatePercent);
+            hasher.WriteU64(source.Credit);
+        }
+        hasher.WriteU64(static_cast<u64>(guests.Present.Num()) - guests.Departed);
+        for (const Guest& guest : guests.Present)
+        {
+            if (guest.Act != Activity::Departed)
+                DigestGuest(hasher, guest);
+        }
+    }
+
+    Clock::SceneListener ClockListener()
+    {
+        // Joining a queue writes the lifts' channel and the pass revenue the
+        // ledger's, both already declared on the clock system by their listeners.
+        static constexpr std::array writes{ kStateChannel };
+        static constexpr std::array domains{ RngDomain::Guests };
+        return {
+            .Name = "Guests",
+            .Writes = writes,
+            .RngDomains = domains,
+            .NextTick = &NextTick,
+            .Tick = &Tick,
+            .Event = &OnEvent,
+        };
+    }
+
+    void Register(GameModuleRegistry& registry)
+    {
+        registry.SetSaveGameSerializer<Component>(&SerializeSave);
+        registry.AddSystem(std::string(kPublishSystem), &Publish)
+            .Before("Scripts") // The managed HUD reads the guests published for this tick.
+            .Reads(kStateChannel)
+            .Reads(Clock::kClockChannel)
+            .Writes("Kestrel.GuestsView");
+        registry.AddCommand<SetDayPassPriceCommand>(std::string(kSetDayPassPriceCommand), &ValidatePrice, [](Scene& scene, const SetDayPassPriceCommand& command)
+                                                    {
+                                                        if (!ValidatePrice(scene, command).Accepted)
+                                                            return;
+                                                        Component& guests = Ensure(scene);
+                                                        guests.DayPassPrice = command.Price;
+                                                        ++guests.Revision; });
+        registry.AddCommand<SetArrivalsCommand>(std::string(kSetArrivalsCommand), &ValidateArrivals, &ApplyArrivals);
+        registry.AddStateView({ std::string(kView),
+                                { { "Present", GameViewColumnType::U32 },
+                                  { "PeakToday", GameViewColumnType::U32 },
+                                  { "Deciding", GameViewColumnType::U32 },
+                                  { "Skiing", GameViewColumnType::U32 },
+                                  { "WithLifts", GameViewColumnType::U32 },
+                                  { "ArrivedToday", GameViewColumnType::U64 },
+                                  { "DeclinedToday", GameViewColumnType::U64 },
+                                  { "LeftTiredToday", GameViewColumnType::U64 },
+                                  { "LeftUnhappyToday", GameViewColumnType::U64 },
+                                  { "LeftClosingToday", GameViewColumnType::U64 },
+                                  { "LeftNoTerrainToday", GameViewColumnType::U64 },
+                                  { "RecoveredToday", GameViewColumnType::U64 },
+                                  { "RunsToday", GameViewColumnType::U64 },
+                                  { "RidesToday", GameViewColumnType::U64 },
+                                  { "DivertedToday", GameViewColumnType::U64 },
+                                  { "ReroutedToday", GameViewColumnType::U64 },
+                                  { "TurnedAwayToday", GameViewColumnType::U64 },
+                                  { "AverageMood", GameViewColumnType::U32 },
+                                  { "DayPassPrice", GameViewColumnType::I64 },
+                                  { "RevenueToday", GameViewColumnType::I64 },
+                                  { "UnpostedRevenue", GameViewColumnType::I64 },
+                                  { "RecoveredLastNight", GameViewColumnType::U64 } } });
+    }
+} // namespace Kestrel::Guests

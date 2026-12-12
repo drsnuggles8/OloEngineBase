@@ -4,6 +4,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -29,9 +30,11 @@
 #include <cmath>
 #include <array>
 #include <cstddef>
+#include <format>
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 
 namespace Kestrel
 {
@@ -47,6 +50,7 @@ namespace Kestrel
         constexpr char kWeatherFixture[] = "kestrel.cp0.weather";
         constexpr char kStartFixture[] = "kestrel.cp0.start";
         constexpr char kLiftsFixture[] = "kestrel.cp1.lifts";
+        constexpr char kGuestsFixture[] = "kestrel.cp1.guests";
 
         u32 ReadUnsigned(const Json& values, const char* key, u32 minimum, u32 maximum)
         {
@@ -332,7 +336,9 @@ namespace Kestrel
         // Riders are neither made nor lost, within one operating day (the day's
         // figures reset at midnight): every rider the source made is boarded,
         // queuing or turned away, and every boarded rider arrived or is on the line.
-        void InspectLifts(const Scene& scene, Json& metrics, Json& invariants)
+        // `testRiders`: the riders are the test source's, so their count is checked.
+        // Guest riders are the guests' to account for (InspectGuests).
+        void InspectLifts(const Scene& scene, Json& metrics, Json& invariants, bool testRiders = true)
         {
             const auto* lifts = Lifts::Find(scene);
             if (!lifts)
@@ -361,7 +367,7 @@ namespace Kestrel
             // then left out (a null invariant fails the run) and the report says so.
             const auto* clock = Clock::Find(scene);
             const bool firstDay = clock && clock->State.Now < kSecondsPerDay;
-            if (firstDay)
+            if (firstDay && testRiders)
                 invariants["lift_riders_conserved"] = conserved ? Json(true) : Json("riders made, boarded, queuing, turned away, delivered and on the line do not add up");
             invariants["lift_costs_posted"] = lifts->UnpostedEnergy == 0 && lifts->UnpostedMaintenance == 0 ? Json(true) : Json("the ledger refused running costs");
             metrics["lifts"] = {
@@ -376,8 +382,314 @@ namespace Kestrel
                 { "seats_missed", missed },
                 { "average_wait_seconds", boarded > 0 ? static_cast<f64>(waits) / static_cast<f64>(boarded) : 0.0 },
                 { "running_cost_minor", cost },
-                { "riders_conserved_checked", firstDay },
+                { "riders_conserved_checked", firstDay && testRiders },
             };
+        }
+
+        // ── The guest fixture (#1745, AUD-21 scale evidence) ────────────────
+
+        constexpr u32 kMaxGuestGroups = 1'024;
+        constexpr u32 kMaxGuestHuts = 64;
+        constexpr PisteNetwork::Id kGuestAccessNode = 1;
+        constexpr PisteNetwork::Id kGuestNodeBase = 1'000;
+        constexpr PisteNetwork::Id kGuestLiftBase = 100'000;
+        constexpr PisteNetwork::Id kGuestRunBase = 200'000;
+        constexpr std::array<std::string_view, 4> kGuestRatings = { "", "kestrel.piste_rule.eu_blue", "kestrel.piste_rule.eu_red",
+                                                                    "kestrel.piste_rule.eu_black" };
+
+        template<sizet N>
+        void CopyText(std::array<char, N>& target, std::string_view text)
+        {
+            target.fill('\0');
+            std::copy_n(text.data(), std::min(text.size(), N - 1), target.data());
+        }
+
+        // One ski segment, its own named piste of `rank`.
+        void AddRun(Scene& scene, PisteNetwork::Id id, PisteNetwork::Id from, PisteNetwork::Point a, i32 heightA, PisteNetwork::Id to,
+                    PisteNetwork::Point b, i32 heightB, u32 travel, u32 rank, i32 bend)
+        {
+            using namespace PisteNetwork;
+            CorridorEdit corridor;
+            corridor.Edge = { id, from, to, travel, 200 };
+            corridor.SampleCount = 3;
+            corridor.Samples[0] = { a, heightA, 3'000 };
+            // Parallel runs between the same stations bend apart in the middle.
+            corridor.Samples[1] = { { (a.X + b.X) / 2 + bend, (a.Z + b.Z) / 2 }, (heightA + heightB) / 2, 3'000 };
+            corridor.Samples[2] = { b, heightB, 3'000 };
+            ApplyNetworkEdit(scene, kEditCorridor, corridor);
+            PisteEdit piste;
+            piste.Key = id;
+            piste.SegmentCount = 1;
+            piste.Segments[0] = id;
+            CopyText(piste.Name, std::format("Run {}", id));
+            CopyText(piste.Assessed, kGuestRatings[rank]);
+            CopyText(piste.Advertised, kGuestRatings[rank]);
+            CopyText(piste.Current, kGuestRatings[rank]);
+            ApplyNetworkEdit(scene, kEditPiste, piste);
+        }
+
+        // A representative busy region: one base area (the access node) and
+        // `groups` lift groups. Each group has a base lift to a mid station and an
+        // upper lift to a summit, blue, red and black runs from the summit to the
+        // upper lift and from the mid station to the base lift, short connectors,
+        // and a red run across to the next group's base lift. The lifts cycle
+        // through the four 1950-65 types; a hut per group (up to 64, then shared)
+        // stands in for the station buildings until the lift tool (#1741).
+        // Day visitors arrive at the base area over the arrival window.
+        void PrepareGuests(Scene& scene, const Json& fixture, const Json& config)
+        {
+            if (fixture.at("version") != 1)
+                throw std::invalid_argument("unsupported version of the KESTREL guest fixture");
+            const auto& data = fixture.at("data");
+            if (data.size() != 4u)
+                throw std::invalid_argument("unexpected fields in the KESTREL guest fixture");
+            (void)ReadUnsigned(data, "opening_capital_minor", 1, 1'000'000'000);
+            (void)ReadUnsigned(data, "clock_rate", 60, 10'000'000);
+            (void)ReadUnsigned(data, "clock_start_year", 1958, 1965);
+            if (ReadUnsigned(data, "clock_start_month", 1, 12) > 3)
+                throw std::invalid_argument("the guest fixture starts in January, February or March: inside the ski season");
+            for (const auto& [key, value] : config.items())
+            {
+                if (key != "visitors" && key != "groups" && key != "beginner_percent" && key != "intermediate_percent" && key != "min_peak" &&
+                    key != "speed" && key != "warm_to_minute")
+                    throw std::invalid_argument("unexpected field in the KESTREL guest configuration: " + key);
+            }
+            const u32 visitors = ReadUnsigned(config, "visitors", 1, Guests::kMaxVisitorsPerDay);
+            const u32 groups = ReadUnsigned(config, "groups", 1, kMaxGuestGroups);
+            const u32 beginners = ReadUnsigned(config, "beginner_percent", 0, 100);
+            const u32 intermediates = ReadUnsigned(config, "intermediate_percent", 0, 100 - beginners);
+            const u32 speed = config.contains("speed") ? ReadUnsigned(config, "speed", 0, Clock::kMaxSpeed) : 0;
+            const u32 warmTo = config.contains("warm_to_minute") ? ReadUnsigned(config, "warm_to_minute", 0, 1'439) : 0;
+
+            auto* clock = Clock::Find(scene);
+            if (!clock || !Ledger::Find(scene) || !Ledger::FindBook(*Ledger::Find(scene), kBook))
+                throw std::runtime_error("NewWorld did not prepare the fixture's clock and opening book");
+            clock->StepBudgetMicroseconds = 0;
+            clock->DriveTimeOfDay = false;
+
+            PrepareConstructionSite(scene);
+            for (const std::string_view tech : kFixtureLiftTech)
+                ApplyNetworkEdit(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
+            ApplyNetworkEdit(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+
+            const u32 huts = std::min(groups, kMaxGuestHuts);
+            TArray<u64> objects;
+            for (u32 i = 0; i < huts; ++i)
+            {
+                Construction::PlacementCommand hut;
+                hut.Definition = ContentRef::FromId("kestrel.building.hut");
+                hut.QuotedCost = ContentInteger("kestrel.building.hut", "Cost");
+                hut.X = 20.0f + 25.0f * static_cast<f32>(i % 8);
+                hut.Z = 20.0f + 25.0f * static_cast<f32>(i / 8);
+                ApplyNetworkEdit(scene, Construction::kPlace, hut);
+                objects.Add(Construction::Find(scene)->Buildings.Last().Id);
+                ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
+            }
+
+            using namespace PisteNetwork;
+            ApplyNetworkEdit(scene, kEditNode, Node{ kGuestAccessNode, { 0, -50'000 }, NodeKind::Access });
+            const auto bottom = [](u32 group)
+            { return kGuestNodeBase + 10 * static_cast<Id>(group); };
+            for (u32 g = 0; g < groups; ++g)
+            {
+                const i32 x = static_cast<i32>(g) * 40'000;
+                const Id base = bottom(g);
+                ApplyNetworkEdit(scene, kEditNode, Node{ base, { x, 0 }, NodeKind::LiftStation });
+                ApplyNetworkEdit(scene, kEditNode, Node{ base + 1, { x, 150'000 }, NodeKind::LiftStation });
+                ApplyNetworkEdit(scene, kEditNode, Node{ base + 2, { x + 5'000, 155'000 }, NodeKind::LiftStation });
+                ApplyNetworkEdit(scene, kEditNode, Node{ base + 3, { x + 5'000, 300'000 }, NodeKind::LiftStation });
+            }
+            for (u32 g = 0; g < groups; ++g)
+            {
+                const i32 x = static_cast<i32>(g) * 40'000;
+                const Id base = bottom(g);
+                const u64 hut = objects[static_cast<i32>(g % huts)];
+                ApplyNetworkEdit(scene, kEditLift, Link{ kGuestLiftBase + 2 * g, base, base + 1, 360, 200, hut });
+                ApplyNetworkEdit(scene, kEditLift, Link{ kGuestLiftBase + 2 * g + 1, base + 2, base + 3, 300, 200, hut });
+                const Id run = kGuestRunBase + 16 * static_cast<Id>(g);
+                const Point access{ 0, -50'000 }, b{ x, 0 }, m{ x, 150'000 }, u{ x + 5'000, 155'000 }, top{ x + 5'000, 300'000 };
+                AddRun(scene, run + 0, kGuestAccessNode, access, 10'000, base, b, 9'000, 60, 1, 0);
+                AddRun(scene, run + 1, base, b, 9'000, kGuestAccessNode, access, 8'000, 60, 1, 2'000);
+                AddRun(scene, run + 2, base + 1, m, 60'000, base + 2, u, 59'000, 30, 1, 0);
+                AddRun(scene, run + 3, base + 2, u, 59'000, base + 1, m, 58'000, 30, 1, 1'000);
+                AddRun(scene, run + 4, base + 3, top, 110'000, base + 2, u, 59'000, 420, 1, -4'000);
+                AddRun(scene, run + 5, base + 3, top, 110'000, base + 2, u, 59'000, 300, 2, 0);
+                AddRun(scene, run + 6, base + 3, top, 110'000, base + 2, u, 59'000, 200, 3, 4'000);
+                AddRun(scene, run + 7, base + 1, m, 60'000, base, b, 9'000, 480, 1, -6'000);
+                AddRun(scene, run + 8, base + 1, m, 60'000, base, b, 9'000, 360, 2, -2'000);
+                AddRun(scene, run + 9, base + 1, m, 60'000, base, b, 9'000, 240, 3, 2'000);
+                if (groups > 1)
+                {
+                    const u32 next = (g + 1) % groups;
+                    AddRun(scene, run + 10, base + 1, m, 60'000, bottom(next), { static_cast<i32>(next) * 40'000, 0 }, 9'000, 420, 2, 6'000);
+                }
+            }
+
+            // The test runs end, then everything opens and the lifts register.
+            {
+                const CalendarConfig calendar = Clock::ConfigOf(*clock);
+                Clock::SceneListeners listeners(scene, calendar, Clock::ListenerRegistry());
+                listeners.Prepare(clock->State);
+                AdvanceRequest request;
+                request.Target = Construction::Find(scene)->TestDurationSeconds;
+                (void)Clock::Advance(clock->State, calendar, request, &listeners);
+            }
+            for (const u64 hut : objects)
+                ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ hut });
+            for (u32 i = 0; i < 2 * groups; ++i)
+            {
+                Lifts::RegisterLiftCommand lift;
+                lift.Segment = kGuestLiftBase + i;
+                lift.Type = ContentRef::FromId(kFixtureLiftTypes[i % kFixtureLiftTypes.size()]);
+                lift.Construction = objects[static_cast<i32>((i / 2) % huts)];
+                lift.LengthMetres = i % 2 == 0 ? 800 : 600;
+                lift.RiseMetres = lift.LengthMetres / 3;
+                ApplyNetworkEdit(scene, Lifts::kRegisterCommand, lift);
+            }
+            ApplyNetworkEdit(scene, Guests::kSetArrivalsCommand,
+                             Guests::SetArrivalsCommand{ kGuestAccessNode, visitors, static_cast<u16>(beginners), static_cast<u16>(intermediates) });
+
+            // A rate run (speed 1 to 5): simulate the day to warm_to_minute without
+            // a budget, then run at the player's speed under the editor's wall-clock
+            // step budget, at the speeds' default rates, so the clock reports the
+            // rate it achieves at that load.
+            if (speed > 0)
+            {
+                const CalendarConfig calendar = Clock::ConfigOf(*clock);
+                Clock::SceneListeners listeners(scene, calendar, Clock::ListenerRegistry());
+                listeners.Prepare(clock->State);
+                AdvanceRequest request;
+                request.Target = static_cast<u64>(warmTo) * 60;
+                (void)Clock::Advance(clock->State, calendar, request, &listeners);
+                const KestrelClockComponent defaults;
+                clock->Speed1Rate = defaults.Speed1Rate;
+                clock->StepBudgetMicroseconds = defaults.StepBudgetMicroseconds;
+                clock->Pacing.Speed = speed;
+            }
+        }
+
+        // Guests are neither made nor lost: within the first day every arrival is
+        // on the mountain or has left for a counted reason, every guest with a lift
+        // is in exactly that lift's queue or line, and the pass revenue is in the
+        // ledger.
+        void InspectGuests(const Scene& scene, const Json& config, Json& metrics, Json& invariants)
+        {
+            const auto* guests = Guests::Find(scene);
+            if (!guests)
+            {
+                invariants["guests_conserved"] = "the fixture has no guests";
+                return;
+            }
+            const auto census = Guests::CensusOf(*guests);
+            u64 left = 0;
+            for (const u64 count : guests->LeftToday)
+                left += count;
+            const auto* clock = Clock::Find(scene);
+            const bool firstDay = clock && clock->State.Now < kSecondsPerDay;
+            if (firstDay)
+                invariants["guests_conserved"] = guests->ArrivedToday == census.Present + left ? Json(true)
+                                                                                               : Json("arrivals, guests present and departures do not add up");
+            u64 riders = 0;
+            bool placed = true;
+            // Each guest rider once across every queue and line: a duplicate would
+            // hide a missing one from the total.
+            std::unordered_set<u64> seen;
+            if (const auto* lifts = Lifts::Find(scene))
+            {
+                for (const Lifts::Lift& lift : lifts->Operated)
+                {
+                    for (const auto* riderList : { &lift.Queue, &lift.Line })
+                    {
+                        const u32 head = riderList == &lift.Queue ? lift.QueueHead : lift.LineHead;
+                        for (u32 i = head; i < static_cast<u32>(riderList->Num()); ++i)
+                        {
+                            const u64 id = (*riderList)[static_cast<i32>(i)].Id;
+                            if ((id & Lifts::kGuestRiderBit) == 0)
+                                continue;
+                            ++riders;
+                            placed = placed && seen.insert(id).second;
+                            const auto* guest = Guests::FindGuest(*guests, id);
+                            placed = placed && guest && guest->Act == Guests::Activity::WithLift && guest->Where == lift.Id;
+                        }
+                    }
+                }
+            }
+            const auto counted = Guests::CountGuests(*guests);
+            invariants["guest_counts_consistent"] = counted.Present == census.Present && counted.Deciding == census.Deciding &&
+                                                            counted.Skiing == census.Skiing && counted.WithLifts == census.WithLifts &&
+                                                            counted.MoodSum == census.MoodSum
+                                                        ? Json(true)
+                                                        : Json("the kept guest counts differ from the records");
+            invariants["guests_with_lifts_placed"] = placed && riders == census.WithLifts
+                                                         ? Json(true)
+                                                         : Json("a guest rider is missing from its lift, held twice, or a lift holds a guest that is elsewhere");
+            const auto* ledger = Ledger::Find(scene);
+            const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
+            const i64 passSales = book ? Ledger::Balance(*book, Ledger::Account::PassSales) : -1;
+            if (firstDay)
+                invariants["guest_revenue_posted"] = guests->UnpostedRevenue == 0 && passSales == guests->RevenueToday
+                                                         ? Json(true)
+                                                         : Json("the day-pass revenue is not all in the ledger's PassSales");
+            const u32 minPeak = config.contains("min_peak") ? config.at("min_peak").get<u32>() : 0;
+            if (minPeak > 0)
+                invariants["guest_peak_reached"] = guests->PeakToday >= minPeak
+                                                       ? Json(true)
+                                                       : Json(std::format("peak {} concurrent guests, below {}", guests->PeakToday, minPeak));
+            const auto* network = PisteNetwork::Find(scene);
+            metrics["guests"] = {
+                { "present", census.Present },
+                { "peak_present", guests->PeakToday },
+                { "deciding", census.Deciding },
+                { "skiing", census.Skiing },
+                { "with_lifts", census.WithLifts },
+                { "arrived", guests->ArrivedToday },
+                { "declined", guests->DeclinedToday },
+                { "left_tired", guests->LeftToday[static_cast<u32>(Guests::Departure::Tired)] },
+                { "left_unhappy", guests->LeftToday[static_cast<u32>(Guests::Departure::Unhappy)] },
+                { "left_closing", guests->LeftToday[static_cast<u32>(Guests::Departure::Closing)] },
+                { "left_no_terrain", guests->LeftToday[static_cast<u32>(Guests::Departure::NoTerrain)] },
+                { "recovered", guests->LeftToday[static_cast<u32>(Guests::Departure::Recovered)] },
+                { "recovered_last_night", guests->RecoveredOvernight },
+                { "runs", guests->RunsToday },
+                { "rides", guests->RidesToday },
+                { "diverted", guests->DivertedToday },
+                { "rerouted", guests->ReroutedToday },
+                { "turned_away", guests->TurnedAwayToday },
+                { "revenue_minor", guests->RevenueToday },
+                { "pass_sales_minor", passSales },
+                { "average_mood", census.Present > 0 ? static_cast<f64>(census.MoodSum) / census.Present : 0.0 },
+                { "lifts", Lifts::Find(scene) ? Lifts::Find(scene)->Operated.Num() : 0 },
+                { "network_nodes", network ? network->GetNodes().size() : 0 },
+                { "network_segments", network ? network->GetGraph().Segments.size() : 0 },
+            };
+            if (clock && config.contains("speed"))
+                metrics["guests"]["rate"] = {
+                    { "speed", clock->Pacing.Speed },
+                    { "target_rate", clock->Rate.LastTargetRate },
+                    // No complete rate window yet is no measurement, not a rate of zero.
+                    { "achieved_rate", clock->Rate.LastRealMicroseconds > 0
+                                           ? Json(static_cast<f64>(clock->Rate.LastSimulatedSeconds) * 1e6 / static_cast<f64>(clock->Rate.LastRealMicroseconds))
+                                           : Json(nullptr) },
+                    { "rate_status", clock->Rate.LastRealMicroseconds > 0 ? "measured" : "unavailable: no complete rate window" },
+                    { "saturated", clock->Rate.Saturated },
+                    { "saturated_windows", clock->Rate.SaturatedWindows },
+                };
+        }
+
+        // The guests on the mountain at each full hour of the run.
+        void ObserveGuests(const Scene& scene, Json& metrics)
+        {
+            const auto* guests = Guests::Find(scene);
+            const auto* clock = Clock::Find(scene);
+            if (!guests || !clock)
+                return;
+            const u64 hour = clock->State.Now / 3'600;
+            auto& series = metrics["guests_by_hour"];
+            if (series.is_null())
+                series = Json::object();
+            const std::string key = std::format("{:02}:00", hour % 24);
+            if (!series.contains(key))
+                series[key] = Guests::CensusOf(*guests).Present;
         }
 
         // The start scene as the editor and a new game open it: the fixture names
@@ -395,6 +707,8 @@ namespace Kestrel
                 return PrepareStart(fixture, config);
             if (id == kLiftsFixture)
                 return PrepareLifts(scene, fixture, config);
+            if (id == kGuestsFixture)
+                return PrepareGuests(scene, fixture, config);
             const bool network = id == "kestrel.cp0.piste-network";
             const bool weather = id == kWeatherFixture;
             const u64 version = weather ? 2 : 1;
@@ -459,6 +773,8 @@ namespace Kestrel
 
         void Observe(const Scene& scene, const Json& fixture, Json& metrics)
         {
+            if (fixture.at("id") == kGuestsFixture)
+                return ObserveGuests(scene, metrics);
             if (fixture.at("id") != kWeatherFixture)
                 return;
             const auto* weather = Weather::Find(scene);
@@ -532,6 +848,11 @@ namespace Kestrel
             invariants["clock_delivery"] = clockValid ? Json(true) : Json("clock invalid, saturated or scheduled event count differs");
             if (fixture.at("id") == kLiftsFixture)
                 InspectLifts(scene, metrics, invariants);
+            else if (fixture.at("id") == kGuestsFixture)
+            {
+                InspectLifts(scene, metrics, invariants, false);
+                InspectGuests(scene, config, metrics, invariants);
+            }
             else if (fixture.at("id") != kStartFixture)
                 invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed clock ticks");
 
