@@ -79,6 +79,7 @@ namespace Kestrel::Tests
             // one back; TearDown checks it did, crash or not.
             m_Project = OloEngine::Project::GetActive();
             m_Assets = OloEngine::Project::HasAssetManager() ? OloEngine::Project::GetAssetManager() : nullptr;
+            m_ProjectCaptured = true;
             m_Scene = OloEngine::Scene::Create();
             // No GL context in this process: keep OnUpdateRuntime out of the renderer.
             m_Scene->SetRenderingEnabled(false);
@@ -100,12 +101,16 @@ namespace Kestrel::Tests
             // A test body that crashed (an SEH exception skips its destructors) or
             // forgot to restore the project would leave every later test of the
             // process on its content (#1990). Put the process's project back and say so.
-            if (RestoreProjectIfChanged(m_Project, m_Assets))
+            // A SetUp that stopped before the snapshot (a derived fixture's ASSERT)
+            // has nothing to compare against: a null project is a valid snapshot.
+            if (m_ProjectCaptured && RestoreProjectIfChanged(m_Project, m_Assets))
                 ADD_FAILURE() << "The test left another project active; the process's project was restored.";
+            m_ProjectCaptured = false;
         }
 
         OloEngine::Ref<OloEngine::Project> m_Project;
         OloEngine::Ref<OloEngine::AssetManagerBase> m_Assets;
+        bool m_ProjectCaptured = false;
 
         void RunFrames(u32 count, f32 dtSeconds = kStep)
         {
