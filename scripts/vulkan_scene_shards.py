@@ -61,6 +61,9 @@ def check_groups(suites, groups):
     order = list(suites)
     problems = []
     for group in groups:
+        if not group:
+            problems.append('an empty together group')
+            continue
         missing = [suite for suite in group if suite not in suites]
         if missing:
             problems.append(f'together group {group}: not in the scene filter: {", ".join(missing)}')

@@ -141,6 +141,11 @@ class ShardFilesTest(unittest.TestCase):
         code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
         self.assertEqual(code, 1)
         self.assertIn('not in the scene filter: NoSuchSuite', err)
+        doc['together'] = [[]]
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 1)
+        self.assertIn('::error::an empty together group', err)
 
 
 if __name__ == '__main__':
