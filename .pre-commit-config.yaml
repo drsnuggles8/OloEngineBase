@@ -149,6 +149,21 @@ repos:
       pass_filenames: false
       files: '(.*AssetRegistry\.oar|scripts/check_asset_registry_no_cache\.py)$'
 
+    - id: kestrel-licence-register
+      name: every KESTREL asset has a licence on the allowlist
+      description: >-
+        Fails if a tracked file under OloEditor/KestrelProject/Assets/ has no entry in the
+        licence register (Assets/Credits/Credits.yaml, Assets:), if an entry's licence is not
+        on its Licences: allowlist of licences that permit commercial distribution (KESTREL is
+        proprietary since PR #1919), or if a third-party entry lacks its Notice file or the
+        Credits page attribution its licence requires. The register and the Credits page are
+        one file, so they cannot disagree (#1930). Reads the index. Runs its own
+        negative-control fixtures first. See docs/guides/kestrel-art-pipeline.md.
+      entry: python scripts/check_kestrel_licence_register.py
+      language: system
+      pass_filenames: false
+      files: '^(OloEditor/KestrelProject/Assets/.*|scripts/check_kestrel_licence_register\.py)$'
+
     - id: docs-consistency
       name: documentation links, anchors, index and contract-doc names resolve
       description: >-
