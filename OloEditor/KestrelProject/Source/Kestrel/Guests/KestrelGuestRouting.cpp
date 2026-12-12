@@ -119,7 +119,9 @@ namespace Kestrel::Guests
                     const RoutingSegment& segment = cache.Segments[static_cast<i32>(inSegments[static_cast<i32>(i)])];
                     if (segment.Ski && segment.Rank > tier)
                         continue;
-                    const i64 next = segment.Ski ? value + static_cast<i64>(segment.Travel) * SlowestFactor(tier) / 1'000
+                    // A run as SpeedTravel charges it (at least a second), at the tier's
+                    // slowest factor: never less than any guest of the tier takes.
+                    const i64 next = segment.Ski ? value + std::max<i64>(1, static_cast<i64>(segment.Travel) * SlowestFactor(tier) / 1'000)
                                                  : std::max<i64>(value + segment.Travel, 1);
                     if (next < slack[segment.From])
                     {
