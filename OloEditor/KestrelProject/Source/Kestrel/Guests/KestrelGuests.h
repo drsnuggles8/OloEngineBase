@@ -65,7 +65,8 @@ namespace Kestrel::Guests
     //   LeftTiredToday u64, LeftUnhappyToday u64, LeftClosingToday u64,
     //   LeftNoTerrainToday u64, RecoveredToday u64, RunsToday u64, RidesToday u64,
     //   DivertedToday u64, ReroutedToday u64, TurnedAwayToday u64, AverageMood u32,
-    //   DayPassPrice i64, RevenueToday i64, UnpostedRevenue i64 (minor units).
+    //   DayPassPrice i64, RevenueToday i64, UnpostedRevenue i64 (minor units),
+    //   RecoveredLastNight u64 (guests still out at the last midnight).
     inline constexpr std::string_view kView = "Kestrel.Guests";
 
     // The most guests a world holds, and the largest daily demand of one source.

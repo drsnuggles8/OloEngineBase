@@ -243,15 +243,27 @@ namespace Kestrel::Guests
             }
             const u32 tier = TierOf(guest.Skill);
             const u64 close = CloseOf(context.Config, at);
+            // Destination routing over one distance, with progress: down safe runs
+            // whenever the guest can ski home from here (that distance), otherwise by
+            // the shortest way with lifts among the ways that still get it home. Every
+            // step shortens the distance it follows, and the guest only switches from
+            // the lift distance to the ski one, so it never goes round in circles.
+            const bool skiing = HomeBySkiing(cache, tier, home, node) != kUnreachable;
+            const auto distance = [&](u32 to)
+            { return skiing ? HomeBySkiing(cache, tier, home, to) : HomeByAny(cache, tier, home, to); };
+            const u32 here = distance(node);
             context.Options.Reset();
             for (u32 i = cache.OutStart[static_cast<i32>(node)]; i < cache.OutStart[static_cast<i32>(node) + 1]; ++i)
             {
                 const RoutingSegment& segment = cache.Segments[static_cast<i32>(cache.OutSegments[static_cast<i32>(i)])];
-                if (segment.Ski && segment.Rank > tier)
+                if ((segment.Ski && segment.Rank > tier) || (skiing && !segment.Ski))
                     continue;
-                // Only a way that gets it home, its lifts boarded before they close.
+                const u32 onward = distance(segment.To);
+                if (onward == kUnreachable || onward >= here)
+                    continue;
+                // With lifts, only a way that gets it home, its lifts boarded before they close.
                 const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : segment.Travel);
-                if (!GetsHome(cache, tier, home, segment.To, reached, close))
+                if (!skiing && !GetsHome(cache, tier, home, segment.To, reached, close))
                     continue;
                 context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
             }
@@ -260,8 +272,7 @@ namespace Kestrel::Guests
                              {
                                  const RoutingSegment& left = cache.Segments[static_cast<i32>(a)];
                                  const RoutingSegment& right = cache.Segments[static_cast<i32>(b)];
-                                 return static_cast<u64>(left.Travel) + HomeByAny(cache, tier, home, left.To) <
-                                        static_cast<u64>(right.Travel) + HomeByAny(cache, tier, home, right.To); });
+                                 return static_cast<u64>(left.Travel) + distance(left.To) < static_cast<u64>(right.Travel) + distance(right.To); });
             for (const u32 option : context.Options)
             {
                 const RoutingSegment& segment = cache.Segments[static_cast<i32>(option)];
@@ -397,6 +408,8 @@ namespace Kestrel::Guests
                 context.Utilities.Reset();
                 context.Options.Reset();
                 const u32 here = SkiToLift(cache, tier, static_cast<u32>(target), node);
+                const Lifts::Lift* targetRecord = LiftRecord(context, lift.Id);
+                const u64 posted = targetRecord ? Lifts::AverageWaitSecondsToday(*targetRecord) : 0;
                 for (u32 i = cache.OutStart[static_cast<i32>(node)]; i < cache.OutStart[static_cast<i32>(node) + 1]; ++i)
                 {
                     const RoutingSegment& segment = cache.Segments[static_cast<i32>(cache.OutSegments[static_cast<i32>(i)])];
@@ -404,6 +417,11 @@ namespace Kestrel::Guests
                         continue;
                     const u32 onward = SkiToLift(cache, tier, static_cast<u32>(target), segment.To);
                     if (onward == kUnreachable || onward >= here)
+                        continue;
+                    // This run's own timing must still reach the lift before it closes
+                    // and leave a way home from its top: a longer run can miss both.
+                    const u64 arrive = at + SpeedTravel(guest, segment.Travel) + SpeedTravel(guest, onward);
+                    if (arrive >= close || !ReturnsFrom(cache, tier, home, lift, arrive + posted + lift.Ride, close))
                         continue;
                     const u64 detour = static_cast<u64>(segment.Travel) + onward - std::min<u64>(here, static_cast<u64>(segment.Travel) + onward);
                     const auto occupied = context.Guests.Occupancy.find(segment.Id);
@@ -424,6 +442,11 @@ namespace Kestrel::Guests
         // The guest at node `guest.Where` acts at `at`.
         void Decide(Context& context, Guest& guest, u64 at)
         {
+            // The lifts can open or close inside a tick whose hours are off its grid:
+            // a decision in another phase than the tables were built in sees the
+            // lifts as they are at its own second.
+            if (static_cast<u8>(Calendar::PhaseAt(at, context.Config)) != context.Guests.Routing.Phase)
+                RefreshRouting(context.World, context.Guests.Routing, at);
             const RoutingCache& cache = context.Guests.Routing;
             const u32 node = NodeIndex(cache, guest.Where);
             const u32 homeNode = NodeIndex(cache, guest.Home);
@@ -550,6 +573,16 @@ namespace Kestrel::Guests
             const u64 inWindow = to - from;
             for (ArrivalSource& source : guests.Sources)
             {
+                // A source whose access node was removed from the network sells nothing:
+                // nobody could enter there. Said once; it is removed by setting 0 visitors.
+                const u32 entrance = NodeIndex(guests.Routing, source.Node);
+                if (entrance == kUnreachable || HomeSlot(guests.Routing, entrance) == kUnreachable)
+                {
+                    if (!std::exchange(guests.StaleSourceReported, true))
+                        OLO_WARN("[Kestrel.Guests] Arrival source at node {} is not an access node of the piste network: no visitors arrive there.",
+                                 source.Node);
+                    continue;
+                }
                 source.Credit += static_cast<u64>(source.VisitorsPerDay) * inWindow;
                 const u64 visitors = source.Credit / Tuning::kArrivalWindowSeconds;
                 source.Credit %= Tuning::kArrivalWindowSeconds;
@@ -572,7 +605,7 @@ namespace Kestrel::Guests
                     const u64 at = from + rng.UniformU32(static_cast<u32>(inWindow));
                     // G-03's no-visit alternative: a pass above the budget, or a
                     // world already holding the most guests it can.
-                    if (guest.Budget < guests.DayPassPrice || guests.Present.Num() >= static_cast<i32>(kMaxGuests))
+                    if (guest.Budget < guests.DayPassPrice || static_cast<u32>(guests.Present.Num()) - guests.Departed >= kMaxGuests)
                     {
                         ++guests.DeclinedToday;
                         continue;
@@ -710,16 +743,21 @@ namespace Kestrel::Guests
                 return;
             // Day visitors do not stay the night: anyone still out at midnight
             // (stranded with no way home) is brought back by staff (G-14).
+            // A guest still queuing or riding at midnight (a queue its lift could not
+            // clear by then) is taken off the lift without a hand-off and recovered too.
             u64 recovered = 0;
             for (Guest& guest : guests->Present)
             {
-                if (guest.Act == Activity::Deciding || guest.Act == Activity::Skiing)
-                {
-                    guest.Act = Activity::Departed;
-                    guest.Leaving = Departure::Recovered;
-                    ++recovered;
-                }
+                if (guest.Act == Activity::Departed)
+                    continue;
+                if (guest.Act == Activity::WithLift)
+                    (void)Lifts::Release(scene, guest.Where, guest.Id);
+                guest.Act = Activity::Departed;
+                guest.Leaving = Departure::Recovered;
+                ++recovered;
             }
+            // Kept past the reset of the day's figures, for the day that just ended.
+            guests->RecoveredOvernight = recovered;
             if (recovered > 0)
                 OLO_WARN("[Kestrel.Guests] {} guests were still out at midnight and were brought back by staff.", recovered);
             guests->ArrivedToday = 0;
@@ -747,6 +785,11 @@ namespace Kestrel::Guests
 
         Verdict ValidateArrivals(const Scene& scene, const SetArrivalsCommand& command)
         {
+            // Removing a source needs only the source: its node may be gone already.
+            const Component* existing = Find(scene);
+            if (command.VisitorsPerDay == 0 && existing && std::ranges::any_of(existing->Sources, [&](const ArrivalSource& source)
+                                                                               { return source.Node == command.Node; }))
+                return Verdict::Accept();
             const auto* network = PisteNetwork::Find(scene);
             const auto node = network ? network->GetNodes().find(command.Node) : decltype(network->GetNodes().end()){};
             if (!network || node == network->GetNodes().end() || node->second.Kind != PisteNetwork::NodeKind::Access)
@@ -844,7 +887,7 @@ namespace Kestrel::Guests
             for (u64& left : guests.LeftToday)
                 ar << left;
             ar << guests.RunsToday << guests.RidesToday << guests.DivertedToday << guests.ReroutedToday << guests.TurnedAwayToday
-               << guests.RevenueToday << guests.PeakToday;
+               << guests.RevenueToday << guests.PeakToday << guests.RecoveredOvernight;
             u32 sources = static_cast<u32>(guests.Sources.Num());
             ar << sources;
             if (ar.IsLoading())
@@ -928,6 +971,30 @@ namespace Kestrel::Guests
 
         // ── View ────────────────────────────────────────────────────────────
 
+        // Whether the published Kestrel.Guests row is the one a world without
+        // guests publishes.
+        template<typename Views>
+        bool PublishedIsDefault(const Views& views)
+        {
+            if (views.template GetColumn<u32>(kView, "Present").size() != 1)
+                return false;
+            const Component none;
+            for (const char* column : { "Present", "PeakToday", "Deciding", "Skiing", "WithLifts", "AverageMood" })
+            {
+                if (views.template GetColumn<u32>(kView, column)[0] != 0)
+                    return false;
+            }
+            for (const char* column : { "ArrivedToday", "DeclinedToday", "LeftTiredToday", "LeftUnhappyToday", "LeftClosingToday",
+                                        "LeftNoTerrainToday", "RecoveredToday", "RunsToday", "RidesToday", "DivertedToday", "ReroutedToday",
+                                        "TurnedAwayToday", "RecoveredLastNight" })
+            {
+                if (views.template GetColumn<u64>(kView, column)[0] != 0)
+                    return false;
+            }
+            return views.template GetColumn<i64>(kView, "DayPassPrice")[0] == none.DayPassPrice &&
+                   views.template GetColumn<i64>(kView, "RevenueToday")[0] == 0 && views.template GetColumn<i64>(kView, "UnpostedRevenue")[0] == 0;
+        }
+
         void Publish(Scene& scene, Timestep)
         {
             Component* found = FindWritable(scene);
@@ -937,8 +1004,9 @@ namespace Kestrel::Guests
             Component& guests = found ? *found : s_None;
             if (found && guests.PublishedRevision == guests.Revision && views.GetVersion(kView) != 0)
                 return;
-            if (!found && views.GetVersion(kView) != 0 && views.GetColumn<u32>(kView, "Present").size() == 1 &&
-                views.GetColumn<u32>(kView, "Present")[0] == 0 && views.GetColumn<u64>(kView, "ArrivedToday")[0] == 0)
+            // Without a component the row is the default one: skip only when every
+            // column already holds it (the row may be what a removed component left).
+            if (!found && views.GetVersion(kView) != 0 && PublishedIsDefault(views))
                 return;
             auto row = views.BeginPublish(kView, 1);
             if (!row.IsValid())
@@ -969,6 +1037,7 @@ namespace Kestrel::Guests
             row.Column<i64>("DayPassPrice")[0] = guests.DayPassPrice;
             row.Column<i64>("RevenueToday")[0] = guests.RevenueToday;
             row.Column<i64>("UnpostedRevenue")[0] = guests.UnpostedRevenue;
+            row.Column<u64>("RecoveredLastNight")[0] = guests.RecoveredOvernight;
             guests.PublishedRevision = guests.Revision;
         }
 
@@ -1118,6 +1187,7 @@ namespace Kestrel::Guests
         hasher.WriteU64(guests.TurnedAwayToday);
         hasher.WriteI64(guests.RevenueToday);
         hasher.WriteU32(guests.PeakToday);
+        hasher.WriteU64(guests.RecoveredOvernight);
         hasher.WriteU64(static_cast<u64>(guests.Sources.Num()));
         for (const ArrivalSource& source : guests.Sources)
         {
@@ -1188,6 +1258,7 @@ namespace Kestrel::Guests
                                   { "AverageMood", GameViewColumnType::U32 },
                                   { "DayPassPrice", GameViewColumnType::I64 },
                                   { "RevenueToday", GameViewColumnType::I64 },
-                                  { "UnpostedRevenue", GameViewColumnType::I64 } } });
+                                  { "UnpostedRevenue", GameViewColumnType::I64 },
+                                  { "RecoveredLastNight", GameViewColumnType::U64 } } });
     }
 } // namespace Kestrel::Guests

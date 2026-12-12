@@ -1006,6 +1006,41 @@ namespace Kestrel::Lifts
         return Evaluate(scene, lifts ? *lifts : empty, lift, MachineFor(content.Raw(), lift).has_value(), PhaseAt(scene, Clock::Now(scene)));
     }
 
+    Status StatusAt(const Scene& scene, const Lift& lift, u64 at)
+    {
+        const Component* lifts = Find(scene);
+        const auto content = Content::ForScene(scene);
+        const Component empty;
+        return Evaluate(scene, lifts ? *lifts : empty, lift, MachineFor(content.Raw(), lift).has_value(), PhaseAt(scene, at));
+    }
+
+    bool Release(Scene& scene, u64 liftId, u64 rider)
+    {
+        Component* lifts = FindWritable(scene);
+        Lift* lift = lifts ? FindWritableLift(*lifts, liftId) : nullptr;
+        if (!lift)
+            return false;
+        // Only the live part of each FIFO: entries below the head were consumed.
+        for (u32 i = lift->QueueHead; i < static_cast<u32>(lift->Queue.Num()); ++i)
+        {
+            if (lift->Queue[static_cast<i32>(i)].Id != rider)
+                continue;
+            --lift->Queued[static_cast<u32>(lift->Queue[static_cast<i32>(i)].Level)];
+            lift->Queue.RemoveAt(static_cast<i32>(i));
+            ++lifts->Revision;
+            return true;
+        }
+        for (u32 i = lift->LineHead; i < static_cast<u32>(lift->Line.Num()); ++i)
+        {
+            if (lift->Line[static_cast<i32>(i)].Id != rider)
+                continue;
+            lift->Line.RemoveAt(static_cast<i32>(i));
+            ++lifts->Revision;
+            return true;
+        }
+        return false;
+    }
+
     bool Join(Scene& scene, u64 liftId, u64 rider, Skill skill, std::string* outReason)
     {
         return JoinAt(scene, liftId, rider, skill, Clock::Now(scene), outReason);

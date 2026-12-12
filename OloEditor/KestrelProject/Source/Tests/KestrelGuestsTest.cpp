@@ -528,6 +528,79 @@ namespace Kestrel::Tests
         ExpectConserved(*m_Scene);
     }
 
+    // Guests arriving inside the tick that holds the opening see the lifts open:
+    // with hour-long ticks and a 09:30 opening, nobody leaves for want of a lift.
+    TEST_F(KestrelGuests, GuestsInTheTickThatHoldsTheOpeningSeeTheLiftsOpen)
+    {
+        StartWorld(*m_Scene, 3'600, 9 * 60 + 30);
+        (void)ThreeLifts(*m_Scene);
+        Arrivals(*m_Scene, 300);
+        RunUntil(*m_Scene, At(12));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_GT(guests.ArrivedToday, 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::NoTerrain)], 0u);
+        EXPECT_GT(guests.RidesToday, 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // A queue its lift cannot clear by midnight: the guests still in it are taken
+    // off the lift and recovered, and the night's recoveries survive the reset.
+    TEST_F(KestrelGuests, GuestsStillWithALiftAtMidnightAreRecovered)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.rope_tow");
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1);
+        // Test riders far beyond the tow's capacity, so its queue outlasts the night.
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 60'000, 0, 0 });
+        Arrivals(*m_Scene, 300);
+        RunUntil(*m_Scene, At(23, 59));
+        ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u) << "guests are still in the queue before midnight";
+        RunUntil(*m_Scene, At(24, 1));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u);
+        EXPECT_GT(guests.RecoveredOvernight, 0u);
+        const auto riders = RidersByLift(*m_Scene);
+        const auto queue = riders.find(101);
+        const bool guestLeft = queue != riders.end() && std::ranges::any_of(queue->second, [](u64 id)
+                                                                            { return (id & L::kGuestRiderBit) != 0; });
+        EXPECT_FALSE(guestLeft) << "no guest rider is left with the lift";
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u64>(G::kView, "RecoveredLastNight")[0], guests.RecoveredOvernight);
+    }
+
+    // An access node removed from the network sells no passes, and its source can
+    // still be removed by setting zero visitors.
+    TEST_F(KestrelGuests, ARemovedAccessNodeSellsNothingAndItsSourceCanBeRemoved)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        Mountain(*m_Scene).Node(99, -40'000, 0, N::NodeKind::Access);
+        Apply(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ 99, 500, 30, 30 });
+        Apply(*m_Scene, N::kRemove, N::Removal{ 99, N::ElementKind::Node });
+        RunUntil(*m_Scene, At(12));
+        EXPECT_EQ(GuestsOf(*m_Scene).ArrivedToday, 0u);
+        EXPECT_EQ(GuestsOf(*m_Scene).RevenueToday, 0);
+        Apply(*m_Scene, G::kSetArrivalsCommand, G::SetArrivalsCommand{ 99, 0, 0, 0 });
+        EXPECT_TRUE(GuestsOf(*m_Scene).Sources.IsEmpty());
+    }
+
+    // Removing the guest record republishes the default row, price included.
+    TEST_F(KestrelGuests, RemovingTheGuestRecordRepublishesTheDefaultRow)
+    {
+        StartWorld(*m_Scene);
+        Apply(*m_Scene, G::kSetDayPassPriceCommand, G::SetDayPassPriceCommand{ 700 });
+        RunFrames(1);
+        auto& views = m_Scene->GetGameState().Views;
+        ASSERT_EQ(views.GetColumn<i64>(G::kView, "DayPassPrice")[0], 700);
+        Simulation::WorldEntity(*m_Scene).RemoveComponent<KestrelGuestsComponent>();
+        RunFrames(1);
+        EXPECT_EQ(views.GetColumn<i64>(G::kView, "DayPassPrice")[0], KestrelGuestsComponent{}.DayPassPrice);
+    }
+
     // A lift whose top only transfers to further lifts serves what they serve, in
     // a chain of any length and whatever the lifts' IDs: here the only lift from
     // the base area (101) leads through 102 and 103 to the one run.
@@ -931,17 +1004,8 @@ namespace Kestrel::Tests
         const u64 id = riding->Id;
         const u64 lift = riding->Where;
         // As #2015's surface-lift fall will: the lift lets go of the rider and hands it back.
+        ASSERT_TRUE(L::Release(*m_Scene, lift, id)) << "the rider is in the live part of its lift's queue or line";
         auto& lifts = *const_cast<KestrelLiftsComponent*>(L::Find(*m_Scene));
-        auto& record = *const_cast<L::Lift*>(L::FindLift(lifts, lift));
-        for (auto* riders : { &record.Queue, &record.Line })
-        {
-            const auto at = std::ranges::find(*riders, id, &L::Rider::Id);
-            if (at != riders->end())
-                riders->RemoveAt(static_cast<i32>(at - riders->begin()));
-        }
-        record.Queued = {};
-        for (u32 i = record.QueueHead; i < static_cast<u32>(record.Queue.Num()); ++i)
-            ++record.Queued[static_cast<u32>(record.Queue[static_cast<i32>(i)].Level)];
         lifts.GuestHandoffs.Add(L::Handoff{ id, lift, Clock::Now(*m_Scene), L::HandoffKind::Fell });
         RunUntil(*m_Scene, At(10, 1));
         const G::Guest* fallen = G::FindGuest(GuestsOf(*m_Scene), id);

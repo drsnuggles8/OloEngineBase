@@ -62,7 +62,7 @@ namespace Kestrel::StateDigest
             "Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
             "BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
             "Kestrel.Guests:DayPassPrice:i64,NextSerial:u64,UnpostedRevenue:i64,ArrivedToday:u64,DeclinedToday:u64,LeftToday:u64[6],"
-            "RunsToday:u64,RidesToday:u64,DivertedToday:u64,ReroutedToday:u64,TurnedAwayToday:u64,RevenueToday:i64,PeakToday:u32,"
+            "RunsToday:u64,RidesToday:u64,DivertedToday:u64,ReroutedToday:u64,TurnedAwayToday:u64,RevenueToday:i64,PeakToday:u32,RecoveredOvernight:u64,"
             "Sources:u64[Node:u64,VisitorsPerDay:u32,BeginnerPercent:u32,IntermediatePercent:u32,Credit:u64],"
             "Guests:u64[Id:u64,Home:u64,Where:u64,Target:u64,Since:u64,WakeAt:u64,Recent:u64[2],Budget:i64,SkiedSeconds:u32,"
             "StaminaSeconds:u32,Skill:u16,Challenge:u16,Patience:u16,Variety:u16,Mood:u16,Runs:u16,Rides:u16,Lateral:u8,Act:u8,Leaving:u8,Committed:u8];"

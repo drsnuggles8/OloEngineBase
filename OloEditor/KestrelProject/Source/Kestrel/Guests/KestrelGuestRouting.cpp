@@ -6,6 +6,9 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Time/KestrelCalendar.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Scene/Scene.h"
 
@@ -132,7 +135,7 @@ namespace Kestrel::Guests
             }
         }
 
-        void Build(const Scene& scene, RoutingCache& cache)
+        void Build(const Scene& scene, RoutingCache& cache, u64 at)
         {
             cache.NodeIds.Reset();
             cache.OutStart.Reset();
@@ -185,7 +188,7 @@ namespace Kestrel::Guests
             {
                 for (const Lifts::Lift& lift : lifts->Operated)
                 {
-                    if (Lifts::StatusOf(scene, lift).State != Lifts::LiftState::Running)
+                    if (Lifts::StatusAt(scene, lift, at).State != Lifts::LiftState::Running)
                         continue;
                     if (const auto ride = Lifts::RideSecondsOf(scene, lift))
                         rides.emplace(lift.Id, std::max(1u, *ride));
@@ -408,7 +411,7 @@ namespace Kestrel::Guests
         return it != cache.Homes.end() && *it == homeNode ? static_cast<u32>(it - cache.Homes.begin()) : kUnreachable;
     }
 
-    void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 /*at*/)
+    void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at)
     {
         const u64 network = PisteNetwork::RevisionOf(scene);
         const auto* site = Construction::Find(scene);
@@ -422,16 +425,18 @@ namespace Kestrel::Guests
         {
             for (const Lifts::Lift& lift : lifts->Operated)
             {
-                if (Lifts::StatusOf(scene, lift).State != Lifts::LiftState::Running)
+                if (Lifts::StatusAt(scene, lift, at).State != Lifts::LiftState::Running)
                     continue;
                 Mix(liftKey, lift.Id);
                 Mix(liftKey, Lifts::RideSecondsOf(scene, lift).value_or(0));
             }
         }
+        const auto* clock = Clock::Find(scene);
+        cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&
             cache.LiftKey == liftKey)
             return;
-        Build(scene, cache);
+        Build(scene, cache, at);
         cache.NetworkRevision = network;
         cache.ConstructionRevision = construction;
         cache.Content = fingerprint;

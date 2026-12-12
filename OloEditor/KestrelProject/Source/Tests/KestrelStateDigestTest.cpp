@@ -106,6 +106,7 @@ namespace Kestrel::Tests
                 hasher.WriteU64(0);
             hasher.WriteI64(0);
             hasher.WriteU32(0);
+            hasher.WriteU64(0); // recovered overnight
             hasher.WriteU64(0);
             hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Ledger");
@@ -288,7 +289,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v14@e2a4deb6e1f85318:e1f2a3135f0bcd31");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v14@47cb86619d82215c:4509b491f0ddda49");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

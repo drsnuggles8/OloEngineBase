@@ -185,10 +185,11 @@ at 1k, 5k, 10k and 20k concurrent guests (`min_peak`, checked) and the 50k, 100k
 The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
 then runs 60 steps (one second of engine time, the clock's rate window) at each player speed under the
 editor's 8 000 µs step budget and the speeds' default rates, so every window starts at the busiest hour;
-`metrics.guests.rate` reports the rate the clock achieved and whether it saturated.
+`metrics.guests.rate` reports the rate the clock achieved and whether it saturated, or `null` with
+`rate_status` unavailable when the run ended before a complete rate window.
 
 The report's `metrics.guests` holds the guests present and their peak, by activity, arrivals,
-declines, departures by reason, runs, rides, diversions, reroutes, turned-away queues, revenue against
+declines, departures by reason, the last night's recoveries, runs, rides, diversions, reroutes, turned-away queues, revenue against
 the ledger's `PassSales`, average mood and the network's size; `metrics.guests_by_hour` the guests out
 at each full hour. Invariants within the first day: `guests_conserved` (every arrival is out or left
 for a counted reason), `guest_counts_consistent` (the counts the module keeps as guests change agree

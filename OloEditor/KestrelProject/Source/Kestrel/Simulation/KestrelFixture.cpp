@@ -34,6 +34,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 
 namespace Kestrel
 {
@@ -590,6 +591,9 @@ namespace Kestrel
                                                                                                : Json("arrivals, guests present and departures do not add up");
             u64 riders = 0;
             bool placed = true;
+            // Each guest rider once across every queue and line: a duplicate would
+            // hide a missing one from the total.
+            std::unordered_set<u64> seen;
             if (const auto* lifts = Lifts::Find(scene))
             {
                 for (const Lifts::Lift& lift : lifts->Operated)
@@ -603,6 +607,7 @@ namespace Kestrel
                             if ((id & Lifts::kGuestRiderBit) == 0)
                                 continue;
                             ++riders;
+                            placed = placed && seen.insert(id).second;
                             const auto* guest = Guests::FindGuest(*guests, id);
                             placed = placed && guest && guest->Act == Guests::Activity::WithLift && guest->Where == lift.Id;
                         }
@@ -617,7 +622,7 @@ namespace Kestrel
                                                         : Json("the kept guest counts differ from the records");
             invariants["guests_with_lifts_placed"] = placed && riders == census.WithLifts
                                                          ? Json(true)
-                                                         : Json("a guest rider is missing from its lift, or a lift holds a guest that is elsewhere");
+                                                         : Json("a guest rider is missing from its lift, held twice, or a lift holds a guest that is elsewhere");
             const auto* ledger = Ledger::Find(scene);
             const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
             const i64 passSales = book ? Ledger::Balance(*book, Ledger::Account::PassSales) : -1;
@@ -644,6 +649,7 @@ namespace Kestrel
                 { "left_closing", guests->LeftToday[static_cast<u32>(Guests::Departure::Closing)] },
                 { "left_no_terrain", guests->LeftToday[static_cast<u32>(Guests::Departure::NoTerrain)] },
                 { "recovered", guests->LeftToday[static_cast<u32>(Guests::Departure::Recovered)] },
+                { "recovered_last_night", guests->RecoveredOvernight },
                 { "runs", guests->RunsToday },
                 { "rides", guests->RidesToday },
                 { "diverted", guests->DivertedToday },
@@ -660,9 +666,11 @@ namespace Kestrel
                 metrics["guests"]["rate"] = {
                     { "speed", clock->Pacing.Speed },
                     { "target_rate", clock->Rate.LastTargetRate },
+                    // No complete rate window yet is no measurement, not a rate of zero.
                     { "achieved_rate", clock->Rate.LastRealMicroseconds > 0
-                                           ? static_cast<f64>(clock->Rate.LastSimulatedSeconds) * 1e6 / static_cast<f64>(clock->Rate.LastRealMicroseconds)
-                                           : 0.0 },
+                                           ? Json(static_cast<f64>(clock->Rate.LastSimulatedSeconds) * 1e6 / static_cast<f64>(clock->Rate.LastRealMicroseconds))
+                                           : Json(nullptr) },
+                    { "rate_status", clock->Rate.LastRealMicroseconds > 0 ? "measured" : "unavailable: no complete rate window" },
                     { "saturated", clock->Rate.Saturated },
                     { "saturated_windows", clock->Rate.SaturatedWindows },
                 };

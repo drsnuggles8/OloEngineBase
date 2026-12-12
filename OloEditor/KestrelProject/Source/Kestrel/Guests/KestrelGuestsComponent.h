@@ -117,6 +117,9 @@ namespace Kestrel::Guests
         u64 ConstructionRevision = ~0ull;
         u64 Content = ~0ull;
         u64 LiftKey = ~0ull;
+        // The operating phase of the instant it was last refreshed at: a decision
+        // in another phase (the lifts opened or closed within a tick) refreshes it.
+        u8 Phase = 0xFF;
 
         OloEngine::TArray<u64> NodeIds;  // sorted; a node's dense index is its position
         OloEngine::TArray<u32> OutStart; // CSR of outgoing segments, NodeIds.Num() + 1 entries
@@ -194,6 +197,10 @@ namespace Kestrel
         i64 RevenueToday = 0;
         OLO_SERIALIZE(Skip)
         u32 PeakToday = 0;
+        // Guests still out at the last midnight, recovered by staff then: kept past
+        // that midnight's reset so the day that ended keeps its count.
+        OLO_SERIALIZE(Skip)
+        u64 RecoveredOvernight = 0;
 
         // ── Derived (rebuilt on load, never saved or digested) ───────────────
 
@@ -231,6 +238,8 @@ namespace Kestrel
         // Whether a refusal was already logged. Not state.
         OLO_SERIALIZE(Skip)
         bool RevenueErrorReported = false;
+        OLO_SERIALIZE(Skip)
+        bool StaleSourceReported = false;
         OLO_SERIALIZE(Skip)
         bool ViewErrorReported = false;
     };

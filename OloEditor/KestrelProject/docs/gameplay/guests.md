@@ -36,7 +36,8 @@ once the snowpack (#1737) gives runs a condition and the game says what scenery 
 ## Arrivals and the day pass
 
 An arrival source (`Kestrel.Test.SetGuestArrivals`, the stand-in for #1751's demand) names an access node,
-visitors a day and the skill mix. Visitors arrive evenly over the three hours from the lifts' opening, in
+visitors a day and the skill mix. A source whose node is no longer an access node of the network sells
+nothing (logged once) until it is removed. Visitors arrive evenly over the three hours from the lifts' opening, in
 the ski season only, each at a drawn second within its tick. Every visitor draws the same ten values
 whatever the price. A visitor whose budget is below the day pass (`Kestrel.SetDayPassPrice`, default 500
 minor units) does not come (G-03; `DeclinedToday`); the rest pay, and the pass revenue posts to the
@@ -71,8 +72,9 @@ way at every decision, and dropped when it fails. With no candidate, it heads
 home (`NoTerrain`, or `Closing` after the lifts close).
 
 **Which run toward it.** Among the safe runs leaving the node that bring the guest closer to the target
-(so it never wanders off or loops): the run's fit, minus the detour in minutes, minus 8 points when the
-run holds its capacity (G-07).
+(so it never wanders off or loops), and that at their own timing still reach the lift before it closes
+with a way home from its top: the run's fit, minus the detour in minutes, minus 8 points when the run
+holds its capacity (G-07).
 
 **Diversion and reroute.** A guest keeps its target while it can reach it. At the target's bottom it
 sees the real queue; when that is more than 5 minutes longer than the wait the lift posts, it chooses
@@ -83,11 +85,14 @@ again at its next node (`ReroutedToday`), and a run that closed is never started
 a run when it closes finish it.
 
 **Leaving.** A guest leaves when it has skied its stamina (`Tired`), its mood is below 250 (`Unhappy`), or
-the lifts have closed (`Closing`). It then routes home by the shortest safe way (destination routing,
-G-06), among the ways that still get it home with every lift boarded before closing (the same latest-moment
-table). With no such way, staff bring it back at once
-(`Recovered`, G-14; fees and attribution stay open). At midnight anyone still out is recovered and
-logged; a day visitor never stays the night.
+the lifts have closed (`Closing`). It then routes home (destination routing, G-06): down safe runs
+whenever it can ski home from where it stands, otherwise by the shortest way with lifts among the ways
+that still get it home with every lift boarded before closing (the latest-moment table). Each step
+shortens the way it follows, so it never goes round in circles. With no such way, staff bring it back at
+once (`Recovered`, G-14; fees and attribution stay open). At midnight anyone still out, a guest still
+queuing for or riding a lift that could not clear its queue included, is taken off the lift and recovered
+and logged; that night's count is kept past the reset of the day's figures (`RecoveredLastNight`). A day
+visitor never stays the night.
 
 **Moving.** A run takes its `TravelSeconds` x (1300 - 0.6 x skill) / 1000: beginners 1.3 times as long,
 experts 0.7. A run adds up to 6 mood points, less one per fit point: a run easier than the guest wants
@@ -110,7 +115,7 @@ rider is at the bottom station and makes its own next choice there.
 | command | payload | does |
 |---|---|---|
 | `Kestrel.SetDayPassPrice` | price, minor units | the day pass, 0 to 100,000,000. The seam #1751's pricing sets |
-| `Kestrel.Test.SetGuestArrivals` | access node, visitors a day, beginner and intermediate percent | an arrival source; 0 visitors removes it. Refused for a node that is not an access node, shares above 100 %, more than 1,000,000 a day or more than 256 sources |
+| `Kestrel.Test.SetGuestArrivals` | access node, visitors a day, beginner and intermediate percent | an arrival source; 0 visitors removes it, even after its node is gone. Otherwise refused for a node that is not an access node, shares above 100 %, more than 1,000,000 a day or more than 256 sources |
 
 ## State view
 
@@ -118,13 +123,13 @@ rider is at the bottom station and makes its own next choice there.
 `Present`, `PeakToday`, `Deciding`, `Skiing`, `WithLifts` (queuing or riding), `ArrivedToday`,
 `DeclinedToday`, `LeftTiredToday`, `LeftUnhappyToday`, `LeftClosingToday`, `LeftNoTerrainToday`,
 `RecoveredToday`, `RunsToday`, `RidesToday`, `DivertedToday`, `ReroutedToday`, `TurnedAwayToday`,
-`AverageMood`, `DayPassPrice`, `RevenueToday`, `UnpostedRevenue`. The HUD's guest indicator reads
+`AverageMood`, `DayPassPrice`, `RevenueToday`, `UnpostedRevenue`, `RecoveredLastNight`. The HUD's guest indicator reads
 `Present`. A per-guest view is #1863's and G-12's.
 
 ## Save and digest
 
 The guests are a save-game block (format 1): the price, the next serial, the unposted revenue, today's
-figures, the arrival sources and every guest still out, in ID order. A save from another format, or one
+figures and the last night's recoveries, the arrival sources and every guest still out, in ID order. A save from another format, or one
 this module could not have written (out of order, an ID without the rider bit or beyond the next serial,
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing

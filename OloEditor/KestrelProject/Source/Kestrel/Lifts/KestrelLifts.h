@@ -192,6 +192,14 @@ namespace Kestrel::Lifts
 
     // The lift's state at the scene's current instant.
     [[nodiscard]] Status StatusOf(const OloEngine::Scene& scene, const Lift& lift);
+    // The lift's state at simulated second `at` (a decision instant within the
+    // tick being simulated): the gates are read at `at`.
+    [[nodiscard]] Status StatusAt(const OloEngine::Scene& scene, const Lift& lift, u64 at);
+
+    // Takes a guest rider out of the lift's queue or off its line without a
+    // hand-off (the guests recover a day visitor still with a lift at midnight).
+    // Returns whether the rider was there.
+    bool Release(OloEngine::Scene& scene, u64 lift, u64 rider);
 
     // The rider queues at the lift's bottom station now. Refused (with the reason
     // in outReason) unless the lift is Running.
