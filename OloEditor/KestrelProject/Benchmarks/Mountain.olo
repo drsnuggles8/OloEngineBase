@@ -1,0 +1,57 @@
+Scene: Mountain
+Version: 2
+Entities:
+  - Entity: 173300000000001
+    TagComponent:
+      Tag: Sun
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    DirectionalLightComponent:
+      Direction: [-0.50, -0.77, -0.39]
+      Color: [1, 0.95, 0.86]
+      Intensity: 2.1
+      CastShadows: true
+      MaxShadowDistance: 1800
+    ProceduralSkyComponent:
+      EnableSkybox: true
+      EnableIBL: true
+      CubemapResolution: 128
+  - Entity: 173300000000002
+    TagComponent:
+      Tag: Lift station blockout
+    TransformComponent:
+      Translation: [0, 602, 0]
+      Rotation: [0, 0, 0]
+      Scale: [10, 12, 14]
+    MeshComponent:
+      Primitive: 1
+    MaterialComponent:
+      AlbedoColor: [0.58, 0.18, 0.08]
+      Roughness: 0.78
+      Metallic: 0
+  - Entity: 173300000000003
+    TagComponent:
+      Tag: Slice Valley
+    TransformComponent:
+      Translation: [-5000, 0, -5000]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    TerrainComponent:
+      HeightmapPath: KestrelProject/Assets/Terrain/SliceValley/SliceValley_Height.png
+      WorldSizeX: 10000
+      WorldSizeZ: 10000
+      HeightScale: 1500
+      TessellationEnabled: false
+      AutoMaterial: true
+      SplatmapGenResolution: 1024
+      LayerResolution: 256
+      LayerRules:
+        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, MinSlopeDeg: 0, MaxSlopeDeg: 34, SlopeBlend: 9, Strength: 1 }
+        - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, MinSlopeDeg: 34, MaxSlopeDeg: 90, SlopeBlend: 9, Strength: 1 }
+        - { LayerIndex: 2, MinHeight: 0.60, MaxHeight: 1, HeightBlend: 0.1, MinSlopeDeg: 0, MaxSlopeDeg: 48, SlopeBlend: 8, Strength: 5 }
+      Layers:
+        - { Name: Meadow, BaseColor: [0.20, 0.31, 0.11], Roughness: 0.94, TilingScale: 1200 }
+        - { Name: Rock, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
+        - { Name: Snow, BaseColor: [0.88, 0.91, 0.96], Roughness: 0.71, TilingScale: 1600 }
