@@ -60,8 +60,10 @@ X, south positive Z. Adjacent tiles share one row or column. Decode each grey va
 `h` as `(4h − 1) × HeightScale` above the entity origin. This accommodates valleys
 below the central base and summits above the local height range.
 
-`TerrainStreamer` queues this bounded set once. Workers decode the PNGs. The game
-thread matches the inner edges and corners to the latest central samples before
+`TerrainStreamer` queues this bounded set once. Workers decode the PNGs while the
+central mesh builds. The first view waits for the remaining reads so the skyline
+appears together. This trades startup time for complete coverage on camera cuts.
+The game thread matches the inner edges and corners to the latest central samples before
 upload, and refreshes the adjacent tiles when their source revision changes.
 The full ring stays available across camera cuts. A missing tile produces a load
 error. A failed central load remains unavailable until `Regenerate()` or scene

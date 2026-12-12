@@ -187,8 +187,7 @@ namespace OloEngine::Tests
         RunEditorFrames(m_Camera, 1);
         ASSERT_TRUE(surface.m_Streamer);
         auto streamer = surface.m_Streamer;
-        for (u32 i = 0; i < 120 && streamer->GetLoadingTileCount() > 0; ++i)
-            RunEditorFrames(m_Camera, 1);
+        ASSERT_EQ(streamer->GetLoadingTileCount(), 0u);
         ASSERT_EQ(streamer->GetLoadedTileCount(), 48u);
         EXPECT_FALSE(streamer->GetTile(0, 0));
         const auto south = streamer->GetTile(0, 1);

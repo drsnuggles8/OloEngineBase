@@ -107,6 +107,13 @@ namespace OloEngine
 
         if (m_Centre)
         {
+            // This finite set has no lower-resolution parent to fill a
+            // hole. Overlap decoding with the central mesh build, then
+            // join once before publishing the first view. A poll alone can
+            // leave background tasks queued behind the next frame's work.
+            // No camera movement ever queues more horizon reads.
+            for (const auto& pending : m_PendingLoads)
+                pending.Task.Wait();
             if (m_CentreRevision != m_Centre->GetHeightRevision() && m_Centre->HasCurrentCPUHeights())
             {
                 TArray<Ref<TerrainTile>> ready;
