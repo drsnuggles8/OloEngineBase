@@ -2,7 +2,7 @@
 
 Example:
 
-    python tools/dog-authoring/set_card_tier.py --cell 0.006 \
+    python tools/dog-authoring/set_card_tier.py --cell 0.005 \
         OloEditor/SandboxProject/Assets/Models/Bernese/Bernese.abc
 
 A breed's coat is cooked from its committed archive (Assets/Models/<breed>/<breed>.abc), and every hair

@@ -242,6 +242,8 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-13 | Accepted; owner decision 2026-12-09, delivered by #1993 | [D-13](gameplay/time-and-history.md#d-13) |
 | D-14 | Accepted; owner decision 2026-12-09 | [D-14](validation/production-checkpoints.md#d-14) |
 | D-15 | Accepted; owner decision 2026-12-09, owed by #1733 | [D-15](gameplay/geography.md#d-15) |
+| D-16 | Accepted for now; owner decision 2026-12-11, judged at the CP1 playtest | [D-16](experience/UX.md#d-16) |
+| D-17 | Accepted; owner decision 2026-12-11, settles #2008 | [D-17](experience/UX.md#d-17) |
 | D-18 | Accepted; owner decision 2026-12-11, delivered by #1743 | [D-18](gameplay/economy.md#d-18) |
 | D-19 | Accepted; owner decision 2026-12-11, owed by #2015 after #1745 | [D-19](gameplay/guests-and-networks.md#d-19) |
 

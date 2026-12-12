@@ -35,6 +35,9 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/ScopedGameplayInputCapture.h"
+#include "OloEngine/Feedback/FeedbackClient.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/GameModule/GameTrace.h"
@@ -45,7 +48,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <optional>
@@ -462,6 +467,103 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
         RecordProperty("replay_trace_save", GameTraceToBlob(trace));
         RecordProperty("replay_checkpoints_save", std::to_string(trace.Checkpoints.size()));
+    }
+
+    TEST(KestrelFeedback, ReporterConsumesGameplayKeyEdges)
+    {
+        Input::EndScriptTick();
+        Input::OnKeyAction(Key::Space, true);
+        EXPECT_TRUE(Input::WasKeyPressedSinceScriptTick(Key::Space));
+        {
+            const ScopedGameplayInputCapture reporter;
+            Input::OnKeyAction(Key::Space, true);
+            EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Space));
+        }
+        EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Space));
+        Input::OnKeyAction(Key::Space, true);
+        EXPECT_TRUE(Input::WasKeyPressedSinceScriptTick(Key::Space));
+        Input::EndScriptTick();
+    }
+
+    TEST(KestrelFeedback, UnicodeBlankTextDoesNotEnterTheQueue)
+    {
+        const FeedbackClient client(FreshTempDir("KestrelFeedback.BlankText") / "queue", {});
+        const FeedbackReport report{
+            .Category = "positive",
+            .Text = "\xc2\xa0",
+            .Build = "test-build",
+            .Content = "test-fingerprint",
+            .Attachments = {},
+        };
+        EXPECT_EQ(client.Submit(report).Code, FeedbackResultCode::InvalidReport);
+        EXPECT_EQ(client.Count(), 0);
+    }
+
+    TEST(KestrelFeedback, PersistsReviewedTraceAndRetriesOverVerifiedHttps)
+    {
+        const auto& trace = FoundationTrace();
+        const auto blob = GameTraceToBlob(trace);
+        auto bytes = Ref<FeedbackBytes>::Create();
+        bytes->Data.Append(reinterpret_cast<const u8*>(blob.data()), static_cast<i32>(blob.size()));
+        auto report = FeedbackReport{
+            .Category = "positive",
+            .Text = "Synthetic feedback fixture",
+            .Build = FString(trace.BuildId),
+            .Content = FString(trace.ContentFingerprint),
+            .Attachments = {
+                { "trace", bytes, true, true },
+                { "log", bytes, false, true } },
+            .DiagnosticsConsented = true,
+        };
+        const auto directory = FreshTempDir("KestrelFeedback.OfflineRetry") / "queue";
+        const FeedbackClient offline(directory, {});
+        const auto queued = offline.Submit(report);
+        ASSERT_EQ(queued.Code, FeedbackResultCode::Queued) << *queued.Message;
+        EXPECT_EQ(queued.Pending, 1);
+        // A loop, not std::ranges::find_if: a temporary directory_iterator is an rvalue range, so
+        // find_if returns std::ranges::dangling, which libstdc++ refuses to dereference.
+        const auto firstJson = [](const std::filesystem::path& queueDirectory) -> std::filesystem::path
+        {
+            for (const auto& file : std::filesystem::directory_iterator(queueDirectory))
+            {
+                if (file.path().extension() == ".json")
+                    return file.path();
+            }
+            return {};
+        };
+        const auto entry = firstJson(directory);
+        ASSERT_FALSE(entry.empty());
+        std::ifstream pending(entry, std::ios::binary);
+        const auto wire = Json::parse(pending);
+        pending.close();
+        ASSERT_EQ(wire["attachments"].size(), 1u);
+        EXPECT_EQ(wire["attachments"][0]["kind"], "trace");
+
+        report.DiagnosticsConsented = false;
+        const auto withoutDiagnostics = FreshTempDir("KestrelFeedback.WithoutDiagnostics") / "queue";
+        ASSERT_EQ(FeedbackClient(withoutDiagnostics, {}).Submit(report).Code, FeedbackResultCode::Queued);
+        const auto strippedEntry = firstJson(withoutDiagnostics);
+        ASSERT_FALSE(strippedEntry.empty());
+        std::ifstream stripped(strippedEntry, std::ios::binary);
+        EXPECT_TRUE(Json::parse(stripped)["attachments"].empty());
+
+        const auto origin = Env::Get("OLO_FEEDBACK_TEST_ORIGIN");
+        const auto ca = Env::Get("OLO_FEEDBACK_TEST_CA");
+        if (!origin || !ca)
+            return; // The fixture driver runs this same case with the two live HTTPS checks.
+        const FeedbackClient untrusted(directory, { FString(*origin), {} });
+        EXPECT_EQ(untrusted.Retry().Code, FeedbackResultCode::Queued);
+        EXPECT_EQ(untrusted.Count(), 1);
+        const FeedbackClient online(directory, { FString(*origin), *ca });
+        const auto delivered = online.Retry();
+        ASSERT_EQ(delivered.Code, FeedbackResultCode::Delivered) << *delivered.Message;
+        EXPECT_EQ(online.Count(), 0);
+
+        report.Attachments[0].Kind = "unknown";
+        report.DiagnosticsConsented = true;
+        const auto rejected = online.Submit(report);
+        EXPECT_EQ(rejected.Code, FeedbackResultCode::InvalidReport) << *rejected.Message;
+        EXPECT_EQ(online.Count(), 0);
     }
 
     // The negative control: a divergence injected before one checkpoint is

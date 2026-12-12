@@ -1,8 +1,9 @@
 #!/bin/sh
 # ccache-pch-launcher.sh <ccache> <compiler> <args...>
 #
-# Compiler launcher that runs every compile through ccache unchanged, EXCEPT a compile
-# that PRODUCES a precompiled header, which it runs with ccache's base_dir cleared.
+# Compiler launcher that runs every compile through ccache unchanged, except a compile
+# that produces a precompiled header. For those, clear ccache's base_dir and use
+# dependency mode with a fresh cache namespace for GCC.
 # Wired up by cmake/CompilerCache.cmake; issue #1460 has the failure it prevents.
 #
 # Why only the PCH, and why base_dir. base_dir makes two checkouts at different
@@ -13,8 +14,8 @@
 # a second copy of each `#pragma once` header -- "redefinition of 'ArraySize'", with the
 # previous definition in the OTHER slot's checkout.
 #
-# The key collision is the non-obvious part. ccache never serves a PCH from preprocessor
-# mode, only from direct mode, and each slot's direct-mode manifest entry is private to
+# The key collision is the non-obvious part. For Clang, ccache serves a PCH only from
+# direct mode, and each slot's direct-mode manifest entry is private to
 # it (it hashes cmake_pch.hxx, whose #include line is absolute). But the RESULT key is
 # computed from the preprocessed output, which base_dir makes root-independent, so both
 # slots store their .pch under ONE result key and each overwrites the other's. Slot 1's
@@ -26,18 +27,31 @@
 #
 # `CCACHE_BASEDIR=` (set, empty) rather than `unset`: an empty environment value also
 # overrides a base_dir set in ccache.conf; unset would let the file's value through.
+#
+# GCC can also serve a .gch from preprocessor mode. A header can change its source
+# bytes without changing its preprocessed output, so GCC can re-read a changed
+# #pragma once header already in the cached PCH and emit duplicate definitions
+# (#2011, ccache/ccache#1615). CMake's -MD gives ccache dependency mode the full
+# header contents. A new namespace skips old manifest entries that already point at
+# stale .gch files.
 
 ccache="$1"
 shift
 
+header_input=no
 for arg in "$@"; do
     case "$arg" in
-        # clang's PCH action (CMake passes it as `-Xclang -emit-pch`), and GCC's
-        # header-as-input language, which is how GCC produces a .gch.
-        -emit-pch | c-header | c++-header | -xc-header | -xc++-header)
+        -emit-pch)
             CCACHE_BASEDIR= exec "$ccache" "$@"
+            ;;
+        c-header | c++-header | -xc-header | -xc++-header)
+            header_input=yes
             ;;
     esac
 done
+
+if [ "$header_input" = yes ]; then
+    CCACHE_BASEDIR= CCACHE_DEPEND=1 CCACHE_NAMESPACE=olo-gcc-pch-depend-v1 exec "$ccache" "$@"
+fi
 
 exec "$ccache" "$@"

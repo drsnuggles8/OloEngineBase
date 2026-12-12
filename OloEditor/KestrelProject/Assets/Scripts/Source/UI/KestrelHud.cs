@@ -56,6 +56,19 @@ namespace Kestrel.UI
         private IResortStateView m_View;
         private IResortCommands m_Commands;
         private StrategyBuildMode m_BuildMode;
+        private KestrelBuildDock m_Dock;
+        private int m_DockLookUpAt = -60;
+        private bool m_MenuWasOpen;
+
+        // Retried while missing, at most once a second: a scene without a dock must not
+        // pay a name search every frame, and a dock that starts late is still found.
+        private void FindDock()
+        {
+            if (m_Dock != null || m_UpdateCount - m_DockLookUpAt < 60)
+                return;
+            m_DockLookUpAt = m_UpdateCount;
+            m_Dock = FindEntityByName("Build Dock")?.As<KestrelBuildDock>();
+        }
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private ResearchPanel m_Research; // #1752
@@ -156,14 +169,31 @@ namespace Kestrel.UI
 
             ++m_UpdateCount;
             m_Resort.Refresh();
-            // One contextual panel at a time: opening research closes the advance
-            // dialog, and the reverse.
+            // One contextual panel at a time: opening research, the advance dialog or
+            // the build menu (KestrelBuildDock) closes the other two.
             bool advanceWasOpen = m_Advance.IsOpen;
             HandleAdvanceInput();
-            if (!advanceWasOpen && m_Advance.IsOpen)
+            bool advanceOpened = !advanceWasOpen && m_Advance.IsOpen;
+            if (advanceOpened)
                 m_Research.Close();
-            if (m_Research.Update() && m_Advance.IsOpen)
+            bool researchOpened = m_Research.Update();
+            if (researchOpened && m_Advance.IsOpen)
                 m_Advance.Close();
+            FindDock();
+            if (m_Dock != null)
+            {
+                bool menuOpened = m_Dock.IsMenuOpen && !m_MenuWasOpen;
+                if (menuOpened)
+                {
+                    m_Research.Close();
+                    m_Advance.Close();
+                }
+                else if ((advanceOpened || researchOpened) && m_Dock.IsMenuOpen)
+                {
+                    m_Dock.SetMenuOpen(false);
+                }
+                m_MenuWasOpen = m_Dock.IsMenuOpen;
+            }
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
             HandlePanelInput();
@@ -185,6 +215,9 @@ namespace Kestrel.UI
         /// there neither places a building nor selects a lift.</summary>
         public bool IsPointerOverHud(Vector2 cursor, Vector2 viewport)
         {
+            FindDock();
+            if (m_Dock != null && m_Dock.IsPointerOver(cursor, viewport))
+                return true;
             if (CanvasRect.Contains(m_Bar, cursor, viewport, s_Reference) ||
                 CanvasRect.Contains(m_Speed, cursor, viewport, s_Reference))
                 return true;

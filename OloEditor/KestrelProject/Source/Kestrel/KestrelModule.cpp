@@ -8,6 +8,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelFixture.h"
@@ -42,6 +43,8 @@ namespace OloEngine
         Kestrel::PisteNetwork::RegisterNetwork(registry);
         Kestrel::GeoReference::Register(registry);
         Kestrel::Weather::Register(registry);
+        // Map overlays: presentation that reads the state above (#1754).
+        Kestrel::Overlays::Register(registry);
         registry.SetWorldStart([](Scene& scene)
                                {
                                    Kestrel::Construction::StartWorld(scene);

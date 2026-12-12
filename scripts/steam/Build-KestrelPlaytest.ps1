@@ -28,15 +28,28 @@ $buildLog = Join-Path $candidate 'package-build.log'
 $registry = Join-Path $repo 'OloEditor/KestrelProject/AssetRegistry.oar'
 $registryBefore = (Get-FileHash -LiteralPath $registry).Hash
 
-Push-Location (Join-Path $repo 'OloEditor')
+$start = [Diagnostics.ProcessStartInfo]::new()
+$start.FileName = $editor
+$start.WorkingDirectory = Join-Path $repo 'OloEditor'
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.EnvironmentVariables['OLO_LOG_FILE'] = $buildLog
+foreach ($argument in @("--build-game=$candidate", '--project', 'KestrelProject/Kestrel.oloproj', '--scene', 'Scenes/KestrelShell.olo')) {
+    $start.ArgumentList.Add($argument)
+}
+
+# The Windows-subsystem editor can return control to PowerShell while the cook is still running.
+$process = [Diagnostics.Process]::Start($start)
 try {
-    & $editor "--build-game=$candidate" --project KestrelProject/Kestrel.oloproj --scene Scenes/KestrelShell.olo *> $buildLog
-    if ($LASTEXITCODE -ne 0) {
-        Get-Content -LiteralPath $buildLog -Tail 30
-        throw "GameBuildPipeline failed (see $buildLog)."
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) {
+        if (Test-Path -LiteralPath $buildLog) {
+            Get-Content -LiteralPath $buildLog -Tail 30
+        }
+        throw "GameBuildPipeline exited with $($process.ExitCode) (see $buildLog)."
     }
 } finally {
-    Pop-Location
+    $process.Dispose()
 }
 
 if ((Get-FileHash -LiteralPath $registry).Hash -ne $registryBefore) {

@@ -62,7 +62,7 @@ namespace Kestrel
         private uint[] m_Undo, m_Redo;
         private ulong m_HistoryVersion;
         private readonly Dictionary<ulong, string> m_Names = new Dictionary<ulong, string>();
-        private ulong m_ContentRevision;
+        private ulong m_CatalogGeneration;
         private int m_Count;
 
         public long Version { get; private set; }
@@ -95,11 +95,12 @@ namespace Kestrel
                 if (GameState.ReadColumn(History, "Redo", ref m_Redo) == 0)
                     m_Redo = null;
             }
-            if (m_ContentRevision != catalog.Revision)
+            // Every load, an unlock's included: names come from every defined building.
+            if (m_CatalogGeneration != catalog.Generation)
             {
-                m_ContentRevision = catalog.Revision;
+                m_CatalogGeneration = catalog.Generation;
                 m_Names.Clear();
-                foreach (BuildingDefinition building in catalog.Buildings)
+                foreach (BuildingDefinition building in catalog.Defined)
                     m_Names[building.Reference] = building.Name;
                 ++Version;
             }

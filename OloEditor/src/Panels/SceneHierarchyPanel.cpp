@@ -10999,6 +10999,10 @@ namespace OloEngine
                 component.m_Size.z = glm::max(component.m_Size.z, kMinDecalAxis);
                 ImGui::DragFloat("Fade Distance##Decal", &component.m_FadeDistance, 0.01f, 0.0f, 10.0f, "%.2f");
                 ImGui::SliderFloat("Normal Threshold##Decal", &component.m_NormalAngleThreshold, 0.0f, 1.0f, "%.2f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Covers only surfaces facing the projection axis (the box's Y):\n"
+                                      "the cosine between surface normal and axis must reach this.\n"
+                                      "0 covers every surface; 0.5 skips surfaces turned more than 60 degrees away.");
 
                 // Deferred G-Buffer target channel.
                 static const char* kDecalModes[] = { "Albedo", "Normal", "RMA", "Emissive" };

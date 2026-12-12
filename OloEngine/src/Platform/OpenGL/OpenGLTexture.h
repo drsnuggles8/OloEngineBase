@@ -47,6 +47,9 @@ namespace OloEngine
         }
 
         void SetData(void* data, u32 size) override;
+        // Checked: false when the texture has no storage (its allocation failed at
+        // creation) or the upload or mip generation raised a GL error.
+        [[nodiscard]] bool TrySetData(void* data, u32 size) override;
         void SubImage(u32 x, u32 y, u32 width, u32 height, const void* data, u32 dataSize) override;
         void RegenerateMips() override;
         void SetAlphaCoverageCutoff(f32 cutoff) override;
