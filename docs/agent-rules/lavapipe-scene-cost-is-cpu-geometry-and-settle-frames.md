@@ -7,8 +7,8 @@ said it would be, and most of it bought nothing any assertion read:
 1. **Profile per pass, synchronously.** Wait for the device to go idle after each frame and print
    `GPUPassTimerPool::GetLastFrameTimings()`, sub-passes included. Lavapipe executes a frame on
    its queue thread after `SwapBuffers` returns, so a wall clock around the tick measures nothing;
-   a readback blocks behind every queued frame, and `VulkanOneShot`'s 10 s fence-wait timeout then
-   logs `fence wait failed (VkResult 2)` with no fault behind it.
+   a readback blocks behind every queued frame, and `VulkanOneShot` then warns that the submission
+   "outlasted the 10 s fence wait" with no fault behind it (an error before #1905).
 2. **Expect geometry, not pixels.** Lavapipe shades vertices and tessellation on the CPU. Halving
    the shadow-map resolution or the foliage density left a meadow frame's cost unchanged; the
    cost was a flat terrain drawn six times a frame (prepass, colour, four cascades), the woodland's
