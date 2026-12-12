@@ -1174,9 +1174,9 @@ namespace Kestrel::Tests
         constexpr u32 kUnversioned = 0;
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 4 },
+            { "KestrelConstructionComponent", 5 },
             { "KestrelGeoReferenceComponent", kUnversioned },
-            { "KestrelLedgerComponent", 3 },
+            { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
@@ -1184,7 +1184,7 @@ namespace Kestrel::Tests
             { "KestrelSimulationComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 1u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 2u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;
