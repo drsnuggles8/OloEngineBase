@@ -315,6 +315,23 @@ namespace OloEngine
         // "the terrain looks odd on slopes" bug rather than an obvious one.
         constexpr f32 kTerrainTriplanarSharpness = 8.0f;
 
+        void PinTerrainFields(Scene& scene)
+        {
+            // Also runs when a headless client steps directly, before any
+            // application, renderer, physics scene or game module exists.
+            for (auto [entity, terrain] : scene.GetAllEntitiesWith<TerrainComponent>().each())
+            {
+                if (!terrain.m_StreamingEnabled && !terrain.m_TerrainData && terrain.m_HeightmapPath.ends_with(".terrain.json"))
+                {
+                    terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
+                    // Pin failure too. A missing field has zero samples until
+                    // Regenerate clears it, just as on the editor load path.
+                    if (!terrain.m_TerrainData)
+                        terrain.m_TerrainData = Ref<TerrainData>::Create();
+                }
+            }
+        }
+
         // Share the centre's layers, but never its splatmap or VT address.
         // Each tile owns only two small weight maps. Extend rules that
         // touch an endpoint to the signed horizon's full height range.
@@ -1902,6 +1919,7 @@ namespace OloEngine
         // Edges latched while nothing ran scripts (edit mode) belong to no tick.
         EndScriptInputTick();
         m_IsRunning = true;
+        PinTerrainFields(*this);
         PinGameContent();
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
@@ -4268,6 +4286,7 @@ namespace OloEngine
     {
         TGuardValue<bool> inTick(m_InRuntimeTick, true);
         // A headless harness can step a scene without starting the app lifecycle.
+        PinTerrainFields(*this);
         if (!m_IsRunning)
             PinGameContent();
         PerformanceProfiler* perfProfiler = nullptr;
@@ -4339,6 +4358,7 @@ namespace OloEngine
     void Scene::OnUpdateRuntimeFixed(Timestep const frameTs, f32 const fixedDt)
     {
         TGuardValue<bool> inTick(m_InRuntimeTick, true);
+        PinTerrainFields(*this);
         if (!m_IsRunning)
             PinGameContent();
 
@@ -5092,19 +5112,6 @@ namespace OloEngine
 
     void Scene::PinGameContent()
     {
-        // Also runs when a headless client steps directly, before any
-        // application, renderer, physics scene or game module exists.
-        for (auto [entity, terrain] : m_Registry.view<TerrainComponent>().each())
-        {
-            if (!terrain.m_StreamingEnabled && !terrain.m_TerrainData && terrain.m_HeightmapPath.ends_with(".terrain.json"))
-            {
-                terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
-                // Pin failure too. A missing field has zero samples until
-                // Regenerate clears it, just as on the editor load path.
-                if (!terrain.m_TerrainData)
-                    terrain.m_TerrainData = Ref<TerrainData>::Create();
-            }
-        }
         if (m_GameState && m_GameState->Content)
             return;
         if (const auto* module = GameModuleHost::GetActive(); module && !module->GetContentTypes().empty())
@@ -15671,6 +15678,7 @@ namespace OloEngine
                                                                                          bool horizon)
                         {
                             const bool useTess = !horizon && terrain.m_TessellationEnabled;
+                            const bool fixedRecipeMesh = horizon || (!useTess && terrainData && terrainData->GetRecipe());
                             if (!chunkMgr.IsBuilt())
                             {
                                 return;
@@ -15887,7 +15895,7 @@ namespace OloEngine
                             else
                             {
                                 terrainUBOData.TessFactors = glm::vec4(1.0f);
-                                if (horizon)
+                                if (fixedRecipeMesh)
                                     terrainUBOData.TessFactors2.y = -1.0f; // fixed mesh plus snow, including shared border posts
                                 terrainUBOData.TessFactors2.w = 1.0f;
                                 TArray<const TerrainChunk*> visibleChunks;
@@ -15937,7 +15945,7 @@ namespace OloEngine
                                 shadowUBO.PatchMorph = glm::vec4(0.0f);
                                 shadowUBO.TessFactors = glm::vec4((useTess && snowDisplaces) ? 4.0f : 1.0f);
                                 shadowUBO.TessFactors2 = glm::vec4(0.0f, useTess ? 0.0f : 1.0f, 0.0f, 1.0f);
-                                if (horizon)
+                                if (fixedRecipeMesh)
                                     shadowUBO.TessFactors2.y = -1.0f;
                                 const auto sourceRange = terrainData ? terrainData->GetHeightRange() : std::optional<glm::vec2>{ glm::vec2(0.0f, 1.0f) };
                                 const auto heightRange = sourceRange.value_or(glm::vec2(0.0f)) * heightScale;

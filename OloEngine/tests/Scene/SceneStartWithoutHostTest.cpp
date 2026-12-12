@@ -22,11 +22,46 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
 
+#include <filesystem>
+
 namespace OloEngine::Tests
 {
+    TEST(SceneStartWithoutHost, RegenerationRepinsTheFieldOnBothRunningHeadlessTicks)
+    {
+        LuaScriptEngine::Init();
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        auto& surface = scene->CreateEntity("Massif").AddComponent<TerrainComponent>();
+        surface.m_HeightmapPath = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) /
+                                   "KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json")
+                                      .string();
+        surface.m_WorldSizeX = surface.m_WorldSizeZ = 10000.0f;
+        surface.m_HeightScale = 1500.0f;
+        surface.m_CollisionEnabled = false;
+        scene->OnRuntimeStart();
+        EXPECT_TRUE(scene->IsRunning());
+        const auto checkSurface = [&]()
+        {
+            const TerrainGroundSampler ground(*scene);
+            EXPECT_NEAR(ground.HeightAt(5000, 5000).value_or(-1), 601.58f, 0.02f);
+            EXPECT_GT(ground.SlopeDegreesAt(5000, 5000).value_or(-1), 0.0f);
+            EXPECT_FALSE(surface.m_Streamer);
+        };
+        checkSurface();
+        const Timestep step{ 1.0f / 60.0f };
+        surface.Regenerate();
+        scene->OnUpdateRuntime(step);
+        checkSurface();
+        surface.Regenerate();
+        scene->OnUpdateRuntimeFixed(step, 1.0f / 60.0f);
+        checkSurface();
+        scene->OnRuntimeStop();
+    }
+
     TEST(SceneStartWithoutHost, AScriptedSceneStartsTicksAndStopsWithNoApplicationOrCSharpEngine)
     {
         if (Application::TryGet() != nullptr)

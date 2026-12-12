@@ -21,7 +21,8 @@ A 4096² array would cost 64 MiB without adding source detail. Revisit this choi
 #1855 needs narrower authorable grades or a finer survey becomes available.
 
 The simulation uses the resident field for both height and slope (G-17, EXP-17 and AUD-18).
-`Scene::PinGameContent` pins the recipe field on startup or the first headless step. A server needs no
+`PinTerrainFields` pins the recipe field on startup or the first headless step,
+and again before the next simulation step after regeneration. A server needs no
 GPU. `TerrainGroundSampler::HeightAt` and `SlopeDegreesAt` return empty outside the
 field. Within a batch both queries use the same samples and transforms. The horizon
 supplies no gameplay, picking or collision surface. `Scene::CpuTerrainHeights` defaults
