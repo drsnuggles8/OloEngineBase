@@ -330,7 +330,10 @@ namespace OloEngine
                         terrain.m_TerrainData = Ref<TerrainData>::Create();
                     // A reset can replace the samples without moving the
                     // entity. Reconcile collision even if its pose is unchanged.
-                    collisionFrames.erase(entity);
+                    // A disabled collider still needs its placement for
+                    // SyncTerrainCollisionFrames to tear down the old body.
+                    if (terrain.m_CollisionEnabled)
+                        collisionFrames.erase(entity);
                     collisionRetries.erase(entity);
                 }
             }

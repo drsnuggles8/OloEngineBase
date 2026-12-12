@@ -173,6 +173,12 @@ TEST_F(LuaDrivesTerrainRegenerationTest, ASecondFixedTickSeesTheRegeneratedRecip
     const TerrainGroundSampler ground(GetScene());
     EXPECT_NEAR(ground.HeightAt(5000, 5000).value_or(-1), 601.58f, 0.02f);
     EXPECT_NEAR(hitHeight(), 601.58f, 1.0f);
+
+    terrain.m_CollisionEnabled = false;
+    terrain.Regenerate();
+    GetScene().OnUpdateRuntimeFixed(Timestep{ dt }, dt);
+    EXPECT_LT(hitHeight(), 0.0f) << "disabled terrain retained its old body";
+    EXPECT_NEAR(TerrainGroundSampler(GetScene()).HeightAt(5000, 5000).value_or(-1), 601.58f, 0.02f);
 }
 
 TEST_F(LuaDrivesTerrainRegenerationTest, LuaSetsSeedAndRegeneratesChangingTheHeightField)
