@@ -583,6 +583,10 @@ namespace OloEngine
 		internal static extern bool SaveGame_DeleteSave(string slotName);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern bool SaveGame_ValidateSave(string slotName);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int SaveGame_GetLastLoadFailureResult();
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string SaveGame_GetLastLoadFailureMessage();
 		#endregion
 
 		#region BehaviorTreeComponent

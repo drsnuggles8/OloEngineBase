@@ -129,8 +129,9 @@ namespace Kestrel
             FeedbackPreview preview;
             preview.Summary = FileSummary(*file, bytes->Data.Num());
             preview.Text = FString(std::format("Shares the complete local save, including resort state and player-entered names.\n"
-                                               "Display name: {}\nScene: {}\nSaved entities: {}\nSave format: {}",
-                                               metadata.DisplayName, metadata.SceneName, metadata.EntityCount, header.FormatVersion));
+                                               "Display name: {}\nScene: {}\nSaved entities: {}\nSave format: {}\nKESTREL save version: {}",
+                                               metadata.DisplayName, metadata.SceneName, metadata.EntityCount, header.FormatVersion,
+                                               header.GameModuleSaveVersion));
             preview.Bytes = std::move(bytes);
             return preview;
         }

@@ -173,6 +173,22 @@ namespace OloEngine
         return std::format("{}-v{}:{:016x}", Scheme, Version, Value);
     }
 
+    void GameModuleRegistry::SetSaveVersion(u32 version)
+    {
+        if (version == 0)
+        {
+            RecordError("a save version must be at least 1");
+            return;
+        }
+        if (m_SaveVersionSet)
+        {
+            RecordError("the save version is set twice; a module has one");
+            return;
+        }
+        m_SaveVersion = version;
+        m_SaveVersionSet = true;
+    }
+
     void GameModuleRegistry::SetStateDigest(GameStateDigestFn digest)
     {
         if (!digest)

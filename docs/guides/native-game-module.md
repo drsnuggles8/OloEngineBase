@@ -236,6 +236,30 @@ so adjacent values cannot be re-split, and hashes with XXH64 (`Hash::XXH64`, che
 reference values). Which state is covered, in which order, is the game's definition. KESTREL's is
 [deterministic-core.md](../../OloEditor/KestrelProject/docs/validation/deterministic-core.md).
 
+### Save version
+
+A module versions its saves with one number, `registry.SetSaveVersion(n)` (1 when never set),
+bumped once per change to the layout of any save block it writes. A save records the module's name
+and save version twice: in the file header (`GameModuleHash`, `GameModuleSaveVersion`, and
+`GameContentHash` for the content the world is pinned to), so the load
+list shows an incompatible save and why without reading the payload, and at the head of the payload,
+with the module's state digest. Loading:
+
+- **Another module, or another save version, is refused before anything is restored.** There are no
+  migrations ([binary-format-versioning.md](../agent-rules/binary-format-versioning.md)).
+- **The restored state must reproduce the saved digest, when the module registers one.** A module
+  without a state digest saves none, and its loads skip this check. It is computed on the staged world before
+  the commit, so a mismatch is refused with the scene untouched and both digests in the log.
+- **A refused save is backed up** to `Saves/Incompatible/<slot>-<crc32>.olosave` before anything can
+  overwrite it, and `SaveGameManager::GetLastLoadFailure()` holds a message for the player that names
+  the versions and the copy (scripts: `SaveGame.LastLoadFailureMessage`, Lua
+  `SaveGame.GetLastLoadFailure()`). A save about to overwrite a file this build cannot load backs
+  that file up first, and is refused if the copy cannot be made. A file whose header matches the new
+  save (same module, save version and content: an older state of the same world) needs no copy, so a
+  world pinned to content the project no longer offers ([D-1](../../OloEditor/KestrelProject/docs/content/modding-and-sharing.md#d-1))
+  does not copy its previous save on every autosave; saving it logs that it loads only where its
+  content is present.
+
 ### Content definitions
 
 A module declares its gameplay definition types with `registry.SetContentScheme("<game>-content")` and
