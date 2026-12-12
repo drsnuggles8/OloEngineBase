@@ -275,7 +275,7 @@ void main()
     float meshHeight = interpolate3(tc_Position[0], tc_Position[1], tc_Position[2]).y;
     vec3 meshNormal = normalize(interpolate3(tc_Normal[0], tc_Normal[1], tc_Normal[2]));
     pos.y = oloTerrainDisplacedHeight(sampledHeight, snowDisplacement, meshHeight, morphFactor);
-    nrm = normalize(mix(nrm, meshNormal, morphFactor));
+    nrm = normalize(mix(nrm, meshNormal, abs(morphFactor)));
 
     vec4 worldPos = instances[0].Transform * vec4(pos, 1.0);
     v_WorldPos = worldPos.xyz;

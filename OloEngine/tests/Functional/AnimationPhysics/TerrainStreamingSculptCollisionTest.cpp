@@ -31,6 +31,7 @@
 // =============================================================================
 
 #include "Functional/FunctionalTest.h"
+#include "TestTempDir.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/TerrainGround.h"
@@ -330,6 +331,30 @@ TEST_F(TerrainSculptCollisionTest, BothHeadlessEntryPointsPinRecipeHeightsBefore
         EXPECT_NEAR(ground.HeightAt(5000, 5000).value_or(-1), 601.58f, 0.02f);
         EXPECT_GT(ground.SlopeDegreesAt(5000, 5000).value_or(-1), 0.0f);
     }
+}
+
+TEST_F(TerrainSculptCollisionTest, MissingRecipeStaysUnavailableUntilRegeneration)
+{
+    auto scene = Scene::Create();
+    scene->SetRenderingEnabled(false);
+    auto& terrain = scene->CreateEntity("Missing field").AddComponent<TerrainComponent>();
+    terrain.m_HeightmapPath = Tests::TempFile("missing.terrain.json").string();
+    terrain.m_CollisionEnabled = false;
+    const Timestep step{ 1.0f / 60.0f };
+    scene->OnUpdateRuntime(step);
+    const auto unavailable = terrain.m_TerrainData;
+    ASSERT_TRUE(unavailable);
+    EXPECT_EQ(unavailable->GetResolution(), 0u);
+    scene->OnUpdateRuntime(step);
+    EXPECT_EQ(unavailable.Raw(), terrain.m_TerrainData.Raw());
+    EXPECT_TRUE(TerrainGroundSampler(*scene).IsEmpty());
+    terrain.m_HeightmapPath = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) /
+                               "KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json")
+                                  .string();
+    terrain.Regenerate();
+    scene->OnUpdateRuntime(step);
+    ASSERT_TRUE(terrain.m_TerrainData);
+    EXPECT_EQ(terrain.m_TerrainData->GetResolution(), 1025u);
 }
 
 TEST_F(TerrainSculptCollisionTest, GameplayEditUpdatesTheResidentFieldAndCollisionWithoutRendering)

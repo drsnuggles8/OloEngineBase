@@ -458,6 +458,8 @@ namespace OloEngine::Tests
         ASSERT_EQ(pixels.size(), 8u * 8u * 4u);
         for (sizet i = 0; i < pixels.size(); i += 4)
         {
+            // Left half uses the centre's sampled height and right half
+            // the horizon fan's explicit height at the same snowy post.
             EXPECT_NEAR(pixels[i], 12.0f, 1e-4f);
             EXPECT_NEAR(pixels[i + 1], 8.0f, 1e-4f);
             EXPECT_NEAR(pixels[i + 2], 4.0f, 1e-4f);

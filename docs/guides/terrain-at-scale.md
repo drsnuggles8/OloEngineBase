@@ -64,7 +64,9 @@ below the central base and summits above the local height range.
 thread matches the inner edges and corners to the latest central samples before
 upload, and refreshes the adjacent tiles when their source revision changes.
 The full ring stays available across camera cuts. A missing tile produces a load
-error. Package staging follows all tile references and the licence notice. The
+error. A failed central load remains unavailable until `Regenerate()` or scene
+reload, avoiding a file read every headless tick. Package staging follows all
+tile references and the licence notice. The
 source GeoTIFFs are only needed for regeneration.
 
 ## Rendering
@@ -81,6 +83,8 @@ The four adjacent tiles split just their border triangles
 to match, so even an edit halfway between coarse posts stays visible. Height filtering
 follows projected spacing continuously and uses the exact border posts at the rim.
 Each distant tile draws one fixed mesh.
+Fixed-mesh draws add the snow clipmap offset to their explicit heights so the
+shared posts still coincide under snow, in both colour and shadow draws.
 Shadow cascades retain independent caster culling including off-camera terrain.
 The strategy benchmark uses a 10 px quad target and a 1,800 m directional
 shadow range with a cascade split lambda of 0.8.

@@ -3079,6 +3079,9 @@ namespace OloEngine
         {
             return false;
         }
+        if (source == TerrainHeightSource::PreferBuilt && terrain.m_TerrainData &&
+            terrain.m_TerrainData->GetResolution() == 0 && terrain.m_HeightmapPath.ends_with(".terrain.json"))
+            return false;
         if (source == TerrainHeightSource::PreferBuilt && terrain.m_TerrainData && terrain.m_TerrainData->GetResolution() > 0)
         {
             outResolution = terrain.m_TerrainData->GetResolution();
@@ -5094,7 +5097,13 @@ namespace OloEngine
         for (auto [entity, terrain] : m_Registry.view<TerrainComponent>().each())
         {
             if (!terrain.m_StreamingEnabled && !terrain.m_TerrainData && terrain.m_HeightmapPath.ends_with(".terrain.json"))
+            {
                 terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
+                // Pin failure too. A missing field has zero samples until
+                // Regenerate clears it, just as on the editor load path.
+                if (!terrain.m_TerrainData)
+                    terrain.m_TerrainData = Ref<TerrainData>::Create();
+            }
         }
         if (m_GameState && m_GameState->Content)
             return;
@@ -15879,7 +15888,7 @@ namespace OloEngine
                             {
                                 terrainUBOData.TessFactors = glm::vec4(1.0f);
                                 if (horizon)
-                                    terrainUBOData.TessFactors2.y = 1.0f; // fixed grid, exact shared border posts
+                                    terrainUBOData.TessFactors2.y = -1.0f; // fixed mesh plus snow, including shared border posts
                                 terrainUBOData.TessFactors2.w = 1.0f;
                                 TArray<const TerrainChunk*> visibleChunks;
                                 chunkMgr.GetVisibleChunks(tileCull.ViewFrustum, visibleChunks);
@@ -15928,6 +15937,8 @@ namespace OloEngine
                                 shadowUBO.PatchMorph = glm::vec4(0.0f);
                                 shadowUBO.TessFactors = glm::vec4((useTess && snowDisplaces) ? 4.0f : 1.0f);
                                 shadowUBO.TessFactors2 = glm::vec4(0.0f, useTess ? 0.0f : 1.0f, 0.0f, 1.0f);
+                                if (horizon)
+                                    shadowUBO.TessFactors2.y = -1.0f;
                                 const auto sourceRange = terrainData ? terrainData->GetHeightRange() : std::optional<glm::vec2>{ glm::vec2(0.0f, 1.0f) };
                                 const auto heightRange = sourceRange.value_or(glm::vec2(0.0f)) * heightScale;
                                 const f32 minHeight = std::min(heightRange.x, heightRange.y);
