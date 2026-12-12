@@ -6,7 +6,9 @@
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
+#include <array>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace OloEngine
@@ -19,37 +21,76 @@ namespace OloEngine
 namespace Kestrel::Construction
 {
     inline constexpr Ledger::BookKey kBook{ 1, 1 };
-    inline constexpr std::string_view kPlace = "Kestrel.PlaceBuilding";
+    inline constexpr std::string_view kPlace = "Kestrel.PlaceConstruction";
     inline constexpr std::string_view kUndo = "Kestrel.UndoConstruction";
     inline constexpr std::string_view kRedo = "Kestrel.RedoConstruction";
     inline constexpr std::string_view kTest = "Kestrel.TestConstruction";
     inline constexpr std::string_view kOpen = "Kestrel.OpenConstruction";
     inline constexpr std::string_view kClose = "Kestrel.CloseConstruction";
     inline constexpr std::string_view kSetClosures = "Kestrel.SetConstructionClosures";
-    inline constexpr std::string_view kModify = "Kestrel.ModifyBuilding";
+    inline constexpr std::string_view kModify = "Kestrel.ModifyConstruction";
     inline constexpr std::string_view kDemolish = "Kestrel.DemolishConstruction";
-    inline constexpr std::string_view kBuildingsView = "Kestrel.Buildings";
+    // One row per present record: Id, Kind, DefinitionKey, Center, Size, Paid,
+    // Lifecycle, Closures, BuiltAt.
+    inline constexpr std::string_view kRecordsView = "Kestrel.ConstructionRecords";
+    // One row: Undo (entries on the undo stack), Undoable (those an undo could
+    // still reverse: never opened, nothing present depends on them) and Redo.
     inline constexpr std::string_view kHistoryView = "Kestrel.ConstructionHistory";
     // One row: ResortId and OwnerId of kBook, the ledger book the site pays from.
     inline constexpr std::string_view kSiteView = "Kestrel.ConstructionSite";
 
-    // X and Z are authored absolute coordinates. The quoted price is checked
-    // against the definition named by the stable handle.
-    // Persistent history stores the stable ID and resolves it afresh on redo.
+    [[nodiscard]] constexpr std::string_view KindName(Kind kind)
+    {
+        switch (kind)
+        {
+            case Kind::Building:
+                return "building";
+            case Kind::Lift:
+                return "lift";
+            case Kind::Trail:
+                return "trail";
+            case Kind::Grade:
+                return "grading";
+            case Kind::Clear:
+                return "forest clearing";
+        }
+        return "construction";
+    }
+
+    // Places (Object 0) or replaces (Object set) one record of any kind. The
+    // quoted price is checked against the definition named by the stable handle;
+    // persistent history stores the stable ID and resolves it afresh on redo.
+    //   Building: one point, the anchor; the definition's Size gives the rectangle.
+    //   Lift, Trail: a corridor of HalfWidth along PointCount points.
+    //   Grade: a convex polygon (HalfWidth 0) or a corridor, brought to TargetHeight.
+    //   Clear: a convex polygon or a corridor.
+    // X and Z are authored absolute coordinates. Uses names the records this one
+    // relies on; the quote (Construction_GetPlacementQuote, QuotePlacement) says
+    // which grade and clear the footprint lies on. Unused fields must be zero.
     struct PlacementCommand
     {
         OloEngine::ContentRef Definition;
-        u64 Object = 0; // Zero on placement, target ID on structural modification.
+        u64 Object = 0; // Zero on placement, the target ID on a paid replacement.
         SiteUse Uses;
-        f32 X = 0.0f;
-        f32 Z = 0.0f;
         Ledger::Money QuotedCost = 0;
+        u32 Kind = 0; // Construction::Kind
+        u32 PointCount = 0;
+        f32 HalfWidth = 0.0f;
+        f32 TargetHeight = 0.0f;
+        std::array<glm::vec2, kMaxShapePoints> Points{};
     };
-    static_assert(sizeof(PlacementCommand) == 56);
+    static_assert(sizeof(PlacementCommand) == 192);
+
+    // A building placement at one anchor point: the build mode's command.
+    [[nodiscard]] PlacementCommand BuildingAt(OloEngine::ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z);
+    // A placement of `kind` along or around `points` (at most kMaxShapePoints):
+    // a corridor when halfWidth is above zero, a convex polygon otherwise.
+    [[nodiscard]] PlacementCommand ShapeAt(Kind kind, OloEngine::ContentRef definition, Ledger::Money quotedCost,
+                                           std::span<const glm::vec2> points, f32 halfWidth, f32 targetHeight = 0.0f);
 
     struct ObjectCommand
     {
-        u64 Id = 0; // Zero selects the top history entry for undo/redo.
+        u64 Id = 0; // Zero: undo the newest undoable entry, or redo the top redo entry.
     };
 
     struct ClosuresCommand
@@ -60,8 +101,12 @@ namespace Kestrel::Construction
     };
     static_assert(sizeof(ClosuresCommand) == 16);
 
+    // A record's lifecycle as anything that follows it reads it: the piste
+    // network's elements, lifts and buildings bind to a record by its ID and
+    // query this, whatever the record's kind.
     struct Availability
     {
+        Construction::Kind Kind;
         Lifecycle Status;
         bool EverOpened;
         u32 Closures;
@@ -76,8 +121,39 @@ namespace Kestrel::Construction
         }
     };
 
+    // What a placement would cost and rely on, or why it is refused.
+    struct PlacementQuote
+    {
+        OloEngine::GameCommandVerdict Verdict;
+        Ledger::Money Cost = 0;
+        // The world height of the anchor's ground; a building's centre height.
+        f32 CenterY = 0.0f;
+        // The grade and clear the footprint lies on, to send as Uses.
+        SiteUse Required;
+    };
+
+    // A present corridor record's centre line on the ground: what a lift or a
+    // trail built on it must agree with.
+    struct RecordLine
+    {
+        OloEngine::FString Definition;
+        // Each segment's length between the ground under its two points, summed.
+        f64 Length = 0.0;
+        // The ground's height at the last point less its height at the first.
+        f64 Rise = 0.0;
+    };
+
     [[nodiscard]] const KestrelConstructionComponent* Find(const OloEngine::Scene& scene);
     [[nodiscard]] std::optional<Availability> QueryAvailability(const OloEngine::Scene& scene, u64 id);
+    // Empty unless `id` is a present record with a corridor footprint whose ground can be read.
+    [[nodiscard]] std::optional<RecordLine> LineOf(const OloEngine::Scene& scene, u64 id);
+    // The ground's world height at an absolute X/Z point, present grades applied.
+    [[nodiscard]] std::optional<f32> GroundHeight(const OloEngine::Scene& scene, glm::vec2 point);
+    // Whether a present clear-kind record clears the forest at an absolute X/Z point.
+    [[nodiscard]] bool IsForestCleared(const OloEngine::Scene& scene, glm::vec2 point);
+    // The preview of a placement: the command's validation, with a preview
+    // terrain read, and what it would cost and rely on.
+    [[nodiscard]] PlacementQuote QuotePlacement(const OloEngine::Scene& scene, const PlacementCommand& command);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
@@ -85,6 +161,9 @@ namespace Kestrel::Construction
     void Register(OloEngine::GameModuleRegistry& registry);
 
     // Fault points for transaction tests. Gameplay commands always use None.
+    // Each stage fails after it has written its part into the drafts: Terrain
+    // after the record's terrain delta, Forest after its forest delta, Money
+    // after the ledger posting.
     enum class FailureAt
     {
         None,

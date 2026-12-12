@@ -192,7 +192,7 @@ namespace Kestrel::Tests
         for (const ContentTypeSchema& schema : module->GetContentTypes())
             types.push_back(schema.Type.ToStdString());
         std::ranges::sort(types);
-        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "ClimateStation", "LiftType", "PisteRule", "TechNode" }));
+        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "ClimateStation", "LiftType", "PisteRule", "TechNode", "Work" }));
     }
 
     TEST(KestrelContent, EveryDefinitionTypeLoadsFromTheProjectsFiles)

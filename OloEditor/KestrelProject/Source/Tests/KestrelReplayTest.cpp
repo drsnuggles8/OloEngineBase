@@ -49,6 +49,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -103,15 +104,23 @@ namespace Kestrel::Tests
             return receipt;
         }
 
+        // A lift's construction record (#1990): a straight line of the lift's type
+        // and length on the fixture's flat parcel, priced by the quote. The lift
+        // registers with the same length and no rise.
+        Construction::PlacementCommand LiftLine(const Scene& scene, std::string_view type, f32 x, f32 z, f32 length)
+        {
+            const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + length } };
+            auto command = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(type), 0, line, 1.0f);
+            command.QuotedCost = Construction::QuotePlacement(scene, command).Cost;
+            return command;
+        }
+
         Construction::PlacementCommand Hut(f32 x, f32 z)
         {
-            Construction::PlacementCommand command;
-            command.Definition = ContentRef::FromId("kestrel.building.hut");
+            auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, x, z);
             const auto content = GameModuleHost::GetActiveContent();
             const auto* definition = content && content->Database ? content->Database->Find(command.Definition) : nullptr;
             command.QuotedCost = definition ? definition->GetInteger("Cost").value() : 0;
-            command.X = x;
-            command.Z = z;
             return command;
         }
 
@@ -294,13 +303,15 @@ namespace Kestrel::Tests
             };
             Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
             Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
-            Submit(*scene, Construction::kPlace, Hut(60.0f, 60.0f));
-            Submit(*scene, Construction::kPlace, Hut(90.0f, 60.0f));
+            // The T-bar's technology applies first: a lift record is quoted against it.
+            frames(2);
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.rope_tow", 60.0f, 20.0f, 150.0f));
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.t_bar", 90.0f, 20.0f, 220.0f));
             frames(2);
             const auto* site = Construction::Find(*scene);
-            EXPECT_EQ(site->Buildings.Num(), 2);
-            const u64 tow = site->Buildings[0].Id;
-            const u64 tBar = site->Buildings[1].Id;
+            EXPECT_EQ(site->Records.Num(), 2);
+            const u64 tow = site->Records[0].Id;
+            const u64 tBar = site->Records[1].Id;
             for (const u64 object : { tow, tBar })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             using namespace PisteNetwork;
@@ -313,8 +324,8 @@ namespace Kestrel::Tests
             frames(8);
             for (const u64 object : { tow, tBar })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
-            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 450, 120 });
-            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 900, 310 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 150, 0 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
             frames(2);
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 501, 800, 40, 30 });
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 502, 1'100, 20, 50 });

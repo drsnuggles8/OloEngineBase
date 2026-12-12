@@ -3,6 +3,8 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
 
@@ -12,6 +14,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -319,6 +322,49 @@ namespace Kestrel::PisteNetwork
         }
     }
 
+    namespace
+    {
+        // A network element binds to the construction record whose lifecycle it
+        // follows (#1990): a present record (an undone one may be dropped by the
+        // next placement), a lift segment to a lift-kind record and a ski
+        // corridor to a trail-kind record. A station or junction may follow a
+        // record of any kind. Its availability is then read through
+        // Construction::QueryAvailability, whatever the kind. A record removed
+        // later (demolished, or undone and dropped) closes the element.
+        std::string_view CheckBinding(const Scene& scene, u64 object, std::optional<Construction::Kind> needed)
+        {
+            if (object == 0)
+                return {};
+            const auto availability = Construction::QueryAvailability(scene, object);
+            if (!availability)
+                return "The construction record this element follows is not on the site.";
+            const auto kind = std::optional(availability->Kind);
+            if (needed == Construction::Kind::Lift && *kind != Construction::Kind::Lift)
+                return "A lift segment follows a lift-kind construction record.";
+            if (needed == Construction::Kind::Trail && *kind != Construction::Kind::Trail)
+                return "A ski corridor follows a trail-kind construction record.";
+            return {};
+        }
+
+        std::string_view BindingReason(const Scene& scene, const Node& node)
+        {
+            return CheckBinding(scene, node.ConstructionObject, std::nullopt);
+        }
+        std::string_view BindingReason(const Scene& scene, const CorridorEdit& corridor)
+        {
+            return CheckBinding(scene, corridor.Edge.ConstructionObject, Construction::Kind::Trail);
+        }
+        std::string_view BindingReason(const Scene& scene, const Link& lift)
+        {
+            return CheckBinding(scene, lift.ConstructionObject, Construction::Kind::Lift);
+        }
+        template<typename T>
+        std::string_view BindingReason(const Scene&, const T&)
+        {
+            return {};
+        }
+    } // namespace
+
     void RegisterNetwork(GameModuleRegistry& registry)
     {
         registry.SetSaveGameSerializer<KestrelPisteNetworkComponent>([](FArchive& archive, KestrelPisteNetworkComponent& network)
@@ -331,7 +377,9 @@ namespace Kestrel::PisteNetwork
                                    {
                                        const auto* existing = Find(scene);
                                        const Network empty;
-                                       const auto reason = std::invoke(check, existing ? *existing : empty, edit);
+                                       auto reason = std::invoke(check, existing ? *existing : empty, edit);
+                                       if (reason.empty())
+                                           reason = BindingReason(scene, edit);
                                        return reason.empty() ? GameCommandVerdict::Accept() : GameCommandVerdict::Refuse(std::string(reason)); }, [apply](Scene& scene, const T& edit)
                                    {
                                        auto& network = Ensure(scene);

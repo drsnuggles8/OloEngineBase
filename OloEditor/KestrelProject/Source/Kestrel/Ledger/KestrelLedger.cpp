@@ -586,7 +586,7 @@ namespace Kestrel::Ledger
         // Bumped by any change to what is written below, its order or the chart of
         // accounts. An older save is refused, not migrated: there are no saves in
         // the wild to keep (no external users yet).
-        constexpr u32 kSaveFormatVersion = 3; // 3: the Research expense account (#1752)
+        constexpr u32 kSaveFormatVersion = 4; // 3: the Research expense account (#1752); 4: NextAssetId (#1990)
         // Far above any real ledger. A count is also checked against the bytes left
         // in the save before anything is allocated (SerializeRecords).
         constexpr u32 kMaxSavedRecords = 1u << 22;
@@ -661,7 +661,7 @@ namespace Kestrel::Ledger
                 return;
             }
 
-            ar << ledger.PostingCount << ledger.FinancialYearStartMonth;
+            ar << ledger.PostingCount << ledger.FinancialYearStartMonth << ledger.NextAssetId;
             SerializeRecords(ar, ledger.Books, "book", kSavedBookBytes, [&ar](BookRecord& book)
                              {
                                  SerializeKey(ar, book.Key);
@@ -825,12 +825,15 @@ namespace Kestrel::Ledger
             return PostingError::InvalidPolicy;
         if (FindBookIndex(ledger, book) < 0)
             return PostingError::UnknownBook;
+        if (assetId == 0 || assetId == std::numeric_limits<u64>::max())
+            return PostingError::InvalidAsset;
         const auto [assetAt, assetExists] = LocateAsset(ledger, book, assetId);
         if (assetExists)
             return PostingError::DuplicateAsset;
 
         if (const PostingError error = PostPair(ledger, book, month, Account::FixedAssets, Account::Cash, cost); error != PostingError::None)
             return error;
+        ledger.NextAssetId = std::max(ledger.NextAssetId, assetId + 1);
 
         FixedAssetRecord asset;
         asset.Key = book;
@@ -845,6 +848,13 @@ namespace Kestrel::Ledger
         }
         ledger.Assets.Insert(asset, assetAt);
         return PostingError::None;
+    }
+
+    std::optional<u64> AllocateAssetId(KestrelLedgerComponent& ledger)
+    {
+        if (ledger.NextAssetId == 0 || ledger.NextAssetId == std::numeric_limits<u64>::max())
+            return std::nullopt;
+        return ledger.NextAssetId++;
     }
 
     PostingError PlaceInService(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId)
@@ -1155,6 +1165,13 @@ namespace Kestrel::Ledger
             const MonthRecord& r = ledger.Months[i];
             if (!(std::tie(l.Key, l.MonthIndex) < std::tie(r.Key, r.MonthIndex)))
                 return std::format("month records {} and {} are out of order or repeated", i - 1, i);
+        }
+        if (ledger.NextAssetId == 0)
+            return "the next fixed-asset id is zero";
+        for (const FixedAssetRecord& asset : ledger.Assets)
+        {
+            if (asset.AssetId == 0 || asset.AssetId >= ledger.NextAssetId)
+                return std::format("fixed asset {} is outside the allocated ids (next {})", asset.AssetId, ledger.NextAssetId);
         }
         for (i32 i = 1; i < ledger.Assets.Num(); ++i)
         {

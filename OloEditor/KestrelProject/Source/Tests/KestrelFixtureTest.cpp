@@ -101,15 +101,12 @@ namespace Kestrel::Tests
     TEST(KestrelFixture, EditorRecordsPlacementBytesForOloServer)
     {
         auto configuration = LoadDocument("cp0-batch.json").at("configurations").at(0);
-        Construction::PlacementCommand command;
-        command.Definition = ContentRef::FromId("kestrel.building.hut");
+        auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, 30.0f, 30.0f);
         const auto content = GameModuleHost::GetActiveContent();
         ASSERT_TRUE(content && content->Database);
         const auto* definition = content->Database->Find(command.Definition);
         ASSERT_NE(definition, nullptr);
         command.QuotedCost = definition->GetInteger("Cost").value();
-        command.X = 30.0f;
-        command.Z = 30.0f;
         configuration["data"]["construction_site"] = true;
 
         auto scene = Prepare(configuration);
@@ -117,9 +114,9 @@ namespace Kestrel::Tests
         RunEditorSteps(*scene, configuration.at("engine_steps").get<u32>());
         const auto* site = Construction::Find(*scene);
         ASSERT_NE(site, nullptr);
-        ASSERT_EQ(site->Buildings.Num(), 1);
-        EXPECT_EQ(site->Buildings[0].Definition.ToView(), "kestrel.building.hut");
-        EXPECT_EQ(site->Buildings[0].Paid, command.QuotedCost);
+        ASSERT_EQ(site->Records.Num(), 1);
+        EXPECT_EQ(site->Records[0].Definition.ToView(), "kestrel.building.hut");
+        EXPECT_EQ(site->Records[0].Paid, command.QuotedCost);
         RecordProperty("placement_command", std::string(Construction::kPlace));
         RecordProperty("placement_payload", payload);
         RecordProperty("placement_digest", StateDigest::Compute(*scene).ToString());
@@ -131,8 +128,8 @@ namespace Kestrel::Tests
         RunEditorSteps(*largeScene, 1);
         const auto* largeSite = Construction::Find(*largeScene);
         ASSERT_NE(largeSite, nullptr);
-        ASSERT_EQ(largeSite->Buildings.Num(), 1) << "the terrain and site IDs must remain available at this probe count";
-        EXPECT_TRUE(largeSite->Buildings[0].Present);
+        ASSERT_EQ(largeSite->Records.Num(), 1) << "the terrain and site IDs must remain available at this probe count";
+        EXPECT_TRUE(largeSite->Records[0].Present);
 
         auto refusedScene = Prepare(configuration);
         const auto* refusedSite = Construction::Find(*refusedScene);

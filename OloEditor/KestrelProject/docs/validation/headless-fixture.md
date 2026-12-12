@@ -145,7 +145,7 @@ fixture step.
 
 The [lift fixture](../../Fixtures/cp1-lifts.json) (#1743, [AUD-21](../gameplay/guests-and-networks.md#aud-21))
 starts on 1 January 1958 and builds its lifts through the game's commands at simulated second 0:
-the three lift technologies researched, a hut opened as each lift's station building, the lift's line in
+the three lift technologies researched, a lift-kind construction record of the lift's type, as long as the lift, on a flat 4 km fixture parcel, opened for each lift (the opening capital of 10 000 000, `opening_capital_minor` 1 000 000 000, pays for the 96-lift stress run's records, research and test runs at the placeholder prices, with room for its running costs), the lift's line in
 the piste network, the registration, the test-only staffing policy and the test rider source at
 `demand_percent` of each lift's rated capacity with the configured skill mix. The lifts cycle through the
 four 1950-65 types. The [batch](../../Fixtures/cp1-lifts-batch.json) runs 1 080 steps (00:00 to 18:00,

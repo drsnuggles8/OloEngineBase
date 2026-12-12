@@ -1,0 +1,33 @@
+# KESTREL construction works (issue #1990). Schema: Work version 1,
+# OloEditor/KestrelProject/docs/validation/content-definitions.md#work.
+#
+# PLACEHOLDER VALUES. A trail, grading or clearing record is priced BaseCost plus
+# UnitCost per whole unit of its size: a metre of trail centre line, a cubic metre
+# of ground moved (cut plus fill), a square metre of forest cleared. No tool places
+# them yet (#1741, #1742); every number here is an unselected tunable (EXP-03, and
+# C-04 for grading: volume pricing is approved, its coefficients and the substrate
+# factor are open). They exist so construction commands and tests run on real data.
+Definitions:
+  - Type: Work
+    Id: kestrel.work.trail
+    SchemaVersion: 1
+    Name: Trail
+    Kind: Trail
+    BaseCost: 100
+    UnitCost: 2
+
+  - Type: Work
+    Id: kestrel.work.grade
+    SchemaVersion: 1
+    Name: Grading
+    Kind: Grade
+    BaseCost: 200
+    UnitCost: 4
+
+  - Type: Work
+    Id: kestrel.work.clear
+    SchemaVersion: 1
+    Name: Forest clearing
+    Kind: Clear
+    BaseCost: 50
+    UnitCost: 1

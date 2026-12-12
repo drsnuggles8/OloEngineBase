@@ -188,6 +188,9 @@ namespace Kestrel::Lifts
     [[nodiscard]] const KestrelLiftsComponent* Find(const OloEngine::Scene& scene);
     KestrelLiftsComponent& Ensure(OloEngine::Scene& scene);
     [[nodiscard]] const Lift* FindLift(const KestrelLiftsComponent& lifts, u64 id);
+    // Whether a registered lift follows this construction record (#1990): such
+    // a record is not replaced under it, and no second lift registers on it.
+    [[nodiscard]] bool RunsOn(const OloEngine::Scene& scene, u64 constructionObject);
 
     // The lift's state at the scene's current instant.
     [[nodiscard]] Status StatusOf(const OloEngine::Scene& scene, const Lift& lift);

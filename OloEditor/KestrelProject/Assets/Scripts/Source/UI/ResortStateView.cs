@@ -257,7 +257,7 @@ namespace Kestrel.UI
         OloEngine.Vector3 Size { get; }
     }
 
-    /// <summary>One row of the Kestrel.Buildings view.</summary>
+    /// <summary>One row of the Kestrel.ConstructionRecords view: a building, or another record kind named by its kind.</summary>
     public readonly struct BuildingRecord
     {
         public readonly ulong Id;
