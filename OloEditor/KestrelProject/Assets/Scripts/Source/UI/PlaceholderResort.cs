@@ -26,20 +26,28 @@ namespace Kestrel.UI
         {
             public int Id { get; set; }
             public string Name { get; set; }
+            public string TypeName => null;
             public LiftKind Kind { get; set; }
             public int CapacityPerHour { get; set; }
             public int LengthM { get; set; }
             public int VerticalM { get; set; }
-            public int BuiltYear { get; set; }
+            public int? BuiltYear { get; set; }
             public LiftStatus Status { get; set; }
             public string StatusCause { get; set; }
             public int RidersPerHour { get; set; }
             public int QueueLength { get; set; }
             public int WaitMinutes { get; set; }
+            public string QueueCause => null;
             public float Condition { get; set; }
             public long RevenueToday { get; set; }
             public long OperatingCostPerDay { get; set; }
             public int Staff { get; set; }
+            float? ILiftView.Condition => Condition;
+            long? ILiftView.RevenueToday => RevenueToday;
+            long? ILiftView.RunningCostToday => null;
+            long? ILiftView.OperatingCostPerDay => OperatingCostPerDay;
+            int? ILiftView.Staff => Staff;
+            float? ILiftView.PowerKilowatts => null;
             public float Popularity { get; set; }
             public double RevenueAccumulator { get; set; }
         }

@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -36,6 +37,7 @@ namespace Kestrel::StateDigest
         constexpr std::string_view kClockSection = "Kestrel.Clock";
         constexpr std::string_view kConstructionSection = "Kestrel.Construction";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
+        constexpr std::string_view kLiftsSection = "Kestrel.Lifts";
         constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kResearchSection = "Kestrel.Research";
@@ -62,6 +64,12 @@ namespace Kestrel::StateDigest
             "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"
             "Assets:u64[Resort:u64,Owner:u64,AssetId:u64,Cost:i64,Accumulated:i64,Method:u8,"
             "UsefulLifeMonths:u16,ResidualBasisPoints:u16,AnnualRateBasisPoints:u16,AcquiredMonth:i32,FirstDepreciationMonth:i32,DepreciatedThrough:i32];"
+            "Kestrel.Lifts:Staffing:u8,LoadingDisruption:bool,NextTestRider:u64,UnpostedEnergy:i64,UnpostedMaintenance:i64,"
+            "Lifts:u64[Id:u64,Type:string,ConstructionObject:u64,LengthMetres:u32,RiseMetres:u32,RegisteredAt:u64,"
+            "DemandPerHour:u32,BeginnerPercent:u32,IntermediatePercent:u32,DemandCredit:u64[3],CarrierPhaseMs:u32,LoadCredit:u32,"
+            "Queue:u64[Rider],Line:u64[Rider],EnergyRemainder:u64,MaintenanceRemainder:u64,BoardedToday:u64,DeliveredToday:u64,"
+            "TurnedAwayToday:u64,SeatsOfferedToday:u64,SeatsMissedToday:u64,WaitSecondsToday:u64,CostToday:i64,"
+            "RecentMinutes:u64[Minute:u64,Riders:u32]],Rider=[Id:u64,Since:u64,Level:u8];"
             "Kestrel.PisteNetwork:Nodes:u64[Id:u64,X:i32,Z:i32,Kind:u8,ConstructionObject:u64],"
             "Corridors:u64[Link,Samples:u64[X:i32,Z:i32,Height:i32,Width:u32]],Lifts:u64[Link],"
             "Pistes:u64[Id:u64,Segments:u64[u64],Name:string,Assessed:string,Advertised:string,Current:string],"
@@ -82,14 +90,15 @@ namespace Kestrel::StateDigest
             "Conditions[TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,"
             "WindDirection:u8,GustMetresPerSecond:f32][2];");
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 9> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 10> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelGeoReferenceComponent", kWeatherSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
+            { "KestrelLiftsComponent", kLiftsSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelResearchComponent", kResearchSection, {} },
@@ -365,6 +374,7 @@ namespace Kestrel::StateDigest
             SectionWriter{ kClockSection, &DigestClock },
             SectionWriter{ kConstructionSection, &Construction::Digest },
             SectionWriter{ kLedgerSection, &DigestLedger },
+            SectionWriter{ kLiftsSection, &Lifts::Digest },
             SectionWriter{ kPisteNetworkSection, &DigestPisteNetwork },
             SectionWriter{ kProbeSection, &DigestProbes },
             SectionWriter{ kResearchSection, &Research::Digest },

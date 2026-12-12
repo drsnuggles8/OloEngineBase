@@ -1,0 +1,206 @@
+using System;
+using System.Collections.Generic;
+using OloEngine;
+
+namespace Kestrel.UI
+{
+    /// <summary>A lift's operation, value for value Lifts::LiftState in KestrelLifts.h.</summary>
+    public enum LiftOperation : uint
+    {
+        Running,
+        Closing,
+        TestRun,
+        Stopped
+    }
+
+    /// <summary>The first shut gate, value for value Lifts::StopCause in KestrelLifts.h.</summary>
+    public enum LiftCause : uint
+    {
+        None,
+        NotInNetwork,
+        NotBuilt,
+        UnderConstruction,
+        TestRun,
+        TemporaryClosure,
+        NoOperators,
+        OutOfSeason,
+        AfterHours,
+        UnknownType,
+        LineRebound
+    }
+
+    public static class LiftCauses
+    {
+        /// <summary>Why, in words: the HUD's copy of Lifts::Describe.</summary>
+        public static string Describe(LiftCause cause) => cause switch
+        {
+            LiftCause.None => null,
+            LiftCause.NotInNetwork => "its line is not in the piste network",
+            LiftCause.NotBuilt => "it has not been built",
+            LiftCause.UnderConstruction => "under construction or closed by the operator",
+            LiftCause.TestRun => "test run, no public riders until it opens",
+            LiftCause.TemporaryClosure => "temporarily closed",
+            LiftCause.NoOperators => "no lift operators (staff are not simulated yet)",
+            LiftCause.OutOfSeason => "out of season",
+            LiftCause.AfterHours => "outside operating hours",
+            LiftCause.UnknownType => "its lift type is not in this world's content",
+            LiftCause.LineRebound => "its line was rebound to another construction object; restore the binding, or remove and register the lift again",
+            _ => "stopped for an unknown reason"
+        };
+
+        /// <summary>The HUD's four statuses: running, stopped (a gate the operator or
+        /// the game will reopen) or closed (not built, or not its hours).</summary>
+        public static LiftStatus Status(LiftOperation operation, LiftCause cause)
+        {
+            if (operation == LiftOperation.Running || operation == LiftOperation.Closing)
+                return LiftStatus.Running;
+            return cause == LiftCause.TestRun || cause == LiftCause.TemporaryClosure || cause == LiftCause.NoOperators
+                ? LiftStatus.Stopped
+                : LiftStatus.Closed;
+        }
+
+        /// <summary>Why the queue is what it is (G-07), in words, or null.</summary>
+        public static string QueueCause(int queue, int ridersPerHour, int ratedPerHour, ulong seatsOffered, ulong seatsMissed)
+        {
+            int missedPercent = seatsOffered == 0 ? 0 : (int)(seatsMissed * 100 / seatsOffered);
+            if (missedPercent >= 5)
+                return $"Slow loading: less skilled riders missed {missedPercent} % of the seats today";
+            if (queue > 0 && ridersPerHour * 100 >= ratedPerHour * 95)
+                return "More riders arrive than the lift can carry";
+            return null;
+        }
+    }
+
+    // The Kestrel.Lifts view (#1743) as the HUD's ILiftView rows. Every value is a
+    // published column; what the simulation does not produce yet (wear, revenue per
+    // lift, staff) is null.
+    internal sealed class NativeLifts
+    {
+        private const string View = "Kestrel.Lifts";
+
+        private sealed class Row : ILiftView
+        {
+            public int Id { get; set; }
+            public string Name { get; set; }
+            public string TypeName { get; set; }
+            public LiftKind Kind { get; set; }
+            public int CapacityPerHour { get; set; }
+            public int LengthM { get; set; }
+            public int VerticalM { get; set; }
+            public int? BuiltYear { get; set; }
+            public LiftStatus Status { get; set; }
+            public string StatusCause { get; set; }
+            public int RidersPerHour { get; set; }
+            public int QueueLength { get; set; }
+            public int WaitMinutes { get; set; }
+            public string QueueCause { get; set; }
+            public float? Condition => null; // #1864
+            public long? RevenueToday => null; // passes are sold for the domain (#1751)
+            public long? RunningCostToday { get; set; }
+            public long? OperatingCostPerDay => null;
+            public int? Staff => null; // #1750
+            public float? PowerKilowatts { get; set; }
+        }
+
+        private ulong[] m_Ids = new ulong[0], m_Types = new ulong[0], m_BuiltAt = new ulong[0], m_Offered = new ulong[0], m_Missed = new ulong[0];
+        private uint[] m_Built = new uint[0];
+        private uint[] m_Kinds = new uint[0], m_States = new uint[0], m_Causes = new uint[0], m_Rated = new uint[0], m_Actual = new uint[0],
+                       m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0], m_Power = new uint[0];
+        private long[] m_Cost = new long[0];
+        private readonly Dictionary<ulong, string> m_TypeNames = new Dictionary<ulong, string>();
+        // The HUD selects lifts by int; native lift IDs are u64 segment IDs. Each
+        // native ID gets a stable HUD ID the first time it is seen, so no lift is
+        // left out and a selection survives refreshes.
+        private readonly Dictionary<ulong, int> m_HudIds = new Dictionary<ulong, int>();
+        private ulong m_ContentRevision = ulong.MaxValue;
+        private ulong m_Version;
+        private ResortCalendar? m_Calendar;
+
+        public List<ILiftView> Rows { get; } = new List<ILiftView>();
+        public Dictionary<int, ILiftView> ById { get; } = new Dictionary<int, ILiftView>();
+        /// <summary>False until the module publishes the view.</summary>
+        public bool Available { get; private set; }
+
+        /// <returns>True when the rows changed.</returns>
+        public bool Refresh(ResortCalendar? calendar)
+        {
+            ulong version = GameState.GetVersion(View);
+            bool calendarChanged = !Nullable.Equals(calendar, m_Calendar);
+            if (version == m_Version && !calendarChanged && GameContent.Revision == m_ContentRevision)
+                return false;
+            m_Version = version;
+            m_Calendar = calendar;
+            RefreshTypeNames();
+            Rows.Clear();
+            ById.Clear();
+            Available = version != 0;
+            if (!Available)
+                return true;
+
+            int count = GameState.ReadColumn(View, "LiftId", ref m_Ids);
+            count = Math.Min(count, GameState.ReadColumn(View, "TypeKey", ref m_Types));
+            count = Math.Min(count, GameState.ReadColumn(View, "Built", ref m_Built));
+            count = Math.Min(count, GameState.ReadColumn(View, "BuiltAt", ref m_BuiltAt));
+            count = Math.Min(count, GameState.ReadColumn(View, "Kind", ref m_Kinds));
+            count = Math.Min(count, GameState.ReadColumn(View, "State", ref m_States));
+            count = Math.Min(count, GameState.ReadColumn(View, "Cause", ref m_Causes));
+            count = Math.Min(count, GameState.ReadColumn(View, "RatedPerHour", ref m_Rated));
+            count = Math.Min(count, GameState.ReadColumn(View, "ActualPerHour", ref m_Actual));
+            count = Math.Min(count, GameState.ReadColumn(View, "QueueLength", ref m_Queue));
+            count = Math.Min(count, GameState.ReadColumn(View, "WaitSeconds", ref m_Wait));
+            count = Math.Min(count, GameState.ReadColumn(View, "LengthMetres", ref m_Length));
+            count = Math.Min(count, GameState.ReadColumn(View, "RiseMetres", ref m_Rise));
+            count = Math.Min(count, GameState.ReadColumn(View, "SeatsOfferedToday", ref m_Offered));
+            count = Math.Min(count, GameState.ReadColumn(View, "SeatsMissedToday", ref m_Missed));
+            count = Math.Min(count, GameState.ReadColumn(View, "CostToday", ref m_Cost));
+            count = Math.Min(count, GameState.ReadColumn(View, "PowerWatts", ref m_Power));
+            for (int i = 0; i < count; ++i)
+            {
+                if (!m_HudIds.TryGetValue(m_Ids[i], out int hudId))
+                {
+                    hudId = m_HudIds.Count + 1;
+                    m_HudIds.Add(m_Ids[i], hudId);
+                }
+                var operation = (LiftOperation)m_States[i];
+                var cause = (LiftCause)m_Causes[i];
+                string typeName = m_TypeNames.TryGetValue(m_Types[i], out string name) ? name : null;
+                var row = new Row
+                {
+                    Id = hudId,
+                    TypeName = typeName,
+                    Name = $"{typeName ?? "Lift"} {m_Ids[i]}",
+                    Kind = m_Kinds[i] == 1 ? LiftKind.Chairlift : LiftKind.SurfaceLift,
+                    CapacityPerHour = (int)m_Rated[i],
+                    LengthM = (int)m_Length[i],
+                    VerticalM = (int)m_Rise[i],
+                    BuiltYear = m_Built[i] != 0 && calendar is ResortCalendar known ? known.DateOf(m_BuiltAt[i]).Year : (int?)null,
+                    Status = LiftCauses.Status(operation, cause),
+                    StatusCause = operation == LiftOperation.Closing
+                        ? "closing, serving the last queue"
+                        : LiftCauses.Describe(cause),
+                    RidersPerHour = (int)m_Actual[i],
+                    QueueLength = (int)m_Queue[i],
+                    WaitMinutes = (int)(((ulong)m_Wait[i] + 30) / 60), // to the nearest minute
+                    QueueCause = LiftCauses.QueueCause((int)m_Queue[i], (int)m_Actual[i], (int)m_Rated[i], m_Offered[i], m_Missed[i]),
+                    RunningCostToday = m_Cost[i],
+                    PowerKilowatts = m_Power[i] != 0 ? m_Power[i] / 1000.0f : (float?)null
+                };
+                Rows.Add(row);
+                ById[row.Id] = row;
+            }
+            return true;
+        }
+
+        private void RefreshTypeNames()
+        {
+            if (GameContent.Revision == m_ContentRevision)
+                return;
+            m_ContentRevision = GameContent.Revision;
+            m_TypeNames.Clear();
+            if (!GameContent.IsAvailable)
+                return;
+            foreach (string id in GameContent.GetIds("LiftType"))
+                m_TypeNames[GameContent.GetReference(id)] = GameContent.GetString(id, "Name");
+        }
+    }
+}

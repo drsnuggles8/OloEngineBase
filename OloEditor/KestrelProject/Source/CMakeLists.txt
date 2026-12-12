@@ -38,6 +38,9 @@ olo_add_game_module(Kestrel
         Kestrel/Ledger/KestrelLedger.h
         Kestrel/Ledger/KestrelLedgerComponent.h
         Kestrel/Ledger/KestrelLedgerTypes.h
+        Kestrel/Lifts/KestrelLifts.cpp
+        Kestrel/Lifts/KestrelLifts.h
+        Kestrel/Lifts/KestrelLiftsComponent.h
         Kestrel/Network/KestrelPisteGeometry.cpp
         Kestrel/Network/KestrelPisteNetwork.cpp
         Kestrel/Network/KestrelPisteNetwork.h
@@ -113,4 +116,6 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelResearchTest.cpp
+        Tests/KestrelLiftsTest.cpp
+        Tests/KestrelLiftsScaleTest.cpp
 )

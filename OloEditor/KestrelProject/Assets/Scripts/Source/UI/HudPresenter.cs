@@ -152,13 +152,45 @@ namespace Kestrel.UI
             return advance == null ? speed : $"{speed}   |   {advance}";
         }
 
+        /// <summary>The services' line: how the lifts run, or that they are
+        /// unavailable, and whether notifications are.</summary>
         public static string ServiceAvailability(IResortStateView view)
         {
-            if (view.Lifts == null && view.Notifications == null)
-                return "Lifts unavailable   |   Notifications unavailable";
-            if (view.Lifts == null)
-                return "Lifts unavailable";
-            return view.Notifications == null ? "Notifications unavailable" : null;
+            string lifts = view.Lifts == null ? "Lifts unavailable" : LiftOperations(view.Lifts);
+            string notifications = view.Notifications == null ? "Notifications unavailable" : null;
+            if (lifts == null)
+                return notifications;
+            return notifications == null ? lifts : $"{lifts}   |   {notifications}";
+        }
+
+        /// <summary>The resort's lifts in one line: how many run, how many riders
+        /// they carry against their capacity, and the longest queue with its wait.
+        /// </summary>
+        public static string LiftOperations(IReadOnlyList<ILiftView> lifts)
+        {
+            if (lifts.Count == 0)
+                return "No lifts built yet";
+            int running = 0, riders = 0, capacity = 0;
+            ILiftView longest = null;
+            foreach (ILiftView lift in lifts)
+            {
+                // Riders and capacity of the same lifts: a stopped lift's last hour
+                // is not today's service.
+                if (lift.Status == LiftStatus.Running)
+                {
+                    ++running;
+                    capacity += lift.CapacityPerHour;
+                    riders += lift.RidersPerHour;
+                }
+                if (longest == null || lift.QueueLength > longest.QueueLength)
+                    longest = lift;
+            }
+            string line = $"Lifts {Number(running)} of {Number(lifts.Count)} running, {Number(riders)} riders/h of {Number(capacity)}";
+            if (longest.QueueLength > 0)
+                line += $", longest queue {Number(longest.QueueLength)} at {longest.Name} ({Number(longest.WaitMinutes)} min)";
+            else if (running == 0 && !string.IsNullOrEmpty(longest.StatusCause))
+                line += $": {longest.StatusCause}";
+            return line;
         }
 
         public static StatusBadge LiftBadge(LiftStatus status) => status switch
@@ -180,6 +212,7 @@ namespace Kestrel.UI
         {
             LiftKind.TBar => "T-bar",
             LiftKind.Chairlift => "Chairlift",
+            LiftKind.SurfaceLift => "Surface lift",
             _ => "Gondola"
         };
 
@@ -196,21 +229,35 @@ namespace Kestrel.UI
             text.Append(lift.Status == LiftStatus.BrokenDown
                 ? $"{Number(lift.QueueLength)} skiers waiting for evacuation"
                 : $"Queue {Number(lift.QueueLength)}, wait {Number(lift.WaitMinutes)} min");
+            if (!string.IsNullOrEmpty(lift.QueueCause))
+                text.Append('\n').Append(lift.QueueCause);
             return text.ToString();
         }
 
         /// <summary>Operational and financial detail, shown on demand (U-05, U-09).</summary>
         public static string LiftDetail(ILiftView lift)
         {
-            int condition = (int)Math.Round(Math.Max(0, Math.Min(1, lift.Condition)) * 100);
-            return $"Condition {condition.ToString(s_Culture)} %\n" +
-                   $"Revenue today {Number(lift.RevenueToday)}\n" +
-                   $"Operating cost {KestrelMoney.FormatMoney(lift.OperatingCostPerDay)} per day\n" +
-                   $"Staff {Number(lift.Staff)}\n" +
-                   $"Length {Number(lift.LengthM)} m, vertical {Number(lift.VerticalM)} m";
+            // A value the simulation does not produce yet is said, not shown as 0.
+            var text = new StringBuilder();
+            text.Append(lift.Condition is float wear
+                ? $"Condition {((int)Math.Round(Math.Max(0, Math.Min(1, wear)) * 100)).ToString(s_Culture)} %\n"
+                : "Condition unavailable\n");
+            if (lift.RevenueToday is long revenue)
+                text.Append($"Revenue today {Number(revenue)}\n");
+            if (lift.RunningCostToday is long running)
+                text.Append($"Running cost today {KestrelMoney.FormatMoney(running)}\n");
+            if (lift.OperatingCostPerDay is long daily)
+                text.Append($"Operating cost {KestrelMoney.FormatMoney(daily)} per day\n");
+            text.Append(lift.Staff is int staff ? $"Staff {Number(staff)}\n" : "Staff unavailable\n");
+            if (lift.PowerKilowatts is float power)
+                text.Append($"Power {power.ToString(power < 10 ? "0.#" : "N0", s_Culture)} kW\n");
+            text.Append($"Length {Number(lift.LengthM)} m, vertical {Number(lift.VerticalM)} m");
+            return text.ToString();
         }
 
-        public static string LiftSubtitle(ILiftView lift) => $"{LiftKindName(lift.Kind)}, built {lift.BuiltYear.ToString(s_Culture)}";
+        public static string LiftSubtitle(ILiftView lift) =>
+            $"{lift.TypeName ?? LiftKindName(lift.Kind)}, " +
+            (lift.BuiltYear is int year ? $"built {year.ToString(s_Culture)}" : "build date unavailable");
 
         public static string NotificationLine(ResortNotification notification) =>
             $"{Time(notification.When)}  {notification.Text}";

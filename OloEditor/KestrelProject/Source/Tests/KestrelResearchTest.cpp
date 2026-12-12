@@ -517,8 +517,12 @@ namespace Kestrel::Tests
                 << "\n    ResearchCost: 5000\n    Prerequisites: [kestrel.tech.rope_tow]\n"
                    "  - Type: TechNode\n    Id: kestrel.tech.funicular\n    SchemaVersion: 2\n    Name: Funiculars\n    Year: 1950\n"
                    "    ResearchCost: 700\n    Prerequisites: [kestrel.tech.t_bar]\n"
-                   "  - Type: LiftType\n    Id: kestrel.lift.funicular\n    SchemaVersion: 2\n    Name: Funicular\n    Kind: Surface\n"
-                   "    CarrierCapacity: 40\n    RopeSpeed: 3\n    BaseCost: 10\n    CostPerMetre: 1\n    RequiresTech: [kestrel.tech.funicular]\n";
+                   "  - Type: LiftType\n    Id: kestrel.lift.funicular\n    SchemaVersion: 3\n    Name: Funicular\n    Kind: Surface\n"
+                   "    CarrierCapacity: 40\n    RopeSpeed: 3\n    CarrierSpacing: 300\n    RatedCapacity: 1440\n"
+                   "    BeginnerLoading: 100\n    IntermediateLoading: 100\n    ExpertLoading: 100\n"
+                   "    UnloadSeconds: 5\n    PowerKilowatts: 200\n"
+                   "    EnergyCostPerHour: 1\n    MaintenanceCostPerHour: 1\n"
+                   "    BaseCost: 10\n    CostPerMetre: 1\n    RequiresTech: [kestrel.tech.funicular]\n";
         };
 
         write(1951, "gated");
