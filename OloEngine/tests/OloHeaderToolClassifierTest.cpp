@@ -192,6 +192,28 @@ namespace OloEngine::Tests
     // (here a class and two structs), the scan cannot know which one a member's
     // type resolves to, so the member is refused instead of given one of their
     // schemas. One definition seen more than once (the same body) is not ambiguous.
+    // #1990: a digit separator is not a character literal. Read as one, it paired
+    // with the next apostrophe in a comment ("site's"), and the comment after it
+    // ("ascending by Id; undone ones") reached the member split as a declaration.
+    TEST(OloHeaderToolClassifier, DigitSeparatorsDoNotOpenCharacterLiterals)
+    {
+        const auto result = Classify(R"(
+            struct LedgerSiteComponent {
+                u32 Refund = 10'000; // the site's rate
+                // Every record, ascending by Id; undone ones are kept.
+                u32 Recovery = 0x00'FF;
+                u32 Mark = 'x';
+                u8 Count = u8'a';
+            };
+        )");
+        const auto& info = result.at("LedgerSiteComponent");
+        EXPECT_TRUE(info.rejected.empty()) << info.rejected.front().declaration;
+        ASSERT_EQ(info.fields.size(), 4u);
+        EXPECT_EQ(info.fields[0].member, "Refund");
+        EXPECT_EQ(info.fields[1].member, "Recovery");
+        EXPECT_EQ(info.fields[3].member, "Count");
+    }
+
     TEST(OloHeaderToolClassifier, AMemberOfAnAmbiguousRecordNameIsRefused)
     {
         const std::array<std::string_view, 3> sources{

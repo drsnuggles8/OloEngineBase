@@ -218,6 +218,23 @@ namespace OloHeaderTool
         return true;
     }
 
+    // Whether the `'` at `at` is a C++14 digit separator (`10'000`, `0xFF'FF`)
+    // rather than the start of a character literal: the token it continues began
+    // with a digit. A literal's encoding prefix (`u8'a'`, `L'a'`) begins with a
+    // letter, and a plain literal follows a non-identifier character.
+    static bool IsDigitSeparator(const std::string& src, size_t at)
+    {
+        size_t start = at;
+        while (start > 0)
+        {
+            const auto previous = static_cast<unsigned char>(src[start - 1]);
+            if (!std::isalnum(previous) && previous != '_' && previous != '\'' && previous != '.')
+                break;
+            --start;
+        }
+        return start < at && std::isdigit(static_cast<unsigned char>(src[start]));
+    }
+
     // Strip // line- and /* */ block-comments from a whole source string, while
     // respecting "..." and '...' literals so a `//` or `/*` inside a string default
     // initializer is not treated as a comment. Used only by the field collector.
@@ -254,7 +271,7 @@ namespace OloHeaderTool
                     {
                         if (c == '"')
                             state = State::Str;
-                        else if (c == '\'')
+                        else if (c == '\'' && !IsDigitSeparator(src, i))
                             state = State::Chr;
                         out += c;
                     }
