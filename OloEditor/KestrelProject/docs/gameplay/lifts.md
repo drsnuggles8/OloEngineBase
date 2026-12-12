@@ -88,7 +88,7 @@ view), is logged once and retried every tick.
 
 | command | payload | does |
 |---|---|---|
-| `Kestrel.RegisterLift` | segment, `LiftType` handle, construction object, length and rise in metres | registers a lift for operation. Refused for a type not in the content or not researched (the [research](research.md) reason), a segment that is not a lift segment, a missing construction object or one that is not a lift-kind [construction record](construction-transactions.md#records), a type other than the record's, or a length or rise more than 1 m from the record's line on the ground (#1990), a length outside 1 to 20 000 m, a rise above the length, or a segment already registered |
+| `Kestrel.RegisterLift` | segment, `LiftType` handle, construction object, length and rise in metres | registers a lift for operation. Refused for a type not in the content or not researched (the [research](research.md) reason), a segment that is not a lift segment, a missing construction object or one that is not a lift-kind [construction record](construction-transactions.md#records), a type other than the record's, a length or rise more than 1 m from the record's line on the ground, or a record another lift already runs on (#1990), a length outside 1 to 20 000 m, a rise above the length, or a segment already registered |
 | `Kestrel.RemoveLift` | lift | refused while riders queue or ride |
 | `Kestrel.SetLiftLoadingDisruption` | 1 or 0 | G-07's toggle |
 | `Kestrel.Test.SatisfyLiftStaffing` | 1 or 0 | test-only staffing policy |

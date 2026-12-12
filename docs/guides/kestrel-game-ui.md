@@ -47,7 +47,7 @@ state ([terrain-data-overlay.md](terrain-data-overlay.md)):
 
 | Overlay | Field | Legend and notes |
 | --- | --- | --- |
-| **Slope** | Each cell's gradient from the construction terrain's height field: the same field placement validates against | One band per piste rule up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
+| **Slope** | Each cell's gradient from the construction ground: the terrain's height field with every present grading applied, the same ground placement validates against | One band per piste rule up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
 | **Runs** | Each named run's corridors where they lie in plan view (on a tilted terrain too), in its assessed grade's class when it is as advertised. Otherwise in `Invalid`, `Advertised easier than it is` or `Advertised harder than it is`, or, when it is advertised as a different grade of the same rank, `Advertised as another grade of the same rank` (only a rank orders grades). A problem paints over a shared segment | One note per run: `Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.` An invalid run names its first three reasons from the network's validation, with segment and sample, then `And N more.` A note names the runs whose rule sets no minimum width (EXP-05), whose width is not checked |
 
 The run overlay redraws itself about once a second when the network or the content changes. The

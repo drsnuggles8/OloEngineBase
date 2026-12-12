@@ -167,7 +167,8 @@ Anything that runs on a construction binds to its record ID and reads `QueryAvai
   may be dropped by the next placement), and a record removed later closes the element;
 - [operated lifts](lifts.md): `Kestrel.RegisterLift` follows a lift-kind record and must name its lift type,
   and the length and rise of its line on the ground to the metre, so a lift runs as the line that was paid
-  for.
+  for. One record builds one lift, and a paid replacement of a record a lift runs on is refused until the
+  lift is removed.
 
 ## State views
 
