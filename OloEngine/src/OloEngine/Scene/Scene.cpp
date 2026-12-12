@@ -315,7 +315,7 @@ namespace OloEngine
         // "the terrain looks odd on slopes" bug rather than an obvious one.
         constexpr f32 kTerrainTriplanarSharpness = 8.0f;
 
-        void PinTerrainFields(Scene& scene)
+        void PinTerrainFields(Scene& scene, auto& collisionFrames, auto& collisionRetries)
         {
             // Also runs when a headless client steps directly, before any
             // application, renderer, physics scene or game module exists.
@@ -328,6 +328,10 @@ namespace OloEngine
                     // Regenerate clears it, just as on the editor load path.
                     if (!terrain.m_TerrainData)
                         terrain.m_TerrainData = Ref<TerrainData>::Create();
+                    // A reset can replace the samples without moving the
+                    // entity. Reconcile collision even if its pose is unchanged.
+                    collisionFrames.erase(entity);
+                    collisionRetries.erase(entity);
                 }
             }
         }
@@ -1919,7 +1923,7 @@ namespace OloEngine
         // Edges latched while nothing ran scripts (edit mode) belong to no tick.
         EndScriptInputTick();
         m_IsRunning = true;
-        PinTerrainFields(*this);
+        PinTerrainFields(*this, m_TerrainCollisionFrames, m_TerrainCollisionRetryTicks);
         PinGameContent();
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
@@ -4286,7 +4290,6 @@ namespace OloEngine
     {
         TGuardValue<bool> inTick(m_InRuntimeTick, true);
         // A headless harness can step a scene without starting the app lifecycle.
-        PinTerrainFields(*this);
         if (!m_IsRunning)
             PinGameContent();
         PerformanceProfiler* perfProfiler = nullptr;
@@ -4358,7 +4361,6 @@ namespace OloEngine
     void Scene::OnUpdateRuntimeFixed(Timestep const frameTs, f32 const fixedDt)
     {
         TGuardValue<bool> inTick(m_InRuntimeTick, true);
-        PinTerrainFields(*this);
         if (!m_IsRunning)
             PinGameContent();
 
@@ -5790,6 +5792,9 @@ namespace OloEngine
 
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
+        // A Lua command can regenerate between two fixed ticks in a frame.
+        PinTerrainFields(*this, m_TerrainCollisionFrames, m_TerrainCollisionRetryTicks);
+
         // The guide simulation's clock (#1250). ACCUMULATED here rather than
         // assigned at the frame entry points, because the fixed-step path
         // drives this function several times per frame and the coat must

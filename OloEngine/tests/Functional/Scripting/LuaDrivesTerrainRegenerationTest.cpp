@@ -36,6 +36,9 @@
 
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/TerrainGround.h"
+#include "OloEngine/Physics3D/JoltScene.h"
+#include "OloEngine/Physics3D/SceneQueries.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
 
@@ -134,6 +137,43 @@ return script
     Entity m_Entity;
     std::filesystem::path m_ScriptPath;
 };
+
+TEST_F(LuaDrivesTerrainRegenerationTest, ASecondFixedTickSeesTheRegeneratedRecipeAndCollision)
+{
+    auto& terrain = m_Entity.GetComponent<TerrainComponent>();
+    terrain.m_HeightmapPath = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) /
+                               "KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json")
+                                  .string();
+    terrain.m_ProceduralEnabled = false;
+    terrain.m_WorldSizeX = terrain.m_WorldSizeZ = 10000.0f;
+    terrain.m_HeightScale = 1500.0f;
+    terrain.m_CollisionEnabled = true;
+    EnablePhysics3D();
+    const std::vector<f32> plateau(17 * 17, 0.75f);
+    ASSERT_TRUE(GetScene().EditTerrainHeights(m_Entity, 504, 504, 17, 17, plateau));
+    const auto hitHeight = [&]()
+    {
+        RayCastInfo ray;
+        ray.m_Origin = { 5000, 2000, 5000 };
+        ray.m_Direction = { 0, -1, 0 };
+        ray.m_MaxDistance = 2500;
+        SceneQueryHit hit;
+        if (GetScene().GetPhysicsScene()->CastRay(ray, hit) && hit.HasHit())
+            return hit.m_Position.y;
+        return -1.0f;
+    };
+    ASSERT_NEAR(hitHeight(), 1125.0f, 1.0f);
+    constexpr f32 dt = 1.0f / 60.0f;
+    const auto before = GetScene().GetSimulationTick();
+    GetScene().OnUpdateRuntimeFixed(Timestep{ 2.0f * dt }, dt);
+    ASSERT_EQ(GetScene().GetSimulationTick(), before + 2);
+    ASSERT_EQ(terrain.m_ProceduralSeed, kNewSeed) << "the first tick never ran the regeneration script";
+    ASSERT_TRUE(terrain.m_TerrainData);
+    EXPECT_FALSE(terrain.m_TerrainData->GetGPUHeightmap());
+    const TerrainGroundSampler ground(GetScene());
+    EXPECT_NEAR(ground.HeightAt(5000, 5000).value_or(-1), 601.58f, 0.02f);
+    EXPECT_NEAR(hitHeight(), 601.58f, 1.0f);
+}
 
 TEST_F(LuaDrivesTerrainRegenerationTest, LuaSetsSeedAndRegeneratesChangingTheHeightField)
 {
