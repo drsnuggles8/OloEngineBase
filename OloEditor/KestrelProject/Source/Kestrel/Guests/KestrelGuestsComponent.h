@@ -59,6 +59,9 @@ namespace Kestrel::Guests
         i8 Lateral = 0;              // where across a run it skis, -128 (left edge) to 127 (right edge)
         Activity Act = Activity::Deciding;
         Departure Leaving = Departure::None;
+        // 1 once it diverted from a queue: it joins its next target's queue as it
+        // finds it, until it has ridden (a guest hops queues at most once).
+        u8 Committed = 0;
     };
 
     // Day visitors arriving through one access node (the stand-in demand source,

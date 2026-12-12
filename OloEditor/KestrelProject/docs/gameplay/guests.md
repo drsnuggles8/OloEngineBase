@@ -27,6 +27,7 @@ Code: `Source/Kestrel/Guests/` (`KestrelGuests.h` is the API).
 | stamina, fatigue | 2 to 5 hours of skiing; the seconds skied today |
 | mood | 600 to 800 at arrival, 0 to 1000; unhappy below 250 |
 | where | the node it decides at, the run it skis (with its start and end second), or the lift that holds it |
+| committed | whether it already diverted from a queue since its last ride |
 | lateral | where across a run it skis, for presentation (#1863) |
 
 Snow quality and scenery are wants without an input yet, so neither is in the record: #2021 adds them
@@ -74,7 +75,7 @@ run holds its capacity (G-07).
 **Diversion and reroute.** A guest keeps its target while it can reach it. At the target's bottom it
 sees the real queue; when that is more than 5 minutes longer than the wait the lift posts, it chooses
 again with the real queue in the score, and a long queue sends some guests to another lift
-(`DivertedToday`).
+(`DivertedToday`). A guest diverts at most once per ride: it joins its next target's queue as it finds it.
 A closed run or lift changes the routing tables; a guest whose target is gone or unreachable chooses
 again at its next node (`ReroutedToday`), and a run that closed is never started again. Guests already on
 a run when it closes finish it.

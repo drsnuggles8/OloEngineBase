@@ -786,6 +786,8 @@ namespace Kestrel::Tests
         refused([](KestrelGuestsComponent& broken)
                 { broken.Present[0].WakeAt = 50; }, "a run that ends before it starts");
         refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Committed = 2; }, "a commitment flag other than 0 or 1");
+        refused([](KestrelGuestsComponent& broken)
                 { broken.Sources[0].Credit = G::Tuning::kArrivalWindowSeconds; }, "a whole visitor of unused arrival credit");
         refused([](KestrelGuestsComponent& broken)
                 { broken.Sources[0].BeginnerPercent = 80; }, "a skill mix above 100 %");

@@ -36,7 +36,7 @@ namespace Kestrel::Guests
 
         // 1: the policy, the arrival sources, every guest on the mountain (#1745).
         constexpr u32 kSaveVersion = 1;
-        constexpr u32 kGuestBytes = 6 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 3;
+        constexpr u32 kGuestBytes = 6 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
 
         // ── Weighted choice ─────────────────────────────────────────────────
@@ -331,7 +331,7 @@ namespace Kestrel::Guests
                 bool keep = target >= 0 && guest.Target != refused[0] && guest.Target != refused[1] &&
                             feasible(static_cast<u32>(target), expected);
                 const bool atTarget = keep && cache.Lifts[target].Bottom == node;
-                if (atTarget)
+                if (atTarget && guest.Committed == 0)
                 {
                     const Lifts::Lift* record = LiftRecord(context, guest.Target);
                     keep = expected <= static_cast<u64>(Lifts::AverageWaitSecondsToday(*record)) + Tuning::kSurpriseSeconds;
@@ -367,7 +367,10 @@ namespace Kestrel::Guests
                     if (guest.Target != 0 && guest.Target != chosenId)
                     {
                         if (atTarget)
+                        {
                             ++context.Guests.DivertedToday;
+                            guest.Committed = 1;
+                        }
                         else if (guest.Target != refused[0] && guest.Target != refused[1])
                             ++context.Guests.ReroutedToday;
                     }
@@ -500,6 +503,7 @@ namespace Kestrel::Guests
                         ++context.Guests.RidesToday;
                         guest->Recent = { handoff.Lift, guest->Recent[0] };
                         guest->Target = 0;
+                        guest->Committed = 0;
                         const Lifts::Lift* record = LiftRecord(context, handoff.Lift);
                         const u64 ride = record ? Lifts::RideSecondsOf(context.World, *record).value_or(0) : 0;
                         const u64 wait = handoff.At - std::min(handoff.At, joined + ride);
@@ -792,7 +796,7 @@ namespace Kestrel::Guests
             ar << guest.Id << guest.Home << guest.Where << guest.Target << guest.Since << guest.WakeAt;
             ar << guest.Recent[0] << guest.Recent[1] << guest.Budget << guest.SkiedSeconds << guest.StaminaSeconds;
             ar << guest.Skill << guest.Challenge << guest.Patience << guest.Variety << guest.Mood << guest.Runs << guest.Rides;
-            ar << guest.Lateral << act << leaving;
+            ar << guest.Lateral << act << leaving << guest.Committed;
             if (ar.IsLoading())
             {
                 guest.Act = static_cast<Activity>(act);
@@ -812,6 +816,8 @@ namespace Kestrel::Guests
                 return "a guest's activity or departure is out of range";
             if (guest.Home == 0 || guest.Where == 0 || guest.Skill > 1'000 || guest.Mood > 1'000 || guest.Budget < 0 || guest.StaminaSeconds == 0)
                 return "a guest's characteristics are out of range";
+            if (guest.Committed > 1)
+                return "a guest's commitment flag is out of range";
             if (guest.Act == Activity::Skiing && guest.WakeAt < guest.Since)
                 return "a guest ends its run before it started";
             return {};
@@ -986,6 +992,7 @@ namespace Kestrel::Guests
             hasher.WriteU8(static_cast<u8>(guest.Lateral));
             hasher.WriteU8(static_cast<u8>(guest.Act));
             hasher.WriteU8(static_cast<u8>(guest.Leaving));
+            hasher.WriteU8(guest.Committed);
         }
     } // namespace
 
