@@ -192,9 +192,28 @@ namespace Kestrel::Lifts
     // The lift's state at the scene's current instant.
     [[nodiscard]] Status StatusOf(const OloEngine::Scene& scene, const Lift& lift);
 
-    // The seam guests (#1745) join through: the rider queues at the lift's bottom
-    // station now. Refused (with the reason in outReason) unless the lift is Running.
+    // The rider queues at the lift's bottom station now. Refused (with the reason
+    // in outReason) unless the lift is Running.
     [[nodiscard]] bool Join(OloEngine::Scene& scene, u64 lift, u64 rider, Skill skill, std::string* outReason = nullptr);
+
+    // The seam guests (#1745) join through: as Join, at simulated second `at` of
+    // the tick being simulated (the guest's decision instant, at or after the
+    // clock's Now): the gates are read at `at`, and the rider's wait starts there.
+    // A rider whose ID carries kGuestRiderBit is handed back (GuestHandoffs).
+    [[nodiscard]] bool JoinAt(OloEngine::Scene& scene, u64 lift, u64 rider, Skill skill, u64 at, std::string* outReason = nullptr);
+
+    // The view's WaitSeconds for a running lift: the wait a rider joining now
+    // would have, estimated (KestrelLifts.cpp, ExpectedWaitSeconds). 0 for a lift
+    // whose type is not in the content.
+    [[nodiscard]] u32 WaitEstimateSeconds(const OloEngine::Scene& scene, const Lift& lift);
+
+    // Today's average wait of the riders boarded so far (the view's
+    // AverageWaitSecondsToday): what the resort posts at its lifts.
+    [[nodiscard]] u32 AverageWaitSecondsToday(const Lift& lift);
+
+    // The lift's ride, loading point to clear of the top station, from the
+    // world's content; empty for a lift whose type is not in it.
+    [[nodiscard]] std::optional<u32> RideSecondsOf(const OloEngine::Scene& scene, const Lift& lift);
 
     // The commands' own paths, exposed for tests; gameplay submits the commands.
     [[nodiscard]] OloEngine::GameCommandVerdict Validate(const OloEngine::Scene& scene, const RegisterLiftCommand& command);
