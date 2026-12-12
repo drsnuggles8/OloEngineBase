@@ -208,7 +208,8 @@ namespace Kestrel::Guests
     inline constexpr i64 kNoDeadline = -(i64{ 1 } << 40);
     [[nodiscard]] i64 HomeSlackOf(const RoutingCache& cache, u32 tier, u32 home, u32 node);
     // Whether a guest leaving `node` at `at` gets home by some way whose lifts it
-    // boards before `close`, `margin` seconds to spare (the slowest guest's speed).
+    // boards before `close`, `margin` seconds to spare (at the speed of the least
+    // skilled guest of `tier`, so it holds for every guest of the tier).
     [[nodiscard]] bool GetsHome(const RoutingCache& cache, u32 tier, u32 home, u32 node, u64 at, u64 close, u64 margin = 0);
     // The index of `home` (a dense node index) in cache.Homes, or kUnreachable.
     [[nodiscard]] u32 HomeSlot(const RoutingCache& cache, u32 homeNode);

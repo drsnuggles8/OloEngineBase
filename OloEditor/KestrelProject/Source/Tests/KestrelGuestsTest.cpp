@@ -501,6 +501,8 @@ namespace Kestrel::Tests
         // X: board B (1 s before closing at the latest) after 100 s of skiing at the slowest speed.
         EXPECT_EQ(slack(10), 1 + 100 * slow / 1'000);
         EXPECT_EQ(slack(20), 1) << "A's bottom: board before closing";
+        // An expert's tier skis at its least skilled guest's speed, not tier 1's.
+        EXPECT_EQ(G::HomeSlackOf(cache, 3, home, G::NodeIndex(cache, 10)), 1 + 100 * (slow - 550 * G::Tuning::kSpeedSlope / 1'000) / 1'000);
         EXPECT_LT(slack(21), 0) << "A's top skis home: no deadline";
         // Y: C must be boarded by closing, so D's ride and the run between come before it.
         const auto ride = L::RideSecondsOf(*m_Scene, *L::FindLift(*L::Find(*m_Scene), 150));

@@ -84,9 +84,18 @@ namespace Kestrel::Guests
             }
         }
 
+        // The slowest skiing (per mille of a run's TravelSeconds) of any guest of
+        // `tier`: the one with the least skill the tier allows.
+        i64 SlowestFactor(u32 tier)
+        {
+            const u32 challenge = Tuning::kRankChallenge[tier];
+            const u32 least = tier == 1 || challenge < Tuning::kSafetyMargin ? 0 : challenge - Tuning::kSafetyMargin;
+            return static_cast<i64>(Tuning::kSlowest) - static_cast<i64>(least) * Tuning::kSpeedSlope / 1'000;
+        }
+
         // The latest moment to leave each node and still get home, as seconds
         // before the lifts' closing (HomeSlack): a minimum over every way home,
-        // where a run adds its time at the slowest guest's speed and a lift adds
+        // where a run adds its time at the tier's slowest guest's speed and a lift adds
         // its ride and must be boarded at least a second before closing. A way
         // with no lift has no deadline (kNoDeadline plus its runs, below 0). Each
         // step only raises the slack, so a Dijkstra over it is exact.
@@ -110,7 +119,7 @@ namespace Kestrel::Guests
                     const RoutingSegment& segment = cache.Segments[static_cast<i32>(inSegments[static_cast<i32>(i)])];
                     if (segment.Ski && segment.Rank > tier)
                         continue;
-                    const i64 next = segment.Ski ? value + static_cast<i64>(segment.Travel) * Tuning::kSlowest / 1'000
+                    const i64 next = segment.Ski ? value + static_cast<i64>(segment.Travel) * SlowestFactor(tier) / 1'000
                                                  : std::max<i64>(value + segment.Travel, 1);
                     if (next < slack[segment.From])
                     {

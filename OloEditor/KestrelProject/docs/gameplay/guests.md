@@ -65,7 +65,8 @@ station, scores every running lift it can reach by skiing safe runs:
 A lift is a candidate only if the guest reaches its bottom before the lifts close and can get home from
 its top: by safe runs, or by a way whose every lift it boards before closing, with 10 minutes to spare
 (G-05, G-14). The routing tables keep, per node, the latest moment to leave it and still get home that
-way, over every way home, at the slowest guest's skiing speed; queues on the way home are not foreseen. A target already chosen is checked again the same
+way, over every way home, at the speed of the least skilled guest of its ability tier (1.3, 1.15 and 0.97
+times a run's time for tiers 1 to 3); queues on the way home are not foreseen. A target already chosen is checked again the same
 way at every decision, and dropped when it fails. With no candidate, it heads
 home (`NoTerrain`, or `Closing` after the lifts close).
 
