@@ -84,4 +84,5 @@ These run beside stages 2 to 4 whenever a slot is free, in this order within eac
 
 - The 20,000-guest scale (#1745, #1747) and the terrain budget (#1733) have the lowest confidence. A
   miss there reorders stage 6 ahead of stage 5.
-- The external playtest waits on the owner's Steam and feedback-hosting steps, not on code.
+- Besides stage 4's code items, the external playtest waits on the owner's Steam and feedback-hosting
+  steps, which no worker can take.
