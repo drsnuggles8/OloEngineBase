@@ -1,9 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: Te
-      Actions:
-        - Name: e{d:sen g}
-          Bindings:
-        -     Type: KeyBoard
-              65

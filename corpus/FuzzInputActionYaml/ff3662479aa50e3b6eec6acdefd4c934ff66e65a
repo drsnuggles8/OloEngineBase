@@ -1,6 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-        Actions:
-        - just_
-        - [, 4]
