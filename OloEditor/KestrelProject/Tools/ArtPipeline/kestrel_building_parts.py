@@ -81,7 +81,7 @@ def door(b: Builder, center, facing: str, width=0.9, height=1.9):
     b.tube(at(0.07, width * 0.35, height * 0.5), at(0.12, width * 0.35, height * 0.5), 0.02, "GalvanisedSteel", sides=6)
 
 
-def stone_roof(b: Builder, half_width: float, half_depth: float, eave_y: float, ridge_y: float, snow=False, rows=3, seed=1):
+def stone_roof(b: Builder, half_width: float, half_depth: float, eave_y: float, ridge_y: float, snow=False, rows=3, seed=1, weighted=True):
     """A low-pitched gable roof (ridge along Z) of larch shingles held by battens and stones.
 
     The Pinzgau and Pongau Legschindeldach: split shingles laid loose, pinned by horizontal
@@ -100,7 +100,7 @@ def stone_roof(b: Builder, half_width: float, half_depth: float, eave_y: float, 
             b.beam((sx * hx, eave_y - 0.06, z), (0, ridge_y - 0.06, z), 0.2, 0.04, "LarchBoardsDark")
     slope = (ridge_y - eave_y) / hx
     seed_offset = 0
-    for sx in (-1, 1):
+    for sx in (-1, 1) if weighted else ():
         for r in range(rows):
             x = sx * hx * (0.25 + 0.65 * r / max(1, rows - 1))
             y = ridge_y - abs(x) * slope + 0.05
@@ -167,6 +167,49 @@ def gable_boards(b: Builder, width: float, z: float, wall_top: float, ridge: flo
 
 def pitch_y(x: float, half_width: float, eave_y: float, ridge_y: float) -> float:
     return ridge_y - (ridge_y - eave_y) * abs(x) / half_width
+
+
+def chalet(b: Builder, size, wall_width: float, wall_depth: float, ground_top: float, wall_top: float, *,
+           plinth=0.5, ground="LimePlaster", upper="LarchBoards", stones=False, snow=False, seed=1,
+           windows=(), doors=(), chimneys=(), balcony=None):
+    """A resort building: stone plinth, plastered ground floor, boarded upper floor or knee wall,
+    and a shingle roof (ridge along Z) whose eaves and gables reach the definition's Size exactly.
+
+    `size` is the Buildings.olocontent Size (x, y, z). `windows` and `doors` are (centre, facing)
+    pairs; `balcony` is (y, depth) for a boarded balcony along the +z gable.
+    """
+    sx, sy, sz = size
+    hx, hz = sx / 2, sz / 2
+    ridge_y = sy - (0.12 if stones else 0.02)
+    # The roof passes 15 cm above the wall top at the wall line and runs on to the eave.
+    slope = (ridge_y - wall_top - 0.15) / (wall_width / 2)
+    eave_y = wall_top + 0.15 - slope * (hx - wall_width / 2)
+    b.box((0, plinth / 2, 0), (wall_width + 0.1, plinth, wall_depth + 0.1), "Fieldstone", bevel=0.04)
+    b.box((0, (plinth + ground_top) / 2, 0), (wall_width, ground_top - plinth, wall_depth), ground, bevel=0.02)
+    if wall_top > ground_top:
+        b.box((0, (ground_top + wall_top) / 2, 0), (wall_width + 0.06, wall_top - ground_top, wall_depth + 0.06), upper, bevel=0.01)
+        b.box((0, ground_top + 0.04, 0), (wall_width + 0.12, 0.1, wall_depth + 0.12), "LarchBoardsDark", bevel=0.01)
+    gable_top = pitch_y(0, hx, eave_y, ridge_y) - 0.12
+    for z, facing in ((wall_depth / 2 + 0.03, "+z"), (-wall_depth / 2 - 0.03, "-z")):
+        gable_boards(b, wall_width + 0.06, z, wall_top, gable_top, facing, upper)
+    stone_roof(b, hx, hz, eave_y, ridge_y, snow=snow, rows=3, seed=seed, weighted=stones)
+    for centre, facing, *dims in windows:
+        window(b, centre, facing, *(dims or (0.8, 1.0)))
+    for centre, facing in doors:
+        door(b, centre, facing, width=1.1, height=2.1)
+    for x, z in chimneys:
+        chimney(b, x, z, wall_top - 0.5, sy - 0.05)
+    if balcony:
+        y, depth = balcony
+        z0 = wall_depth / 2
+        b.box((0, y, z0 + depth / 2), (wall_width * 0.8, 0.08, depth), "LarchBoardsDark", bevel=0.01)
+        for k in range(int(wall_width * 0.8 / 0.14)):
+            x = -wall_width * 0.4 + 0.07 + k * 0.14
+            b.box((x, y + 0.5, z0 + depth - 0.03), (0.06, 0.9, 0.025), "LarchBoards", uv_axes=((1, 0, 0), (0, 1, 0)))
+        b.box((0, y + 0.97, z0 + depth - 0.03), (wall_width * 0.8, 0.07, 0.08), "LarchBoardsDark", bevel=0.01)
+        for x in (-wall_width * 0.4, wall_width * 0.4):
+            b.box((x, y + 0.48, z0 + depth - 0.03), (0.08, 1.0, 0.08), "LarchBoardsDark")
+    return eave_y, ridge_y
 
 
 __all__ = [n for n in dir() if not n.startswith("_") and n not in ("math", "annotations", "Builder")]

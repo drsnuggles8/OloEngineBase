@@ -15,7 +15,7 @@ ArtPipeline:
       MaxTextureSize: 1024
       MaxTextureMiB: 12
       MinLodLevels: 3
-      Height: [3, 30]
+      Height: [2.5, 30]
       MaxBelowGround: 0.5
       Pivot: BaseCentre
     - Kind: LiftCarrier

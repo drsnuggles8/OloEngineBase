@@ -1,0 +1,9 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
+# Size is kestrel.building.parking's Size in Content/Buildings.olocontent: the bounding box,
+# roof overhang included, in metres (x, y up, z).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Parking.gltf
+      Kind: Building
+      Size: [32, 0.55, 24]

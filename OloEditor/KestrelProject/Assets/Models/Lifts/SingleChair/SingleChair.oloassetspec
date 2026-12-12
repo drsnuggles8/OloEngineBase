@@ -14,4 +14,4 @@ AssetSpec:
       Size: [9.25, 4.52, 7.1]
     - Mesh: SingleChairTopStation.gltf
       Kind: LiftStation
-      Size: [8.3, 5.81, 6.1]
+      Size: [8.3, 5.81, 7.65]

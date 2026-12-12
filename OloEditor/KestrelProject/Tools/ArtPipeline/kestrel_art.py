@@ -133,7 +133,7 @@ class Builder:
             faces.append(f)
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
-            edges = list({e for f in faces for e in f.edges})
+            edges = list(dict.fromkeys(e for f in faces for e in f.edges))  # ordered: a set follows memory addresses
             bmesh.ops.bevel(self.bm, geom=edges + verts, offset=bevel, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True)
         return faces
 
@@ -258,7 +258,7 @@ class Builder:
             faces.append(f)
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
-            edges = list({e for f in faces for e in f.edges})
+            edges = list(dict.fromkeys(e for f in faces for e in f.edges))  # ordered: a set follows memory addresses
             bmesh.ops.bevel(self.bm, geom=edges + bottom + top, offset=bevel, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True)
         return faces
 

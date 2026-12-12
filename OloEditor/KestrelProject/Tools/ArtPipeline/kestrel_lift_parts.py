@@ -163,3 +163,92 @@ def gable_house(b: Builder, width: float, depth: float, wall: float, pitch_deg: 
             for side in (-1, 1):
                 b.box((x + sx * 0.04, wy, z + side * 0.62), (0.04, 1.0, 0.42), "PaintedSteelGreen", bevel=0.008)
     return ridge_y
+
+
+def chair(b: Builder, seats: int = 1, frame="PaintedSteelCream", slats="LarchBoardsDark"):
+    """A fixed-grip chair: grip at the pivot on the rope (along Z), hanger, slatted seat and back.
+
+    One or two seats side by side; the hanger rises from the middle of the seat bench.
+    """
+    width = 0.58 if seats == 1 else 1.12
+    b.box((0, 0.0, 0), (0.12, 0.16, 0.42), "PaintedSteelGrey", bevel=0.015)
+    b.tube((0, -0.06, 0), (0, -0.25, 0), 0.03, "PaintedSteelGrey", sides=8)
+    b.tube((0, -0.25, 0), (0, -1.70, 0), 0.026 if seats == 1 else 0.032, frame, sides=10)
+    b.tube((0, -1.70, 0), (0, -1.88, 0.18), 0.026, frame, sides=10)
+    b.tube((0, -1.88, 0.18), (0, -1.90, 0.62), 0.026, frame, sides=10)
+    seat_y = -1.92
+    half = width / 2 - 0.02
+    for x in (-half, half) if seats == 1 else (-half, 0.0, half):
+        b.tube((x, seat_y, 0.15), (x, seat_y, 0.62), 0.018, frame, sides=8)
+        b.tube((x, seat_y, 0.62), (x, seat_y + 0.55, 0.70), 0.018, frame, sides=8)
+    for x in (-half, half):
+        b.tube((x, seat_y + 0.25, 0.25), (x, seat_y + 0.25, 0.55), 0.014, frame, sides=6)  # armrests
+    b.tube((-half - 0.02, seat_y, 0.62), (half + 0.02, seat_y, 0.62), 0.018, frame, sides=8)
+    for k in range(5):
+        b.box((0, seat_y + 0.03, 0.18 + k * 0.09), (width, 0.025, 0.075), slats, bevel=0.006)
+    for k in range(3):
+        t = 0.18 + k * 0.15
+        b.box((0, seat_y + 0.08 + t * 0.95, 0.63 + t * 0.14), (width, 0.075, 0.025), slats, bevel=0.006)
+    b.tube((0, -1.75, 0.18), (0, -2.35, 0.35), 0.014, frame, sides=6)
+    b.tube((-width / 2.6, -2.35, 0.35), (width / 2.6, -2.35, 0.35), 0.014, frame, sides=6)
+
+
+def t_bar(b: Builder):
+    """A T-bar carrier: rope grip, spring box with its recoil cable, and the wooden T."""
+    b.box((0, 0.0, 0), (0.12, 0.16, 0.36), "PaintedSteelGrey", bevel=0.015)
+    b.tube((0, -0.06, 0), (0, -0.85, 0), 0.07, "PaintedSteelRed", sides=12)  # spring box
+    b.tube((0, -0.85, 0), (0, -0.92, 0), 0.05, "PaintedSteelGrey", sides=10)
+    b.tube((0, -0.92, 0), (0, -2.55, 0), 0.008, "WireRope", sides=5)  # recoil cable, extended
+    b.tube((0, -2.55, 0), (0, -2.95, 0), 0.025, "LarchBoardsDark", sides=8)  # shank
+    b.tube((-0.55, -2.97, 0), (0.55, -2.97, 0), 0.035, "LarchBoardsDark", sides=8)  # the T
+    for x in (-0.55, 0.55):
+        b.tube((x, -2.97, 0), (x * 1.06, -2.97, 0), 0.04, "BlackRubber", sides=8)
+
+
+def station(b: Builder, gauge: float, wheel_height: float, drive: bool, line: int = 1,
+            house: tuple = (3.6, 4.4, 3.0), platform: float = 2.4):
+    """A bullwheel station. `line` is +1 when the line leaves along +Z (valley), -1 along -Z (top).
+
+    The valley station carries the drive house; the top station the tension carriage with its
+    concrete counterweight and an attendant's shelter.
+    """
+    radius = gauge / 2
+    b.box((0, 0.3, 0), (gauge + 2.8, 0.6, 3.6), "Fieldstone", bevel=0.04)
+    b.box((0, 0.62, line * 2.6), (gauge + 2.0, 0.08, platform), "LarchBoardsDark", bevel=0.01)
+    for x in (-1.2, 1.2):
+        for z in (-1.1, 1.1):
+            b.beam((x, 0.6, z), (x * 0.5, wheel_height + 0.5, z * 0.3), 0.16, 0.16, STEEL, bevel=0.008)
+    b.box((0, wheel_height + 0.55, 0), (1.6, 0.25, 0.9), STEEL, bevel=0.01)
+    bullwheel(b, wheel_height, radius)
+    for x in (-(gauge / 2 + 0.9), gauge / 2 + 0.9):
+        b.tube((x, 0.66, line * 1.5), (x, 1.7, line * 1.5), 0.03, STEEL, sides=8)
+        b.tube((x, 0.66, line * 3.7), (x, 1.7, line * 3.7), 0.03, STEEL, sides=8)
+        b.tube((x, 1.7, line * 1.5), (x, 1.7, line * 3.7), 0.03, STEEL, sides=8)
+    if drive:
+        w, d, h = house
+        with b.push((-(gauge / 2 + w / 2 + 1.4), 0, -0.6)):
+            gable_house(b, w, d, h, 38, overhang=0.45, windows=1)
+            b.tube((w / 2 - 0.1, wheel_height - 1.4, 0.6), (gauge / 2 + w / 2 + 1.4 - 0.2, wheel_height - 1.4, 0.6), 0.12, "PaintedSteelGrey", sides=12)
+    else:
+        with b.push((0, 0, -line * 3.2)):
+            for x in (-0.6, 0.6):
+                b.beam((x, 0, -0.5), (x, 5.6, -0.5), 0.16, 0.16, STEEL, bevel=0.008)
+                b.beam((x, 0, 0.5), (x, 5.6, 0.5), 0.16, 0.16, STEEL, bevel=0.008)
+            b.box((0, 5.7, 0), (1.5, 0.2, 1.3), STEEL, bevel=0.01)
+            b.box((0, 2.4, 0), (1.0, 1.6, 0.8), "LimePlaster", bevel=0.04)
+            b.tube((0, 5.6, 0.0), (0, 3.2, 0.0), 0.018, "WireRope", sides=6)
+            b.tube((0, 5.8, 0), (0, wheel_height, line * 2.9), 0.018, "WireRope", sides=6)
+        with b.push((gauge / 2 + 2.6, 0, line * 0.6), yaw=90):
+            gable_house(b, 2.6, 3.0, 2.6, 40, overhang=0.35, windows=1)
+
+
+def drive_shed(b: Builder, width: float, depth: float, pulley_radius: float, pulley_height: float):
+    """A rope tow's drive: a boarded shed housing the engine, the big drive pulley outside."""
+    gable_house(b, width, depth, 2.4, 35, overhang=0.35, windows=1, plinth_height=0.4)
+    b.box((width / 2 + 0.5, pulley_height - 0.3, 0), (0.25, 0.25, 0.25), "PaintedSteelGrey", bevel=0.01)
+    b.tube((width / 2 - 0.1, pulley_height, 0), (width / 2 + 0.7, pulley_height, 0), 0.06, "PaintedSteelGrey", sides=10)
+    b.torus((width / 2 + 0.7, pulley_height, 0), (1, 0, 0), pulley_radius, 0.06, STEEL, segments=32, sides=8)
+    for k in range(6):
+        a = math.tau * k / 6
+        b.beam((width / 2 + 0.7, pulley_height, 0),
+               (width / 2 + 0.7, pulley_height + math.sin(a) * pulley_radius, math.cos(a) * pulley_radius), 0.05, 0.03, STEEL)

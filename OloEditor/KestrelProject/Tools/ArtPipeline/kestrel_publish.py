@@ -15,6 +15,17 @@ import shutil
 from pathlib import Path
 
 
+# Text the generators write with LF; a Windows checkout may hold it with CRLF (core.autocrlf).
+TEXT_SUFFIXES = {".gltf", ".oloimport", ".oloassetspec", ".yaml", ".md", ".py"}
+
+
+def same_content(a: Path, b: Path) -> bool:
+    """Byte equality, except that text files compare with their line endings normalised."""
+    if a.suffix.lower() in TEXT_SUFFIXES:
+        return a.read_bytes().replace(b"\r\n", b"\n") == b.read_bytes().replace(b"\r\n", b"\n")
+    return filecmp.cmp(a, b, shallow=False)
+
+
 def check_gltf(descriptor: Path, destination: Path | None = None) -> list[str]:
     """The descriptor's buffers and images (relative URIs), raising if one is partial or missing.
 
@@ -58,7 +69,7 @@ def publish(staged: Path, destination: Path, files: list[str] | None = None) -> 
             if dst.is_symlink() or (dst.exists() and not dst.is_file()):
                 raise ValueError(f"Expected a regular output file: {dst}")
             if dst.is_file():
-                if filecmp.cmp(src, dst, shallow=False):
+                if same_content(src, dst):
                     continue
                 shutil.copy2(dst, recovery / (name + ".previous"))
             shutil.copyfile(src, recovery / (name + ".pending"))

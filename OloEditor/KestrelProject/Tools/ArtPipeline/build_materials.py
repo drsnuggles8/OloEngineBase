@@ -8,7 +8,6 @@ reviewer can confirm the committed maps are this script's output.
 
 from __future__ import annotations
 
-import filecmp
 import sys
 import tempfile
 from pathlib import Path
@@ -17,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from kestrel_materials import bake_set, map_sets  # noqa: E402
-from kestrel_publish import publish  # noqa: E402
+from kestrel_publish import publish, same_content  # noqa: E402
 
 LIBRARY_DIR = HERE.parent.parent / "Assets" / "Materials" / "Library"
 
@@ -30,7 +29,7 @@ def main() -> int:
         for name, size in sorted(map_sets().items()):
             names += bake_set(name, size, stage)
         if check:
-            stale = [n for n in names if not (LIBRARY_DIR / n).is_file() or not filecmp.cmp(stage / n, LIBRARY_DIR / n, shallow=False)]
+            stale = [n for n in names if not (LIBRARY_DIR / n).is_file() or not same_content(stage / n, LIBRARY_DIR / n)]
             for n in stale:
                 print(f"stale: Assets/Materials/Library/{n}")
             return 1 if stale else 0
