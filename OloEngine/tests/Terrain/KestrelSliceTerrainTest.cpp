@@ -11,6 +11,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Terrain/Import/ElevationImport.h"
 #include "OloEngine/Terrain/Import/GeoTiff.h"
 #include "OloEngine/Terrain/TerrainData.h"
@@ -19,6 +20,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -26,6 +28,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <regex>
 #include <span>
@@ -111,16 +114,17 @@ namespace OloEngine::Tests
             r.Import.Filter = filter == "Bilinear" ? ElevationResampleFilter::Bilinear : ElevationResampleFilter::CatmullRom;
             r.BaseMetres = j.at("Terrain").at("BaseElevationMetres").get<f32>();
             r.HeightScaleMetres = j.at("Terrain").at("HeightScaleMetres").get<f32>();
-            r.Crop = TerrainDir() / j.at("Crop").at("File").get<std::string>();
-            r.MarginPosts = j.at("Crop").at("MarginPosts").get<u32>();
+            const auto& gameplay = j.at("Crops").at("Gameplay");
+            r.Crop = TerrainDir() / gameplay.at("File").get<std::string>();
+            r.MarginPosts = gameplay.at("MarginPosts").get<u32>();
             r.TileColumns = j.at("Source").at("Columns").get<u32>();
             r.TileRows = j.at("Source").at("Rows").get<u32>();
-            const auto& window = j.at("Crop").at("Window");
+            const auto& window = gameplay.at("Window");
             r.Window = PostWindow{ window.at("Row").get<u32>(), window.at("Column").get<u32>(), window.at("Rows").get<u32>(),
                                    window.at("Columns").get<u32>() };
             const std::string heightmap = j.at("Terrain").at("Heightmap").get<std::string>();
             r.Heightmap = TerrainDir() / heightmap;
-            r.HeightmapContentPath = "Assets/Terrain/SliceValley/" + heightmap;
+            r.HeightmapContentPath = "Assets/Terrain/SliceValley/SliceValley.terrain.json";
             return r;
         }
 
@@ -326,6 +330,71 @@ namespace OloEngine::Tests
         ASSERT_TRUE(NormaliseElevation(imported, r.BaseMetres, r.HeightScaleMetres, normalised, error)) << error.ToView();
         ASSERT_TRUE(WriteHeightmapPng16(r.Heightmap, imported.Resolution, normalised, error)) << error.ToView();
         std::cout << "[ KESTREL ] wrote " << r.Heightmap.generic_string() << "\n";
+    }
+
+    TEST(KestrelSliceTerrain, ImportsTheHorizonFromBothSources)
+    {
+        const char* westFile = std::getenv("OLO_KESTREL_TERRAIN_SOURCE");
+        const char* eastFile = std::getenv("OLO_KESTREL_TERRAIN_EAST");
+        const char* mode = std::getenv("OLO_KESTREL_TERRAIN_CROP");
+        if (!westFile || !eastFile || !mode)
+            GTEST_SKIP() << "run tools/kestrel-terrain/build_terrain.py with both verified GLO-30 sources";
+        const bool write = std::string_view(mode) == "write";
+        ASSERT_TRUE(write || std::string_view(mode) == "check");
+        const Recipe r = LoadRecipe();
+        std::ifstream in(TerrainDir() / "SliceValley.terrain.json");
+        const auto horizon = nlohmann::json::parse(in).at("Crops").at("Horizon");
+        const auto radius = horizon.at("RadiusTiles").get<i32>();
+        const auto resolution = horizon.at("TileResolution").get<u32>();
+        ASSERT_EQ(radius, 3);
+        ASSERT_EQ(resolution, 257u);
+        ASSERT_EQ(horizon.at("Directory").get<std::string>(), "Horizon");
+        const auto folder = TerrainDir() / "Horizon";
+        const u32 width = static_cast<u32>(radius * 2 + 1);
+        auto settings = r.Import;
+        settings.ApplyCurvature = horizon.at("ApplyCurvature").get<bool>();
+        ASSERT_TRUE(settings.ApplyCurvature);
+        settings.ExtentEastMetres *= width;
+        settings.ExtentNorthMetres *= width;
+        settings.Resolution = width * (resolution - 1) + 1;
+        FString error;
+        ImportedElevation field;
+        {
+            GeoRaster west, east, mosaic;
+            ASSERT_TRUE(ReadGeoTiff(fs::path(westFile), west, error)) << error.ToView();
+            ASSERT_TRUE(ReadGeoTiff(fs::path(eastFile), east, error)) << error.ToView();
+            ASSERT_TRUE(MosaicEast(west, east, mosaic, error)) << error.ToView();
+            ASSERT_TRUE(ImportElevation(mosaic, settings, field, error)) << error.ToView();
+        }
+        std::cout << "[ KESTREL ] curved horizon " << field.Resolution << "^2, " << field.MinMetres << " .. "
+                  << field.MaxMetres << " m\n";
+        if (write)
+            fs::create_directories(folder);
+        for (i32 z = -radius; z <= radius; ++z)
+            for (i32 x = -radius; x <= radius; ++x)
+            {
+                if (x == 0 && z == 0)
+                    continue;
+                ImportedElevation tile;
+                ASSERT_TRUE(ExtractElevationTile(field, width, static_cast<u32>(x + radius), static_cast<u32>(z + radius),
+                                                 tile, error))
+                    << error.ToView();
+                TArray<f32> heights;
+                ASSERT_TRUE(NormaliseElevation(tile, r.BaseMetres - r.HeightScaleMetres, 4.0f * r.HeightScaleMetres,
+                                               heights, error))
+                    << error.ToView();
+                const auto file = folder / std::format("tile_{}_{}.png", x, z);
+                if (write)
+                {
+                    ASSERT_TRUE(WriteHeightmapPng16(file, resolution, heights, error)) << error.ToView();
+                }
+                TArray<f32> decoded;
+                u32 actual = 0;
+                ASSERT_TRUE(TerrainData::DecodeHeightmapFile(file.string(), decoded, actual)) << file;
+                ASSERT_EQ(actual, resolution);
+                for (i32 i = 0; i < heights.Num(); ++i)
+                    ASSERT_NEAR(decoded[i], heights[i], 1.0f / 65535.0f) << file << " post " << i;
+            }
     }
 
     TEST(KestrelSliceTerrain, CommittedHeightmapIsTheImportOfTheCommittedCrop)
@@ -587,6 +656,136 @@ namespace OloEngine::Tests
         ASSERT_EQ(heights.size(), static_cast<sizet>(resolution) * resolution);
     }
 
+    TEST(KestrelSliceTerrain, HeadlessGradeIsAtomicAndReachesFutureBorderTiles)
+    {
+        auto scene = Scene::Create();
+        auto entity = scene->CreateEntity("Massif");
+        auto& terrain = entity.AddComponent<TerrainComponent>();
+        terrain.m_HeightmapPath = (TerrainDir() / "SliceValley.terrain.json").string();
+        terrain.m_WorldSizeX = terrain.m_WorldSizeZ = 10000.0f;
+        terrain.m_HeightScale = 1500.0f;
+        const std::array<f32, 2> grade{ 0.75f, 0.6f };
+        ASSERT_TRUE(scene->EditTerrainHeights(entity, 0, 0, 2, 1, grade));
+        const auto data = terrain.m_TerrainData;
+        ASSERT_TRUE(data && data->GetRecipe());
+        ASSERT_EQ(data->GetResolution(), 1025u);
+        EXPECT_FALSE(data->GetGPUHeightmap());
+        const auto revision = data->GetHeightRevision();
+        const std::array<f32, 2> invalid{ 0.1f, std::numeric_limits<f32>::quiet_NaN() };
+        EXPECT_FALSE(scene->EditTerrainHeights(entity, 0, 0, 2, 1, invalid));
+        EXPECT_FALSE(scene->EditTerrainHeights(entity, 1024, 0, 2, 1, grade));
+        EXPECT_FALSE(scene->EditTerrainHeights(entity, 0, 0, 2, 2, grade));
+        EXPECT_FALSE(scene->EditTerrainHeights(entity, 0, 0, ~0u, 1, grade));
+        EXPECT_EQ(data->GetHeightRevision(), revision);
+        const TerrainGroundSampler ground(*scene);
+        EXPECT_FLOAT_EQ(ground.HeightAt(0, 0).value_or(-1), 1125.0f);
+        EXPECT_GT(ground.SlopeDegreesAt(0, 0).value_or(0.0f), 0.0f);
+        EXPECT_FALSE(ground.HeightAt(-1, -1));
+        EXPECT_FALSE(ground.SlopeDegreesAt(-1, -1));
+
+        for (const auto& [x, z] : { std::pair{ -1, 0 }, std::pair{ 0, -1 }, std::pair{ -1, -1 } })
+        {
+            TerrainTile tile;
+            tile.GridX = x;
+            tile.GridZ = z;
+            ASSERT_TRUE(tile.LoadHorizon((data->GetRecipe()->HorizonDirectory / TerrainRecipe::TileName(x, z)).string(), data->GetRecipe()->TileResolution));
+            ASSERT_TRUE(tile.MatchCentreBorder(*data));
+            EXPECT_FALSE(tile.MatchCentreBorder(*data)) << "an unchanged edge must not trigger another upload";
+            EXPECT_FLOAT_EQ(tile.GetTerrainData()->GetHeightAt(static_cast<f32>(-x), static_cast<f32>(-z)), grade[0]);
+        }
+    }
+
+    TEST(KestrelSliceTerrain, AGradeBetweenCoarsePostsReachesEverySideOfTheHorizon)
+    {
+        auto data = TerrainData::LoadResident(TerrainDir() / "SliceValley.terrain.json");
+        ASSERT_TRUE(data && data->GetRecipe());
+        constexpr u32 post = 8; // midway between the first two coarse samples
+        const u32 last = data->GetResolution() - 1;
+        for (const auto& [x, z] : { std::pair{ -1, 0 }, std::pair{ 1, 0 }, std::pair{ 0, -1 }, std::pair{ 0, 1 } })
+        {
+            TerrainTile tile;
+            tile.GridX = x;
+            tile.GridZ = z;
+            tile.HeightScale = 1500.0f;
+            ASSERT_TRUE(tile.LoadHorizon((data->GetRecipe()->HorizonDirectory / TerrainRecipe::TileName(x, z)).string(), data->GetRecipe()->TileResolution));
+            ASSERT_TRUE(tile.MatchCentreBorder(*data));
+            const u32 col = x == 0 ? post : (x > 0 ? last : 0);
+            const u32 row = z == 0 ? post : (z > 0 ? last : 0);
+            const std::array<f32, 1> grade{ 1.0f };
+            ASSERT_TRUE(data->ReplaceRegion(col, row, 1, 1, grade));
+            ASSERT_TRUE(tile.MatchCentreBorder(*data));
+            const auto edge = tile.CentreEdgeMetres();
+            ASSERT_EQ(edge.size(), last + 1);
+            EXPECT_FLOAT_EQ(edge[post], 1500.0f);
+            for (u32 i = 0; i <= last; ++i)
+            {
+                const u32 sample = (z == 0 ? i : row) * (last + 1) + (x == 0 ? i : col);
+                EXPECT_TRUE(Math::BitwiseEqual(edge[i], data->GetHeightData()[sample] * tile.HeightScale));
+            }
+            TerrainChunk chunk;
+            chunk.BuildGeometry(*tile.GetTerrainData(), 0, 0, 1, 1, 10000, 8000, tile.HeightScale);
+            const u32 original = chunk.GetIndexCount();
+            chunk.RefineHorizonEdge({ x, z }, edge);
+            EXPECT_EQ(chunk.GetIndexCount(), original + (last - 64) * 3);
+            EXPECT_GE(chunk.GetBounds().Max.y, edge[post]);
+        }
+    }
+
+    TEST(KestrelSliceTerrain, AResidentRecipeNeedsNoHorizonAssets)
+    {
+        const auto file = TempFile("local.terrain.json");
+        fs::copy_file(LoadRecipe().Heightmap, file.parent_path() / "centre.png", fs::copy_options::overwrite_existing);
+        std::ofstream(file) << R"({"Terrain":{"Heightmap":"centre.png"}})";
+        auto data = TerrainData::LoadResident(file);
+        ASSERT_TRUE(data && data->GetRecipe());
+        EXPECT_EQ(data->GetRecipe()->Radius, 0);
+        EXPECT_TRUE(data->GetRecipe()->HorizonDirectory.empty());
+        EXPECT_EQ(data->GetResolution(), 1025u);
+        EXPECT_FALSE(data->GetGPUHeightmap());
+    }
+
+    TEST(KestrelSliceTerrain, RecipeRejectsMissingFieldsUnsafePathsAndOversizedHorizons)
+    {
+        const auto file = TempFile("malformed.terrain.json");
+        std::ifstream input(TerrainDir() / "SliceValley.terrain.json");
+        const auto valid = nlohmann::json::parse(input);
+        const auto rejected = [&](const nlohmann::json& recipe)
+        {
+            std::ofstream(file) << recipe;
+            return !TerrainRecipe::Read(file).has_value();
+        };
+        EXPECT_TRUE(rejected(nlohmann::json::object()));
+        for (const char* path : { "../bad.png", "bad\\bad.png", "/bad.png", "C:bad.png", "recursive.terrain.json" })
+        {
+            auto recipe = valid;
+            recipe["Terrain"]["Heightmap"] = path;
+            EXPECT_TRUE(rejected(recipe)) << path;
+        }
+        for (const i32 radius : { -1, 0, 5, std::numeric_limits<i32>::max() })
+        {
+            auto recipe = valid;
+            recipe["Crops"]["Horizon"]["RadiusTiles"] = radius;
+            EXPECT_TRUE(rejected(recipe));
+        }
+        auto wrongShape = valid;
+        wrongShape["Crops"]["Horizon"]["TileResolution"] = 64;
+        EXPECT_TRUE(rejected(wrongShape));
+        // A 257-post horizon and 1,025-post centre both land every
+        // geometry control point on a source post. An even grid cannot.
+        const auto image = file.parent_path() / "centre.png";
+        const u32 n = 256;
+        TArray<f32> heights;
+        heights.Init(0.5f, n * n);
+        FString error;
+        ASSERT_TRUE(WriteHeightmapPng16(image, n, heights, error));
+        auto uneven = valid;
+        uneven["Terrain"]["Heightmap"] = "centre.png";
+        std::ofstream(file) << uneven;
+        EXPECT_FALSE(TerrainData::LoadResident(file));
+        u32 resolution = 0;
+        EXPECT_FALSE(TerrainData::DecodeHeightmapFile(file.string(), heights, resolution));
+    }
+
     TEST(KestrelSliceTerrain, TheGameBuildShipsTheHeightmap)
     {
         const Recipe r = LoadRecipe();
@@ -618,6 +817,17 @@ namespace OloEngine::Tests
             << "the packaged build lacks " << r.HeightmapContentPath;
         ASSERT_TRUE(TerrainData::DecodeHeightmapFile(r.Heightmap.string(), fromProject, projectResolution));
         ASSERT_EQ(packagedResolution, projectResolution);
+        const auto packaged = TerrainRecipe::Read(package / r.HeightmapContentPath);
+        ASSERT_TRUE(packaged);
+        ASSERT_EQ(packaged->Radius, 3);
+        for (i32 z = -3; z <= 3; ++z)
+            for (i32 x = -3; x <= 3; ++x)
+            {
+                if (x == 0 && z == 0)
+                    continue;
+                const auto file = packaged->HorizonDirectory / TerrainRecipe::TileName(x, z);
+                EXPECT_TRUE(fs::is_regular_file(file)) << file;
+            }
         ASSERT_EQ(fromPackage.Num(), fromProject.Num());
         EXPECT_EQ(std::memcmp(fromPackage.GetData(), fromProject.GetData(), static_cast<sizet>(fromPackage.Num()) * sizeof(f32)), 0)
             << "the packaged height map is not the project's";

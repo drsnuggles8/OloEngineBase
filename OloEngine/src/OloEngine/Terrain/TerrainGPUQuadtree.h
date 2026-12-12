@@ -113,6 +113,7 @@ namespace OloEngine
             glm::mat4 ViewProjection{ 1.0f };
             f32 ViewportHeight = 1080.0f;
             f32 TargetTriangleSize = 8.0f;
+            bool ContinuousLod = false;
         };
 
         TerrainGPUQuadtree();

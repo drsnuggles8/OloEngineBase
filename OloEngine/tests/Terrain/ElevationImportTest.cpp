@@ -271,6 +271,58 @@ namespace OloEngine::Tests
 
     // ── Geodesy ──
 
+    TEST(ElevationImport, EastMosaicFiltersAcrossTheJoinAndRefusesMisalignment)
+    {
+        const auto whole = MakeSyntheticDem();
+        GeoRaster west, east, joined;
+        FString error;
+        ASSERT_TRUE(CropRaster(whole, { 0, 0, 360, 260 }, west, error));
+        ASSERT_TRUE(CropRaster(whole, { 0, 260, 360, 260 }, east, error));
+        ASSERT_TRUE(MosaicEast(west, east, joined, error)) << error.ToView();
+        ImportedElevation reference, mosaic;
+        ASSERT_TRUE(ImportElevation(whole, TenKilometreBox(33), reference, error));
+        ASSERT_TRUE(ImportElevation(joined, TenKilometreBox(33), mosaic, error));
+        EXPECT_EQ(reference.HeightsMetres, mosaic.HeightsMetres);
+        east.NoData = east.At(0, 179);
+        ASSERT_TRUE(MosaicEast(west, east, joined, error));
+        EXPECT_FALSE(ImportElevation(joined, TenKilometreBox(33), mosaic, error));
+        east.OriginLonDeg += 0.5 * east.PixelLonDeg;
+        EXPECT_FALSE(MosaicEast(west, east, joined, error));
+        east.OriginLonDeg -= 1.5 * east.PixelLonDeg;
+        EXPECT_FALSE(MosaicEast(west, east, joined, error));
+    }
+
+    TEST(ElevationImport, HorizonFallsBelowTheTangentPlaneAndSharesEveryBoundaryPost)
+    {
+        auto flat = MakeSyntheticDem(65, 65);
+        flat.PixelLatDeg = flat.PixelLonDeg = 0.02;
+        flat.OriginLatDeg = kCentreLat + 32 * flat.PixelLatDeg;
+        flat.OriginLonDeg = kCentreLon - 32 * flat.PixelLonDeg;
+        flat.Samples.Init(1000.0f, 65 * 65);
+        auto settings = TenKilometreBox(129);
+        settings.ExtentEastMetres = settings.ExtentNorthMetres = 60000.0;
+        settings.ApplyCurvature = true;
+        ImportedElevation field, left, right, south;
+        FString error;
+        ASSERT_TRUE(ImportElevation(flat, settings, field, error)) << error.ToView();
+        EXPECT_NEAR(field.HeightsMetres[64 * 129 + 64], 1000.0f, 0.001f);
+        // d^2/(2R) at 30 km. WGS84 radii vary with latitude and azimuth.
+        EXPECT_NEAR(field.HeightsMetres[64], 1000.0 - 30'000.0 * 30'000.0 / (2 * 6'371'000.0), 0.5);
+        EXPECT_NEAR(field.HeightsMetres[64 * 129], field.HeightsMetres[64], 0.5f);
+        ASSERT_TRUE(ExtractElevationTile(field, 2, 0, 0, left, error));
+        ASSERT_TRUE(ExtractElevationTile(field, 2, 1, 0, right, error));
+        ASSERT_TRUE(ExtractElevationTile(field, 2, 0, 1, south, error));
+        ASSERT_EQ(left.Resolution, 65u);
+        for (u32 k = 0; k < 65; ++k)
+        {
+            EXPECT_TRUE(Math::BitwiseEqual(left.HeightsMetres[k * 65 + 64], right.HeightsMetres[k * 65]));
+            EXPECT_TRUE(Math::BitwiseEqual(left.HeightsMetres[64 * 65 + k], south.HeightsMetres[k]));
+        }
+        EXPECT_FALSE(ExtractElevationTile(field, 0, 0, 0, left, error));
+        EXPECT_FALSE(ExtractElevationTile(field, 3, 0, 0, left, error));
+        EXPECT_FALSE(ExtractElevationTile(field, 2, 2, 1, left, error));
+    }
+
     TEST(ElevationImport, TangentPlaneRoundTripsToMillimetres)
     {
         for (const glm::dvec2 en : { glm::dvec2{ 0.0, 0.0 }, glm::dvec2{ 5000.0, 5000.0 }, glm::dvec2{ -5000.0, 2000.0 },

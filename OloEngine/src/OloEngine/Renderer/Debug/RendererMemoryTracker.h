@@ -301,6 +301,17 @@ namespace OloEngine
         // that refers to them (the table only grows until Reset).
         TArray<FString> m_OwnerNames;
         std::unordered_map<std::string, u16> m_OwnerIds;
+        struct OwnerUsage
+        {
+            u64 Resident = 0;
+            u64 Peak = 0;
+        };
+        // Indexed by interned name and lifetime, the same key as BuildReport.
+        static constexpr u32 OwnerKey(u16 id, MemoryLifetime lifetime)
+        {
+            return (static_cast<u32>(id) << 8u) | static_cast<u32>(lifetime);
+        }
+        std::unordered_map<u32, OwnerUsage> m_GpuOwnerUsage;
 
         // Capacity reporters and the backend observer, under their own lock so BuildReport
         // can call them without holding m_Mutex.

@@ -68,6 +68,7 @@ namespace OloEngine::Tests
                 "  --olo-mcp-attach-seconds=<n>   MCP discovery-file wait for the attach test\n"
                 "  --olo-bake-shader-pack=<path>  bake a ShaderPack.osp to this path (headless)\n"
                 "  --olo-capture-manifest=<path>  run the benchmark capture this manifest describes\n"
+                "  --olo-mountain-zoom            save all 241 frames of the mountain evidence zoom\n"
                 "  --olo-capture-out=<dir>        override the capture's result directory (a relative\n"
                 "                                 dir resolves against OloEditor/, the capture cwd)\n"
                 "  --olo-state-machine-replay=<path> replay one renderer state-machine trace (#1349)\n"
@@ -278,6 +279,10 @@ namespace OloEngine::Tests
             else if (const auto v = ValueOf(arg, "--olo-bake-shader-pack"))
             {
                 s_Options.BakeShaderPackPath = *v;
+            }
+            else if (arg == "--olo-mountain-zoom")
+            {
+                s_Options.MountainZoom = true;
             }
             else if (const auto v = ValueOf(arg, "--olo-capture-manifest"))
             {
