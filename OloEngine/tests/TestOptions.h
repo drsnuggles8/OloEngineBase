@@ -188,6 +188,7 @@ namespace OloEngine::Tests
         // --olo-capture-out=<dir> : override the manifest capture's result
         // directory (default: assets/benchmark/captures/<manifest Id>/).
         std::string CaptureOutDir;
+        bool MountainZoom = false;
         // The renderer state-machine harness (issue #1349,
         // Rendering/StateMachine/). All four are for running it OUTSIDE the
         // ordinary suite; with none of them the suite runs its fixed smoke

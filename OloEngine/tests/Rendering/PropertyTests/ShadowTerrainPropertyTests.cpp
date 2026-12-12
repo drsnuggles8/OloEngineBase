@@ -458,10 +458,39 @@ namespace OloEngine::Tests
         ASSERT_EQ(pixels.size(), 8u * 8u * 4u);
         for (sizet i = 0; i < pixels.size(); i += 4)
         {
+            // Left half uses the centre's sampled height and right half
+            // the horizon fan's explicit height at the same snowy post.
             EXPECT_NEAR(pixels[i], 12.0f, 1e-4f);
             EXPECT_NEAR(pixels[i + 1], 8.0f, 1e-4f);
             EXPECT_NEAR(pixels[i + 2], 4.0f, 1e-4f);
             EXPECT_NEAR(pixels[i + 3], 10.0f, 1e-4f);
+        }
+    }
+
+    TEST(TerrainHeightmapTest, InteriorCollapsesOntoTheParentButTheSharedRimKeepsEveryPost)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ShaderProbeHarness harness(8, 8, "assets/shaders/tests/ShaderUnit_TerrainGridMorph.glsl");
+        harness.Draw(0);
+        std::vector<f32> pixels;
+        harness.ReadRgbaFloat(pixels);
+        ASSERT_EQ(pixels.size(), 8u * 8u * 4u);
+        for (sizet i = 0; i < pixels.size(); i += 4)
+        {
+            if ((i / 4) % 8 < 4)
+            {
+                EXPECT_FLOAT_EQ(pixels[i], 513.0f / 1024);
+                EXPECT_FLOAT_EQ(pixels[i + 1], 0.5f);
+                EXPECT_FLOAT_EQ(pixels[i + 2], 513.0f / 1024);
+                EXPECT_FLOAT_EQ(pixels[i + 3], 513.0f / 1024);
+            }
+            else
+            {
+                EXPECT_FLOAT_EQ(pixels[i], 16.0f);
+                EXPECT_FLOAT_EQ(pixels[i + 1], 4.0f);
+                EXPECT_FLOAT_EQ(pixels[i + 2], 1.0f);
+                EXPECT_FLOAT_EQ(pixels[i + 3], 1.0f);
+            }
         }
     }
 

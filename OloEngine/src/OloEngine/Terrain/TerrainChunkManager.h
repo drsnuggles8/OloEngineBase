@@ -9,6 +9,7 @@
 
 #include <glm/glm.hpp>
 #include <optional>
+#include <span>
 #include "OloEngine/Containers/Array.h"
 
 namespace OloEngine
@@ -34,9 +35,19 @@ namespace OloEngine
         void GenerateAllChunks(const TerrainData& terrainData,
                                f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
 
+        // A horizon tile has only one level. No picker, node buffers or
+        // per-view compute dispatches are needed for its fixed grid.
+        void GenerateHorizonChunk(const TerrainData& data, glm::vec2 extent, f32 heightScale,
+                                  glm::ivec2 tile, std::span<const f32> edgeMetres);
+
         // Rebuild a single chunk (for brush editing)
         void RebuildChunk(const TerrainData& terrainData, u32 chunkX, u32 chunkZ,
                           f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+
+        // Union edits between submissions. Bounds are sample indices
+        // [x0,z0,x1,z1), half-open on the high sides.
+        void QueueHeightEdit(glm::uvec4 bounds);
+        [[nodiscard]] std::optional<glm::uvec4> RefreshEditedChunks(const TerrainData& data, glm::vec2 extent, f32 heightScale);
 
         // Select visible chunks via quadtree LOD and frustum culling.
         // The pre-#714 CPU path: a recursive descent plus a neighbour-LOD
@@ -164,6 +175,9 @@ namespace OloEngine
         };
 
       private:
+        std::optional<glm::uvec4> m_HeightEdits;
+        void RefreshTrees(const TerrainData& data, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+
         // A leaf node yields a single chunk; a node selected above the leaf
         // level yields the whole 2^k x 2^k block beneath it. nullopt only when
         // there is no chunk grid yet.

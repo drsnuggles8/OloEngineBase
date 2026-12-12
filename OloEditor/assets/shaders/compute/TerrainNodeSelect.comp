@@ -117,6 +117,15 @@ void main()
         float nodeWorldSize = max(maxX - minX, maxZ - minZ);
         vec3 nodeCenter = (boundsMin + boundsMax) * 0.5;
         float distanceToNode = max(length(u_TerrainCameraAndProjScale.xyz - nodeCenter), 0.001);
+        if (u_TerrainSizeAndTarget.w > 0.5)
+        {
+            // TerrainLodMetric::FootprintEye and FootprintDistance. Height
+            // bounds for frustum culling above remain per node.
+            vec3 eye = u_TerrainCameraAndProjScale.xyz;
+            eye.y -= clamp(eye.y, b_NodeMinMaxY[0].x, b_NodeMinMaxY[0].y);
+            vec3 nearest = clamp(eye, vec3(minX, 0.0, minZ), vec3(maxX, 0.0, maxZ));
+            distanceToNode = max(length(eye - nearest), 0.001);
+        }
         float screenError = (nodeWorldSize * u_TerrainCameraAndProjScale.w) / distanceToNode;
 
         if (screenError >= u_TerrainSizeAndTarget.z)

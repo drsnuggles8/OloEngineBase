@@ -401,7 +401,7 @@ namespace OloEngine
                       "the patch grid and the LOD metric must agree on a node's quads per edge");
         const f32 projScale = TerrainLodMetric::QuadProjectionScale(inputs.ViewProjection, inputs.ViewportHeight);
         params.CameraAndProjScale = glm::vec4(inputs.CameraPos, projScale);
-        params.SizeAndTarget = glm::vec4(m_WorldSizeX, m_WorldSizeZ, inputs.TargetTriangleSize, 0.0f);
+        params.SizeAndTarget = glm::vec4(m_WorldSizeX, m_WorldSizeZ, inputs.TargetTriangleSize, inputs.ContinuousLod ? 1.0f : 0.0f);
         params.LevelParams = glm::uvec4(m_MaxDepth, kMaxVisibleNodes, kPatchGridResolution, kMaxSeamDelta);
         params.BufferParams = glm::uvec4(m_NodeListCapacity, m_LODMapResolution, m_TotalNodes,
                                          GetSharedPatchIndexCount());

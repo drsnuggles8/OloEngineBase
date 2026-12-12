@@ -319,7 +319,8 @@ namespace OloEngine
         // Calculate screen-space error to decide whether to use this node
         // or recurse into children
         // If error is below threshold, this node is fine — render at this LOD
-        if (f32 screenError = CalculateScreenSpaceError(node, cameraPos, viewProjection, viewportHeight); screenError < m_Config.TargetTriangleSize)
+        if (f32 screenError = CalculateScreenSpaceError(node, cameraPos, viewProjection, viewportHeight);
+            screenError < m_Config.TargetTriangleSize)
         {
             node.LODLevel = node.Depth;
 
@@ -359,9 +360,11 @@ namespace OloEngine
         f32 nodeWorldSizeZ = (node.MaxZ - node.MinZ) * m_WorldSizeZ;
         f32 nodeWorldSize = std::max(nodeWorldSizeX, nodeWorldSizeZ);
 
-        // Distance from camera to node center
-        glm::vec3 nodeCenter = (node.Bounds.Min + node.Bounds.Max) * 0.5f;
-        f32 distance = glm::length(cameraPos - nodeCenter);
+        const auto nodeCenter = (node.Bounds.Min + node.Bounds.Max) * 0.5f;
+        f32 distance = m_Config.ContinuousLod
+                           ? TerrainLodMetric::FootprintDistance(TerrainLodMetric::FootprintEye(cameraPos, m_NodeHeightPyramid[0]),
+                                                                 node.Bounds.Min, node.Bounds.Max)
+                           : glm::length(cameraPos - nodeCenter);
         distance = std::max(distance, 0.001f); // Avoid division by zero
 
         // The same scale TerrainGPUQuadtree::Dispatch uploads, so the two
@@ -446,6 +449,17 @@ namespace OloEngine
     TerrainChunkLODData TerrainQuadtree::GetChunkLODData(const TerrainQuadNode& node) const
     {
         TerrainChunkLODData data{};
+
+        if (m_Config.ContinuousLod)
+        {
+            // The CPU path submits whole 64-quad chunks even for a
+            // coarse node. They already contain every source post.
+            // Subdividing them by the root factor would multiply that
+            // full-resolution mesh by 64² at the most distant pose.
+            data.TessFactors = glm::vec4(1.0f);
+            data.TessFactors2 = glm::vec4(1.0f, 0.0f, static_cast<f32>(m_MaxDepth), 1.0f);
+            return data;
+        }
 
         // Base tessellation factor for this LOD level
         u32 lodIdx = std::min(node.LODLevel, TerrainLODConfig::MAX_LOD_LEVELS - 1);

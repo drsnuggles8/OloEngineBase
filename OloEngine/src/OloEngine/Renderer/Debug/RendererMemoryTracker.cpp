@@ -222,6 +222,7 @@ namespace OloEngine
 
         m_Allocations.clear();
         m_Retiring.clear();
+        m_GpuOwnerUsage.clear();
         m_BackingByHandle.clear();
         m_ViewTokens.clear();
         m_TypeUsage.fill(0);
@@ -245,6 +246,7 @@ namespace OloEngine
         // Clear all tracking data
         m_Allocations.clear();
         m_Retiring.clear();
+        m_GpuOwnerUsage.clear();
         m_BackingByHandle.clear();
         m_ViewTokens.clear();
         m_TypeUsage.fill(0);
@@ -325,6 +327,12 @@ namespace OloEngine
         u64& bucket = info.m_IsGPU ? (retiring ? m_GpuRetiringBytes : m_GpuLiveBytes)
                                    : (retiring ? m_CpuRetiringBytes : m_CpuLiveBytes);
         bucket += info.m_Size;
+        if (info.m_IsGPU)
+        {
+            auto& owner = m_GpuOwnerUsage[OwnerKey(info.m_OwnerId, info.m_Lifetime)];
+            owner.Resident += info.m_Size;
+            owner.Peak = std::max(owner.Peak, owner.Resident);
+        }
         if (!retiring)
         {
             const auto type = static_cast<sizet>(std::to_underlying(info.m_Type));
@@ -340,6 +348,11 @@ namespace OloEngine
         u64& bucket = info.m_IsGPU ? (retiring ? m_GpuRetiringBytes : m_GpuLiveBytes)
                                    : (retiring ? m_CpuRetiringBytes : m_CpuLiveBytes);
         bucket -= std::min<u64>(bucket, info.m_Size);
+        if (info.m_IsGPU)
+        {
+            auto& owner = m_GpuOwnerUsage[OwnerKey(info.m_OwnerId, info.m_Lifetime)];
+            owner.Resident -= std::min<u64>(owner.Resident, info.m_Size);
+        }
         if (!retiring)
         {
             const auto type = static_cast<sizet>(std::to_underlying(info.m_Type));
@@ -541,8 +554,11 @@ namespace OloEngine
         const auto entry = m_Allocations.find(backing->second);
         if (entry == m_Allocations.end() || entry->second.IsAlias() || entry->second.m_HandleKey != handleKey)
             return false;
-        entry->second.m_OwnerId = InternOwnerUnlocked(owner);
+        const auto ownerId = InternOwnerUnlocked(owner);
+        RemovePhysicalUnlocked(entry->second, false);
+        entry->second.m_OwnerId = ownerId;
         entry->second.m_Lifetime = lifetime;
+        AddPhysicalUnlocked(entry->second, false);
         return true;
     }
 
@@ -898,6 +914,8 @@ namespace OloEngine
                     const u16 ownerId = key.first;
                     row.Owner = ownerId < m_OwnerNames.Num() ? m_OwnerNames[ownerId] : FString(kUnattributedOwner);
                     row.Lifetime = key.second;
+                    if (const auto usage = m_GpuOwnerUsage.find(OwnerKey(ownerId, row.Lifetime)); usage != m_GpuOwnerUsage.end())
+                        row.GpuPeakBytes = usage->second.Peak;
                     report.Owners.Add(std::move(row));
                 }
             }

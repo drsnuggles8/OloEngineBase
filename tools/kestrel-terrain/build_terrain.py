@@ -29,6 +29,7 @@ RECIPE = REPO / "OloEditor/KestrelProject/Assets/Terrain/SliceValley/SliceValley
 START_SCENE = REPO / "OloEditor/KestrelProject/Assets/Scenes/KestrelStart.olo"
 DEFAULT_TESTS = REPO / "build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe"
 CROP_TEST = "KestrelSliceTerrain.CropsTheSourceTile"
+HORIZON_TEST = "KestrelSliceTerrain.ImportsTheHorizonFromBothSources"
 EXPORT_TEST = "KestrelSliceTerrain.ExportsTheHeightmapFromTheCommittedCrop"
 CHECK_TESTS = "KestrelSliceTerrain.*"
 # What --check establishes: each must run and pass, not just some test of the suite (an older
@@ -224,6 +225,9 @@ def main() -> int:
     source = recipe["Source"]
     tile = fetch(source["Url"], source["Sha256"], args.cache).resolve()
     crop_env = {"OLO_KESTREL_TERRAIN_SOURCE": str(tile), "OLO_KESTREL_TERRAIN_CROP": "check" if args.check else "write"}
+    if not args.crop_only:
+        east = recipe["Crops"]["Horizon"]["EastSource"]
+        crop_env["OLO_KESTREL_TERRAIN_EAST"] = str(fetch(east["Url"], east["Sha256"], args.cache).resolve())
 
     if args.check:
         # The crop must be the engine's byte-exact crop of the tile; the other tests re-import it
@@ -232,11 +236,12 @@ def main() -> int:
             run_engine(tests_exe, CROP_TEST, crop_env, (CROP_TEST,))
         else:
             sync_geo_reference(recipe, check=True)
-            run_engine(tests_exe, CHECK_TESTS, crop_env, CHECK_REQUIRED)
+            run_engine(tests_exe, CHECK_TESTS, crop_env, CHECK_REQUIRED + (HORIZON_TEST,))
         return 0
     run_engine(tests_exe, CROP_TEST, crop_env, (CROP_TEST,))
     if not args.crop_only:
         run_engine(tests_exe, EXPORT_TEST, {"OLO_KESTREL_TERRAIN_EXPORT": "1"}, (EXPORT_TEST,))
+        run_engine(tests_exe, HORIZON_TEST, crop_env, (HORIZON_TEST,))
         sync_geo_reference(recipe, check=False)
         run_engine(tests_exe, CHECK_TESTS, {}, CHECK_REQUIRED[1:])
     return 0

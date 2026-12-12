@@ -7,13 +7,132 @@
 #include "OloEngine/Renderer/RenderCommand.h"
 
 #include <stb_image/stb_image.h>
+#include <nlohmann/json.hpp>
+#include <format>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <fstream>
 #include <limits>
 
 namespace OloEngine
 {
+    std::string TerrainRecipe::TileName(i32 x, i32 z)
+    {
+        return std::format("tile_{}_{}.png", x, z);
+    }
+
+    std::optional<TerrainRecipe> TerrainRecipe::Read(const std::filesystem::path& file)
+    {
+        std::ifstream input(file);
+        if (!input)
+            return std::nullopt;
+        return Parse(input, file.parent_path());
+    }
+
+    std::optional<TerrainRecipe> TerrainRecipe::Parse(std::istream& input, const std::filesystem::path& parent)
+    {
+        try
+        {
+            const auto root = nlohmann::json::parse(input);
+            const auto leaf = [](const std::string& name)
+            {
+                return !name.empty() && name != "." && name != ".." &&
+                       name.find_first_of("/\\:") == std::string::npos && name.find('\0') == std::string::npos;
+            };
+            const auto heightmap = root.at("Terrain").at("Heightmap").get<std::string>();
+            if (!leaf(heightmap) || !heightmap.ends_with(".png"))
+                return std::nullopt;
+            if (root.contains("Crops") && !root.at("Crops").is_object())
+                return std::nullopt;
+            if (!root.contains("Crops") || !root.at("Crops").contains("Horizon"))
+                return TerrainRecipe{ parent / heightmap, {}, 0 };
+            const auto& horizon = root.at("Crops").at("Horizon");
+            const auto directory = horizon.at("Directory").get<std::string>();
+            const auto& radius = horizon.at("RadiusTiles");
+            const auto& resolution = horizon.at("TileResolution");
+            // Additional posts improve the weights and per-pixel normals
+            // independently of the 64-quad geometry. Each control point
+            // must still land on a post.
+            if (!resolution.is_number_unsigned() ||
+                (resolution != 65 && resolution != 129 && resolution != 257 && resolution != 513))
+                return std::nullopt;
+            // Each coarse tile is one fixed 64-quad patch. Bound both the
+            // queue and the resident set before issuing any streaming work.
+            if (!leaf(directory) || !radius.is_number_unsigned() || radius < 1 || radius > 4)
+                return std::nullopt;
+            return TerrainRecipe{ parent / heightmap, parent / directory, radius.get<i32>(), resolution.get<u32>() };
+        }
+        catch (const nlohmann::json::exception&)
+        {
+            return std::nullopt;
+        }
+        catch (const std::filesystem::filesystem_error&)
+        {
+            return std::nullopt;
+        }
+    }
+
+    namespace
+    {
+        bool DecodeCentre(const TerrainRecipe& recipe, TArray<f32>& heights, u32& resolution)
+        {
+            // The coarsest 64-quad patch can subdivide its outside edge
+            // up to 64 times. The finest must land on one post per vertex.
+            int width = 0, height = 0, channels = 0;
+            const auto file = recipe.Heightmap.string();
+            if (!stbi_info(file.c_str(), &width, &height, &channels) || width != height ||
+                width < 257 || width > 4097 || !std::has_single_bit(static_cast<u32>(width - 1)))
+            {
+                OLO_CORE_ERROR("TerrainData: '{}' must be a square 2^n+1 recipe field, 257 to 4097 posts per side", file);
+                return false;
+            }
+            return TerrainData::DecodeHeightmapFile(file, heights, resolution);
+        }
+    } // namespace
+
+    Ref<TerrainData> TerrainData::LoadResident(const std::filesystem::path& path)
+    {
+        std::optional<TerrainRecipe> recipe;
+        if (path.string().ends_with(".terrain.json"))
+        {
+            recipe = TerrainRecipe::Read(path);
+            if (!recipe)
+            {
+                OLO_CORE_ERROR("TerrainData: invalid terrain recipe '{}'", path.string());
+                return nullptr;
+            }
+        }
+        TArray<f32> heights;
+        u32 resolution = 0;
+        const bool loaded = recipe ? DecodeCentre(*recipe, heights, resolution) : DecodeHeightmapFile(path.string(), heights, resolution);
+        if (!loaded)
+            return nullptr;
+        auto data = FromCPUHeights(resolution, std::move(heights));
+        if (data)
+            data->m_Recipe = std::move(recipe);
+        return data;
+    }
+
+    bool TerrainData::ReplaceRegion(u32 x, u32 z, u32 width, u32 depth, std::span<const f32> samples)
+    {
+        if (!HasCurrentCPUHeights() || !width || !depth || x >= m_Resolution || z >= m_Resolution ||
+            width > m_Resolution - x || depth > m_Resolution - z || u64{ width } * depth != samples.size() ||
+            !std::ranges::all_of(samples, [](f32 h)
+                                 { return std::isfinite(h) && h >= 0.0f && h <= 1.0f; }))
+            return false;
+        // A caller can use another part of this field as the source.
+        TArray<f32> values;
+        values.Append(samples.data(), static_cast<i32>(samples.size()));
+        for (u32 row = 0; row < depth; ++row)
+            std::copy_n(values.GetData() + row * width, width, m_Heights.GetData() + (z + row) * m_Resolution + x);
+        if (m_GPUHeightmap)
+            UploadRegionToGPU(x, z, width, depth);
+        else
+            ++m_HeightRevision;
+        return true;
+    }
+
     std::optional<glm::vec2> TerrainData::GetHeightRange() const
     {
         // Erosion can move heights outside the authored normalized range.
@@ -41,6 +160,14 @@ namespace OloEngine
 
         outHeights.Reset();
         outResolution = 0;
+
+        if (path.ends_with(".terrain.json"))
+        {
+            if (const auto recipe = TerrainRecipe::Read(path))
+                return DecodeCentre(*recipe, outHeights, outResolution);
+            OLO_CORE_ERROR("TerrainData: invalid terrain recipe '{}'", path);
+            return false;
+        }
 
         int width = 0;
         int height = 0;
@@ -92,15 +219,13 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        TArray<f32> heights;
-        u32 resolution = 0;
-        if (!DecodeHeightmapFile(path, heights, resolution))
-        {
+        auto data = LoadResident(path);
+        if (!data)
             return false;
-        }
 
-        m_Resolution = resolution;
-        m_Heights = std::move(heights);
+        m_Resolution = data->m_Resolution;
+        m_Heights = std::move(data->m_Heights);
+        m_Recipe = std::move(data->m_Recipe);
         UploadToGPU();
         OLO_CORE_INFO("TerrainData: Loaded {}x{} heightmap from '{}'", m_Resolution, m_Resolution, path);
         return true;
@@ -110,6 +235,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        m_Recipe.reset();
         m_Resolution = resolution;
         m_Heights.Init(defaultHeight, static_cast<sizet>(resolution) * resolution);
         UploadToGPU();
@@ -121,6 +247,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        m_Recipe.reset();
         m_Resolution = resolution;
         sizet totalPixels = static_cast<sizet>(resolution) * resolution;
         m_Heights.SetNum(totalPixels, EAllowShrinking::No);

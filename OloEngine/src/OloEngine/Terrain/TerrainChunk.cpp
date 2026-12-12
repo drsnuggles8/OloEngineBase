@@ -135,6 +135,51 @@ namespace OloEngine
         }
     }
 
+    void TerrainChunk::RefineHorizonEdge(glm::ivec2 tile, std::span<const f32> metres)
+    {
+        constexpr u32 quads = CHUNK_RESOLUTION;
+        constexpr u32 stride = quads + 1;
+        if (metres.size() <= stride || (metres.size() - 1) % quads != 0 ||
+            m_StagedVertices.Num() != stride * stride || m_StagedIndices.Num() != quads * quads * 6)
+            return;
+        const auto steps = static_cast<u32>((metres.size() - 1) / quads);
+        const bool alongZ = tile.x != 0;
+        const bool highSide = (alongZ ? tile.x : tile.y) < 0;
+        for (u32 segment = 0; segment < quads; ++segment)
+        {
+            const u32 fixed = highSide ? quads - 1 : 0;
+            const u32 cell = alongZ ? segment * quads + fixed : fixed * quads + segment;
+            // Winding in BuildGeometry: TL BL TR, TR BL BR. On a
+            // constant-X edge the outside pair starts at index 0 or 2,
+            // on a constant-Z edge at 2 or 1. Keep the opposite vertex.
+            const u32 tri = cell * 6 + (highSide ? 3 : 0);
+            const u32 first = alongZ ? (highSide ? 2 : 0) : (highSide ? 1 : 2);
+            const u32 start = m_StagedIndices[tri + first];
+            const u32 end = m_StagedIndices[tri + (first + 1) % 3];
+            const u32 apex = m_StagedIndices[tri + (first + 2) % 3];
+            const TerrainVertex a = m_StagedVertices[start];
+            const TerrainVertex b = m_StagedVertices[end];
+            u32 previous = start;
+            for (u32 j = 1; j < steps; ++j)
+            {
+                const u32 sample = segment * steps + (start < end ? j : steps - j);
+                const f32 t = static_cast<f32>(j) / static_cast<f32>(steps);
+                glm::vec3 p = glm::mix(a.Position, b.Position, t);
+                p.y = metres[sample];
+                m_Bounds.Min.y = std::min(m_Bounds.Min.y, p.y);
+                m_Bounds.Max.y = std::max(m_Bounds.Max.y, p.y);
+                const auto next = static_cast<u32>(m_StagedVertices.Num());
+                m_StagedVertices.Emplace(p, glm::mix(a.TexCoord, b.TexCoord, t), glm::mix(a.Normal, b.Normal, t));
+                m_StagedIndices.Add(previous);
+                m_StagedIndices.Add(next);
+                m_StagedIndices.Add(apex);
+                previous = next;
+            }
+            m_StagedIndices[tri + first] = previous;
+        }
+        m_IndexCount = static_cast<u32>(m_StagedIndices.Num());
+    }
+
     void TerrainChunk::UploadToGPU()
     {
         OLO_PROFILE_FUNCTION();

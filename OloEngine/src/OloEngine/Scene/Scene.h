@@ -662,6 +662,12 @@ namespace OloEngine
         void OnPhysics2DStart();
         void OnPhysics2DStop();
 
+        // Game-thread grading hook. Row-major normalised heights, in the
+        // resident field's sample coordinates. True means the edit committed
+        // even in headless mode. The next view rebuilds the derived geometry.
+        [[nodiscard]] bool EditTerrainHeights(Entity terrainEntity, u32 x, u32 z, u32 width, u32 depth,
+                                              std::span<const f32> samples);
+
         // Terrain sculpt/erosion collision sync (issue #469). After a sculpt or erosion
         // edit mutates a single-tile terrain's CPU height field over the given sample
         // rect ([regionX, regionX+regionWidth) columns × [regionZ, regionZ+regionHeight)

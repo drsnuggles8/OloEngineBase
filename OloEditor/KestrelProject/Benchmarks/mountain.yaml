@@ -1,0 +1,40 @@
+ManifestVersion: 2
+Id: slice-valley
+Product: diagnostic
+Scene: ../../KestrelProject/Benchmarks/Mountain.olo
+Backends:
+  Supported: [opengl, vulkan]
+Presets: { opengl: gl-forward-native, vulkan: vk-forward-native }
+Cameras:
+  - { Id: station, Position: [0, 644.30, 25], YawDegrees: 0, PitchDegrees: 60, FovDegrees: 70, Near: 0.5, Far: 60000 }
+  - { Id: slope, Position: [0, 818.01, 125], YawDegrees: 0, PitchDegrees: 60, FovDegrees: 70, Near: 0.5, Far: 60000 }
+  - { Id: valley, Position: [0, 1467.53, 500], YawDegrees: 0, PitchDegrees: 60, FovDegrees: 70, Near: 0.5, Far: 60000 }
+  - { Id: ridge, Position: [0, 2601, -3464.10], YawDegrees: 180, PitchDegrees: 30, FovDegrees: 70, Near: 0.5, Far: 60000 }
+  - { Id: massif, Position: [0, 8566.75, 739.96], YawDegrees: 0, PitchDegrees: 84.693, FovDegrees: 70, Near: 0.5, Far: 60000 }
+Output: { Resolution: [1920, 1080], RenderScale: 1.0 }
+RendererSettings:
+  Path: Forward
+  RayTracedShadowsEnabled: false
+  VirtualShadowMaps: false
+  EnableDDGI: false
+  TAAEnabled: false
+Exposure: { Mode: Manual, Exposure: 1.0 }
+Determinism: { Seed: 1733, StartTimeSeconds: 12, FixedDtSeconds: 0.016666667 }
+Warmup: { Frames: 96 }
+Measurement: { Frames: 180, DeadlineMs: 16.666667 }
+Attachments:
+  - { Name: Beauty, Source: UIComposite, Format: png }
+  - { Name: Depth, Source: SceneDepth, Format: png, Normalize: auto }
+Tolerance: { RepeatRmse: 0.005 }
+Assets:
+  - Path: KestrelProject/Assets/Terrain/SliceValley/SliceValley_Height.png
+    Origin: Copernicus GLO-30, Slice Valley
+    License: COP-DEM-GLO-30-F (see SliceValley/NOTICE.txt)
+    Redistribution: committed
+    LicenseVerified: upstream-declared
+    Version: generated
+    Sha256: e0ba2e1ccf92ca5b9b84df12bf1162ed4c7eb8e0f27d7e9544e8786fada5b4e4
+    Units: metres
+    UpAxis: +Y
+    ColorSpace: linear
+    Acquisition: python tools/kestrel-terrain/build_terrain.py

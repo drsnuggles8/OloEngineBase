@@ -31,8 +31,8 @@ namespace OloEngine
     // Heights stay what the DEM says (for GLO-30: metres above the EGM2008
     // geoid). The game world is flat: the ellipsoid falls away below the
     // tangent plane by d^2 / 2R, about 2 m at the edge of a 10 km box and 4 m
-    // at its corners, and that drop is NOT applied. Horizontal positions are
-    // exact to millimetres over that box.
+    // at its corners. Only a visual horizon opts into that drop. Gameplay
+    // elevations and the georeference stay in the DEM's vertical datum.
     //
     // Grid layout matches TerrainData: row-major, row 0 is the z = 0 edge
     // (NORTH), column 0 the x = 0 edge (WEST), and node (i, j) lies at
@@ -53,6 +53,7 @@ namespace OloEngine
         f64 ExtentNorthMetres = 0.0; // terrain Z: TerrainComponent::m_WorldSizeZ
         u32 Resolution = 0;          // nodes per side, at least 2
         ElevationResampleFilter Filter = ElevationResampleFilter::CatmullRom;
+        bool ApplyCurvature = false;
 
         // The box whose centre lines run between the given parallels and
         // meridians, exactly as ImportElevation samples it: centre on the mid
@@ -119,6 +120,15 @@ namespace OloEngine
     // The window's posts, copied, not resampled: the origin moves to the
     // window's first post and the no-data marker is kept.
     [[nodiscard]] bool CropRaster(const GeoRaster& dem, const PostWindow& window, GeoRaster& out, FString& outError);
+
+    // Consecutive post grids (e.g. two adjacent GLO-30 tiles). Join before
+    // filtering so the interpolation kernel can reach across the meridian.
+    [[nodiscard]] bool MosaicEast(const GeoRaster& west, const GeoRaster& east, GeoRaster& out, FString& outError);
+
+    // Extract one square tile, including the last row/column shared with
+    // its neighbours. All tiles are sampled on the same tangent plane.
+    [[nodiscard]] bool ExtractElevationTile(const ImportedElevation& field, u32 tilesWide, u32 x, u32 z,
+                                            ImportedElevation& tile, FString& error);
 
     // ── WGS 84 local tangent plane, exposed for tests and tools ──
     // East / north metres on the plane touching the ellipsoid at the centre.

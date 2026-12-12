@@ -41,10 +41,22 @@ layout(std430, binding = 59) readonly buffer TerrainVisibleNodes {
     uvec2 b_TerrainVisibleNodes[];
 };
 
+#include "TerrainGridMorph.glsl"
+
 void oloTerrainApplyGpuDrivenNode(inout vec3 position, inout vec2 texCoord, inout vec3 normal)
 {
     if (u_TerrainGpuDriven == 0)
+    {
+        // A CPU-selected recipe chunk starts on the full grid. Collapse
+        // it to the same parent samples, including the fixed outside rim.
+        if (u_TerrainPatchMorph.w > 0.0)
+        {
+            texCoord = oloTerrainMorphGrid(texCoord, uint(u_TessFactors2.z), u_TerrainGpuGridRes,
+                                          u_WorldSizeAndHeightScale.xy, u_TerrainPatchMorph);
+            position.xz = texCoord * u_WorldSizeAndHeightScale.xy;
+        }
         return;
+    }
 
     uvec2 node = b_TerrainVisibleNodes[gl_InstanceIndex];
     uint packedNode = node.x;
@@ -72,6 +84,7 @@ void oloTerrainApplyGpuDrivenNode(inout vec3 position, inout vec2 texCoord, inou
     float span = 1.0 / float(1u << level);
     vec2 uv = (vec2(float(nodeX), float(nodeY)) + vec2(gi) / float(gridRes)) * span;
 
+    uv = oloTerrainMorphGrid(uv, level, gridRes, u_WorldSizeAndHeightScale.xy, u_TerrainPatchMorph);
     texCoord = uv;
     // Y stays 0: the tess_eval stage overwrites it from the heightmap. It only
     // reads the incoming Y through the morph term, which the GPU-driven path

@@ -114,6 +114,53 @@ TEST(TerrainBrushFootprint, TenWorldMetresOnADoubledXAxisCoversFiveLocalMetres)
     EXPECT_FLOAT_EQ(result[43 * res + 32], 0.25f);
 }
 
+TEST(TerrainTileLoading, CameraWindowDoesNotRequestMoreThanItCanKeep)
+{
+    TerrainStreamerConfig config;
+    std::array<bool, 25> seen{};
+    for (u32 i = 0; i < seen.size(); ++i)
+    {
+        const auto offset = config.WindowOffset(i);
+        ASSERT_TRUE(offset);
+        ASSERT_LE(std::max(std::abs(offset->X), std::abs(offset->Z)), 2);
+        const auto index = static_cast<sizet>((offset->Z + 2) * 5 + offset->X + 2);
+        ASSERT_FALSE(seen[index]);
+        seen[index] = true;
+    }
+    EXPECT_FALSE(config.WindowOffset(25));
+    config.MaxLoadedTiles = 0;
+    EXPECT_FALSE(config.WindowOffset(0));
+    config.MaxLoadedTiles = 10;
+    config.LoadRadius = 1;
+    EXPECT_TRUE(config.WindowOffset(8));
+    EXPECT_FALSE(config.WindowOffset(9));
+}
+
+TEST(TerrainTileLoading, PatternUsesBothSignedCoordinatesAndCannotTruncateThem)
+{
+    TerrainStreamerConfig config;
+    config.TileDirectory = "tiles";
+    config.TileFilePattern = "tile_%d_%d.png";
+    EXPECT_EQ(config.TilePath(-3, 1).ToStdString(), "tiles/tile_-3_1.png");
+    config.TileFilePattern = "tile_%03d_%03d.raw";
+    EXPECT_EQ(config.TilePath(-3, 1).ToStdString(), "tiles/tile_-03_001.raw");
+    EXPECT_EQ(config.TilePath(1024, -15).ToStdString(), "tiles/tile_1024_-15.raw");
+    const std::string prefix(260, 'a');
+    config.TileFilePattern = prefix + "_%d_%d.png";
+    EXPECT_EQ(config.TilePath(-3, 1).ToStdString(), "tiles/" + prefix + "_-3_1.png");
+    for (const char* bad : { "tile.png", "tile_%d.png", "%d_%d_%d", "%d_%s", "%d_%d%", "%99999999999d_%d" })
+    {
+        config.TileFilePattern = bad;
+        EXPECT_TRUE(config.TilePath(0, 0).IsEmpty());
+    }
+    TerrainStreamer streamer;
+    streamer.Initialize(config);
+    EXPECT_EQ(streamer.GetConfig().MaxLoadedTiles, 0u);
+    streamer.Update({ 0, 0, 0 }, 1);
+    streamer.Update({ 0, 0, 0 }, 2);
+    EXPECT_EQ(streamer.GetLoadingTileCount(), 0u);
+}
+
 TEST(TerrainTileLoading, UnrepresentableLocalCameraDoesNotQueueAWrappedTile)
 {
     TerrainStreamer streamer;
