@@ -1449,6 +1449,18 @@ namespace OloEngine
         return SaveGameManager::ValidateSave(slot);
     }
 
+    // The last load's failure (#1755, #2001): Success after a load that
+    // succeeded or was queued, and a message for the player otherwise.
+    static i32 SaveGame_GetLastLoadFailureResult()
+    {
+        return static_cast<i32>(std::to_underlying(SaveGameManager::GetLastLoadFailure().Result));
+    }
+
+    static MonoString* SaveGame_GetLastLoadFailureMessage()
+    {
+        return ScriptEngine::CreateString(SaveGameManager::GetLastLoadFailure().Message.c_str());
+    }
+
     ///////////////////////////////////////////////////////////////////////////////////////////
     // MaterialComponent //////////////////////////////////////////////////////////////////////
     ///////////////////////////////////////////////////////////////////////////////////////////
@@ -5048,6 +5060,8 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(SaveGame_QuickLoad);
         OLO_ADD_INTERNAL_CALL(SaveGame_DeleteSave);
         OLO_ADD_INTERNAL_CALL(SaveGame_ValidateSave);
+        OLO_ADD_INTERNAL_CALL(SaveGame_GetLastLoadFailureResult);
+        OLO_ADD_INTERNAL_CALL(SaveGame_GetLastLoadFailureMessage);
 
         // BehaviorTreeComponent
         OLO_ADD_INTERNAL_CALL(BehaviorTreeComponent_SetBlackboardBool);

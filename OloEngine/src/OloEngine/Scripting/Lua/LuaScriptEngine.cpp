@@ -154,6 +154,15 @@ namespace OloEngine
         lua["__scene_context"] = sol::nil;
     }
 
+    TArray<UUID> LuaScriptEngine::GetEntityInstanceIDs()
+    {
+        TArray<UUID> ids;
+        ids.Reserve(static_cast<i32>(s_LuaData.EntityScriptInstances.size()));
+        for (const auto& [id, instance] : s_LuaData.EntityScriptInstances)
+            ids.Add(UUID(id));
+        return ids;
+    }
+
     void LuaScriptEngine::OnCreateEntity(Entity entity, const std::string& scriptFile)
     {
         if (!s_LuaData.LuaState || scriptFile.empty())
