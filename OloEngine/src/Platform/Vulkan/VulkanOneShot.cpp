@@ -198,7 +198,8 @@ namespace OloEngine
                 // Blocking wait is the point (see the header): load-time GL
                 // uploads were synchronous, and callers destroy staging
                 // buffers immediately after this returns.
-                u64 timeoutNs = 10'000'000'000ull; // 10 s — an upload that slow is a hang
+                constexpr u64 kFenceWaitNs = 10'000'000'000ull; // 10 s — an upload that slow is a hang
+                u64 timeoutNs = kFenceWaitNs;
 #ifndef OLO_DIST
                 // The injected timeout waits for real with a zero budget, so
                 // the drain below runs against work that may still be pending.
@@ -220,13 +221,20 @@ namespace OloEngine
                 // A timeout is not yet a failure: the drain below decides. On a
                 // software rasteriser a readback queued behind a few frames
                 // waits out the 10 s routinely, and logging each as an error
-                // put 178 false ones in one CI run's log (#1905). The outcome
-                // is logged once the drain has settled it.
+                // put 178 false ones in one CI run's log (#1905). It is still
+                // said at once, so a drain that never returns (a CPU device
+                // has no watchdog to declare it lost) shows where it stopped.
                 const bool timedOut = waited == VK_TIMEOUT;
                 const auto waitStart = std::chrono::steady_clock::now();
                 if (waited != VK_SUCCESS)
                 {
-                    if (!timedOut)
+                    if (timedOut)
+                    {
+                        OLO_CORE_WARN("VulkanOneShot::Submit({}): the submission outlasted the {:.0f} s fence wait; "
+                                      "waiting for it to retire",
+                                      what, static_cast<f64>(kFenceWaitNs) * 1.0e-9);
+                    }
+                    else
                     {
                         OLO_CORE_ERROR("VulkanOneShot::Submit({}): fence wait failed (VkResult {})", what,
                                        static_cast<int>(waited));
@@ -291,9 +299,9 @@ namespace OloEngine
                             std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - waitStart).count();
                         if (timedOut)
                         {
-                            OLO_CORE_WARN("VulkanOneShot::Submit({}): the submission outlasted the {:.0f} s fence wait "
-                                          "and retired {:.0f} ms later; reporting it completed",
-                                          what, static_cast<f64>(timeoutNs) * 1.0e-9, drainMs);
+                            OLO_CORE_INFO("VulkanOneShot::Submit({}): the submission retired {:.0f} ms after its fence "
+                                          "wait timed out; reporting it completed",
+                                          what, drainMs);
                         }
                         else
                         {

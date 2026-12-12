@@ -44,6 +44,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/IndexBuffer.h"
 #include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Core/Log.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RendererAPI.h"
@@ -64,11 +65,6 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include "Platform/Vulkan/VulkanFrameArena.h"
 #include "Platform/Vulkan/VulkanImageInfoRegistry.h"
 #include "Platform/Vulkan/VulkanOneShot.h"
-#include "OloEngine/Core/Log.h"
-
-#include <spdlog/sinks/callback_sink.h>
-
-#include <mutex>
 #include "Platform/Vulkan/VulkanResourceHeap.h"
 #include "Platform/Vulkan/VulkanTexture.h" // GetHostImageCopyUploadCount (#809)
 #include "Platform/Vulkan/VulkanTexture2DArray.h"
@@ -82,6 +78,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include <glad/gl.h>
 #include <volk.h>
 #include <GLFW/glfw3.h>
+#include <spdlog/sinks/callback_sink.h>
 
 // After glad: VulkanTestSupport.h includes GLFW, which must not pull in gl.h first.
 #include "ScopedRendererApi.h"
@@ -92,6 +89,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace
@@ -775,8 +773,9 @@ TEST_F(VulkanResourceFactory, AReadbackWhoseFenceWaitTimesOutStillReturnsTheData
     texture->SetData(pixels.GetData(), static_cast<u32>(pixels.Num()));
 
     // A timeout the drain then settles is a slow device, not a fault: one
-    // warning saying how long the work took, and no error. CI's software
+    // warning when the wait runs out, and no error. CI's software
     // rasteriser logged 178 false errors in one run before this (#1905).
+    // Only this readback's own one-shot is counted.
     std::mutex logMutex;
     u32 oneShotErrors = 0;
     u32 outlastedWarnings = 0;
@@ -784,7 +783,7 @@ TEST_F(VulkanResourceFactory, AReadbackWhoseFenceWaitTimesOutStillReturnsTheData
         [&](const spdlog::details::log_msg& msg)
         {
             const std::string_view text(msg.payload.data(), msg.payload.size());
-            if (text.find("VulkanOneShot::Submit") == std::string_view::npos)
+            if (text.find("VulkanOneShot::Submit(VulkanTexture2D::GetData)") == std::string_view::npos)
                 return;
             const std::scoped_lock lock(logMutex);
             oneShotErrors += msg.level >= spdlog::level::err ? 1u : 0u;
