@@ -4,6 +4,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -34,6 +35,11 @@ namespace OloEngine
         // The authored site's ground, ahead of the clock's first instant.
         Kestrel::Construction::RegisterSiteSetup(registry);
         Kestrel::RegisterClock(registry);
+        // Before the probe: the guest view publishes ahead of "Scripts" for the
+        // HUD, and the scheduler breaks ties by registration order, so a later
+        // registration would let every module system registered before it run
+        // ahead of the scripts too.
+        Kestrel::Guests::Register(registry);
         Kestrel::RegisterProbe(registry);
         Kestrel::Content::RegisterContent(registry);
         Kestrel::Ledger::RegisterLedger(registry);

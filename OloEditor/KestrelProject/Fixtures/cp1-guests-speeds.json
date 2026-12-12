@@ -1,0 +1,10 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "guests-20k-speed1", "engine_steps": 600, "stress": true, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "speed": 1, "warm_to_minute": 720 } },
+    { "id": "guests-20k-speed2", "engine_steps": 600, "stress": true, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "speed": 2, "warm_to_minute": 720 } },
+    { "id": "guests-20k-speed3", "engine_steps": 600, "stress": true, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "speed": 3, "warm_to_minute": 720 } },
+    { "id": "guests-20k-speed4", "engine_steps": 600, "stress": true, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "speed": 4, "warm_to_minute": 720 } },
+    { "id": "guests-20k-speed5", "engine_steps": 600, "stress": true, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "speed": 5, "warm_to_minute": 720 } }
+  ]
+}

@@ -20,6 +20,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -51,11 +52,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -347,6 +350,135 @@ namespace Kestrel::Tests
         const GameTrace& LiftsTrace()
         {
             static const GameTrace s_Trace = RecordLiftsTrace();
+            return s_Trace;
+        }
+
+        // Guests (#1745): a base area, a rope tow and a T-bar with blue and red runs,
+        // one run bound to a hut of its own, day visitors arriving through the
+        // morning, a price change, the run closed and reopened, and an advance past
+        // closing while the last guests go home. Hourly checkpoints cover every
+        // guest's choices, the queues and the pass revenue.
+        GameTrace RecordGuestsTrace()
+        {
+            const auto fixture = FoundationFixture();
+            const auto configuration = FoundationConfiguration();
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
+            EXPECT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+
+            u32 frame = 0;
+            auto frames = [&](u32 count)
+            {
+                for (u32 i = 0; i < count; ++i)
+                    EditorFrame(*scene, frame++);
+            };
+            auto advance = [&](u64 target)
+            {
+                Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 });
+                for (u32 i = 0; i < 20'000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
+                    frames(1);
+            };
+            using namespace PisteNetwork;
+            std::map<Id, Point> at;
+            auto node = [&](Id id, i32 x, i32 z, NodeKind kind)
+            {
+                at[id] = { x, z };
+                Submit(*scene, kEditNode, Node{ id, { x, z }, kind });
+            };
+            // A corridor now and its named piste once the corridor is applied: the
+            // queue checks a piste's segments at submission.
+            std::vector<PisteEdit> pistes;
+            auto run = [&](Id id, Id from, Id to, u32 travel, std::string_view rating, u64 object = 0)
+            {
+                CorridorEdit corridor;
+                corridor.Edge = { id, from, to, travel, 100, object };
+                corridor.SampleCount = 3;
+                corridor.Samples[0] = { at[from], 90'000, 3'000 };
+                corridor.Samples[1] = { { (at[from].X + at[to].X) / 2 + static_cast<i32>(id % 5) * 1'000, (at[from].Z + at[to].Z) / 2 }, 80'000, 3'000 };
+                corridor.Samples[2] = { at[to], 70'000, 3'000 };
+                Submit(*scene, kEditCorridor, corridor);
+                PisteEdit piste;
+                piste.Key = id;
+                piste.SegmentCount = 1;
+                piste.Segments[0] = id;
+                const std::string name = std::format("Run {}", id);
+                std::copy_n(name.data(), name.size(), piste.Name.data());
+                std::copy_n(rating.data(), rating.size(), piste.Advertised.data());
+                std::copy_n(rating.data(), rating.size(), piste.Assessed.data());
+                std::copy_n(rating.data(), rating.size(), piste.Current.data());
+                pistes.push_back(piste);
+            };
+
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+            Submit(*scene, Construction::kPlace, Hut(60.0f, 60.0f));
+            Submit(*scene, Construction::kPlace, Hut(90.0f, 60.0f));
+            Submit(*scene, Construction::kPlace, Hut(60.0f, 90.0f));
+            frames(2);
+            const auto* site = Construction::Find(*scene);
+            EXPECT_EQ(site->Buildings.Num(), 3);
+            const u64 tow = site->Buildings[0].Id;
+            const u64 tBar = site->Buildings[1].Id;
+            const u64 trail = site->Buildings[2].Id;
+            for (const u64 object : { tow, tBar, trail })
+                Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
+            node(1, 0, 0, NodeKind::Access);
+            node(10, 20'000, 10'000, NodeKind::LiftStation);
+            node(11, 20'000, 90'000, NodeKind::LiftStation);
+            node(20, 40'000, 10'000, NodeKind::LiftStation);
+            node(21, 40'000, 90'000, NodeKind::LiftStation);
+            frames(2);
+            Submit(*scene, kEditLift, Link{ 501, 10, 11, 180, 100, tow });
+            Submit(*scene, kEditLift, Link{ 502, 20, 21, 300, 200, tBar });
+            run(601, 1, 10, 60, "kestrel.piste_rule.eu_blue");
+            run(602, 10, 1, 60, "kestrel.piste_rule.eu_blue");
+            run(603, 1, 20, 90, "kestrel.piste_rule.eu_blue");
+            run(604, 20, 1, 90, "kestrel.piste_rule.eu_blue");
+            run(605, 11, 10, 240, "kestrel.piste_rule.eu_blue", trail);
+            run(606, 11, 10, 180, "kestrel.piste_rule.eu_red");
+            run(607, 21, 20, 300, "kestrel.piste_rule.eu_blue");
+            run(608, 21, 10, 200, "kestrel.piste_rule.eu_red");
+            frames(2);
+            for (const PisteEdit& piste : pistes)
+                Submit(*scene, kEditPiste, piste);
+            frames(6);
+            for (const u64 object : { tow, tBar, trail })
+                Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 450, 120 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 900, 310 });
+            Submit(*scene, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ 1, 700, 35, 40 });
+            frames(5);
+
+            advance(10 * 3'600);
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 3, 0 });
+            frames(2);
+            Submit(*scene, Guests::kSetDayPassPriceCommand, Guests::SetDayPassPriceCommand{ 900 });
+            Submit(*scene, Construction::kSetClosures, Construction::ClosuresCommand{ trail, 1, 0 });
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+            frames(60);
+            Submit(*scene, Construction::kSetClosures, Construction::ClosuresCommand{ trail, 0, 0 });
+            advance(18 * 3'600);
+            const auto* guests = Guests::Find(*scene);
+            EXPECT_TRUE(guests && guests->ArrivedToday > 300 && guests->RidesToday > 1'000) << "the guests skied the day";
+
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& GuestsTrace()
+        {
+            static const GameTrace s_Trace = RecordGuestsTrace();
             return s_Trace;
         }
 
@@ -801,6 +933,7 @@ namespace Kestrel::Tests
             { "Foundation", &FoundationTrace },
             { "Research", &ResearchTrace },
             { "Lifts", &LiftsTrace },
+            { "Guests", &GuestsTrace },
         };
 
         struct InvarianceVariant

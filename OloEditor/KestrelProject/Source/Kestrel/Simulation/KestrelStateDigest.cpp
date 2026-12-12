@@ -3,6 +3,7 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -36,6 +37,7 @@ namespace Kestrel::StateDigest
     {
         constexpr std::string_view kClockSection = "Kestrel.Clock";
         constexpr std::string_view kConstructionSection = "Kestrel.Construction";
+        constexpr std::string_view kGuestsSection = "Kestrel.Guests";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kLiftsSection = "Kestrel.Lifts";
         constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
@@ -59,6 +61,11 @@ namespace Kestrel::StateDigest
             "Buildings:u32[Id:u64,Asset:u64,Definition:string,Center:f32[3],Size:f32[3],Paid:i64,"
             "Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
             "BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
+            "Kestrel.Guests:DayPassPrice:i64,NextSerial:u64,UnpostedRevenue:i64,ArrivedToday:u64,DeclinedToday:u64,LeftToday:u64[6],"
+            "RunsToday:u64,RidesToday:u64,DivertedToday:u64,ReroutedToday:u64,TurnedAwayToday:u64,RevenueToday:i64,PeakToday:u32,"
+            "Sources:u64[Node:u64,VisitorsPerDay:u32,BeginnerPercent:u32,IntermediatePercent:u32,Credit:u64],"
+            "Guests:u64[Id:u64,Home:u64,Where:u64,Target:u64,Since:u64,WakeAt:u64,Recent:u64[2],Budget:i64,SkiedSeconds:u32,"
+            "StaminaSeconds:u32,Skill:u16,Challenge:u16,Patience:u16,Variety:u16,Mood:u16,Runs:u16,Rides:u16,Lateral:u8,Act:u8,Leaving:u8];"
             "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,"
             "Books:u64[Resort:u64,Owner:u64,PostingCount:u64,ClosedThrough:i32,Balances:i64[AccountCount]],"
             "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"
@@ -90,13 +97,14 @@ namespace Kestrel::StateDigest
             "Conditions[TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,"
             "WindDirection:u8,GustMetresPerSecond:f32][2];");
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 10> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 11> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelGeoReferenceComponent", kWeatherSection, {} },
+            { "KestrelGuestsComponent", kGuestsSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelLiftsComponent", kLiftsSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
@@ -373,6 +381,7 @@ namespace Kestrel::StateDigest
         constexpr std::array kSectionWriters = {
             SectionWriter{ kClockSection, &DigestClock },
             SectionWriter{ kConstructionSection, &Construction::Digest },
+            SectionWriter{ kGuestsSection, &Guests::Digest },
             SectionWriter{ kLedgerSection, &DigestLedger },
             SectionWriter{ kLiftsSection, &Lifts::Digest },
             SectionWriter{ kPisteNetworkSection, &DigestPisteNetwork },
