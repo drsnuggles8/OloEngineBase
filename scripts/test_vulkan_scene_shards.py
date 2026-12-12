@@ -104,12 +104,37 @@ class ShardFilesTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("NOT shard 1's: FoliageStableOrder.MainAndShadowDrawStableCardAndMeshStreams", out)
 
-    def test_an_unweighted_suite_is_counted_and_named(self):
+    def test_an_unweighted_suite_still_runs_but_fails_the_gate(self):
         (self.root / 'weights.json').write_text(json.dumps({'secondsPerSuite': {'MultiViewFoliage': 400}}), encoding='utf-8')
-        code, _, err = self.run_main('--shard', '2', '--filter', FULL_FILTER)
+        code, out, err = self.run_main('--shard', '2', '--filter', FULL_FILTER)
         self.assertEqual(code, 0)
-        self.assertIn('no measured weight', err)
+        self.assertNotIn('::', out, 'an annotation on stdout would become part of the filter')
+        self.assertIn('::warning::no measured weight', err)
         self.assertIn('EmptyScene', err)
+        suites = parse_listing(LISTING)
+        members, _ = partition(suites, {'MultiViewFoliage': 400}, 2)
+        (self.root / 'shard.txt').write_text(self.shard_listing(members[1]), encoding='utf-8')
+        code, _, err = self.run_main('--shard', '2', '--check', str(self.root / 'shard.txt'))
+        self.assertEqual(code, 1)
+        self.assertIn('::error::no measured weight', err)
+
+    def test_a_together_group_shares_a_shard(self):
+        groups = [['FoliageStableOrder', 'EmptyScene']]
+        members, loads = partition(parse_listing(LISTING), WEIGHTS, 2, groups)
+        self.assertEqual(members, [['MultiViewFoliage'], ['FoliageStableOrder', 'EmptyScene', 'AllPaths/HullFoamEvidenceTest']])
+        self.assertEqual(loads, [400, 551])
+
+    def test_a_together_group_out_of_run_order_or_missing_fails(self):
+        doc = {'secondsPerSuite': WEIGHTS, 'together': [['EmptyScene', 'MultiViewFoliage']]}
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 1)
+        self.assertIn('runs them in another order', err)
+        doc['together'] = [['MultiViewFoliage', 'NoSuchSuite']]
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 1)
+        self.assertIn('not in the scene filter: NoSuchSuite', err)
 
 
 if __name__ == '__main__':

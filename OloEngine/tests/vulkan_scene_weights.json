@@ -4,7 +4,16 @@
     "scripts/vulkan_scene_shards.py splits the suites across the scene jobs by these weights, so the shards finish together.",
     "Suites the PR #2023 run reached: that run's time divided by its runner's 2.41x slowdown. The rest: the 12-10 time, with",
     "TerrainLayerTextureEvidence at its post-#1905 share, and the TerrainDataOverlay suites measured locally and scaled like it.",
-    "A suite missing here gets the script's default; re-measure from a job log when the shards drift apart."
+    "A suite missing here gets the script's default; re-measure from a job log when the shards drift apart.",
+    "`together`: suites that must share a shard, in run order. The groom suite measures the light after the process rendered Forward, Forward+ and Deferred (#1666); the suites before it render them."
+  ],
+  "together": [
+    [
+      "CrossPathMatrixArms",
+      "ShadowAtlasVisualEvidenceTest",
+      "ShadowAtlasBiasEvidenceTest",
+      "GroomSceneShadowVisualEvidenceTest"
+    ]
   ],
   "secondsPerSuite": {
     "AllPaths/DynamicRenderScaleEvidenceTest": 13,

@@ -214,7 +214,9 @@ jobs:
       - name: Check the ray-query coverage gate and the scene sharding
         run: |
           python -m unittest discover -s scripts -p test_vulkan_ray_query_coverage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s scripts -p test_vulkan_scene_shards.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # `id: vulkan`: the sccache key carries the installed SDK version.
       - name: Setup Vulkan SDK
@@ -751,6 +753,9 @@ jobs:
           jobs: |
             Windows / Mesa lavapipe (software Vulkan) 1/2
             Windows / Mesa lavapipe (software Vulkan) 2/2
+          # The one job before the scene shards (#1905): the nights before
+          # the split still count toward, and end, a streak.
+          legacy-jobs: Windows / Mesa lavapipe (software Vulkan)
           result: ${{ needs.lavapipe.result }}
           timeout-minutes: 345
           threshold: 2

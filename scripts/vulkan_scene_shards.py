@@ -13,9 +13,12 @@ run in several jobs, and this script decides which suites each one runs:
         --shards 2 --shard 1 --check shard_cases.txt
         -> exits non-zero unless the shard's own listing is exactly its suites' cases
 
-A suite is never split: its cases run in one process, in their order (a groom case
-relies on the raster paths before it, #1666). Suites go to the least-loaded shard,
-heaviest first, by the measured seconds in the weights file. Every job computes the
+A suite is never split: its cases run in one process, in their order. Suites the weights
+file lists `together` share a shard: the groom suite measures the light after the
+process has rendered Forward, Forward+ and Deferred (#1666), so it keeps the suites that
+render them before it. Groups go to the least-loaded shard, heaviest first, by the
+measured seconds in the weights file. A suite with no weight fails the gate: a heavy
+suite counted at a default could push a shard past its time limit unnoticed. Every job computes the
 same partition from the same listing and weights, so each suite lands in exactly one
 shard. A shard's filter is the full filter with the other shards' suites excluded, so
 a case the full filter excludes stays excluded.
@@ -49,18 +52,41 @@ def parse_listing(text):
     return suites
 
 
-def partition(suites, weights, shards):
-    """[[suite, ...] per shard], heaviest suite first into the lightest shard.
+def check_groups(suites, groups):
+    """Problems with the `together` groups: a member the listing lacks, or members out of
+    the order the group names them in (the listing order is the run order)."""
+    order = list(suites)
+    problems = []
+    for group in groups:
+        missing = [suite for suite in group if suite not in suites]
+        if missing:
+            problems.append(f'together group {group}: not in the scene filter: {", ".join(missing)}')
+            continue
+        positions = [order.index(suite) for suite in group]
+        if positions != sorted(positions):
+            problems.append(f'together group {group}: the filter runs them in another order')
+    return problems
 
-    Ties break by name and by shard index, so every caller gets the same answer.
+
+def partition(suites, weights, shards, groups=()):
+    """[[suite, ...] per shard], heaviest group first into the lightest shard.
+
+    A suite outside every group is a group of one. Ties break by name and by shard index,
+    so every caller gets the same answer.
     """
+    grouped = {suite for group in groups for suite in group}
+    units = [list(group) for group in groups if all(suite in suites for suite in group)]
+    units += [[suite] for suite in suites if suite not in grouped]
+
+    def weight(unit):
+        return sum(weights.get(suite, DEFAULT_SECONDS) for suite in unit)
+
     loads = [0.0] * shards
     members = [[] for _ in range(shards)]
-    ordered = sorted(suites, key=lambda suite: (-weights.get(suite, DEFAULT_SECONDS), suite))
-    for suite in ordered:
+    for unit in sorted(units, key=lambda unit: (-weight(unit), unit[0])):
         target = min(range(shards), key=lambda index: (loads[index], index))
-        members[target].append(suite)
-        loads[target] += weights.get(suite, DEFAULT_SECONDS)
+        members[target].extend(unit)
+        loads[target] += weight(unit)
     return members, loads
 
 
@@ -94,8 +120,15 @@ def main(argv=None):
     if not suites:
         print('the full listing names no suite', file=sys.stderr)
         return 1
-    weights = json.loads(Path(args.weights).read_text(encoding='utf-8'))['secondsPerSuite']
-    members, loads = partition(suites, weights, args.shards)
+    table = json.loads(Path(args.weights).read_text(encoding='utf-8'))
+    weights = table['secondsPerSuite']
+    groups = table.get('together', [])
+    problems = check_groups(suites, groups)
+    for problem in problems:
+        print(f'::error::{problem}', file=sys.stderr)
+    if problems:
+        return 1
+    members, loads = partition(suites, weights, args.shards, groups)
     mine = members[args.shard - 1]
 
     for index, (names, load) in enumerate(zip(members, loads), start=1):
@@ -104,7 +137,10 @@ def main(argv=None):
               f'weights\' runner speed{"  <- this job" if index == args.shard else ""}', file=sys.stderr)
     unweighted = sorted(suite for suite in suites if suite not in weights)
     if unweighted:
-        print(f'no measured weight, counted as {DEFAULT_SECONDS:.0f} s each: {", ".join(unweighted)}', file=sys.stderr)
+        # The run goes ahead with a default, so the suite still runs; the gate fails.
+        level = 'error' if args.check is not None else 'warning'
+        print(f'::{level}::no measured weight in {args.weights} for {", ".join(unweighted)}: counted as '
+              f'{DEFAULT_SECONDS:.0f} s each. Time it on lavapipe and add it.', file=sys.stderr)
 
     if args.filter is not None:
         others = [suite for suite in suites if suite not in mine]
@@ -123,7 +159,7 @@ def main(argv=None):
         print(f'MISSING from shard {args.shard}: {name}')
     for name in extra:
         print(f'NOT shard {args.shard}\'s: {name}')
-    if missing or extra:
+    if missing or extra or unweighted:
         return 1
     print(f'shard {args.shard}/{args.shards} lists exactly its {len(expected)} cases')
     return 0
