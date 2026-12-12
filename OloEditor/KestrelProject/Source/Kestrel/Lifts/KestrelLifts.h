@@ -79,8 +79,8 @@ namespace Kestrel::Lifts
     //   Kind u32 (0 surface, 1 aerial), State u32 (LiftState), Cause u32 (StopCause),
     //   RatedPerHour u32, ActualPerHour u32 (boarded in the whole-minute buckets of the
     //   last 60 minutes; exact on a 60 s grid, the oldest bucket whole at a sub-minute instant),
-    //   QueueLength u32, QueueBeginners u32, WaitSeconds u32 (an estimate for a rider
-    //   joining now: the next carrier, then the seats the queue ahead needs; the joining
+    //   QueueLength u32, QueueBeginners u32, WaitSeconds u32 (0 unless a rider can join
+    //   now; then an estimate: the next carrier, then the seats the queue ahead needs; the joining
     //   rider's own missed seats and the loading credit are not counted), OnLine u32, LengthMetres u32, RiseMetres u32, RideSeconds u32,
     //   BoardedToday u64, TurnedAwayToday u64, SeatsOfferedToday u64, SeatsMissedToday u64,
     //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units),

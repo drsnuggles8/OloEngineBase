@@ -154,7 +154,9 @@ one tick a step): 48 lifts at 110 %, and a 96-lift stress run at 150 %.
 The report's `metrics.lifts` holds riders made, boarded, delivered, queuing, on the line and turned
 away, seats offered and missed, the average wait and the running cost. Two invariants hold within the
 operating day: `lift_riders_conserved` (every rider made is boarded, queuing or turned away, and every
-boarded rider arrived or is riding) and `lift_costs_posted`. The CPU per simulated hour is
+boarded rider arrived or is riding) and `lift_costs_posted`. The day's figures reset at midnight, so a
+run past its first day leaves `lift_riders_conserved` out and reports
+`metrics.lifts.riders_conserved_checked` as false. The CPU per simulated hour is
 `performance.cpu_seconds` over the run's simulated hours. `KestrelLiftsScale` runs the 48-lift
 configuration inside `Kestrel-Tests`.
 

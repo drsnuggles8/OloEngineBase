@@ -180,7 +180,7 @@ namespace Kestrel.UI
                         : LiftCauses.Describe(cause),
                     RidersPerHour = (int)m_Actual[i],
                     QueueLength = (int)m_Queue[i],
-                    WaitMinutes = (int)(((ulong)m_Wait[i] + 59) / 60),
+                    WaitMinutes = (int)(((ulong)m_Wait[i] + 30) / 60), // to the nearest minute
                     QueueCause = LiftCauses.QueueCause((int)m_Queue[i], (int)m_Actual[i], (int)m_Rated[i], m_Offered[i], m_Missed[i]),
                     RunningCostToday = m_Cost[i],
                     PowerKilowatts = m_Power[i] != 0 ? m_Power[i] / 1000.0f : (float?)null

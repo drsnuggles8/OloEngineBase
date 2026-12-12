@@ -357,11 +357,11 @@ namespace Kestrel
             const u64 made = lifts->NextTestRider - 1;
             const bool conserved = made == boarded + queuing + turnedAway && boarded == delivered + onLine;
             // The day's figures reset at midnight, the source's rider count does not:
-            // a run past its first day cannot be judged by these sums (null: unevaluated).
+            // a run past its first day cannot be judged by these sums. The check is
+            // then left out (a null invariant fails the run) and the report says so.
             const auto* clock = Clock::Find(scene);
-            if (!clock || clock->State.Now >= kSecondsPerDay)
-                invariants["lift_riders_conserved"] = nullptr;
-            else
+            const bool firstDay = clock && clock->State.Now < kSecondsPerDay;
+            if (firstDay)
                 invariants["lift_riders_conserved"] = conserved ? Json(true) : Json("riders made, boarded, queuing, turned away, delivered and on the line do not add up");
             invariants["lift_costs_posted"] = lifts->UnpostedEnergy == 0 && lifts->UnpostedMaintenance == 0 ? Json(true) : Json("the ledger refused running costs");
             metrics["lifts"] = {
@@ -376,6 +376,7 @@ namespace Kestrel
                 { "seats_missed", missed },
                 { "average_wait_seconds", boarded > 0 ? static_cast<f64>(waits) / static_cast<f64>(boarded) : 0.0 },
                 { "running_cost_minor", cost },
+                { "riders_conserved_checked", firstDay },
             };
         }
 

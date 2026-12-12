@@ -660,6 +660,19 @@ namespace Kestrel::Tests
         EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Energy), energy + 123);
     }
 
+    // The same off the grid on the season's first day: a lift that waited out
+    // the off-season wakes for the tick that holds the opening.
+    TEST_F(KestrelLifts, TheSeasonsFirstOpeningOffTheTickGridIsKept)
+    {
+        // The season opens at 00:00 on 15 December.
+        StartWorld(*m_Scene, kStartYear, true, { .Month = 12, .Day = 14, .TickSeconds = 900, .OpenMinute = 8 * 60 + 31, .CloseMinute = 16 * 60 + 31 });
+        AddLift(*m_Scene, 155, "kestrel.lift.t_bar", 0);
+        RunUntil(*m_Scene, At(24 + 9));
+        const i64 energy = ContentInteger("kestrel.lift.t_bar", "EnergyCostPerHour");
+        const i64 maintenance = ContentInteger("kestrel.lift.t_bar", "MaintenanceCostPerHour");
+        EXPECT_EQ(LiftOf(*m_Scene, 155).CostToday, energy * 29 * 60 / 3600 + maintenance * 29 * 60 / 3600) << "from 08:31 on the first day";
+    }
+
     // With ticks shorter than a minute the last hour's buckets can number 61;
     // the save holds them and loads.
     TEST_F(KestrelLifts, ASubMinuteTickSavesItsLastHour)

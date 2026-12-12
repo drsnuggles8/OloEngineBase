@@ -381,7 +381,9 @@ namespace Kestrel::Lifts
                     return from;
                 // Waiting only on the hours: the tick that holds the next opening,
                 // which the clock's own opening event, delivered on the grid, would
-                // otherwise skip when the hours lie off it.
+                // otherwise skip when the hours lie off it. (An out-of-season lift
+                // needs no wake: the season opens at midnight, on the grid, and the
+                // clock asks again after delivering it, when the lift is AfterHours.)
                 if (status.Cause == StopCause::AfterHours)
                 {
                     const u64 day = from - from % kSecondsPerDay;
@@ -831,7 +833,8 @@ namespace Kestrel::Lifts
                 actual[row] = ActualPerHour(lift, now);
                 queue[row] = lift.QueueLength();
                 beginners[row] = lift.Queued[static_cast<u32>(Skill::Beginner)];
-                wait[row] = machine ? ExpectedWaitSeconds(lift, *machine, lifts->LoadingDisruption) : 0;
+                // A wait only for a lift a rider can join now.
+                wait[row] = machine && status.State == LiftState::Running ? ExpectedWaitSeconds(lift, *machine, lifts->LoadingDisruption) : 0;
                 onLine[row] = lift.OnLine();
                 length[row] = lift.LengthMetres;
                 rise[row] = lift.RiseMetres;

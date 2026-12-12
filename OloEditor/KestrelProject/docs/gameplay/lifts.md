@@ -104,7 +104,7 @@ object exists) and `BuiltAt`,
 `Kind` (0 surface, 1 aerial), `State` (`Running`, `Closing`, `TestRun`, `Stopped`), `Cause`,
 `RatedPerHour`, `ActualPerHour` (boarded in the whole-minute buckets of the last 60 minutes: exact on
 the 60 s grid; at a sub-minute instant the oldest bucket counts whole), `QueueLength`, `QueueBeginners`,
-`WaitSeconds` (an estimate for a rider joining now: the next carrier, then the seats the queue ahead
+`WaitSeconds` (0 unless the lift is running; then an estimate for a rider joining now: the next carrier, then the seats the queue ahead
 needs at its loading shares; the joining rider's own missed seats and the lift's loading credit are not
 counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
