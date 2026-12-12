@@ -269,6 +269,7 @@ add_executable(OloEngine-Tests
 		Rendering/BC6HModeCoverageTest.cpp
 		Rendering/PropertyTests/BC6HGpuEncoderTest.cpp
 		Rendering/TextureImportSettingsTest.cpp
+		Rendering/MeshImportSettingsTest.cpp
 		Rendering/TextureChannelAnalysisTest.cpp
 		Rendering/BoundingVolumeTest.cpp
 		Rendering/FrustumCullingTest.cpp
@@ -1293,6 +1294,7 @@ add_executable(OloEngine-Tests
 		Terrain/ElevationImportTest.cpp
 		Terrain/GeoTiffInventoryTest.cpp
 		Terrain/KestrelSliceTerrainTest.cpp
+		Asset/KestrelArtPipelineTest.cpp
 		# Morph Target Tests
 		MorphTargetTest.cpp
 		# AI Behavior Tree & FSM Tests

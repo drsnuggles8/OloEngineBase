@@ -12,6 +12,7 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Model.h"
 #include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshImportSettings.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Asset/AssetManager.h"
@@ -308,7 +309,28 @@ namespace OloEngine
         auto baseMesh = Ref<Mesh>::Create(meshSource, 0);
         AssetHandle const baseHandle = AssetManager::AddMemoryOnlyAsset(baseMesh);
 
-        LODGroup group = MeshOptimization::GenerateAutoLODGroup(*meshSource, baseHandle, config.Settings);
+        // The model's saved import settings (#1930), if it has a sidecar, override the
+        // process-wide ones for this mesh: the chain the validator measured is the one built.
+        MeshOptimization::AutoLODSettings settings = config.Settings;
+        if (const AssetMetadata metadata = AssetManager::GetAssetMetadata(meshSource->GetHandle()); metadata.IsValid())
+        {
+            MeshImportSettings saved;
+            const auto modelPath = Project::GetAssetDirectory() / metadata.FilePath;
+            if (MeshImport::LoadForModel(modelPath.generic_string(), saved))
+            {
+                if (saved.AutoLODEnabled.has_value() && !*saved.AutoLODEnabled)
+                {
+                    if (AssetManager::IsMemoryAsset(baseHandle))
+                    {
+                        AssetManager::RemoveAsset(baseHandle);
+                    }
+                    return false;
+                }
+                saved.ApplyTo(settings);
+            }
+        }
+
+        LODGroup group = MeshOptimization::GenerateAutoLODGroup(*meshSource, baseHandle, settings);
         if (group.Levels.Num() < 2)
         {
             // Nothing simplified — a group holding only LOD 0 would add a per-draw
