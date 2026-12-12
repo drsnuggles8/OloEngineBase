@@ -59,6 +59,7 @@ on:
         # Diagnostic only (#1556), the scene step's twin of gtest_filter. Empty
         # keeps OloEngine/tests/vulkan_scene_filter.txt. The scene gate lists the cases from the
         # SAME filter, so a narrower one is a smaller required set, not a red.
+        # An override runs whole in scene shard 1; shard 2 builds and stops.
         description: 'scene-suite gtest filter override (empty = the nightly filter)'
         type: string
         default: ''
@@ -106,6 +107,9 @@ on:
       # so a PR touching them is per-PR gating the header above rules out. The
       # nightly covers them. Listing them put every Vulkan PR behind a 3-6 h job.
       - 'OloEngine/tests/vulkan_scene_filter.txt'
+      # How the scene suite splits across the shard jobs (#1905).
+      - 'scripts/vulkan_scene_shards.py'
+      - 'OloEngine/tests/vulkan_scene_weights.json'
       # The key of the compiler cache this job restores (#1705). A change here
       # can leave the job restoring nothing and building cold, which is the
       # six-hour failure this cache exists to prevent.
@@ -165,8 +169,22 @@ jobs:
       contents: read
       # List cache usage and retract an over-budget vcpkg save.
       actions: write
-    name: Windows / Mesa lavapipe (software Vulkan)
+    name: Windows / Mesa lavapipe (software Vulkan) ${{ matrix.shard }}/2
     runs-on: windows-2025
+    # TWO JOBS SPLIT THE SCENE SUITE (#1905). One job ran past its 150-minute
+    # scene step on slow hosted runners, which vary ~3x from night to night.
+    # scripts/vulkan_scene_shards.py gives each job whole suites, balanced by
+    # the measured seconds in OloEngine/tests/vulkan_scene_weights.json, and
+    # each job's gate proves it listed exactly its own share of the filter.
+    # Shard 1 also runs the L7 Vulkan suites and banks the vcpkg cache.
+    # A third shard is a matrix entry plus OLO_SCENE_SHARDS.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      OLO_SCENE_SHARD: ${{ matrix.shard }}
+      OLO_SCENE_SHARDS: '2'
     # Under GitHub's 360-minute hosted limit on purpose (#1705): runs that
     # reached it lost their test XML, because nothing after the cancel got to
     # run. A cancel at 345 runs the `always()` upload steps with 15 minutes in
@@ -193,8 +211,10 @@ jobs:
 
       # Seconds, and ahead of the build: a broken gate should fail before the
       # job spends the build on it.
-      - name: Check the ray-query coverage gate
-        run: python -m unittest discover -s scripts -p test_vulkan_ray_query_coverage.py
+      - name: Check the ray-query coverage gate and the scene sharding
+        run: |
+          python -m unittest discover -s scripts -p test_vulkan_ray_query_coverage.py
+          python -m unittest discover -s scripts -p test_vulkan_scene_shards.py
 
       # `id: vulkan`: the sccache key carries the installed SDK version.
       - name: Setup Vulkan SDK
@@ -310,7 +330,8 @@ jobs:
       # step, which a CANCELLED job skips. Placed before the build so a
       # cancellation during the long build/test tail still banks the ports.
       - name: Save vcpkg binary cache
-        if: always()
+        # One shard saves: both would race for the same key.
+        if: always() && matrix.shard == 1
         # A cache save must never fail the job it is attached to.
         continue-on-error: true
         uses: ./.github/actions/save-vcpkg-cache
@@ -459,6 +480,7 @@ jobs:
           Get-Content ..\test_results\vulkan_capability_report.md | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - name: Run the Vulkan suites under lavapipe
+        if: matrix.shard == 1
         working-directory: OloEditor
         # SIZED FOR THE SLOWEST HOSTED RUNNER SEEN (#1705). This step took
         # 9.2 min on a fast nightly and 44-46 min on typical PR runs; on PR run
@@ -539,7 +561,7 @@ jobs:
       # #1240 vegetation experiment, which runs only on --olo-vegetation-
       # experiment. always(): a red suite step must still say what ran.
       - name: Require every L7 ray-query case to execute
-        if: always()
+        if: always() && matrix.shard == 1
         working-directory: OloEditor
         shell: pwsh
         env:
@@ -569,16 +591,20 @@ jobs:
       # Keep the groom suite in this process. Its Forward case after the other
       # raster paths exercises scene and pipeline state across scene changes (#1666).
       #
-      # 150 MINUTES, measured on this step's own runs (#1905). The same 310
-      # cases took 76.6 min (nightly 2026-12-09) and 128.0 min (2026-12-10);
-      # on 2026-12-12 the runner was ~3x slower than on 12-10 and the limit
-      # stopped the step after 84 of them, before gtest wrote its report.
-      # Runner speed moves this step ~3x from night to night, so the suite
-      # has to sit far under the limit. #1905 cut the frames lavapipe spent on
-      # work no assertion reads; before adding a scene suite to the filter,
-      # time it on lavapipe (docs/agent-rules/lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md).
+      # 150 MINUTES A SHARD, measured on this step's own runs (#1905). The 310
+      # cases took 76.6 min (nightly 2026-12-09) and 128.0 min (2026-12-10) in
+      # one job; on 2026-12-12 the runner was ~3x slower than on 12-10 and the
+      # limit stopped the step after 84 of them. #1905 cut the frames lavapipe
+      # spent on work no assertion reads, which brought the whole suite to ~86
+      # min at 12-10's speed, and PR #2023's 2.41x runner still stopped it
+      # after 252 of 334. Split in two by measured time, a shard is ~43 min at
+      # 12-10's speed: ~104 min on a 2.41x runner, ~132 min on a 3.06x one.
+      # Before adding a scene suite to the filter, time it on lavapipe and give
+      # it a weight in OloEngine/tests/vulkan_scene_weights.json
+      # (docs/agent-rules/lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md).
       - name: Run the scene suite on the windowless Vulkan context (lavapipe)
-        if: ${{ !cancelled() }}
+        # A dispatched filter override runs whole in shard 1.
+        if: ${{ !cancelled() && (matrix.shard == 1 || !inputs.scene_gtest_filter) }}
         working-directory: OloEditor
         timeout-minutes: 150
         env:
@@ -589,8 +615,16 @@ jobs:
           OLO_SCENE_FILTER_OVERRIDE: ${{ inputs.scene_gtest_filter }}
           OLO_SCENE_REPEAT: ${{ inputs.scene_gtest_repeat }}
         run: |
-          $filter = if ($env:OLO_SCENE_FILTER_OVERRIDE) { $env:OLO_SCENE_FILTER_OVERRIDE } else { (Get-Content ..\OloEngine\tests\vulkan_scene_filter.txt -Raw).Trim() }
           $exe = "..\build\OloEngine\tests\$env:BUILD_TYPE\OloEngine-Tests.exe"
+          if ($env:OLO_SCENE_FILTER_OVERRIDE) { $filter = $env:OLO_SCENE_FILTER_OVERRIDE } else {
+            $full = (Get-Content ..\OloEngine\tests\vulkan_scene_filter.txt -Raw).Trim()
+            & $exe --gtest_list_tests "--gtest_filter=$full" *> ..\test_results\vulkan_scene_all_cases.txt
+            if ($LASTEXITCODE -ne 0) { Write-Error "--gtest_list_tests exited $LASTEXITCODE; the shard cannot be chosen"; exit 1 }
+            $filter = (python ..\scripts\vulkan_scene_shards.py --listing ..\test_results\vulkan_scene_all_cases.txt `
+              --weights ..\OloEngine\tests\vulkan_scene_weights.json --shards $env:OLO_SCENE_SHARDS --shard $env:OLO_SCENE_SHARD `
+              --filter $full | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or -not $filter) { Write-Error "vulkan_scene_shards.py chose no filter"; exit 1 }
+          }
           $common = '--olo-rhi=vulkan', '--olo-require-vulkan', '--olo-golden-vendor=lavapipe', '--olo-perf-machine=ci-lavapipe-windows', '--gtest_catch_exceptions=1'
           $repeat = @()
           if ($env:OLO_SCENE_REPEAT) {
@@ -608,15 +642,32 @@ jobs:
       # accounted for, so a suite added to the filter is required without
       # editing this step.
       - name: Require every scene case to execute on Vulkan
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.shard == 1 || !inputs.scene_gtest_filter) }}
         working-directory: OloEditor
         shell: pwsh
         env:
           OLO_SCENE_FILTER_OVERRIDE: ${{ inputs.scene_gtest_filter }}
         run: |
-          $filter = if ($env:OLO_SCENE_FILTER_OVERRIDE) { $env:OLO_SCENE_FILTER_OVERRIDE } else { (Get-Content ..\OloEngine\tests\vulkan_scene_filter.txt -Raw).Trim() }
-          & "..\build\OloEngine\tests\$env:BUILD_TYPE\OloEngine-Tests.exe" --gtest_list_tests "--gtest_filter=$filter" *> ..\test_results\vulkan_scene_cases.txt
+          $exe = "..\build\OloEngine\tests\$env:BUILD_TYPE\OloEngine-Tests.exe"
+          $shardArgs = '--weights', '..\OloEngine\tests\vulkan_scene_weights.json', '--shards', $env:OLO_SCENE_SHARDS, '--shard', $env:OLO_SCENE_SHARD
+          if ($env:OLO_SCENE_FILTER_OVERRIDE) { $filter = $env:OLO_SCENE_FILTER_OVERRIDE } else {
+            # Recomputed here rather than read from the run step, so a run step
+            # that died early cannot leave this gate checking a smaller set.
+            $full = (Get-Content ..\OloEngine\tests\vulkan_scene_filter.txt -Raw).Trim()
+            & $exe --gtest_list_tests "--gtest_filter=$full" *> ..\test_results\vulkan_scene_all_cases.txt
+            if ($LASTEXITCODE -ne 0) { Write-Error "--gtest_list_tests exited $LASTEXITCODE; the required case set is unknown"; exit 1 }
+            $filter = (python ..\scripts\vulkan_scene_shards.py --listing ..\test_results\vulkan_scene_all_cases.txt @shardArgs --filter $full | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or -not $filter) { Write-Error "vulkan_scene_shards.py chose no filter"; exit 1 }
+          }
+          & $exe --gtest_list_tests "--gtest_filter=$filter" *> ..\test_results\vulkan_scene_cases.txt
           if ($LASTEXITCODE -ne 0) { Write-Error "--gtest_list_tests exited $LASTEXITCODE; the required case set is unknown"; exit 1 }
+          # Every shard's own listing is exactly its suites' share of the full
+          # one, and every shard checks that against the same partition: each
+          # case of the filter is required in exactly one job.
+          if (-not $env:OLO_SCENE_FILTER_OVERRIDE) {
+            python ..\scripts\vulkan_scene_shards.py --listing ..\test_results\vulkan_scene_all_cases.txt @shardArgs --check ..\test_results\vulkan_scene_cases.txt
+            if ($LASTEXITCODE -ne 0) { Write-Error "shard $env:OLO_SCENE_SHARD did not list exactly its share of the scene filter"; exit 1 }
+          }
           $suites = Get-Content ..\test_results\vulkan_scene_cases.txt | Where-Object { $_ -match '^([A-Za-z_][A-Za-z0-9_/]*)\.(\s+#.*)?$' } | ForEach-Object { $Matches[1] } | Select-Object -Unique
           if (-not $suites) { Write-Error "the scene filter selected no suite"; exit 1 }
           $suiteArgs = $suites | ForEach-Object { '--suite', $_ }
@@ -626,7 +677,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Verify the reference tracer's raster fallback without ray queries
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.scene_gtest_filter && !inputs.gtest_filter }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.build.outcome == 'success' && !inputs.scene_gtest_filter && !inputs.gtest_filter }}
         working-directory: OloEditor
         env:
           VK_DRIVER_FILES: ${{ env.OLO_LAVAPIPE_ICD }}
@@ -648,20 +699,21 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vulkan_software_results
+          name: vulkan_software_results_${{ matrix.shard }}
           path: |
             test_results/vulkan_software.xml
             test_results/vulkan_path_tracer_fallback.xml
             test_results/ray_query_cases.txt
             test_results/vulkan_scene.xml
             test_results/vulkan_scene_cases.txt
+            test_results/vulkan_scene_all_cases.txt
           if-no-files-found: warn
 
       - name: Upload golden-image diffs on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vulkan_software_golden_diffs
+          name: vulkan_software_golden_diffs_${{ matrix.shard }}
           path: |
             OloEditor/assets/tests/golden/*.actual.png
             OloEditor/assets/tests/golden/*.diff.png
@@ -696,7 +748,9 @@ jobs:
         uses: ./.github/actions/red-streak-alert
         with:
           workflow: vulkan-software.yml
-          jobs: Windows / Mesa lavapipe (software Vulkan)
+          jobs: |
+            Windows / Mesa lavapipe (software Vulkan) 1/2
+            Windows / Mesa lavapipe (software Vulkan) 2/2
           result: ${{ needs.lavapipe.result }}
           timeout-minutes: 345
           threshold: 2
