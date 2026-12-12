@@ -44,6 +44,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/IndexBuffer.h"
 #include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Core/Log.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RendererAPI.h"
@@ -77,6 +78,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include <glad/gl.h>
 #include <volk.h>
 #include <GLFW/glfw3.h>
+#include <spdlog/sinks/callback_sink.h>
 
 // After glad: VulkanTestSupport.h includes GLFW, which must not pull in gl.h first.
 #include "ScopedRendererApi.h"
@@ -87,6 +89,7 @@ TEST(VulkanResourceFactory, SkipsWhenNotCompiledIn)
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace
@@ -769,11 +772,32 @@ TEST_F(VulkanResourceFactory, AReadbackWhoseFenceWaitTimesOutStillReturnsTheData
         pixels[i] = static_cast<u8>(i * 11 + 5);
     texture->SetData(pixels.GetData(), static_cast<u32>(pixels.Num()));
 
+    // A timeout the drain then settles is a slow device, not a fault: one
+    // warning when the wait runs out, and no error. CI's software
+    // rasteriser logged 178 false errors in one run before this (#1905).
+    // Only this readback's own one-shot is counted.
+    std::mutex logMutex;
+    u32 oneShotErrors = 0;
+    u32 outlastedWarnings = 0;
+    const auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>(
+        [&](const spdlog::details::log_msg& msg)
+        {
+            const std::string_view text(msg.payload.data(), msg.payload.size());
+            if (text.find("VulkanOneShot::Submit(VulkanTexture2D::GetData)") == std::string_view::npos)
+                return;
+            const std::scoped_lock lock(logMutex);
+            oneShotErrors += msg.level >= spdlog::level::err ? 1u : 0u;
+            outlastedWarnings += msg.level == spdlog::level::warn && text.find("outlasted") != std::string_view::npos ? 1u : 0u;
+        });
+    Log::Get().AttachSink(sink);
     VulkanOneShot::SetFailNextFenceWaitsForTesting(1u);
     TArray64<u8> readback;
     const bool read = texture->GetData(readback, 0);
+    Log::Get().DetachSink(sink);
     EXPECT_EQ(VulkanOneShot::GetPendingFailNextFenceWaitsForTesting(), 0u)
         << "the injected timeout must have been consumed by the readback's one-shot";
+    EXPECT_EQ(oneShotErrors, 0u) << "a fence wait the drain settled was logged as an error";
+    EXPECT_EQ(outlastedWarnings, 1u) << "a fence wait the drain settled must still be reported, as a warning";
     ASSERT_TRUE(read) << "the drain retired the copy, so the readback completed";
     ASSERT_EQ(readback.Num(), pixels.Num());
     EXPECT_EQ(std::memcmp(readback.GetData(), pixels.GetData(), pixels.Num()), 0);

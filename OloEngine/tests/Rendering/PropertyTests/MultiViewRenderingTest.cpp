@@ -34,6 +34,7 @@
 
 #include "OloEnginePCH.h"
 
+#include "../../TestTempDir.h"
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
 
@@ -588,13 +589,19 @@ namespace OloEngine::Tests
 
         // The whole comparison for one configuration: references for both
         // cameras with no second view alive, then both orders of the two-view
-        // frame against them. `evidence` names the PNGs.
+        // frame against them. `evidence` names the PNGs. `references`, when
+        // given, receives the two single-view references.
         void ExpectBothViewsMatchTheirReferences(const std::string& evidence, const std::string& label,
                                                  const PosePair& poses, u32 frames, const Configure& configureMain,
-                                                 const Configure& configureSecond)
+                                                 const Configure& configureSecond, SharedFrames* references = nullptr)
         {
             const Frame mainReference = RenderReference(poses.Main, kMainSize, frames, configureMain);
             const Frame secondReference = RenderReference(poses.Second, kSecondSize, frames, configureSecond);
+            if (references)
+            {
+                references->Main = mainReference;
+                references->Second = secondReference;
+            }
             WriteEvidence(evidence + "_MainAlone", mainReference);
             WriteEvidence(evidence + "_SecondAlone", secondReference);
             // The premise: both cameras see a real frame.
@@ -1573,7 +1580,24 @@ namespace OloEngine::Tests
             auto& terrain = m_Meadow.AddComponent<TerrainComponent>();
             terrain.m_WorldSizeX = kMeadowSize;
             terrain.m_WorldSizeZ = kMeadowSize;
-            terrain.m_ProceduralEnabled = false; // with no heightmap: flat, at the entity's height
+            terrain.m_ProceduralEnabled = false;
+            // Flat, at the entity's height, from a 33 x 33 heightmap of zeros.
+            // With no heightmap at all a terrain is built flat at 256 x 256
+            // samples, and its ~65k vertices are shaded on every terrain draw,
+            // six a frame here (prepass, colour, four shadow cascades). On the
+            // software rasteriser the CI runs this suite on, those draws were
+            // nearly the whole frame (#1905). Placement steps a world-space
+            // grid set by the layer's density and reads the heights only for
+            // the slope and the ground height, which are the same on any flat
+            // field, so the same plants stand in the same places.
+            {
+                constexpr int kFlatSize = 33;
+                const std::filesystem::path flat = TempDir("meadow") / "flat.png";
+                const std::vector<u8> zeros(static_cast<sizet>(kFlatSize) * kFlatSize, u8{ 0 });
+                ASSERT_NE(::stbi_write_png(flat.string().c_str(), kFlatSize, kFlatSize, 1, zeros.data(), kFlatSize), 0)
+                    << "could not write " << flat.string();
+                terrain.m_HeightmapPath = flat.generic_string();
+            }
             terrain.m_HeightScale = 1.0f;
             terrain.m_TessellationEnabled = false;
             terrain.m_Material = Ref<TerrainMaterial>::Create();
@@ -1855,24 +1879,27 @@ namespace OloEngine::Tests
         if (HasFatalFailure())
             return;
 
-        // The premise: the plants are in both cameras' frames.
-        for (const auto& [pose, size, name] : { std::tuple{ poses.Main, kMainSize, "main" },
-                                                std::tuple{ poses.Second, kSecondSize, "second" } })
-        {
-            const Frame planted = RenderReference(pose, size, kSettleFrames, temporal);
-            m_Meadow.GetComponent<FoliageComponent>().m_Enabled = false;
-            const Frame bare = RenderReference(pose, size, kSettleFrames, temporal);
-            m_Meadow.GetComponent<FoliageComponent>().m_Enabled = true;
-            WaitForTheMeadow();
-            if (HasFatalFailure())
-                return;
-            const Difference plants = Compare(planted, bare);
-            std::cout << "[MultiView] the meadow covers " << plants.Pixels << " pixel(s) of the " << name << " camera's frame\n";
-            ASSERT_GT(plants.Pixels, 5000u) << "the " << name << " camera sees too few plants for the comparison to be meaningful";
-        }
-
+        SharedFrames planted;
         ExpectBothViewsMatchTheirReferences(TestRenderBackend::EvidenceName("MultiViewFoliage") + "Deferred",
-                                            "foliage", poses, kSettleFrames, temporal, temporal);
+                                            "foliage", poses, kSettleFrames, temporal, temporal, &planted);
+        if (HasFatalFailure())
+            return;
+
+        // The premise: the plants are in both cameras' frames. Each single-view
+        // reference above is the planted frame; the same render with the meadow
+        // switched off is the bare one. A meadow too thin to matter fails here,
+        // after a comparison that could not have caught anything.
+        m_Meadow.GetComponent<FoliageComponent>().m_Enabled = false;
+        for (const auto& [pose, size, name, reference] : { std::tuple{ poses.Main, kMainSize, "main", &planted.Main },
+                                                           std::tuple{ poses.Second, kSecondSize, "second", &planted.Second } })
+        {
+            const Frame bare = RenderReference(pose, size, kSettleFrames, temporal);
+            const Difference plants = Compare(*reference, bare);
+            std::cout << "[MultiView] the meadow covers " << plants.Pixels << " pixel(s) of the " << name << " camera's frame\n";
+            EXPECT_GT(plants.Pixels, 5000u) << "the " << name << " camera sees too few plants for the comparison to be meaningful";
+        }
+        m_Meadow.GetComponent<FoliageComponent>().m_Enabled = true;
+        WaitForTheMeadow();
         if (HasFatalFailure())
             return;
 

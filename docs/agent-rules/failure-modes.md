@@ -21,6 +21,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [requested-shadow-map-is-written-every-frame.md](requested-shadow-map-is-written-every-frame.md) | A deleted caster's shadow stayed on the ground, and a scene with a sun and no caster rendered at a third of its brightness. |
 | [shadow-receiver-bias-is-texels-of-the-map-sampled.md](shadow-receiver-bias-is-texels-of-the-map-sampled.md) | A VSM-against-CSM floor test compared a shadow the VSM's own bias does not change. |
 | [vulkan-software-driver-ci.md](vulkan-software-driver-ci.md) | A CI job on a driver below the ADR 0010 contract skipped every device-gated test and printed `[  PASSED  ]`. |
+| [lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md](lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md) | The lavapipe scene step outgrew its 150-minute limit while most of its frames re-rendered a finished image or a flat 256 x 256 terrain. |
 | [assimp-smooth-normals-on-indexed-meshes.md](assimp-smooth-normals-on-indexed-meshes.md) | A flat-grid test of smooth normal generation passed while every shared vertex of a curved glTF kept one face's normal. |
 | [lavapipe-ray-query-suites.md](lavapipe-ray-query-suites.md) | Eight `ReSTIRPTDevice` cases "timed out on slow software compute". |
 | [nvidia-shader-local-memory-cap.md](nvidia-shader-local-memory-cap.md) | The ReSTIR PT replay suite passed on AMD and lavapipe while its 21 984 B stack lost every NVIDIA device that created the pipeline. |

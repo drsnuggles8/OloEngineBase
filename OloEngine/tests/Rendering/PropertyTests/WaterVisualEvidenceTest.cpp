@@ -837,6 +837,15 @@ namespace OloEngine::Tests
             water.m_WakeFoamEnabled = false;
             water.m_ProjectedGridEnabled = GetParam().Grid == HullFoamGrid::Projected;
             water.m_TessellationEnabled = GetParam().Grid == HullFoamGrid::Tessellated;
+            // Two, not the default eight: the cell is about the tessellated
+            // grid's depth and foam contract, not its density. The surface is
+            // flat (no waves, no wake shape) and the foam terms are per
+            // fragment, so the subdivision changes only how the plane is cut
+            // into triangles: every RMSE and region mean this case prints moved
+            // in its fourth significant digit or later. Eight cut each of the
+            // grid's 32k patches into up to 64 triangles, which a software
+            // rasteriser shades on the CPU: 3.7 minutes a cell on CI (#1905).
+            water.m_TessellationFactor = 2.0f;
             m_Ocean = ocean;
 
             const glm::vec3 wood{ 0.26f, 0.09f, 0.035f };
@@ -915,17 +924,16 @@ namespace OloEngine::Tests
         {
             m_Hull.GetComponent<BoatComponent>().m_Enabled = enabled;
             const EditorCamera camera = MakeFoamCamera(pose);
-            const u32 settleFrames = GetParam().Upscale == UpscaleMode::Off ? 2u : 4u;
             if (play)
             {
                 auto& transform = m_Camera.GetComponent<TransformComponent>();
                 transform.Translation = pose.Eye;
                 transform.SetRotation(glm::quat_cast(glm::mat3(glm::inverse(camera.GetViewMatrix()))));
-                RunFrames(settleFrames);
+                RunFrames(kSettleFrames);
             }
             else
             {
-                for (u32 frame = 0; frame < settleFrames; ++frame)
+                for (u32 frame = 0; frame < kSettleFrames; ++frame)
                 {
                     BoatWakeSystem::PublishEditorHulls(GetScene());
                     RunEditorFrames(camera, 1u);
@@ -976,6 +984,14 @@ namespace OloEngine::Tests
                                      GetParam().Name + (play ? "_Play_" : "_Edit_") + pose.Name;
             WriteWaterEvidence(stem, pixels, width, height);
         }
+
+        // Frames rendered before a read back, in every cell and both modes, and
+        // in the tilted-fog cases below. The scene is still under a pinned
+        // clock: each of the 276 captures read back the same bytes after its
+        // first frame as after its sixth, upscaled cells included, on OpenGL,
+        // Vulkan and lavapipe (#1905). Two leaves a frame of margin; the
+        // upscaled cells and the tilted-fog arms used to take four.
+        static constexpr u32 kSettleFrames = 2u;
 
         static constexpr u32 kCaptureWidth = 640;
         static constexpr u32 kCaptureHeight = 360;
@@ -1153,7 +1169,7 @@ namespace OloEngine::Tests
             {
                 const f32 density = arm == 0 ? 0.0f : 0.8f;
                 water.m_UnderwaterFogDensity = density;
-                RunEditorFrames(camera, 4);
+                RunEditorFrames(camera, kSettleFrames);
                 const auto& state = Renderer3D::GetUnderwaterFogState();
                 ASSERT_TRUE(state.Active) << pose;
                 EXPECT_FLOAT_EQ(state.Density, density);
@@ -1311,7 +1327,7 @@ namespace OloEngine::Tests
             m_Ocean.GetComponent<WaterComponent>().m_UnderwaterFogDensity = density;
             level.GetComponent<WaterComponent>().m_UnderwaterFogDensity = density;
             over.GetComponent<WaterComponent>().m_UnderwaterFogDensity = density;
-            RunEditorFrames(camera, 4);
+            RunEditorFrames(camera, kSettleFrames);
             const auto& state = Renderer3D::GetUnderwaterFogState();
             ASSERT_TRUE(state.Active);
             EXPECT_NEAR(state.WaterSurfaceY, restY, 1e-4f) << "the tilted tile under the eye owns the fog";
