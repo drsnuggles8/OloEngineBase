@@ -89,6 +89,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp
         Tests/KestrelConstructionTestSupport.h
+        Tests/KestrelSceneTestGuardTest.cpp
         Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
         Tests/KestrelModuleRegistrationTest.cpp

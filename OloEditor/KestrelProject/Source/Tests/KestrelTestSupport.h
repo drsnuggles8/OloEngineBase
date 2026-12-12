@@ -11,6 +11,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Core/Timestep.h"
+#include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
@@ -56,6 +57,16 @@ namespace Kestrel::Tests
         Clock::Ensure(scene).Speed1Rate = 3600;
     }
 
+    // Puts `project` (and its asset manager) back when another project is active.
+    // True when it had to: the caller had left that project open.
+    inline bool RestoreProjectIfChanged(const OloEngine::Ref<OloEngine::Project>& project, const OloEngine::Ref<OloEngine::AssetManagerBase>& assets)
+    {
+        if (OloEngine::Project::GetActive() == project)
+            return false;
+        OloEngine::Project::RestoreActive(project, assets);
+        return true;
+    }
+
     // A headless scene driven by the real Scene::OnUpdateRuntime, with the KESTREL
     // project open (KestrelTestMain opens it once for the process), so the module
     // is active exactly as it is in the editor and the runtime.
@@ -64,6 +75,10 @@ namespace Kestrel::Tests
       protected:
         void SetUp() override
         {
+            // A test may open another project (synthetic content) and must put this
+            // one back; TearDown checks it did, crash or not.
+            m_Project = OloEngine::Project::GetActive();
+            m_Assets = OloEngine::Project::HasAssetManager() ? OloEngine::Project::GetAssetManager() : nullptr;
             m_Scene = OloEngine::Scene::Create();
             // No GL context in this process: keep OnUpdateRuntime out of the renderer.
             m_Scene->SetRenderingEnabled(false);
@@ -82,7 +97,15 @@ namespace Kestrel::Tests
         {
             m_Scene.Reset();
             OloEngine::Renderer3D::ResetSceneState();
+            // A test body that crashed (an SEH exception skips its destructors) or
+            // forgot to restore the project would leave every later test of the
+            // process on its content (#1990). Put the process's project back and say so.
+            if (RestoreProjectIfChanged(m_Project, m_Assets))
+                ADD_FAILURE() << "The test left another project active; the process's project was restored.";
         }
+
+        OloEngine::Ref<OloEngine::Project> m_Project;
+        OloEngine::Ref<OloEngine::AssetManagerBase> m_Assets;
 
         void RunFrames(u32 count, f32 dtSeconds = kStep)
         {
