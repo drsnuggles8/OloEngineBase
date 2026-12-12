@@ -1,9 +1,0 @@
-
-Version: 2
-Entities:
-  - Entity: 1234944
-    TilemapComponent:
-      E  RagdollCompon6
-    SkeletonComponent:
-     +  ’     W:ce
-Scene: ÿÿÿÿÿÿÿÿÿÿÿÿScene

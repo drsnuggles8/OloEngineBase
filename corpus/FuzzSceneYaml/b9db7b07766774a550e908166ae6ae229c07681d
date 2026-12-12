@@ -1,6 +1,0 @@
-Scene: W)ndFuzz
-Version: 2
-Entities:
-  - Enti FoliageC:
-  - Entity: 1236
-    VideoOverlayComponent

@@ -1,35 +1,0 @@
-Scene: WindFuz'
-Version: 2
-Entities:
-  - Entity: 1235
-    IKTargetCompon^Entity: 1235
-    UISliderComponent:
-      Enabled: true
-    lShdoawFullPixelSizeiageC‘’pnt:
-      œnœnabled: true
-  
-  - Entity: 1235
-    IKTargetComntitie:
-  - Entity: 1236
-    Foliagetity: 1236
-    FoliageCompo¼neDnt:
-      Enabled: true
-      Layers PlayerRi////////leComponent:
-    UIDropdownComponent:
-  - Entity: 1236
-    TilefapComponent:
-    ——————————————————————/////////////////leComponent:
-    UIDropdownComponent:
-  - Entity: 1236
-    TilemapComponent:
-    ——————————————————————————————————  E  Ragdoity: 1236
-    L          Wantitie:
-  - ponent:
-      E  RagdollComponent:
-      EnableapComponent  FrontTorqueSplin s:
-
-      Enabled: true
-    lShadowFullPiøelty:ietity: 1235
-    IKTargetCom`onent:
-      Enabl]d:q true
-    li'geC am
