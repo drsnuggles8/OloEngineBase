@@ -235,7 +235,10 @@ namespace OloHeaderTool
                 break;
             --start;
         }
-        return start < at && std::isdigit(static_cast<unsigned char>(src[start]));
+        // A number starts with a digit, or with a decimal point before one (`.1'000`).
+        const auto first = static_cast<unsigned char>(src[start]);
+        const bool leadingPoint = first == '.' && start + 1 < at && std::isdigit(static_cast<unsigned char>(src[start + 1]));
+        return start < at && (std::isdigit(first) || leadingPoint);
     }
 
     // Strip // line- and /* */ block-comments from a whole source string, while

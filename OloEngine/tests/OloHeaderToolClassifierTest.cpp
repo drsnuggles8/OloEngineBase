@@ -221,6 +221,17 @@ namespace OloEngine::Tests
         )");
         ASSERT_TRUE(literal.contains("LiteralComponent"));
         EXPECT_EQ(literal.at("LiteralComponent").fields.size(), 1u);
+
+        // A float that starts with its decimal point keeps its separator too.
+        const auto fraction = Classify(R"(
+            struct FractionComponent {
+                float Value = .1'000; // the site's rate
+                int Other = 0;
+            };
+        )");
+        const auto& fractionInfo = fraction.at("FractionComponent");
+        EXPECT_TRUE(fractionInfo.rejected.empty()) << fractionInfo.rejected.front().declaration;
+        EXPECT_EQ(fractionInfo.fields.size(), 2u);
     }
 
     TEST(OloHeaderToolClassifier, AMemberOfAnAmbiguousRecordNameIsRefused)
