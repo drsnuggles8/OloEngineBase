@@ -1138,6 +1138,19 @@ namespace Kestrel::Tests
         const SaveBackup kept = SaveGameManager::BackUpUnloadableSave(path);
         EXPECT_FALSE(kept.Failed);
         EXPECT_EQ(kept.Copy, failure.Backup) << "the overwrite guard and the refusal disagree about the copy";
+
+        // A newer save of the same world (same module, save version and content)
+        // replacing it needs no copy: a world pinned to older content would
+        // otherwise copy its previous save on every autosave.
+        SaveGameHeader sameWorld;
+        ASSERT_TRUE(SaveGameFile::ReadHeader(path, sameWorld));
+        std::filesystem::remove_all(path.parent_path() / "Incompatible");
+        EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(path, &sameWorld).Copy.empty())
+            << "an older state of the same world was copied";
+        SaveGameHeader current;
+        SaveGameManager::StampGameModule(current, *scene);
+        EXPECT_FALSE(SaveGameManager::BackUpUnloadableSave(path, &current).Copy.empty())
+            << "a save on the current content replacing one on other content kept no copy";
         scene->OnRuntimeStop();
     }
 

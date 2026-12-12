@@ -254,7 +254,11 @@ with the module's state digest. Loading:
   overwrite it, and `SaveGameManager::GetLastLoadFailure()` holds a message for the player that names
   the versions and the copy (scripts: `SaveGame.LastLoadFailureMessage`, Lua
   `SaveGame.GetLastLoadFailure()`). A save about to overwrite a file this build cannot load backs
-  that file up first, and is refused if the copy cannot be made.
+  that file up first, and is refused if the copy cannot be made. A file whose header matches the new
+  save (same module, save version and content: an older state of the same world) needs no copy, so a
+  world pinned to content the project no longer offers ([D-1](../../OloEditor/KestrelProject/docs/content/modding-and-sharing.md#d-1))
+  does not copy its previous save on every autosave; saving it logs that it loads only where its
+  content is present.
 
 ### Content definitions
 

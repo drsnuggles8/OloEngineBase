@@ -209,6 +209,53 @@ TEST(SaveGameIncompatibleSave, ABackupIsReusedOnlyWhenItHoldsTheSameBytes)
     EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(older).Failed) << "a directory passed for a backup";
 }
 
+// A save whose header and checksum are fine can still fail to load (here its
+// payload is cut short). When that refusal could not copy it aside, a later save
+// to its slot is refused too, until a copy exists: the header alone does not
+// clear it.
+TEST(SaveGameIncompatibleSave, ARefusedSaveThatCouldNotBeCopiedIsNotOverwrittenUntilItIs)
+{
+    ScopedProject project("incompatible-refused");
+    Ref<Scene> source = MakeScene(1.0f);
+    std::vector<u8> payload = SaveGameSerializer::CaptureSceneState(*source);
+    ASSERT_GT(payload.size(), 16u);
+    payload.resize(payload.size() - 8);
+    SaveGameHeader header;
+    SaveGameManager::StampGameModule(header, *source);
+    header.PayloadUncompressedSize = payload.size();
+    const fs::path broken = SaveGameManager::GetSaveFilePath("broken");
+    ASSERT_TRUE(SaveGameFile::Write(broken, header, SaveGameMetadata{}, {}, payload));
+    const fs::path incompatible = SaveGameManager::GetSaveDirectory() / "Incompatible";
+    std::ofstream(incompatible) << "not a directory";
+    const std::vector<char> before = Bytes(broken);
+
+    Ref<Scene> target = MakeScene(5.0f);
+    EXPECT_EQ(SaveGameManager::Load(*target, "broken"), SaveLoadResult::SerializationFailed);
+    EXPECT_TRUE(SaveGameManager::GetLastLoadFailure().Backup.empty());
+    EXPECT_EQ(SaveGameManager::Save(*source, "broken"), SaveLoadResult::IOError) << "the refused save was overwritten without a copy";
+    EXPECT_EQ(Bytes(broken), before);
+
+    // Once a copy can be made, the guard lets the slot be replaced.
+    fs::remove(incompatible);
+    const SaveBackup copied = SaveGameManager::BackUpUnloadableSave(broken);
+    ASSERT_FALSE(copied.Failed);
+    EXPECT_EQ(Bytes(copied.Copy), before);
+    EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(broken).Copy.empty()) << "a loadable-by-header file stayed guarded after its copy";
+}
+
+// A slot path that is a directory is not a save: the load reports it, and the
+// backup it attempts reads nothing instead of throwing (libstdc++ throws when a
+// stream over a directory is iterated).
+TEST(SaveGameIncompatibleSave, ASlotThatIsADirectoryIsReportedNotThrown)
+{
+    ScopedProject project("incompatible-directory");
+    fs::create_directories(SaveGameManager::GetSaveFilePath("folder"));
+    Ref<Scene> target = MakeScene(5.0f);
+    EXPECT_EQ(SaveGameManager::Load(*target, "folder"), SaveLoadResult::CorruptedFile);
+    EXPECT_FALSE(SaveGameManager::GetLastLoadFailure().Message.empty());
+    EXPECT_FLOAT_EQ(MarkerX(*target), 5.0f);
+}
+
 // A save never overwrites a file this build cannot load unless the copy was made:
 // with Incompatible/ blocked (a file where the directory goes), the save is refused
 // and the old file is left as it was.

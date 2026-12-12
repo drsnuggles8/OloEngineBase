@@ -16,6 +16,7 @@
 #include <cctype>
 #include <format>
 #include <optional>
+#include <set>
 #include <chrono>
 #include <fstream>
 #include <mutex>
@@ -121,16 +122,34 @@ namespace OloEngine
                                  header.FormatVersion, kSaveGameFormatVersion) };
         }
 
+        // The file's bytes, or nullopt for anything but a readable regular file. A
+        // stream over a directory throws on some standard libraries (libstdc++).
         [[nodiscard]] std::optional<std::vector<char>> ReadAll(const std::filesystem::path& path)
         {
-            std::ifstream input(path, std::ios::binary);
-            if (!input)
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec))
                 return std::nullopt;
-            std::vector<char> bytes{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
-            if (input.bad())
+            try
+            {
+                std::ifstream input(path, std::ios::binary);
+                if (!input)
+                    return std::nullopt;
+                std::vector<char> bytes{ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+                if (input.bad())
+                    return std::nullopt;
+                return bytes;
+            }
+            catch (const std::exception& e)
+            {
+                OLO_CORE_ERROR("[SaveGameManager] Reading '{}' failed: {}", path.string(), e.what());
                 return std::nullopt;
-            return bytes;
+            }
         }
+
+        // Saves this session refused to load and could not copy aside: their header
+        // and checksum may be fine while their payload is not, so nothing may
+        // overwrite one until a copy exists (BackUpUnloadableSave). Game thread.
+        std::set<std::filesystem::path> s_RefusedWithoutCopy;
 
         // Copies a save into Incompatible/ beside it, named by its CRC32 so the same
         // file is copied once. An existing copy is reused only when its bytes are
@@ -205,6 +224,8 @@ namespace OloEngine
             s_LastLoadFailure.Result = result;
             s_LastLoadFailure.Slot = path.stem().string();
             s_LastLoadFailure.Backup = backUp ? CopyToIncompatible(path) : std::filesystem::path{};
+            if (backUp && s_LastLoadFailure.Backup.empty())
+                s_RefusedWithoutCopy.insert(std::filesystem::absolute(path));
             s_LastLoadFailure.Message = sentence + (loaded ? "" : " It was not loaded.");
             if (backUp)
             {
@@ -850,7 +871,7 @@ namespace OloEngine
                                      : 0u;
     }
 
-    SaveBackup SaveGameManager::BackUpUnloadableSave(const std::filesystem::path& path)
+    SaveBackup SaveGameManager::BackUpUnloadableSave(const std::filesystem::path& path, const SaveGameHeader* replacement)
     {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(path, ec))
@@ -858,11 +879,26 @@ namespace OloEngine
         // A header this build loads and an intact checksum: the file is a save this
         // build can load, and replacing it loses nothing it could not save again.
         SaveGameHeader header;
-        if (!HeaderIncompatibility(path, header) && SaveGameFile::ValidateChecksum(path))
+        const bool loadable = !HeaderIncompatibility(path, header);
+        // So is one the replacement matches (same format, module, save version and
+        // content): an older state of the same world, as loadable as the new one.
+        // A world pinned to content the project no longer offers (D-1) would
+        // otherwise copy its previous save on every autosave.
+        const bool sameAsReplacement = replacement && header.Magic == kSaveGameMagic && header.FormatVersion == kSaveGameFormatVersion &&
+                                       header.GameModuleHash == replacement->GameModuleHash &&
+                                       header.GameModuleSaveVersion == replacement->GameModuleSaveVersion &&
+                                       header.GameContentHash == replacement->GameContentHash;
+        // A save this session refused to load (its payload, not its header) and
+        // could not copy is not taken for loadable however its header reads.
+        const std::filesystem::path key = std::filesystem::absolute(path);
+        const bool refusedWithoutCopy = s_RefusedWithoutCopy.contains(key);
+        if (!refusedWithoutCopy && (loadable || sameAsReplacement) && SaveGameFile::ValidateChecksum(path))
             return {};
         SaveBackup backup;
         backup.Copy = CopyToIncompatible(path);
         backup.Failed = backup.Copy.empty();
+        if (!backup.Failed)
+            s_RefusedWithoutCopy.erase(key);
         return backup;
     }
 
@@ -1289,7 +1325,13 @@ namespace OloEngine
         // copied aside before the write below replaces it: nothing is silently lost.
         SaveGameHeader moduleStamp;
         StampGameModule(moduleStamp, scene);
-        if (BackUpUnloadableSave(path).Failed)
+        if (moduleStamp.GameContentHash != ActiveContentHash())
+        {
+            OLO_CORE_WARN("[SaveGameManager] Saving '{}' from a world pinned to game content this project no longer offers: "
+                          "the save loads only where that content is present. Start a new world to save on the current content.",
+                          slotName);
+        }
+        if (BackUpUnloadableSave(path, &moduleStamp).Failed)
         {
             OLO_CORE_ERROR("[SaveGameManager] Not saving to '{}': it holds a save this build cannot load, and it could not "
                            "be copied to Incompatible/ first. Save to another slot, or free the disk and try again.",

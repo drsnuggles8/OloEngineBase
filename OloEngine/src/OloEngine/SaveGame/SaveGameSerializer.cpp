@@ -1346,8 +1346,10 @@ namespace OloEngine
             }
         }
 
-        // A validation (a load queued from inside a tick, #2001) stops here: what
-        // the commit does next needs nothing from the save that could fail.
+        // A validation (a load queued from inside a tick, #2001) stops here. One
+        // thing after the commit can still fail: a script's ISaveable reader, which
+        // runs against the live script instances and so cannot run before it
+        // (PartiallyRestored).
         if (!commit)
             return SaveGameRestoreResult::Restored;
 

@@ -148,9 +148,10 @@ namespace OloEngine
         // Copies the save at `path` to Incompatible/<stem>-<crc32>.olosave beside it
         // when this build cannot load it (its header, its content or a failed
         // checksum), once per distinct file. A loadable or missing file needs no
-        // copy. A save about to overwrite a slot calls it first and is refused
-        // when the copy failed.
-        static SaveBackup BackUpUnloadableSave(const std::filesystem::path& path);
+        // copy, and neither does one whose header matches `replacement` (the save
+        // about to overwrite it: an older state of the same world). A save about to
+        // overwrite a slot calls it first and is refused when the copy failed.
+        static SaveBackup BackUpUnloadableSave(const std::filesystem::path& path, const SaveGameHeader* replacement = nullptr);
 
         // --- Enumeration ---
 
