@@ -49,7 +49,9 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kLiftType);
-            schema.Version = 2;
+            // 3: the operated machine (#1743): spacing, rated capacity, loading by
+            // skill and running cost.
+            schema.Version = 3;
             schema.IdPrefix = "kestrel.lift.";
             schema.Fields.Add(F::String("Name").Presentation());
             schema.Fields.Add(F::Enum("Kind", { "Surface", "Aerial" }));
@@ -57,6 +59,23 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Integer("CarrierCapacity").Range(i64{ 1 }, i64{ 200 }));
             // Rope speed in metres per second.
             schema.Fields.Add(F::Number("RopeSpeed").Range(0.1, 15.0));
+            // Metres of rope between two carriers (handles, bars, chairs).
+            schema.Fields.Add(F::Number("CarrierSpacing").Range(1.0, 1000.0));
+            // The catalogue's hourly capacity, which the machine must deliver to
+            // within 5 % under a saturated queue (KestrelLifts.RatedCapacity*).
+            schema.Fields.Add(F::Integer("RatedCapacity").Range(i64{ 1 }, i64{ 10'000 }));
+            // The share of offered seats a rider of each skill takes, in percent
+            // (G-07): the rest are missed while a beginner fumbles.
+            schema.Fields.Add(F::Integer("BeginnerLoading").Range(i64{ 1 }, i64{ 100 }));
+            schema.Fields.Add(F::Integer("IntermediateLoading").Range(i64{ 1 }, i64{ 100 }));
+            schema.Fields.Add(F::Integer("ExpertLoading").Range(i64{ 1 }, i64{ 100 }));
+            // Seconds a rider needs to get clear of the top station, added to the ride.
+            schema.Fields.Add(F::Integer("UnloadSeconds").Range(i64{ 0 }, i64{ 120 }));
+            // The drive's electrical power in kilowatts, shown with the lift.
+            schema.Fields.Add(F::Number("PowerKilowatts").Range(0.1, 5000.0));
+            // Running cost per operating hour, posted as Energy and Maintenance.
+            schema.Fields.Add(Price("EnergyCostPerHour"));
+            schema.Fields.Add(Price("MaintenanceCostPerHour"));
             schema.Fields.Add(Price("BaseCost"));
             schema.Fields.Add(Price("CostPerMetre"));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));

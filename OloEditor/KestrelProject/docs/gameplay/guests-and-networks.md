@@ -190,6 +190,14 @@ The vertical-slice minimum is at least **20,000 concurrent, individually represe
 
 A basic functional ski school is in the vertical slice, after the first external playtest checkpoint: bounded skill improvement, capacity, cost and income, and consequences for guests' later choices, with no instant mastery. Detailed lessons, individually managed instructors and multi-day or return-guest progression remain later work. A decorative building does not satisfy this. Refines [G-13](#g-13). Provenance: [owner decisions of 2026-11-28 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309), Q14.
 
+<a id="d-19"></a>
+
+### D-19
+
+**Disposition:** Accepted (owner decision, 2026-12-11); refines [G-07](#g-07), owed by #2015 after guests (#1745).
+
+The rest of G-07's disruption is built after guests: falls happen on surface lifts only, and a slow unload causes a brief rope stop. Their rates are EXP-05 tunables. Provenance: [owner decisions of 2026-12-11 on PR #2016](https://github.com/drsnuggles8/OloEngineBase/pull/2016#issuecomment-7619019634), item 2.
+
 ## Validation and acceptance (proposed test focus)
 
 Bottleneck, inaccessible summit, branching routes, group reunions and last-lift tests; camera/speed invariance; no guest or queue duplication.

@@ -306,6 +306,8 @@ namespace Kestrel::PisteNetwork
     };
 
     [[nodiscard]] const Network* Find(const OloEngine::Scene& scene);
+    // Changes with every network edit and load; 0 without a network.
+    [[nodiscard]] u64 RevisionOf(const OloEngine::Scene& scene);
 
     // Combine persistent construction bindings and an optional operational
     // snapshot. Reuse the result across queries until the network, lifecycle,

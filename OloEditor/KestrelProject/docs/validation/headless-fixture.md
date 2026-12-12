@@ -138,3 +138,31 @@ The 50k, 100k and 200k runs report achieved rates and the slower query workload
 as stress observations. The module's query measurements in `metrics.piste_network`
 cover the routing work. The runner's general scheduler rate covers the one
 fixture step.
+
+<a id="lift-fixture"></a>
+
+## Lift fixture
+
+The [lift fixture](../../Fixtures/cp1-lifts.json) (#1743, [AUD-21](../gameplay/guests-and-networks.md#aud-21))
+starts on 1 January 1958 and builds its lifts through the game's commands at simulated second 0:
+the three lift technologies researched, a hut opened as each lift's station building, the lift's line in
+the piste network, the registration, the test-only staffing policy and the test rider source at
+`demand_percent` of each lift's rated capacity with the configured skill mix. The lifts cycle through the
+four 1950-65 types. The [batch](../../Fixtures/cp1-lifts-batch.json) runs 1 080 steps (00:00 to 18:00,
+one tick a step): 48 lifts at 110 %, and a 96-lift stress run at 150 %.
+
+The report's `metrics.lifts` holds riders made, boarded, delivered, queuing, on the line and turned
+away, seats offered and missed, the average wait and the running cost. Two invariants hold within the
+operating day: `lift_riders_conserved` (every rider made is boarded, queuing or turned away, and every
+boarded rider arrived or is riding) and `lift_costs_posted`. The day's figures reset at midnight, so a
+run past its first day leaves `lift_riders_conserved` out and reports
+`metrics.lifts.riders_conserved_checked` as false. The CPU per simulated hour is
+`performance.cpu_seconds` over the run's simulated hours. `KestrelLiftsScale` runs the 48-lift
+configuration inside `Kestrel-Tests`.
+
+```powershell
+New-Item -ItemType Directory -Force ../build-cached | Out-Null
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp1-lifts.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp1-lifts-batch.json --report ../build-cached/cp1-lifts.json
+```

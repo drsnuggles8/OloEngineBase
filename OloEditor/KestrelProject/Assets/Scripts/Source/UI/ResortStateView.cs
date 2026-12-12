@@ -34,7 +34,10 @@ namespace Kestrel.UI
     {
         TBar,
         Chairlift,
-        Gondola
+        Gondola,
+        /// <summary>A surface lift whose kind the content does not narrow further
+        /// (rope tows and T-bars are both LiftType Kind Surface).</summary>
+        SurfaceLift
     }
 
     public enum LiftStatus
@@ -181,27 +184,41 @@ namespace Kestrel.UI
         }
     }
 
-    /// <summary>Read-only facts about one lift, as the simulation knows them.</summary>
+    /// <summary>Read-only facts about one lift, as the simulation knows them. A
+    /// value the simulation does not produce yet is null, never a made-up default.</summary>
     public interface ILiftView
     {
         int Id { get; }
         string Name { get; }
+        /// <summary>The lift type's name from the content ("T-bar"), or null to name the Kind.</summary>
+        string TypeName { get; }
         LiftKind Kind { get; }
         int CapacityPerHour { get; }
         int LengthM { get; }
         int VerticalM { get; }
-        int BuiltYear { get; }
+        /// <summary>Null when the build date or the calendar is unavailable.</summary>
+        int? BuiltYear { get; }
         LiftStatus Status { get; }
         /// <summary>Why the lift is not running, in words, or null.</summary>
         string StatusCause { get; }
         int RidersPerHour { get; }
         int QueueLength { get; }
         int WaitMinutes { get; }
-        /// <summary>Mechanical condition, 0-1.</summary>
-        float Condition { get; }
-        long RevenueToday { get; }
-        long OperatingCostPerDay { get; }
-        int Staff { get; }
+        /// <summary>Why the queue is what it is, in words (G-07: slow loading, demand
+        /// above capacity), or null.</summary>
+        string QueueCause { get; }
+        /// <summary>Mechanical condition, 0-1; null until lifts wear (#1864).</summary>
+        float? Condition { get; }
+        /// <summary>Null where the game earns no revenue per lift (passes are sold
+        /// for the domain, #1751).</summary>
+        long? RevenueToday { get; }
+        /// <summary>Running cost so far today, in minor units, or null.</summary>
+        long? RunningCostToday { get; }
+        long? OperatingCostPerDay { get; }
+        /// <summary>Null until staff exist (#1750).</summary>
+        int? Staff { get; }
+        /// <summary>The drive's power in kilowatts, or null when the lift's machine is unknown.</summary>
+        float? PowerKilowatts { get; }
     }
 
     /// <summary>A building's operating lifecycle, value for value Construction::Lifecycle:

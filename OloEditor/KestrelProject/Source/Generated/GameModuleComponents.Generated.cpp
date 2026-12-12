@@ -34,6 +34,7 @@
 // root, which the module target has on its include path.
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
+#include "Kestrel/Lifts/KestrelLiftsComponent.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Research/KestrelResearchComponent.h"
@@ -77,6 +78,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelLedgerComponent>(Entity, ::Kestrel::KestrelLedgerComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelLiftsComponent>(Entity, ::Kestrel::KestrelLiftsComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelLiftsComponent>(Entity, ::Kestrel::KestrelLiftsComponent&)
     {
     }
     template<>
@@ -287,6 +296,25 @@ namespace OloEngine
             OLO_CORE_ASSERT(entity);
             auto const& comp = entity.GetComponent<::Kestrel::KestrelLedgerComponent>();
             return comp.PostingCount;
+        }
+
+        // ── KestrelLiftsComponent ──
+
+        void SerializeYaml_KestrelLiftsComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelLiftsComponent>())
+                return;
+            out << YAML::Key << "KestrelLiftsComponent";
+            out << YAML::BeginMap; // KestrelLiftsComponent
+            out << YAML::EndMap; // KestrelLiftsComponent
+        }
+
+        void DeserializeYaml_KestrelLiftsComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelLiftsComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelLiftsComponent>();
+            }
         }
 
         // ── KestrelPisteNetworkComponent ──
@@ -878,6 +906,13 @@ namespace OloEngine
                 field.ReadOnly = true;
                 info.Fields.push_back(std::move(field));
             }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelLiftsComponent>("KestrelLiftsComponent", "Kestrel Lifts");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelLiftsComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelLiftsComponent;
             registry.AddComponent(std::move(info));
         }
         {
