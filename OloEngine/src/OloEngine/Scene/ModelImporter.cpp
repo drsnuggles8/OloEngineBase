@@ -315,7 +315,9 @@ namespace OloEngine
         if (const AssetMetadata metadata = AssetManager::GetAssetMetadata(meshSource->GetHandle()); metadata.IsValid())
         {
             MeshImportSettings saved;
-            const auto modelPath = Project::GetAssetDirectory() / metadata.FilePath;
+            // Registry paths are project-relative ("Assets/Models/..."), or absolute
+            // (EditorAssetManager::GetFileSystemPath).
+            const auto modelPath = metadata.FilePath.is_absolute() ? metadata.FilePath : Project::GetProjectDirectory() / metadata.FilePath;
             if (MeshImport::LoadForModel(modelPath.generic_string(), saved))
             {
                 if (saved.AutoLODEnabled.has_value() && !*saved.AutoLODEnabled)

@@ -890,6 +890,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/DriftKeeperDeliveryTest.cpp
 		Rendering/PropertyTests/DriftKeeperEvidenceTest.cpp
 		Rendering/PropertyTests/DriftHarbourCraneDeliveryTest.cpp
+		Rendering/PropertyTests/KestrelArtCaptureEvidenceTest.cpp
 		# Criterion 4's pictures: both reference animals under front/side/backlight,
 		# on all three rendering paths, plus the silhouette-under-budget and
 		# layer-separability measurements a screenshot cannot make (#1251).
