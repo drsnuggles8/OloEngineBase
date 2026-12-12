@@ -92,11 +92,17 @@ namespace OloEngine
             normal /= std::sqrt(normalLengthSquared);
         }
         decalTransform.Translation = hit.m_Position + normal * 0.002f;
-        decalTransform.SetRotation(glm::rotation(glm::vec3(0.0f, 0.0f, -1.0f), -normal));
+        // A decal projects along its local +Y and maps local XZ to its texture, so
+        // +Y follows the hit normal and the box is thin along Y. Turned any other
+        // way it projects across the surface, which its NormalAngleThreshold rejects.
+        decalTransform.SetRotation(glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), normal));
         DecalComponent decal;
         decal.m_Color = { 0.18f, 0.02f, 0.01f, 0.85f };
-        decal.m_Size = { 0.18f, 0.18f, 0.04f };
-        decal.m_FadeDistance = 15.0f;
+        decal.m_Size = { 0.18f, 0.04f, 0.18f };
+        // The decal shaders fade over normalised box units (0 at a face, 0.5 at the
+        // centre), so a soft rim is a fraction of 0.5. The old 15 left alpha near 3e-8
+        // even at the centre: the impact never showed.
+        decal.m_FadeDistance = 0.15f;
         decal.m_Transparent = true;
         impactDecal.AddComponent<DecalComponent>(std::move(decal));
         impactDecal.AddComponent<ImpactDecalComponent>();

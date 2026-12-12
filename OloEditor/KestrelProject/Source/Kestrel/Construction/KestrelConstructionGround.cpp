@@ -418,6 +418,90 @@ namespace Kestrel::Construction
         return cached->Verdict;
     }
 
+    u64 ReadHeightFingerprint(const Scene& scene, const KestrelConstructionComponent& site)
+    {
+        const auto entity = FindTerrain(scene, site);
+        if (!site.Ground || !entity)
+            return 0;
+        const auto& terrain = entity->GetComponent<TerrainComponent>();
+        std::scoped_lock lock(site.Ground->Mutex);
+        if (NeedsBakedTerrain(terrain) || !ReadForPlacement(terrain, *site.Ground, TerrainRead::Preview))
+            return 0;
+        return site.Ground->HeightFingerprint;
+    }
+
+    bool ReadParcelGradients(const Scene& scene, const KestrelConstructionComponent& site, TArray<f32>& percent, u32& cells,
+                             std::string& reason)
+    {
+        cells = 0;
+        percent.Reset();
+        const auto entity = FindTerrain(scene, site);
+        if (!entity)
+        {
+            reason = "The construction parcel has no terrain.";
+            return false;
+        }
+        const auto& terrain = entity->GetComponent<TerrainComponent>();
+        const auto frame = AuthoredFrame(scene, *entity, site);
+        if (NeedsBakedTerrain(terrain) || !frame || !ValidMapping(*frame, terrain))
+        {
+            reason = "The parcel terrain has no usable height field.";
+            return false;
+        }
+        // Gradients are measured in the world, as placement measures them: the local
+        // surface normal through the frame's normal matrix, so a scaled or rotated
+        // terrain reports its world slope.
+        const glm::mat4 inverse = glm::inverse(frame->Model);
+        if (!Math::IsFinite(inverse))
+        {
+            reason = "The construction parcel has an invalid transform.";
+            return false;
+        }
+        const glm::mat3 normalMatrix = glm::transpose(glm::mat3(inverse));
+        // Finite, so the overlay bands it as steeper than any grade rather than as no data.
+        constexpr f32 kVerticalGradientPercent = 1.0e6f;
+        if (!site.Ground)
+        {
+            reason = "The construction site has not read its ground yet.";
+            return false;
+        }
+        auto& ground = *site.Ground;
+        std::scoped_lock lock(ground.Mutex);
+        if (!ReadForPlacement(terrain, ground, TerrainRead::Preview))
+        {
+            reason = "The terrain surface is unavailable.";
+            return false;
+        }
+        const u32 resolution = ground.Resolution;
+        cells = resolution - 1;
+        const auto across = static_cast<f32>(cells);
+        // Metres of height per unit of the normalised field, over metres per cell.
+        const f32 riseX = terrain.m_HeightScale / (terrain.m_WorldSizeX / across);
+        const f32 riseZ = terrain.m_HeightScale / (terrain.m_WorldSizeZ / across);
+        const auto& heights = ground.Heights;
+        percent.SetNumUninitialized(static_cast<i32>(cells * cells));
+        for (u32 z = 0; z < cells; ++z)
+        {
+            for (u32 x = 0; x < cells; ++x)
+            {
+                const auto i = static_cast<i32>(z * resolution + x);
+                const auto stride = static_cast<i32>(resolution);
+                // The cell's mean slope along each axis, from its four corners.
+                const f32 dx = 0.5f * ((heights[i + 1] - heights[i]) + (heights[i + stride + 1] - heights[i + stride])) * riseX;
+                const f32 dz = 0.5f * ((heights[i + stride] - heights[i]) + (heights[i + stride + 1] - heights[i + 1])) * riseZ;
+                // Normalised first, so a large uniform scale leaves a flat cell flat.
+                const glm::vec3 mapped = normalMatrix * glm::vec3(-dx, 1.0f, -dz);
+                const f32 mappedLength = glm::length(mapped);
+                const glm::vec3 normal = mappedLength > 0.0f && std::isfinite(mappedLength) ? mapped / mappedLength : glm::vec3(0.0f);
+                const f32 horizontal = std::sqrt(normal.x * normal.x + normal.z * normal.z);
+                // A normal at or past horizontal is a vertical or overhanging cell: steeper than any band.
+                percent[static_cast<i32>(z * cells + x)] =
+                    normal.y > 1e-6f ? 100.0f * horizontal / normal.y : kVerticalGradientPercent;
+            }
+        }
+        return true;
+    }
+
     void InitializeParcel(const Scene& scene, KestrelConstructionComponent& site)
     {
         site.GroundInitialized = true;

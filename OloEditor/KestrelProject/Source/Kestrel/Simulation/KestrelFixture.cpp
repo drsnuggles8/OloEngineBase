@@ -5,9 +5,11 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -16,6 +18,7 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -43,6 +46,7 @@ namespace Kestrel
         constexpr Ledger::BookKey kBook{ 1, 1 };
         constexpr char kWeatherFixture[] = "kestrel.cp0.weather";
         constexpr char kStartFixture[] = "kestrel.cp0.start";
+        constexpr char kLiftsFixture[] = "kestrel.cp1.lifts";
 
         u32 ReadUnsigned(const Json& values, const char* key, u32 minimum, u32 maximum)
         {
@@ -218,6 +222,164 @@ namespace Kestrel
             Construction::InitializeParcel(scene, site);
         }
 
+        // ── The lift fixture (#1743, AUD-21 scale evidence) ─────────────────
+
+        constexpr u32 kMaxFixtureLifts = 96;
+        constexpr u64 kLiftSegmentBase = 1'000;
+        // Every 1950-65 lift type, in the order the fixture's lifts cycle through.
+        constexpr std::array<std::string_view, 4> kFixtureLiftTypes = { "kestrel.lift.rope_tow", "kestrel.lift.t_bar",
+                                                                        "kestrel.lift.single_chair", "kestrel.lift.double_chair" };
+        constexpr std::array<std::string_view, 3> kFixtureLiftTech = { "kestrel.tech.t_bar", "kestrel.tech.chairlift",
+                                                                       "kestrel.tech.double_chairlift" };
+
+        i64 ContentInteger(std::string_view id, std::string_view field)
+        {
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto* definition = content && content->Database ? content->Database->Find(id) : nullptr;
+            const auto value = definition ? definition->GetInteger(field) : std::nullopt;
+            if (!value)
+                throw std::runtime_error(std::string(id) + " has no " + std::string(field) + " in the active content");
+            return *value;
+        }
+
+        // `lifts` lifts of every 1950-65 type, each on its own line in the piste
+        // network and its own green construction object (a hut stands in for the
+        // station building until the lift tool, #1741, builds lifts), with the
+        // test-only staffing fixture policy and the test rider source at
+        // `demand_percent` of each lift's rated capacity. Everything goes through
+        // the game's commands: the stations at second 0, the lifts once their
+        // test runs end.
+        void PrepareLifts(Scene& scene, const Json& fixture, const Json& config)
+        {
+            if (fixture.at("version") != 1)
+                throw std::invalid_argument("unsupported version of the KESTREL lift fixture");
+            const auto& data = fixture.at("data");
+            if (data.size() != 4u || config.size() != 4u)
+                throw std::invalid_argument("unexpected fields in the KESTREL lift fixture or configuration");
+            (void)ReadUnsigned(data, "opening_capital_minor", 1, 1'000'000'000);
+            (void)ReadUnsigned(data, "clock_rate", 60, 10'000'000);
+            (void)ReadUnsigned(data, "clock_start_year", 1958, 1965);
+            const u32 month = ReadUnsigned(data, "clock_start_month", 1, 12);
+            if (month > 3)
+                throw std::invalid_argument("the lift fixture starts in January, February or March: inside the ski season");
+            const u32 count = ReadUnsigned(config, "lifts", 1, kMaxFixtureLifts);
+            const u32 demandPercent = ReadUnsigned(config, "demand_percent", 0, 1'000);
+            const u32 beginners = ReadUnsigned(config, "beginner_percent", 0, 100);
+            const u32 intermediates = ReadUnsigned(config, "intermediate_percent", 0, 100 - beginners);
+
+            auto* clock = Clock::Find(scene);
+            if (!clock || !Ledger::Find(scene) || !Ledger::FindBook(*Ledger::Find(scene), kBook))
+                throw std::runtime_error("NewWorld did not prepare the fixture's clock and opening book");
+            clock->StepBudgetMicroseconds = 0; // the deterministic instant limit still applies
+            clock->DriveTimeOfDay = false;
+
+            PrepareConstructionSite(scene);
+
+            for (const std::string_view tech : kFixtureLiftTech)
+                ApplyNetworkEdit(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
+            ApplyNetworkEdit(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+
+            // Every station built and its test run started at second 0.
+            using namespace PisteNetwork;
+            TArray<u64> objects;
+            for (u32 i = 0; i < count; ++i)
+            {
+                const Id bottom = 1 + 2 * i;
+                const i32 x = static_cast<i32>(i) * 2'000;
+                ApplyNetworkEdit(scene, kEditNode, Node{ bottom, { x, 0 }, NodeKind::LiftStation });
+                ApplyNetworkEdit(scene, kEditNode, Node{ bottom + 1, { x, 100'000 }, NodeKind::LiftStation });
+                Construction::PlacementCommand hut;
+                hut.Definition = ContentRef::FromId("kestrel.building.hut");
+                hut.QuotedCost = ContentInteger("kestrel.building.hut", "Cost");
+                hut.X = 20.0f + 25.0f * static_cast<f32>(i % 8);
+                hut.Z = 20.0f + 25.0f * static_cast<f32>((i / 8) % 8) + (i >= 64 ? 12.0f : 0.0f);
+                ApplyNetworkEdit(scene, Construction::kPlace, hut);
+                objects.Add(Construction::Find(scene)->Buildings.Last().Id);
+                ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
+                ApplyNetworkEdit(scene, kEditLift, Link{ kLiftSegmentBase + i, bottom, bottom + 1, 300, 200, objects.Last() });
+            }
+
+            // The test runs end: the clock's own advance, as its system makes it,
+            // to the end of the site's test duration.
+            {
+                const CalendarConfig config = Clock::ConfigOf(*clock);
+                Clock::SceneListeners listeners(scene, config, Clock::ListenerRegistry());
+                listeners.Prepare(clock->State);
+                AdvanceRequest request;
+                request.Target = Construction::Find(scene)->TestDurationSeconds;
+                (void)Clock::Advance(clock->State, config, request, &listeners);
+            }
+
+            for (u32 i = 0; i < count; ++i)
+            {
+                ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ objects[static_cast<i32>(i)] });
+                const std::string_view type = kFixtureLiftTypes[i % kFixtureLiftTypes.size()];
+                const u32 length = 600 + 100 * (i % 10);
+                Lifts::RegisterLiftCommand lift;
+                lift.Segment = kLiftSegmentBase + i;
+                lift.Type = ContentRef::FromId(type);
+                lift.Construction = objects[static_cast<i32>(i)];
+                lift.LengthMetres = length;
+                lift.RiseMetres = length / 3;
+                ApplyNetworkEdit(scene, Lifts::kRegisterCommand, lift);
+                const auto rated = static_cast<u64>(ContentInteger(type, "RatedCapacity"));
+                ApplyNetworkEdit(scene, Lifts::kSetDemandCommand,
+                                 Lifts::SetDemandCommand{ lift.Segment, static_cast<u32>(rated * demandPercent / 100), static_cast<u16>(beginners),
+                                                          static_cast<u16>(intermediates) });
+            }
+        }
+
+        // Riders are neither made nor lost, within one operating day (the day's
+        // figures reset at midnight): every rider the source made is boarded,
+        // queuing or turned away, and every boarded rider arrived or is on the line.
+        void InspectLifts(const Scene& scene, Json& metrics, Json& invariants)
+        {
+            const auto* lifts = Lifts::Find(scene);
+            if (!lifts)
+            {
+                invariants["lift_riders_conserved"] = "the fixture has no lifts";
+                return;
+            }
+            u64 boarded = 0, delivered = 0, queuing = 0, onLine = 0, turnedAway = 0, offered = 0, missed = 0, waits = 0;
+            i64 cost = 0;
+            for (const Lifts::Lift& lift : lifts->Operated)
+            {
+                boarded += lift.BoardedToday;
+                delivered += lift.DeliveredToday;
+                queuing += lift.QueueLength();
+                onLine += lift.OnLine();
+                turnedAway += lift.TurnedAwayToday;
+                offered += lift.SeatsOfferedToday;
+                missed += lift.SeatsMissedToday;
+                waits += lift.WaitSecondsToday;
+                cost += lift.CostToday;
+            }
+            const u64 made = lifts->NextTestRider - 1;
+            const bool conserved = made == boarded + queuing + turnedAway && boarded == delivered + onLine;
+            // The day's figures reset at midnight, the source's rider count does not:
+            // a run past its first day cannot be judged by these sums. The check is
+            // then left out (a null invariant fails the run) and the report says so.
+            const auto* clock = Clock::Find(scene);
+            const bool firstDay = clock && clock->State.Now < kSecondsPerDay;
+            if (firstDay)
+                invariants["lift_riders_conserved"] = conserved ? Json(true) : Json("riders made, boarded, queuing, turned away, delivered and on the line do not add up");
+            invariants["lift_costs_posted"] = lifts->UnpostedEnergy == 0 && lifts->UnpostedMaintenance == 0 ? Json(true) : Json("the ledger refused running costs");
+            metrics["lifts"] = {
+                { "lifts", lifts->Operated.Num() },
+                { "riders_made", made },
+                { "boarded", boarded },
+                { "delivered", delivered },
+                { "queuing", queuing },
+                { "on_line", onLine },
+                { "turned_away", turnedAway },
+                { "seats_offered", offered },
+                { "seats_missed", missed },
+                { "average_wait_seconds", boarded > 0 ? static_cast<f64>(waits) / static_cast<f64>(boarded) : 0.0 },
+                { "running_cost_minor", cost },
+                { "riders_conserved_checked", firstDay },
+            };
+        }
+
         // The start scene as the editor and a new game open it: the fixture names
         // the scene, and NewWorld (which already ran) is the whole preparation.
         void PrepareStart(const Json& fixture, const Json& config)
@@ -231,6 +393,8 @@ namespace Kestrel
             const auto& id = fixture.at("id");
             if (id == kStartFixture)
                 return PrepareStart(fixture, config);
+            if (id == kLiftsFixture)
+                return PrepareLifts(scene, fixture, config);
             const bool network = id == "kestrel.cp0.piste-network";
             const bool weather = id == kWeatherFixture;
             const u64 version = weather ? 2 : 1;
@@ -366,7 +530,9 @@ namespace Kestrel
                                                        static_cast<u64>(clock->State.Now >= clock->TickSeconds));
             invariants["ledger_balanced"] = ledgerIssue.empty() ? Json(true) : Json(ledgerIssue);
             invariants["clock_delivery"] = clockValid ? Json(true) : Json("clock invalid, saturated or scheduled event count differs");
-            if (fixture.at("id") != kStartFixture)
+            if (fixture.at("id") == kLiftsFixture)
+                InspectLifts(scene, metrics, invariants);
+            else if (fixture.at("id") != kStartFixture)
                 invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed clock ticks");
 
             if (const auto* network = PisteNetwork::Find(scene))

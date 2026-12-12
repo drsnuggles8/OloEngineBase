@@ -137,6 +137,7 @@
 #include "OloEngine/Renderer/DDGI/DDGIProbeUpdatePass.h"
 #include "OloEngine/Renderer/LightProbeVolumeAsset.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
@@ -1140,6 +1141,19 @@ namespace OloEngine
         return id;
     }
 
+    void Scene::ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const glm::vec3& settings)
+    {
+        if (!terrainID)
+            return;
+        std::scoped_lock lock(m_EntityCommandMutex);
+        PendingEntityCommand cmd;
+        cmd.m_Kind = PendingEntityCommand::Kind::SetTerrainOverlay;
+        cmd.m_EntityID = terrainID;
+        cmd.m_Texture = std::move(texture);
+        cmd.m_OverlaySettings = settings;
+        m_PendingEntityCommands.Add(std::move(cmd));
+    }
+
     void Scene::ScriptDestroyEntity(UUID entityID)
     {
         if (!entityID)
@@ -1423,6 +1437,24 @@ namespace OloEngine
             case PendingEntityCommand::Kind::CreateBuildBox:
                 ApplyPendingBuildBox(cmd);
                 return;
+            case PendingEntityCommand::Kind::SetTerrainOverlay:
+            {
+                // A terrain removed since the request has nothing to show it on.
+                const auto terrain = TryGetEntityWithUUID(cmd.m_EntityID);
+                if (!terrain)
+                    return;
+                if (!cmd.m_Texture)
+                {
+                    HideTerrainOverlay(*this, *terrain);
+                    return;
+                }
+                TerrainOverlayPresentation presentation;
+                presentation.NormalThreshold = cmd.m_OverlaySettings.x;
+                presentation.HeightMargin = cmd.m_OverlaySettings.y;
+                presentation.Brightness = cmd.m_OverlaySettings.z;
+                (void)PlaceTerrainOverlay(*this, *terrain, cmd.m_Texture, presentation);
+                return;
+            }
             case PendingEntityCommand::Kind::DestroyEntity:
             {
                 auto entityOpt = TryGetEntityWithUUID(cmd.m_EntityID);
@@ -17397,6 +17429,9 @@ namespace OloEngine
 
             // Submit decal draw commands to the DecalRenderPass command bucket
             {
+                // A terrain overlay's box follows its terrain's heights (idempotent: a
+                // second view in the frame finds nothing to change).
+                RefreshTerrainOverlays(*this);
                 auto decalView = m_Registry.view<TransformComponent, DecalComponent>();
                 for (auto entity : decalView)
                 {

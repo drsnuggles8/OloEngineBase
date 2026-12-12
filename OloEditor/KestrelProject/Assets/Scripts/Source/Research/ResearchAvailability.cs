@@ -13,7 +13,7 @@ namespace Kestrel
     /// so it agrees with what native construction accepts even while a definition file is being
     /// edited: a definition the view has no row for is of a type research does not gate.
     /// </summary>
-    internal sealed class ResearchAvailability
+    internal sealed class ResearchAvailability : IBuildAvailability
     {
         public const string UnlocksView = "Kestrel.Unlocks";
         public const string RequiresTechField = "RequiresTech";
@@ -69,22 +69,12 @@ namespace Kestrel
         }
 
         /// <summary>The build mode's tools: every building whose technologies are unlocked, in key
-        /// order. The catalog reloads when the content or the unlocks change.</summary>
+        /// order. The catalog filters through the build menu's IBuildAvailability seam and reloads
+        /// when the content or the unlocks change, so the tools, the keys and the menu agree.</summary>
         public static BuildToolCatalog CreateBuildTools(ResearchAvailability availability) => new BuildToolCatalog(
-            () => unchecked(GameContent.Revision * 1_000_003UL + availability.Revision),
-            () =>
-            {
-                BuildingDefinition[] buildings = BuildingCatalog.Load(out string problem);
-                if (problem != null)
-                    return (buildings, problem);
-                var offered = new List<BuildingDefinition>(buildings.Length);
-                foreach (BuildingDefinition building in buildings)
-                {
-                    if (availability.LockedReason(building.Id) == null)
-                        offered.Add(building);
-                }
-                return (offered.ToArray(), offered.Count == 0 ? "research has not unlocked any building yet" : null);
-            });
+            () => GameContent.Revision,
+            () => (BuildingCatalog.Load(out string problem), problem),
+            availability);
 
         private void Read()
         {

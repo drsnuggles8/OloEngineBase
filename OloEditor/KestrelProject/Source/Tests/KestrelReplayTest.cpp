@@ -22,6 +22,8 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/KestrelModule.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -259,6 +261,98 @@ namespace Kestrel::Tests
         const GameTrace& ResearchTrace()
         {
             static const GameTrace s_Trace = RecordResearchTrace();
+            return s_Trace;
+        }
+
+        // Lifts (#1743): a rope tow and a T-bar built, tested, opened and registered,
+        // the test-only staffing policy, mixed-skill demand, the lifts opening at
+        // 08:30, a closure and reopening, the skill disruption switched off, and an
+        // advance past closing time while the last queue is served. Hourly
+        // checkpoints cover the queues, riders on the line and the running costs.
+        GameTrace RecordLiftsTrace()
+        {
+            const auto fixture = FoundationFixture();
+            const auto configuration = FoundationConfiguration();
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
+            EXPECT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+
+            u32 frame = 0;
+            auto frames = [&](u32 count)
+            {
+                for (u32 i = 0; i < count; ++i)
+                    EditorFrame(*scene, frame++);
+            };
+            auto advance = [&](u64 target)
+            {
+                Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 });
+                for (u32 i = 0; i < 20'000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
+                    frames(1);
+            };
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+            Submit(*scene, Construction::kPlace, Hut(60.0f, 60.0f));
+            Submit(*scene, Construction::kPlace, Hut(90.0f, 60.0f));
+            frames(2);
+            const auto* site = Construction::Find(*scene);
+            EXPECT_EQ(site->Buildings.Num(), 2);
+            const u64 tow = site->Buildings[0].Id;
+            const u64 tBar = site->Buildings[1].Id;
+            for (const u64 object : { tow, tBar })
+                Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
+            using namespace PisteNetwork;
+            for (const Id node : { Id{ 1 }, Id{ 2 }, Id{ 3 }, Id{ 4 } })
+                Submit(*scene, kEditNode, Node{ node, { static_cast<i32>(node) * 3'000, node % 2 == 0 ? 90'000 : 0 }, NodeKind::LiftStation });
+            frames(2);
+            Submit(*scene, kEditLift, Link{ 501, 1, 2, 180, 100, tow });
+            Submit(*scene, kEditLift, Link{ 502, 3, 4, 300, 200, tBar });
+            // The test runs take the site's TestDurationSeconds.
+            frames(8);
+            for (const u64 object : { tow, tBar })
+                Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 450, 120 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 900, 310 });
+            frames(2);
+            Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 501, 800, 40, 30 });
+            Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 502, 1'100, 20, 50 });
+            frames(5);
+
+            advance(10 * 3'600);
+            // An advance ends paused: the player picks a speed, then closes the T-bar
+            // mid-morning and runs its test again before reopening it.
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1, 0 });
+            frames(2);
+            Submit(*scene, Construction::kClose, Construction::ObjectCommand{ tBar });
+            frames(10);
+            Submit(*scene, Construction::kTest, Construction::ObjectCommand{ tBar });
+            frames(8);
+            Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ tBar });
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+            frames(40);
+            Submit(*scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 0, 0 });
+            advance(17 * 3'600);
+            const auto* lifts = Lifts::Find(*scene);
+            EXPECT_TRUE(lifts && lifts->Operated.Num() == 2 && lifts->Operated[1].BoardedToday > 0) << "the T-bar carried riders";
+            advance(19 * 3'600);
+
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& LiftsTrace()
+        {
+            static const GameTrace s_Trace = RecordLiftsTrace();
             return s_Trace;
         }
 
@@ -712,6 +806,7 @@ namespace Kestrel::Tests
         const InvarianceScenario kScenarios[] = {
             { "Foundation", &FoundationTrace },
             { "Research", &ResearchTrace },
+            { "Lifts", &LiftsTrace },
         };
 
         struct InvarianceVariant

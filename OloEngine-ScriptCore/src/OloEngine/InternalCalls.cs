@@ -847,6 +847,16 @@ namespace OloEngine
 		internal static extern string Localization_FormatRelativeTime(long epochSeconds, string localeCode);
 		#endregion
 
+		#region Terrain data overlay (issue #1754)
+		// Null when shown, the reason otherwise.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string TerrainOverlay_Show(ulong terrain, byte[] classes, uint width, uint height, float[] colors, byte[] patterns);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void TerrainOverlay_Hide(ulong terrain);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool TerrainOverlay_IsShown(ulong terrain);
+		#endregion
+
 		#region Native game module (issue #1731)
 		// Null when accepted (id is the receipt), the refusal reason otherwise.
 		[MethodImpl(MethodImplOptions.InternalCall)]

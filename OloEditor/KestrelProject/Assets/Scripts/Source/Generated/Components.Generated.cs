@@ -23,6 +23,10 @@ namespace Kestrel
 		public ulong PostingCount => InternalCalls.KestrelLedgerComponent_GetPostingCount(Entity.ID);
 	}
 
+	public partial class KestrelLiftsComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelPisteNetworkComponent : OloEngine.Component
 	{
 	}

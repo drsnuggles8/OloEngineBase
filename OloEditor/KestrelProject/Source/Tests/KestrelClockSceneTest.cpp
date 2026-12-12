@@ -11,6 +11,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -272,7 +273,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelClockScene, TheProductionListenerRegistryDeclaresItsOrderAndSchedulerChannels)
     {
         const auto listeners = Clock::ListenerRegistry();
-        ASSERT_EQ(listeners.size(), 2u);
+        ASSERT_EQ(listeners.size(), 3u);
         EXPECT_EQ(listeners[0].Name, "Ledger");
         EXPECT_TRUE(listeners[0].RngDomains.empty());
         EXPECT_NE(listeners[0].CloseMonth, nullptr);
@@ -280,13 +281,17 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[1].CloseMonth, nullptr);
         ASSERT_EQ(listeners[1].RngDomains.size(), 1u);
         EXPECT_EQ(listeners[1].RngDomains.front(), RngDomain::Weather);
+        EXPECT_EQ(listeners[2].Name, "Lifts") << "after the ledger, whose month it posts into";
+        EXPECT_EQ(listeners[2].CloseMonth, nullptr);
+        EXPECT_TRUE(listeners[2].RngDomains.empty()) << "the lift machine draws no random numbers";
 
         const auto systems = GameModuleHost::GetActive()->GetSystems();
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);
         ASSERT_NE(clock, systems.end());
         EXPECT_EQ(clock->Writes, (std::vector<std::string>{
                                      std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
-                                     std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather) }));
+                                     std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather),
+                                     std::string(Lifts::kStateChannel) }));
     }
 
     TEST_F(KestrelClockScene, TheFirstStepGivesTheWorldItsClockAtTheStartDateAndStartSpeed)

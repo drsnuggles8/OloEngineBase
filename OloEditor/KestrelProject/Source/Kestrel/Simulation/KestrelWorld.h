@@ -10,7 +10,7 @@
 //
 //   1. the simulation component on kSimulationEntityId; a given seed (the
 //      fixture's) replaces the authored WorldSeed, which stands without one;
-//   2. the clock beside it (data "clock_rate", "clock_start_month" override the
+//   2. the clock beside it (data "clock_rate", "clock_start_month", "clock_start_year" override the
 //      authored pacing and calendar start);
 //   3. the ledger beside it, with the opening book at the clock's start month:
 //      data "opening_capital_minor", or else the authored site's OpeningCapital.

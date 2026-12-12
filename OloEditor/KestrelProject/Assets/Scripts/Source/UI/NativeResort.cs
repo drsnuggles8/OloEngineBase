@@ -60,6 +60,7 @@ namespace Kestrel.UI
         private readonly Func<ulong, string> m_RefusalReason;
         private readonly KestrelLedgerBalances m_Ledger = new KestrelLedgerBalances();
         private readonly ConstructionView m_Construction = new ConstructionView();
+        private readonly NativeLifts m_Lifts = new NativeLifts();
         private readonly BuildToolCatalog m_Names = new BuildToolCatalog(
             () => GameContent.Revision,
             () => (BuildingCatalog.Load(out string problem), problem));
@@ -95,9 +96,9 @@ namespace Kestrel.UI
         public long? Money { get; private set; }
         public int? Guests => null; // #1745
         public float? Rating => null; // #1860
-        public IReadOnlyList<ILiftView> Lifts => null; // #1743
+        public IReadOnlyList<ILiftView> Lifts => m_Lifts.Available ? m_Lifts.Rows : null;
         public IReadOnlyList<ResortNotification> Notifications => null; // #1864 supplies the first lift disruption alerts.
-        public ILiftView FindLift(int id) => null;
+        public ILiftView FindLift(int id) => m_Lifts.ById.TryGetValue(id, out ILiftView lift) ? lift : null;
         public IReadOnlyList<IBuildingView> Buildings => m_Buildings;
 
         public IBuildingView FindBuilding(ulong id) => m_ById.TryGetValue(id, out PlacedBuilding building) ? building : null;
@@ -138,6 +139,8 @@ namespace Kestrel.UI
         {
             RefreshClock();
             RefreshWeather();
+            if (m_Lifts.Refresh(Calendar))
+                ++Revision;
             for (int i = 0; i < m_Pending.Count;)
             {
                 (ulong id, bool advance) = m_Pending[i];

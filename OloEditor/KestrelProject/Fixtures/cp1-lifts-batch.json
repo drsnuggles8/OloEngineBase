@@ -1,0 +1,7 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "lifts-48", "engine_steps": 1080, "stress": false, "data": { "lifts": 48, "demand_percent": 110, "beginner_percent": 30, "intermediate_percent": 40 } },
+    { "id": "lifts-96", "engine_steps": 1080, "stress": true, "data": { "lifts": 96, "demand_percent": 150, "beginner_percent": 30, "intermediate_percent": 40 } }
+  ]
+}

@@ -258,7 +258,11 @@ namespace OloEngine::Tests
             Entity decal = scene.CreateEntity("Decal");
             // Project onto Cube0's visible front face. The old terrain placement
             // contained no receiver, despite issuing a draw and a full resolve.
-            decal.GetComponent<TransformComponent>().Translation = { 134.0f, 8.0f, 137.0f };
+            // Turned to project along Z, the face's normal: a decal covers only
+            // receivers facing its projection axis (NormalAngleThreshold, #1754).
+            auto& decalTransform = decal.GetComponent<TransformComponent>();
+            decalTransform.Translation = { 134.0f, 8.0f, 137.0f };
+            decalTransform.SetRotationEuler({ glm::radians(90.0f), 0.0f, 0.0f });
             auto& dc = decal.AddComponent<DecalComponent>();
             dc.m_Size = { 3.0f, 3.0f, 3.0f };
             dc.m_FadeDistance = 0.05f;
