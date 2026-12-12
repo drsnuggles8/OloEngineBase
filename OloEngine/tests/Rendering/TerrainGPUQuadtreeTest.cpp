@@ -144,9 +144,7 @@ namespace OloEngine::Tests
                                                              glm::vec3(maxX, nodeMinMaxY[0].y, maxZ));
                         const f32 distance = std::max(glm::length(cameraPos - (continuous ? nearest : nodeCenter)), 0.001f);
                         const f32 screenError = (nodeWorldSize * projScale) / distance;
-                        const u32 side = 1u << node.Level;
-                        const bool rim = continuous && (node.X == 0 || node.Y == 0 || node.X + 1 == side || node.Y + 1 == side);
-                        if (rim || screenError >= targetTriangleSize)
+                        if (screenError >= targetTriangleSize)
                         {
                             result.SplitMap[NodeIndex_GLSLEquivalent(node.Level, node.X, node.Y)] = 1;
                             const u32 childLevel = node.Level + 1u;

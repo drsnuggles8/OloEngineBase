@@ -23,6 +23,7 @@ namespace OloEngine
         std::filesystem::path Heightmap;
         std::filesystem::path HorizonDirectory;
         i32 Radius = 0;
+        u32 TileResolution = 65;
 
         [[nodiscard]] static std::optional<TerrainRecipe> Read(const std::filesystem::path& file);
         [[nodiscard]] static std::optional<TerrainRecipe> Parse(std::istream& input, const std::filesystem::path& directory);

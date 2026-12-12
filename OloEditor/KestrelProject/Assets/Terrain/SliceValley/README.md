@@ -10,7 +10,7 @@ from the recipe along with the horizon tiles. Rebuild them with the tool.
 | file | what it is |
 |---|---|
 | `SliceValley.terrain.json` | the recipe with both source hashes, crops, import box, height range and authored changes |
-| `Horizon/tile_X_Z.png` | 48 coarse 65 × 65 tiles around the centre, each spanning 10 km |
+| `Horizon/tile_X_Z.png` | 48 coarse 257 × 257 tiles around the centre, each spanning 10 km |
 | `SliceValley_GLO30_Crop.tif` | the source data: an unmodified 333 x 487-post window of the GLO-30 tile (Git LFS) |
 | `SliceValley_Height.png` | the terrain: 1025 x 1025, 16-bit grey, read by `TerrainData::DecodeHeightmapFile` |
 | `NOTICE.txt` | the licence's required notices and disclaimer |
@@ -67,7 +67,7 @@ The engine joins the western source to `Copernicus_DSM_COG_10_N47_00_E013_00_DEM
 at 13° E. Both sources use the same grid, datum and licence. The eastern file's SHA-256
 is `0c5ae70d6d58212f8ecd001c0e1a88e374ea42457a16d8ca0ac971fc2c29c680`.
 The 70 km square uses the same tangent frame. The engine lowers the distant elevations
-for Earth curvature before cutting the 449 × 449 grid into tiles sharing their edge
+for Earth curvature before cutting the 1793 × 1793 grid into tiles sharing their edge
 posts. It encodes the resulting metre values over −700 to 5300 m. The
 [terrain guide](../../../../../docs/guides/terrain-at-scale.md) describes the runtime seam.
 

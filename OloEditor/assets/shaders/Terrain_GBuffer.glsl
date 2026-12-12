@@ -111,6 +111,8 @@ float calcTessLevel(vec3 p0, vec3 p1)
     return clamp(screenLen / 8.0, 1.0, 64.0);
 }
 
+#include "include/TerrainGridMorph.glsl"
+
 void main()
 {
     tc_Position[gl_InvocationID] = v_Position[gl_InvocationID];
@@ -125,6 +127,12 @@ void main()
             gl_TessLevelOuter[0] = u_TessFactors.y;
             gl_TessLevelOuter[1] = u_TessFactors.z;
             gl_TessLevelOuter[2] = u_TessFactors.w;
+            if (u_TerrainGpuDriven != 0 && u_TerrainPatchMorph.w > 0.0)
+            {
+                gl_TessLevelOuter[0] = oloTerrainRimSegments(v_TexCoord[1], v_TexCoord[2], u_HeightmapResolution);
+                gl_TessLevelOuter[1] = oloTerrainRimSegments(v_TexCoord[2], v_TexCoord[0], u_HeightmapResolution);
+                gl_TessLevelOuter[2] = oloTerrainRimSegments(v_TexCoord[0], v_TexCoord[1], u_HeightmapResolution);
+            }
         }
         else
         {

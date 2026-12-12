@@ -131,6 +131,26 @@ namespace OloEngine::Tests
             std::cout << "[Mountain] " << PathName(GetParam()) << " " << variant << " overlay pixels " << pixels << '\n';
             EXPECT_GT(pixels, 10000u);
             EXPECT_LT(pixels, kWidth * kHeight * 3 / 4);
+            if (variant == "Native")
+            {
+                // At a height of 8 km a 70-degree frustum spans about
+                // 20 km across. The middle quarter lies inside the 10 km
+                // field. The outermost tenth on either side is horizon.
+                u32 inside = 0, outside = 0;
+                for (u32 y = kHeight / 3; y < 2 * kHeight / 3; ++y)
+                    for (u32 x = 0; x < kWidth; ++x)
+                    {
+                        const auto i = (y * kWidth + x) * 4;
+                        if (std::abs(static_cast<int>(before[i]) - after[i]) <= 20)
+                            continue;
+                        if (x > 3 * kWidth / 8 && x < 5 * kWidth / 8)
+                            ++inside;
+                        if (x < kWidth / 10 || x > 9 * kWidth / 10)
+                            ++outside;
+                    }
+                EXPECT_GT(inside, kWidth * kHeight / 30);
+                EXPECT_LT(outside, kWidth * kHeight / 500);
+            }
             HideTerrainOverlay(GetScene(), m_Terrain);
         }
 
@@ -174,7 +194,7 @@ namespace OloEngine::Tests
         const auto south = streamer->GetTile(0, 1);
         ASSERT_TRUE(south && south->GetMaterial() && south->GetMaterial()->GetSplatmap(0));
         EXPECT_NE(south->GetMaterial()->GetSplatmap(0), surface.m_Material->GetSplatmap(0));
-        EXPECT_EQ(south->GetMaterial()->GetSplatmap(0)->GetWidth(), 65u);
+        EXPECT_EQ(south->GetMaterial()->GetSplatmap(0)->GetWidth(), 257u);
         verifyGameplay();
         RunEditorFrames(m_Camera, 24);
         ASSERT_EQ(Renderer3D::GetRendererSettings().Path, GetParam());

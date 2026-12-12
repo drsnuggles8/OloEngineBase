@@ -42,7 +42,7 @@ Entities:
       HeightScale: 1500
       CollisionEnabled: true
       TessellationEnabled: true
-      TargetTriangleSize: 6
+      TargetTriangleSize: 10
       VirtualTextureEnabled: true
       VTAdaptiveEnabled: true
       VTCacheTilesWide: 16

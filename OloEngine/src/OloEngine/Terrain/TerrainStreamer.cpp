@@ -58,7 +58,7 @@ namespace OloEngine
         const i32 radius = recipe.Radius;
         m_HorizonExtent = extent;
         m_Config.TileWorldSize = extent.x;
-        m_Config.TileResolution = TerrainChunk::CHUNK_RESOLUTION + 1;
+        m_Config.TileResolution = recipe.TileResolution;
         m_Config.HeightScale = heightScale;
         m_Config.LoadRadius = static_cast<u32>(radius);
         m_Config.MaxLoadedTiles = static_cast<u32>((2 * radius + 1) * (2 * radius + 1) - 1);
@@ -368,7 +368,7 @@ namespace OloEngine
                                       {
                 if (horizon)
                 {
-                    const bool loaded = tile->LoadHorizon(tilePath.ToStdString());
+                    const bool loaded = tile->LoadHorizon(tilePath.ToStdString(), tile->TileResolution);
                     tile->SetState(loaded ? TerrainTile::State::Loaded : TerrainTile::State::Unloaded);
                     return loaded;
                 }

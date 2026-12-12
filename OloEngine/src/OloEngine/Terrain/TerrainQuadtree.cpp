@@ -319,10 +319,8 @@ namespace OloEngine
         // Calculate screen-space error to decide whether to use this node
         // or recurse into children
         // If error is below threshold, this node is fine — render at this LOD
-        const bool rim = m_Config.ContinuousLod &&
-                         (node.MinX <= 0.0f || node.MinZ <= 0.0f || node.MaxX >= 1.0f || node.MaxZ >= 1.0f);
         if (f32 screenError = CalculateScreenSpaceError(node, cameraPos, viewProjection, viewportHeight);
-            !rim && screenError < m_Config.TargetTriangleSize)
+            screenError < m_Config.TargetTriangleSize)
         {
             node.LODLevel = node.Depth;
 

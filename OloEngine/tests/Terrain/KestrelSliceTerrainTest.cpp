@@ -347,7 +347,7 @@ namespace OloEngine::Tests
         const auto radius = horizon.at("RadiusTiles").get<i32>();
         const auto resolution = horizon.at("TileResolution").get<u32>();
         ASSERT_EQ(radius, 3);
-        ASSERT_EQ(resolution, 65u);
+        ASSERT_EQ(resolution, 257u);
         ASSERT_EQ(horizon.at("Directory").get<std::string>(), "Horizon");
         const auto folder = TerrainDir() / "Horizon";
         const u32 width = static_cast<u32>(radius * 2 + 1);
@@ -688,7 +688,7 @@ namespace OloEngine::Tests
             TerrainTile tile;
             tile.GridX = x;
             tile.GridZ = z;
-            ASSERT_TRUE(tile.LoadHorizon((data->GetRecipe()->HorizonDirectory / TerrainRecipe::TileName(x, z)).string()));
+            ASSERT_TRUE(tile.LoadHorizon((data->GetRecipe()->HorizonDirectory / TerrainRecipe::TileName(x, z)).string(), data->GetRecipe()->TileResolution));
             ASSERT_TRUE(tile.MatchCentreBorder(*data));
             EXPECT_FALSE(tile.MatchCentreBorder(*data)) << "an unchanged edge must not trigger another upload";
             EXPECT_FLOAT_EQ(tile.GetTerrainData()->GetHeightAt(static_cast<f32>(-x), static_cast<f32>(-z)), grade[0]);
@@ -707,7 +707,7 @@ namespace OloEngine::Tests
             tile.GridX = x;
             tile.GridZ = z;
             tile.HeightScale = 1500.0f;
-            ASSERT_TRUE(tile.LoadHorizon((data->GetRecipe()->HorizonDirectory / TerrainRecipe::TileName(x, z)).string()));
+            ASSERT_TRUE(tile.LoadHorizon((data->GetRecipe()->HorizonDirectory / TerrainRecipe::TileName(x, z)).string(), data->GetRecipe()->TileResolution));
             ASSERT_TRUE(tile.MatchCentreBorder(*data));
             const u32 col = x == 0 ? post : (x > 0 ? last : 0);
             const u32 row = z == 0 ? post : (z > 0 ? last : 0);
@@ -757,6 +757,20 @@ namespace OloEngine::Tests
         auto wrongShape = valid;
         wrongShape["Crops"]["Horizon"]["TileResolution"] = 64;
         EXPECT_TRUE(rejected(wrongShape));
+        // A 257-post horizon and 1,025-post centre both land every
+        // geometry control point on a source post. An even grid cannot.
+        const auto image = file.parent_path() / "centre.png";
+        const u32 n = 256;
+        TArray<f32> heights;
+        heights.Init(0.5f, n * n);
+        FString error;
+        ASSERT_TRUE(WriteHeightmapPng16(image, n, heights, error));
+        auto uneven = valid;
+        uneven["Terrain"]["Heightmap"] = "centre.png";
+        std::ofstream(file) << uneven;
+        EXPECT_FALSE(TerrainData::LoadResident(file));
+        u32 resolution = 0;
+        EXPECT_FALSE(TerrainData::DecodeHeightmapFile(file.string(), heights, resolution));
     }
 
     TEST(KestrelSliceTerrain, TheGameBuildShipsTheHeightmap)

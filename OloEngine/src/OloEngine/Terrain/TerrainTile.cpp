@@ -21,13 +21,13 @@ namespace OloEngine
         return true;
     }
 
-    bool TerrainTile::LoadHorizon(const std::string& path)
+    bool TerrainTile::LoadHorizon(const std::string& path, u32 expectedResolution)
     {
         if (!LoadFromFile(path))
             return false;
-        if (TileResolution != TerrainChunk::CHUNK_RESOLUTION + 1)
+        if (TileResolution != expectedResolution)
         {
-            OLO_CORE_ERROR("Horizon tile '{}' has {} posts per side, expected {}", path, TileResolution, TerrainChunk::CHUNK_RESOLUTION + 1);
+            OLO_CORE_ERROR("Horizon tile '{}' has {} posts per side, expected {}", path, TileResolution, expectedResolution);
             return false;
         }
         for (auto& sample : m_TerrainData->GetHeightData())

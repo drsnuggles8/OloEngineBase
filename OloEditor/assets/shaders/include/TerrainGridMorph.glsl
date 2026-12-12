@@ -21,9 +21,12 @@ vec2 oloTerrainMorphGrid(vec2 uv, uint level, int gridRes, vec2 extent, vec4 eye
             for (uint i = 0u; i < level; ++i)
             {
                 span *= 2.0;
-                float fraction = smoothstep(0.7 * span, span, splitSpan) * smoothstep(0.0, span, rim);
+                float fraction = smoothstep(0.7 * span, span, splitSpan);
                 float cells = float(gridRes) / span;
-                uv = mix(uv, floor(uv * cells) / cells, fraction);
+                // The first row inside the high-resolution rim collapses
+                // inward, so no additional edge falls onto the rim itself.
+                vec2 parent = max(vec2(1.0), floor(uv * cells)) / cells;
+                uv = mix(uv, parent, fraction);
                 if (fraction < 1.0)
                     break;
             }
@@ -31,6 +34,22 @@ vec2 oloTerrainMorphGrid(vec2 uv, uint level, int gridRes, vec2 extent, vec4 eye
     }
 
     return uv;
+}
+
+// Only an exterior edge, where there is no adjacent quadtree node,
+// joins the fixed border fan. Interior factors stay exactly one. Both
+// endpoints land on posts and both grids are dyadic, so equal spacing
+// reproduces the fan's exact positions independently of node level.
+float oloTerrainRimSegments(vec2 a, vec2 b, int resolution)
+{
+    vec2 low = min(a, b);
+    vec2 high = max(a, b);
+    if (high.x <= 0.0 || low.x >= 1.0 || high.y <= 0.0 || low.y >= 1.0)
+    {
+        vec2 delta = high - low;
+        return clamp(round(max(delta.x, delta.y) * float(resolution - 1)), 1.0, 64.0);
+    }
+    return 1.0;
 }
 
 #endif

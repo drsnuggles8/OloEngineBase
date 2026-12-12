@@ -50,7 +50,7 @@ namespace OloEngine
         bool LoadFromFile(const std::string& heightmapPath);
         // The signed horizon spans [-1,3] times the central height scale.
         // Decode on a worker. Stitch to the current CPU field at publication.
-        [[nodiscard]] bool LoadHorizon(const std::string& path);
+        [[nodiscard]] bool LoadHorizon(const std::string& path, u32 expectedResolution);
         // True only when this tile has changes to publish.
         [[nodiscard]] bool MatchCentreBorder(const TerrainData& centre);
         [[nodiscard]] std::span<const f32> CentreEdgeMetres() const

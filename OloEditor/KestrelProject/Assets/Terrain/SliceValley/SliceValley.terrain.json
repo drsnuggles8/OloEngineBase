@@ -27,7 +27,7 @@
         "Sha256": "0c5ae70d6d58212f8ecd001c0e1a88e374ea42457a16d8ca0ac971fc2c29c680"
       },
       "RadiusTiles": 3,
-      "TileResolution": 65,
+      "TileResolution": 257,
       "ApplyCurvature": true,
       "Directory": "Horizon"
     }

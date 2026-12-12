@@ -13,6 +13,7 @@ The game owns its crop, cameras and material choices. The engine owns sampling, 
 
 ## Gameplay field and edits
 
+Use a square grid with a power of two intervals, from 257 to 4097 posts per side.
 For the 10 km valley, keep **1025 × 1025** samples at **9.765625 m** spacing.
 This is the actual [#1732 import](real-terrain-import.md), with 1024 intervals and
 shared endpoints. The CPU array occupies just over 4 MiB. It already oversamples GLO-30.
@@ -51,7 +52,9 @@ frame's up vector lowers the distant elevations by about 70 m at 30 km. Gameplay
 heights retain their geoid datum.
 
 `RadiusTiles` ranges from 1 to 4. Each tile covers the same square extent as the
-centre and has 65 × 65 posts. The example uses radius 3, giving a 70 km square with
+centre. The recipe selects 65, 129, 257 or 513 samples per side, independent of
+the 64-quad mesh. Slice Valley uses 257 posts per side (39.0625 m spacing)
+to retain the ridges in the normal and weight maps, with radius 3 giving a 70 km square with
 48 tiles around a missing centre. The PNGs are named `tile_X_Z.png`, east positive
 X, south positive Z. Adjacent tiles share one row or column. Decode each grey value
 `h` as `(4h − 1) × HeightScale` above the entity origin. This accommodates valleys
@@ -70,17 +73,21 @@ Enable tessellation for the GPU quadtree. Recipe nodes split by the projected si
 one quad at the nearest point of the node footprint. All nodes use the same vertical
 distance to the field's height range. A shared vertex therefore uses the same
 distance on both sides of a seam. The vertex shader collapses odd grid coordinates
-onto their parent over the last 30% of each transition. The visible rim retains
-all the centre's posts. The four adjacent tiles split just their border triangles
+onto their parent over the last 30% of each transition. Only an exterior edge
+uses the number of source intervals between its endpoints as its tessellation
+factor. All interior edges keep a factor of one and seam snapping. This preserves
+every rim post without forcing the neighbouring patches to the finest level.
+The four adjacent tiles split just their border triangles
 to match, so even an edit halfway between coarse posts stays visible. Height filtering
 follows projected spacing continuously and uses the exact border posts at the rim.
 Each distant tile draws one fixed mesh.
 Shadow cascades retain independent caster culling including off-camera terrain.
-The strategy benchmark uses a 1,800 m directional shadow range.
+The strategy benchmark uses a 10 px quad target and a 1,800 m directional
+shadow range with a cascade split lambda of 0.8.
 
 The adaptive virtual texture addresses only the central material. Its 16 × 16 physical
 cache holds at most 256 pages, with at most eight bakes per frame in the fixture.
-With auto-material enabled, each horizon tile builds its own 65 × 65 weight maps
+With auto-material enabled, each horizon tile builds its own 257 × 257 weight maps
 from the same elevation and slope rules and shares the central layer arrays.
 It cannot repeat the central splatmap or consume its cache pages. Terrain
 overlays stay on the playable

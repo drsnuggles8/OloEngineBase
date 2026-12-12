@@ -47,7 +47,7 @@ Entities:
       WorldSizeZ: 10000
       HeightScale: 1500
       TessellationEnabled: true
-      TargetTriangleSize: 6
+      TargetTriangleSize: 10
       VirtualTextureEnabled: true
       VTAdaptiveEnabled: true
       VTCacheTilesWide: 16

@@ -15819,12 +15819,9 @@ namespace OloEngine
                             {
                                 const auto& patchMesh = *gpuPatchMesh;
                                 ShaderBindingLayout::TerrainUBO gpuUBO = terrainUBOData;
-                                // Tess level 1 on every edge: the quadtree now
-                                // provides the LOD as real per-node geometry, and
-                                // the seam snapping is what keeps neighbours
-                                // welded. Subdividing on top would reintroduce
-                                // the edge-density matching problem the snapping
-                                // just solved.
+                                // All inner edges stay at one. Only the four
+                                // outside edges, where no neighbouring node
+                                // exists, meet a fixed fan of horizon posts.
                                 gpuUBO.TessFactors = glm::vec4(1.0f);
                                 gpuUBO.TessFactors2 = glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
                                 gpuUBO.GpuDrivenMode = 1;

@@ -128,11 +128,7 @@ void main()
         }
         float screenError = (nodeWorldSize * u_TerrainCameraAndProjScale.w) / distanceToNode;
 
-        // The four adjacent horizon tiles carry every border post.
-        // A visible rim must keep its half of that shared vertex set.
-        bool rim = u_TerrainSizeAndTarget.w > 0.5 &&
-                   (nx == 0u || ny == 0u || nx + 1u == (1u << level) || ny + 1u == (1u << level));
-        if (rim || screenError >= u_TerrainSizeAndTarget.z)
+        if (screenError >= u_TerrainSizeAndTarget.z)
         {
             uint capacity = u_TerrainBufferParams.x;
             uint base = atomicAdd(b_TerrainState.NextCount, 4u);

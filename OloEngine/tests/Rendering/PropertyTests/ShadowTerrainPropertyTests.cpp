@@ -475,10 +475,20 @@ namespace OloEngine::Tests
         ASSERT_EQ(pixels.size(), 8u * 8u * 4u);
         for (sizet i = 0; i < pixels.size(); i += 4)
         {
-            EXPECT_FLOAT_EQ(pixels[i], 513.0f / 1024);
-            EXPECT_FLOAT_EQ(pixels[i + 1], 0.5f);
-            EXPECT_FLOAT_EQ(pixels[i + 2], 513.0f / 1024);
-            EXPECT_FLOAT_EQ(pixels[i + 3], 513.0f / 1024);
+            if ((i / 4) % 8 < 4)
+            {
+                EXPECT_FLOAT_EQ(pixels[i], 513.0f / 1024);
+                EXPECT_FLOAT_EQ(pixels[i + 1], 0.5f);
+                EXPECT_FLOAT_EQ(pixels[i + 2], 513.0f / 1024);
+                EXPECT_FLOAT_EQ(pixels[i + 3], 513.0f / 1024);
+            }
+            else
+            {
+                EXPECT_FLOAT_EQ(pixels[i], 16.0f);
+                EXPECT_FLOAT_EQ(pixels[i + 1], 4.0f);
+                EXPECT_FLOAT_EQ(pixels[i + 2], 1.0f);
+                EXPECT_FLOAT_EQ(pixels[i + 3], 1.0f);
+            }
         }
     }
 
