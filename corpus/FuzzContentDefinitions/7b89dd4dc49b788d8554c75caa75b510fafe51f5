@@ -1,127 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    SchemaVersion: 1
-    Next: fuzz.node.root1
-  - {Type: Node, Id: fuzz.node.rnot2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 2
-    Name: Lamp
-    Count: 3
-    Weight≈chemaVersion: 1
-    Next: fu{z.node.rodt2-
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    Sch    Id: fuzoz.nde.root
-    SchemaVeÑsion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    SchemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Needs Node, Id: fuzz.node.root3, SchemaV«rsion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 0
-    NaDefiniteons:
-  - Type: Node
-    Id: fz.node.root2
-  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
-  - Type: Thing
-    Iduzme: Lamp
-    Counteons:
-  - Type: Node
-    Id: fz.node.root2
-  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
-  - Type: Thing
-    Ide.rnot2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 2
-    Name: Lamp
-    Count: 3
-    Weight≈chemaVersion: 1
-    Next: fu{z.node.rodt2-
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    Sch    Id: fuzoz.nde.root
-    SchemaVeÑsion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    SchemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Needs Node, Id: fuzz.node.root3, SchemaV«rsion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 0
-    NaDefiniteons:
-  - Type: Node
-    Id: fz.node.root2
-  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
-  - Type: Tng.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    SchemaVersion:ˇˇˇ=   Next: 5
-    Flag: true
-    ize: [1, 2, 3]
-    Comuzme: Lamp
-    Count: 3
-    Weight: 2.hing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 2
-    Name: Lamp
-    Count: 3
-    Weight≈chemaVersion: 1
-    Next: fu{z.node.rodt2-
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    Sch    Id: fuzoz.nde.root
-    SchemaVeÑsion: 1
-    Next: fuzz.node.roSchimdt2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    SchemaVersion: 1
-    Next: 5
-    Flag: true
-    ize: [1, 2, 3]
-    ComaVersion: 0    Name: Lamp
-    Cou
-    Kind: B
-  ≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈ot2, SchemaVersion: 

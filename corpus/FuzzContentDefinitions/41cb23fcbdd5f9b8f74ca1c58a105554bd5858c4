@@ -1,17 +1,0 @@
-Definitions:
-  - Type: Thing
-    Type:Definitionxt: fuzz.node.root1
-  - {Type: Node, Id: fuzz.node.root2node444444444444444444444444444444444.b}
-  - {Type: Thing, I$:"fuzz.tx, SchemaVersion: 1,Needs: Node, Id: fuzz.nodetoS,. rochemaVersion: 1, After::"fuz,z.tx, Sch††††de44ÌÊ44444444444444444444444444444444444444444444444444444444444444unt: :::::::::::::::::::::::::::::::::::44444444444.b}
-  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: Null, Needs: Node, Id: fuzz.node.root, &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&SchemaVersion: 1, After::"fuzz.tx, SchemaV/ersion: 2,F Count: 2000, Needs: Nod44444444ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ444.b}
-  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: , After::"fuzz.tx, Sch44444444444444444444444444444444444444444444444444444444444444444(4444444444444444444444444.b}
-  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: Null, Needs: Node, IdF Couz.node.root, &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&SchemaVersion: 1, AfteR::"fuzz.tx, SchemaV/ersion: 1,F Count: 2000, Needs: Nod44444444444.b}
-  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: , After::"fuzz.tx, SchemaVjrsionsion: 1, After::"fu}
-  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: Null, Needs: Node, Id: fuzz.node.root, Scount: 2000, Needs: Node, Id: fuzz.nodetoS,. rochemaVersion: 1, After::"fuzz.tx, SchemaVersi444444444.b}
-  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count2000, Ne4444444444444444@44444444, SchemaPersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    îSchemaVersDe&initions:
-  - {Type: Node, Id: fuzz.node.root, SchemaHVersioSFlagaVersion: 0, After: [fuzz.node.b]}
-Definitions:
-  - {Towe: Nowize: [1, 2]

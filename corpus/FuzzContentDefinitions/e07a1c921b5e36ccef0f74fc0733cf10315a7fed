@@ -1,4 +1,0 @@
-Definitions:
-  - Type: Node
-    Id    SchemaVersion: 1
-    Next: !fuzz.node.root2

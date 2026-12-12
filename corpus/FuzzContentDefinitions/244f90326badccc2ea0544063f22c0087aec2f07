@@ -1,4 +1,0 @@
-Definitions:
-  - Type: Thing
-    Id: fuzz.ting.l B
-    Needs: [fuzz.node.root ,fuz1z.node.root2]

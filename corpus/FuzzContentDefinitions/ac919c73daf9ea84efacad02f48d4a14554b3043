@@ -1,3 +1,0 @@
-De&de.bDefinitions:
-  - {Type: Node, Id:, After: [f†zz.ÿode.root], Next: fuzz.node.b}
-  - {Type: Thing, Id: fuzz.thing.O00, Needs: [fuzz.node.missing, fuzz.nodemi:ssing]}

@@ -1,7 +1,0 @@
-Definitions:
-  - Type: Thing
-    Id: fg.lamp
-    SchemaVe CounFlag: true
-    Size: [1,$2, 3]
-    Color: [=.5, 0.25, 1.120, 1]
-    Kind:

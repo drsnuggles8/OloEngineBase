@@ -1,3 +1,0 @@
-Definitions:
-  - zz.nod.b}
-  - {Type: Thing, Id@ fuzz.thing.x, DShemaVersion:Ö0, Count: 2000, Needs: [fuzz.node,missing,.node,missing, fng]}
