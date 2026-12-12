@@ -208,6 +208,8 @@ namespace Kestrel
         OloEngine::TArray<i32> ScratchUtilities;
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<u32> ScratchOptions;
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<u32> ScratchOrder;
         // Deciding and Skiing guests by (WakeAt, Id): a min-heap.
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Guests::Wake> Wakes;

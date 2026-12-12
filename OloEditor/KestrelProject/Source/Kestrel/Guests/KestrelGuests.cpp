@@ -170,6 +170,7 @@ namespace Kestrel::Guests
             KestrelRng& Rng;
             TArray<i32>& Utilities; // scratch, kept in the component
             TArray<u32>& Options;
+            TArray<u32>& Order;
         };
 
         Component* FindWritable(Scene& scene)
@@ -251,6 +252,7 @@ namespace Kestrel::Guests
             const u32 tier = TierOf(guest.Skill);
             const u64 close = CloseOf(context.Config, at);
             context.Options.Reset();
+            context.Utilities.Reset(); // 1 for a way home that may miss the lifts' closing
             for (u32 i = cache.OutStart[static_cast<i32>(node)]; i < cache.OutStart[static_cast<i32>(node) + 1]; ++i)
             {
                 const RoutingSegment& segment = cache.Segments[static_cast<i32>(cache.OutSegments[static_cast<i32>(i)])];
@@ -259,22 +261,31 @@ namespace Kestrel::Guests
                 const u32 any = HomeByAny(cache, tier, home, segment.To);
                 if (any == kUnreachable)
                     continue;
-                // A way home that needs a lift must reach it while lifts take riders.
+                // A way home that needs a lift should reach it while lifts take
+                // riders. One that may not is still tried, after every one that
+                // will: staff recover a guest only when nothing is left.
                 const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : segment.Travel);
-                if (HomeBySkiing(cache, tier, home, segment.To) == kUnreachable && reached + SlowestOf(guest, any) > close)
-                    continue;
+                const bool late = HomeBySkiing(cache, tier, home, segment.To) == kUnreachable && reached + SlowestOf(guest, any) > close;
                 context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
+                context.Utilities.Add(late ? 1 : 0);
             }
-            // Shortest first; equal ways home in segment-ID order (the CSR's order).
-            std::stable_sort(context.Options.begin(), context.Options.end(), [&](u32 a, u32 b)
+            // On time first, then the shortest way home; equal ways in segment-ID
+            // order (the CSR's order).
+            TArray<u32>& order = context.Order;
+            order.Reset();
+            for (i32 i = 0; i < context.Options.Num(); ++i)
+                order.Add(static_cast<u32>(i));
+            std::stable_sort(order.begin(), order.end(), [&](u32 a, u32 b)
                              {
-                                 const RoutingSegment& left = cache.Segments[static_cast<i32>(a)];
-                                 const RoutingSegment& right = cache.Segments[static_cast<i32>(b)];
+                                 if (context.Utilities[static_cast<i32>(a)] != context.Utilities[static_cast<i32>(b)])
+                                     return context.Utilities[static_cast<i32>(a)] < context.Utilities[static_cast<i32>(b)];
+                                 const RoutingSegment& left = cache.Segments[static_cast<i32>(context.Options[static_cast<i32>(a)])];
+                                 const RoutingSegment& right = cache.Segments[static_cast<i32>(context.Options[static_cast<i32>(b)])];
                                  return static_cast<u64>(left.Travel) + HomeByAny(cache, tier, home, left.To) <
                                         static_cast<u64>(right.Travel) + HomeByAny(cache, tier, home, right.To); });
-            for (const u32 option : context.Options)
+            for (const u32 index : order)
             {
-                const RoutingSegment& segment = cache.Segments[static_cast<i32>(option)];
+                const RoutingSegment& segment = cache.Segments[static_cast<i32>(context.Options[static_cast<i32>(index)])];
                 if (segment.Ski)
                 {
                     StartSkiing(context, guest, segment, at);
@@ -328,10 +339,12 @@ namespace Kestrel::Guests
                     return arrive < close && ReturnsFrom(guest, cache, tier, home, lift, arrive + wait + lift.Ride, close);
                 };
                 u64 expected = 0;
-                bool keep = target >= 0 && guest.Target != refused[0] && guest.Target != refused[1] &&
-                            feasible(static_cast<u32>(target), expected);
-                const bool atTarget = keep && cache.Lifts[target].Bottom == node;
-                if (atTarget && guest.Committed == 0)
+                const bool available = target >= 0 && guest.Target != refused[0] && guest.Target != refused[1];
+                // Standing at its target's bottom, whether or not the queue there
+                // still leaves it a way home: choosing again here is a diversion.
+                const bool atTarget = available && cache.Lifts[target].Bottom == node;
+                bool keep = available && feasible(static_cast<u32>(target), expected);
+                if (keep && atTarget && guest.Committed == 0)
                 {
                     const Lifts::Lift* record = LiftRecord(context, guest.Target);
                     keep = expected <= static_cast<u64>(Lifts::AverageWaitSecondsToday(*record)) + Tuning::kSurpriseSeconds;
@@ -366,11 +379,13 @@ namespace Kestrel::Guests
                     const u64 chosenId = cache.Lifts[static_cast<i32>(chosen)].Id;
                     if (guest.Target != 0 && guest.Target != chosenId)
                     {
-                        if (atTarget)
+                        if (atTarget && guest.Committed == 0)
                         {
                             ++context.Guests.DivertedToday;
                             guest.Committed = 1;
                         }
+                        else if (atTarget)
+                            ++context.Guests.ReroutedToday;
                         else if (guest.Target != refused[0] && guest.Target != refused[1])
                             ++context.Guests.ReroutedToday;
                     }
@@ -672,7 +687,7 @@ namespace Kestrel::Guests
                 return;
             RefreshRouting(scene, guests->Routing, start);
             Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities,
-                             guests->ScratchOptions };
+                             guests->ScratchOptions, guests->ScratchOrder };
             TakeHandoffs(context);
             Arrive(context, start, seconds);
             const u64 end = start + seconds;

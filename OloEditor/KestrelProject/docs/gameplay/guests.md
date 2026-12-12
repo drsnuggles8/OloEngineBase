@@ -82,7 +82,8 @@ a run when it closes finish it.
 
 **Leaving.** A guest leaves when it has skied its stamina (`Tired`), its mood is below 250 (`Unhappy`), or
 the lifts have closed (`Closing`). It then routes home by the shortest safe way (destination routing,
-G-06), taking a lift only while it takes riders. With no ordinary way home, staff bring it back at once
+G-06), taking a lift only while it takes riders. A way home that reaches its lifts before they close
+comes first; one that may not is still tried after those. With no ordinary way home, staff bring it back at once
 (`Recovered`, G-14; fees and attribution stay open). At midnight anyone still out is recovered and
 logged; a day visitor never stays the night.
 
