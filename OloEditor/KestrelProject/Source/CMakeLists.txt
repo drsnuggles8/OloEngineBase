@@ -30,6 +30,8 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstructionGround.cpp
         Kestrel/Construction/KestrelConstructionGround.h
         Kestrel/Construction/KestrelConstructionSave.cpp
+        Kestrel/Construction/KestrelConstructionShape.cpp
+        Kestrel/Construction/KestrelConstructionShape.h
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h
         Kestrel/KestrelModule.cpp
@@ -85,6 +87,8 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeatherComponent.h
     TEST_SOURCES
         Tests/KestrelConstructionTest.cpp
+        Tests/KestrelConstructionRecordsTest.cpp
+        Tests/KestrelConstructionTestSupport.h
         Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
         Tests/KestrelModuleRegistrationTest.cpp

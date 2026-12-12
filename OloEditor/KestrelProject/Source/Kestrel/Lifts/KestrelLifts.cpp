@@ -710,10 +710,10 @@ namespace Kestrel::Lifts
             lifts.BuiltAtCache.Reset();
             if (const auto* site = Construction::Find(scene))
             {
-                for (const auto& building : site->Buildings)
+                for (const auto& record : site->Records)
                 {
-                    if (building.Present)
-                        lifts.BuiltAtCache.Add(BuiltRecord{ building.Id, building.BuiltAt });
+                    if (record.Present)
+                        lifts.BuiltAtCache.Add(BuiltRecord{ record.Id, record.BuiltAt });
                 }
             }
             std::ranges::sort(lifts.BuiltAtCache, {}, &BuiltRecord::Object);
@@ -1035,10 +1035,28 @@ namespace Kestrel::Lifts
         const u64 bound = PisteNetwork::Find(scene)->GetGraph().Segments.at(command.Segment).ConstructionObject;
         if (bound != 0 && bound != command.Construction)
             return Verdict::Refuse("The lift's line is bound to another construction object; register the lift with the object its line names.");
-        if (!Construction::QueryAvailability(scene, command.Construction))
+        // The lift follows the lifecycle of the lift-kind construction record that
+        // builds it (#1990): red stops it, yellow test-runs it, green opens it.
+        const auto construction = Construction::QueryAvailability(scene, command.Construction);
+        if (!construction)
             return Verdict::Refuse("The lift needs the construction object whose lifecycle it follows.");
+        if (construction->Kind != Construction::Kind::Lift)
+            return Verdict::Refuse("The lift follows a lift-kind construction record; this construction object is not a lift.");
         if (command.LengthMetres == 0 || command.LengthMetres > kMaxLengthMetres || command.RiseMetres > command.LengthMetres)
             return Verdict::Refuse(std::format("A lift is 1 to {} m long and rises no more than its length.", kMaxLengthMetres));
+        // The lift is the one its record paid for: the record's own lift type, and
+        // the length and rise of the record's line on the ground, to the metre.
+        const auto line = Construction::LineOf(scene, command.Construction);
+        if (!line)
+            return Verdict::Refuse("The lift's construction record has no line on readable ground.");
+        if (line->Definition.ToView() != type->Id.ToView())
+            return Verdict::Refuse("The lift type differs from the type its construction record was built and paid for.");
+        const auto metres = [](f64 value)
+        { return std::llround(std::abs(value)); };
+        if (std::abs(static_cast<i64>(command.LengthMetres) - metres(line->Length)) > 1 ||
+            std::abs(static_cast<i64>(command.RiseMetres) - metres(line->Rise)) > 1)
+            return Verdict::Refuse(std::format("The lift's length and rise must match its construction record's line: {} m long, rising {} m.",
+                                               metres(line->Length), metres(line->Rise)));
         const Component* lifts = Find(scene);
         if (lifts && FindLift(*lifts, command.Segment))
             return Verdict::Refuse("This lift segment is already registered as a lift.");

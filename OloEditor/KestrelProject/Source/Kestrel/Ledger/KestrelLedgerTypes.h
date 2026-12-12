@@ -300,6 +300,7 @@ namespace Kestrel::Ledger
         Unbalanced,         // internal: a posting whose lines do not sum to zero
         ClosedMonth,
         AssetInService,
+        InvalidAsset, // an asset id of zero, or the last id, which would leave nothing to allocate
     };
 
     [[nodiscard]] constexpr std::string_view Describe(PostingError error)
@@ -334,6 +335,8 @@ namespace Kestrel::Ledger
                 return "the ledger month is closed";
             case PostingError::AssetInService:
                 return "the fixed asset has already been placed into service";
+            case PostingError::InvalidAsset:
+                return "the fixed-asset id is zero or outside the ledger's id space";
         }
         return "unknown posting error";
     }

@@ -2,6 +2,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Construction/KestrelConstructionShape.h"
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
@@ -24,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <string>
 #include <unordered_set>
@@ -58,6 +60,8 @@ namespace Kestrel::Construction
         using Site = KestrelConstructionComponent;
         using Money = Ledger::Money;
         constexpr u32 kFullRate = 10'000;
+        // Far above any slice price and far below where Money sums could overflow.
+        constexpr Money kMaxPrice = 1'000'000'000'000'000;
         constexpr std::string_view kStateChannel = "Kestrel.ConstructionState";
         constexpr std::string_view kMonthClosePending = "Construction is paused until the ledger closes the previous month.";
 
@@ -71,14 +75,35 @@ namespace Kestrel::Construction
             Demolish
         };
 
+        // What a placement, a replacement or a redo asks for, before it is quoted.
+        struct Request
+        {
+            Construction::Kind Kind = Construction::Kind::Building;
+            const ContentDefinition* Definition = nullptr;
+            // Buildings: one anchor point. Other kinds: the footprint as sent.
+            Footprint Shape;
+            f32 TargetHeight = 0.0f;
+            SiteUse Uses;
+        };
+
+        // A request priced and checked against the current world.
         struct Quote
         {
             TerrainRead Read = TerrainRead::VerifySource;
+            // A preview reports the grading and clearing the footprint lies on
+            // (Required) instead of refusing a request that does not name them.
+            bool AdoptRequiredUses = false;
+            Construction::Kind Kind = Construction::Kind::Building;
             FString Definition;
+            Footprint Shape;
+            f32 TargetHeight = 0.0f;
             glm::vec3 Center{ 0.0f };
             glm::vec3 Size{ 0.0f };
             Money Cost = 0;
             u64 Foundation = 0;
+            SiteUse Required;
+            TerrainDelta Terrain;
+            ForestDelta Forest;
         };
 
         Site* FindWritable(Scene& scene)
@@ -87,18 +112,31 @@ namespace Kestrel::Construction
         }
 
         template<typename S>
-        auto FindBuilding(S& site, u64 id)
+        auto FindRecord(S& site, u64 id)
         {
-            const auto it = std::lower_bound(site.Buildings.begin(), site.Buildings.end(), id,
-                                             [](const Building& building, u64 key)
-                                             { return building.Id < key; });
-            return it != site.Buildings.end() && it->Id == id ? &*it : nullptr;
+            const auto it = std::lower_bound(site.Records.begin(), site.Records.end(), id,
+                                             [](const Record& record, u64 key)
+                                             { return record.Id < key; });
+            return it != site.Records.end() && it->Id == id ? &*it : nullptr;
         }
 
-        const Building* FindPresent(const Site& site, u64 id)
+        const Record* FindPresent(const Site& site, u64 id)
         {
-            const Building* building = FindBuilding(site, id);
-            return building && building->Present ? building : nullptr;
+            const Record* record = FindRecord(site, id);
+            return record && record->Present ? record : nullptr;
+        }
+
+        std::string Named(std::string_view pattern, Construction::Kind kind)
+        {
+            const std::string_view name = KindName(kind);
+            return std::vformat(pattern, std::make_format_args(name));
+        }
+
+        // The point a record's ground height is read at: a building's centre,
+        // otherwise its first point.
+        glm::vec2 Anchor(const Record& record)
+        {
+            return record.Kind == Kind::Building ? glm::vec2(record.Center.x, record.Center.z) : record.Shape.Points[0];
         }
 
         Ledger::LedgerMonth Month(const Scene& scene)
@@ -139,48 +177,220 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
+        // Each named source is an older present record of the kind its slot needs.
         Verdict CheckUses(const Site& site, u64 id, const SiteUse& uses)
         {
-            const auto current = [&](u64 source)
-            { return source == 0 || (source < id && FindPresent(site, source)); };
-            if (!current(uses.Support))
-                return Verdict::Refuse("The supporting building is unavailable.");
-            if (!current(uses.TerrainSource))
-                return Verdict::Refuse("The required terrain effect is unavailable.");
-            if (!current(uses.ForestSource))
-                return Verdict::Refuse("The required forest effect is unavailable.");
+            const auto current = [&](u64 source, std::optional<Construction::Kind> kind)
+            {
+                const Record* record = source == 0 ? nullptr : FindPresent(site, source);
+                return source == 0 || (source < id && record && (!kind || record->Kind == *kind));
+            };
+            if (!current(uses.Support, std::nullopt))
+                return Verdict::Refuse("The supporting construction is unavailable.");
+            if (!current(uses.TerrainSource, Kind::Grade))
+                return Verdict::Refuse("The required terrain effect is unavailable: name a present grading.");
+            if (!current(uses.ForestSource, Kind::Clear))
+                return Verdict::Refuse("The required forest effect is unavailable: name a present forest clearing.");
             return Verdict::Accept();
         }
 
         Verdict CheckDependents(const Site& site, u64 id)
         {
-            for (const Building& building : site.Buildings)
+            for (const Record& record : site.Records)
             {
-                if (!building.Present)
+                if (!record.Present)
                     continue;
-                if (building.Uses.Support == id)
-                    return Verdict::Refuse("Another building depends on this object.");
-                if (building.Uses.TerrainSource == id)
+                if (record.Uses.Support == id)
+                    return Verdict::Refuse(Named("Another construction depends on this {}.", record.Kind));
+                if (record.Uses.TerrainSource == id)
                     return Verdict::Refuse("Another construction transaction relies on this terrain effect.");
-                if (building.Uses.ForestSource == id)
+                if (record.Uses.ForestSource == id)
                     return Verdict::Refuse("Another construction transaction relies on this forest effect.");
             }
             return Verdict::Accept();
         }
 
-        bool Overlaps(glm::vec3 a, glm::vec3 aSize, glm::vec3 b, glm::vec3 bSize)
+        // Records of these kinds may not share ground. Trails cross under lifts
+        // and join other trails; lift crossings wait for #1741's clearance check
+        // (AUD-23, conservative until then); a grading's or clearing's own kind
+        // may not overlap because their effects would stack.
+        bool Conflicts(Construction::Kind a, Construction::Kind b)
         {
-            return std::abs(a.x - b.x) < (aSize.x + bSize.x) * 0.5f &&
-                   std::abs(a.z - b.z) < (aSize.z + bSize.z) * 0.5f;
+            const auto pair = [&](Construction::Kind x, Construction::Kind y)
+            { return (a == x && b == y) || (a == y && b == x); };
+            return pair(Kind::Building, Kind::Building) || pair(Kind::Building, Kind::Lift) || pair(Kind::Building, Kind::Trail) ||
+                   pair(Kind::Lift, Kind::Lift) || pair(Kind::Grade, Kind::Grade) || pair(Kind::Clear, Kind::Clear);
         }
 
-        Verdict QuoteBuilding(const Scene& scene, const Site& site, u64 id, const SiteUse& uses, glm::vec2 point,
-                              const ContentDefinition& definition, Quote& quote)
+        std::string ConflictReason(Construction::Kind placed, Construction::Kind existing)
         {
-            if (const auto verdict = CheckUses(site, id, uses); !verdict.Accepted)
+            if (placed == Kind::Lift && existing == Kind::Lift)
+                return "The lift line crosses another lift. Lift crossings need a clearance check that is not built yet.";
+            return Named("The footprint overlaps an existing {}.", existing);
+        }
+
+        // The definition a request of this kind is priced from.
+        bool DefinitionFits(const ContentDefinition& definition, Construction::Kind kind)
+        {
+            const std::string_view type = definition.Type.ToView();
+            switch (kind)
+            {
+                case Kind::Building:
+                    return type == Content::kBuilding;
+                case Kind::Lift:
+                    return type == Content::kLiftType;
+                case Kind::Trail:
+                case Kind::Grade:
+                case Kind::Clear:
+                {
+                    if (type != Content::kWork)
+                        return false;
+                    constexpr std::array<std::string_view, kKindCount> kWorkKinds = { "", "", "Trail", "Grade", "Clear" };
+                    return definition.GetString("Kind") == kWorkKinds[static_cast<u8>(kind)];
+                }
+            }
+            return false;
+        }
+
+        // BaseCost plus UnitCost for each whole unit of `units` (rounded to the
+        // nearest unit), or empty when the price leaves the supported range.
+        std::optional<Money> PriceBySize(i64 base, i64 unit, f64 units)
+        {
+            if (!std::isfinite(units) || units < 0.0 || units > 1.0e12)
+                return std::nullopt;
+            const auto whole = static_cast<i64>(std::llround(units));
+            if (whole > 0 && unit > (kMaxPrice - base) / whole)
+                return std::nullopt;
+            return base + unit * whole;
+        }
+
+        Verdict PayloadOf(const PlacementCommand& command, Request& request)
+        {
+            if (command.Kind >= kKindCount || command.PointCount == 0 || command.PointCount > kMaxShapePoints)
+                return Verdict::Refuse("The placement coordinates or payload are invalid.");
+            request.Kind = static_cast<Construction::Kind>(command.Kind);
+            for (u32 i = command.PointCount; i < kMaxShapePoints; ++i)
+            {
+                if (!Math::BitwiseEqual(command.Points[i], glm::vec2(0.0f)))
+                    return Verdict::Refuse("The placement coordinates or payload are invalid.");
+            }
+            request.Shape.Points.Append(command.Points.data(), static_cast<i32>(command.PointCount));
+            request.Shape.HalfWidth = command.HalfWidth;
+            request.TargetHeight = command.TargetHeight;
+            request.Uses = command.Uses;
+            const bool building = request.Kind == Kind::Building;
+            if ((building && (command.PointCount != 1 || !Math::BitwiseEqual(command.HalfWidth, 0.0f))) ||
+                (request.Kind != Kind::Grade && !Math::BitwiseEqual(command.TargetHeight, 0.0f)) || !std::isfinite(command.TargetHeight))
+                return Verdict::Refuse("The placement coordinates or payload are invalid.");
+            for (const glm::vec2 point : request.Shape.Points)
+            {
+                if (!Math::IsFinite(point))
+                    return Verdict::Refuse("The placement coordinates or payload are invalid.");
+            }
+            return Verdict::Accept();
+        }
+
+        // The quoted footprint: a building's rectangle, or the request's own
+        // shape validated for its kind.
+        Verdict ShapeOf(const Request& request, Quote& quote)
+        {
+            if (request.Kind == Kind::Building)
+            {
+                const auto size = glm::vec3(request.Definition->GetVec3("Size").value());
+                quote.Size = size;
+                quote.Shape = Shape::Rectangle(request.Shape.Points[0], { size.x, size.z });
+                return Verdict::Accept();
+            }
+            quote.Shape = request.Shape;
+            if (const auto reason = Shape::Normalize(quote.Shape); !reason.empty())
+                return Verdict::Refuse(std::string(reason));
+            if ((request.Kind == Kind::Lift || request.Kind == Kind::Trail) && !quote.Shape.IsCorridor())
+                return Verdict::Refuse(Named("A {} needs a line of at least two points and a corridor width.", request.Kind));
+            glm::vec2 low{ 0.0f }, high{ 0.0f };
+            Shape::Bounds(quote.Shape, low, high);
+            quote.Size = { high.x - low.x, 0.0f, high.y - low.y };
+            return Verdict::Accept();
+        }
+
+
+        bool Intersect(const TArray<u32>& a, const TArray<u32>& b)
+        {
+            i32 i = 0, j = 0;
+            while (i < a.Num() && j < b.Num())
+            {
+                if (a[i] == b[j])
+                    return true;
+                if (a[i] < b[j])
+                    ++i;
+                else
+                    ++j;
+            }
+            return false;
+        }
+
+        // A grading may move the ground only under records it relies on: their
+        // undo then waits for the grading's, so every foundation stays the ground
+        // its record was built on.
+        Verdict CheckGradedGround(const Scene& scene, const Site& site, u64 id, const Quote& quote, const TArray<u32>& changed)
+        {
+            if (changed.IsEmpty())
+                return Verdict::Accept();
+            for (const Record& record : site.Records)
+            {
+                if (!record.Present || record.Id == id || record.Parcel != site.Parcel || record.Id == quote.Required.Support ||
+                    record.Id == quote.Required.TerrainSource || record.Id == quote.Required.ForestSource)
+                    continue;
+                TArray<u32> under;
+                if (const auto verdict = CoveredSamples(scene, site, record.Shape, under, quote.Read); !verdict.Accepted)
+                    return verdict;
+                if (Intersect(changed, under))
+                    return Verdict::Refuse(Named("The grading would move the ground under an existing {}.", record.Kind));
+            }
+            return Verdict::Accept();
+        }
+
+        Verdict CheckRequiredUses(const Request& request, const SiteUse& required)
+        {
+            if (request.Uses.TerrainSource != required.TerrainSource)
+                return Verdict::Refuse(required.TerrainSource ? "The footprint lies on graded ground: the placement must name that grading."
+                                                              : "The named grading is not under this footprint.");
+            if (request.Uses.ForestSource != required.ForestSource)
+                return Verdict::Refuse(required.ForestSource ? "The footprint lies in cleared forest: the placement must name that clearing."
+                                                             : "The named forest clearing is not under this footprint.");
+            return Verdict::Accept();
+        }
+
+        // The price of a building, a lift or a trail; grading and clearing are
+        // priced from the delta they quote.
+        std::optional<Money> PriceOf(const Request& request, const Quote& quote)
+        {
+            const ContentDefinition& definition = *request.Definition;
+            const auto base = [&](std::string_view field)
+            { return definition.GetInteger(field).value(); };
+            switch (request.Kind)
+            {
+                case Kind::Building:
+                    return base("Cost");
+                case Kind::Lift:
+                    return PriceBySize(base("BaseCost"), base("CostPerMetre"), Shape::Length(quote.Shape));
+                case Kind::Trail:
+                    return PriceBySize(base("BaseCost"), base("UnitCost"), Shape::Length(quote.Shape));
+                case Kind::Grade:
+                case Kind::Clear:
+                    break;
+            }
+            return std::nullopt;
+        }
+
+        // Prices and checks a request as record `id` against the current world.
+        // The order of the checks is the order of their refusals.
+        Verdict QuoteRecord(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote)
+        {
+            if (const auto verdict = CheckUses(site, id, request.Uses); !verdict.Accepted)
                 return verdict;
             if (site.RightHolder != kBook.Owner)
                 return Verdict::Refuse("The resort has no construction rights on this parcel.");
+            const ContentDefinition& definition = *request.Definition;
             // The pinned content scheme is the one this definition came from.
             if (const auto content = Content::ForScene(scene))
             {
@@ -188,82 +398,130 @@ namespace Kestrel::Construction
                     return Verdict::Refuse(std::move(locked));
             }
             else if (!definition.GetReferences(Research::kRequiresTechField).empty())
-                return Verdict::Refuse("The technology required for this building is unavailable.");
+                return Verdict::Refuse(Named("The technology required for this {} is unavailable.", request.Kind));
+            quote.Kind = request.Kind;
             quote.Definition = definition.Id;
-            quote.Cost = definition.GetInteger("Cost").value();
+            quote.TargetHeight = request.TargetHeight;
+            if (const auto verdict = ShapeOf(request, quote); !verdict.Accepted)
+                return verdict;
+
+            // A building's anchor is its centre; another kind's is the first point
+            // of its normalised footprint, the same on placement and on redo.
+            const glm::vec2 anchor = request.Kind == Kind::Building ? request.Shape.Points[0] : quote.Shape.Points[0];
+            GroundSample ground;
+            const FootprintQuery query{ &quote.Shape, anchor, request.Kind == Kind::Building, id };
+            if (const auto verdict = SampleFootprint(scene, site, query, ground, quote.Read); !verdict.Accepted)
+                return verdict;
+            if (ground.Grades.Num() > 1)
+                return Verdict::Refuse("The footprint lies on more than one grading.");
+            if (ground.Clears.Num() > 1)
+                return Verdict::Refuse("The footprint lies in more than one forest clearing.");
+            quote.Required = { request.Uses.Support, ground.Grades.IsEmpty() ? 0 : ground.Grades[0], ground.Clears.IsEmpty() ? 0 : ground.Clears[0] };
+            if (!quote.AdoptRequiredUses)
+            {
+                if (const auto verdict = CheckRequiredUses(request, quote.Required); !verdict.Accepted)
+                    return verdict;
+            }
+            quote.Foundation = ground.Signature;
+            quote.Center = { anchor.x, ground.Height + quote.Size.y * 0.5f, anchor.y };
+
+            std::optional<Money> cost = PriceOf(request, quote);
+            const auto base = definition.GetInteger("BaseCost").value_or(0);
+            const auto unit = definition.GetInteger("UnitCost").value_or(0);
+            if (request.Kind == Kind::Grade)
+            {
+                f64 moved = 0.0;
+                TArray<u32> changed;
+                if (const auto verdict = BuildGrade(scene, site, quote.Shape, request.TargetHeight, id, quote.Terrain, moved, changed, quote.Read);
+                    !verdict.Accepted)
+                    return verdict;
+                if (const auto verdict = CheckGradedGround(scene, site, id, quote, changed); !verdict.Accepted)
+                    return verdict;
+                cost = PriceBySize(base, unit, moved);
+            }
+            else if (request.Kind == Kind::Clear)
+            {
+                f64 area = 0.0;
+                if (const auto verdict = BuildClear(scene, site, quote.Shape, quote.Forest, area, quote.Read); !verdict.Accepted)
+                    return verdict;
+                cost = PriceBySize(base, unit, area);
+            }
+            if (!cost)
+                return Verdict::Refuse(Named("This {} is too large to price.", request.Kind));
+            quote.Cost = *cost;
             if (const auto verdict = CheckCash(scene, quote.Cost); !verdict.Accepted)
                 return verdict;
-            quote.Size = glm::vec3(definition.GetVec3("Size").value());
-            GroundSample ground{};
-            if (const auto verdict = SampleParcel(scene, site, point, quote.Size, ground, quote.Read); !verdict.Accepted)
-                return verdict;
-            quote.Center = { point.x, ground.Height + quote.Size.y * 0.5f, point.y };
-            quote.Foundation = ground.Signature;
-            for (const Building& building : site.Buildings)
+            for (const Record& record : site.Records)
             {
-                if (building.Present && building.Id != id && building.Parcel == site.Parcel &&
-                    Overlaps(quote.Center, quote.Size, building.Center, building.Size))
-                    return Verdict::Refuse("The footprint overlaps an existing building.");
+                if (record.Present && record.Id != id && record.Parcel == site.Parcel && Conflicts(request.Kind, record.Kind) &&
+                    Shape::Overlaps(quote.Shape, record.Shape))
+                    return Verdict::Refuse(ConflictReason(request.Kind, record.Kind));
             }
             return Verdict::Accept();
         }
 
-        Verdict QuoteRequest(const Scene& scene, const Site& site, const PlacementCommand& command, u64 id, Quote& quote)
+        Verdict ResolveRequest(const Scene& scene, const PlacementCommand& command, Request& request)
         {
-            if (!std::isfinite(command.X) || !std::isfinite(command.Z))
-                return Verdict::Refuse("The placement coordinates or payload are invalid.");
+            if (const auto verdict = PayloadOf(command, request); !verdict.Accepted)
+                return verdict;
             std::string reason;
             const auto content = Content::ForScene(scene, &reason);
             if (!content)
                 return Verdict::Refuse(std::move(reason));
-            const auto* definition = content->Find(command.Definition);
-            if (!definition || definition->Type.ToView() != Content::kBuilding)
-                return Verdict::Refuse("This building definition is unavailable.");
-            if (definition->GetInteger("Cost").value() != command.QuotedCost)
-                return Verdict::Refuse("The building price changed. Refresh the quote and try again.");
-            return QuoteBuilding(scene, site, id, command.Uses, { command.X, command.Z }, *definition, quote);
+            request.Definition = content->Find(command.Definition);
+            if (!request.Definition || !DefinitionFits(*request.Definition, request.Kind))
+                return Verdict::Refuse(Named("This {} definition is unavailable.", request.Kind));
+            return Verdict::Accept();
         }
 
-        Verdict QuoteRedo(const Scene& scene, const Site& site, const Building& building, Quote& quote)
+        Verdict QuoteRedo(const Scene& scene, const Site& site, const Record& record, Quote& quote)
         {
             std::string reason;
             const auto content = Content::ForScene(scene, &reason);
             if (!content)
                 return Verdict::Refuse(std::move(reason));
-            const auto* definition = content->Find(building.Definition.ToView());
-            if (!definition || definition->Type.ToView() != Content::kBuilding)
-                return Verdict::Refuse("The saved building definition is no longer available.");
-            return QuoteBuilding(scene, site, building.Id, building.Uses, { building.Center.x, building.Center.z }, *definition, quote);
+            Request request;
+            request.Kind = record.Kind;
+            request.Definition = content->Find(record.Definition.ToView());
+            if (!request.Definition || !DefinitionFits(*request.Definition, record.Kind))
+                return Verdict::Refuse(Named("The saved {} definition is no longer available.", record.Kind));
+            if (record.Kind == Kind::Building)
+                request.Shape.Points.Add(Anchor(record));
+            else
+                request.Shape = record.Shape;
+            request.TargetHeight = record.TargetHeight;
+            request.Uses = record.Uses;
+            return QuoteRecord(scene, site, record.Id, request, quote);
         }
 
-        Verdict CheckAsset(const Scene& scene, const Building& building)
+        Verdict CheckAsset(const Scene& scene, const Record& record)
         {
             const auto* ledger = Ledger::Find(scene);
-            const auto* asset = ledger && building.Asset ? Ledger::FindAsset(*ledger, kBook, building.Asset) : nullptr;
-            if (!Book(scene) || (building.Paid > 0 ? !asset || asset->Cost != building.Paid : building.Asset != 0))
+            const auto* asset = ledger && record.Asset ? Ledger::FindAsset(*ledger, kBook, record.Asset) : nullptr;
+            if (!Book(scene) || (record.Paid > 0 ? !asset || asset->Cost != record.Paid : record.Asset != 0))
                 return Verdict::Refuse("The original construction payment could not be verified in the ledger.");
             return Verdict::Accept();
         }
 
-        Verdict CheckRemoval(const Scene& scene, const Site& site, const Building& building)
+        Verdict CheckRemoval(const Scene& scene, const Site& site, const Record& record)
         {
-            if (const auto verdict = CheckDependents(site, building.Id); !verdict.Accepted)
+            if (const auto verdict = CheckDependents(site, record.Id); !verdict.Accepted)
                 return verdict;
-            if (site.RightHolder != kBook.Owner || building.RightHolder != site.RightHolder || building.Parcel != site.Parcel)
+            if (site.RightHolder != kBook.Owner || record.RightHolder != site.RightHolder || record.Parcel != site.Parcel)
                 return Verdict::Refuse("The original land and rights reservations cannot be reversed.");
-            return CheckAsset(scene, building);
+            return CheckAsset(scene, record);
         }
 
-        Verdict CheckCorrection(const Scene& scene, const Site& site, const Building& building)
+        Verdict CheckCorrection(const Scene& scene, const Site& site, const Record& record)
         {
-            if (const auto verdict = CheckRemoval(scene, site, building); !verdict.Accepted)
+            if (const auto verdict = CheckRemoval(scene, site, record); !verdict.Accepted)
                 return verdict;
-            GroundSample ground{};
-            if (const auto verdict = SampleParcel(scene, site, { building.Center.x, building.Center.z }, building.Size, ground);
-                !verdict.Accepted)
+            GroundSample ground;
+            const FootprintQuery query{ &record.Shape, Anchor(record), false, record.Id };
+            if (const auto verdict = SampleFootprint(scene, site, query, ground); !verdict.Accepted)
                 return verdict;
-            if (ground.Signature != building.Foundation)
-                return Verdict::Refuse("The terrain under this building has changed since the placement.");
+            if (ground.Signature != record.Foundation)
+                return Verdict::Refuse(Named("The terrain under this {} has changed since the placement.", record.Kind));
             return Verdict::Accept();
         }
 
@@ -277,8 +535,12 @@ namespace Kestrel::Construction
             return error == Ledger::PostingError::None ? Verdict::Accept() : Verdict::Refuse(std::string(Ledger::Describe(error)));
         }
 
-        // The drafts are visible neither to gameplay nor to a state view. A
-        // refusal discards both, without a compensating posting.
+        // One construction change. The drafts are visible neither to gameplay nor
+        // to a state view: the site's draft carries every record, and with them
+        // every terrain delta (the ground) and forest delta (the cleared forest);
+        // the ledger's draft carries the postings and the asset-id allocator.
+        // Commit publishes them together; a refusal discards them together,
+        // without a compensating posting.
         class Transaction
         {
           public:
@@ -305,83 +567,89 @@ namespace Kestrel::Construction
             return Verdict::Refuse("Injected construction transaction failure.");
         }
 
-        Verdict PayForBuilding(Transaction& transaction, Building& building, const Quote& quote, Ledger::LedgerMonth month)
+        Verdict PayForRecord(Transaction& transaction, Record& record, const Quote& quote, Ledger::LedgerMonth month)
         {
-            building.Paid = quote.Cost;
-            building.Asset = 0;
+            record.Paid = quote.Cost;
+            record.Asset = 0;
             if (!quote.Cost)
                 return Verdict::Accept();
-            if (transaction.Draft.NextAsset == std::numeric_limits<u64>::max())
-                return Verdict::Refuse("The construction asset ID space is exhausted.");
-            building.Asset = transaction.Draft.NextAsset++;
-            return Posted(Ledger::Capitalize(transaction.LedgerDraft, kBook, month, building.Asset, quote.Cost,
+            const auto asset = Ledger::AllocateAssetId(transaction.LedgerDraft);
+            if (!asset)
+                return Verdict::Refuse("The ledger's fixed-asset ID space is exhausted.");
+            record.Asset = *asset;
+            return Posted(Ledger::Capitalize(transaction.LedgerDraft, kBook, month, record.Asset, quote.Cost,
                                              Ledger::Tunables::kDefaultDepreciation, Ledger::AssetService::AwaitingOpening));
         }
 
-        Verdict Retire(Transaction& transaction, const Building& building, Ledger::LedgerMonth month, u32 rate)
+        Verdict Retire(Transaction& transaction, const Record& record, Ledger::LedgerMonth month, u32 rate)
         {
-            if (building.Asset == 0)
+            if (record.Asset == 0)
                 return Verdict::Accept();
-            return Posted(Ledger::RetireAsset(transaction.LedgerDraft, kBook, month, building.Asset, Share(building.Paid, rate)));
+            return Posted(Ledger::RetireAsset(transaction.LedgerDraft, kBook, month, record.Asset, Share(record.Paid, rate)));
         }
 
-        Verdict DraftPlacement(Transaction& transaction, Building& building, const Quote& quote, SiteUse uses,
+        Verdict DraftPlacement(Transaction& transaction, Record& record, const Quote& quote, const SiteUse& uses,
                                Ledger::LedgerMonth month, u64 now, FailureAt failure)
         {
-            building.Uses.Support = uses.Support;
+            record.Kind = quote.Kind;
+            record.Uses.Support = uses.Support;
             if (failure == FailureAt::Dependencies)
                 return InjectedFailure();
-            building.RightHolder = transaction.Draft.RightHolder;
+            record.RightHolder = transaction.Draft.RightHolder;
             if (failure == FailureAt::Rights)
                 return InjectedFailure();
-            building.Parcel = transaction.Draft.Parcel;
-            building.Center = quote.Center;
-            building.Size = quote.Size;
+            record.Parcel = transaction.Draft.Parcel;
+            record.Shape = quote.Shape;
+            record.TargetHeight = quote.TargetHeight;
+            record.Center = quote.Center;
+            record.Size = quote.Size;
             if (failure == FailureAt::Land)
                 return InjectedFailure();
-            building.Foundation = quote.Foundation;
-            building.Uses.TerrainSource = uses.TerrainSource;
+            // The ground: the foundation it stands on and the delta it makes.
+            record.Foundation = quote.Foundation;
+            record.Uses.TerrainSource = uses.TerrainSource;
+            record.Terrain = quote.Terrain;
             if (failure == FailureAt::Terrain)
                 return InjectedFailure();
-            // Buildings reserve their forest footprint. Actual clearing is #1855.
-            building.Uses.ForestSource = uses.ForestSource;
+            record.Uses.ForestSource = uses.ForestSource;
+            record.Forest = quote.Forest;
             if (failure == FailureAt::Forest)
                 return InjectedFailure();
-            building.Definition = quote.Definition;
-            if (const auto verdict = PayForBuilding(transaction, building, quote, month); !verdict.Accepted)
+            record.Definition = quote.Definition;
+            if (const auto verdict = PayForRecord(transaction, record, quote, month); !verdict.Accepted)
                 return verdict;
             if (failure == FailureAt::Money)
                 return InjectedFailure();
-            building.Present = true;
-            building.BuiltAt = now;
-            building.Status = Lifecycle::Red;
-            building.TestReadyAt = 0;
+            record.Present = true;
+            record.BuiltAt = now;
+            record.Status = Lifecycle::Red;
+            record.TestReadyAt = 0;
             return Verdict::Accept();
         }
 
         void DropRedo(Site& site)
         {
-            site.Buildings.RemoveAll([](const Building& building)
-                                     { return !building.Present; });
+            site.Records.RemoveAll([](const Record& record)
+                                   { return !record.Present; });
             site.Redo.Reset();
         }
 
-        void RemoveDemolishedBuilding(Site& site, u64 id)
+        void RemoveDemolishedRecord(Site& site, u64 id)
         {
             // Recorded dependencies only point to older IDs. Walking in ID order
             // therefore catches indirect dependents in the same pass.
             std::unordered_set<u64> removed{ id };
-            for (const Building& building : site.Buildings)
+            for (const Record& record : site.Records)
             {
-                if (!building.Present && (removed.contains(building.Uses.Support) || removed.contains(building.Uses.TerrainSource) ||
-                                          removed.contains(building.Uses.ForestSource)))
-                    removed.insert(building.Id);
+                if (!record.Present && (removed.contains(record.Uses.Support) || removed.contains(record.Uses.TerrainSource) ||
+                                        removed.contains(record.Uses.ForestSource)))
+                    removed.insert(record.Id);
             }
             site.Undo.RemoveSingle(id);
             site.Redo.RemoveAll([&](u64 entry)
                                 { return removed.contains(entry); });
-            site.Buildings.RemoveAll([&](const Building& building)
-                                     { return removed.contains(building.Id); });
+            site.Records.RemoveAll([&](const Record& record)
+                                   { return removed.contains(record.Id); });
         }
 
         Verdict ValidatePlacement(const Scene& scene, const PlacementCommand& command, bool modify, Quote& quote)
@@ -391,46 +659,56 @@ namespace Kestrel::Construction
                 return verdict;
             if (MonthClosePending(scene))
                 return Verdict::Refuse(std::string(kMonthClosePending));
+            Request request;
+            if (const auto verdict = ResolveRequest(scene, command, request); !verdict.Accepted)
+                return verdict;
+            u64 id = 0;
             if (!modify)
             {
                 if (command.Object || site->NextId == std::numeric_limits<u64>::max())
-                    return Verdict::Refuse("The placement does not identify a new building.");
-                return QuoteRequest(scene, *site, command, site->NextId, quote);
+                    return Verdict::Refuse("The placement does not identify a new construction.");
+                id = site->NextId;
             }
-            const Building* building = FindPresent(*site, command.Object);
-            if (!building || !building->EverOpened)
-                return Verdict::Refuse("Paid structural modifications require a building that has opened.");
-            if (const auto verdict = CheckRemoval(scene, *site, *building); !verdict.Accepted)
+            else
+            {
+                const Record* record = FindPresent(*site, command.Object);
+                if (!record || !record->EverOpened)
+                    return Verdict::Refuse("Paid structural modifications require a construction that has opened.");
+                if (record->Kind != request.Kind)
+                    return Verdict::Refuse(Named("A paid replacement keeps the construction's kind: this one is a {}.", record->Kind));
+                if (const auto verdict = CheckRemoval(scene, *site, *record); !verdict.Accepted)
+                    return verdict;
+                id = record->Id;
+            }
+            if (const auto verdict = QuoteRecord(scene, *site, id, request, quote); !verdict.Accepted)
                 return verdict;
-            return QuoteRequest(scene, *site, command, building->Id, quote);
+            if (quote.Cost != command.QuotedCost)
+                return Verdict::Refuse("The construction price changed. Refresh the quote and try again.");
+            return Verdict::Accept();
         }
 
-#if OLO_ENABLE_CSHARP_SCRIPTING
-        void GetWorldOrigin(glm::vec3* origin)
+        // The records some present record relies on, in one pass over the site.
+        std::unordered_set<u64> ReliedOn(const Site& site)
         {
-            const Scene* scene = ScriptEngine::GetSceneContext();
-            *origin = scene ? scene->GetWorldOrigin() : glm::vec3(0.0f);
+            std::unordered_set<u64> ids;
+            for (const Record& record : site.Records)
+            {
+                if (!record.Present)
+                    continue;
+                for (const u64 source : { record.Uses.Support, record.Uses.TerrainSource, record.Uses.ForestSource })
+                {
+                    if (source)
+                        ids.insert(source);
+                }
+            }
+            return ids;
         }
 
-        MonoString* GetPlacementQuote(u64 definition, i64 quotedCost, f32 x, f32 z, f32* centerY)
+        bool Undoable(const Site& site, const std::unordered_set<u64>& reliedOn, u64 id)
         {
-            *centerY = 0.0f;
-            const Scene* scene = ScriptEngine::GetSceneContext();
-            if (!scene)
-                return ScriptEngine::CreateString("There is no active construction scene.");
-            PlacementCommand command;
-            command.Definition = ContentRef{ definition };
-            command.QuotedCost = quotedCost;
-            command.X = x;
-            command.Z = z;
-            Quote quote;
-            quote.Read = TerrainRead::Preview;
-            if (const auto verdict = ValidatePlacement(*scene, command, false, quote); !verdict.Accepted)
-                return ScriptEngine::CreateString(verdict.Reason.c_str());
-            *centerY = quote.Center.y;
-            return nullptr;
+            const Record* record = FindPresent(site, id);
+            return record && !record->EverOpened && !reliedOn.contains(id);
         }
-#endif
 
         Verdict Modify(Scene& scene, const PlacementCommand& command)
         {
@@ -438,23 +716,33 @@ namespace Kestrel::Construction
             if (const auto verdict = ValidatePlacement(scene, command, true, quote); !verdict.Accepted)
                 return verdict;
             Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
-            Building& building = *FindBuilding(transaction.Draft, command.Object);
+            Record& record = *FindRecord(transaction.Draft, command.Object);
             const auto month = Month(scene);
-            if (const auto verdict = Retire(transaction, building, month, transaction.Draft.RecoveryBasisPoints); !verdict.Accepted)
+            if (const auto verdict = Retire(transaction, record, month, transaction.Draft.RecoveryBasisPoints); !verdict.Accepted)
                 return verdict;
-            if (const auto verdict = DraftPlacement(transaction, building, quote, command.Uses, month, Clock::Now(scene), FailureAt::None); !verdict.Accepted)
+            if (const auto verdict = DraftPlacement(transaction, record, quote, command.Uses, month, Clock::Now(scene), FailureAt::None); !verdict.Accepted)
                 return verdict;
             DropRedo(transaction.Draft);
             transaction.Commit();
             return Verdict::Accept();
         }
 
+        // Undo without a target undoes the newest entry that can still be undone:
+        // an opened record, or one another record relies on, is passed over.
         u64 ActionTarget(const Site& site, Action action, u64 requested)
         {
             if (requested)
                 return requested;
-            if (action == Action::Undo && !site.Undo.IsEmpty())
-                return site.Undo.Last();
+            if (action == Action::Undo)
+            {
+                const auto reliedOn = ReliedOn(site);
+                for (i32 i = site.Undo.Num() - 1; i >= 0; --i)
+                {
+                    if (Undoable(site, reliedOn, site.Undo[i]))
+                        return site.Undo[i];
+                }
+                return 0;
+            }
             if (action == Action::Redo && !site.Redo.IsEmpty())
                 return site.Redo.Last();
             return 0;
@@ -470,36 +758,39 @@ namespace Kestrel::Construction
             const u64 id = ActionTarget(*site, action, command.Id);
             if (action == Action::Redo)
             {
-                const Building* building = FindBuilding(*site, id);
-                if (site->Redo.IsEmpty() || site->Redo.Last() != id || !building || building->Present)
+                const Record* record = FindRecord(*site, id);
+                if (site->Redo.IsEmpty() || site->Redo.Last() != id || !record || record->Present)
                     return Verdict::Refuse("There is no matching construction redo step.");
-                return QuoteRedo(scene, *site, *building, quote);
+                return QuoteRedo(scene, *site, *record, quote);
             }
-            const Building* building = FindPresent(*site, id);
-            if (!building)
-                return Verdict::Refuse(action == Action::Undo ? "There is no matching construction undo step." : "This building is unavailable.");
+            if (action == Action::Undo && command.Id == 0 && id == 0)
+                return Verdict::Refuse(site->Undo.IsEmpty() ? "There is no matching construction undo step."
+                                                            : "No construction step can be undone: each has opened or another relies on it.");
+            const Record* record = FindPresent(*site, id);
+            if (!record)
+                return Verdict::Refuse(action == Action::Undo ? "There is no matching construction undo step." : "This construction is unavailable.");
             switch (action)
             {
                 case Action::Undo:
-                    if (building->EverOpened)
-                        return Verdict::Refuse("This building has opened. Use paid modification or demolition.");
-                    return CheckCorrection(scene, *site, *building);
+                    if (record->EverOpened)
+                        return Verdict::Refuse(Named("This {} has opened. Use paid modification or demolition.", record->Kind));
+                    return CheckCorrection(scene, *site, *record);
                 case Action::Test:
-                    if (building->Status != Lifecycle::Red)
-                        return Verdict::Refuse("Close the building before starting another test run.");
+                    if (record->Status != Lifecycle::Red)
+                        return Verdict::Refuse(Named("Close the {} before starting another test run.", record->Kind));
                     if (Clock::Now(scene) > std::numeric_limits<u64>::max() - site->TestDurationSeconds)
                         return Verdict::Refuse("The test would extend beyond the simulation calendar.");
                     return CheckCash(scene, Ledger::ToMinorUnits(site->TestCost));
                 case Action::Open:
-                    if (building->Status != Lifecycle::Yellow || Clock::Now(scene) < building->TestReadyAt)
-                        return Verdict::Refuse("Complete the test run before opening this building.");
-                    return CheckAsset(scene, *building);
+                    if (record->Status != Lifecycle::Yellow || Clock::Now(scene) < record->TestReadyAt)
+                        return Verdict::Refuse(Named("Complete the test run before opening this {}.", record->Kind));
+                    return CheckAsset(scene, *record);
                 case Action::Close:
                     return Verdict::Accept();
                 case Action::Demolish:
-                    if (!building->EverOpened)
+                    if (!record->EverOpened)
                         return Verdict::Refuse("Use construction undo before first opening.");
-                    if (const auto verdict = CheckRemoval(scene, *site, *building); !verdict.Accepted)
+                    if (const auto verdict = CheckRemoval(scene, *site, *record); !verdict.Accepted)
                         return verdict;
                     return CheckCash(scene, Ledger::ToMinorUnits(site->DemolitionCost));
                 case Action::Redo:
@@ -511,29 +802,33 @@ namespace Kestrel::Construction
         Verdict ApplyFinancialAction(Scene& scene, Site& site, u64 id, Action action, const Quote& quote)
         {
             Transaction transaction(site, *Ledger::Find(scene));
-            Building& building = *FindBuilding(transaction.Draft, id);
+            Record& record = *FindRecord(transaction.Draft, id);
             const auto month = Month(scene);
             switch (action)
             {
                 case Action::Undo:
-                    if (building.Asset)
+                    if (record.Asset)
                     {
-                        const auto verdict = Posted(Ledger::ReverseCapitalization(transaction.LedgerDraft, kBook, month, building.Asset,
-                                                                                  Share(building.Paid, site.RefundBasisPoints)));
+                        const auto verdict = Posted(Ledger::ReverseCapitalization(transaction.LedgerDraft, kBook, month, record.Asset,
+                                                                                  Share(record.Paid, site.RefundBasisPoints)));
                         if (!verdict.Accepted)
                             return verdict;
                     }
-                    building.Present = false;
-                    building.Asset = 0;
-                    building.BuiltAt = 0;
-                    building.Status = Lifecycle::Red;
-                    building.TestReadyAt = 0;
-                    building.Closures = 0;
+                    // The ground and the forest return with the record's deltas;
+                    // a redo quotes them afresh.
+                    record.Present = false;
+                    record.Asset = 0;
+                    record.BuiltAt = 0;
+                    record.Status = Lifecycle::Red;
+                    record.TestReadyAt = 0;
+                    record.Closures = 0;
+                    record.Terrain = {};
+                    record.Forest = {};
                     transaction.Draft.Undo.RemoveSingle(id);
                     transaction.Draft.Redo.Add(id);
                     break;
                 case Action::Redo:
-                    if (const auto verdict = DraftPlacement(transaction, building, quote, building.Uses, month, Clock::Now(scene), FailureAt::None); !verdict.Accepted)
+                    if (const auto verdict = DraftPlacement(transaction, record, quote, record.Uses, month, Clock::Now(scene), FailureAt::None); !verdict.Accepted)
                         return verdict;
                     transaction.Draft.Redo.Pop();
                     transaction.Draft.Undo.Add(id);
@@ -546,11 +841,11 @@ namespace Kestrel::Construction
                             !verdict.Accepted)
                             return verdict;
                     }
-                    building.Status = Lifecycle::Yellow;
-                    building.TestReadyAt = Clock::Now(scene) + site.TestDurationSeconds;
+                    record.Status = Lifecycle::Yellow;
+                    record.TestReadyAt = Clock::Now(scene) + site.TestDurationSeconds;
                     break;
                 case Action::Demolish:
-                    if (const auto verdict = Retire(transaction, building, month, site.RecoveryBasisPoints); !verdict.Accepted)
+                    if (const auto verdict = Retire(transaction, record, month, site.RecoveryBasisPoints); !verdict.Accepted)
                         return verdict;
                     if (site.DemolitionCost > 0)
                     {
@@ -559,7 +854,7 @@ namespace Kestrel::Construction
                             !verdict.Accepted)
                             return verdict;
                     }
-                    RemoveDemolishedBuilding(transaction.Draft, id);
+                    RemoveDemolishedRecord(transaction.Draft, id);
                     break;
                 default:
                     return Verdict::Refuse("This action is not a construction payment.");
@@ -577,15 +872,15 @@ namespace Kestrel::Construction
             const u64 id = ActionTarget(site, action, command.Id);
             if (action != Action::Open && action != Action::Close)
                 return ApplyFinancialAction(scene, site, id, action, quote);
-            Building& building = *FindBuilding(site, id);
-            if (action == Action::Open && building.Asset)
+            Record& record = *FindRecord(site, id);
+            if (action == Action::Open && record.Asset)
             {
-                if (const auto verdict = Posted(Ledger::PlaceInService(*Ledger::Find(scene), kBook, Month(scene), building.Asset)); !verdict.Accepted)
+                if (const auto verdict = Posted(Ledger::PlaceInService(*Ledger::Find(scene), kBook, Month(scene), record.Asset)); !verdict.Accepted)
                     return verdict;
             }
-            building.Status = action == Action::Open ? Lifecycle::Green : Lifecycle::Red;
-            building.EverOpened |= action == Action::Open;
-            building.TestReadyAt = 0;
+            record.Status = action == Action::Open ? Lifecycle::Green : Lifecycle::Red;
+            record.EverOpened |= action == Action::Open;
+            record.TestReadyAt = 0;
             ++site.Revision;
             return Verdict::Accept();
         }
@@ -596,17 +891,17 @@ namespace Kestrel::Construction
                 return Verdict::Refuse("The temporary closure mask is invalid.");
             const Site* site = Find(scene);
             if (!site || !FindPresent(*site, command.Id))
-                return Verdict::Refuse("This building is unavailable.");
+                return Verdict::Refuse("This construction is unavailable.");
             return Verdict::Accept();
         }
 
         void ApplyClosures(Scene& scene, const ClosuresCommand& command)
         {
             Site& site = *FindWritable(scene);
-            Building& building = *FindBuilding(site, command.Id);
-            if (building.Closures != command.Mask)
+            Record& record = *FindRecord(site, command.Id);
+            if (record.Closures != command.Mask)
             {
-                building.Closures = command.Mask;
+                record.Closures = command.Mask;
                 ++site.Revision;
             }
         }
@@ -627,6 +922,8 @@ namespace Kestrel::Construction
             (void)PrepareSite(scene);
         }
 
+        // Buildings are drawn as boxes. Lifts, trails, grading and clearing have no
+        // drawing yet: #1741, #1742 and #1855 add theirs.
         void SyncVisuals(Scene& scene, const Site& site)
         {
             const Application* app = Application::TryGet();
@@ -642,9 +939,9 @@ namespace Kestrel::Construction
             {
                 const auto& visual = visuals.get<BuildingVisual>(handle);
                 const auto& transform = visuals.get<TransformComponent>(handle);
-                const Building* building = FindPresent(site, visual.Id);
-                if (!building || building->Asset != visual.Asset || building->Definition != visual.Definition ||
-                    !Math::BitwiseEqual(scene.AbsoluteToRebased(building->Center), transform.Translation) || !Math::BitwiseEqual(building->Size, transform.Scale))
+                const Record* record = FindPresent(site, visual.Id);
+                if (!record || record->Kind != Kind::Building || record->Asset != visual.Asset || record->Definition != visual.Definition ||
+                    !Math::BitwiseEqual(scene.AbsoluteToRebased(record->Center), transform.Translation) || !Math::BitwiseEqual(record->Size, transform.Scale))
                     obsolete.Add(Entity(handle, &scene));
                 else
                     projected.insert(visual.Id);
@@ -653,20 +950,20 @@ namespace Kestrel::Construction
                 scene.DestroyEntity(entity);
 
             const auto content = Content::ForScene(scene);
-            for (const Building& building : site.Buildings)
+            for (const Record& record : site.Records)
             {
-                if (!building.Present || projected.contains(building.Id))
+                if (!record.Present || record.Kind != Kind::Building || projected.contains(record.Id))
                     continue;
-                const auto* definition = content ? content->Find(building.Definition.ToView()) : nullptr;
+                const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
                 const auto name = definition ? definition->GetString("Name").value_or("Building") : "Building";
                 constexpr glm::dvec4 neutral{ 0.5, 0.5, 0.5, 1.0 };
                 const auto color = definition ? definition->GetVec4("Color").value_or(neutral) : neutral;
                 Entity entity = scene.CreateEntity(std::string(name));
                 scene.MarkRuntimeOwned(entity);
-                entity.AddComponent<BuildingVisual>(building.Id, building.Asset, building.Definition);
+                entity.AddComponent<BuildingVisual>(record.Id, record.Asset, record.Definition);
                 auto& transform = entity.GetComponent<TransformComponent>();
-                transform.Translation = scene.AbsoluteToRebased(building.Center);
-                transform.Scale = building.Size;
+                transform.Translation = scene.AbsoluteToRebased(record.Center);
+                transform.Scale = record.Size;
                 const auto cube = MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube);
                 entity.AddComponent<MeshComponent>(cube->GetMeshSource()).m_Primitive = MeshPrimitive::Cube;
                 auto& material = entity.AddComponent<MaterialComponent>().m_Material;
@@ -686,7 +983,14 @@ namespace Kestrel::Construction
             }
         }
 
-        void TracePublish(const GameStateViewStore& views, u32 buildings, const Site& site)
+        u32 CountUndoable(const Site& site)
+        {
+            const auto reliedOn = ReliedOn(site);
+            return static_cast<u32>(std::ranges::count_if(site.Undo, [&](u64 id)
+                                                          { return Undoable(site, reliedOn, id); }));
+        }
+
+        void TracePublish(const GameStateViewStore& views, u32 records, const Site& site)
         {
             // Opt-in evidence for the same loose and packaged gameplay paths.
             static const bool trace = Env::Get("OLO_KESTREL_CONSTRUCTION_TRACE").value_or("0") == "1";
@@ -701,8 +1005,8 @@ namespace Kestrel::Construction
             {
                 if (resorts[row] == kBook.Resort && owners[row] == kBook.Owner && accounts[row] == static_cast<u32>(Ledger::Account::Cash))
                 {
-                    OLO_INFO("[Kestrel.Construction] LedgerBalances cash={} buildings={} undo={} redo={}",
-                             balances[row], buildings, site.Undo.Num(), site.Redo.Num());
+                    OLO_INFO("[Kestrel.Construction] LedgerBalances cash={} records={} undo={} undoable={} redo={}", balances[row], records,
+                             site.Undo.Num(), CountUndoable(site), site.Redo.Num());
                     return;
                 }
             }
@@ -716,37 +1020,39 @@ namespace Kestrel::Construction
             auto& views = scene.GetGameState().Views;
             if (site->Revision == site->PublishedRevision && views.GetVersion(kHistoryView) != 0)
                 return;
-            const auto count = static_cast<u32>(std::ranges::count_if(site->Buildings, &Building::Present));
-            auto buildings = views.BeginPublish(kBuildingsView, count);
+            const auto count = static_cast<u32>(std::ranges::count_if(site->Records, &Record::Present));
+            auto records = views.BeginPublish(kRecordsView, count);
             auto history = views.BeginPublish(kHistoryView, 1);
             auto book = views.BeginPublish(kSiteView, 1);
-            if (!buildings.IsValid() || !history.IsValid() || !book.IsValid())
+            if (!records.IsValid() || !history.IsValid() || !book.IsValid())
                 return;
-            const auto ids = buildings.Column<u64>("Id");
-            const auto keys = buildings.Column<u64>("DefinitionKey");
-            const auto center = buildings.Column<glm::vec3>("Center");
-            const auto size = buildings.Column<glm::vec3>("Size");
-            const auto paid = buildings.Column<i64>("Paid");
-            const auto status = buildings.Column<u32>("Lifecycle");
-            const auto closures = buildings.Column<u32>("Closures");
-            const auto builtAt = buildings.Column<u64>("BuiltAt");
+            const auto ids = records.Column<u64>("Id");
+            const auto kinds = records.Column<u32>("Kind");
+            const auto keys = records.Column<u64>("DefinitionKey");
+            const auto center = records.Column<glm::vec3>("Center");
+            const auto size = records.Column<glm::vec3>("Size");
+            const auto paid = records.Column<i64>("Paid");
+            const auto status = records.Column<u32>("Lifecycle");
+            const auto closures = records.Column<u32>("Closures");
+            const auto builtAt = records.Column<u64>("BuiltAt");
             u32 row = 0;
-            for (const Building& building : site->Buildings)
+            for (const Record& record : site->Records)
             {
-                if (!building.Present)
+                if (!record.Present)
                     continue;
-                const auto key = building.Definition.ToView();
-                ids[row] = building.Id;
-                keys[row] = ContentRef::FromId(key).Value;
-                center[row] = building.Center;
-                size[row] = building.Size;
-                paid[row] = building.Paid;
-                status[row] = static_cast<u32>(building.Status);
-                closures[row] = building.Closures;
-                builtAt[row] = building.BuiltAt;
+                ids[row] = record.Id;
+                kinds[row] = static_cast<u32>(record.Kind);
+                keys[row] = ContentRef::FromId(record.Definition.ToView()).Value;
+                center[row] = record.Center;
+                size[row] = record.Size;
+                paid[row] = record.Paid;
+                status[row] = static_cast<u32>(record.Status);
+                closures[row] = record.Closures;
+                builtAt[row] = record.BuiltAt;
                 ++row;
             }
             history.Column<u32>("Undo")[0] = static_cast<u32>(site->Undo.Num());
+            history.Column<u32>("Undoable")[0] = CountUndoable(*site);
             history.Column<u32>("Redo")[0] = static_cast<u32>(site->Redo.Num());
             // The book this site's construction pays from and posts to.
             book.Column<u64>(Ledger::kColumnResort)[0] = kBook.Resort;
@@ -764,6 +1070,62 @@ namespace Kestrel::Construction
                                                { return ApplyAction(scene, command, action); });
         }
     } // namespace
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    namespace
+    {
+        void GetWorldOrigin(glm::vec3* origin)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            *origin = scene ? scene->GetWorldOrigin() : glm::vec3(0.0f);
+        }
+
+        // The build mode's preview of a building at one point: the refusal, or
+        // null with the centre height. Either way the grade and clear it would
+        // rely on, which the tool sends as the command's Uses.
+        MonoString* GetPlacementQuote(u64 definition, i64 quotedCost, f32 x, f32 z, f32* centerY, u64* terrainSource, u64* forestSource)
+        {
+            *centerY = 0.0f;
+            *terrainSource = 0;
+            *forestSource = 0;
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            if (!scene)
+                return ScriptEngine::CreateString("There is no active construction scene.");
+            const auto quote = QuotePlacement(*scene, BuildingAt(ContentRef{ definition }, quotedCost, x, z));
+            *terrainSource = quote.Required.TerrainSource;
+            *forestSource = quote.Required.ForestSource;
+            if (!quote.Verdict.Accepted)
+                return ScriptEngine::CreateString(quote.Verdict.Reason.c_str());
+            *centerY = quote.CenterY;
+            return nullptr;
+        }
+    } // namespace
+#endif
+
+    PlacementCommand BuildingAt(ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z)
+    {
+        PlacementCommand command;
+        command.Definition = definition;
+        command.QuotedCost = quotedCost;
+        command.Kind = static_cast<u32>(Kind::Building);
+        command.PointCount = 1;
+        command.Points[0] = { x, z };
+        return command;
+    }
+
+    PlacementCommand ShapeAt(Kind kind, ContentRef definition, Ledger::Money quotedCost, std::span<const glm::vec2> points, f32 halfWidth,
+                             f32 targetHeight)
+    {
+        PlacementCommand command;
+        command.Definition = definition;
+        command.QuotedCost = quotedCost;
+        command.Kind = static_cast<u32>(kind);
+        command.PointCount = static_cast<u32>(std::min<sizet>(points.size(), kMaxShapePoints));
+        std::copy_n(points.begin(), command.PointCount, command.Points.begin());
+        command.HalfWidth = halfWidth;
+        command.TargetHeight = targetHeight;
+        return command;
+    }
 
     const KestrelConstructionComponent* Find(const Scene& scene)
     {
@@ -786,10 +1148,64 @@ namespace Kestrel::Construction
     {
         if (const Site* site = Find(scene))
         {
-            if (const Building* building = FindPresent(*site, id))
-                return Availability{ building->Status, building->EverOpened, building->Closures };
+            if (const Record* record = FindPresent(*site, id))
+                return Availability{ record->Kind, record->Status, record->EverOpened, record->Closures };
         }
         return std::nullopt;
+    }
+
+    std::optional<RecordLine> LineOf(const Scene& scene, u64 id)
+    {
+        const Site* site = Find(scene);
+        const Record* record = site ? FindPresent(*site, id) : nullptr;
+        if (!record || !record->Shape.IsCorridor())
+            return std::nullopt;
+        RecordLine line;
+        line.Definition = record->Definition;
+        std::optional<f32> previous;
+        std::optional<f32> first;
+        for (i32 i = 0; i < record->Shape.Points.Num(); ++i)
+        {
+            const auto height = ReadGroundHeight(scene, *site, record->Shape.Points[i]);
+            if (!height)
+                return std::nullopt;
+            if (previous)
+            {
+                const glm::dvec2 plan = glm::dvec2(record->Shape.Points[i]) - glm::dvec2(record->Shape.Points[i - 1]);
+                const f64 climb = static_cast<f64>(*height) - static_cast<f64>(*previous);
+                line.Length += std::sqrt(glm::dot(plan, plan) + climb * climb);
+            }
+            else
+                first = height;
+            previous = height;
+        }
+        line.Rise = static_cast<f64>(*previous) - static_cast<f64>(*first);
+        return line;
+    }
+
+    std::optional<f32> GroundHeight(const Scene& scene, glm::vec2 point)
+    {
+        const Site* site = Find(scene);
+        return site ? ReadGroundHeight(scene, *site, point) : std::nullopt;
+    }
+
+    bool IsForestCleared(const Scene& scene, glm::vec2 point)
+    {
+        const Site* site = Find(scene);
+        return site && ReadForestCleared(scene, *site, point);
+    }
+
+    PlacementQuote QuotePlacement(const Scene& scene, const PlacementCommand& command)
+    {
+        PlacementQuote result;
+        Quote quote;
+        quote.Read = TerrainRead::Preview;
+        quote.AdoptRequiredUses = true;
+        result.Verdict = ValidatePlacement(scene, command, command.Object != 0, quote);
+        result.Cost = quote.Cost;
+        result.CenterY = quote.Center.y;
+        result.Required = quote.Required;
+        return result;
     }
 
     GameCommandVerdict Place(Scene& scene, const PlacementCommand& command, FailureAt failure)
@@ -798,13 +1214,13 @@ namespace Kestrel::Construction
         if (const auto verdict = ValidatePlacement(scene, command, false, quote); !verdict.Accepted)
             return verdict;
         Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
-        Building building;
-        building.Id = transaction.Draft.NextId++;
-        if (const auto verdict = DraftPlacement(transaction, building, quote, command.Uses, Month(scene), Clock::Now(scene), failure); !verdict.Accepted)
+        Record record;
+        record.Id = transaction.Draft.NextId++;
+        if (const auto verdict = DraftPlacement(transaction, record, quote, command.Uses, Month(scene), Clock::Now(scene), failure); !verdict.Accepted)
             return verdict;
         DropRedo(transaction.Draft);
-        transaction.Draft.Undo.Add(building.Id);
-        transaction.Draft.Buildings.Add(std::move(building));
+        transaction.Draft.Undo.Add(record.Id);
+        transaction.Draft.Records.Add(std::move(record));
         transaction.Commit();
         return Verdict::Accept();
     }
@@ -851,8 +1267,8 @@ namespace Kestrel::Construction
         AddAction(registry, kDemolish, Action::Demolish);
         registry.AddCommand<ClosuresCommand>(std::string(kSetClosures), &ValidateClosures, &ApplyClosures);
 
-        registry.AddStateView({ std::string(kBuildingsView), { { "Id", GameViewColumnType::U64 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 }, { "Closures", GameViewColumnType::U32 }, { "BuiltAt", GameViewColumnType::U64 } } });
-        registry.AddStateView({ std::string(kHistoryView), { { "Undo", GameViewColumnType::U32 }, { "Redo", GameViewColumnType::U32 } } });
+        registry.AddStateView({ std::string(kRecordsView), { { "Id", GameViewColumnType::U64 }, { "Kind", GameViewColumnType::U32 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 }, { "Closures", GameViewColumnType::U32 }, { "BuiltAt", GameViewColumnType::U64 } } });
+        registry.AddStateView({ std::string(kHistoryView), { { "Undo", GameViewColumnType::U32 }, { "Undoable", GameViewColumnType::U32 }, { "Redo", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kSiteView), { { std::string(Ledger::kColumnResort), GameViewColumnType::U64 }, { std::string(Ledger::kColumnOwner), GameViewColumnType::U64 } } });
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPlacementQuote", reinterpret_cast<const void*>(&GetPlacementQuote));

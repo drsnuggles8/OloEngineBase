@@ -55,11 +55,12 @@ namespace Kestrel::StateDigest
             "Delivered:u32[u64],Queue:u64[Due:u64,Sequence:u64,Payload:u64,Kind:u32,Class:u8];"
             "Kestrel.Construction:Present:bool,Parcel:u64,GroundInitialized:bool,TerrainPresent:bool,TerrainFingerprint:u64,"
             "RightHolder:u64,OpeningCapital:u32,RefundBasisPoints:u32,RecoveryBasisPoints:u32,"
-            "TestDurationSeconds:u32,TestCost:u32,DemolitionCost:u32,NextId:u64,NextAsset:u64,"
-            "Buildings:u32[Id:u64,Asset:u64,Definition:string,Center:f32[3],Size:f32[3],Paid:i64,"
-            "Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
+            "TestDurationSeconds:u32,TestCost:u32,DemolitionCost:u32,NextId:u64,"
+            "Records:u32[Id:u64,Asset:u64,Kind:u8,Definition:string,Points:u32[f32[2]],HalfWidth:f32,TargetHeight:f32,"
+            "Center:f32[3],Size:f32[3],Paid:i64,Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
+            "TerrainX0:u32,TerrainZ0:u32,TerrainWidth:u32,TerrainDepth:u32,TerrainOffsets:u32[f32],ForestSamples:u32[u32],"
             "BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
-            "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,"
+            "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,NextAssetId:u64,"
             "Books:u64[Resort:u64,Owner:u64,PostingCount:u64,ClosedThrough:i32,Balances:i64[AccountCount]],"
             "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"
             "Assets:u64[Resort:u64,Owner:u64,AssetId:u64,Cost:i64,Accumulated:i64,Method:u8,"
@@ -175,6 +176,7 @@ namespace Kestrel::StateDigest
 
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
             hasher.WriteU32(ledger.FinancialYearStartMonth);
+            hasher.WriteU64(ledger.NextAssetId);
             hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));
             for (const Ledger::BookRecord& book : ledger.Books)
             {

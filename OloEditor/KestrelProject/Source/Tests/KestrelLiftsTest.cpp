@@ -123,7 +123,10 @@ namespace Kestrel::Tests
         void StartWorld(Scene& scene, i32 year = kStartYear, bool staffed = true, const CalendarSetup& calendar = {})
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
-            terrain.AddComponent<TerrainComponent>();
+            // Flat and 8 km square: room for each lift's whole line (#1990).
+            auto& ground = terrain.AddComponent<TerrainComponent>();
+            ground.m_WorldSizeX = 8192.0f;
+            ground.m_WorldSizeZ = 8192.0f;
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = kTerrainId;
             site.OpeningCapital = 1'000'000;
@@ -150,17 +153,18 @@ namespace Kestrel::Tests
                 Apply(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
         }
 
-        // A hut as the lift's construction object (the lift tool, #1741, will build
-        // the lift itself), tested and, unless `open` is false, opened.
-        u64 BuildStation(Scene& scene, u32 slot, bool open = true)
+        // The lift's construction record (#1990): a straight line of the lift's type
+        // and length in station slot `slot` (lines 25 m apart on the flat parcel),
+        // priced by the module's quote, tested and, unless `open` is false, opened.
+        // Registration then names the same type, length and (flat) rise.
+        u64 BuildStation(Scene& scene, u32 slot, bool open = true, std::string_view type = "kestrel.lift.rope_tow", u32 length = 800)
         {
-            C::PlacementCommand hut;
-            hut.Definition = ContentRef::FromId("kestrel.building.hut");
-            hut.QuotedCost = ContentInteger("kestrel.building.hut", "Cost");
-            hut.X = 20.0f + 25.0f * static_cast<f32>(slot % 8);
-            hut.Z = 20.0f + 25.0f * static_cast<f32>(slot / 8);
-            Apply(scene, C::kPlace, hut);
-            const u64 object = C::Find(scene)->Buildings.Last().Id;
+            const f32 x = 20.0f + 25.0f * static_cast<f32>(slot);
+            const std::array<glm::vec2, 2> line{ glm::vec2{ x, 20.0f }, glm::vec2{ x, 20.0f + static_cast<f32>(length) } };
+            auto lift = C::ShapeAt(C::Kind::Lift, ContentRef::FromId(type), 0, line, 0.5f);
+            lift.QuotedCost = C::QuotePlacement(scene, lift).Cost;
+            Apply(scene, C::kPlace, lift);
+            const u64 object = C::Find(scene)->Records.Last().Id;
             Apply(scene, C::kTest, C::ObjectCommand{ object });
             if (open)
             {
@@ -188,13 +192,13 @@ namespace Kestrel::Tests
 
         L::RegisterLiftCommand Registration(u64 segment, std::string_view type, u64 object, u32 length = 800)
         {
-            return { segment, ContentRef::FromId(type), object, length, length / 3 };
+            return { segment, ContentRef::FromId(type), object, length, 0 };
         }
 
         // A lift of `type` on segment `segment`, built in station slot `slot`.
         u64 AddLift(Scene& scene, u64 segment, std::string_view type, u32 slot, bool open = true)
         {
-            const u64 object = BuildStation(scene, slot, open);
+            const u64 object = BuildStation(scene, slot, open, type);
             AddLine(scene, segment);
             Apply(scene, L::kRegisterCommand, Registration(segment, type, object));
             return object;
@@ -407,7 +411,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
         const auto month = Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, { kStartYear, 1 });
         EXPECT_EQ(month.Flow(Ledger::Account::Energy), Balance(*m_Scene, Ledger::Account::Energy)) << "January's own expense";
-        EXPECT_EQ(month.Capex, ContentInteger("kestrel.building.hut", "Cost")) << "the station's capex; running cost is never capex";
+        EXPECT_EQ(month.Capex, ContentInteger("kestrel.lift.t_bar", "BaseCost") + 800 * ContentInteger("kestrel.lift.t_bar", "CostPerMetre"))
+            << "the lift record's capex, BaseCost and 800 m of line; running cost is never capex";
 
         // A whole day: the lift stops at 16:30 and costs nothing after.
         RunUntil(*m_Scene, At(23));
@@ -500,6 +505,19 @@ namespace Kestrel::Tests
         EXPECT_EQ(Published<u32>(*m_Scene, 70, "QueueLength"), 0u);
     }
 
+    // #1990: a lift operates as the lift its construction record built and paid
+    // for. A cheap short line cannot run a long expensive lift.
+    TEST_F(KestrelLifts, ALiftRegistersOnlyAsTheLiftItsRecordPaidFor)
+    {
+        StartWorld(*m_Scene);
+        const u64 object = BuildStation(*m_Scene, 0, true, "kestrel.lift.rope_tow", 300);
+        AddLine(*m_Scene, 85);
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(85, "kestrel.lift.double_chair", object, 300), "type differs");
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(85, "kestrel.lift.rope_tow", object, 20'000), "300 m long");
+        Apply(*m_Scene, L::kRegisterCommand, Registration(85, "kestrel.lift.rope_tow", object, 300));
+        EXPECT_EQ(LiftOf(*m_Scene, 85).LengthMetres, 300u);
+    }
+
     // Registration and the other commands refuse with a reason and change nothing.
     TEST_F(KestrelLifts, CommandsRefuseWhatTheWorldCannotDo)
     {
@@ -511,7 +529,14 @@ namespace Kestrel::Tests
         ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.t_bar", object), "Needs research");
         ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(81, "kestrel.lift.rope_tow", object), "piste network");
         ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object + 99), "construction object");
+        // A lift follows a lift-kind record (#1990); a hut is not one.
+        Apply(*m_Scene, C::kPlace, C::BuildingAt(ContentRef::FromId("kestrel.building.hut"), ContentInteger("kestrel.building.hut", "Cost"), 200.0f, 200.0f));
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", C::Find(*m_Scene)->Records.Last().Id), "not a lift");
         ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object, 0), "1 to 20000 m");
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object, 1'500), "800 m long, rising 0 m");
+        auto rising = Registration(80, "kestrel.lift.rope_tow", object);
+        rising.RiseMetres = 200;
+        ExpectRefused(*m_Scene, L::kRegisterCommand, rising, "must match its construction record's line");
         auto steep = Registration(80, "kestrel.lift.rope_tow", object, 300);
         steep.RiseMetres = 301;
         ExpectRefused(*m_Scene, L::kRegisterCommand, steep, "rises no more than its length");

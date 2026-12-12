@@ -45,8 +45,23 @@ IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 3 (#1743 adde
 | `UnloadSeconds` | integer 0–120 | seconds a rider needs to get clear of the top station; added to the ride |
 | `PowerKilowatts` | number 0.1–5000 | the drive's electrical power, shown with the lift; the energy cost is its own figure |
 | `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer ≥ 0 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense |
-| `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre |
+| `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre of line: the price of a lift-kind construction record ([construction transactions](../gameplay/construction-transactions.md#records)) |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |
+
+### Work
+
+IDs `kestrel.work.*`. File: `Works.olocontent`. Schema version 1 (#1990). A construction work priced by its size:
+a trail, a grading or a forest clearing ([construction transactions](../gameplay/construction-transactions.md#records)).
+The values in the file are placeholders under EXP-03 (and [C-04](../gameplay/construction.md#c-04) for grading:
+volume pricing is approved, its coefficients and the substrate factor are open).
+
+| field | kind | rule |
+|---|---|---|
+| `Name` | string | presentation |
+| `Kind` | enum `Trail`, `Grade`, `Clear` | the record kind it prices |
+| `BaseCost` | integer ≥ 0 | whole currency units per work |
+| `UnitCost` | integer ≥ 0 | whole currency units per metre of trail centre line, cubic metre of ground moved (cut plus fill), or square metre of forest cleared |
+| `RequiresTech` | list of `TechNode` IDs | optional, default none |
 
 ### PisteRule
 

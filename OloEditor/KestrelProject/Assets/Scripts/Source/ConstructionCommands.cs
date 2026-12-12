@@ -10,7 +10,8 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Construction_GetPlacementQuote(ulong definition, long quotedCost, float x, float z, out float centerY);
+        internal static extern string Construction_GetPlacementQuote(ulong definition, long quotedCost, float x, float z, out float centerY,
+                                                                     out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void Construction_GetWorldOrigin(out Vector3 origin);
     }
@@ -26,22 +27,61 @@ namespace Kestrel
             }
         }
 
+        /// <summary>The native record kinds, value for value Construction::Kind.</summary>
+        internal enum Kind : uint
+        {
+            Building = 0,
+            Lift = 1,
+            Trail = 2,
+            Grade = 3,
+            Clear = 4
+        }
+
+        /// <summary>The records a placement relies on: the module's SiteUse.</summary>
+        internal struct Uses
+        {
+            public ulong Support, TerrainSource, ForestSource;
+        }
+
+        internal const int MaxShapePoints = 16;
+
+        // Construction::PlacementCommand, field for field (192 bytes).
         [StructLayout(LayoutKind.Sequential)]
         internal struct Placement
         {
             public ulong Definition, Object, Support, TerrainSource, ForestSource;
-            public float X, Z;
             public long QuotedCost;
+            public uint Kind, PointCount;
+            public float HalfWidth, TargetHeight;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = MaxShapePoints * 2)]
+            public float[] Points;
         }
 
-        public static string PlacementRefusal(BuildingDefinition building, Vector3 hit, out float centerY) =>
-            InternalCalls.Construction_GetPlacementQuote(building.Reference, building.Cost, hit.X, hit.Z, out centerY);
+        /// <summary>The native preview of a building at the hit point: null when it can be placed, else
+        /// the reason. Either way `uses` names the grading and forest clearing the footprint lies on,
+        /// which the placement must send.</summary>
+        public static string PlacementRefusal(BuildingDefinition building, Vector3 hit, out float centerY, out Uses uses)
+        {
+            string refusal = InternalCalls.Construction_GetPlacementQuote(building.Reference, building.Cost, hit.X, hit.Z, out centerY,
+                                                                          out ulong terrain, out ulong forest);
+            uses = new Uses { TerrainSource = terrain, ForestSource = forest };
+            return refusal;
+        }
 
-        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, ulong replacement = 0) =>
-            GameCommands.Submit(replacement == 0 ? "Kestrel.PlaceBuilding" : "Kestrel.ModifyBuilding", new Placement
+        /// <summary>Places a building at the hit point, or replaces `replacement` with it, relying on `uses`
+        /// (from <see cref="PlacementRefusal"/>), so the module checks the dependencies the tool sent.</summary>
+        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, Uses uses, ulong replacement = 0)
+        {
+            var placement = new Placement
             {
-                Definition = building.Reference, Object = replacement, X = hit.X, Z = hit.Z, QuotedCost = building.Cost
-            });
+                Definition = building.Reference, Object = replacement, Support = uses.Support, TerrainSource = uses.TerrainSource,
+                ForestSource = uses.ForestSource, QuotedCost = building.Cost, Kind = (uint)Kind.Building, PointCount = 1,
+                Points = new float[MaxShapePoints * 2]
+            };
+            placement.Points[0] = hit.X;
+            placement.Points[1] = hit.Z;
+            return GameCommands.Submit(replacement == 0 ? "Kestrel.PlaceConstruction" : "Kestrel.ModifyConstruction", placement);
+        }
 
         public static CommandReceipt Undo(ulong id) => GameCommands.Submit("Kestrel.UndoConstruction", id);
         public static CommandReceipt Redo() => GameCommands.Submit("Kestrel.RedoConstruction", 0UL);
@@ -53,13 +93,13 @@ namespace Kestrel
 
     internal sealed class ConstructionView
     {
-        private const string Buildings = "Kestrel.Buildings";
+        private const string Buildings = "Kestrel.ConstructionRecords";
         private const string History = "Kestrel.ConstructionHistory";
         private ulong[] m_Ids, m_Definitions, m_BuiltAt;
         private Vector3[] m_Centers, m_Sizes;
         private long[] m_Paid;
-        private uint[] m_Lifecycle, m_Closures;
-        private uint[] m_Undo, m_Redo;
+        private uint[] m_Kinds, m_Lifecycle, m_Closures;
+        private uint[] m_Undo, m_Undoable, m_Redo;
         private ulong m_HistoryVersion;
         private readonly Dictionary<ulong, string> m_Names = new Dictionary<ulong, string>();
         private ulong m_CatalogGeneration;
@@ -68,6 +108,9 @@ namespace Kestrel
         public long Version { get; private set; }
         private ulong m_BuildingVersion;
         public uint Undo => m_Undo?[0] ?? 0;
+        /// <summary>The undo steps that can still be undone: never opened, nothing relies on them.
+        /// What the status line counts.</summary>
+        public uint Undoable => m_Undoable?[0] ?? 0;
         public uint Redo => m_Redo?[0] ?? 0;
 
         public void Refresh(BuildToolCatalog catalog)
@@ -77,6 +120,7 @@ namespace Kestrel
             {
                 m_BuildingVersion = version;
                 m_Count = GameState.ReadColumn(Buildings, "Id", ref m_Ids);
+                m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Kind", ref m_Kinds));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "DefinitionKey", ref m_Definitions));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Center", ref m_Centers));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Size", ref m_Sizes));
@@ -92,6 +136,8 @@ namespace Kestrel
                 m_HistoryVersion = history;
                 if (GameState.ReadColumn(History, "Undo", ref m_Undo) == 0)
                     m_Undo = null;
+                if (GameState.ReadColumn(History, "Undoable", ref m_Undoable) == 0)
+                    m_Undoable = null;
                 if (GameState.ReadColumn(History, "Redo", ref m_Redo) == 0)
                     m_Redo = null;
             }
@@ -106,11 +152,25 @@ namespace Kestrel
             }
         }
 
+        private static string KindName(uint kind)
+        {
+            switch ((ConstructionCommands.Kind)kind)
+            {
+                case ConstructionCommands.Kind.Lift: return "Lift";
+                case ConstructionCommands.Kind.Trail: return "Trail";
+                case ConstructionCommands.Kind.Grade: return "Grading";
+                case ConstructionCommands.Kind.Clear: return "Forest clearing";
+                default: return "Building";
+            }
+        }
+
         public IEnumerable<BuildingRecord> Records()
         {
             for (int i = 0; i < m_Count; ++i)
             {
-                string name = m_Names.TryGetValue(m_Definitions[i], out string label) ? label : "Building";
+                // Buildings are named from the catalog; the other kinds have no tool or
+                // catalog yet (#1741, #1742) and are named by their kind.
+                string name = m_Names.TryGetValue(m_Definitions[i], out string label) ? label : KindName(m_Kinds[i]);
                 yield return new BuildingRecord(m_Ids[i], name, m_Paid[i], m_Centers[i], m_Sizes[i], m_Lifecycle[i], m_Closures[i], m_BuiltAt[i]);
             }
         }

@@ -31,6 +31,8 @@ namespace Kestrel::Content
     // The definition types and the ID prefix each one's IDs start with.
     inline constexpr std::string_view kBuilding = "Building";
     inline constexpr std::string_view kLiftType = "LiftType";
+    // Construction works priced by size: trails, grading and forest clearing (#1990).
+    inline constexpr std::string_view kWork = "Work";
     inline constexpr std::string_view kPisteRule = "PisteRule";
     inline constexpr std::string_view kTechNode = "TechNode";
     inline constexpr std::string_view kClimateMonth = "ClimateMonth";
