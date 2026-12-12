@@ -102,7 +102,9 @@ reason the job is worth its minutes:
    NVIDIA. Re-test on the next Mesa bump and drop the exclusion when it passes.
 
 **The scene step is not launch-bound, and it has a budget.** Suites that render real scenes on
-`vulkan_scene_filter.txt` are fill-bound on lavapipe like the GL job. When the Drift island and
+`vulkan_scene_filter.txt` are bound by lavapipe's CPU work, and much of it is geometry: it shades
+vertices and tessellation on the CPU. Before cutting a slow one, profile it and test its frames for
+convergence ([lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md](lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md)). When the Drift island and
 terrain-shadow suites joined it (#1724) they took ~65 of the step's 90 minutes (DriftEveryIslandPaths
 21, TerrainShadowFromChunks 15, DriftIslandPaths 14, TerrainShadowUntessellated 9; PR #1761's run)
 and the job hit GitHub's 6-hour limit with cases unrun. They moved to the hardware-only ctest entry

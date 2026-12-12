@@ -569,11 +569,14 @@ jobs:
       # Keep the groom suite in this process. Its Forward case after the other
       # raster paths exercises scene and pipeline state across scene changes (#1666).
       #
-      # 150 MINUTES, sized like the step above (#1705): 8.9 min on a fast
-      # nightly, 63-67 min on slow PR runners, and 74 min when PR #1722's run
-      # was cancelled partway through its last groom case. This step scales
-      # worse than the Vulkan one (7.6x against 4.8x on run 44033238325), so
-      # the ~10x runner lands near 90-100 min, past the old 90-minute cap.
+      # 150 MINUTES, measured on this step's own runs (#1905). The same 310
+      # cases took 76.6 min (nightly 2026-12-09) and 128.0 min (2026-12-10);
+      # on 2026-12-12 the runner was ~3x slower than on 12-10 and the limit
+      # stopped the step after 84 of them, before gtest wrote its report.
+      # Runner speed moves this step ~3x from night to night, so the suite
+      # has to sit far under the limit. #1905 cut the frames lavapipe spent on
+      # work no assertion reads; before adding a scene suite to the filter,
+      # time it on lavapipe (docs/agent-rules/lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md).
       - name: Run the scene suite on the windowless Vulkan context (lavapipe)
         if: ${{ !cancelled() }}
         working-directory: OloEditor
