@@ -125,11 +125,17 @@ class ShardFilesTest(unittest.TestCase):
         self.assertEqual(loads, [400, 551])
 
     def test_a_together_group_out_of_run_order_or_missing_fails(self):
-        doc = {'secondsPerSuite': WEIGHTS, 'together': [['EmptyScene', 'MultiViewFoliage']]}
+        doc = {'secondsPerSuite': WEIGHTS, 'together': [['FoliageStableOrder', 'MultiViewFoliage']]}
         (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
         code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
         self.assertEqual(code, 1)
-        self.assertIn('runs them in another order', err)
+        self.assertIn('they run in another order', err)
+        # Members in order, but another suite runs between them.
+        doc['together'] = [['MultiViewFoliage', 'AllPaths/HullFoamEvidenceTest']]
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 1)
+        self.assertIn('other suites run between them: FoliageStableOrder', err)
         doc['together'] = [['MultiViewFoliage', 'NoSuchSuite']]
         (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
         code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)

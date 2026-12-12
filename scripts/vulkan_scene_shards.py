@@ -14,9 +14,10 @@ run in several jobs, and this script decides which suites each one runs:
         -> exits non-zero unless the shard's own listing is exactly its suites' cases
 
 A suite is never split: its cases run in one process, in their order. Suites the weights
-file lists `together` share a shard: the groom suite measures the light after the
-process has rendered Forward, Forward+ and Deferred (#1666), so it keeps the suites that
-render them before it. Groups go to the least-loaded shard, heaviest first, by the
+file lists `together` share a shard, as one unbroken run of the listing: the groom suite
+measures the light after the process has rendered Forward, Forward+ and Deferred
+(#1666), so it keeps the shadow-atlas suites whose Forward and clustered cases run just
+before it. Groups go to the least-loaded shard, heaviest first, by the
 measured seconds in the weights file. A suite with no weight fails the gate: a heavy
 suite counted at a default could push a shard past its time limit unnoticed. Every job computes the
 same partition from the same listing and weights, so each suite lands in exactly one
@@ -53,8 +54,10 @@ def parse_listing(text):
 
 
 def check_groups(suites, groups):
-    """Problems with the `together` groups: a member the listing lacks, or members out of
-    the order the group names them in (the listing order is the run order)."""
+    """Problems with the `together` groups: a member the listing lacks, or members that are
+    not one unbroken run in the order the group names them (the listing order is the run
+    order). A suite running between two members would go wherever its weight sends it,
+    and the later members would then run after a different history."""
     order = list(suites)
     problems = []
     for group in groups:
@@ -63,8 +66,10 @@ def check_groups(suites, groups):
             problems.append(f'together group {group}: not in the scene filter: {", ".join(missing)}')
             continue
         positions = [order.index(suite) for suite in group]
-        if positions != sorted(positions):
-            problems.append(f'together group {group}: the filter runs them in another order')
+        if positions != list(range(positions[0], positions[0] + len(group))):
+            between = [order[index] for index in range(min(positions), max(positions) + 1) if order[index] not in group]
+            detail = f'other suites run between them: {", ".join(between)}' if between else 'they run in another order'
+            problems.append(f'together group {group}: not one unbroken run in the filter; {detail}')
     return problems
 
 
