@@ -18,7 +18,8 @@ scale blockout. The fixture isolates terrain from weather, guests and forest.
 On an idle Radeon runner dispatch the branch with
 `gh workflow run gpu-conformance-amd.yml --ref <branch> -f mountain_benchmark=true`.
 The manual entry runs the visual tests, then three fresh-process pairs in alternating
-order. The control keeps the station, sky, light and camera motion and removes the
+order. Use separate dispatches for the crowd and mountain benchmarks so each
+runs its own visual matrix. The control keeps the station, sky, light and camera motion and removes the
 terrain entity. The five cuts each warm for 96 frames before 180 measured frames.
 Run `python scripts/perf/report-mountain.py <capture-folder>` on the folder containing
 `control-0` and `terrain-0` through pair 2 from the `mountain-benchmark-amd` artifact.
