@@ -14,7 +14,9 @@ namespace OloEngine
 
 		public bool Accepted => Reason == null;
 
-		internal CommandReceipt(ulong id, string reason)
+		/// <summary>A receipt as the queue returns it. Scripts receive these from <see cref="GameCommands.Submit{T}"/>;
+		/// constructing one is for tests and for adapters that follow another queue's ids.</summary>
+		public CommandReceipt(ulong id, string reason)
 		{
 			Id = id;
 			Reason = reason;

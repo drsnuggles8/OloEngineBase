@@ -242,6 +242,8 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-13 | Accepted; owner decision 2026-12-09, delivered by #1993 | [D-13](gameplay/time-and-history.md#d-13) |
 | D-14 | Accepted; owner decision 2026-12-09 | [D-14](validation/production-checkpoints.md#d-14) |
 | D-15 | Accepted; owner decision 2026-12-09, owed by #1733 | [D-15](gameplay/geography.md#d-15) |
+| D-16 | Accepted for now; owner decision 2026-12-11, judged at the CP1 playtest | [D-16](experience/UX.md#d-16) |
+| D-17 | Accepted; owner decision 2026-12-11, settles #2008 | [D-17](experience/UX.md#d-17) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 

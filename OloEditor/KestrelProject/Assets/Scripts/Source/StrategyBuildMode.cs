@@ -24,8 +24,9 @@ namespace Kestrel
         // once a second so an edited definition reaches the tools as it reaches the
         // fingerprint, and before every click or redo that pays.
         private const float ContentCheckSeconds = 1.0f;
-        // Research (#1752) decides which buildings are offered; an unlock reaches the
-        // tools on the next frame, not the next content check.
+        // Research (#1752) decides which buildings are offered, through the build menu's
+        // IBuildAvailability seam; an unlock reaches the tools on the next frame, not the
+        // next content check.
         private readonly ResearchAvailability m_Availability = new ResearchAvailability();
         private readonly BuildToolCatalog m_Catalog;
         private ulong m_SeenUnlocks;
@@ -33,9 +34,12 @@ namespace Kestrel
         private string m_LoggedProblem;
 
         private readonly ConstructionView m_Construction = new ConstructionView();
-        private ulong m_Pending;
-        private string m_Completion;
-        private string m_CommandMessage;
+        // The construction command in flight; its outcome is the status line's message.
+        private readonly BuildRequest m_Request = new BuildRequest();
+        // A hint from the build mode itself ("Select a building ..."), shown instead of the outcome.
+        private string m_Hint;
+        // The placed building the request in flight concerns, or 0.
+        private ulong m_RequestSubject;
         private StrategyCamera m_Camera;
 
         private Entity m_Terrain, m_Ghost;
@@ -47,6 +51,35 @@ namespace Kestrel
 
         /// <summary>True while a building tool is selected: a click places, not selects.</summary>
         public bool IsToolActive => m_Catalog.Selected >= 0;
+
+        // What the build menu (KestrelBuildDock) reads: the offered buildings, the
+        // availability they were filtered by, the construction register, and the outcome
+        // of the last construction command in words.
+        internal BuildToolCatalog Catalog => m_Catalog;
+        internal IBuildAvailability Availability => m_Availability;
+        internal ConstructionView Construction => m_Construction;
+        public string LastCommandMessage => m_Hint ?? m_Request.Message;
+
+        /// <summary>Each placed building's last refused command, by building ID: the module's
+        /// reason, for that building's row in the menu's Built tab.</summary>
+        internal IReadOnlyDictionary<ulong, string> Refusals => m_Refusals;
+
+        /// <summary>Changes whenever a refusal is recorded or cleared.</summary>
+        internal int RefusalsVersion { get; private set; }
+
+        private readonly Dictionary<ulong, string> m_Refusals = new Dictionary<ulong, string>();
+
+        /// <summary>Select the building tool for this content ID, as the build menu does. A click on
+        /// the map then submits the placement. False when the building is not offered.</summary>
+        public bool SelectBuilding(string definitionId)
+        {
+            RefreshBuildingsIfStale();
+            if (!m_Catalog.Select(definitionId))
+                return false;
+            // A hint about choosing a tool no longer applies once one is chosen.
+            m_Hint = null;
+            return true;
+        }
 
         /// <summary>Counts this script's ticks, so another script can tell whether
         /// this one has already run in the current tick.</summary>
@@ -78,7 +111,13 @@ namespace Kestrel
         private void LogCatalogProblem()
         {
             if (m_Catalog.Problem != null && m_Catalog.Problem != m_LoggedProblem)
-                Debug.LogError($"[Kestrel] The build mode has no buildings to place: {m_Catalog.Problem}");
+            {
+                // Everything locked by research is how a game can start, not a fault.
+                if (m_Catalog.AllLocked)
+                    Debug.Log($"[Kestrel] The build mode has nothing unlocked to place yet: {m_Catalog.Problem}");
+                else
+                    Debug.LogError($"[Kestrel] The build mode has no buildings to place: {m_Catalog.Problem}");
+            }
             m_LoggedProblem = m_Catalog.Problem;
         }
 
@@ -95,6 +134,8 @@ namespace Kestrel
 
         private void RefreshBuildingsWhenContentChanges(float dt)
         {
+            // An unlock reaches the tools and the menu on the next frame: the
+            // availability's revision is one cheap read.
             if (m_Availability.Revision != m_SeenUnlocks)
             {
                 m_SeenUnlocks = m_Availability.Revision;
@@ -110,7 +151,11 @@ namespace Kestrel
         private void OnUpdate(float dt)
         {
             ++UpdateCount;
-            PollCommand();
+            if (m_Request.Poll())
+            {
+                m_Hint = null;
+                NoteOutcome();
+            }
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = m_Catalog.Selected >= 0;
@@ -136,7 +181,7 @@ namespace Kestrel
             else
                 HideGhost();
 
-            string status = $"Undo {m_Construction.Undo}   Redo {m_Construction.Redo}   {m_CommandMessage}\n{detail}";
+            string status = $"Undo {m_Construction.Undo}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
             if (m_Status != null && status != m_LastStatus)
             {
                 m_Status.Text = status;
@@ -184,21 +229,21 @@ namespace Kestrel
             }
             if ((pressed & EscapeBit) != 0)
                 m_Catalog.Cancel();
-            if (m_Pending != 0)
+            if (m_Request.IsPending)
                 return;
             ulong selected = m_Hud?.SelectedBuildingId ?? 0;
             if ((pressed & UndoBit) != 0)
-                Track(ConstructionCommands.Undo(IsToolActive ? 0 : selected), "Construction undone");
+                Track(ConstructionCommands.Undo(IsToolActive ? 0 : selected), "Construction undone", IsToolActive ? 0 : selected);
             else if ((pressed & RedoBit) != 0)
                 Track(ConstructionCommands.Redo(), "Construction redone at current price");
             else if ((pressed & TestBit) != 0)
-                Track(ConstructionCommands.Test(selected), "Test run started");
+                Track(ConstructionCommands.Test(selected), "Test run started", selected);
             else if ((pressed & OpenBit) != 0)
-                Track(ConstructionCommands.Open(selected), "Building opened");
+                Track(ConstructionCommands.Open(selected), "Building opened", selected);
             else if ((pressed & CloseBit) != 0)
-                Track(ConstructionCommands.Close(selected), "Building closed");
+                Track(ConstructionCommands.Close(selected), "Building closed", selected);
             else if ((pressed & DemolishBit) != 0)
-                Track(ConstructionCommands.Demolish(selected), "Building demolished");
+                Track(ConstructionCommands.Demolish(selected), "Building demolished", selected);
             else if ((pressed & ModifyBit) != 0)
                 ModifySelected(selected);
         }
@@ -208,40 +253,45 @@ namespace Kestrel
             RefreshBuildingsIfStale();
             if (m_Catalog.SelectedBuilding == null || selected == 0)
             {
-                m_CommandMessage = "Select a building and a replacement tool";
+                m_Hint = "Select a building and a replacement tool";
                 return;
             }
             foreach (BuildingRecord record in m_Construction.Records())
             {
                 if (record.Id != selected)
                     continue;
-                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, selected), "Building modified");
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, selected), "Building modified", selected);
                 return;
             }
-            m_CommandMessage = "Select a building to modify";
+            m_Hint = "Select a building to modify";
         }
 
-        private void Track(CommandReceipt receipt, string completion)
+        private void Track(CommandReceipt receipt, string completion, ulong subject = 0)
         {
-            m_Pending = receipt.Id;
-            m_Completion = completion;
-            m_CommandMessage = receipt.Reason ?? "Construction command queued";
+            if (!m_Request.Track(receipt, completion))
+                return;
+            m_RequestSubject = subject;
+            m_Hint = null;
+            // A refusal at submission is an outcome already.
+            if (m_Request.State == BuildRequestState.Refused)
+                NoteOutcome();
         }
 
-        private void PollCommand()
+        // The Built tab's refusal per building: a refused command about a building records
+        // its reason there, and a later applied command about the same building clears it.
+        private void NoteOutcome()
         {
-            if (m_Pending == 0)
+            if (m_RequestSubject == 0)
                 return;
-            CommandStatus outcome = GameCommands.GetStatus(m_Pending);
-            if (outcome == CommandStatus.Queued)
-                return;
-            m_CommandMessage = outcome switch
+            if (m_Request.State == BuildRequestState.Refused)
             {
-                CommandStatus.Applied => m_Completion,
-                CommandStatus.Refused => GameCommands.GetRefusalReason(m_Pending),
-                _ => "Construction command outcome is unavailable"
-            };
-            m_Pending = 0;
+                m_Refusals[m_RequestSubject] = m_Request.Message;
+                ++RefusalsVersion;
+            }
+            else if (m_Request.State == BuildRequestState.Applied && m_Refusals.Remove(m_RequestSubject))
+            {
+                ++RefusalsVersion;
+            }
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)
@@ -257,7 +307,7 @@ namespace Kestrel
 
             Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
             Vector3 absoluteHit = hit.Position + worldOrigin;
-            if (confirm && m_Pending == 0)
+            if (confirm && !m_Request.IsPending)
             {
                 RefreshBuildingsIfStale();
                 definition = m_Catalog.SelectedBuilding;

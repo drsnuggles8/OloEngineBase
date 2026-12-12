@@ -383,7 +383,20 @@ TEST_F(WeaponImpactUsesGameplayDamageTest, ImpactPublishesReactionAndAlertsTheTa
     const auto decals = GetScene().GetAllEntitiesWith<ImpactDecalComponent, DecalComponent>();
     EXPECT_EQ(std::ranges::distance(decals), 1);
     for (const auto decal : decals)
+    {
         EXPECT_TRUE(GetScene().IsRuntimeOwned(Entity{ decal, GetScene() })) << "a save must never restore a decal (#1712)";
+        // A decal projects along its local +Y: that axis must be the hit normal, or
+        // the decal's NormalAngleThreshold rejects the very surface it marks.
+        const glm::vec3 axis = glm::normalize(glm::vec3(GetScene().ComputeWorldTransform(Entity{ decal, GetScene() })[1]));
+        EXPECT_GT(glm::dot(axis, hit.m_Normal), 0.999f) << "the impact decal projects across the surface, not onto it";
+        const auto& size = Entity{ decal, GetScene() }.GetComponent<DecalComponent>().m_Size;
+        EXPECT_LT(size.y, size.x) << "the impact decal's box is thin along its projection axis";
+        // Fade is in normalised box units: at or above 0.5 no texel reaches full alpha,
+        // and the decal shaders discard what falls under 0.001 (the old 15 hid it).
+        const f32 fade = Entity{ decal, GetScene() }.GetComponent<DecalComponent>().m_FadeDistance;
+        EXPECT_GT(fade, 0.0f);
+        EXPECT_LT(fade, 0.5f) << "a fade this wide leaves the impact invisible";
+    }
 
     CombatSystem::OnUpdate(&GetScene(), nullptr, 8.1f);
     EXPECT_TRUE(GetScene().GetAllEntitiesWith<ImpactDecalComponent>().empty());

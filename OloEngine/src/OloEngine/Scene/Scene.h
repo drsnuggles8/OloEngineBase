@@ -64,6 +64,7 @@ namespace OloEngine
     class Material;
     class MaterialOverrideCache;
     class Skeleton;
+    class Texture2D;
     class Prefab;
     class JoltScene;
     class FluidWorld;
@@ -120,7 +121,9 @@ namespace OloEngine
             CreateEntity,
             InstantiatePrefab,
             CreateBuildBox,
-            DestroyEntity
+            DestroyEntity,
+            // Show (m_Texture set) or hide the terrain data overlay on terrain m_EntityID.
+            SetTerrainOverlay
         };
 
         Kind m_Kind = Kind::CreateEntity;
@@ -134,9 +137,15 @@ namespace OloEngine
         glm::vec3 m_Scale{ 1.0f };
         glm::vec4 m_Color{ 1.0f };
         bool m_RuntimeOwned = false;
+        // SetTerrainOverlay: the uploaded overlay image (null hides it) and the
+        // presentation (normal threshold, height margin, brightness).
+        Ref<Texture2D> m_Texture;
+        glm::vec3 m_OverlaySettings{ 0.0f };
     };
 
-    // Commands own only independent string storage and scalar transform/ID fields.
+    // Commands own independent string storage, scalar transform/ID fields and, for
+    // SetTerrainOverlay, one Ref<Texture2D>: an intrusive count on the texture, which
+    // a bitwise move carries along (Ref's own TIsTriviallyRelocatable says so).
     template<>
     struct TIsTriviallyRelocatable<ScenePendingEntityCommand>
     {
@@ -148,7 +157,9 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_RotationEuler)> &&
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_Scale)> &&
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_Color)> &&
-                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_RuntimeOwned)>;
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_RuntimeOwned)> &&
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_Texture)> &&
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_OverlaySettings)>;
     };
 
     // Marks an entity that a runtime system builds and rebuilds by itself: the
@@ -247,6 +258,12 @@ namespace OloEngine
         [[nodiscard]] UUID ScriptCreateBuildBox(UUID id, std::string_view name, const glm::vec3& position,
                                                 const glm::vec3& size, const glm::vec4& color, bool runtimeOwned = false);
         void ScriptDestroyEntity(UUID entityID);
+        // Game-thread request to show `texture` as the terrain data overlay on the
+        // terrain `terrainID`, or to hide it (null texture), at the next drain
+        // (TerrainDataOverlay.h). The overlay entity is a structural change, so a
+        // script never makes it inline. `settings` is (normal threshold, height
+        // margin, brightness).
+        void ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const glm::vec3& settings);
 
         // Apply every queued command, in request order. Safe to call with an
         // empty queue (the common case — one cheap flag read). Re-entrant calls

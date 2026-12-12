@@ -1190,6 +1190,11 @@ namespace OloEngine
 
     void VulkanTexture2D::SetData(void* data, u32 size)
     {
+        (void)TrySetData(data, size);
+    }
+
+    bool VulkanTexture2D::TrySetData(void* data, u32 size)
+    {
         OLO_PROFILE_FUNCTION();
 
         const u32 nativeBpp = VulkanUpload::EngineFormatClientBpp(m_Specification.Format);
@@ -1197,7 +1202,7 @@ namespace OloEngine
         {
             OLO_CORE_ERROR("VulkanTexture2D::SetData: format {} has no client-upload path",
                            static_cast<u32>(m_Specification.Format));
-            return;
+            return false;
         }
         // Half-float formats take f32 per channel from the caller (the GL
         // facade contract — see EngineFormatClientIsF32ToHalf) — the client
@@ -1210,16 +1215,21 @@ namespace OloEngine
         {
             OLO_CORE_ERROR("VulkanTexture2D::SetData: got {} bytes, expected {} — dropping the upload", size,
                            expected);
-            return;
+            return false;
         }
 
+        bool uploaded = false;
         if (f32Client)
         {
             const TArray64<u16> halves = PackF32ClientToHalf(data, expected / sizeof(f32));
-            m_IsLoaded = UploadPixels(halves.GetData(), halves.Num() * sizeof(u16)) || m_IsLoaded;
-            return;
+            uploaded = UploadPixels(halves.GetData(), halves.Num() * sizeof(u16));
         }
-        m_IsLoaded = UploadPixels(data, size) || m_IsLoaded;
+        else
+        {
+            uploaded = UploadPixels(data, size);
+        }
+        m_IsLoaded = uploaded || m_IsLoaded;
+        return uploaded;
     }
 
     void VulkanTexture2D::RegenerateMips()

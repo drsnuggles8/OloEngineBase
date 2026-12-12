@@ -16,6 +16,8 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Renderer/Texture.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
 #include "OloEngine/Video/VideoSystem.h"
@@ -4351,6 +4353,84 @@ namespace OloEngine
         return ScriptEngine::CreateString(scene->GetGameState().Commands.GetOutcome(id).Reason.c_str());
     }
 
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    // Terrain data overlay (issue #1754) /////////////////////////////////////////////////////
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Presentation only: a game hands over a class field it computed from its own
+    // state and the legend's colours and patterns; the engine bakes it and uploads
+    // the texture here, and the scene places the decal at its next structural drain
+    // (a script never makes a registry change inline, script-structural-command-
+    // safe-point.md). The overlay is a runtime-owned decal under the terrain, never
+    // saved and never read by a simulation.
+
+    // Null when queued, the reason otherwise.
+    static MonoString* TerrainOverlay_Show(u64 terrainID, MonoArray* classes, u32 width, u32 height, MonoArray* colors, MonoArray* patterns)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return ScriptEngine::CreateString("no scene is running");
+        const auto terrain = scene->TryGetEntityWithUUID(UUID(terrainID));
+        if (!terrain || !terrain->HasComponent<TerrainComponent>())
+            return ScriptEngine::CreateString("the entity is not a terrain");
+        if (!classes || !colors || !patterns)
+            return ScriptEngine::CreateString("the field or the legend is null");
+        const auto cells = static_cast<sizet>(mono_array_length(classes));
+        if (width == 0 || height == 0 || cells != static_cast<sizet>(width) * height)
+            return ScriptEngine::CreateString("the field does not hold width x height classes");
+        const auto classCount = static_cast<sizet>(mono_array_length(patterns));
+        if (classCount > kTerrainOverlayMaxClasses || static_cast<sizet>(mono_array_length(colors)) != classCount * 3)
+            return ScriptEngine::CreateString("the legend needs one pattern and three colour channels per class, at most 64 classes");
+
+        TerrainOverlayField field;
+        field.Width = width;
+        field.Height = height;
+        field.Classes.SetNumUninitialized(static_cast<i32>(cells));
+        std::memcpy(field.Classes.GetData(), mono_array_addr_with_size(classes, 1, 0), cells);
+
+        TerrainOverlayLegend legend;
+        const auto* rgb = reinterpret_cast<const f32*>(mono_array_addr_with_size(colors, sizeof(f32), 0));
+        const auto* kinds = reinterpret_cast<const u8*>(mono_array_addr_with_size(patterns, 1, 0));
+        for (sizet i = 0; i < classCount; ++i)
+        {
+            const glm::vec3 color(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+            if (!std::isfinite(color.r) || !std::isfinite(color.g) || !std::isfinite(color.b))
+                return ScriptEngine::CreateString("a legend colour is not finite");
+            if (kinds[i] >= static_cast<u8>(TerrainOverlayPattern::Count))
+                return ScriptEngine::CreateString("a legend pattern is unknown");
+            legend.Classes.Add({ FString(), color, static_cast<TerrainOverlayPattern>(kinds[i]) });
+        }
+        // Everything the drain would refuse is refused here, with its reason; what is
+        // left (the terrain removed before the drain) is what IsShown reports.
+        const TerrainOverlayPresentation presentation;
+        std::string reason;
+        if (!CanPlaceTerrainOverlay(*terrain, presentation, reason))
+            return ScriptEngine::CreateString(reason.c_str());
+        const TerrainOverlayImage image = BakeTerrainOverlay(field, legend);
+        if (image.Width == 0)
+            return ScriptEngine::CreateString("the overlay could not be baked");
+        Ref<Texture2D> texture = CreateTerrainOverlayTexture(image, reason);
+        if (!texture)
+            return ScriptEngine::CreateString(reason.c_str());
+        scene->ScriptSetTerrainOverlay(UUID(terrainID), std::move(texture),
+                                       glm::vec3(presentation.NormalThreshold, presentation.HeightMargin, presentation.Brightness));
+        return nullptr;
+    }
+
+    // Queued like Show, so a hide after a show applies after it.
+    static void TerrainOverlay_Hide(u64 terrainID)
+    {
+        if (Scene* scene = ScriptEngine::GetSceneContext())
+            scene->ScriptSetTerrainOverlay(UUID(terrainID), nullptr, glm::vec3(0.0f));
+    }
+
+    static bool TerrainOverlay_IsShown(u64 terrainID)
+    {
+        const Scene* scene = ScriptEngine::GetSceneContext();
+        const auto terrain = scene ? scene->TryGetEntityWithUUID(UUID(terrainID)) : std::nullopt;
+        return terrain && IsTerrainOverlayShown(*scene, *terrain);
+    }
+
     // Content definitions (issue #1843): read-only, project-wide, no scene needed.
     // Results of the GameContent_* getters, mirrored by GameContent.cs, which turns
     // each failure into an exception naming the definition and field.
@@ -5167,6 +5247,9 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(GameCommands_Submit);
         OLO_ADD_INTERNAL_CALL(GameCommands_GetOutcomeStatus);
         OLO_ADD_INTERNAL_CALL(GameCommands_GetOutcomeReason);
+        OLO_ADD_INTERNAL_CALL(TerrainOverlay_Show);
+        OLO_ADD_INTERNAL_CALL(TerrainOverlay_Hide);
+        OLO_ADD_INTERNAL_CALL(TerrainOverlay_IsShown);
         OLO_ADD_INTERNAL_CALL(GameState_GetVersion);
         OLO_ADD_INTERNAL_CALL(GameState_GetRowCount);
         OLO_ADD_INTERNAL_CALL(GameState_ReadColumn);

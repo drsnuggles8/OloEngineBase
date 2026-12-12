@@ -1113,6 +1113,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/GLAttachmentBlendOpinionTest.cpp
 		Rendering/PropertyTests/GLCubeMapSeamlessTest.cpp
 		Rendering/PropertyTests/DecalOITLifecycleEvidenceTest.cpp
+		Rendering/PropertyTests/TerrainDataOverlayEvidenceTest.cpp
 		Rendering/PropertyTests/GPUReadbackStatsEvidenceTest.cpp
 		Rendering/PropertyTests/TestFailureCapture.cpp
 		Rendering/PropertyTests/TestFailureCaptureTest.cpp
@@ -1277,6 +1278,8 @@ add_executable(OloEngine-Tests
 		Terrain/TerrainLayerTextureContractTest.cpp
 		Terrain/TerrainLodMetricTest.cpp
 		Terrain/TerrainShadowLodTest.cpp
+		Terrain/TerrainDataOverlayTest.cpp
+		Rendering/DecalReceiverFacingContractTest.cpp
 		Terrain/TerrainVirtualTextureTest.cpp
 		Terrain/TerrainAuthoringReadbackTest.cpp
 		Terrain/VoxelGreedyMesherTest.cpp
