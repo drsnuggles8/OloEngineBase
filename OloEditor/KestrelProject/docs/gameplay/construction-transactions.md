@@ -71,8 +71,9 @@ A record whose footprint lies on a present grade or clear **relies on it**: the 
 its `TerrainSource` and that clear as its `ForestSource`, exactly, or it is refused with the reason ("The footprint
 lies on graded ground: the placement must name that grading."). A footprint on two gradings, or in two clearings,
 is refused. The preview quote says which records the footprint lies on, and the build tools send them. `Support`
-names any older present record the new one relies on. A grading may not move the ground under a present record it
-does not rely on.
+names any older present record the new one relies on. A grading may not move the ground under a present record it does not rely on,
+nor anywhere under a record a lift runs on: the lift runs as the line it registered, and the towers of #1741 will
+stand along that line, so the conservative rule is to remove the lift before grading under it.
 
 ## Commands
 
