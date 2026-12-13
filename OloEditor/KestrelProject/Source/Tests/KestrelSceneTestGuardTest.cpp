@@ -5,10 +5,14 @@
 // because its body crashed (an SEH exception skips its destructors), would leave
 // every later test of the process on that content. KestrelSceneTest::TearDown
 // restores it and fails the test that leaked it.
+//
+// And the process itself never waits on a modal: an assert in a test logs and
+// carries on instead of parking an unattended run on a dialog (issue #714).
 
 #include "OloEnginePCH.h"
 
 #include "KestrelTestSupport.h"
+#include "OloEngine/Core/Interactivity.h"
 #include "OloEngine/Project/Project.h"
 
 #include <gtest/gtest.h>
@@ -35,5 +39,12 @@ namespace Kestrel::Tests
         ASSERT_NE(Project::GetActive(), project) << "the leak the guard exists for";
         EXPECT_TRUE(RestoreProjectIfChanged(project, assets));
         EXPECT_EQ(Project::GetActive(), project);
+    }
+
+    // Kestrel-Tests runs unattended: without this an OLO_CORE_ASSERT (a TArray
+    // index out of range, say) opens a blocking dialog and the run hangs at ~0% CPU.
+    TEST(KestrelSceneTestGuard, TheTestProcessNeverWaitsOnAModal)
+    {
+        EXPECT_TRUE(IsNonInteractive()) << "KestrelTestMain must call SetNonInteractive(true) before the tests run";
     }
 } // namespace Kestrel::Tests

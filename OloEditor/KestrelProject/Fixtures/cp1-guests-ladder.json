@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "guests-1k", "engine_steps": 1080, "stress": false, "data": { "visitors": 1200, "groups": 4, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 1000 } },
+    { "id": "guests-5k", "engine_steps": 1080, "stress": false, "data": { "visitors": 5750, "groups": 16, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 5000 } },
+    { "id": "guests-10k", "engine_steps": 1080, "stress": false, "data": { "visitors": 11500, "groups": 32, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 10000 } },
+    { "id": "guests-20k", "engine_steps": 1080, "stress": false, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 20000 } },
+    { "id": "guests-50k", "engine_steps": 1080, "stress": true, "data": { "visitors": 57500, "groups": 160, "beginner_percent": 30, "intermediate_percent": 45 } },
+    { "id": "guests-100k", "engine_steps": 1080, "stress": true, "data": { "visitors": 115000, "groups": 320, "beginner_percent": 30, "intermediate_percent": 45 } },
+    { "id": "guests-200k", "engine_steps": 1080, "stress": true, "data": { "visitors": 230000, "groups": 640, "beginner_percent": 30, "intermediate_percent": 45 } }
+  ]
+}

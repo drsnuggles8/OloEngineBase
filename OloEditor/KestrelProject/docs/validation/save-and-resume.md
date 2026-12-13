@@ -18,6 +18,7 @@ Each system saves its component in its own block, and each block also refuses a 
 | Research and unlocks | `KestrelResearchComponent` | 1 | [research](../gameplay/research.md) |
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
 | Lifts | `KestrelLiftsComponent` | 1 | [lifts](../gameplay/lifts.md) |
+| Guests | `KestrelGuestsComponent` | 1 | [guests](../gameplay/guests.md) |
 | Weather | `KestrelWeatherComponent` | 2 | [weather](climate-weather.md) |
 | Geographic reference | `KestrelGeoReferenceComponent` | none of its own | — |
 
@@ -25,7 +26,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 2: construction 5 and ledger 4, #1990) is the version of all those blocks together. It is bumped once per PR that changes any block's layout, adds a block or removes one. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 3: the guest block, #1745; 2 was construction 5 and ledger 4, #1990) is the version of all those blocks together. It is bumped once per PR that changes any block's layout, adds a block or removes one. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;
