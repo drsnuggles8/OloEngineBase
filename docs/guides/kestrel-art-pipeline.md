@@ -1,0 +1,173 @@
+# KESTREL art pipeline: generator to validated asset
+
+Issue [#1930](https://github.com/drsnuggles8/OloEngineBase/issues/1930). Every KESTREL model goes
+the same way: a headless Blender generator writes it, the shared material library textures it,
+saved import settings shape its LOD chain, and a headless validator refuses it if it breaks a
+rule. The engine owns the validator; the game owns the generators, the library, the rules and
+the licence register ([ADR 0027](../adr/0027-kestrel-lives-in-the-engine-repo-as-a-second-project.md)).
+
+| step | where | what |
+|---|---|---|
+| generate | `OloEditor/KestrelProject/Assets/Models/<Kind>/<Name>/build_<name>.py` | Blender in background mode; imports the shared helpers |
+| shared helpers | `OloEditor/KestrelProject/Tools/ArtPipeline/` | `kestrel_art` (builder, export, report), `kestrel_publish` (staged publish with rollback), part kits, `preview.py` |
+| material library | `Tools/ArtPipeline/kestrel_materials.py` → `Assets/Materials/Library/` | seeded tiling PBR sets, each with its import settings |
+| import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |
+| validate | `OloEngine/src/OloEngine/Asset/Validation/` | `AssetValidation::Validate` against `Tools/ArtPipeline/ArtPipeline.yaml` |
+| capture | `KestrelArtCaptureEvidenceTest` | turntable and strategy-distance frames, both backends |
+| licence | `Assets/Credits/Credits.yaml` | the register; pre-commit `kestrel-licence-register` |
+
+## Adding an asset
+
+1. Write `Assets/Models/<Kind>/<Name>/build_<name>.py`. Build parts with `kestrel_art.Builder` in
+   engine space: metres, +Y up, origin at the pivot. Use library materials by name
+   (`kestrel_materials.LIBRARY`); never invent a texture beside the model. Finish with
+   `art.run(__file__, {"<Part>": builder, ...})`.
+2. Run it with Blender 5.3 (the Steam install on the dev box):
+
+   ```powershell
+   blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_<name>.py
+   ```
+
+   It stages every part, prints the budget report, and publishes `<Part>.gltf`, `.bin` and
+   `.gltf.oloimport` next to the generator in one transaction. Generators are deterministic: a
+   rerun without changes publishes nothing.
+3. Write `<Name>.oloassetspec` beside it: one entry per part with its `Kind`, its `Size` (the
+   bounding box in metres) and, for a part that stands on the ground, its `Footprint`
+   `[x0, z0, x1, z1]` (the ground rectangle in its own space that placement reserves). A
+   building's Size is its `Buildings.olocontent` Size, and its Footprint is ±Size/2 in x and z.
+   Add a register entry for the new asset folder (see [the licence register](#the-licence-register)).
+4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
+   asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview, and
+   `--gtest_filter=KestrelArt/KestrelArtCaptureEvidence.*` writes the engine's captures to
+   `OloEditor/assets/tests/visual/KestrelArt_*`.
+5. A building gets its model handle in `Buildings.olocontent` (`Mesh:`) once the editor has
+   registered the file in `AssetRegistry.oar`.
+
+A model that is not generated (a scan, a purchased model) skips step 1 and needs a register
+entry and a `NOTICE` before it is committed.
+
+## What the validator checks
+
+`AssetValidation::Validate` imports each part through the engine's own importer, so it checks
+what the engine sees. Each check fails with the file, the measured value and the limit.
+
+- **Scale and up axis.** The bounding box matches the spec's `Size` within 10 % plus 5 cm, its
+  height is in the kind's range, and no glTF node carries an unapplied scale, whether as TRS
+  `scale` or inside a `matrix`, and no node matrix mirrors (negative determinant). A centimetre
+  export or a Z-up export fails. A skinned mesh is measured in its bind pose, which ignores node
+  transforms, so the node checks are what catch a scaled skeleton or a Z-up rig turned upright
+  above its skeleton: in a skinned file no non-joint node (a wrapper, the armature, the mesh
+  node) and no skeleton root may rotate; joints below the root keep their bind-pose rotations.
+- **Pivot.** `BaseCentre`: origin at the middle of the footprint, base at ground level (a
+  footing may go `MaxBelowGround` deeper). `BaseAnchor`: base at ground, origin inside the
+  footprint at the point the README names (a station's bullwheel axis). `TopAnchor`: origin at
+  the top inside the footprint (a carrier's grip).
+- **Footprint.** Every part of a kind with `RequireFootprint` (towers, stations, buildings)
+  declares a `Footprint`, and everything of it at or below ground level (y ≤ 0.1 m) lies inside
+  that rectangle within 5 cm. The build mode reserves a building's; the lift tool (#1741)
+  reserves its type's corridor along the whole line instead, so a lift part's footprint is not
+  reserved beyond that corridor until the parts are placed (#1744). These models carry no collider: construction refuses overlaps by footprint
+  (`KestrelConstruction`), so the footprint is the only shape to check.
+- **Triangles and LODs.** The triangle budget at LOD 0, and at least `MinLodLevels` levels whose
+  triangle counts fall and errors rise at every step. Auto-LOD parts are measured with
+  `MeshOptimization::BuildAutoLODChain` and the model's saved settings; authored chains (the
+  skier) by `SurfaceDeviation` against LOD 0.
+- **Textures.** Every map exists, is a power of two no larger than `MaxTextureSize`, has saved
+  import settings, and all the part's maps fit `MaxTextureMiB` (block-compressed, with mips). A
+  map embedded in the model (a `data:` URI, a buffer view, any map inside a `.glb`) fails: it
+  can be neither budgeted nor licensed, so store maps as files beside the model.
+- **Licence.** Every file the part consists of (descriptor, buffers, maps, import settings, the
+  spec) resolves to a register entry whose licence is on the allowlist.
+
+## Budgets
+
+`Tools/ArtPipeline/ArtPipeline.yaml` sets them per kind, sized for the slice's GTX 1660 target
+with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
+
+| kind | LOD 0 triangles | largest map | maps | LOD levels | height | pivot |
+|---|---:|---:|---:|---:|---|---|
+| LiftTower | 12,000 | 1024 | 12 MiB | 3 | 2.5–30 m | BaseCentre |
+| LiftCarrier | 3,000 | 1024 | 12 MiB | 2 | 0.3–4 m | TopAnchor |
+| LiftStation | 24,000 | 1024 | 40 MiB | 3 | 1.5–16 m | BaseAnchor |
+| Building | 30,000 | 1024 | 40 MiB | 3 | 0.3–25 m | BaseCentre |
+| Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
+
+Library maps are shared, so a part's map memory is the most it can add, not what it adds: a
+second building with the same materials costs no texture memory.
+
+## Auto-LOD on kit-built models
+
+Generated models are built from many closed pieces (logs, stones, shutters, lattice members).
+Edge collapse cannot take a closed piece below a tetrahedron, so without help their auto-LOD
+chain stopped after a level or two: the hut went 7762 → 5768 triangles and no further. Each
+generated model's import settings turn on `PruneIslands`: a step may then remove whole small
+pieces, smallest first, with the removal counted in the error. The hut's chain is now
+7762 → 3432 → 2016. See `MeshImportSettings.h` and `MeshOptimization::AutoLODSettings`. The
+settings ride on the imported `MeshSource` and in the asset pack (v10), so a packaged game builds
+the chain the validator measured. Buildings that share a model share one chain
+(`KestrelConstruction`'s `AttachSharedLods`).
+
+## The licence register
+
+KESTREL is proprietary, so every file under `OloEditor/KestrelProject/Assets/` must be KESTREL's
+own work or third-party content under a licence that permits commercial distribution. The
+register is part of `Assets/Credits/Credits.yaml`, the file the playtest Credits page reads, so
+the two cannot disagree:
+
+- `Licences:` is the allowlist. Each licence says `Commercial: true` and whether it needs
+  `Attribution`. A non-commercial (NC) licence is refused outright, whatever its `Commercial`
+  field says; the engine validator applies the same rule.
+- `Assets:` maps paths to licences. `Path` is a file or a directory ending in `/`; the longest
+  match wins. Third-party entries name the `Notice` file beside the content and, when the
+  licence needs attribution, the `Credit`: the Subjects of their `Attributions` entries.
+- Every `Attributions` entry must be credited by at least one asset entry.
+- `PerAssetRoots: [Models/]`: below it, no catch-all vouches for a file. Each asset folder (or
+  file) has its own entry, so a downloaded model dropped into a new folder fails both checks
+  until someone registers it under its real licence.
+- `PerFileRoots: [Materials/]`: the material library is one flat folder of shared maps, so a
+  folder entry would vouch for any texture dropped into it. Every file there has an entry naming
+  it, so a new library map from `build_materials.py` needs its entry in the same commit (the hook
+  fails the commit until it has one).
+
+`scripts/check_kestrel_licence_register.py` checks the index on every commit that touches the
+project's assets (and in CI's pre-commit job), after running its own broken fixtures. The engine
+validator reads the same file with the same longest-prefix and per-asset rules.
+
+## An interrupted publish
+
+A publish holds an OS file lock for the whole transaction and any recovery
+(`kestrel_publish.publish_lock`: `msvcrt.locking` on Windows, `fcntl.flock` elsewhere, on one
+file per destination in the system temp directory). A second generator for the same folder
+waits up to two minutes, then stops naming the folder, without touching the first one's files.
+The OS drops the lock when its holder dies, however it dies, so a run that gets the lock knows
+that a `<asset folder>/.kestrel-publish/` it finds was left by a killed publisher (Blender crash,
+a killed process, power loss). It rolls that back first: each file the transaction had replaced
+gets its previous copy, a file it had added is deleted, and the run says so on stderr. The unit tests are
+`Tools/ArtPipeline/test_kestrel_publish.py` (pre-commit `kestrel-publish-tests`).
+
+## Shared textures and the project root
+
+Models reference library maps as `../../../Materials/Library/<Map>.png`. The engine accepts a
+reference whose resolved, canonical path stays inside the model's own folder (the rule before
+#1930) or inside the active project's asset directory (`ModelTexturePath::Resolve`).
+Build Game stages a referenced map at its normalised project path, so packages keep the library
+once, not per model.
+
+## Measured times
+
+Measured on 2026-12-13 on the dev box (Debug editor and test binary, OpenGL):
+
+| loop | time |
+|---|---|
+| a generator change to a validated asset in the editor | **7 s**: the generator 5 s (Blender start-up 4 s, the build 0.8 s), the editor's hot reload 5 s after the edit, the validator 2 s more |
+| cold KESTREL import in a fresh worktree (no `Assets/cache`), the showcase scene with all 22 models | **7 s** from launch to the last model loaded; 5 s warm |
+| the material library | 48 s to rebuild all eleven sets |
+
+## Where it runs
+
+| check | local | CI |
+|---|---|---|
+| licence register | pre-commit | the pre-commit job |
+| validator and its negative controls | `OloEngine-Tests` | every test job (no GPU needed) |
+| captures | `OloEngine-Tests`, both backends | GPU-gated; skipped without a GL 4.6 context |
+| generators | Blender 5.3 on Windows | not run: CI has no Blender; determinism is checked locally by rebuilding |

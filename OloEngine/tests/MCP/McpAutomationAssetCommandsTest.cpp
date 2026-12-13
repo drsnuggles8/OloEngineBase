@@ -20,6 +20,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Debug/DiagnosticsEventLog.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/MeshImportSettings.h"
 #include "OloEngine/Renderer/TextureImportSettings.h"
 #include "UndoRedo/EditorCommand.h"
 #include "TestTempDir.h"
@@ -572,6 +573,39 @@ namespace OloEngine::Automation::Tests
         ASSERT_TRUE(cooked.GenerateMips.has_value());
         EXPECT_FALSE(*cooked.GenerateMips);
         EXPECT_EQ(cooked.AlphaMipChain, TextureImportSettings::AlphaMipChainChoice::Box);
+    }
+
+    // #1930: a model's sidecar holds its auto-LOD settings, which ModelImporter applies.
+    TEST_F(AutomationAssetCommandsTest, AModelsImportSettingsAreItsAutoLodSettings)
+    {
+        Write(m_Project / "Assets" / "Models" / "Hut.gltf", R"({"asset":{"version":"2.0"}})");
+        const Json empty = Success("olo_asset_import_settings", Json{ { "path", "Assets/Models/Hut.gltf" } });
+        EXPECT_FALSE(empty.at("exists").get<bool>());
+        EXPECT_TRUE(empty.at("settings").at("PruneIslands").is_null());
+
+        const Json written = Success("olo_asset_import_settings",
+                                     Json{ { "path", "Assets/Models/Hut.gltf" },
+                                           { "settings", Json{ { "PruneIslands", true }, { "MaxStepError", 0.25 } } } });
+        EXPECT_TRUE(written.at("changed").get<bool>());
+        const Json merged = Success("olo_asset_import_settings",
+                                    Json{ { "path", "Assets/Models/Hut.gltf" }, { "settings", Json{ { "MinTriangleCount", 64 } } } });
+        EXPECT_TRUE(merged.at("settings").at("PruneIslands").get<bool>());
+
+        MeshImportSettings loaded;
+        ASSERT_TRUE(MeshImport::LoadForModel((m_Project / "Assets" / "Models" / "Hut.gltf").generic_string(), loaded))
+            << Read(m_Project / "Assets" / "Models" / "Hut.gltf.oloimport");
+        EXPECT_EQ(loaded.PruneIslands, std::optional<bool>(true));
+        ASSERT_TRUE(loaded.MaxStepError.has_value());
+        EXPECT_FLOAT_EQ(*loaded.MaxStepError, 0.25f);
+        EXPECT_EQ(loaded.MinTriangleCount, std::optional<u32>(64u));
+
+        for (const Json& settings : { Json{ { "Format", "BC7" } }, Json{ { "MaxStepError", -1 } }, Json{ { "PruneIslands", "yes" } },
+                                      Json{ { "MaxStepError", 1e-50 } }, Json{ { "MaxStepError", 1e39 } }, Json{ { "MinTriangleCount", 5000000000LL } } })
+        {
+            const auto refused = Call("olo_asset_import_settings", Json{ { "path", "Assets/Models/Hut.gltf" }, { "settings", settings } });
+            EXPECT_TRUE(refused.Result.IsError) << settings.dump();
+        }
+        EXPECT_TRUE(MeshImport::LoadForModel((m_Project / "Assets" / "Models" / "Hut.gltf").generic_string(), loaded)) << "a refused write leaves the file as it was";
     }
 
     TEST_F(AutomationAssetCommandsTest, ImportSettingsRefuseWhatTheCookWouldReject)

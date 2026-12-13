@@ -38,10 +38,12 @@ The shared preview samples also drive an engine test of the imported graph.
   The animated importer reads the glTF rigs and clips. The project cook packs
   registered meshes and the graph. Build Game stages the scene's glTF sources
   and their buffer and image dependencies alongside the pack for clip playback.
-- Production assets are ready for the shared pilot's scale, budget, LOD and
-  licence checks when the validator lands in #1930. The artist check here
-  measures authored triangle counts and checks authored skin and motion. The
-  #1863 stand-in swap follows shared pilot validation.
+- `Skier.oloassetspec` puts the three bodies through the art pipeline's
+  validator (#1930): scale, pivot, the Character budgets, the authored LOD
+  chain's falling triangles and rising error, and the licence register. See
+  [the pipeline guide](../../../../../../docs/guides/kestrel-art-pipeline.md).
+  The artist check here measures authored triangle counts and checks authored
+  skin and motion. The #1863 stand-in swap follows shared pilot validation.
 
 ## Rebuild and check
 
