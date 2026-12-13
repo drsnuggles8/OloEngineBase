@@ -49,6 +49,7 @@
 #include "OloEngine/Asset/Interchange/MeshImporter.h"
 #include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Renderer/Material.h"
@@ -58,6 +59,7 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -86,6 +88,7 @@
 #include <map>
 #include <numeric>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -859,6 +862,42 @@ namespace OloEngine::Tests
             camera.Translation.z = 440.0f;
             RunFrames(3);
             EXPECT_EQ(bucket.GetCommandCount(), 6u);
+            // The colour pass writes attachment 2 again. Snapshot it between
+            // the two passes and read the copy after submission on both APIs.
+            Ref<Framebuffer> snapshot;
+            bool copied = false;
+            struct RemoveHook
+            {
+                Ref<RenderGraph> Graph;
+                ~RemoveHook()
+                {
+                    if (Graph)
+                        Graph->RemovePostPassHook("FarFieldNormals");
+                }
+            } hook;
+            if (withAO)
+            {
+                FramebufferSpecification spec;
+                spec.Width = 768;
+                spec.Height = 512;
+                spec.Attachments = { FramebufferTextureFormat::RG16F };
+                snapshot = Framebuffer::Create(spec);
+                ASSERT_TRUE(snapshot);
+                hook.Graph = RenderGraphDebugRuntime::GetActiveGraph();
+                ASSERT_TRUE(hook.Graph);
+                const auto saveNormals = [&, width = spec.Width, height = spec.Height](std::string_view pass, RenderGraph&)
+                {
+                    if (pass != "ScenePrepassPass")
+                        return;
+                    const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+                    ASSERT_TRUE(target);
+                    constexpr auto texture = RendererAPI::TextureTargetType::Texture2D;
+                    RenderCommand::CopyImageSubData(target->GetColorAttachmentHandle(2), texture,
+                                                    snapshot->GetColorAttachmentHandle(0), texture, width, height);
+                    copied = true;
+                };
+                hook.Graph->AddPostPassHook("FarFieldNormals", saveNormals);
+            }
             camera.Translation.z = 560.0f;
             config.EnableFarFieldHLOD = false;
             bucket.SetConfig(config);
@@ -868,11 +907,13 @@ namespace OloEngine::Tests
             const bool readControl = ReadbackComposite(before, w, h);
             bucket.SetConfig(saved);
             ASSERT_TRUE(readControl);
-            std::vector<f32> normals;
+            std::vector<u16> normals;
             if (withAO)
             {
                 ASSERT_TRUE(scene->IsForwardScreenSpaceAOProduced());
-                ASSERT_NO_FATAL_FAILURE(ReadNormals(normals, w, h));
+                ASSERT_TRUE(copied);
+                ASSERT_NO_FATAL_FAILURE(ReadNormals(*snapshot, normals, w, h));
+                copied = false;
             }
             RunFrames(5);
             EXPECT_EQ(bucket.GetCommandCount(), 2u);
@@ -885,10 +926,10 @@ namespace OloEngine::Tests
             if (withAO)
             {
                 ASSERT_TRUE(scene->IsForwardScreenSpaceAOProduced());
-                std::vector<f32> merged;
-                ASSERT_NO_FATAL_FAILURE(ReadNormals(merged, w, h));
-                ASSERT_EQ(merged.size(), normals.size());
-                EXPECT_EQ(std::memcmp(normals.data(), merged.data(), normals.size() * sizeof(f32)), 0);
+                ASSERT_TRUE(copied);
+                std::vector<u16> merged;
+                ASSERT_NO_FATAL_FAILURE(ReadNormals(*snapshot, merged, w, h));
+                EXPECT_TRUE(normals == merged);
             }
 
             const bool deferred = path == RenderingPath::Deferred;
@@ -913,15 +954,17 @@ namespace OloEngine::Tests
             EXPECT_EQ(bucket.GetCommandCount(), 6u);
         }
 
-        static void ReadNormals(std::vector<f32>& normals, u32 width, u32 height)
+        static void ReadNormals(const Framebuffer& target, std::vector<u16>& normals, u32 width, u32 height)
         {
-            const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
-            ASSERT_TRUE(target);
+            // RG16Float returns the two raw half-floats per pixel.
             normals.resize(static_cast<sizet>(width) * height * 2);
-            ASSERT_TRUE(RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(2), 0, RHI::Format::RG16Float,
-                                                        normals.size() * sizeof(f32), normals.data()));
-            // (-2,-2) is the clear sentinel. At least the sphere centres must be covered.
-            ASSERT_GT(normals[(static_cast<sizet>(height / 2) * width + width / 2) * 2], -1.5f);
+            ASSERT_TRUE(RenderCommand::ReadTextureImage(target.GetColorAttachmentHandle(0), 0, RHI::Format::RG16Float,
+                                                        normals.size() * sizeof(u16), normals.data()));
+            // The background holds -2, the prepass clear sentinel. The
+            // central sphere instead writes an octahedral normal in [-1,1].
+            constexpr u16 clear = 0xc000;
+            EXPECT_EQ(normals.front(), clear);
+            EXPECT_NE(normals[(static_cast<sizet>(height / 2) * width + width / 2) * 2], clear);
         }
 
         Entity m_Camera;

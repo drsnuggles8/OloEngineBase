@@ -30,7 +30,7 @@
 #include "OloEngine/Renderer/Debug/GPUTimingStatus.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
-#include "OloEngine/Renderer/Passes/CommandBufferRenderPass.h"
+#include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -68,7 +68,7 @@ namespace
         OLO_ENSURE_GPU_OR_SKIP();
         RunFrames(4);
         const auto empty = Benchmark::SnapshotRendererCounters().DrawCalls;
-        auto* pass = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry);
+        auto* pass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
         ASSERT_TRUE(pass);
         auto& bucket = pass->GetCommandBucket();
         const auto config = bucket.GetConfig();
@@ -91,7 +91,7 @@ namespace
         const auto separate = Benchmark::SnapshotRendererCounters().DrawCalls;
         // Every replay contributes one draw in the first arm, two in
         // the second. Fullscreen passes are identical in all three.
-        const u32 replays = Renderer3D::IsDepthPrepassEnabled() ? 2u : 1u;
+        const u32 replays = Renderer3D::IsDepthPrepassEnabled() || pass->IsForwardScreenSpaceAOProduced() ? 2u : 1u;
         EXPECT_EQ(batched, empty + replays);
         EXPECT_EQ(separate, empty + 2u * replays);
         std::cout << "[draw-count] empty=" << empty << " batched=" << batched << " separate=" << separate << '\n';

@@ -83,7 +83,7 @@ namespace OloEngine
     void FarFieldHLOD::BeginView(const CommandBucketConfig& config)
     {
         m_Enabled = config.EnableBatching && config.EnableFarFieldHLOD;
-        m_Candidates.Reset();
+        m_Candidates.Empty(); // reuse the high-water allocation across views
         for (auto it = m_Cache.begin(); it != m_Cache.end();)
         {
             if (it->second.Used)
@@ -101,7 +101,7 @@ namespace OloEngine
 
     void FarFieldHLOD::Clear()
     {
-        m_Candidates.Empty();
+        m_Candidates.Reset();
         m_Cache.clear();
         m_Bytes = 0;
     }
