@@ -44,10 +44,10 @@ namespace OloEngine
         }
     }
 
-    std::optional<f32> TerrainGroundSampler::HeightAt(f32 x, f32 z) const
+    const TerrainGroundSampler::Terrain* TerrainGroundSampler::FindSurface(f32 x, f32 z, glm::vec2& uv) const
     {
         if (!std::isfinite(x) || !std::isfinite(z))
-            return std::nullopt;
+            return nullptr;
         for (const Terrain& terrain : m_Terrains)
         {
             const glm::vec4 local = terrain.InverseWorld * glm::vec4(x, 0.0f, z, 1.0f);
@@ -55,10 +55,35 @@ namespace OloEngine
             const f32 nz = local.z / terrain.SizeZ;
             if (!std::isfinite(nx) || !std::isfinite(nz) || nx < 0.0f || nx > 1.0f || nz < 0.0f || nz > 1.0f)
                 continue;
-            const f32 height = terrain.Data->GetHeightAt(nx, nz) * terrain.HeightScale;
-            const f32 worldY = (terrain.World * glm::vec4(local.x, height, local.z, 1.0f)).y;
+            uv = { nx, nz };
+            return &terrain;
+        }
+        return nullptr;
+    }
+
+    std::optional<f32> TerrainGroundSampler::HeightAt(f32 x, f32 z) const
+    {
+        glm::vec2 uv;
+        if (const auto* terrain = FindSurface(x, z, uv))
+        {
+            const f32 height = terrain->Data->GetHeightAt(uv.x, uv.y) * terrain->HeightScale;
+            const f32 worldY = (terrain->World * glm::vec4(uv.x * terrain->SizeX, height, uv.y * terrain->SizeZ, 1.0f)).y;
             if (std::isfinite(worldY))
                 return worldY;
+        }
+        return std::nullopt;
+    }
+
+    std::optional<f32> TerrainGroundSampler::SlopeDegreesAt(f32 x, f32 z) const
+    {
+        glm::vec2 uv;
+        if (const auto* terrain = FindSurface(x, z, uv))
+        {
+            const glm::vec3 local = terrain->Data->GetNormalAt(uv.x, uv.y, terrain->SizeX, terrain->SizeZ, terrain->HeightScale);
+            const glm::vec3 normal = glm::transpose(glm::mat3(terrain->InverseWorld)) * local;
+            const f32 slope = glm::degrees(std::atan2(std::hypot(normal.x, normal.z), std::abs(normal.y)));
+            if (std::isfinite(slope))
+                return slope;
         }
         return std::nullopt;
     }

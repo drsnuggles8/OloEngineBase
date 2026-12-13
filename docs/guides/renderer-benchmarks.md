@@ -39,6 +39,14 @@ always reproducible by running the scene's `*.hero.yaml` manifest:
 [courtyard-hero.jpg](../images/benchmarks/courtyard-hero.jpg) ·
 [ocean-coast-hero.jpg](../images/benchmarks/ocean-coast-hero.jpg)
 
+## KESTREL mountain performance
+
+The [five strategy views](../../OloEditor/KestrelProject/Benchmarks/README.md) measure
+terrain at 1080p against a terrain-free control. Run the AMD workflow with
+`mountain_benchmark=true` to retain the paired samples, host traces and zoom frames.
+`memory.owners[].gpuPeakBytes` gives the highest simultaneous live and retiring
+backing for a reported owner and lifetime. Peaks can occur at different times.
+
 ## KESTREL crowd performance
 
 Open `KestrelProject/Assets/Scenes/KestrelCrowd.olo` to see the 5,000-member workload.

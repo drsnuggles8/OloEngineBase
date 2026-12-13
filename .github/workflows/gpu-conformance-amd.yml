@@ -53,6 +53,10 @@ on:
     # inputs instead. They default to false and are only settable on a manual
     # dispatch, so a *scheduled* run can never rewrite a baseline.
     inputs:
+      mountain_benchmark:
+        description: 'Measure the five strategy views of Slice Valley on the RX 5600 XT'
+        type: boolean
+        default: false
       crowd_benchmark:
         description: 'Measure the KESTREL crowd on the RX 5600 XT and capture its visual matrix'
         type: boolean
@@ -311,6 +315,14 @@ jobs:
           # .git/config where a later step or a compromised dependency can read
           # it — the same reasoning as Windows.yml's checkout.
           persist-credentials: false
+
+      # Start from a clean workspace even on rejection. The always() steps
+      # below must never pick up results from an earlier dispatch.
+      - name: Require independent benchmark dispatches
+        if: inputs.crowd_benchmark && inputs.mountain_benchmark
+        run: |
+          echo "::error::Select either crowd_benchmark or mountain_benchmark. Each has its own visual matrix."
+          exit 1
 
       # A self-hosted runner has whatever the box happens to have, and the runner
       # user's PATH is NOT the admin's. cmake and ninja were originally pip
@@ -669,6 +681,7 @@ jobs:
           # $OLO_GTEST_FILTER it is only ever data.
           OLO_GTEST_FILTER: ${{ inputs.gtest_filter }}
           OLO_RUN_CROWD_BENCHMARK: ${{ inputs.crowd_benchmark }}
+          OLO_RUN_MOUNTAIN_BENCHMARK: ${{ inputs.mountain_benchmark }}
         run: |
           mkdir -p ../test_results
           # NetworkIntegrationTest is excluded by EVERY other job in this repo
@@ -706,6 +719,9 @@ jobs:
           if [ "$OLO_RUN_CROWD_BENCHMARK" = true ]; then
             export OLO_CROWD_MATRIX=1
             FILTER="${OLO_GTEST_FILTER:-CrowdVisualEvidence.*}"
+          fi
+          if [ "$OLO_RUN_MOUNTAIN_BENCHMARK" = true ]; then
+            FILTER="${OLO_GTEST_FILTER:-AllPaths/MountainTerrainEvidence.*}"
           fi
           case "$FILTER" in
             *-*) FILTER="$FILTER:NetworkIntegrationTest.*" ;;
@@ -751,6 +767,7 @@ jobs:
             --olo-perf-machine=selfhosted-amd-navi10-linux \
             ${{ inputs.golden_rebase && '--olo-golden-rebase' || '' }} \
             ${{ inputs.perf_rebase && '--olo-perf-rebase' || '' }} \
+            ${{ inputs.mountain_benchmark && '--olo-mountain-zoom' || '' }} \
             --gtest_catch_exceptions=1 \
             --olo-rss-report=../test_results/gpu_amd_rss.tsv \
             --gtest_filter="$FILTER" \
@@ -824,6 +841,27 @@ jobs:
               sys.exit(1)
           print("OK - no GPU test was skipped for want of a context.")
           PY
+
+      - name: Measure the native 1080p mountain and its terrain-free control
+        if: github.event_name == 'workflow_dispatch' && inputs.mountain_benchmark
+        working-directory: OloEditor
+        env:
+          MESA_LOADER_DRIVER_OVERRIDE: radeonsi
+        run: |
+          python3 ../scripts/perf/capture-amd-mountain.py
+          python3 ../scripts/perf/report-mountain.py ../test_results/mountain > ../test_results/mountain/report.md
+          cat ../test_results/mountain/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload mountain captures and render-node traces
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.mountain_benchmark
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mountain-benchmark-amd
+          path: |
+            test_results/mountain/
+            OloEditor/assets/tests/visual/Mountain_*.png
+            test_results/gpu_amd.log
+          if-no-files-found: error
 
       - name: Measure the native 1080p KESTREL crowd
         if: github.event_name == 'workflow_dispatch' && inputs.crowd_benchmark

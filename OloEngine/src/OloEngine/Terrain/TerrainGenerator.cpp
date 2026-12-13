@@ -678,6 +678,18 @@ namespace OloEngine
 
         const u32 res = std::clamp(splatmapResolution, 2u, kMaxTerrainResolution);
         material.InitializeCPUSplatmaps(res);
+        RefreshSplatmapRegion(material, data, rules, { worldSizeX, worldSizeZ, heightScale },
+                              { 0, 0, data.GetResolution(), data.GetResolution() });
+        OLO_CORE_INFO("TerrainGenerator: Auto-assigned splatmap ({}x{}, {} rules)", res, res, rules.Num());
+    }
+
+    void TerrainGenerator::RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
+                                                 const TArray<TerrainLayerRule>& rules, glm::vec3 extent, glm::uvec4 bounds)
+    {
+        const u32 res = material.GetSplatmapResolution();
+        const u32 n = data.GetResolution();
+        if (n < 2 || res < 2 || bounds.x >= bounds.z || bounds.y >= bounds.w || bounds.z > n || bounds.w > n)
+            return;
 
         TArray<u8>& splat0 = material.GetSplatmapData(0);
         TArray<u8>& splat1 = material.GetSplatmapData(1);
@@ -687,11 +699,21 @@ namespace OloEngine
             return;
         }
 
+        // Expand in height samples before mapping to the splat grid. A
+        // slope uses two bilinear samples one texel from its centre.
+        const auto toSplat = [n, res](u32 sample)
+        {
+            return static_cast<u32>(u64{ sample } * (res - 1) / (n - 1));
+        };
+        const u32 x0 = toSplat(bounds.x > 2 ? bounds.x - 2 : 0);
+        const u32 z0 = toSplat(bounds.y > 2 ? bounds.y - 2 : 0);
+        const u32 x1 = toSplat(std::min(n - 1, bounds.z + 1)) + 1;
+        const u32 z1 = toSplat(std::min(n - 1, bounds.w + 1)) + 1;
         const f32 invRes = 1.0f / static_cast<f32>(res - 1);
         std::array<f32, MAX_TERRAIN_LAYERS> weights{};
-        for (u32 z = 0; z < res; ++z)
+        for (u32 z = z0; z < z1; ++z)
         {
-            for (u32 x = 0; x < res; ++x)
+            for (u32 x = x0; x < x1; ++x)
             {
                 const f32 nx = static_cast<f32>(x) * invRes;
                 const f32 nz = static_cast<f32>(z) * invRes;
@@ -702,7 +724,7 @@ namespace OloEngine
                 // degrees, so a second spelling of the conversion here would be
                 // a mirror that can drift.
                 const f32 slopeDeg = TerrainData::SampleSlopeDegrees(
-                    data.GetHeightData(), data.GetResolution(), nx, nz, worldSizeX, worldSizeZ, heightScale);
+                    data.GetHeightData(), n, nx, nz, extent.x, extent.y, extent.z);
 
                 EvaluateLayerWeights(h01, slopeDeg, rules, weights);
 
@@ -711,10 +733,8 @@ namespace OloEngine
             }
         }
 
-        material.UploadSplatmapRegion(0, 0, 0, res, res);
-        material.UploadSplatmapRegion(1, 0, 0, res, res);
-
-        OLO_CORE_INFO("TerrainGenerator: Auto-assigned splatmap ({}x{}, {} rules)", res, res, rules.Num());
+        material.UploadSplatmapRegion(0, x0, z0, x1 - x0, z1 - z0);
+        material.UploadSplatmapRegion(1, x0, z0, x1 - x0, z1 - z0);
     }
 
     TArray<TerrainLayer> TerrainGenerator::MakeDefaultLayers()

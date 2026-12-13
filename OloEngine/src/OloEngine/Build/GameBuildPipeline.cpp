@@ -14,6 +14,7 @@
 #include "OloEngine/Project/ProjectSerializer.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/BackendSelection.h"
+#include "OloEngine/Terrain/TerrainData.h"
 
 #include <string_view>
 #include <set>
@@ -967,6 +968,20 @@ namespace OloEngine
             {
                 enqueue({ stored.lexically_normal(), reference.Base, reference.Root, referrer });
             };
+            if (referrer.ends_with(".terrain.json"))
+            {
+                if (const auto recipe = TerrainRecipe::Read(source))
+                {
+                    enqueueSibling(reference.Stored.parent_path() / recipe->Heightmap.filename());
+                    const auto tiles = reference.Stored.parent_path() / recipe->HorizonDirectory.filename();
+                    for (i32 z = -recipe->Radius; z <= recipe->Radius; ++z)
+                        for (i32 x = -recipe->Radius; x <= recipe->Radius; ++x)
+                            if (x != 0 || z != 0)
+                                enqueueSibling(tiles / TerrainRecipe::TileName(x, z));
+                }
+                else
+                    report(referrer + " (invalid terrain recipe)");
+            }
             for (const auto& dependency : ReadContentDependencies(source))
                 enqueueSibling(reference.Stored.parent_path() / std::filesystem::path(dependency));
 

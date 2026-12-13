@@ -20,20 +20,24 @@ Needs Python 3.10+ (standard library only) and the committed crop fetched from G
 
 ## What each step does
 
-1. **Fetch.** Downloads the recipe's tile from the AWS Open Data mirror into `--cache`
+1. **Fetch.** Downloads the recipe's western and eastern tiles from the AWS Open Data mirror into `--cache`
    (`build-cached/dem-cache/`, git-ignored) and checks its SHA-256 against the recipe. A changed
    tile stops the run: new data needs its licence and heights reviewed before the recipe moves.
 2. **Crop.** Runs `KestrelSliceTerrain.CropsTheSourceTile` with `OLO_KESTREL_TERRAIN_SOURCE=<tile>`
    and `OLO_KESTREL_TERRAIN_CROP=write`: the engine reads the cloud-optimised GeoTIFF
    (`ReadGeoTiff`), takes the window of whole posts that covers the import box plus
-   `Crop.MarginPosts` (`CropWindowForBox`), copies those posts (`CropRaster`, no resampling) and
+   `Crops.Gameplay.MarginPosts` (`CropWindowForBox`), copies those posts (`CropRaster`, no resampling) and
    writes them as an uncompressed Float32 GeoTIFF (`WriteGeoTiff`). The window must equal the
-   recipe's `Crop.Window`, so a changed box shows up in review; the test prints the window it
+   recipe's `Crops.Gameplay.Window`, so a changed box shows up in review. The test prints the window it
    computed.
 3. **Import.** Runs `KestrelSliceTerrain.ExportsTheHeightmapFromTheCommittedCrop` with
    `OLO_KESTREL_TERRAIN_EXPORT=1`: the engine importer reprojects, resamples and writes the 16-bit
    height map, so the game's terrain comes from the same code any other game would use. Then it
-   runs `KestrelSliceTerrain.*` to check the result.
+   runs `KestrelSliceTerrain.ImportsTheHorizonFromBothSources` for `Crops.Horizon`.
+   The engine mosaics the two verified rasters before sampling a single curved crop,
+   then writes 48 shared-edge tiles. The [terrain guide](../../docs/guides/terrain-at-scale.md)
+   records the grid and height encoding. `--check` compares every decoded post with
+   a fresh import. `--crop-only` uses just the western source and gameplay window.
 
 `--check` runs `KestrelSliceTerrain.*` with `OLO_KESTREL_TERRAIN_CROP=check` and leaves the terrain
 assets untouched (it may download the tile into the cache): the crop step writes a temporary crop
@@ -49,8 +53,8 @@ test run, without the tile.
    holds the box (its SHA-256, and its `Columns` / `Rows`: 3600 x 3600 below 50° N). The box must
    be at least 200 m on each side: the source checks leave out an edge band (two terrain cells, and
    20 m) and require at least the whole rows and columns of posts the rest must hold.
-2. Run the script with `--crop-only` and copy the window it prints into `Crop.Window`. The crop step
-   trial-imports the crop before writing it, so a `Crop.MarginPosts` too small for the filter's
+2. Run the script with `--crop-only` and copy the window it prints into `Crops.Gameplay.Window`. The crop step
+   trial-imports the crop before writing it, so a `Crops.Gameplay.MarginPosts` too small for the filter's
    reach (Catmull-Rom reads two posts past a node) fails there instead of writing a crop.
 3. Run the script. The import step prints the imported range
    (`[ KESTREL ] imported 1025^2, <min> .. <max> m`) before it normalises; if the recipe's range does

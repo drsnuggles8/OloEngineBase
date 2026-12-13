@@ -31,8 +31,10 @@
 // =============================================================================
 
 #include "Functional/FunctionalTest.h"
+#include "TestTempDir.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Physics3D/JoltShapes.h"
 #include "OloEngine/Physics3D/SceneQueries.h"
@@ -41,6 +43,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <vector>
 
 using namespace OloEngine;
@@ -301,6 +304,81 @@ class TerrainSculptCollisionTest : public FunctionalTest
     Entity m_Terrain;
     std::vector<f32> m_Heights;
 };
+
+TEST_F(TerrainSculptCollisionTest, BothHeadlessEntryPointsPinRecipeHeightsBeforeRendering)
+{
+    for (const bool fixed : { false, true })
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        auto& surface = scene->CreateEntity("Massif").AddComponent<TerrainComponent>();
+        surface.m_HeightmapPath = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) /
+                                   "KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json")
+                                      .string();
+        surface.m_WorldSizeX = surface.m_WorldSizeZ = 10000.0f;
+        surface.m_HeightScale = 1500.0f;
+        surface.m_CollisionEnabled = false;
+        ASSERT_FALSE(surface.m_TerrainData);
+        const Timestep step{ 1.0f / 60.0f };
+        if (fixed)
+            scene->OnUpdateRuntimeFixed(step, 1.0f / 60.0f);
+        else
+            scene->OnUpdateRuntime(step);
+        ASSERT_TRUE(surface.m_TerrainData);
+        EXPECT_FALSE(surface.m_TerrainData->GetGPUHeightmap());
+        EXPECT_FALSE(surface.m_Streamer);
+        const TerrainGroundSampler ground(*scene);
+        EXPECT_NEAR(ground.HeightAt(5000, 5000).value_or(-1), 601.58f, 0.02f);
+        EXPECT_GT(ground.SlopeDegreesAt(5000, 5000).value_or(-1), 0.0f);
+    }
+}
+
+TEST_F(TerrainSculptCollisionTest, MissingRecipeStaysUnavailableUntilRegeneration)
+{
+    auto scene = Scene::Create();
+    scene->SetRenderingEnabled(false);
+    auto& terrain = scene->CreateEntity("Missing field").AddComponent<TerrainComponent>();
+    terrain.m_HeightmapPath = Tests::TempFile("missing.terrain.json").string();
+    terrain.m_CollisionEnabled = false;
+    const Timestep step{ 1.0f / 60.0f };
+    scene->OnUpdateRuntime(step);
+    const auto unavailable = terrain.m_TerrainData;
+    ASSERT_TRUE(unavailable);
+    EXPECT_EQ(unavailable->GetResolution(), 0u);
+    scene->OnUpdateRuntime(step);
+    EXPECT_EQ(unavailable.Raw(), terrain.m_TerrainData.Raw());
+    EXPECT_TRUE(TerrainGroundSampler(*scene).IsEmpty());
+    terrain.m_HeightmapPath = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) /
+                               "KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json")
+                                  .string();
+    terrain.Regenerate();
+    scene->OnUpdateRuntime(step);
+    ASSERT_TRUE(terrain.m_TerrainData);
+    EXPECT_EQ(terrain.m_TerrainData->GetResolution(), 1025u);
+}
+
+TEST_F(TerrainSculptCollisionTest, GameplayEditUpdatesTheResidentFieldAndCollisionWithoutRendering)
+{
+    auto& terrain = m_Terrain.GetComponent<TerrainComponent>();
+    TArray<f32> heights;
+    heights.Init(0.0f, kSculptRes * kSculptRes);
+    terrain.m_TerrainData = TerrainData::FromCPUHeights(kSculptRes, std::move(heights));
+    const TerrainGroundSampler ground(GetScene());
+    ASSERT_FLOAT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre).value_or(-1), 0.0f);
+    ASSERT_FLOAT_EQ(ground.SlopeDegreesAt(96, kSculptCentre).value_or(-1), 0.0f);
+    const std::vector<f32> plateau(65 * 65, 0.5f);
+    ASSERT_TRUE(GetScene().EditTerrainHeights(m_Terrain, 96, 96, 65, 65, plateau));
+    EXPECT_FALSE(terrain.m_TerrainData->GetGPUHeightmap());
+    EXPECT_FLOAT_EQ(ground.HeightAt(kSculptCentre, kSculptCentre).value_or(-1), kRidgeSurfaceY);
+    EXPECT_GT(ground.SlopeDegreesAt(96, kSculptCentre).value_or(0.0f), 20.0f);
+    RayCastInfo ray;
+    ray.m_Origin = { kSculptCentre, 50.0f, kSculptCentre };
+    ray.m_Direction = { 0, -1, 0 };
+    ray.m_MaxDistance = 100.0f;
+    SceneQueryHit hit;
+    ASSERT_TRUE(GetScene().GetPhysicsScene()->CastRay(ray, hit) && hit.HasHit());
+    EXPECT_NEAR(hit.m_Position.y, kRidgeSurfaceY, 0.3f);
+}
 
 TEST_F(TerrainSculptCollisionTest, SculptedRidgeRaisesCollisionSurface)
 {
