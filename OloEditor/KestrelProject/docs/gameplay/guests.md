@@ -73,7 +73,7 @@ home (`NoTerrain`, or `Closing` after the lifts close).
 
 **Which run toward it.** Among the safe runs leaving the node that bring the guest closer to the target
 (so it never wanders off or loops), and that at their own timing still reach the lift before it closes
-with a way home from its top: the run's fit, minus the detour in minutes, minus 8 points when the run
+with a way home from its top (with none left, it chooses another lift): the run's fit, minus the detour in minutes, minus 8 points when the run
 holds its capacity (G-07).
 
 **Diversion and reroute.** A guest keeps its target while it can reach it. At the target's bottom it
@@ -86,9 +86,10 @@ a run when it closes finish it.
 
 **Leaving.** A guest leaves when it has skied its stamina (`Tired`), its mood is below 250 (`Unhappy`), or
 the lifts have closed (`Closing`). It then routes home (destination routing, G-06): down safe runs
-whenever it can ski home from where it stands, otherwise by the shortest way with lifts among the ways
-that still get it home with every lift boarded before closing (the latest-moment table). Each step
-shortens the way it follows, so it never goes round in circles. With no such way, staff bring it back at
+whenever it can ski home from where it stands, each run shortening the ski-only way home; otherwise among
+the ways that still get it home with every lift boarded before closing (the latest-moment table), each
+step lowering that latest moment, the shortest first. Each measure falls with every step, so it never
+goes round in circles, and no working way home is passed over. With no such way, staff bring it back at
 once (`Recovered`, G-14; fees and attribution stay open). At midnight anyone still out, a guest still
 queuing for or riding a lift that could not clear its queue included, is taken off the lift and recovered
 and logged; that night's count is kept past the reset of the day's figures (`RecoveredLastNight`). A day

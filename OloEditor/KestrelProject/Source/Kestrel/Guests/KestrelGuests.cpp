@@ -243,15 +243,18 @@ namespace Kestrel::Guests
             }
             const u32 tier = TierOf(guest.Skill);
             const u64 close = CloseOf(context.Config, at);
-            // Destination routing over one distance, with progress: down safe runs
-            // whenever the guest can ski home from here (that distance), otherwise by
-            // the shortest way with lifts among the ways that still get it home. Every
-            // step shortens the distance it follows, and the guest only switches from
-            // the lift distance to the ski one, so it never goes round in circles.
+            // Destination routing with progress: down safe runs whenever the guest can
+            // ski home from here, each run shortening the ski-only way home; otherwise
+            // among the ways that still get it home with every lift boarded before
+            // closing, each step lowering the latest-departure slack (which falls along
+            // every such way, so no working way is dropped), the shortest first. Each
+            // measure falls with every step and the guest only moves from the lift
+            // measure to the ski one, so it never goes round in circles.
             const bool skiing = HomeBySkiing(cache, tier, home, node) != kUnreachable;
             const auto distance = [&](u32 to)
             { return skiing ? HomeBySkiing(cache, tier, home, to) : HomeByAny(cache, tier, home, to); };
             const u32 here = distance(node);
+            const i64 slackHere = HomeSlackOf(cache, tier, home, node);
             context.Options.Reset();
             for (u32 i = cache.OutStart[static_cast<i32>(node)]; i < cache.OutStart[static_cast<i32>(node) + 1]; ++i)
             {
@@ -259,11 +262,13 @@ namespace Kestrel::Guests
                 if ((segment.Ski && segment.Rank > tier) || (skiing && !segment.Ski))
                     continue;
                 const u32 onward = distance(segment.To);
-                if (onward == kUnreachable || onward >= here)
+                if (onward == kUnreachable)
+                    continue;
+                if (skiing && onward >= here)
                     continue;
                 // With lifts, only a way that gets it home, its lifts boarded before they close.
                 const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : segment.Travel);
-                if (!skiing && !GetsHome(cache, tier, home, segment.To, reached, close))
+                if (!skiing && (HomeSlackOf(cache, tier, home, segment.To) >= slackHere || !GetsHome(cache, tier, home, segment.To, reached, close)))
                     continue;
                 context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
             }
@@ -420,7 +425,7 @@ namespace Kestrel::Guests
                         continue;
                     // This run's own timing must still reach the lift before it closes
                     // and leave a way home from its top: a longer run can miss both.
-                    const u64 arrive = at + SpeedTravel(guest, segment.Travel) + SpeedTravel(guest, onward);
+                    const u64 arrive = at + SpeedTravel(guest, segment.Travel + onward);
                     if (arrive >= close || !ReturnsFrom(cache, tier, home, lift, arrive + posted + lift.Ride, close))
                         continue;
                     const u64 detour = static_cast<u64>(segment.Travel) + onward - std::min<u64>(here, static_cast<u64>(segment.Travel) + onward);
@@ -431,7 +436,11 @@ namespace Kestrel::Guests
                     context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
                 }
                 if (context.Options.IsEmpty())
-                    break;
+                {
+                    // No run toward it still works: choose again without it.
+                    refused[attempt % 2] = lift.Id;
+                    continue;
+                }
                 StartSkiing(context, guest, cache.Segments[static_cast<i32>(context.Options[static_cast<i32>(Choose(context.Rng, context.Utilities))])], at);
                 return;
             }
@@ -973,26 +982,19 @@ namespace Kestrel::Guests
 
         // Whether the published Kestrel.Guests row is the one a world without
         // guests publishes.
+        // Whether the published Kestrel.Guests row is the one a world without
+        // guests publishes. Only these columns can differ when nobody is out and
+        // nobody arrived today: the rest follow from them.
         template<typename Views>
         bool PublishedIsDefault(const Views& views)
         {
             if (views.template GetColumn<u32>(kView, "Present").size() != 1)
                 return false;
             const Component none;
-            for (const char* column : { "Present", "PeakToday", "Deciding", "Skiing", "WithLifts", "AverageMood" })
-            {
-                if (views.template GetColumn<u32>(kView, column)[0] != 0)
-                    return false;
-            }
-            for (const char* column : { "ArrivedToday", "DeclinedToday", "LeftTiredToday", "LeftUnhappyToday", "LeftClosingToday",
-                                        "LeftNoTerrainToday", "RecoveredToday", "RunsToday", "RidesToday", "DivertedToday", "ReroutedToday",
-                                        "TurnedAwayToday", "RecoveredLastNight" })
-            {
-                if (views.template GetColumn<u64>(kView, column)[0] != 0)
-                    return false;
-            }
-            return views.template GetColumn<i64>(kView, "DayPassPrice")[0] == none.DayPassPrice &&
-                   views.template GetColumn<i64>(kView, "RevenueToday")[0] == 0 && views.template GetColumn<i64>(kView, "UnpostedRevenue")[0] == 0;
+            return views.template GetColumn<u32>(kView, "Present")[0] == 0 && views.template GetColumn<u64>(kView, "ArrivedToday")[0] == 0 &&
+                   views.template GetColumn<u64>(kView, "RecoveredLastNight")[0] == 0 &&
+                   views.template GetColumn<i64>(kView, "DayPassPrice")[0] == none.DayPassPrice &&
+                   views.template GetColumn<i64>(kView, "UnpostedRevenue")[0] == 0;
         }
 
         void Publish(Scene& scene, Timestep)
