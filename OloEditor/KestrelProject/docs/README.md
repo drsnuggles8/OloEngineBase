@@ -24,6 +24,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Economy, finance and recovery](gameplay/economy.md)
 - [Resort ledger: accounts, sign conventions and posting rules](gameplay/ledger.md) — technical contract of the native module (#1844).
 - [Snow, mountain operations and weather](gameplay/snow-and-weather.md)
+- [Slice Valley snowpack](gameplay/snowpack.md) — hourly water balance, skier traffic, terrain maps and the EXP-06 benchmark (#1737).
 - [Geography and land development](gameplay/geography.md)
 - [Empire, ownership and acquisitions](gameplay/empire-and-acquisitions.md)
 - [Fair competition and AI operators](gameplay/competition.md)

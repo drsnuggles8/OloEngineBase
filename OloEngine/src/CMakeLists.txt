@@ -1509,6 +1509,10 @@
 
 		"OloEngine/Snow/SnowAccumulationSystem.h"
 		"OloEngine/Snow/SnowAccumulationSystem.cpp"
+		"OloEngine/Snow/Snowpack.h"
+		"OloEngine/Snow/Snowpack.cpp"
+		"OloEngine/Snow/SnowGrid.h"
+		"OloEngine/Snow/SnowGrid.cpp"
 		"OloEngine/Snow/SnowEjectaSystem.h"
 		"OloEngine/Snow/SnowEjectaSystem.cpp"
 

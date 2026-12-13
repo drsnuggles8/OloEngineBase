@@ -21,10 +21,12 @@
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
+#include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
@@ -38,6 +40,7 @@
 #include <stb_image/stb_image_write.h>
 
 #include <filesystem>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -205,6 +208,98 @@ namespace OloEngine::Tests
             return pixels;
         }
     };
+
+    class SnowRecoveryEvidence : public TerrainColourConstantsEvidence
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void Step(f32 seconds)
+        {
+            RunInFrame([&]()
+                       { SnowAccumulationSystem::Update(Renderer3D::GetSnowAccumulationSettings(), m_Camera.GetPosition(), Timestep(seconds)); });
+        }
+
+        void ExpectDepth(f32 x, f32 expected)
+        {
+            const auto ce = SnowAccumulationSystem::GetClipmapParams();
+            const auto size = static_cast<f32>(SnowAccumulationSystem::GetTextureResolution());
+            const auto u = static_cast<i32>(((x - ce.x) / ce.z + 0.5f) * size);
+            const auto v = static_cast<i32>((-ce.y / ce.z + 0.5f) * size);
+            f32 depth = -1.0f;
+            ASSERT_TRUE(RenderCommand::ReadTextureSubImage(SnowAccumulationSystem::GetSnowDepthTextureHandle(), 0, u, v, 0,
+                                                           1, 1, 1, RHI::Format::R32Float, sizeof(depth), &depth));
+            EXPECT_NEAR(depth, expected, 1e-5f) << "world X " << x;
+        }
+    };
+
+    TEST_F(SnowRecoveryEvidence, StampRecoversAtTheConfiguredRateWithoutNewSnow)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ASSERT_TRUE(SnowAccumulationSystem::IsInitialized());
+        auto& snow = Renderer3D::GetSnowSettings();
+        snow = SnowSettings{};
+        snow.Enabled = true;
+        snow.HeightStart = 50.0f;
+        snow.HeightFull = 60.0f;
+        snow.SSSBlurEnabled = false;
+        auto& accumulation = Renderer3D::GetSnowAccumulationSettings();
+        accumulation = SnowAccumulationSettings{};
+        accumulation.Enabled = true;
+        accumulation.ClipmapExtent = 64.0f;
+        accumulation.DisplacementScale = 0.0f;
+        accumulation.MaxDepth = 0.4f;
+        accumulation.MeltRate = 0.0f;
+        accumulation.SnowDensity = 0.0f;
+        for (const auto path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+        {
+            UsePath(path);
+            for (const bool side : { false, true })
+            {
+                const std::string suffix = std::string(PathName(path)) + (side ? "_Oblique" : "_Front");
+                SCOPED_TRACE(suffix);
+                m_Camera.SetPose(side ? glm::vec3{ 7, 9, 7 } : glm::vec3{ 0, 11, 11 }, side ? -0.7854f : 0.0f, 0.75f);
+                SnowAccumulationSystem::Reset();
+                accumulation.AccumulationRate = 0.0f;
+                accumulation.RestorationRate = 1.0f;
+                Step(1.0f);
+                ExpectDepth(0.0f, 0.0f);
+                accumulation.AccumulationRate = 0.3f;
+                Step(1.0f);
+                ExpectDepth(0.0f, 0.3f);
+                const std::array stamps{ glm::vec4{ 0, 0, 0, 4 }, glm::vec4{ 0.3f, 0, 0, 0 } };
+                RunInFrame([&]()
+                           { SnowAccumulationSystem::SubmitDeformers(stamps.data(), 1); });
+                accumulation.AccumulationRate = 0.0f;
+                accumulation.RestorationRate = 0.0f;
+                Step(1.0f);
+                ExpectDepth(0.0f, 0.0f);
+                ExpectDepth(6.0f, 0.3f);
+                const auto off = Capture(TestRenderBackend::EvidenceName("SnowRecoveryOff") + suffix);
+                accumulation.RestorationRate = 0.1f;
+                Step(1.0f);
+                ExpectDepth(0.0f, 0.1f);
+                Step(5.0f);
+                ExpectDepth(0.0f, 0.3f);
+                ExpectDepth(6.0f, 0.3f);
+                const auto on = Capture(TestRenderBackend::EvidenceName("SnowRecovery") + suffix);
+                const auto diff = Compare(off, on);
+                GTEST_LOG_(INFO) << suffix << ": recovery changed " << diff.Changed << " pixels, luma " << diff.MeanLumaShift;
+                EXPECT_GT(diff.Changed, 1000u);
+                EXPECT_GT(diff.MeanLumaShift, 5.0);
+                accumulation.MeltRate = 0.2f;
+                Step(1.0f);
+                ExpectDepth(0.0f, 0.1f);
+                accumulation.MeltRate = 0.0f;
+                Step(1.0f);
+                ExpectDepth(0.0f, 0.1f);
+            }
+        }
+        accumulation.Enabled = false;
+    }
 
     // The brush reaches both terrain colour programs through the
     // tessellation-evaluation stage. A dropped lane draws no disk; a lane

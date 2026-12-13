@@ -20,6 +20,7 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
@@ -120,13 +121,18 @@ namespace Kestrel::Tests
         // A world that starts at 00:00 on Monday 6 January 1958 (in the ski season,
         // late enough for every 1950-65 lift type), with every lift technology
         // researched and the test-only staffing policy.
-        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30)
+        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30, bool withSnow = false)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             // Flat and 8 km square: room for each lift's whole line (#1990).
             auto& ground = terrain.AddComponent<TerrainComponent>();
             ground.m_WorldSizeX = 8192.0f;
             ground.m_WorldSizeZ = 8192.0f;
+            if (withSnow)
+            {
+                terrain.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 800.0f;
+                terrain.AddComponent<KestrelWeatherComponent>();
+            }
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = kTerrainId;
             site.OpeningCapital = 100'000'000;
@@ -952,18 +958,18 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelGuests, TheSameRollsCrashMoreOftenWithMismatchIceAndSpeed)
     {
-        const auto count = [](u32 skill, G::Surface surface, u32 speed)
+        const auto count = [](u32 skill, Snow::Quality surface, u32 speed)
         {
             u32 crashes = 0;
             for (u32 roll = 0; roll < G::Tuning::kRiskScale; roll += 10)
                 crashes += G::Crashes(skill, 2, surface, speed, roll) ? 1u : 0u;
             return crashes;
         };
-        const u32 control = count(550, G::Surface::Packed, 1'000);
+        const u32 control = count(550, Snow::Quality::Packed, 1'000);
         EXPECT_GT(control, 0u);
-        EXPECT_GT(count(300, G::Surface::Packed, 1'000), control);
-        EXPECT_GT(count(550, G::Surface::Ice, 1'000), control);
-        EXPECT_GT(count(550, G::Surface::Packed, 1'400), control);
+        EXPECT_GT(count(300, Snow::Quality::Packed, 1'000), control);
+        EXPECT_GT(count(550, Snow::Quality::Ice, 1'000), control);
+        EXPECT_GT(count(550, Snow::Quality::Packed, 1'400), control);
         EXPECT_GT(G::ExposureRate(-10, 10, 1), G::ExposureRate(0, 0, 0));
     }
 
@@ -1022,27 +1028,35 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelGuests, AnIcyDescentRecordsACrashThatPackedSnowAvoids)
     {
-        const auto descend = [](Scene& scene, G::Surface surface)
+        const auto descend = [](Scene& scene, Snow::Quality surface)
         {
-            StartWorld(scene);
+            StartWorld(scene, 60, 8 * 60 + 30, true);
             Mountain mountain(scene);
-            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(10, 102'400, 102'400);
             mountain.Run(211, 10, kHome, 60, 1);
             RunUntil(scene, At(9));
             auto& guest = OneVisitor(scene);
             guest.Where = 10;
             guest.Leaving = G::Departure::Closing;
-            // Substitute only the surface sample in the derived routing
-            // data. The real decision, RNG draw, mood and report run.
-            auto& cache = G::Ensure(scene).Routing;
-            G::RefreshRouting(scene, cache, Clock::Now(scene));
-            EXPECT_EQ(cache.Segments.Num(), 1);
-            for (auto& segment : cache.Segments)
-                segment.Condition = surface;
+            // Run 211's centre sample is at (527 m, 512 m) in the 8192 m
+            // parcel. Refine that one tile and change only this cell's crust.
+            auto world = Simulation::WorldEntity(scene);
+            if (!world.HasComponent<KestrelSnowpackComponent>())
+            {
+                ADD_FAILURE() << "the georeferenced parcel must have a snow field";
+                return u16{ 0 };
+            }
+            auto& field = world.GetComponent<KestrelSnowpackComponent>().Mountain;
+            constexpr i32 x = 527 * Snow::kResolution / 8192;
+            constexpr i32 z = 512 * Snow::kResolution / 8192;
+            EXPECT_TRUE(field.Refine(x / Snowpack::Grid::kSide + z / Snowpack::Grid::kSide * Snow::kTiles));
+            const i32 cell = field.Grid.Index(x, z);
+            field.Grid[cell].Snow = { .Old = 60'000, .Crust = surface == Snow::Quality::Ice ? 500 : 0 };
+            EXPECT_EQ(Snow::Classify(field.Grid[cell].Snow, field.Wear[cell]), surface);
             Simulation::Rng(scene, RngDomain::Guests) = KestrelRng::FromSeed(146, 1);
             RunUntil(scene, At(9, 1));
             const auto& report = GuestsOf(scene).Day;
-            EXPECT_EQ(report.Crashes, surface == G::Surface::Ice ? 1u : 0u);
+            EXPECT_EQ(report.Crashes, surface == Snow::Quality::Ice ? 1u : 0u);
             EXPECT_EQ(report.Complaints[static_cast<u32>(G::Reason::Crash)], report.Crashes);
             EXPECT_EQ(report.Complaints[static_cast<u32>(G::Reason::Run)], report.Crashes);
             return guest.Mood;
@@ -1050,8 +1064,8 @@ namespace Kestrel::Tests
         auto second = Scene::Create();
         second->SetRenderingEnabled(false);
         second->PinGameContent();
-        const u16 packed = descend(*m_Scene, G::Surface::Packed);
-        const u16 ice = descend(*second, G::Surface::Ice);
+        const u16 packed = descend(*m_Scene, Snow::Quality::Packed);
+        const u16 ice = descend(*second, Snow::Quality::Ice);
         EXPECT_LT(ice, packed);
     }
 

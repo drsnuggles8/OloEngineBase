@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <numeric>
 #include <queue>
 #include <unordered_map>
 #include <utility>
@@ -288,6 +289,13 @@ namespace Kestrel::Guests
                     const auto rank = ranks.find(id);
                     routed.Rank = rank != ranks.end() ? rank->second : Tuning::kUnratedRank;
                     routed.AssessedRank = std::max(routed.Rank, assessed[id]);
+                    // Only the sample position is cached. An hour of weather or
+                    // a refined tile may change the surface without a graph edit.
+                    const auto& samples = network->GetCorridors().at(id).Samples;
+                    const auto& a = samples[(samples.Num() - 1) / 2].Position;
+                    const auto& b = samples[samples.Num() / 2].Position;
+                    routed.SnowXcm = std::midpoint(a.X, b.X);
+                    routed.SnowZcm = std::midpoint(a.Z, b.Z);
                 }
                 cache.Segments.Add(routed);
             }

@@ -130,17 +130,6 @@ namespace Kestrel::Guests
 
     // The derived routing tables (KestrelGuestRouting.cpp), rebuilt when the
     // network, construction lifecycle, content or the set of running lifts change.
-    enum class Surface : u8
-    {
-        Bare,
-        Powder,
-        Packed,
-        Crud,
-        Ice,
-        Slush,
-        Wet
-    };
-
     struct RoutingSegment
     {
         u64 Id = 0;
@@ -151,8 +140,9 @@ namespace Kestrel::Guests
         i32 Lift = -1;    // index into RoutingLift, for a running lift's segment
         u8 Rank = 0;      // the published difficulty, 1 (easiest) to 3; 0 for a lift
         bool Ski = true;
-        u8 AssessedRank = 0;                 // physical difficulty, independent of advertising
-        Surface Condition = Surface::Packed; // no snow field (#1737)
+        u8 AssessedRank = 0; // physical difficulty, independent of advertising
+        i32 SnowXcm = 0;     // midpoint of the corridor's central samples, absolute centimetres
+        i32 SnowZcm = 0;
     };
 
     struct RoutingLift

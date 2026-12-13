@@ -56,7 +56,10 @@ from the summit station. The direction persists with a 65% chance while its wet 
 as the sustained wind.
 
 `Weather::Sample` returns daily temperature, water equivalent, wind, gust, humidity and cloud.
-Temperature, wind and precipitation use the two altitude anchors. A static 65 × 65 grid samples
+Temperature and wind use the two altitude anchors. For precipitation the game
+extends the engine's summit plateau up to 2,317 m using the paired station
+ratio in the [snowpack experiment](snowpack-evidence.md). Hourly bins, daily
+samples, visible precipitation and the snow grid use the same gradient. A static 65 × 65 grid samples
 the authored CPU heightfield on first use and supplies aspect, cold pooling and ridge exposure. Aspect
 uses a 120 m radius. The cold-pool and ridge index compare terrain elevations 450 m away, with
 160 m of relief saturating the adjustment. The terrain pins its authored origin at world start.
@@ -77,9 +80,9 @@ only shows a snow depth when one is available from the active resort view.
 The Play camera selects precipitation at the terrain under its center ray. The camera can show
 rain at the valley and snow at the summit on the same simulated day. The local precipitation
 preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
-wind provided to physics and the valley forecast stay fixed while orbiting on that day. This change
-delivers the weather inputs only: snowpack (#1737) and lift wind holds (#1864) are follow-up work
-that will consume them, and neither is part of this validation. At every speed the sun shows the
+wind provided to physics and the valley forecast stay fixed while orbiting on that day. The
+[snowpack](../gameplay/snowpack.md) uses the same hourly weather, sharing the solar direction
+and temperature wave across cells. Lift wind holds remain separate (#1864). At every speed the sun shows the
 calendar's own solar hour, except while it catches up after an as-fast-as-possible advance, and
 the sky and its ambient light change without steps
 ([simulation clock](simulation-clock.md#presentation)).

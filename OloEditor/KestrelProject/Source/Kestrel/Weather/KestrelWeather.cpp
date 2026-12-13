@@ -101,8 +101,10 @@ namespace Kestrel::Weather
         {
             const auto wind = geo.CompassToWorld(Climate::WindDirection(weather.Today.Station.WindDirection));
             const auto absolute = scene.RebasedToAbsolute(worldPosition);
-            return Climate::SampleLocal(weather.Today, *weather.Normals, geo.WorldYToAltitude(worldPosition.y),
-                                        LocalTerrain(weather, { absolute.x, absolute.z }), wind);
+            const f32 altitude = geo.WorldYToAltitude(worldPosition.y);
+            auto conditions = Climate::SampleLocal(weather.Today, *weather.Normals, altitude, LocalTerrain(weather, { absolute.x, absolute.z }), wind);
+            conditions.PrecipitationMm *= PrecipitationScale(altitude, weather.Normals->Summit.AltitudeMetres);
+            return conditions;
         }
 
         bool StartsClimateYear(const CalendarDate& date)
@@ -146,8 +148,9 @@ namespace Kestrel::Weather
             if (!hit)
                 return valley;
             const auto wind = geo.CompassToWorld(Climate::WindDirection(weather.Today.Station.WindDirection));
-            const auto local = Climate::SampleLocal(weather.Today, *weather.Normals, geo.AbsoluteYToAltitude(hit->y),
-                                                    LocalTerrain(weather, { hit->x, hit->z }), wind);
+            const f32 altitude = geo.AbsoluteYToAltitude(hit->y);
+            auto local = Climate::SampleLocal(weather.Today, *weather.Normals, altitude, LocalTerrain(weather, { hit->x, hit->z }), wind);
+            local.PrecipitationMm *= PrecipitationScale(altitude, weather.Normals->Summit.AltitudeMetres);
             // Keep the regional lighting and wind fixed. Quantize visual
             // precipitation so small camera movements leave its blend alone.
             Climate::Conditions display = valley;
@@ -387,6 +390,26 @@ namespace Kestrel::Weather
         }
     } // namespace
 
+    f32 PrecipitationScale(f32 altitudeMetres, f32 summitMetres)
+    {
+        // EXP-06 from paired GeoSphere Austria 1961–1990 monthly precipitation,
+        // stations 85 and 82. Reproduce with tools/kestrel-climate/snow_depth.py.
+        constexpr f32 highStationMetres = 2317.0f;
+        constexpr f32 ratio = 2148.71f / 1444.16f;
+        if (summitMetres >= highStationMetres || altitudeMetres <= summitMetres)
+            return 1.0f;
+        const f32 t = std::min(1.0f, (altitudeMetres - summitMetres) / (highStationMetres - summitMetres));
+        return 1.0f + (ratio - 1.0f) * t;
+    }
+
+    Climate::SiteDay PrepareSiteDay(const Climate::Day& day, const Climate::RegionalNormals& normals, u32 month,
+                                    f32 altitudeMetres, const Climate::Microclimate& local, glm::vec2 wind)
+    {
+        auto site = Climate::PrepareSite(day, normals, month, altitudeMetres, local, wind);
+        site.Weather.PrecipitationMm *= PrecipitationScale(altitudeMetres, normals.Summit.AltitudeMetres);
+        return site;
+    }
+
     std::optional<Climate::RegionalNormals> ReadSliceNormals(const ContentDatabase& database)
     {
         Climate::RegionalNormals normals;
@@ -451,8 +474,10 @@ namespace Kestrel::Weather
         };
         const auto wind = geo->CompassToWorld(Climate::WindDirection(weather->Today.Station.WindDirection));
         const auto absolute = scene.RebasedToAbsolute(worldPosition);
-        return Climate::AtHour(weather->Today, hour, *weather->Normals, date.Month - 1, geo->WorldYToAltitude(worldPosition.y),
-                               solar, LocalTerrain(*weather, { absolute.x, absolute.z }), wind);
+        const f32 altitude = geo->WorldYToAltitude(worldPosition.y);
+        const auto site = PrepareSiteDay(weather->Today, *weather->Normals, date.Month - 1, altitude,
+                                         LocalTerrain(*weather, { absolute.x, absolute.z }), wind);
+        return Climate::SampleHour(weather->Today, Climate::PrepareHour(hour, solar), site);
     }
 
     void RestorePresentation(Scene& scene)

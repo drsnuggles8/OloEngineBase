@@ -7,10 +7,13 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -35,7 +38,7 @@ namespace Kestrel::Guests
 {
     using namespace OloEngine;
 
-    u32 CrashRisk(u32 skill, u32 rank, Surface surface, u32 speed)
+    u32 CrashRisk(u32 skill, u32 rank, Snow::Quality surface, u32 speed)
     {
         // EXP-05. The advertised rank limits choices, but cannot make a
         // mislabelled descent safer. Faster travel compounds the other risks.
@@ -45,7 +48,7 @@ namespace Kestrel::Guests
         return (500 + 8 * mismatch) * kSurfaceRisk[static_cast<u8>(surface)] * std::clamp(speed, 500u, 2'000u) / 1'000;
     }
 
-    bool Crashes(u32 skill, u32 rank, Surface surface, u32 speed, u32 roll)
+    bool Crashes(u32 skill, u32 rank, Snow::Quality surface, u32 speed, u32 roll)
     {
         return roll < CrashRisk(skill, rank, surface, speed);
     }
@@ -200,6 +203,8 @@ namespace Kestrel::Guests
             KestrelRng& Rng;
             TArray<i32>& Utilities; // scratch, kept in the component
             TArray<u32>& Options;
+            const Snow::Field* Snowpack = Snow::Find(World);
+            const KestrelWeatherComponent* Climate = Weather::Find(World);
             std::array<u32, 24> Exposure{}; // shared hourly weather, lazy within the tick
         };
 
@@ -282,6 +287,22 @@ namespace Kestrel::Guests
             Depart(context, guest, Departure::Injured);
         }
 
+        Snow::Quality SurfaceAt(const Context& context, const RoutingSegment& segment)
+        {
+            // Flat headless networks need no terrain or snow field. A real
+            // bare cell is a distinct quality, even at the edge of the map.
+            if (!context.Snowpack || !context.Climate || !context.Climate->Microclimate)
+                return Snow::Quality::Packed;
+            const auto uv = Weather::TerrainUV(*context.Climate->Microclimate, { segment.SnowXcm / 100.0f, segment.SnowZcm / 100.0f });
+            if (!uv)
+                return Snow::Quality::Packed;
+            const auto cell = [](f32 fraction)
+            { return std::min(static_cast<i32>(fraction * Snow::kResolution), Snow::kResolution - 1); };
+            const auto& field = *context.Snowpack;
+            const i32 index = field.Grid.Index(cell(uv->x), cell(uv->y));
+            return Snow::Classify(field.Grid[index].Snow, field.Wear[index]);
+        }
+
         void StartSkiing(Context& context, Guest& guest, const RoutingSegment& segment, u64 at)
         {
             SetActivity(context.Guests, guest, Activity::Skiing);
@@ -291,8 +312,8 @@ namespace Kestrel::Guests
             guest.Destination = context.Guests.Routing.NodeIds[static_cast<i32>(segment.To)];
             guest.Since = at;
             guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
-            const Surface surface = segment.Condition;
-            const i32 quality = RunMood(guest, segment.AssessedRank) - (surface == Surface::Ice ? 8 : 0);
+            const Snow::Quality surface = SurfaceAt(context, segment);
+            const i32 quality = RunMood(guest, segment.AssessedRank) - (surface == Snow::Quality::Ice ? 8 : 0);
             if (quality < 0)
             {
                 guest.Day.PoorRun = segment.Id;

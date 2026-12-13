@@ -40,6 +40,7 @@
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Research/KestrelResearchComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
@@ -127,6 +128,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelSimulationComponent>(Entity, ::Kestrel::KestrelSimulationComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelSnowpackComponent>(Entity, ::Kestrel::KestrelSnowpackComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelSnowpackComponent>(Entity, ::Kestrel::KestrelSnowpackComponent&)
     {
     }
     template<>
@@ -470,6 +479,25 @@ namespace OloEngine
             OLO_CORE_ASSERT(entity);
             auto const& comp = entity.GetComponent<::Kestrel::KestrelSimulationComponent>();
             return comp.WorldSeed;
+        }
+
+        // ── KestrelSnowpackComponent ──
+
+        void SerializeYaml_KestrelSnowpackComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelSnowpackComponent>())
+                return;
+            out << YAML::Key << "KestrelSnowpackComponent";
+            out << YAML::BeginMap; // KestrelSnowpackComponent
+            out << YAML::EndMap; // KestrelSnowpackComponent
+        }
+
+        void DeserializeYaml_KestrelSnowpackComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelSnowpackComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelSnowpackComponent>();
+            }
         }
 
         // ── KestrelWeatherComponent ──
@@ -1016,6 +1044,13 @@ namespace OloEngine
                 field.ReadOnly = false;
                 info.Fields.push_back(std::move(field));
             }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelSnowpackComponent>("KestrelSnowpackComponent", "Kestrel Snowpack");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelSnowpackComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelSnowpackComponent;
             registry.AddComponent(std::move(info));
         }
         {

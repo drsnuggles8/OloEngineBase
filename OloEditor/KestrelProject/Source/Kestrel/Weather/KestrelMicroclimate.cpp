@@ -180,12 +180,29 @@ namespace Kestrel::Weather
         return grid;
     }
 
-    std::optional<TerrainClimate> SampleMicroclimate(const MicroclimateGrid& grid, glm::vec2 absoluteXZ)
+    TerrainClimate SampleTerrainUV(const MicroclimateGrid& grid, glm::vec2 uv)
+    {
+        return SampleGrid(grid, uv);
+    }
+
+    glm::vec2 DirectionToUV(const MicroclimateGrid& grid, glm::vec2 worldXZ)
+    {
+        return ProjectXZ(grid, worldXZ);
+    }
+
+    std::optional<glm::vec2> TerrainUV(const MicroclimateGrid& grid, glm::vec2 absoluteXZ)
     {
         const glm::vec2 uv = ProjectXZ(grid, absoluteXZ - grid.Origin);
         if (!Math::IsFinite(uv) || glm::any(glm::lessThan(uv, glm::vec2(0.0f))) || glm::any(glm::greaterThan(uv, glm::vec2(1.0f))))
             return std::nullopt;
-        return SampleGrid(grid, uv);
+        return uv;
+    }
+
+    std::optional<TerrainClimate> SampleMicroclimate(const MicroclimateGrid& grid, glm::vec2 absoluteXZ)
+    {
+        if (const auto uv = TerrainUV(grid, absoluteXZ))
+            return SampleGrid(grid, *uv);
+        return std::nullopt;
     }
 
     std::optional<glm::vec3> ViewGround(const MicroclimateGrid& grid, glm::vec3 absoluteEye, glm::vec3 forward)

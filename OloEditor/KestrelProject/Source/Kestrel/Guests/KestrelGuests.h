@@ -29,6 +29,7 @@
 // OloEditor/KestrelProject/docs/gameplay/guests.md.
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
@@ -150,8 +151,8 @@ namespace Kestrel::Guests
 
     // Risk per million runs. Speed is relative to the segment's published
     // travel time, in per mille.
-    [[nodiscard]] u32 CrashRisk(u32 skill, u32 rank, Surface surface, u32 speed);
-    [[nodiscard]] bool Crashes(u32 skill, u32 rank, Surface surface, u32 speed, u32 roll);
+    [[nodiscard]] u32 CrashRisk(u32 skill, u32 rank, Snow::Quality surface, u32 speed);
+    [[nodiscard]] bool Crashes(u32 skill, u32 rank, Snow::Quality surface, u32 speed, u32 roll);
     [[nodiscard]] u32 ExposureRate(f32 temperature, f32 wind, f32 precipitation);
     [[nodiscard]] constexpr u16 ReasonBit(Reason reason)
     {

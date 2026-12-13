@@ -26,6 +26,8 @@ namespace Kestrel
     //    piste network 2, weather 2, lifts 1 (#1755, #1743).
     // 2: construction 5 (generic records with deltas), ledger 4 (NextAssetId) (#1990).
     // 3: guests 1 (#1745).
-    // 4: guests 2 (#1746).
-    inline constexpr u32 kSaveVersion = 4;
+    // 4: snowpack 1 (#1737).
+    // 5: snowpack 2 (sector flux history for #1738 and #1739).
+    // 6: guest needs, incidents and satisfaction (#1746).
+    inline constexpr u32 kSaveVersion = 6;
 } // namespace Kestrel

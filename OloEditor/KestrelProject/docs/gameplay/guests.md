@@ -131,7 +131,11 @@ are free, even with no money. Sales go to the [resort book](ledger.md#rules) as 
 At the start of a run a local PCG uses the Guests domain state XOR visitor ID as seed and departure
 second XOR segment ID as stream. It consumes no arrival or routing draws. Risk rises with the shortfall against the
 harder of assessed and posted difficulty, surface risk and actual speed relative to the run's usual
-travel time. Ice has six times the risk of packed snow. A world without a snow field uses packed snow.
+travel time. Ice has six times the risk of packed snow. At entry the skier samples the
+[actual snowpack](snowpack.md) at the central corridor sample (the midpoint of the central pair for
+even counts). The routing cache holds the absolute position only. The live column and wear at the
+current refinement level determine surface quality. Missing fields and off-map samples use packed
+snow. A bare cell remains bare.
 One crash in ten causes injury under the proposed tuning. An injured skier leaves occupancy at the
 end of the run and receives unconditional abstract recovery (`Injured`). This keeps accident response
 ([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. Staffed patrol
@@ -184,7 +188,7 @@ this module could not have written (out of order, an ID without the rider bit or
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing
 tables are rebuilt on load. The [digest section](../validation/deterministic-core.md#the-state-digest)
-`Kestrel.Guests` (digest version 16) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
+`Kestrel.Guests` (digest version 18) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
 replays guest commands to the same digest at every speed, budget, camera and preset, and on the
 editor's fixed-step path.
 

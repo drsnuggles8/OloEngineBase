@@ -52,7 +52,7 @@ layout(std140, binding = 66) uniform SnowComputeParams
     float u_RestorationRate;  // 32 — deformation fill-back speed (m/s)
     float u_SnowDensity;      // 36 — 0 = powder, 1 = packed
     int   u_StampCount;       // 40 — Snow_Deform only
-    int   _snowPad0;          // 44
+    float u_UndisturbedDepth; // 44 — previous uniform depth without local stamps
 };
 
 void main()
