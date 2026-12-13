@@ -6,6 +6,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
@@ -46,6 +47,7 @@ namespace OloEngine
         Kestrel::Construction::Register(registry);
         Kestrel::Research::Register(registry);
         Kestrel::Lifts::Register(registry);
+        Kestrel::LiftTool::Register(registry);
         Kestrel::PisteNetwork::RegisterNetwork(registry);
         Kestrel::GeoReference::Register(registry);
         Kestrel::Weather::Register(registry);

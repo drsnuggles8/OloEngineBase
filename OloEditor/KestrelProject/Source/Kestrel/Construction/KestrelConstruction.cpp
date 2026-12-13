@@ -6,6 +6,7 @@
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -24,6 +25,9 @@
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
 
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtx/quaternion.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -40,12 +44,26 @@ namespace Kestrel::Construction
         u64 Asset;
         OloEngine::FString Definition;
     };
+
+    // One stand-in part of a built lift (#1741): a station, a tower or a piece of
+    // rope, until #1744 draws the 1950s lift models at the same supports.
+    struct LiftVisual
+    {
+        u64 Id;
+        u64 Asset;
+        u64 Effect;
+    };
 } // namespace Kestrel::Construction
 
 namespace OloEngine
 {
     template<>
     void Scene::OnComponentAdded<Kestrel::Construction::BuildingVisual>(Entity, Kestrel::Construction::BuildingVisual&)
+    {
+    }
+
+    template<>
+    void Scene::OnComponentAdded<Kestrel::Construction::LiftVisual>(Entity, Kestrel::Construction::LiftVisual&)
     {
     }
 } // namespace OloEngine
@@ -105,6 +123,11 @@ namespace Kestrel::Construction
             SiteUse Required;
             TerrainDelta Terrain;
             ForestDelta Forest;
+            // Lift: the engineered line, its supports as the record stores them,
+            // and the kind of refusal when the engineering or a crossing refused it.
+            std::optional<LiftLine::Layout> Line;
+            TArray<LiftSupport> Supports;
+            LiftLine::Refusal LiftRefusal = LiftLine::Refusal::None;
         };
 
         Site* FindWritable(Scene& scene)
@@ -212,21 +235,19 @@ namespace Kestrel::Construction
         }
 
         // Records of these kinds may not share ground. Trails cross under lifts
-        // and join other trails; lift crossings wait for #1741's clearance check
-        // (AUD-23, conservative until then); a grading's or clearing's own kind
-        // may not overlap because their effects would stack.
+        // and join other trails; two lifts may cross where the 3D clearance check
+        // of their lines passes (AUD-23, CheckLiftCrossings); a grading's or
+        // clearing's own kind may not overlap because their effects would stack.
         bool Conflicts(Construction::Kind a, Construction::Kind b)
         {
             const auto pair = [&](Construction::Kind x, Construction::Kind y)
             { return (a == x && b == y) || (a == y && b == x); };
             return pair(Kind::Building, Kind::Building) || pair(Kind::Building, Kind::Lift) || pair(Kind::Building, Kind::Trail) ||
-                   pair(Kind::Lift, Kind::Lift) || pair(Kind::Grade, Kind::Grade) || pair(Kind::Clear, Kind::Clear);
+                   pair(Kind::Grade, Kind::Grade) || pair(Kind::Clear, Kind::Clear);
         }
 
-        std::string ConflictReason(Construction::Kind placed, Construction::Kind existing)
+        std::string ConflictReason(Construction::Kind existing)
         {
-            if (placed == Kind::Lift && existing == Kind::Lift)
-                return "The lift line crosses another lift. Lift crossings need a clearance check that is not built yet.";
             return Named("The footprint overlaps an existing {}.", existing);
         }
 
@@ -281,7 +302,9 @@ namespace Kestrel::Construction
             request.Uses = command.Uses;
             const bool building = request.Kind == Kind::Building;
             if ((building && (command.PointCount != 1 || !Math::BitwiseEqual(command.HalfWidth, 0.0f))) ||
-                (request.Kind != Kind::Grade && !Math::BitwiseEqual(command.TargetHeight, 0.0f)) || !std::isfinite(command.TargetHeight))
+                (request.Kind != Kind::Grade && request.Kind != Kind::Lift && !Math::BitwiseEqual(command.TargetHeight, 0.0f)) ||
+                !std::isfinite(command.TargetHeight) ||
+                (request.Kind == Kind::Lift && (command.TargetHeight < 0.0f || command.TargetHeight > LiftLine::kMaxClearanceMargin)))
                 return Verdict::Refuse("The placement coordinates or payload are invalid.");
             for (const glm::vec2 point : request.Shape.Points)
             {
@@ -347,6 +370,99 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
+        // A lift-kind record's line as the engineering built it: its stored supports.
+        LiftLine::Layout StoredLine(const Record& record)
+        {
+            LiftLine::Layout line;
+            line.Bottom = glm::dvec2(record.Shape.Points[0]);
+            line.Top = glm::dvec2(record.Shape.Points.Last());
+            line.Horizontal = glm::length(line.Top - line.Bottom);
+            for (const LiftSupport& support : record.Supports)
+                line.Supports.Add({ support.Distance, support.Ground, support.Height, false });
+            if (!line.Supports.IsEmpty())
+                line.Rise = line.Supports.Last().Ground - line.Supports[0].Ground;
+            line.Length = std::sqrt(line.Horizontal * line.Horizontal + line.Rise * line.Rise);
+            return line;
+        }
+
+        TerrainProfile::HeightQuery GroundQuery(const Scene& scene, const Site& site, TerrainRead read)
+        {
+            return [&scene, &site, read](glm::dvec2 point) -> std::optional<f64>
+            {
+                const auto height = ReadGroundHeight(scene, site, glm::vec2(point), read);
+                return height ? std::optional<f64>(*height) : std::nullopt;
+            };
+        }
+
+        // Engineers a lift-kind request's line (#1741): its towers, its refusals and
+        // its crossings with every other present lift, as built. The supports are
+        // kept at the precision the record stores, so the quote, the record and every
+        // later check of this line read the same numbers.
+        Verdict EngineerLift(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote)
+        {
+            const auto refuse = [&](LiftLine::Refusal kind, std::string reason)
+            {
+                quote.LiftRefusal = kind;
+                return Verdict::Refuse(std::move(reason));
+            };
+            std::string reason;
+            const auto geometry = LiftLine::GeometryOf(*request.Definition, &reason);
+            if (!geometry)
+                return refuse(LiftLine::Refusal::Shape, std::move(reason));
+            if (static_cast<f64>(quote.Shape.HalfWidth) < geometry->CorridorHalfWidth - 1.0e-3)
+                return refuse(LiftLine::Refusal::Shape, std::format("A {}'s corridor reaches at least {:.1f} m either side of its line.",
+                                                                    geometry->Name.ToView(), geometry->CorridorHalfWidth));
+            // The other present lifts as built: their records, types and lines.
+            const auto content = Content::ForScene(scene);
+            TArray<const Record*> rows;
+            TArray<LiftLine::Geometry> types;
+            TArray<LiftLine::Layout> lines;
+            for (const Record& record : site.Records)
+            {
+                if (!record.Present || record.Kind != Kind::Lift || record.Id == id || record.Parcel != site.Parcel)
+                    continue;
+                const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
+                const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
+                if (!type || record.Supports.Num() < 2)
+                    return refuse(LiftLine::Refusal::Crossing,
+                                  std::format("The lift built as construction {} cannot be checked for crossings: its lift type is unavailable.", record.Id));
+                rows.Add(&record);
+                types.Add(*type);
+                lines.Add(StoredLine(record));
+            }
+            const auto ground = GroundQuery(scene, site, quote.Read);
+            const auto blocked = [&](glm::dvec2 point)
+            {
+                for (i32 i = 0; i < rows.Num(); ++i)
+                {
+                    if (LiftLine::DistanceToLine(lines[i], point) < LiftLine::SweptHalfWidth(types[i], rows[i]->Shape.HalfWidth))
+                        return true;
+                }
+                return false;
+            };
+            auto result = LiftLine::Engineer(*geometry, std::span(quote.Shape.Points.GetData(), static_cast<sizet>(quote.Shape.Points.Num())),
+                                             request.TargetHeight, ground, blocked);
+            if (!result.Accepted())
+                return refuse(result.Kind, std::move(result.Reason));
+            quote.Supports.Reset();
+            for (LiftLine::Support& support : result.Line.Supports)
+            {
+                quote.Supports.Add({ static_cast<f32>(support.Distance), static_cast<f32>(support.Ground), static_cast<f32>(support.Height) });
+                const LiftSupport& stored = quote.Supports.Last();
+                support = { stored.Distance, stored.Ground, stored.Height, support.Pinned };
+            }
+            for (i32 i = 0; i < rows.Num(); ++i)
+            {
+                const std::string name = std::format("the {} built as construction {}", types[i].Name.ToView(), rows[i]->Id);
+                const LiftLine::CrossingLine line{ &result.Line, &*geometry, quote.Shape.HalfWidth };
+                const LiftLine::CrossingLine existing{ &lines[i], &types[i], rows[i]->Shape.HalfWidth };
+                if (auto crossing = LiftLine::CheckCrossing(line, existing, name, ground))
+                    return refuse(LiftLine::Refusal::Crossing, std::move(*crossing));
+            }
+            quote.Line = std::move(result.Line);
+            return Verdict::Accept();
+        }
+
         // The price of a building, a lift or a trail; grading and clearing are
         // priced from the delta they quote.
         std::optional<Money> PriceOf(const Request& request, const Quote& quote)
@@ -359,7 +475,17 @@ namespace Kestrel::Construction
                 case Kind::Building:
                     return base("Cost");
                 case Kind::Lift:
-                    return PriceBySize(base("BaseCost"), base("CostPerMetre"), Shape::Length(quote.Shape));
+                {
+                    // The line's slope length, then its towers.
+                    if (!quote.Line)
+                        return std::nullopt;
+                    const auto line = PriceBySize(base("BaseCost"), base("CostPerMetre"), quote.Line->Length);
+                    const Money perTower = base("CostPerTower");
+                    const auto towers = static_cast<Money>(quote.Line->TowerCount());
+                    if (!line || (towers > 0 && perTower > (kMaxPrice - *line) / towers))
+                        return std::nullopt;
+                    return *line + perTower * towers;
+                }
                 case Kind::Trail:
                     return PriceBySize(base("BaseCost"), base("UnitCost"), Shape::Length(quote.Shape));
                 case Kind::Grade:
@@ -415,6 +541,11 @@ namespace Kestrel::Construction
                 return Verdict::Refuse("The footprint lies on a grading or clearing newer than this construction: place it as a new one.");
             quote.Foundation = ground.Signature;
             quote.Center = { anchor.x, ground.Height + quote.Size.y * 0.5f, anchor.y };
+            if (request.Kind == Kind::Lift)
+            {
+                if (const auto verdict = EngineerLift(scene, site, id, request, quote); !verdict.Accepted)
+                    return verdict;
+            }
 
             std::optional<Money> cost = PriceOf(request, quote);
             const auto base = definition.GetInteger("BaseCost").value_or(0);
@@ -446,7 +577,7 @@ namespace Kestrel::Construction
             {
                 if (record.Present && record.Id != id && record.Parcel == site.Parcel && Conflicts(request.Kind, record.Kind) &&
                     Shape::Overlaps(quote.Shape, record.Shape))
-                    return Verdict::Refuse(ConflictReason(request.Kind, record.Kind));
+                    return Verdict::Refuse(ConflictReason(record.Kind));
             }
             return Verdict::Accept();
         }
@@ -605,6 +736,7 @@ namespace Kestrel::Construction
                 return InjectedFailure();
             record.Uses.ForestSource = uses.ForestSource;
             record.Forest = quote.Forest;
+            record.Supports = quote.Supports;
             if (failure == FailureAt::Forest)
                 return InjectedFailure();
             record.Definition = quote.Definition;
@@ -677,7 +809,8 @@ namespace Kestrel::Construction
             }
             if (const auto verdict = QuoteRecord(scene, *site, id, request, quote); !verdict.Accepted)
                 return verdict;
-            if (quote.Cost != command.QuotedCost)
+            // A preview reports the current price; only a command can be stale.
+            if (!quote.AdoptRequiredUses && quote.Cost != command.QuotedCost)
                 return Verdict::Refuse("The construction price changed. Refresh the quote and try again.");
             return Verdict::Accept();
         }
@@ -819,6 +952,7 @@ namespace Kestrel::Construction
                     record.Closures = 0;
                     record.Terrain = {};
                     record.Forest = {};
+                    record.Supports.Reset();
                     transaction.Draft.Undo.RemoveSingle(id);
                     transaction.Draft.Redo.Add(id);
                     break;
@@ -917,8 +1051,78 @@ namespace Kestrel::Construction
             (void)PrepareSite(scene);
         }
 
-        // Buildings are drawn as boxes. Lifts, trails, grading and clearing have no
-        // drawing yet: #1741, #1742 and #1855 add theirs.
+        Entity CreateBox(Scene& scene, std::string_view name, glm::vec3 center, glm::vec3 size, glm::quat rotation, glm::vec4 color)
+        {
+            Entity entity = scene.CreateEntity(std::string(name));
+            scene.MarkRuntimeOwned(entity);
+            auto& transform = entity.GetComponent<TransformComponent>();
+            transform.Translation = scene.AbsoluteToRebased(center);
+            transform.Scale = size;
+            transform.SetRotation(rotation);
+            const auto cube = MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube);
+            entity.AddComponent<MeshComponent>(cube->GetMeshSource()).m_Primitive = MeshPrimitive::Cube;
+            auto& material = entity.AddComponent<MaterialComponent>().m_Material;
+            material.SetBaseColorFactor(color);
+            material.SetMetallicFactor(0.0f);
+            material.SetRoughnessFactor(0.9f);
+            return entity;
+        }
+
+        // A built lift's stand-in: a box for each station and tower, standing on its
+        // pivot and facing up the line, and the loaded rope in straight pieces
+        // between them. #1744 replaces it with the lift set's models at the same
+        // supports (Record::Supports).
+        void ProjectLift(Scene& scene, const Record& record, const ContentDatabase* content)
+        {
+            const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
+            const auto geometry = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
+            if (!geometry || record.Supports.Num() < 2)
+                return;
+            const LiftLine::Layout line = StoredLine(record);
+            const glm::quat facing = glm::angleAxis(static_cast<f32>(line.Heading()), glm::vec3(0.0f, 1.0f, 0.0f));
+            const auto tag = [&](Entity entity)
+            { entity.AddComponent<LiftVisual>(record.Id, record.Asset, static_cast<u64>(record.Supports.Num())); };
+            const auto at = [&](f64 distance, f64 height)
+            {
+                const glm::dvec2 point = line.PointAt(distance);
+                return glm::vec3(static_cast<f32>(point.x), static_cast<f32>(height), static_cast<f32>(point.y));
+            };
+            const f32 width = 2.0f * record.Shape.HalfWidth;
+            for (i32 i = 0; i < line.Supports.Num(); ++i)
+            {
+                const LiftLine::Support& support = line.Supports[i];
+                const bool station = i == 0 || i == line.Supports.Num() - 1;
+                const auto height = static_cast<f32>(support.Height);
+                const glm::vec3 size = station ? glm::vec3(width, height, 6.0f) : glm::vec3(0.8f, height, 0.8f);
+                const glm::vec4 color = station ? glm::vec4(0.45f, 0.30f, 0.18f, 1.0f) : glm::vec4(0.35f, 0.40f, 0.48f, 1.0f);
+                tag(CreateBox(scene, station ? "Lift station" : "Lift tower", at(support.Distance, support.Ground + height * 0.5), size, facing, color));
+            }
+            // The loaded rope, three straight pieces a span.
+            constexpr i32 kPieces = 3;
+            for (i32 i = 1; i < line.Supports.Num(); ++i)
+            {
+                const f64 from = line.Supports[i - 1].Distance;
+                const f64 to = line.Supports[i].Distance;
+                for (i32 piece = 0; piece < kPieces; ++piece)
+                {
+                    const f64 a = from + (to - from) * piece / kPieces;
+                    const f64 b = from + (to - from) * (piece + 1) / kPieces;
+                    const glm::vec3 start = at(a, LiftLine::RopeHeightAt(line, *geometry, a, true));
+                    const glm::vec3 end = at(b, LiftLine::RopeHeightAt(line, *geometry, b, true));
+                    const glm::vec3 along = end - start;
+                    const f32 length = glm::length(along);
+                    if (length <= 0.0f)
+                        continue;
+                    const glm::quat rotation = glm::rotation(glm::vec3(0.0f, 0.0f, 1.0f), along / length);
+                    tag(CreateBox(scene, "Lift rope", (start + end) * 0.5f, glm::vec3(0.12f, 0.12f, length), rotation,
+                                  glm::vec4(0.08f, 0.08f, 0.08f, 1.0f)));
+                }
+            }
+        }
+
+        // Buildings are drawn as boxes, lifts as stand-in boxes for their stations,
+        // towers and rope. Trails, grading and clearing have no drawing yet: #1742
+        // and #1855 add theirs.
         void SyncVisuals(Scene& scene, const Site& site)
         {
             const Application* app = Application::TryGet();
@@ -941,10 +1145,28 @@ namespace Kestrel::Construction
                 else
                     projected.insert(visual.Id);
             }
+            // A lift's parts stand as long as its record, its asset and its supports do.
+            std::unordered_set<u64> projectedLifts;
+            auto liftParts = scene.GetAllEntitiesWith<LiftVisual>();
+            for (auto handle : liftParts)
+            {
+                const auto& part = liftParts.get<LiftVisual>(handle);
+                const Record* record = FindPresent(site, part.Id);
+                if (!record || record->Kind != Kind::Lift || record->Asset != part.Asset ||
+                    part.Effect != static_cast<u64>(record->Supports.Num()))
+                    obsolete.Add(Entity(handle, &scene));
+                else
+                    projectedLifts.insert(part.Id);
+            }
             for (Entity entity : obsolete)
                 scene.DestroyEntity(entity);
 
             const auto content = Content::ForScene(scene);
+            for (const Record& record : site.Records)
+            {
+                if (record.Present && record.Kind == Kind::Lift && !projectedLifts.contains(record.Id))
+                    ProjectLift(scene, record, content.get());
+            }
             for (const Record& record : site.Records)
             {
                 if (!record.Present || record.Kind != Kind::Building || projected.contains(record.Id))
@@ -1159,15 +1381,20 @@ namespace Kestrel::Construction
         line.Definition = record->Definition;
         std::optional<f32> previous;
         std::optional<f32> first;
-        for (i32 i = 0; i < record->Shape.Points.Num(); ++i)
+        // A lift runs straight from station to station; its other points are the
+        // towers the player pinned on that line (#1741).
+        TArray<glm::vec2> points = record->Shape.Points;
+        if (record->Kind == Kind::Lift)
+            points = { record->Shape.Points[0], record->Shape.Points.Last() };
+        for (i32 i = 0; i < points.Num(); ++i)
         {
             // A command's measurement: the verified terrain read, not the preview's throttle.
-            const auto height = ReadGroundHeight(scene, *site, record->Shape.Points[i], TerrainRead::VerifySource);
+            const auto height = ReadGroundHeight(scene, *site, points[i], TerrainRead::VerifySource);
             if (!height)
                 return std::nullopt;
             if (previous)
             {
-                const glm::dvec2 plan = glm::dvec2(record->Shape.Points[i]) - glm::dvec2(record->Shape.Points[i - 1]);
+                const glm::dvec2 plan = glm::dvec2(points[i]) - glm::dvec2(points[i - 1]);
                 const f64 climb = static_cast<f64>(*height) - static_cast<f64>(*previous);
                 line.Length += std::sqrt(glm::dot(plan, plan) + climb * climb);
             }
@@ -1177,6 +1404,15 @@ namespace Kestrel::Construction
         }
         line.Rise = static_cast<f64>(*previous) - static_cast<f64>(*first);
         return line;
+    }
+
+    std::optional<LiftLine::Layout> LiftLineOf(const Scene& scene, u64 id)
+    {
+        const Site* site = Find(scene);
+        const Record* record = site ? FindPresent(*site, id) : nullptr;
+        if (!record || record->Kind != Kind::Lift || record->Supports.Num() < 2)
+            return std::nullopt;
+        return StoredLine(*record);
     }
 
     std::optional<f32> GroundHeight(const Scene& scene, glm::vec2 point)
@@ -1201,6 +1437,8 @@ namespace Kestrel::Construction
         result.Cost = quote.Cost;
         result.CenterY = quote.Center.y;
         result.Required = quote.Required;
+        result.Line = std::move(quote.Line);
+        result.LiftRefusal = quote.LiftRefusal;
         return result;
     }
 
@@ -1219,6 +1457,12 @@ namespace Kestrel::Construction
         transaction.Draft.Records.Add(std::move(record));
         transaction.Commit();
         return Verdict::Accept();
+    }
+
+    GameCommandVerdict ValidatePlace(const Scene& scene, const PlacementCommand& command)
+    {
+        Quote quote;
+        return ValidatePlacement(scene, command, false, quote);
     }
 
     void StartWorld(Scene& scene)

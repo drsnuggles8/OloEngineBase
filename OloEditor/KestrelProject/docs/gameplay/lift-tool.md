@@ -1,0 +1,159 @@
+# The lift tool: a line, its towers, its refusals and its crossings
+
+Status: technical contract of the native module (#1741), implemented 2026-12-13. It applies
+[C-03](construction.md#c-03) (assisted engineering, optional fine-tuning),
+[AUD-23](construction.md#aud-23) (crossings allowed when a conservative 3D clearance check passes),
+[AUD-01](construction.md#aud-01) and [D-7](construction.md#d-7) through the
+[construction transactions](construction-transactions.md) (#1850, #1990), and registers stations in the
+[piste network](piste-network.md) (#1845) and the lift with [operated lifts](lifts.md) (#1743). It is not a
+design decision. Every number is a `LiftType` tunable (schema 4,
+[content definitions](../validation/content-definitions.md#lifttype)); the clearances are game tuning, not
+engineering certification. Nothing here is human-playtested. Drawing the 1950s lift models is #1744's.
+Code: `Source/Kestrel/Lifts/KestrelLiftLine.h` (the engineering), `KestrelLiftTool.h` (the command),
+`Assets/Scripts/Source/LiftTool.cs` (the C# tool).
+
+**A lift runs straight from its bottom station to its top station; the module places its towers so the
+loaded rope keeps the type's clearance over the ground, refuses every line it cannot build with the
+reason, and builds the record, the stations in the network and the operated lift in one command.**
+
+## The engineering
+
+The ground is sampled every 2.5 m along the line (the engine's `TerrainProfile::SampleLine`, reading the
+construction ground: the parcel's pinned height field plus every present grading). The rope between two
+supports hangs as a catenary (the engine's `Catenary`) of the type's `CatenaryMetres` when loaded, and is
+at most the straight chord between them when empty.
+
+- **Supports.** Greedily from the bottom station: each next support is the farthest sample within
+  `MaxSpanMetres` (and at least `MinSpanMetres` on, and at least `MinSpanMetres` short of the next pinned
+  tower or the top station) where a tower may stand and some tower height works. A tower may stand where
+  the ground over ±5 m is no steeper than `MaxTowerSlopePercent` and not under another lift's swept band.
+- **Tower height.** The lowest height, in 0.5 m steps from `MinTowerHeightMetres` (raised by the
+  player's margin) to `MaxTowerHeightMetres` (and never above `MaxRopeClearanceMetres`), at which the
+  loaded rope stays at least `MinRopeClearanceMetres` above every sample between the two supports and the
+  empty rope at most `MaxRopeClearanceMetres` above it. A taller tower raises the whole span, so the
+  search is a bisection.
+- **Stations** carry the rope `StationRopeHeightMetres` above the ground.
+- **Guarantee.** The clearance holds at every 2.5 m sample. Between samples the ground is read as
+  linear, so a ground feature narrower than the sample spacing (a spike between two samples) can come
+  closer than the clearance.
+
+The record stores the supports (distance along the line, the ground under each and the rope's height
+above it, `Record::Supports`), and every later check, the save, the digest and the drawing read them, so
+a lift never moves its towers when the world around it changes. #1744's models stand a tower's pivot at
+the line's point at `Distance` on `Ground`, face up the line (`Layout::Heading`) and carry the rope at
+`Ground + Height`.
+
+### Optional fine-tuning (C-03)
+
+- **Pinned towers.** The command's line may carry up to 14 points between its stations, each on the
+  straight line (within 0.5 m) and in order: the engineering stands a tower at each and places the rest.
+- **Raised towers.** The command's `TargetHeight` (0 to 30 m) raises every tower's lowest height, to
+  carry the rope higher, for example over another lift.
+
+## Refusals
+
+Every refusal names its kind (`LiftLine::Refusal`, the preview's `LiftRefusal`) and says where and by how
+much. The order is the order they are checked:
+
+| kind | refused when |
+|---|---|
+| land | the corridor leaves the parcel, the resort has no rights there, it overlaps a building, or the line leaves the readable ground (the construction transaction's checks) |
+| line (`Shape`) | the line is shorter than one span, a pinned tower is off the line or out of order, or its corridor is narrower than the type's `CorridorHalfWidthMetres` |
+| gradient | the top station is lower than the bottom one; a surface lift's ground is steeper than `MaxGradientPercent` over a 10 m baseline; an aerial lift's line, or one of its spans, climbs more steeply |
+| span | a stretch longer than `MaxSpanMetres` has nowhere a tower may stand, or a pinned tower cannot stand where it was put |
+| clearance | no tower height keeps the rope's clearance over some sample (named with the clearance it would have), or the towers cannot be raised as far as asked |
+| crossing | the 3D check against another lift fails (below) |
+| cost | the ledger cannot pay the price (the construction transaction's check) |
+
+## Crossings (AUD-23)
+
+Two lifts may cross. The check runs against every present lift, as built, wherever their swept bands
+(corridor half width plus `CarrierDropMetres × sin(SwingDegrees)`) come within each other's reach, and is
+conservative:
+
+- two surface lifts never cross;
+- no station of either line stands in the other's reach, no tower of the new line stands in the other's
+  band (the engineering avoids it) and the new line passes over no tower of the other;
+- over the whole stretch where the bands overlap, the line whose loaded rope runs higher is the upper
+  one; the upper line's lowest loaded carrier (aerial: the loaded rope less `CarrierDropMetres`) must clear
+  the lower line's highest point (the empty rope, or a surface lift's riders `CarrierDropMetres` above the
+  ground) by the larger of the two types' `CrossingClearanceMetres`.
+
+The reason says by how much it misses ("with 1.8 m between the upper line's carriers and the lower line;
+a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers are how a player makes
+one pass.
+
+## Price
+
+`BaseCost` + `CostPerMetre` × the line's length in whole metres (station to station on the ground) +
+`CostPerTower` × towers. The preview shows it with the length, rise, capacity (the machine's hourly
+capacity), towers and least clearance.
+
+## The command
+
+`Kestrel.BuildLift` carries a lift-kind `PlacementCommand` (192 bytes: bottom station, pinned towers, top
+station, corridor half width, the raise in `TargetHeight`, the quoted price and the grading and clearing
+it lies on). Its apply, all or nothing:
+
+1. places the lift-kind construction record, engineered and paid (red);
+2. registers its two stations as lift-station nodes and the line as a directed lift segment from the
+   bottom to the top, all bound to the record, with the next free node and segment IDs
+   (`PisteNetwork::AddLiftLine`); the segment's travel time is the ride, its capacity the riders the line
+   holds at once;
+3. registers the operated lift on that segment with the line's length and rise (`Kestrel.RegisterLift`).
+
+A refused step takes back the earlier ones. `Kestrel.PlaceConstruction` still places a lift-kind record
+alone (engineered and checked the same way), for a fixture that binds its own network.
+
+## Lifecycle
+
+The record follows the construction lifecycle like every kind: red until tested, yellow for its paid
+test run (the lift is `TestRun`, the stations and segment `TestRun`), green once opened (the network
+elements open; the lift's later gates decide whether it runs). Undo before first opening refunds the
+payment at the site's refund rate (100 % by default, [AUD-22](construction.md#aud-22)) and clears the
+supports; redo re-quotes and re-engineers the line at current prices. After opening, only paid
+replacement (refused while a lift runs on the record) and demolition change it. The stations and segment
+stay in the network, closed, while the record is undone or demolished; a guest never routes through them.
+Forest clearing is not part of the build: a line through forest is built over it, and the cleared
+corridor is a separate clear-kind record (#1855 draws it).
+
+## The C# tool
+
+The build mode's tool (`LiftTool.cs`): **L** picks the next unlocked lift type (cheapest first; past the
+last, the tool is put away), as does the build menu's Lifts tab. A click places the bottom station; the
+line then follows the cursor, the native preview (`Construction_GetLiftQuote`, the command's own
+validation with a preview terrain read) places the towers, and the status line shows the stats and
+either "Valid" or the refusal with its kind. A second click on a valid line submits `Kestrel.BuildLift`;
+an invalid one is never sent. **Shift+click** fixes the top station instead; then each Shift+click pins a
+tower where the cursor meets the line (up to four), and a plain click builds. **]** and **[** raise
+and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the last pin, then the fixed top station, then
+the bottom station; **Escape** puts the tool away. The preview and the built lift are drawn as stand-in
+boxes (stations, towers, rope pieces) until #1744.
+
+## State, saves and the digest
+
+The supports are part of the construction record: saved in the construction block (version 6) and
+digested in `Kestrel.Construction` (digest version 16). The network and the operated lift keep their own
+blocks unchanged.
+
+## Verification
+
+`KestrelLiftToolTest.cpp`: the towers keep the clearance over a synthetic ridge for the T-bar and both
+chairs, checked every 0.25 m against the ground's own height query, with the negative control that the
+tower near the crest is what keeps the rope clear; every refusal kind, refused the same way by the preview
+and the command with the world unchanged; a crossing refused and then allowed with a pinned tower and
+raised towers, the built gap measured; the lifecycle with its refund rules; the stations as network nodes
+following the record; the line saved, restored and digested; and the C# tool's preview and two-click
+build. `KestrelGuestsTest.GuestsRideALiftTheLiftToolBuilt`: guests ride a tool-built lift.
+`KestrelReplayTest`'s `Lifts` scenario builds a lift with the command and replays to the same digest at
+every speed and on the editor's path. The engine's helpers are pinned by `CatenaryTest` and
+`TerrainProfileTest` in OloEngine-Tests.
+
+## Open and not built
+
+- Every tunable above (the `LiftType` line fields, the 2.5 m sampling, the 0.5 m tower steps, the ±5 m
+  tower-slope reading) is a placeholder for the owner's balancing pass.
+- Angle stations, lifts that bend, mid-stations and a lift's stations joined to an existing node (a
+  station snaps to nothing yet: runs join it by their own corridors).
+- Lifting the network elements out on demolition (they stay, closed).
+- Drawing the lift models, rope and moving carriers: #1744.

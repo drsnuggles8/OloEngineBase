@@ -2,6 +2,7 @@
 
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Ledger/KestrelLedgerTypes.h"
+#include "Kestrel/Lifts/KestrelLiftLine.h"
 
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
@@ -61,7 +62,11 @@ namespace Kestrel::Construction
     // quoted price is checked against the definition named by the stable handle;
     // persistent history stores the stable ID and resolves it afresh on redo.
     //   Building: one point, the anchor; the definition's Size gives the rectangle.
-    //   Lift, Trail: a corridor of HalfWidth along PointCount points.
+    //   Lift: a corridor of HalfWidth from its bottom station (the first point) to
+    //     its top station (the last), with any towers the player pinned on that line
+    //     between them; TargetHeight is the metres every tower is raised above
+    //     the type's lowest. The line is engineered (#1741, KestrelLiftLine.h).
+    //   Trail: a corridor of HalfWidth along PointCount points.
     //   Grade: a convex polygon (HalfWidth 0) or a corridor, brought to TargetHeight.
     //   Clear: a convex polygon or a corridor.
     // X and Z are authored absolute coordinates. Uses names the records this one
@@ -130,6 +135,11 @@ namespace Kestrel::Construction
         f32 CenterY = 0.0f;
         // The grade and clear the footprint lies on, to send as Uses.
         SiteUse Required;
+        // Lift: the engineered line (stations, towers, length, rise, least
+        // clearance) once the engineering accepted it, and which of its checks
+        // refused it, if one did (#1741).
+        std::optional<LiftLine::Layout> Line;
+        LiftLine::Refusal LiftRefusal = LiftLine::Refusal::None;
     };
 
     // A present corridor record's centre line on the ground: what a lift or a
@@ -147,12 +157,16 @@ namespace Kestrel::Construction
     [[nodiscard]] std::optional<Availability> QueryAvailability(const OloEngine::Scene& scene, u64 id);
     // Empty unless `id` is a present record with a corridor footprint whose ground can be read.
     [[nodiscard]] std::optional<RecordLine> LineOf(const OloEngine::Scene& scene, u64 id);
+    // A present lift-kind record's line as it was built: its stations and towers.
+    [[nodiscard]] std::optional<LiftLine::Layout> LiftLineOf(const OloEngine::Scene& scene, u64 id);
     // The ground's world height at an absolute X/Z point, present grades applied.
     [[nodiscard]] std::optional<f32> GroundHeight(const OloEngine::Scene& scene, glm::vec2 point);
     // Whether a present clear-kind record clears the forest at an absolute X/Z point.
     [[nodiscard]] bool IsForestCleared(const OloEngine::Scene& scene, glm::vec2 point);
     // The preview of a placement: the command's validation, with a preview
-    // terrain read, and what it would cost and rely on.
+    // terrain read, and what it would cost and rely on. It reports the current
+    // price whatever the command's QuotedCost says: a tool quotes, then sends
+    // that price.
     [[nodiscard]] PlacementQuote QuotePlacement(const OloEngine::Scene& scene, const PlacementCommand& command);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
@@ -176,4 +190,7 @@ namespace Kestrel::Construction
     };
     [[nodiscard]] OloEngine::GameCommandVerdict Place(OloEngine::Scene& scene, const PlacementCommand& command,
                                                       FailureAt failure = FailureAt::None);
+    // Kestrel.PlaceConstruction's own validation, for a command that places a
+    // record as one of its steps (Kestrel.BuildLift).
+    [[nodiscard]] OloEngine::GameCommandVerdict ValidatePlace(const OloEngine::Scene& scene, const PlacementCommand& command);
 } // namespace Kestrel::Construction

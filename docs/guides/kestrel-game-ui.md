@@ -31,8 +31,8 @@ state.
 | Tab | Rows | Can it be chosen? |
 | --- | --- | --- |
 | **Buildings** | Each `Building` definition the build mode offers, in `MenuOrder`, with its cost | Yes, unless the funds cannot pay for it. Then the row is greyed out, marked `$` and says why: `Needs 1,600, funds 975`. Choosing it selects the same tool as its number key. A click on the map submits `Kestrel.PlaceConstruction`, and the footer shows the module's outcome or refusal reason |
-| **Lifts** | Each `LiftType` definition with its price (`8,000 + 20/m`) | Not yet: the rows say `Lifts are built with the lift tool, which is not in the game yet` (#1741) |
-| **Built** | Each placed building with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Each building keeps its own refusal until a command about it applies. Buildings are the only construction kind until the lift and trail tools exist | Informational; select a building on the map for its panel and commands |
+| **Lifts** | Each `LiftType` definition with its price (`8,000 + 20/m + 600/tower`) | Yes, unless the funds cannot pay its base price (`Needs 8,000, funds 5,000`). Choosing it selects the lift tool for that type, as the L key does; the line's own price is the tool's preview ([strategy-build-tools.md](strategy-build-tools.md#lift-construction)) |
+| **Built** | Each placed building, and each built lift (named `Lift`), with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Each building keeps its own refusal until a command about it applies. Trails join when their tool exists | Informational; select a building on the map for its panel and commands |
 
 **Availability.** A definition locked by research is hidden from the menu and the number keys. The
 seam is `IBuildAvailability` (`LockedReason(definitionId)`, `Revision`), passed to `BuildToolCatalog`.

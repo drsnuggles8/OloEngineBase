@@ -26,7 +26,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 3: the guest block, #1745; 2 was construction 5 and ledger 4, #1990) is the version of all those blocks together. It is bumped once per PR that changes any block's layout, adds a block or removes one. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 4: construction 6, a lift's engineered supports, #1741; 3 was the guest block, #1745; 2 was construction 5 and ledger 4, #1990) is the version of all those blocks together. It is bumped once per PR that changes any block's layout, adds a block or removes one. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

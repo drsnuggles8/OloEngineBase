@@ -15,6 +15,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -31,6 +32,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <format>
 #include <map>
@@ -152,7 +154,7 @@ namespace Kestrel::Tests
         {
             const f32 x = 20.0f + 25.0f * static_cast<f32>(slot);
             const std::array<glm::vec2, 2> line{ glm::vec2{ x, 20.0f }, glm::vec2{ x, 20.0f + static_cast<f32>(length) } };
-            auto command = C::ShapeAt(kind, ContentRef::FromId(definition), 0, line, kind == C::Kind::Lift ? 0.5f : 3.0f);
+            auto command = C::ShapeAt(kind, ContentRef::FromId(definition), 0, line, kind == C::Kind::Lift ? kLiftCorridor : 3.0f);
             command.QuotedCost = C::QuotePlacement(scene, command).Cost;
             Apply(scene, C::kPlace, command);
             const u64 object = C::Find(scene)->Records.Last().Id;
@@ -181,6 +183,12 @@ namespace Kestrel::Tests
             explicit Mountain(Scene& scene) : m_Scene(scene)
             {
                 Node(kHome, 0, 0, N::NodeKind::Access);
+            }
+
+            // A node another command registered (the lift tool's stations), so runs can end at it.
+            void Known(N::Id id, N::Point at)
+            {
+                m_At[id] = at;
             }
 
             void Node(N::Id id, i32 x, i32 z, N::NodeKind kind = N::NodeKind::LiftStation)
@@ -328,6 +336,42 @@ namespace Kestrel::Tests
     } // namespace
 
     using KestrelGuests = KestrelSceneTest;
+
+    // #1741: a lift the lift tool built in one command (its record, its stations
+    // in the network and the operated lift) is a lift guests ride, once its record
+    // is open and runs join its stations to the base area.
+    TEST_F(KestrelGuests, GuestsRideALiftTheLiftToolBuilt)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        const std::array<glm::vec2, 2> line{ glm::vec2{ 200.0f, 100.0f }, glm::vec2{ 200.0f, 900.0f } };
+        auto command = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.t_bar"), 0, line, kLiftCorridor);
+        const auto quote = C::QuotePlacement(*m_Scene, command);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        command.QuotedCost = quote.Cost;
+        command.Uses = quote.Required;
+        Apply(*m_Scene, LiftTool::kBuildCommand, command);
+        const u64 object = C::Find(*m_Scene)->Records.Last().Id;
+        const auto built = LiftTool::FindBuilt(*m_Scene, object);
+        ASSERT_TRUE(built.has_value());
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ object });
+        const u64 tick = Clock::Find(*m_Scene)->TickSeconds;
+        const u64 ready = Clock::Now(*m_Scene) + C::Find(*m_Scene)->TestDurationSeconds;
+        RunUntil(*m_Scene, (ready + tick - 1) / tick * tick);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ object });
+
+        mountain.Known(built->Bottom, { 20'000, 10'000 });
+        mountain.Known(built->Top, { 20'000, 90'000 });
+        mountain.Run(301, kHome, built->Bottom, 60, 1);
+        mountain.Run(302, built->Top, built->Bottom, 300, 1);
+        mountain.Run(303, built->Bottom, kHome, 60, 1);
+        Arrivals(*m_Scene, 300);
+        RunUntil(*m_Scene, At(11));
+        const auto* lift = L::FindLift(*L::Find(*m_Scene), built->Segment);
+        ASSERT_NE(lift, nullptr);
+        EXPECT_GT(lift->BoardedToday, 0u) << "guests rode the lift the tool built";
+        ExpectConserved(*m_Scene);
+    }
 
     // Acceptance (as amended): choice is skill-weighted and safety-bounded, and
     // probabilistic among safe options. A guest never skis a run rated above

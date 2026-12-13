@@ -31,7 +31,8 @@ Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the 
 
 ### LiftType
 
-IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 3 (#1743 added the operated machine).
+IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 4 (#1743 added the operated machine, #1741 the line's
+engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)). Every line field is a placeholder tunable.
 
 | field | kind | rule |
 |---|---|---|
@@ -46,6 +47,18 @@ IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 3 (#1743 adde
 | `PowerKilowatts` | number 0.1–5000 | the drive's electrical power, shown with the lift; the energy cost is its own figure |
 | `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer ≥ 0 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense |
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre of line: the price of a lift-kind construction record ([construction transactions](../gameplay/construction-transactions.md#records)) |
+| `MaxGradientPercent` | number 1–300 | a surface lift's steepest ground over 10 m; an aerial lift's steepest line and span |
+| `MinSpanMetres`, `MaxSpanMetres` | number 1–1000, 1–5000 | horizontal metres between two supports (stations and towers); the minimum at most the maximum |
+| `StationRopeHeightMetres` | number 0.1–50 | the rope's height above the ground at a station; within the rope clearance range |
+| `MinTowerHeightMetres`, `MaxTowerHeightMetres` | number 0.1–100 | a tower from its base (pivot) to the rope |
+| `MinRopeClearanceMetres`, `MaxRopeClearanceMetres` | number 0–100, 0.1–200 | the loaded rope's least and the empty rope's greatest height above the ground between supports |
+| `CatenaryMetres` | number 10–100 000 | the loaded rope's catenary parameter: mid-span sag about span² / (8 × this) |
+| `CarrierDropMetres` | number 0–50 | aerial: how far a loaded carrier reaches below the rope; surface: how high a standing rider reaches |
+| `SwingDegrees` | number 0–45 | the carriers' sideways swing, which widens the band a crossing is checked over |
+| `CrossingClearanceMetres` | number 0–100 | the vertical gap a crossing needs between the upper line's carriers and the lower line ([AUD-23](../gameplay/construction.md#aud-23)) |
+| `MaxTowerSlopePercent` | number 1–1000 | the steepest ground a tower stands on |
+| `CorridorHalfWidthMetres` | number 0.5–50 | the line's corridor either side; a lift-kind record's half width is at least this |
+| `CostPerTower` | integer ≥ 0 | whole currency units per tower, added to the lift record's price |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |
 
 ### Work

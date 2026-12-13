@@ -9,12 +9,29 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Right drag or Q/E | Orbit. Right drag also changes pitch |
 | Wheel or Page Up/Down | Zoom between 20 m and the full mountain view |
 | 1–5 | Select ticket office, ski school, restaurant, parking, or hut |
+| L | Select the lift tool's next unlocked lift type; past the last, put it away ([lift tool](#lift-construction)) |
 | **Build** in the dock | Open the build menu: choose a building by name and price ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-overlays)) |
 | **Slope**, **Runs** in the dock | Show the slope or run-difficulty overlay on the whole mountain |
 | Left click / Esc | Confirm the green preview or cancel the active tool |
 | Ctrl+Z / Ctrl+Y | Undo the selected building, or the newest step that can still be undone; redo the last correction |
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
 | Left click a lift (no tool active) | Open its info panel |
+
+## Lift construction
+
+Press L (or choose a row on the build menu's **Lifts** tab) to pick a lift type. Click the bottom
+station; the line follows the cursor, the native engineering places the towers, and the status line
+shows the line's length, rise, capacity, towers, least rope clearance and price, or the reason it
+cannot be built with its kind (gradient, span, clearance, crossing, land, cost). A second click on a
+valid line submits `Kestrel.BuildLift`, which builds the lift's construction record, its two stations
+and its segment in the piste network and the operated lift in one transaction; an invalid line is
+never sent. Shift+click fixes the top station instead, then each Shift+click pins a tower where the
+cursor meets the line (up to four) and a plain click builds; ] and [ raise and lower every tower a
+metre; Backspace takes back the last pin, then the top station, then the bottom station; Esc puts the
+tool away. The built lift follows the same lifecycle as a building (Ctrl+T, Ctrl+G, Ctrl+Z before
+opening, Ctrl+Delete after). The preview and the built lift are drawn as stand-in boxes for the
+stations, towers and rope until #1744 draws the models. The contract, the refusals and the crossing
+check: [lift tool](../../OloEditor/KestrelProject/docs/gameplay/lift-tool.md).
 
 ## Building construction
 

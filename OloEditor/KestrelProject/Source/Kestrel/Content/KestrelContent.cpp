@@ -50,8 +50,10 @@ namespace Kestrel::Content
             ContentTypeSchema schema;
             schema.Type = FString(kLiftType);
             // 3: the operated machine (#1743): spacing, rated capacity, loading by
-            // skill and running cost.
-            schema.Version = 3;
+            // skill and running cost. 4: the line's engineering (#1741): gradient,
+            // spans, towers, rope clearance and sag, the carrier envelope a
+            // crossing is checked against, and the price of a tower.
+            schema.Version = 4;
             schema.IdPrefix = "kestrel.lift.";
             schema.Fields.Add(F::String("Name").Presentation());
             schema.Fields.Add(F::Enum("Kind", { "Surface", "Aerial" }));
@@ -78,6 +80,41 @@ namespace Kestrel::Content
             schema.Fields.Add(Price("MaintenanceCostPerHour"));
             schema.Fields.Add(Price("BaseCost"));
             schema.Fields.Add(Price("CostPerMetre"));
+            // The line's engineering (#1741, Lifts/KestrelLiftLine.h): what the
+            // build tool's assisted tower placement keeps to, and what it refuses.
+            // Surface: the steepest ground the riders are pulled up; aerial: the
+            // steepest rope chord between two supports. Over a 10 m baseline.
+            schema.Fields.Add(F::Number("MaxGradientPercent").Range(1.0, 300.0));
+            // Horizontal metres between two supports (stations and towers).
+            schema.Fields.Add(F::Number("MinSpanMetres").Range(1.0, 1000.0));
+            schema.Fields.Add(F::Number("MaxSpanMetres").Range(1.0, 5000.0));
+            // The rope's height above the ground at a station, and a tower's
+            // height from its base (pivot) to where the rope runs over it.
+            schema.Fields.Add(F::Number("StationRopeHeightMetres").Range(0.1, 50.0));
+            schema.Fields.Add(F::Number("MinTowerHeightMetres").Range(0.1, 100.0));
+            schema.Fields.Add(F::Number("MaxTowerHeightMetres").Range(0.1, 100.0));
+            // The loaded rope's least and the empty rope's greatest height above
+            // the ground between supports: riders clear the ground, and a T-bar's
+            // hanger or a chair's evacuation reaches it.
+            schema.Fields.Add(F::Number("MinRopeClearanceMetres").Range(0.0, 100.0));
+            schema.Fields.Add(F::Number("MaxRopeClearanceMetres").Range(0.1, 200.0));
+            // The loaded rope's catenary parameter (horizontal tension over weight
+            // per metre): its sag at mid-span is about span² / (8 x this).
+            schema.Fields.Add(F::Number("CatenaryMetres").Range(10.0, 100'000.0));
+            // The carrier envelope a crossing is checked against. Aerial: how far a
+            // loaded carrier reaches below the rope; surface: how high a standing
+            // rider reaches above the ground. Swing tilts it sideways in wind.
+            schema.Fields.Add(F::Number("CarrierDropMetres").Range(0.0, 50.0));
+            schema.Fields.Add(F::Number("SwingDegrees").Range(0.0, 45.0));
+            // The vertical gap a crossing needs between the upper line's lowest
+            // carrier and the lower line's highest point (AUD-23).
+            schema.Fields.Add(F::Number("CrossingClearanceMetres").Range(0.0, 100.0));
+            // The steepest ground a tower stands on, along the line.
+            schema.Fields.Add(F::Number("MaxTowerSlopePercent").Range(1.0, 1000.0));
+            // The line's corridor: half its width, which buildings and other
+            // lifts' towers keep out of.
+            schema.Fields.Add(F::Number("CorridorHalfWidthMetres").Range(0.5, 50.0));
+            schema.Fields.Add(Price("CostPerTower"));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }

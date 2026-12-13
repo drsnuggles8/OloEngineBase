@@ -67,7 +67,10 @@ namespace Kestrel.UI
         private (BuildMenuTab, int, ulong, int, int, long?, long, ulong, ulong, string, int) MenuState()
         {
             BuildToolCatalog catalog = m_BuildMode?.Catalog;
-            return (m_Tab, m_Page, catalog?.Revision ?? 0, catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
+            // The selected tool: a building's index, or a lift type's after every building's.
+            int lift = m_BuildMode?.Lifts.SelectedIndex ?? -1;
+            int selected = catalog?.Selected >= 0 ? catalog.Selected : lift >= 0 ? 10_000 + lift : -1;
+            return (m_Tab, m_Page, catalog?.Revision ?? 0, selected, catalog?.Buildings.Length ?? 0, m_Resort.Money,
                     m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
                     m_BuildMode?.LastCommandMessage, m_BuildMode?.RefusalsVersion ?? 0);
         }
@@ -154,8 +157,12 @@ namespace Kestrel.UI
             for (int i = 0; i < MenuRows; ++i)
             {
                 int row = m_Page * MenuRows + i;
-                if (m_RowClicks[i].Poll() && row < m_Shown.Length && m_Shown[row].Enabled && m_Tab == BuildMenuTab.Buildings)
+                if (!m_RowClicks[i].Poll() || row >= m_Shown.Length || !m_Shown[row].Enabled)
+                    continue;
+                if (m_Tab == BuildMenuTab.Buildings)
                     m_BuildMode?.SelectBuilding(m_Shown[row].Id);
+                else if (m_Tab == BuildMenuTab.Lifts)
+                    m_BuildMode?.SelectLift(m_Shown[row].Id);
             }
             m_Overlays.Update(dt);
             if (m_NotesMoreClick.Poll())
@@ -224,7 +231,7 @@ namespace Kestrel.UI
                         m_Lifts = LiftCatalog.Load(out m_LiftProblem);
                     }
                     // Research decides here too, even before the build mode is found.
-                    return BuildMenuModel.Lifts(m_Lifts, m_BuildMode?.Availability ?? m_Research);
+                    return BuildMenuModel.Lifts(m_Lifts, m_BuildMode?.Availability ?? m_Research, m_Resort.Money, m_BuildMode?.Lifts.Selected?.Id);
                 case BuildMenuTab.Built:
                     return m_BuildMode != null ? BuildMenuModel.Built(m_BuildMode.Construction.Records(), m_Resort, m_BuildMode.Refusals)
                                                : Array.Empty<BuildMenuRow>();

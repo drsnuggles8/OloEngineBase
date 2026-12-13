@@ -1,0 +1,480 @@
+// OLO_TEST_LAYER: Functional
+
+// The lift tool (#1741): a line from a bottom station to a top station, towers
+// placed by the engineering so the rope keeps its clearance over the ground, every
+// impossible line refused with its reason, crossings allowed only when the 3D
+// clearance check passes (AUD-23), the construction lifecycle and refunds (#1850),
+// and the stations as nodes of the piste network (#1845). Everything goes through
+// the game's commands on a scene driven by Scene::OnUpdateRuntime.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "KestrelTestSupport.h"
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Lifts/KestrelLiftLine.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Components.h"
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    using namespace ConstructionFixture;
+
+    namespace
+    {
+        namespace LL = LiftLine;
+        namespace N = PisteNetwork;
+
+        constexpr f32 kHeightScale = 128.0f;
+        constexpr i32 kResolution = 257; // one sample a metre over the 256 m parcel
+
+        // The test mountain, a function of the map position. West of x = 120 a
+        // ramp climbing 20 % up the z axis carries a ridge 9 m high across it,
+        // its crest at z = 110 and its feet at z = 85 and z = 135 (flanks of
+        // 36 % on the ramp: 56 % and -16 %). East of x = 160 the ramp has a pit
+        // 40 m deep and 8 m wide across it from z = 118 to z = 126. Along a line
+        // at a whole-metre x, the ground is linear between whole metres, and its
+        // kinks lie on the 2.5 m profile samples of a line starting at z = 10.
+        f32 MountainHeight(f32 x, f32 z)
+        {
+            const f32 ramp = 50.0f + 0.2f * z;
+            if (x < 120.0f)
+                return ramp + 9.0f * std::max(0.0f, 1.0f - std::abs(z - 110.0f) / 25.0f);
+            if (x >= 160.0f && z >= 118.0f && z <= 126.0f)
+                return ramp - 40.0f;
+            return ramp;
+        }
+
+        std::filesystem::path WriteMountain()
+        {
+            const auto path = FreshTempDir("LiftToolMountain") / "height.pgm";
+            std::vector<char> bytes;
+            bytes.reserve(static_cast<sizet>(kResolution) * kResolution * 2);
+            for (i32 z = 0; z < kResolution; ++z)
+            {
+                for (i32 x = 0; x < kResolution; ++x)
+                {
+                    const f32 height = MountainHeight(static_cast<f32>(x), static_cast<f32>(z));
+                    const auto value = static_cast<u16>(std::lround(height / kHeightScale * 65535.0f));
+                    bytes.push_back(static_cast<char>(value >> 8));
+                    bytes.push_back(static_cast<char>(value & 0xFF));
+                }
+            }
+            std::ofstream file(path, std::ios::binary);
+            file << "P5\n" << kResolution << ' ' << kResolution << "\n65535\n";
+            file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            return path;
+        }
+
+        i64 ContentInteger(std::string_view id, std::string_view field)
+        {
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto* definition = content && content->Database ? content->Database->Find(id) : nullptr;
+            return definition ? definition->GetInteger(field).value_or(-1) : -1;
+        }
+
+        LL::Geometry GeometryFor(std::string_view type)
+        {
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto* definition = content && content->Database ? content->Database->Find(type) : nullptr;
+            EXPECT_NE(definition, nullptr) << type;
+            const auto geometry = definition ? LL::GeometryOf(*definition) : std::nullopt;
+            EXPECT_TRUE(geometry.has_value()) << type;
+            return geometry.value_or(LL::Geometry{});
+        }
+
+        // A construction site in 1960 (every 1950s lift type researched) on the test
+        // mountain or the flat parcel, with `capital` whole units to spend.
+        KestrelConstructionComponent& StartSite(Scene& scene, bool mountain, u32 capital = 5'000'000)
+        {
+            Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
+            auto& surface = terrain.AddComponent<TerrainComponent>();
+            if (mountain)
+            {
+                surface.m_HeightmapPath = WriteMountain().string();
+                surface.m_HeightScale = kHeightScale;
+            }
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = capital;
+            Clock::Ensure(scene).StartYear = 1960;
+            scene.PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(scene);
+            clock.Pacing.Speed = 0;
+            clock.Speed1Rate = 60;
+            clock.Speed5Rate = 240;
+            clock.State.Now = 0;
+            clock.DriveTimeOfDay = false;
+            clock.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
+                Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
+            return site;
+        }
+
+        // A lift line as the tool sends it: the type's corridor, priced and sourced
+        // by the module's own quote.
+        C::PlacementCommand Line(const Scene& scene, std::string_view type, std::initializer_list<glm::vec2> points, f32 raise = 0.0f)
+        {
+            auto command = C::ShapeAt(C::Kind::Lift, ContentRef::FromId(type), 0, std::span(points.begin(), points.size()), kLiftCorridor, raise);
+            const auto quote = C::QuotePlacement(scene, command);
+            command.QuotedCost = quote.Cost;
+            command.Uses = quote.Required;
+            return command;
+        }
+
+        LiftTool::Built Build(Scene& scene, const C::PlacementCommand& command)
+        {
+            const auto quote = C::QuotePlacement(scene, command);
+            EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            Apply(scene, LiftTool::kBuildCommand, command);
+            const u64 record = C::Find(scene)->Records.Last().Id;
+            const auto built = LiftTool::FindBuilt(scene, record);
+            EXPECT_TRUE(built.has_value());
+            return built.value_or(LiftTool::Built{});
+        }
+
+        // The preview and the command refuse the line with the same reason and
+        // the world does not change.
+        void ExpectRefusal(Scene& scene, const C::PlacementCommand& command, LL::Refusal kind, std::string_view reason)
+        {
+            const auto quote = C::QuotePlacement(scene, command);
+            EXPECT_FALSE(quote.Verdict.Accepted);
+            EXPECT_EQ(quote.LiftRefusal, kind) << LL::RefusalName(quote.LiftRefusal) << ": " << quote.Verdict.Reason;
+            EXPECT_NE(quote.Verdict.Reason.find(reason), std::string::npos) << quote.Verdict.Reason;
+            const auto before = StateDigest::Compute(scene);
+            const auto receipt = Submit(scene, LiftTool::kBuildCommand, command);
+            EXPECT_FALSE(receipt.Accepted);
+            EXPECT_NE(receipt.Reason.find(reason), std::string::npos) << receipt.Reason;
+            EXPECT_EQ(StateDigest::Compute(scene), before);
+        }
+
+        // The least clearance of the loaded rope over the ground along a built line,
+        // from the ground's own height query every 0.25 m, the supports left out.
+        f64 LeastClearance(const Scene& scene, const LL::Layout& line, const LL::Geometry& type, f64& at)
+        {
+            f64 least = 1.0e9;
+            for (f64 distance = 0.25; distance < line.Horizontal; distance += 0.25)
+            {
+                const bool atSupport = std::ranges::any_of(line.Supports, [&](const LL::Support& support)
+                                                           { return std::abs(support.Distance - distance) < 0.01; });
+                if (atSupport)
+                    continue;
+                const auto ground = C::GroundHeight(scene, glm::vec2(line.PointAt(distance)));
+                EXPECT_TRUE(ground.has_value());
+                const f64 clearance = LL::RopeHeightAt(line, type, distance, true) - ground.value_or(0.0f);
+                if (clearance < least)
+                {
+                    least = clearance;
+                    at = distance;
+                }
+            }
+            return least;
+        }
+
+        u32 LiftCause(const Scene& scene, u64 lift)
+        {
+            const auto* lifts = Lifts::Find(scene);
+            const auto* operated = lifts ? Lifts::FindLift(*lifts, lift) : nullptr;
+            return operated ? static_cast<u32>(Lifts::StatusOf(scene, *operated).Cause) : ~0u;
+        }
+    } // namespace
+
+    using KestrelLiftTool = KestrelSceneTest;
+
+    // Acceptance: over a synthetic ridge, the towers keep the rope's clearance
+    // above the type's minimum, for every type that can climb the ridge. The
+    // prediction is checked too: a tower stands near the crest because the rope
+    // would hit the ridge without it.
+    TEST_F(KestrelLiftTool, TowersKeepTheRopeClearOverARidge)
+    {
+        StartSite(*m_Scene, true);
+        f32 x = 40.0f;
+        for (const std::string_view type : { "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(type);
+            const LL::Geometry geometry = GeometryFor(type);
+            const auto built = Build(*m_Scene, Line(*m_Scene, type, { { x, 10.0f }, { x, 246.0f } }));
+            const auto line = C::LiftLineOf(*m_Scene, built.Record);
+            ASSERT_TRUE(line.has_value());
+            ASSERT_GE(line->TowerCount(), 1u);
+            for (i32 i = 1; i < line->Supports.Num(); ++i)
+            {
+                const f64 span = line->Supports[i].Distance - line->Supports[i - 1].Distance;
+                EXPECT_LE(span, geometry.MaxSpan + 1.0e-3);
+                EXPECT_GE(span, geometry.MinSpan - 1.0e-3);
+                if (i + 1 < line->Supports.Num())
+                {
+                    EXPECT_GE(line->Supports[i].Height, geometry.MinTowerHeight - 1.0e-3);
+                    EXPECT_LE(line->Supports[i].Height, geometry.MaxTowerHeight + 1.0e-3);
+                }
+            }
+            f64 at = 0.0;
+            const f64 least = LeastClearance(*m_Scene, *line, geometry, at);
+            EXPECT_GE(least, geometry.MinClearance - 0.01) << "the rope dips to " << least << " m above the ground " << at << " m along";
+            // The empty rope never rises past the type's highest rope.
+            for (f64 distance = 0.25; distance < line->Horizontal; distance += 0.25)
+            {
+                const auto ground = C::GroundHeight(*m_Scene, glm::vec2(line->PointAt(distance)));
+                EXPECT_LE(LL::RopeHeightAt(*line, geometry, distance, false) - ground.value_or(0.0f), geometry.MaxClearance + 0.01);
+            }
+
+            // The negative control: one tower within 30 m of the crest (z = 110)
+            // carries the rope over it; without that tower, the rope between its
+            // neighbours would pass below the minimum clearance.
+            bool predicted = false;
+            for (i32 i = 1; i + 1 < line->Supports.Num() && !predicted; ++i)
+            {
+                if (std::abs(line->PointAt(line->Supports[i].Distance).y - 110.0) > 30.0)
+                    continue;
+                LL::Layout without = *line;
+                without.Supports.RemoveAt(i);
+                f64 where = 0.0;
+                predicted = LeastClearance(*m_Scene, without, geometry, where) < geometry.MinClearance;
+            }
+            EXPECT_TRUE(predicted) << "no tower near the crest is what keeps the rope clear of the ridge";
+            x += 20.0f;
+        }
+    }
+
+    // Acceptance: an impossible line shows why and cannot be confirmed, for every
+    // kind of refusal: gradient, span, clearance, crossing, cost and land.
+    TEST_F(KestrelLiftTool, EveryImpossibleLineSaysWhy)
+    {
+        StartSite(*m_Scene, true);
+        // Gradient: the ridge's 56 % flank is too steep for a rope tow (40 %), and a
+        // lift never runs downhill.
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.rope_tow", { { 20, 10 }, { 20, 246 } }), LL::Refusal::Gradient, "% steep");
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 30, 246 }, { 30, 10 } }), LL::Refusal::Gradient,
+                      "must not be lower than the bottom station");
+        // Clearance: a single chair across the pit. Its towers cannot reach down
+        // into it without the rope cutting its rim, and spanning it leaves the
+        // rope more than 30 m above its floor.
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 200, 10 }, { 200, 246 } }), LL::Refusal::Clearance,
+                      "Single chairlift");
+        // Clearance: the towers cannot be raised past the type's tallest.
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 10 }, { 60, 246 } }, 15.0f), LL::Refusal::Clearance,
+                      "cannot be raised");
+        // Span: under a T-bar's line no tower may stand, so a chair along it has
+        // 236 m of line and nowhere for a tower within its 200 m span.
+        Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 100, 10 }, { 100, 246 } }));
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 102, 10 }, { 102, 246 } }), LL::Refusal::Span,
+                      "No tower can stand");
+        // Crossing: two surface lifts never cross.
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 80, 60 }, { 118, 70 } }), LL::Refusal::Crossing,
+                      "two surface lifts cannot cross");
+        // Land: off the parcel, and through a building.
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 40, 10 }, { 40, 300 } }), LL::Refusal::None,
+                      "leaves the construction parcel");
+        Apply(*m_Scene, C::kPlace, Request(140.0f, "kestrel.building.hut"));
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 140, 10 }, { 140, 200 } }), LL::Refusal::None,
+                      "overlaps an existing building");
+        // The line itself: a pinned tower off the line between the stations.
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 10 }, { 65, 100 }, { 60, 246 } }), LL::Refusal::Shape,
+                      "on the line between the two stations");
+
+        // Cost: a double chair costs more than a small resort has once it has paid
+        // for the 45,000 of lift research.
+        auto poor = Scene::Create();
+        poor->SetRenderingEnabled(false);
+        poor->PinGameContent();
+        StartSite(*poor, false, 80'000);
+        ExpectRefusal(*poor, Line(*poor, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 230 } }), LL::Refusal::None, "Insufficient funds");
+    }
+
+    // Acceptance (AUD-23): a crossing is allowed when the 3D clearance check
+    // passes and refused, with the reason, when it does not. A chair crossing a
+    // T-bar low over the T-bar's rope is refused; the same line with a tower
+    // pinned beside the crossing and every tower raised 8 m (C-03's fine-tuning)
+    // passes over it, and the built line keeps the gap it was checked for.
+    TEST_F(KestrelLiftTool, ACrossingNeedsTheClearanceCheckToPass)
+    {
+        StartSite(*m_Scene, false);
+        const auto tBar = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 128, 20 }, { 128, 236 } }));
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 10, 60 }, { 246, 60 } }), LL::Refusal::Crossing,
+                      "a crossing needs 3.0 m");
+
+        const auto chair = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 10, 60 }, { 118, 60 }, { 246, 60 } }, 8.0f));
+        const auto upper = C::LiftLineOf(*m_Scene, chair.Record);
+        const auto lower = C::LiftLineOf(*m_Scene, tBar.Record);
+        ASSERT_TRUE(upper && lower);
+        const LL::Geometry chairType = GeometryFor("kestrel.lift.single_chair");
+        const LL::Geometry tBarType = GeometryFor("kestrel.lift.t_bar");
+        EXPECT_TRUE(std::ranges::any_of(upper->Supports, [](const LL::Support& support)
+                                        { return std::abs(support.Distance - 108.0) < 1.5; }))
+            << "the pinned tower stands where the player put it";
+        // Where the lines cross (x = 128 on the chair, z = 60 on the T-bar): the
+        // chair's lowest carrier and the T-bar's rope or riders, on flat ground.
+        const LL::Envelope above = LL::EnvelopeAt(*upper, chairType, 118.0, 0.0);
+        const LL::Envelope below = LL::EnvelopeAt(*lower, tBarType, 40.0, 0.0);
+        EXPECT_GE(above.Bottom - below.Top, 3.0) << "the built crossing keeps the gap the check asked for";
+        EXPECT_FLOAT_EQ(C::Find(*m_Scene)->Records.Last().TargetHeight, 8.0f) << "the record keeps the raise";
+    }
+
+    // Acceptance: a built lift goes through the construction lifecycle with its
+    // refund rules (#1850): red when built, a full refund on undo before opening,
+    // a re-quote on redo, a paid test run, green once opened, no undo after
+    // opening, and paid demolition. The operated lift follows its record.
+    TEST_F(KestrelLiftTool, ABuiltLiftFollowsTheLifecycleAndItsRefundRules)
+    {
+        auto& site = StartSite(*m_Scene, false);
+        const Ledger::Money opening = Cash(*m_Scene);
+        const auto command = Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 20 }, { 60, 220 } });
+        const auto quote = C::QuotePlacement(*m_Scene, command);
+        ASSERT_TRUE(quote.Line.has_value());
+        // The preview's stats: 200 m on the flat parcel, no rise, towers at most 80 m apart.
+        EXPECT_NEAR(quote.Line->Length, 200.0, 1.0e-3);
+        EXPECT_NEAR(quote.Line->Rise, 0.0, 1.0e-3);
+        EXPECT_EQ(quote.Line->TowerCount(), 2u);
+        EXPECT_EQ(quote.Cost, ContentInteger("kestrel.lift.t_bar", "BaseCost") + 200 * ContentInteger("kestrel.lift.t_bar", "CostPerMetre") +
+                                  2 * ContentInteger("kestrel.lift.t_bar", "CostPerTower"));
+
+        const auto built = Build(*m_Scene, command);
+        EXPECT_EQ(Cash(*m_Scene), opening - quote.Cost);
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, built.Record)->Status, C::Lifecycle::Red);
+        EXPECT_EQ(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::UnderConstruction));
+        EXPECT_EQ(Lifts::FindLift(*Lifts::Find(*m_Scene), built.Segment)->LengthMetres, 200u);
+
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ built.Record });
+        EXPECT_EQ(Cash(*m_Scene), opening) << "the 100 % pre-opening refund";
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, built.Record));
+        EXPECT_EQ(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::NotBuilt));
+        EXPECT_FALSE(C::LiftLineOf(*m_Scene, built.Record)) << "an undone lift has no supports";
+
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{});
+        EXPECT_EQ(Cash(*m_Scene), opening - quote.Cost) << "redone at the current price";
+        ASSERT_TRUE(C::LiftLineOf(*m_Scene, built.Record));
+        EXPECT_EQ(C::LiftLineOf(*m_Scene, built.Record)->TowerCount(), 2u);
+
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ built.Record });
+        EXPECT_EQ(Cash(*m_Scene), opening - quote.Cost - Ledger::ToMinorUnits(site.TestCost));
+        EXPECT_EQ(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::TestRun));
+        AdvanceTo(*m_Scene, site.TestDurationSeconds);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ built.Record });
+        EXPECT_NE(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::TestRun));
+        EXPECT_NE(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::UnderConstruction));
+        ExpectRefusal(*m_Scene, C::kUndo, built.Record, "has opened");
+
+        const Ledger::Money beforeDemolition = Cash(*m_Scene);
+        Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ built.Record });
+        EXPECT_EQ(Cash(*m_Scene), beforeDemolition - Ledger::ToMinorUnits(site.DemolitionCost)) << "no recovery at the default 0 %";
+        EXPECT_EQ(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::NotBuilt));
+    }
+
+    // Acceptance: the stations appear as nodes in the piste network, bound to the
+    // lift's record with its segment, and follow its lifecycle. A refused build
+    // adds nothing to the network.
+    TEST_F(KestrelLiftTool, TheStationsAreNodesOfThePisteNetwork)
+    {
+        auto& site = StartSite(*m_Scene, false);
+        const auto built = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60.25f, 20.5f }, { 60.25f, 220.5f } }));
+        const auto* network = N::Find(*m_Scene);
+        ASSERT_NE(network, nullptr);
+        const N::Node& bottom = network->GetNodes().at(built.Bottom);
+        const N::Node& top = network->GetNodes().at(built.Top);
+        EXPECT_EQ(bottom.Kind, N::NodeKind::LiftStation);
+        EXPECT_EQ(top.Kind, N::NodeKind::LiftStation);
+        EXPECT_EQ(bottom.Position, (N::Point{ 6'025, 2'050 }));
+        EXPECT_EQ(top.Position, (N::Point{ 6'025, 22'050 }));
+        EXPECT_EQ(bottom.ConstructionObject, built.Record);
+        EXPECT_EQ(top.ConstructionObject, built.Record);
+        const N::Segment& segment = network->GetGraph().Segments.at(built.Segment);
+        EXPECT_EQ(segment.Kind, N::SegmentKind::Lift);
+        EXPECT_EQ(segment.From, built.Bottom);
+        EXPECT_EQ(segment.To, built.Top);
+        EXPECT_EQ(segment.ConstructionObject, built.Record);
+        EXPECT_GT(segment.TravelSeconds, 0u);
+        EXPECT_GT(segment.Capacity, 0u);
+
+        const auto state = [&](N::ElementKind kind, N::Id id)
+        { return N::MakeAvailabilitySnapshot(*m_Scene, *N::Find(*m_Scene))(kind, id).State; };
+        EXPECT_EQ(state(N::ElementKind::Node, built.Bottom), N::Availability::Closed) << "red closes the stations";
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ built.Record });
+        EXPECT_EQ(state(N::ElementKind::Segment, built.Segment), N::Availability::TestRun);
+        AdvanceTo(*m_Scene, site.TestDurationSeconds);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ built.Record });
+        EXPECT_EQ(state(N::ElementKind::Node, built.Top), N::Availability::Open);
+        EXPECT_EQ(state(N::ElementKind::Segment, built.Segment), N::Availability::Open);
+
+        // A second lift takes the next free IDs; a refused one adds nothing.
+        const auto second = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 160, 20 }, { 160, 220 } }));
+        EXPECT_EQ(second.Bottom, built.Top + 1);
+        EXPECT_EQ(second.Segment, built.Segment + 1);
+        const auto nodes = network->GetNodes().size();
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 100, 20 }, { 100, 400 } }), LL::Refusal::None,
+                      "leaves the construction parcel");
+        EXPECT_EQ(N::Find(*m_Scene)->GetNodes().size(), nodes);
+    }
+
+    // The tower layout is authoritative state: saved, restored and digested, and a
+    // restored world quotes a crossing against the same towers.
+    TEST_F(KestrelLiftTool, TheEngineeredLineIsSavedAndRestored)
+    {
+        StartSite(*m_Scene, true);
+        const auto built = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 40, 10 }, { 40, 246 } }, 2.0f));
+        const auto before = C::LiftLineOf(*m_Scene, built.Record);
+        ASSERT_TRUE(before.has_value());
+        const auto digest = StateDigest::Compute(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        EXPECT_EQ(StateDigest::Compute(*restored), digest);
+        const auto after = C::LiftLineOf(*restored, built.Record);
+        ASSERT_TRUE(after.has_value());
+        ASSERT_EQ(after->Supports.Num(), before->Supports.Num());
+        for (i32 i = 0; i < after->Supports.Num(); ++i)
+        {
+            EXPECT_DOUBLE_EQ(after->Supports[i].Distance, before->Supports[i].Distance);
+            EXPECT_DOUBLE_EQ(after->Supports[i].Height, before->Supports[i].Height);
+        }
+        EXPECT_FLOAT_EQ(C::Find(*restored)->Records.Last().TargetHeight, 2.0f);
+        EXPECT_TRUE(LiftTool::FindBuilt(*restored, built.Record).has_value());
+    }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    using KestrelLiftToolScript = KestrelScriptTest;
+    // The C# build tool previews a line through the native quote and submits
+    // Kestrel.BuildLift; it never writes state itself (#1731).
+    TEST_F(KestrelLiftToolScript, TheManagedToolPreviewsAndSubmitsTheCommand)
+    {
+        StartSite(*m_Scene, false);
+        ScriptClass checks("Kestrel", "BuildModeChecks");
+        MonoMethod* method = checks.GetMethod("SubmitLift", 0);
+        ASSERT_NE(method, nullptr);
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, method, nullptr, &threw);
+        ASSERT_FALSE(threw);
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
+        EXPECT_TRUE(C::Find(*m_Scene)->Records.IsEmpty()) << "the tool submits; only the command point builds";
+        RunFrames(1, 0.0f);
+        ASSERT_EQ(C::Find(*m_Scene)->Records.Num(), 1);
+        const auto& record = C::Find(*m_Scene)->Records.Last();
+        EXPECT_EQ(record.Kind, C::Kind::Lift);
+        EXPECT_TRUE(LiftTool::FindBuilt(*m_Scene, record.Id).has_value());
+        EXPECT_EQ(Lifts::Find(*m_Scene)->Operated.Num(), 1);
+    }
+#endif
+} // namespace Kestrel::Tests
