@@ -161,6 +161,18 @@ namespace Kestrel::Tests
         }
     }
 
+    TEST_F(KestrelTrails, SupportingAnExistingPisteCannotInvalidateItsProfile)
+    {
+        SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto grade = Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 100, 100, 8, 1.0f, C::SiteUse{ 1 });
+        const auto result = Submit(*m_Scene, C::kPlace, grade);
+        EXPECT_FALSE(result.Accepted);
+        EXPECT_NE(result.Reason.find("assessed profile"), std::string::npos) << result.Reason;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+    }
+
     TEST_F(KestrelTrails, BadGeometryAndStaleQuotesLeaveNoPartialConstruction)
     {
         SetupConstructionSite(*m_Scene);

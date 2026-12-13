@@ -339,6 +339,8 @@ namespace Kestrel::Construction
                 const Record& record = *FindPresent(site, other);
                 if (Lifts::RunsOn(scene, other))
                     return Verdict::Refuse("The grading would move the ground under a running lift.");
+                if (record.Trail.Piste)
+                    return Verdict::Refuse("Remove the named trail before grading the ground under its assessed profile.");
                 if (other != quote.Required.Support && other != quote.Required.TerrainSource && other != quote.Required.ForestSource)
                     return Verdict::Refuse(Named("The grading would move the ground under an existing {}.", record.Kind));
             }
