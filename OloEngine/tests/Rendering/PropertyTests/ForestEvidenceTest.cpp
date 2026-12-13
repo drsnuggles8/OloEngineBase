@@ -286,6 +286,8 @@ namespace OloEngine::Tests
         EXPECT_GT(clearedPixels, 100u);
         Look(kStrategyPoses[1], 6);
         ASSERT_NO_FATAL_FAILURE(Save("SlopeCleared", cleared));
+        Look(kStrategyPoses[5], 6);
+        ASSERT_NO_FATAL_FAILURE(Save("CloseCleared", cleared));
         ASSERT_TRUE(surface.m_TerrainData->SetForestClearings({}));
         Look(kStrategyPoses[1], 1);
         EXPECT_EQ(renderer.GetTotalInstanceCount(), initial);

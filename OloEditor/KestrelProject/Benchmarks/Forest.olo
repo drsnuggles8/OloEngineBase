@@ -81,19 +81,19 @@ Entities:
           GroundOffset: -0.45
           MinScale: 0.84
           MaxScale: 1.16
-          ViewDistance: 480
-          FadeStartDistance: 250
+          ViewDistance: 135
+          FadeStartDistance: 65
           LodStochasticCoverage: true
           UseAuthoredMesh: true
-          MeshViewDistance: 57
-          MeshFadeStartDistance: 42
+          MeshViewDistance: 40
+          MeshFadeStartDistance: 28
           WindStrength: 0.12
           WindStiffness: 0.85
           BaseColor: [0.055, 0.151, 0.075]
           Roughness: 0.86
           UseImpostor: true
-          ImpostorStartDistance: 22
-          ImpostorTransitionBand: 14
+          ImpostorStartDistance: 14
+          ImpostorTransitionBand: 12
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -111,19 +111,19 @@ Entities:
           GroundOffset: -0.45
           MinScale: 0.84
           MaxScale: 1.16
-          ViewDistance: 480
-          FadeStartDistance: 250
+          ViewDistance: 135
+          FadeStartDistance: 65
           LodStochasticCoverage: true
           UseAuthoredMesh: true
-          MeshViewDistance: 57
-          MeshFadeStartDistance: 42
+          MeshViewDistance: 40
+          MeshFadeStartDistance: 28
           WindStrength: 0.12
           WindStiffness: 0.85
           BaseColor: [0.152, 0.268, 0.084]
           Roughness: 0.86
           UseImpostor: true
-          ImpostorStartDistance: 22
-          ImpostorTransitionBand: 14
+          ImpostorStartDistance: 14
+          ImpostorTransitionBand: 12
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -141,19 +141,19 @@ Entities:
           GroundOffset: -0.45
           MinScale: 0.84
           MaxScale: 1.16
-          ViewDistance: 480
-          FadeStartDistance: 250
+          ViewDistance: 135
+          FadeStartDistance: 65
           LodStochasticCoverage: true
           UseAuthoredMesh: true
-          MeshViewDistance: 57
-          MeshFadeStartDistance: 42
+          MeshViewDistance: 40
+          MeshFadeStartDistance: 28
           WindStrength: 0.12
           WindStiffness: 0.85
           BaseColor: [0.070, 0.185, 0.124]
           Roughness: 0.86
           UseImpostor: true
-          ImpostorStartDistance: 22
-          ImpostorTransitionBand: 14
+          ImpostorStartDistance: 14
+          ImpostorTransitionBand: 12
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true

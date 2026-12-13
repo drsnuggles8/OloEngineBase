@@ -291,7 +291,12 @@ namespace OloEngine
             // The immutable group tables of a large forest together exceed
             // Vulkan's whole frame arena. Upload into the persistent SSBO in
             // command order, including when a rebuild spans multiple frames.
-            out.LayerBuffer = StorageBuffer::Create(static_cast<u32>(bytes), kLayerBinding, StorageBufferUsage::StreamCommandOrdered);
+            // GL uploads are ordered already. Keep the resident draw hint:
+            // a streaming hint made every Navi 10 cull read about 5x slower.
+            const auto usage = RendererAPI::GetAPI() == RendererAPI::API::Vulkan
+                                   ? StorageBufferUsage::StreamCommandOrdered
+                                   : StorageBufferUsage::DynamicDraw;
+            out.LayerBuffer = StorageBuffer::Create(static_cast<u32>(bytes), kLayerBinding, usage);
         }
         catch (const std::exception& error)
         {
@@ -544,7 +549,9 @@ namespace OloEngine
         // group bounds, each of which already carries the deformation padding,
         // so it can only reject a layer the per-instance test would reject
         // entirely.
-        const bool layerVisible = inputs.ViewFrustum.IsBoundingBoxVisible(layer.LocalBounds);
+        const auto nearest = glm::clamp(inputs.DistanceOrigin, layer.LocalBounds.Min, layer.LocalBounds.Max);
+        const bool layerVisible = glm::distance(inputs.DistanceOrigin, nearest) <= inputs.MaxDistance &&
+                                  inputs.ViewFrustum.IsBoundingBoxVisible(layer.LocalBounds);
 
         // Write-after-READ. This slot's buffers may still be the source of a
         // draw recorded earlier in the frame -- the shadow regions run one after
