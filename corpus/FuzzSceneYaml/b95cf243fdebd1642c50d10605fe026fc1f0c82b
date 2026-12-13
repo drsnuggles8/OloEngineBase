@@ -1,0 +1,17 @@
+Scene: Wi)Fudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Mate2ialComprnent:
+      E    1235
+    MaterialComponent:
+    a  W   Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E   rs:
+      abled: true
+      Layers:
+        - : Layers:
+        - Name:

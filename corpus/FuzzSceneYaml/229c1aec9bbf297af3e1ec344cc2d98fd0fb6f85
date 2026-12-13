@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    I’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    GroomBindingComponent:  1235
+    IKTargepomntCoScene: WAnimalPathComEntipo;nent

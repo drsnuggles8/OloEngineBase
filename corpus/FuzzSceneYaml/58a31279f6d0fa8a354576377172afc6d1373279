@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTarge,Compnt:
+      œnabled: true
+  
+  - Entity: 1235
+    DebrisComponent:  1235
+    IKTarL9ExceptionEeC am
