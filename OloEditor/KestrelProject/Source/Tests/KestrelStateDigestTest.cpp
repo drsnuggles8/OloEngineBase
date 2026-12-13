@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(16); // 14: generic construction records, the ledger's next asset ID (#1990); 15: guests (#1745); 16: a lift's supports (#1741)
+            hasher.WriteU32(19); // 16, 17: snowpack (#1737); 18: #2033; 19: a lift's supports (#1741)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -191,6 +191,8 @@ namespace Kestrel::Tests
                 hasher.WriteU64(rng.Domains[i].State);
                 hasher.WriteU64(rng.Domains[i].Increment);
             }
+            hasher.BeginSection("Kestrel.Snowpack");
+            hasher.WriteU8(0); // No terrain in these fixtures.
             hasher.BeginSection("Kestrel.Weather");
             hasher.WriteU8(0); // the independently constructed fixtures have no geo-reference
             hasher.WriteU8(weather ? 1 : 0);
@@ -290,7 +292,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v16@4b24518266fee958:4a596ab2fef7aefb");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v19@8433611b8314d0d7:fc9e40a7954ca3d3");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

@@ -7,6 +7,9 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Math/Math.h"
@@ -559,6 +562,64 @@ namespace Kestrel::Overlays
             return true;
         }
 
+        // EXP-06 display bands. These are inspection aids, not opening rules.
+        constexpr std::array kDepthUpperMm{ 0, 100, 300, 600, 1000, 1500 };
+
+        void DescribeSnow(Kind kind, Description& out)
+        {
+            using Pattern = TerrainOverlayPattern;
+            auto& legend = out.Legend;
+            legend.Classes.Add({ "Bare", { 0.29f, 0.19f, 0.12f }, Pattern::Dots });
+            if (kind == Kind::SnowDepth)
+            {
+                legend.Title = "Snow depth";
+                legend.Classes.Add({ "Up to 10 cm", { 0.98f, 0.42f, 0.1f }, Pattern::CrossHatch });
+                legend.Classes.Add({ "Over 10 to 30 cm", { 0.99f, 0.8f, 0.23f }, Pattern::Diagonal });
+                legend.Classes.Add({ "Over 30 to 60 cm", { 0.12f, 0.75f, 0.58f }, Pattern::Vertical });
+                legend.Classes.Add({ "Over 60 to 100 cm", { 0.09f, 0.51f, 0.92f }, Pattern::Horizontal });
+                legend.Classes.Add({ "Over 100 to 150 cm", { 0.27f, 0.23f, 0.86f }, Pattern::AntiDiagonal });
+                legend.Classes.Add({ "Over 150 cm", { 0.88f, 0.94f, 1.0f }, Pattern::Solid });
+                out.Notes.Add("Settling and skier traffic can reduce depth even without a thaw.");
+            }
+            else
+            {
+                legend.Title = "Snow quality";
+                legend.Classes.Add({ "Powder", { 0.91f, 0.96f, 1.0f }, Pattern::Solid });
+                legend.Classes.Add({ "Packed", { 0.09f, 0.78f, 0.53f }, Pattern::Vertical });
+                legend.Classes.Add({ "Crud", { 0.99f, 0.63f, 0.12f }, Pattern::Diagonal });
+                legend.Classes.Add({ "Ice", { 0.65f, 0.29f, 0.95f }, Pattern::CrossHatch });
+                legend.Classes.Add({ "Slush", { 0.91f, 0.17f, 0.34f }, Pattern::AntiDiagonal });
+                legend.Classes.Add({ "Wet", { 0.11f, 0.48f, 0.96f }, Pattern::Horizontal });
+                out.Notes.Add("Rain and thaw wet the surface. Refreezing can leave ice under new snow.");
+            }
+            out.Notes.Add("Weather updates the snow each game hour.");
+        }
+
+        bool SnowField(const Scene& scene, Kind kind, TerrainOverlayField& field, u64& terrain, std::string& reason)
+        {
+            const auto* mountain = Snow::Find(scene);
+            const auto geo = GeoReference::Find(scene);
+            if (!mountain || !geo || !scene.GetAllEntitiesWith<TerrainComponent>().contains(geo->Terrain))
+            {
+                reason = "Snow requires a mountain with local weather. Start the simulation to see it.";
+                return false;
+            }
+            terrain = static_cast<u64>(scene.GetAllEntitiesWith<IDComponent>().get<IDComponent>(geo->Terrain).ID);
+            const auto& grid = mountain->Grid;
+            field = TerrainOverlayField::Empty(Snow::kResolution, Snow::kResolution);
+            for (i32 i = 0, size = grid.Size(); i < size; ++i)
+            {
+                const auto& cell = grid[i];
+                const auto band = kind == Kind::SnowDepth
+                                      ? static_cast<u8>(std::lower_bound(kDepthUpperMm.begin(), kDepthUpperMm.end(), cell.Snow.DepthMm()) - kDepthUpperMm.begin())
+                                      : static_cast<u8>(Snow::Classify(cell.Snow, mountain->Wear[i]));
+                for (i32 z = cell.Z; z < cell.Z + cell.Width; ++z)
+                    for (i32 x = cell.X; x < cell.X + cell.Width; ++x)
+                        field.Classes[z * Snow::kResolution + x] = band;
+            }
+            return true;
+        }
+
         bool DescribeSlope(const ContentDatabase& content, Description& out)
         {
             out.Legend.Title = "Slope";
@@ -724,6 +785,11 @@ namespace Kestrel::Overlays
             reason = "No overlay.";
             return false;
         }
+        if (kind == Kind::SnowDepth || kind == Kind::SnowQuality)
+        {
+            DescribeSnow(kind, out);
+            return true;
+        }
         const auto content = Content::ForScene(scene, &reason);
         if (!content)
             return false;
@@ -741,6 +807,9 @@ namespace Kestrel::Overlays
                 return SlopeField(scene, field, terrain, reason);
             case Kind::RunDifficulty:
                 return RunField(scene, field, terrain, reason);
+            case Kind::SnowDepth:
+            case Kind::SnowQuality:
+                return SnowField(scene, kind, field, terrain, reason);
             case Kind::None:
             case Kind::Count:
                 break;
@@ -762,6 +831,19 @@ namespace Kestrel::Overlays
     {
         CanonicalHasher hash;
         hash.WriteU32(static_cast<u32>(kind));
+        if (kind == Kind::SnowDepth || kind == Kind::SnowQuality)
+        {
+            if (const auto* mountain = Snow::Find(scene))
+                hash.WriteU64(mountain->Revision);
+            if (const auto geo = GeoReference::Find(scene))
+            {
+                hash.WriteU64(static_cast<u64>(scene.GetAllEntitiesWith<IDComponent>().get<IDComponent>(geo->Terrain).ID));
+                // Removing the terrain in paused Play invalidates SnowField
+                // without advancing the snow hour or changing the entity ID.
+                hash.WriteBool(scene.GetAllEntitiesWith<TerrainComponent>().contains(geo->Terrain));
+            }
+            return hash.Finish();
+        }
         if (const auto content = Content::ForScene(scene))
             hash.WriteU64(content->GetFingerprint().Value);
         if (const auto* site = Construction::Find(scene))

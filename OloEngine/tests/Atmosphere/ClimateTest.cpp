@@ -12,6 +12,18 @@
 
 namespace OloEngine
 {
+    TEST(ClimateTest, SharedHourlySunTracksTheEphemerisInBothCompassFrames)
+    {
+        for (const bool mirror : { false, true })
+            for (const i32 day : { 1, 92, 172, 271, 365 })
+                for (u32 hour = 0; hour < 24; ++hour)
+                {
+                    const EphemerisInputs inputs{ static_cast<f32>(hour) + 0.5f, day, 47.36f, 180.0f, 0.5f, mirror };
+                    const auto frame = Climate::PrepareHour(hour, inputs);
+                    EXPECT_LT(glm::length(frame.Sun - Ephemeris::ComputeSunMoon(inputs).SunDirection), 0.00001f);
+                }
+    }
+
     namespace
     {
         constexpr Climate::MonthNormals kNormals{ 0.0f, -5.0f, 5.0f, 60.0f, 10.0f, 2.0f, 0.8f, 4.0f, 2.0f };

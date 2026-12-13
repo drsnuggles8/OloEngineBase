@@ -20,7 +20,7 @@ namespace OloEngine
      *
      * Maintains an R32F snow-depth texture (clipmap) that is updated each
      * frame by compute shaders:
-     *   - Snow_Accumulate.comp — additive snow growth, melt, restoration
+     *   - Snow_Accumulate.comp — uniform growth, melt and stamp recovery
      *   - Snow_Deform.comp    — stamp-based deformation from tagged entities
      *   - Snow_Clear.comp     — zeroes the depth buffer on scene load
      *
@@ -41,6 +41,10 @@ namespace OloEngine
 
         /// @return true after Init() succeeds.
         [[nodiscard]] static bool IsInitialized();
+
+        /// Depth in metres without stamps or local particle deposits.
+        /// Starting with no snowfall, restoration alone cannot create snow.
+        [[nodiscard]] static f32 AdvanceUndisturbedDepth(f32 previous, const SnowAccumulationSettings& settings, f32 seconds);
 
         /**
          * @brief Run accumulation for this frame.
@@ -120,7 +124,7 @@ namespace OloEngine
 
             glm::vec3 m_PrevClipmapCenter = glm::vec3(0.0f);
             u32 m_TextureResolution = 0; // Allocated texture size (authoritative)
-            f32 m_AccumulatedTime = 0.0f;
+            f32 m_UndisturbedDepth = 0.0f;
             bool m_Initialized = false;
             bool m_NeedsClear = true;
         };

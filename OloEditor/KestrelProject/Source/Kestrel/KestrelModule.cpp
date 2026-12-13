@@ -17,6 +17,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -51,6 +52,7 @@ namespace OloEngine
         Kestrel::PisteNetwork::RegisterNetwork(registry);
         Kestrel::GeoReference::Register(registry);
         Kestrel::Weather::Register(registry);
+        Kestrel::Snow::Register(registry);
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
         registry.SetWorldStart([](Scene& scene)

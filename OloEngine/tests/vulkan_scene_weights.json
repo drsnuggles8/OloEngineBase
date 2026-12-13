@@ -4,7 +4,7 @@
     "scripts/vulkan_scene_shards.py splits the suites across the scene jobs by these weights, so the shards finish together.",
     "Suites the PR #2023 run reached: that run's time divided by its runner's 2.41x slowdown. The rest: the 12-10 time, with",
     "TerrainLayerTextureEvidence at its post-#1905 share, and the TerrainDataOverlay suites measured locally and scaled like it.",
-    "A suite missing here gets the script's default; re-measure from a job log when the shards drift apart.",
+    "SnowRecoveryEvidence took 64.7 s locally on lavapipe 26.2.0. Re-measure from a job log when the shards drift apart.",
     "`together`: suites that must share a shard, as one unbroken run of the listing in this order. ShadowAtlasVisualEvidenceTest renders a Forward and a clustered (Forward+) case, and the groom suite measures the light after that and its own Deferred case (#1666)."
   ],
   "together": [
@@ -73,6 +73,7 @@
     "ShadowAtlasVisualEvidenceTest": 2,
     "SkierPreviewEvidence": 109,
     "SkinMemoryEvidence": 1,
+    "SnowRecoveryEvidence": 65,
     "StagedReadbackDeferredTest": 0,
     "StrategyCameraRenderedRayTest": 0,
     "TAACoverageMotionRampTest": 0,

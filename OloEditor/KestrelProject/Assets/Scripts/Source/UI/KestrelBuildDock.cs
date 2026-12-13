@@ -42,11 +42,13 @@ namespace Kestrel.UI
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
 
         private ButtonClick m_BuildClick, m_SlopeClick, m_RunsClick, m_NotesMoreClick;
+        private ButtonClick m_DepthClick, m_QualityClick;
         private Entity m_NotesMore;
         private UITextComponent m_NotesMoreLabel;
         private List<string> m_NoteLines = new List<string>();
         private int m_NotePage;
         private UIButtonComponent m_BuildButton, m_SlopeButton, m_RunsButton;
+        private UIButtonComponent m_DepthButton, m_QualityButton;
         private Entity m_Menu, m_Legend;
         private UITextComponent m_MenuTitle, m_MenuFooter, m_LegendTitle, m_LegendNotes;
         private StrategyBuildMode m_BuildMode;
@@ -90,9 +92,13 @@ namespace Kestrel.UI
             m_BuildButton = Button("Dock Build", out m_BuildClick);
             m_SlopeButton = Button("Dock Slope", out m_SlopeClick);
             m_RunsButton = Button("Dock Runs", out m_RunsClick);
+            m_DepthButton = Button("Dock Depth", out m_DepthClick);
+            m_QualityButton = Button("Dock Quality", out m_QualityClick);
             SetText(Text("Dock Build Label"), "Build");
             SetText(Text("Dock Slope Label"), "Slope");
             SetText(Text("Dock Runs Label"), "Runs");
+            SetText(Text("Dock Depth Label"), "Depth");
+            SetText(Text("Dock Quality Label"), "Quality");
 
             m_Menu = FindEntityByName("Build Menu");
             m_MenuTitle = Text("Build Menu Title");
@@ -149,6 +155,10 @@ namespace Kestrel.UI
                 m_Overlays.Toggle(MapOverlay.Slope);
             if (m_RunsClick.Poll())
                 m_Overlays.Toggle(MapOverlay.RunDifficulty);
+            if (m_DepthClick.Poll())
+                m_Overlays.Toggle(MapOverlay.SnowDepth);
+            if (m_QualityClick.Poll())
+                m_Overlays.Toggle(MapOverlay.SnowQuality);
             for (int i = 0; i < m_TabClicks.Length; ++i)
             {
                 if (m_TabClicks[i].Poll())
@@ -206,7 +216,7 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_Menu, open);
         }
 
-        /// <summary>Show an overlay, or none (the Slope and Runs buttons).</summary>
+        /// <summary>Show one of the dock's map overlays, or hide the current map.</summary>
         public void SetOverlay(MapOverlay overlay) => m_Overlays.Set(overlay);
 
         /// <summary>Show a tab. Pressing the open tab again turns to its next page of rows.</summary>
@@ -245,6 +255,8 @@ namespace Kestrel.UI
             StyleToggle(m_BuildButton, m_MenuOpen);
             StyleToggle(m_SlopeButton, m_Overlays.Active == MapOverlay.Slope);
             StyleToggle(m_RunsButton, m_Overlays.Active == MapOverlay.RunDifficulty);
+            StyleToggle(m_DepthButton, m_Overlays.Active == MapOverlay.SnowDepth);
+            StyleToggle(m_QualityButton, m_Overlays.Active == MapOverlay.SnowQuality);
         }
 
         private void PresentMenu()
@@ -353,6 +365,7 @@ namespace Kestrel.UI
             KestrelStyle.Panel(m_Menu?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_Legend?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             foreach (UIButtonComponent button in new[] { m_BuildButton, m_SlopeButton, m_RunsButton,
+                                                         m_DepthButton, m_QualityButton,
                                                          m_NotesMore?.GetComponent<UIButtonComponent>() })
                 KestrelStyle.Button(button);
             KestrelStyle.Label(m_NotesMoreLabel);

@@ -167,7 +167,7 @@ boxes (stations, towers, rope pieces) until #1744.
 ## State, saves and the digest
 
 The supports are part of the construction record: saved in the construction block (version 6) and
-digested in `Kestrel.Construction` (digest version 16). The network and the operated lift keep their own
+digested in `Kestrel.Construction` (digest version 19). The network and the operated lift keep their own
 blocks unchanged.
 
 ## Verification
