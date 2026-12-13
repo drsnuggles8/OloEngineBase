@@ -32,6 +32,10 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -948,6 +952,63 @@ namespace Kestrel::Tests
 
     namespace
     {
+        GameTrace RecordSnowTrace()
+        {
+            const auto fixture = LoadDocument("cp0-start.json");
+            const auto configuration = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            auto* weather = Weather::Find(*scene);
+            if (!weather || !Snow::Find(*scene))
+            {
+                ADD_FAILURE() << "The Slice Valley fixture needs weather and snow";
+                scene->OnRuntimeStop();
+                return {};
+            }
+            // Record from a checkpoint inside a storm. Include a split and
+            // compacted snow in the initial state, before recording commands.
+            auto& day = weather->Today;
+            day.Station = day.Summit = { -7.0f, 60.0f, 8.0f, 0.85f, 0.95f, 2, 15.0f };
+            day.PrecipitationHours = 6;
+            day.PrecipitationStartHour = 0;
+            u32 frame = 0;
+            const auto advance = [&](u64 second)
+            {
+                Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ second, 0, 0 });
+                while (Clock::Now(*scene) < second && frame < 1000)
+                    EditorFrame(*scene, frame++);
+                EXPECT_EQ(Clock::Now(*scene), second);
+            };
+            advance(3600);
+            EXPECT_TRUE(Snow::RecordTraffic(*scene, { Snow::kResolution / 2 - 2, Snow::kResolution / 2, 120, 25, 1 }));
+            const i64 before = Snow::Find(*scene)->Grid.IntegratedMass();
+            EXPECT_GT(before, 0);
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            if (!recorder)
+            {
+                ADD_FAILURE() << error;
+                scene->OnRuntimeStop();
+                return {};
+            }
+            advance(7200);
+            advance(10800);
+            EXPECT_GT(Snow::Find(*scene)->Grid.IntegratedMass(), before);
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& SnowTrace()
+        {
+            static const GameTrace s_Trace = RecordSnowTrace();
+            return s_Trace;
+        }
+
         struct InvarianceScenario
         {
             const char* Name;
@@ -960,6 +1021,7 @@ namespace Kestrel::Tests
             { "Research", &ResearchTrace },
             { "Lifts", &LiftsTrace },
             { "Guests", &GuestsTrace },
+            { "Snowpack", &SnowTrace },
         };
 
         struct InvarianceVariant
@@ -1003,6 +1065,15 @@ namespace Kestrel::Tests
             }
         };
     } // namespace
+
+    TEST(KestrelReplay, EditorStormCheckpointForOloServer)
+    {
+        const auto& trace = SnowTrace();
+        ASSERT_EQ(trace.Initial.at("kind"), "save");
+        ASSERT_GE(trace.Checkpoints.size(), 3u);
+        RecordProperty("storm_trace", GameTraceToBlob(trace));
+        RecordProperty("storm_checkpoints", std::to_string(trace.Checkpoints.size()));
+    }
 
     class KestrelInvariance : public ::testing::TestWithParam<std::tuple<sizet, sizet>>
     {
@@ -1232,25 +1303,30 @@ namespace Kestrel::Tests
 
         const auto directory = FreshTempDir("KestrelSaveResume.OtherVersion");
         const auto path = directory / "other.olosave";
-        const u32 other = kSaveVersion + 1;
-        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save, other));
-        for (int attempt = 0; attempt < 2; ++attempt)
+        for (const u32 other : { kSaveVersion - 1, kSaveVersion + 1 })
         {
-            SCOPED_TRACE(attempt);
-            EXPECT_EQ(SaveGameManager::LoadFile(*scene, path), SaveLoadResult::UnsupportedVersion);
-            EXPECT_EQ(StateDigest::Compute(*scene), before) << "a refused load changed the world";
-            EXPECT_EQ(scene->GetAllEntitiesWith<IDComponent>().size(), entities);
-            const auto& failure = SaveGameManager::GetLastLoadFailure();
-            EXPECT_EQ(failure.Result, SaveLoadResult::UnsupportedVersion);
-            ASSERT_TRUE(std::filesystem::is_regular_file(failure.Backup)) << failure.Message;
-            EXPECT_EQ(failure.Backup.parent_path(), directory / "Incompatible");
-            EXPECT_EQ(FileBytes(failure.Backup), FileBytes(path)) << "the backup is not the refused file";
-            EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
-            EXPECT_NE(failure.Message.find("loads " + std::to_string(kSaveVersion)), std::string::npos) << failure.Message;
-            EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
+            SCOPED_TRACE(other);
+            const auto versionPath = directory / std::to_string(other) / "other.olosave";
+            std::filesystem::create_directories(versionPath.parent_path());
+            ASSERT_NO_FATAL_FAILURE(WriteSaveFile(versionPath, *scene, save, other));
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                SCOPED_TRACE(attempt);
+                EXPECT_EQ(SaveGameManager::LoadFile(*scene, versionPath), SaveLoadResult::UnsupportedVersion);
+                EXPECT_EQ(StateDigest::Compute(*scene), before) << "a refused load changed the world";
+                EXPECT_EQ(scene->GetAllEntitiesWith<IDComponent>().size(), entities);
+                const auto& failure = SaveGameManager::GetLastLoadFailure();
+                EXPECT_EQ(failure.Result, SaveLoadResult::UnsupportedVersion);
+                ASSERT_TRUE(std::filesystem::is_regular_file(failure.Backup)) << failure.Message;
+                EXPECT_EQ(failure.Backup.parent_path(), versionPath.parent_path() / "Incompatible");
+                EXPECT_EQ(FileBytes(failure.Backup), FileBytes(versionPath)) << "the backup is not the refused file";
+                EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
+                EXPECT_NE(failure.Message.find("loads " + std::to_string(kSaveVersion)), std::string::npos) << failure.Message;
+                EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
+            }
+            EXPECT_EQ(std::distance(std::filesystem::directory_iterator(versionPath.parent_path() / "Incompatible"), std::filesystem::directory_iterator{}), 1)
+                << "a second refusal of the same file made a second copy";
         }
-        EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory / "Incompatible"), std::filesystem::directory_iterator{}), 1)
-            << "a second refusal of the same file made a second copy";
 
         // Positive control: the same payload under this build's version loads.
         ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save));
@@ -1314,6 +1390,11 @@ namespace Kestrel::Tests
     TEST(KestrelSaveResume, EveryBlockVersionChangeBumpsTheKestrelSaveVersion)
     {
         constexpr u32 kUnversioned = 0;
+        // v1 established the save blocks (#1755).
+        // v2 changed construction to 5 and ledger to 4 (#1990).
+        // v3 added guests 1 (#1745).
+        // v4 added snowpack 1 (#1737).
+        // v5 stores sector wind and drainage in snowpack 2 (#1737).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 5 },
@@ -1325,9 +1406,10 @@ namespace Kestrel::Tests
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
             { "KestrelSimulationComponent", 2 },
+            { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 3u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 5u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

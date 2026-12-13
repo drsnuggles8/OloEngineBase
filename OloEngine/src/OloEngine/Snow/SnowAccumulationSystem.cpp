@@ -72,7 +72,7 @@ namespace OloEngine
             return;
         }
 
-        s_Data.m_AccumulatedTime = 0.0f;
+        s_Data.m_UndisturbedDepth = 0.0f;
         s_Data.m_NeedsClear = true;
         s_Data.m_Initialized = true;
 
@@ -142,6 +142,15 @@ namespace OloEngine
         }
     }
 
+    f32 SnowAccumulationSystem::AdvanceUndisturbedDepth(f32 previous, const SnowAccumulationSettings& settings, f32 seconds)
+    {
+        if (!settings.Enabled)
+            return previous;
+        const f32 density = std::clamp(settings.SnowDensity, 0.0f, 1.0f);
+        const f32 growth = settings.AccumulationRate * seconds * (1.0f - 0.7f * density);
+        return std::max(0.0f, std::min(settings.MaxDepth, previous + growth) - settings.MeltRate * seconds);
+    }
+
     void SnowAccumulationSystem::Update(
         const SnowAccumulationSettings& settings,
         const glm::vec3& cameraPos,
@@ -153,8 +162,6 @@ namespace OloEngine
         {
             return;
         }
-
-        s_Data.m_AccumulatedTime += static_cast<f32>(dt);
 
         // Update clipmap matrices
         ComputeClipmapMatrices(cameraPos, settings);
@@ -216,6 +223,7 @@ namespace OloEngine
         snowParams.MeltRate = settings.MeltRate;
         snowParams.RestorationRate = settings.RestorationRate;
         snowParams.SnowDensity = settings.SnowDensity;
+        snowParams.UndisturbedDepth = s_Data.m_UndisturbedDepth;
         UploadComputeParams(snowParams);
 
         HeapBinding::BindImageOrOffset(0, s_Data.m_SnowDepthTexture->GetRHIHandle(), 0, false, 0,
@@ -227,6 +235,7 @@ namespace OloEngine
         RenderCommand::DispatchCompute(accumGroups, accumGroups, 1);
         RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderImageAccess | MemoryBarrierFlags::TextureFetch);
 
+        s_Data.m_UndisturbedDepth = AdvanceUndisturbedDepth(s_Data.m_UndisturbedDepth, settings, snowParams.DeltaTime);
         s_Data.m_PrevClipmapCenter = cameraPos;
     }
 
@@ -381,6 +390,6 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         s_Data.m_NeedsClear = true;
-        s_Data.m_AccumulatedTime = 0.0f;
+        s_Data.m_UndisturbedDepth = 0.0f;
     }
 } // namespace OloEngine

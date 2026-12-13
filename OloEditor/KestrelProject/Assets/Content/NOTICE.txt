@@ -24,3 +24,10 @@ quantities. Each monthly input has at least 27 source values for the same
 calendar month across the 30 years. Wet days have at least 0.1 mm of water.
 Daily precipitation is liquid-water equivalent. Measured fresh snow is depth.
 Gust coverage is concentrated in the later 1980s. Source retrieved 2026-12-09.
+
+Snowpack comparison (#1737), GeoSphere Austria, CC BY 4.0, retrieved
+2026-12-12 and 2026-12-13 from the daily and monthly datasets above.
+Adaptation: February manual snow depth ranges from Enzingerboden (15300),
+Schmittenhöhe (85) and Rudolfshütte (82), plus annual sums of paired
+calendar-month precipitation means for stations 85 and 82, 1961–1990.
+Reproduce with tools/kestrel-climate/snow_depth.py.

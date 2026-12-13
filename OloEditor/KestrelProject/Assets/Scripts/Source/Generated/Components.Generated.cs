@@ -53,6 +53,10 @@ namespace Kestrel
 		public ulong WorldSeed => InternalCalls.KestrelSimulationComponent_GetWorldSeed(Entity.ID);
 	}
 
+	public partial class KestrelSnowpackComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelWeatherComponent : OloEngine.Component
 	{
 	}

@@ -58,7 +58,7 @@ proves the HUD sends exactly those bytes and stops there with and without the HU
 
 ## Command traces
 
-The driver replays three command traces (#1849, [command-traces.md](../../../../docs/guides/command-traces.md))
+The driver replays four command traces (#1849, [command-traces.md](../../../../docs/guides/command-traces.md))
 with `OloServer --replay-trace`, each in its own process, and requires every checkpoint to match:
 
 - the foundation trace `KestrelReplay.ReplayReachesEveryRecordedCheckpoint` records the editor's way
@@ -66,9 +66,10 @@ with `OloServer --replay-trace`, each in its own process, and requires every che
   advance, a reseed, a placement and a refused command), from the probe fixture;
 - the same scenario recorded from a save-game (`KestrelReplay.ATraceStartingFromASaveGameReplays`),
   as the editor's and the console's `trace start` record it mid-play;
+- the [snowpack](../gameplay/snowpack.md) trace from a save during a storm with a refined, trafficked tile,
 - a trace OloServer records itself with `--record-traces`.
 
-The first two are the interactive-versus-headless cells of the
+The first three are the interactive-versus-headless cells of the
 [foundation invariance suite](deterministic-core.md#command-traces-and-the-foundation-invariance-suite).
 
 ## The start scene
@@ -77,6 +78,11 @@ The [start fixture](../../Fixtures/cp0-start.json) names `Scenes/KestrelStart.ol
 NewWorld builds its starting state, as it does for the editor's Play and a new game.
 `KestrelWorld.TheStartSceneAndAFixtureNamingItBuildTheSameWorld` proves the two paths give the same
 digest at the start and after 120 steps, and the driver runs the fixture in OloServer.
+
+The Snowpack row of `KestrelInvariance` starts this fixture with seed 42. A six-hour
+storm supplies the initial snow. A save after the first hour includes traffic, then
+the trace advances through hours two and three on every replay variant. See the
+[layout and station experiments](snowpack-evidence.md).
 
 ## Slice Valley weather
 
