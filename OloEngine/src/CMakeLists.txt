@@ -571,6 +571,8 @@
 		"OloEngine/ImGui/ImGuiLayer.cpp"
 		"OloEngine/ImGui/ImGuiLayer.h"
 
+		"OloEngine/Math/Catenary.cpp"
+		"OloEngine/Math/Catenary.h"
 		"OloEngine/Math/Math.cpp"
 		"OloEngine/Math/Math.h"
 		"OloEngine/Math/GLMFormatter.h"
@@ -1519,6 +1521,8 @@
 		"OloEngine/Terrain/TerrainData.cpp"
 		"OloEngine/Terrain/TerrainDataOverlay.h"
 		"OloEngine/Terrain/TerrainDataOverlay.cpp"
+		"OloEngine/Terrain/TerrainProfile.h"
+		"OloEngine/Terrain/TerrainProfile.cpp"
 		"OloEngine/Terrain/Import/GeoTiff.h"
 		"OloEngine/Terrain/Import/GeoTiff.cpp"
 		"OloEngine/Terrain/Import/ElevationImport.h"

@@ -1,0 +1,137 @@
+// OLO_TEST_LAYER: L1
+#include "OloEnginePCH.h"
+#include <gtest/gtest.h>
+
+#include "OloEngine/Math/Catenary.h"
+
+#include <cmath>
+#include <limits>
+
+// =============================================================================
+// CatenaryTest: the rope-sag helper (OloEngine::Catenary) against the closed
+// form a·cosh((x − x0) / a) + c, written out independently here, and against
+// the catenary's own differential equation for an inclined span, where the
+// vertex has no simple closed form to compare with.
+// =============================================================================
+
+namespace
+{
+    namespace Catenary = OloEngine::Catenary;
+
+    // The textbook level span: vertex at mid-span, y(0) = 0.
+    f64 LevelHeight(f64 horizontal, f64 parameter, f64 x)
+    {
+        const f64 vertex = horizontal * 0.5;
+        return parameter * std::cosh((x - vertex) / parameter) - parameter * std::cosh(vertex / parameter);
+    }
+
+    TEST(CatenaryTest, LevelSpanMatchesTheClosedForm)
+    {
+        constexpr f64 kSpan = 100.0;
+        constexpr f64 kParameter = 50.0;
+        const auto span = Catenary::Solve(kSpan, 0.0, kParameter);
+        ASSERT_TRUE(span.has_value());
+        EXPECT_NEAR(span->Vertex, 50.0, 1.0e-12);
+        for (f64 x = 0.0; x <= kSpan; x += 12.5)
+            EXPECT_NEAR(Catenary::HeightAt(*span, x), LevelHeight(kSpan, kParameter, x), 1.0e-9) << "x = " << x;
+        // a·(cosh(L / 2a) − 1) = 50·(cosh 1 − 1) and 2a·sinh(L / 2a) = 100·sinh 1.
+        EXPECT_NEAR(Catenary::SagAt(*span, 50.0), 50.0 * (std::cosh(1.0) - 1.0), 1.0e-9);
+        EXPECT_NEAR(Catenary::Length(*span), 100.0 * std::sinh(1.0), 1.0e-9);
+        const auto low = Catenary::Lowest(*span);
+        EXPECT_NEAR(low.X, 50.0, 1.0e-12);
+        EXPECT_NEAR(low.Height, -50.0 * (std::cosh(1.0) - 1.0), 1.0e-9);
+    }
+
+    TEST(CatenaryTest, TautRopeSagsLikeTheParabola)
+    {
+        // a ≫ L: the cosh difference cancels catastrophically in the naive form;
+        // the helper's sinh product does not, and the sag is L² / 8a.
+        const auto span = Catenary::Solve(100.0, 0.0, 1.0e6);
+        ASSERT_TRUE(span.has_value());
+        const f64 sag = Catenary::SagAt(*span, 50.0);
+        EXPECT_NEAR(sag, 100.0 * 100.0 / (8.0 * 1.0e6), 1.0e-9);
+        EXPECT_GT(sag, 0.0);
+    }
+
+    TEST(CatenaryTest, InclinedSpanMeetsBothSupportsAndSolvesTheCatenaryEquation)
+    {
+        constexpr f64 kSpan = 180.0;
+        constexpr f64 kRise = 70.0;
+        constexpr f64 kParameter = 400.0;
+        const auto span = Catenary::Solve(kSpan, kRise, kParameter);
+        ASSERT_TRUE(span.has_value());
+        EXPECT_NEAR(Catenary::HeightAt(*span, 0.0), 0.0, 1.0e-12);
+        EXPECT_NEAR(Catenary::HeightAt(*span, kSpan), kRise, 1.0e-9);
+        // y'' = sqrt(1 + y'²) / a, by central differences, along the span.
+        constexpr f64 kH = 1.0e-2;
+        for (f64 x = 10.0; x < kSpan; x += 20.0)
+        {
+            const f64 left = Catenary::HeightAt(*span, x - kH);
+            const f64 middle = Catenary::HeightAt(*span, x);
+            const f64 right = Catenary::HeightAt(*span, x + kH);
+            const f64 slope = (right - left) / (2.0 * kH);
+            const f64 curvature = (right - 2.0 * middle + left) / (kH * kH);
+            EXPECT_NEAR(curvature, std::sqrt(1.0 + slope * slope) / kParameter, 1.0e-5) << "x = " << x;
+            EXPECT_NEAR(Catenary::SlopeAt(*span, x), slope, 1.0e-6) << "x = " << x;
+            EXPECT_GT(Catenary::SagAt(*span, x), 0.0) << "the rope hangs below its chord";
+        }
+        // The arc length by fine integration of sqrt(1 + y'²).
+        f64 arc = 0.0;
+        constexpr int kSteps = 20000;
+        for (int i = 0; i < kSteps; ++i)
+        {
+            const f64 x = (static_cast<f64>(i) + 0.5) * kSpan / kSteps;
+            const f64 slope = Catenary::SlopeAt(*span, x);
+            arc += std::sqrt(1.0 + slope * slope) * kSpan / kSteps;
+        }
+        EXPECT_NEAR(Catenary::Length(*span), arc, 1.0e-6);
+    }
+
+    TEST(CatenaryTest, LowestPointIsASupportWhenTheRopeClimbsAllTheWay)
+    {
+        // Steep and taut: the vertex lies left of the span.
+        const auto climbing = Catenary::Solve(100.0, 60.0, 500.0);
+        ASSERT_TRUE(climbing.has_value());
+        EXPECT_LT(climbing->Vertex, 0.0);
+        EXPECT_EQ(Catenary::Lowest(*climbing).X, 0.0);
+        // The same supports reversed: the lowest point is the right support.
+        const auto falling = Catenary::Solve(100.0, -60.0, 500.0);
+        ASSERT_TRUE(falling.has_value());
+        EXPECT_GT(falling->Vertex, 100.0);
+        EXPECT_NEAR(Catenary::Lowest(*falling).Height, -60.0, 1.0e-12);
+        // Slack: the rope dips below the lower support between them.
+        const auto slack = Catenary::Solve(100.0, 10.0, 30.0);
+        ASSERT_TRUE(slack.has_value());
+        const auto low = Catenary::Lowest(*slack);
+        EXPECT_GT(low.X, 0.0);
+        EXPECT_LT(low.X, 100.0);
+        EXPECT_LT(low.Height, 0.0);
+        EXPECT_NEAR(Catenary::SlopeAt(*slack, low.X), 0.0, 1.0e-12);
+    }
+
+    TEST(CatenaryTest, ParameterForADesignSagRoundTrips)
+    {
+        for (const f64 rise : { 0.0, 35.0, -80.0 })
+        {
+            const auto parameter = Catenary::ParameterForMidspanSag(150.0, rise, 4.0);
+            ASSERT_TRUE(parameter.has_value()) << "rise " << rise;
+            const auto span = Catenary::Solve(150.0, rise, *parameter);
+            ASSERT_TRUE(span.has_value());
+            EXPECT_NEAR(Catenary::SagAt(*span, 75.0), 4.0, 1.0e-9) << "rise " << rise;
+        }
+        EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, 0.0).has_value());
+        EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, 1.0e9).has_value()) << "no rope hangs a million spans deep";
+    }
+
+    TEST(CatenaryTest, InvalidInputHasNoSpan)
+    {
+        constexpr f64 kNan = std::numeric_limits<f64>::quiet_NaN();
+        EXPECT_FALSE(Catenary::Solve(0.0, 1.0, 100.0).has_value());
+        EXPECT_FALSE(Catenary::Solve(-5.0, 1.0, 100.0).has_value());
+        EXPECT_FALSE(Catenary::Solve(10.0, 1.0, 0.0).has_value());
+        EXPECT_FALSE(Catenary::Solve(10.0, kNan, 100.0).has_value());
+        EXPECT_FALSE(Catenary::Solve(10.0, 1.0, std::numeric_limits<f64>::infinity()).has_value());
+        // So slack that cosh overflows f64.
+        EXPECT_FALSE(Catenary::Solve(1.0e6, 0.0, 1.0).has_value());
+    }
+} // namespace
