@@ -359,7 +359,7 @@ namespace Kestrel::Guests
                     // again: if this queue alone leaves it no way home, it goes home.
                     if (queueCaused && guest.Committed != 0)
                     {
-                        guest.Leaving = Departure::Closing;
+                        guest.Leaving = at >= close ? Departure::Closing : Departure::NoTerrain;
                         HeadHome(context, guest, at, node, home, homeNode);
                         return;
                     }
