@@ -5,6 +5,7 @@
 #include "OloEngine/Math/Catenary.h"
 
 #include <cmath>
+#include <tuple>
 #include <limits>
 
 // =============================================================================
@@ -162,6 +163,34 @@ namespace
         const auto steep = Catenary::Solve(1.0e308, 1.0e308, 2.5e307);
         ASSERT_TRUE(steep.has_value());
         EXPECT_NEAR(Catenary::HeightAt(*steep, 1.0e308) / 1.0e308, 1.0, 1.0e-9);
+        // A tiny span with a huge rise: h / L overflows, h / D does not.
+        const auto sheer = Catenary::Solve(1.0e-20, 1.0e300, 1.0e-22);
+        ASSERT_TRUE(sheer.has_value());
+        EXPECT_NEAR(Catenary::HeightAt(*sheer, 1.0e-20) / 1.0e300, 1.0, 1.0e-9);
+        // Its mirror falling 1e287: the height product is ordered so it stays finite.
+        const auto drop = Catenary::Solve(1.0e-20, -1.0e287, 1.0e-22);
+        ASSERT_TRUE(drop.has_value());
+        const f64 near = Catenary::HeightAt(*drop, 4.0e-22);
+        EXPECT_TRUE(std::isfinite(near)) << near;
+        EXPECT_LT(near, 0.0);
+    }
+
+    // A sag far smaller than the rise round-trips: the inverse reads the closed
+    // form, not a difference of two heights. Level and ordinary spans agree with
+    // the sag read off the rope.
+    TEST(CatenaryTest, AShallowInclinedSagRoundTrips)
+    {
+        const auto parameter = Catenary::ParameterForMidspanSag(100.0, 100.0, 1.0e-16);
+        ASSERT_TRUE(parameter.has_value());
+        const auto span = Catenary::Solve(100.0, 100.0, *parameter);
+        ASSERT_TRUE(span.has_value());
+        EXPECT_NEAR(Catenary::MidspanSag(*span) / 1.0e-16, 1.0, 1.0e-9);
+        for (const auto& [horizontal, rise, parameterValue] : { std::tuple{ 200.0, 0.0, 900.0 }, std::tuple{ 200.0, 60.0, 900.0 } })
+        {
+            const auto ordinary = Catenary::Solve(horizontal, rise, parameterValue);
+            ASSERT_TRUE(ordinary.has_value());
+            EXPECT_NEAR(Catenary::MidspanSag(*ordinary), Catenary::SagAt(*ordinary, horizontal * 0.5), 1.0e-12);
+        }
     }
 
     // The design-sag inverse never squares the span or multiplies its bracket's

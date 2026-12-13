@@ -128,6 +128,32 @@ namespace
         EXPECT_EQ(two->Samples.Num(), 2);
     }
 
+    // A point whose distance along the line cannot be told from the one before
+    // refuses the line rather than being dropped.
+    TEST(TerrainProfileTest, RefusesAPointItCannotPlace)
+    {
+        const std::array<glm::dvec2, 3> far{ glm::dvec2(0.0, 0.0), glm::dvec2(1.0e16, 0.0), glm::dvec2(1.0e16, 1.0) };
+        EXPECT_FALSE(Profile::SampleLine(far, 1.0e16, Ridge).has_value());
+    }
+
+    // Extras within a micrometre band are one sample whatever their order: the
+    // same set refuses (four samples over a limit of three) in either order.
+    TEST(TerrainProfileTest, ExtrasDoNotDependOnTheirOrder)
+    {
+        const std::array<glm::dvec2, 2> line{ glm::dvec2(0.0, 0.0), glm::dvec2(0.0, 20.0) };
+        std::vector<f64> late(7, 7.00000075);
+        late.push_back(7.0000015);
+        late.push_back(7.0);
+        std::vector<f64> early{ 7.0 };
+        early.insert(early.end(), 7, 7.00000075);
+        early.push_back(7.0000015);
+        EXPECT_FALSE(Profile::SampleLine(line, 20.0, Ridge, 3, late).has_value());
+        EXPECT_FALSE(Profile::SampleLine(line, 20.0, Ridge, 3, early).has_value());
+        const auto room = Profile::SampleLine(line, 20.0, Ridge, 4, late);
+        ASSERT_TRUE(room.has_value());
+        EXPECT_EQ(room->Samples.Num(), 4);
+    }
+
     // Many copies of one extra distance are gathered within twice the limit
     // (compacted as they come), not refused and not held all at once.
     TEST(TerrainProfileTest, ManyDuplicateExtrasStayWithinTheLimit)

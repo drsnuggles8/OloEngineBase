@@ -61,10 +61,16 @@ namespace OloEngine::TerrainProfile
             {
                 const f64 t = static_cast<f64>(piece) / static_cast<f64>(pieces);
                 const f64 distance = starts[static_cast<i32>(i - 1)] + length * t;
-                // Every vertex and regular sample is kept, however close to the last
-                // (a length too small to move the distance adds nothing).
+                // Every vertex and regular sample is kept, however close to the last.
+                // A piece too short to move the distance adds nothing; a vertex that
+                // cannot move it cannot be told from the one before, so the line is
+                // refused rather than its vertex dropped.
                 if (distance <= places.Last().Distance)
+                {
+                    if (piece == pieces)
+                        return std::nullopt;
                     continue;
+                }
                 places.Add({ distance, piece == pieces ? to : from + (to - from) * t });
             }
         }
@@ -79,17 +85,21 @@ namespace OloEngine::TerrainProfile
             const bool nearPrevious = next != places.begin() && distance - (next - 1)->Distance < kSameSample;
             return !nearNext && !nearPrevious;
         };
-        // Sorted, without the extras on a sample or on one another; false when
-        // more are left than the limit allows. Run whenever the gathered extras
-        // reach twice the limit, so they never take more memory than that.
+        // Sorted, without the extras on a sample, and one for each kSameSample-wide
+        // bucket of distance (its smallest): the result depends only on the set of
+        // extras, never on their order or on when it runs. False when more are
+        // left than the limit allows. Run whenever the gathered extras reach twice
+        // the limit, so they never take more memory than that.
         TArray<f64> kept;
+        const auto bucket = [](f64 distance)
+        { return std::floor(distance / kSameSample); };
         const auto compact = [&]
         {
             std::sort(kept.begin(), kept.end());
             TArray<f64> distinct;
             for (const f64 distance : kept)
             {
-                if (isNew(distance) && (distinct.IsEmpty() || distance - distinct.Last() >= kSameSample))
+                if (isNew(distance) && (distinct.IsEmpty() || bucket(distance) > bucket(distinct.Last())))
                     distinct.Add(distance);
             }
             kept = std::move(distinct);

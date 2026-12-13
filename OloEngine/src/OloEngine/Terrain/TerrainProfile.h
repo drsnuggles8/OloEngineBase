@@ -48,13 +48,16 @@ namespace OloEngine::TerrainProfile
     };
 
     // Samples the ground along a polyline of two or more points. Every point is a
-    // sample, and each segment between two is split into equal pieces no longer
-    // than `step` (> 0). `extra` adds samples at those distances along the line
-    // (a height field's cell crossings, say); ones outside the line or within a
-    // micrometre of another sample are ignored. Empty when the input is invalid
-    // (fewer than two points, a non-finite coordinate, a step that is not
-    // positive) or the line would need more than `maxSamples` samples (at most
-    // what a TArray holds).
+    // sample, however close to the one before (a repeated point adds none), and
+    // each segment between two is split into equal pieces no longer than `step`
+    // (> 0). `extra` adds samples at those distances along the line (a height
+    // field's cell crossings, say); ones outside the line or within a micrometre
+    // of a point or piece are ignored, and of the rest one is kept in each
+    // micrometre-wide band of distance (its smallest), whatever their order.
+    // Empty when the input is invalid (fewer than two points, a non-finite
+    // coordinate, a step that is not positive), when a point's distance along the
+    // line cannot be told from the one before, or when the line would need more
+    // than `maxSamples` samples (at most what a TArray holds).
     [[nodiscard]] std::optional<Profile> SampleLine(std::span<const glm::dvec2> points, f64 step, const HeightQuery& height,
                                                     u32 maxSamples = 1u << 20, std::span<const f64> extra = {});
 

@@ -46,6 +46,11 @@ namespace OloEngine::Catenary
     // zero at the supports, positive between them.
     [[nodiscard]] f64 SagAt(const Span& span, f64 x);
 
+    // The sag at mid-span, from the closed form 2a·sinh²(L / 4a)·sqrt(1 + (h / D)²)
+    // (D = 2a·sinh(L / 2a)) rather than as a difference of two heights, so a
+    // sag far smaller than the rise is kept.
+    [[nodiscard]] f64 MidspanSag(const Span& span);
+
     // The rope's length between the supports.
     [[nodiscard]] f64 Length(const Span& span);
 
@@ -62,7 +67,7 @@ namespace OloEngine::Catenary
     [[nodiscard]] f64 SlopeAt(const Span& span, f64 x);
 
     // The catenary parameter at which the rope hangs `sag` below the chord at
-    // mid-span (x = horizontal / 2): the inverse of SagAt for a design sag.
+    // mid-span (x = horizontal / 2): the inverse of MidspanSag for a design sag.
     // Empty unless horizontal and sag are positive and finite.
     [[nodiscard]] std::optional<f64> ParameterForMidspanSag(f64 horizontal, f64 rise, f64 sag);
 } // namespace OloEngine::Catenary

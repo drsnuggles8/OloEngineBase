@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace OloEngine::Catenary
 {
@@ -33,6 +34,29 @@ namespace OloEngine::Catenary
             const f64 b = q / scale;
             return scale * std::sqrt(a * a + b * b);
         }
+
+        // h / D, the rise over the chord D = 2a·sinh(L / 2a) = L·SinhOverX(half):
+        // directly while D is a finite positive number, else as (h / L) / SinhOverX.
+        f64 RiseOverChord(f64 horizontal, f64 rise, f64 half)
+        {
+            const f64 chord = horizontal * SinhOverX(half);
+            if (std::isfinite(chord) && chord > 0.0)
+                return rise / chord;
+            return (rise / horizontal) / SinhOverX(half);
+        }
+
+        // a·b·c in an order that overflows only where the product does: the
+        // largest times the smallest first.
+        f64 Product(f64 a, f64 b, f64 c)
+        {
+            if (std::abs(a) < std::abs(b))
+                std::swap(a, b);
+            if (std::abs(b) < std::abs(c))
+                std::swap(b, c);
+            if (std::abs(a) < std::abs(b))
+                std::swap(a, b);
+            return (a * c) * b;
+        }
     } // namespace
 
     std::optional<Span> Solve(f64 horizontal, f64 rise, f64 parameter)
@@ -44,9 +68,7 @@ namespace OloEngine::Catenary
             return std::nullopt;
         // The supports' height difference fixes the vertex: with D = 2a·sinh(L / 2a),
         // h = D·sinh((L − 2·x0) / 2a), so x0 = L / 2 − a·asinh(h / D).
-        // h / D as (h / L) / SinhOverX(L / 2a): D itself can overflow while the
-        // ratio, and so the shape, is representable.
-        const f64 vertex = horizontal * 0.5 - parameter * PortableMath::Asinh((rise / horizontal) / SinhOverX(half));
+        const f64 vertex = horizontal * 0.5 - parameter * PortableMath::Asinh(RiseOverChord(horizontal, rise, half));
         if (!std::isfinite(vertex))
             return std::nullopt;
         return Span{ horizontal, rise, parameter, vertex };
@@ -57,15 +79,23 @@ namespace OloEngine::Catenary
         // a·(cosh((x − x0) / a) − cosh(x0 / a)) as a product of sinh terms, exact
         // for a taut rope where the cosh difference would cancel.
         // 2a·sinh(x / 2a) written as x·SinhOverX(x / 2a), so 2a is never formed.
-        // The two ratios first, then x: their product is the rise over the run, so
-        // the height overflows only where it truly exceeds f64.
         const f64 a = span.Parameter;
-        return (PortableMath::Sinh((x * 0.5 - span.Vertex) / a) * SinhOverX((x * 0.5) / a)) * x;
+        return Product(PortableMath::Sinh((x * 0.5 - span.Vertex) / a), SinhOverX((x * 0.5) / a), x);
     }
 
     f64 SagAt(const Span& span, f64 x)
     {
         return span.Rise * (x / span.Horizontal) - HeightAt(span, x);
+    }
+
+    f64 MidspanSag(const Span& span)
+    {
+        // 2a·sinh²(u / 2)·cosh(w), u = L / 2a, sinh(w) = h / D; 2a·sinh(u / 2) is
+        // (L / 2)·SinhOverX(u / 2), so 2a is never formed.
+        const f64 half = (span.Horizontal * 0.5) / span.Parameter;
+        const f64 quarter = half * 0.5;
+        return Product(span.Horizontal * 0.5 * SinhOverX(quarter), PortableMath::Sinh(quarter),
+                       Norm(1.0, RiseOverChord(span.Horizontal, span.Rise, half)));
     }
 
     f64 Length(const Span& span)
@@ -95,7 +125,7 @@ namespace OloEngine::Catenary
         const auto sagFor = [&](f64 parameter) -> std::optional<f64>
         {
             const auto span = Solve(horizontal, rise, parameter);
-            return span ? std::optional(SagAt(*span, horizontal * 0.5)) : std::nullopt;
+            return span ? std::optional(MidspanSag(*span)) : std::nullopt;
         };
         // The sag falls as the parameter grows: bracket it, then bisect in log space.
         f64 slack = (horizontal * 0.5) / kMaxHalfSpanRatio * 1.0001;
