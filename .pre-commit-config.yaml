@@ -149,6 +149,23 @@ repos:
       pass_filenames: false
       files: '(.*AssetRegistry\.oar|scripts/check_asset_registry_no_cache\.py)$'
 
+    - id: kestrel-licence-register
+      name: every KESTREL asset has a licence on the allowlist
+      description: >-
+        Fails if a tracked file under OloEditor/KestrelProject/Assets/ has no entry in the
+        licence register (Assets/Credits/Credits.yaml, Assets:), if an entry's licence is not
+        on its Licences: allowlist of licences that permit commercial distribution (KESTREL is
+        proprietary since PR #1919), or if a third-party entry lacks its Notice file or the
+        Credits page attribution its licence requires, or if a file under a PerAssetRoots
+        directory (Models/, Materials/) is covered only by a catch-all instead of an entry for
+        its own asset folder. The register and the Credits page are
+        one file, so they cannot disagree (#1930). Reads the index. Runs its own
+        negative-control fixtures first. See docs/guides/kestrel-art-pipeline.md.
+      entry: python scripts/check_kestrel_licence_register.py
+      language: system
+      pass_filenames: false
+      files: '^(OloEditor/KestrelProject/Assets/.*|scripts/check_kestrel_licence_register\.py)$'
+
     - id: docs-consistency
       name: documentation links, anchors, index and contract-doc names resolve
       description: >-
@@ -222,6 +239,17 @@ repos:
       language: system
       pass_filenames: false
       files: '^\.claude/scripts/(test_)?sync_umbrella_checklists\.py$'
+
+    - id: kestrel-publish-tests
+      name: an interrupted KESTREL art publish is rolled back
+      description: >-
+        Runs the offline unit tests of OloEditor/KestrelProject/Tools/ArtPipeline/kestrel_publish.py,
+        the staged publisher every KESTREL generator writes through: a transaction a killed
+        publisher left behind must be rolled back, and a running publisher's left alone (#1930).
+      entry: python -m unittest discover -s OloEditor/KestrelProject/Tools/ArtPipeline -p test_kestrel_publish.py
+      language: system
+      pass_filenames: false
+      files: '^OloEditor/KestrelProject/Tools/ArtPipeline/(test_)?kestrel_publish\.py$'
 
     - id: fleet-tests
       name: worktree gate and fleet decisions stay pinned

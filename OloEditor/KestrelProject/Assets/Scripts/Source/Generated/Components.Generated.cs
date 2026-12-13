@@ -18,6 +18,10 @@ namespace Kestrel
 	{
 	}
 
+	public partial class KestrelGuestsComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelLedgerComponent : OloEngine.Component
 	{
 		public ulong PostingCount => InternalCalls.KestrelLedgerComponent_GetPostingCount(Entity.ID);
@@ -47,6 +51,10 @@ namespace Kestrel
 	public partial class KestrelSimulationComponent : OloEngine.Component
 	{
 		public ulong WorldSeed => InternalCalls.KestrelSimulationComponent_GetWorldSeed(Entity.ID);
+	}
+
+	public partial class KestrelSnowpackComponent : OloEngine.Component
+	{
 	}
 
 	public partial class KestrelWeatherComponent : OloEngine.Component

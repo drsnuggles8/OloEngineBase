@@ -168,12 +168,14 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     print("OloServer applied 1100 fixture commands at one instant and counted every verdict.")
 
     # Command traces (#1849): the editor-path recordings (uneven frames, the 8000 us
-    # step budget), one from a fixture and one from a save-game, replayed headlessly.
+    # step budget), one from a fixture and two from saves, replayed headlessly.
     replays = test_properties(tests, "KestrelReplay", "ReplayReachesEveryRecordedCheckpoint")
     saves = test_properties(tests, "KestrelReplay", "ATraceStartingFromASaveGameReplays")
+    snow = test_properties(tests, "KestrelReplay", "EditorStormCheckpointForOloServer")
     for name, blob, checkpoints in [
         ("editor-fixture", replays["replay_trace"], int(replays["replay_checkpoints"])),
         ("editor-save", saves["replay_trace_save"], int(saves["replay_checkpoints_save"])),
+        ("editor-snow", snow["storm_trace"], int(snow["storm_checkpoints"])),
     ]:
         trace = output / f"cp0-{name}.olotrace.json"
         trace.write_text(blob, encoding="utf-8")

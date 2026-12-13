@@ -4,6 +4,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -15,6 +16,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -34,6 +36,11 @@ namespace OloEngine
         // The authored site's ground, ahead of the clock's first instant.
         Kestrel::Construction::RegisterSiteSetup(registry);
         Kestrel::RegisterClock(registry);
+        // Before the probe: the guest view publishes ahead of "Scripts" for the
+        // HUD, and the scheduler breaks ties by registration order, so a later
+        // registration would let every module system registered before it run
+        // ahead of the scripts too.
+        Kestrel::Guests::Register(registry);
         Kestrel::RegisterProbe(registry);
         Kestrel::Content::RegisterContent(registry);
         Kestrel::Ledger::RegisterLedger(registry);
@@ -43,6 +50,7 @@ namespace OloEngine
         Kestrel::PisteNetwork::RegisterNetwork(registry);
         Kestrel::GeoReference::Register(registry);
         Kestrel::Weather::Register(registry);
+        Kestrel::Snow::Register(registry);
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
         registry.SetWorldStart([](Scene& scene)

@@ -94,6 +94,13 @@ follows projected spacing continuously and uses the exact border posts at the ri
 Each distant tile draws one fixed mesh.
 Fixed-mesh draws add the snow clipmap offset to their explicit heights so the
 shared posts still coincide under snow, in both colour and shadow draws.
+The visual clipmap uses uniform density-scaled snowfall and melt. It does not
+sample wind or slope. Each enabled update advances the unstamped reference once.
+The compute shader restores a stamped deficit by at most
+`RestorationRate × elapsed seconds`, bounded by the previous reference, then
+applies growth, the depth cap and melt. Local particle deposits are independent.
+A reset clears both histories. This is separate from the
+[KESTREL snowpack](../../OloEditor/KestrelProject/docs/gameplay/snowpack.md).
 Shadow cascades retain independent caster culling including off-camera terrain.
 The strategy benchmark uses a 10 px quad target and a 1,800 m directional
 shadow range with a cascade split lambda of 0.8.

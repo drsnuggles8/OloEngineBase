@@ -1,0 +1,217 @@
+#pragma once
+
+// KESTREL's guests (issue #1745): day visitors (G-01) who arrive through an
+// access node, buy a day pass into the ledger, and choose lifts and runs on the
+// piste network through the day (G-06), until they are tired, unhappy or the
+// lifts close, when they head home by a safe route (G-05, G-14).
+//
+// Event-driven and integer-only. A guest acts only at its decision instants:
+// when it arrives, reaches the end of a run, or is handed back by a lift. Each
+// decision is a weighted draw from the Kestrel.Guests random domain over the
+// options' utilities, in whole points: 8 points halve an option's weight.
+//
+//   which lift next: the terrain its top serves this guest (skill fit), minus
+//     the wait it expects (the queue it can see at the station it stands at,
+//     the lift's posted average wait elsewhere: G-08), minus the skiing to its
+//     bottom, plus novelty; only lifts from whose top the guest can still get
+//     home by a run it may ski, or by lifts before they close (G-05, G-14);
+//   which run toward it: skill fit of the run's published rating, minus the
+//     detour, minus crowding (G-07);
+//   safety bound: a guest never chooses a run rated above what its skill allows
+//     (G-02, G-06), so its choices are probabilistic only among safe runs.
+//
+// A guest standing at its target lift sees the real queue and may choose
+// another lift (a diversion); a closed run or lift changes the routing tables,
+// and the next choice routes around it. Every number below is an EXP-05
+// placeholder tunable, not a decision.
+//
+// The contract (commands, views, refusals, save and digest) is written up in
+// OloEditor/KestrelProject/docs/gameplay/guests.md.
+
+#include "Kestrel/Guests/KestrelGuestsComponent.h"
+
+#include "OloEngine/Project/GameModule/GameCommands.h"
+
+#include <array>
+#include <limits>
+#include <string_view>
+
+namespace OloEngine
+{
+    class CanonicalHasher;
+    class GameModuleRegistry;
+    class Scene;
+} // namespace OloEngine
+
+namespace Kestrel::Clock
+{
+    struct SceneListener;
+}
+
+namespace Kestrel::Guests
+{
+    // Commands.
+    inline constexpr std::string_view kSetDayPassPriceCommand = "Kestrel.SetDayPassPrice";
+    // Test-only: the stand-in demand until #1751 (resort choice, G-03).
+    inline constexpr std::string_view kSetArrivalsCommand = "Kestrel.Test.SetGuestArrivals";
+
+    // Scheduler names.
+    inline constexpr std::string_view kStateChannel = "Kestrel.GuestsState";
+    inline constexpr std::string_view kPublishSystem = "Kestrel.GuestsPublish";
+
+    // One row. Columns:
+    //   Present u32 (guests on the mountain), PeakToday u32, Deciding u32, Skiing u32,
+    //   WithLifts u32 (queuing or riding), ArrivedToday u64, DeclinedToday u64,
+    //   LeftTiredToday u64, LeftUnhappyToday u64, LeftClosingToday u64,
+    //   LeftNoTerrainToday u64, RecoveredToday u64, RunsToday u64, RidesToday u64,
+    //   DivertedToday u64, ReroutedToday u64, TurnedAwayToday u64, AverageMood u32,
+    //   DayPassPrice i64, RevenueToday i64, UnpostedRevenue i64 (minor units),
+    //   RecoveredLastNight u64 (guests still out at the last midnight).
+    inline constexpr std::string_view kView = "Kestrel.Guests";
+
+    // The most guests a world holds, and the largest daily demand of one source.
+    inline constexpr u32 kMaxGuests = 1u << 22;
+    inline constexpr u32 kMaxVisitorsPerDay = 1'000'000;
+    inline constexpr u32 kMaxSources = 256;
+    inline constexpr i64 kMaxDayPassPrice = 100'000'000;
+
+    // ── Tunables (EXP-05 placeholders) ──────────────────────────────────────
+    namespace Tuning
+    {
+        // Arrivals spread evenly over this long from the lifts' opening.
+        inline constexpr u32 kArrivalWindowSeconds = 3 * 3'600;
+        // Skill per ability band at arrival: beginners 0-299, intermediates 300-649, experts 650-1000.
+        inline constexpr std::array<u32, 4> kSkillBands = { 0, 300, 650, 1'001 };
+        // The challenge of each published rank (1 blue, 2 red, 3 black, European
+        // convention), on the skill scale. An unrated ski segment counts as rank 3.
+        inline constexpr std::array<u32, 4> kRankChallenge = { 0, 250, 550, 850 };
+        inline constexpr u8 kUnratedRank = 3;
+        // The safety bound: a guest skis a rank only if its challenge is at most
+        // skill + this.
+        inline constexpr u32 kSafetyMargin = 300;
+        // Skill fit: one point per this much distance between a run's challenge
+        // and the challenge the guest wants.
+        inline constexpr u32 kFitStep = 25;
+        // A guest's preferred challenge offset is drawn in [-kChallengeSpread, +kChallengeSpread].
+        inline constexpr i32 kChallengeSpread = 150;
+        // Patience: points per 10 minutes of expected queue, drawn in [min, max].
+        inline constexpr u32 kPatienceMin = 2;
+        inline constexpr u32 kPatienceMax = 8;
+        // Novelty: points for a lift not among the last two ridden, drawn in [0, max].
+        inline constexpr u32 kVarietyMax = 8;
+        // Detour: points per minute of skiing to reach a lift or added by a run.
+        inline constexpr u32 kTravelPointsPerMinute = 1;
+        // Diversion: at its target's bottom station a guest chooses again only when
+        // the queue it sees is this much longer than the wait the lift posts.
+        inline constexpr u32 kSurpriseSeconds = 5 * 60;
+        // A guest plans to be home this long before the lifts close when a lift
+        // is on its way home (queues on the way are not foreseen).
+        inline constexpr u32 kReturnMarginSeconds = 10 * 60;
+        // Crowding: points on a run at or above its capacity.
+        inline constexpr u32 kCrowdedPoints = 8;
+        // Skiing speed: a guest takes TravelSeconds x (kSlowest - skill x kSpeedSlope / 1000) / 1000.
+        inline constexpr u32 kSlowest = 1'300;
+        inline constexpr u32 kSpeedSlope = 600;
+        // Stamina, seconds of skiing, drawn in [min, max].
+        inline constexpr u32 kStaminaMin = 2 * 3'600;
+        inline constexpr u32 kStaminaMax = 5 * 3'600;
+        // Mood: drawn at arrival in [min, max]; unhappy below kUnhappyMood.
+        inline constexpr u32 kMoodMin = 600;
+        inline constexpr u32 kMoodMax = 800;
+        inline constexpr u32 kUnhappyMood = 250;
+        // A run adds up to kRunJoy, less one per fit point; an easier run than the
+        // guest wants adds at least 0, a harder one at least kRunMisery.
+        inline constexpr i32 kRunJoy = 6;
+        inline constexpr i32 kRunMisery = -12;
+        // A queue: mood lost per 10 minutes of wait past kToleratedWaitSeconds, times patience / 2.
+        inline constexpr u32 kToleratedWaitSeconds = 10 * 60;
+        // A turned-away queue costs this much mood.
+        inline constexpr u32 kTurnedAwayMood = 30;
+        // Budget at arrival, minor units, drawn in [min, max].
+        inline constexpr u32 kBudgetMin = 300;
+        inline constexpr u32 kBudgetMax = 3'000;
+    } // namespace Tuning
+
+    // ── Commands ────────────────────────────────────────────────────────────
+
+    // The day pass's price, minor units (D-8). The seam #1751's pricing sets.
+    struct SetDayPassPriceCommand
+    {
+        i64 Price = 0;
+    };
+    static_assert(sizeof(SetDayPassPriceCommand) == 8);
+
+    // Test-only. VisitorsPerDay day visitors arrive at access node Node over the
+    // arrival window of each operating day, the given shares beginners and
+    // intermediates and the rest experts. 0 visitors removes the source.
+    struct SetArrivalsCommand
+    {
+        u64 Node = 0;
+        u32 VisitorsPerDay = 0;
+        u16 BeginnerPercent = 0;
+        u16 IntermediatePercent = 0;
+    };
+    static_assert(sizeof(SetArrivalsCommand) == 16);
+
+    // ── Queries ─────────────────────────────────────────────────────────────
+
+    [[nodiscard]] const KestrelGuestsComponent* Find(const OloEngine::Scene& scene);
+    KestrelGuestsComponent& Ensure(OloEngine::Scene& scene);
+    [[nodiscard]] const Guest* FindGuest(const KestrelGuestsComponent& guests, u64 id);
+
+    // The ability tier a skill allows, 1 to 3: the highest rank it may ski.
+    [[nodiscard]] u32 TierOf(u32 skill);
+    // The lift loading class of a skill (G-07).
+    [[nodiscard]] Lifts::Skill LiftSkillOf(u32 skill);
+    // Utility points of a run of `rank` for a guest (0 at a perfect fit, negative otherwise).
+    [[nodiscard]] i32 FitPoints(const Guest& guest, u32 rank);
+
+    // Guests not departed, and how many of them do what.
+    struct Census
+    {
+        u32 Present = 0;
+        u32 Deciding = 0;
+        u32 Skiing = 0;
+        u32 WithLifts = 0;
+        u64 MoodSum = 0;
+    };
+    // From the counts the module keeps as guests change: no scan.
+    [[nodiscard]] Census CensusOf(const KestrelGuestsComponent& guests);
+    // The same, counted guest by guest (the fixture checks the two agree).
+    [[nodiscard]] Census CountGuests(const KestrelGuestsComponent& guests);
+    // Recomputes the kept counts from the records (after a load or a direct edit).
+    void Recount(KestrelGuestsComponent& guests);
+
+    // The Kestrel.Guests digest section (deterministic-core.md).
+    void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
+
+    // The clock listener that runs the guests tick by tick, after the lifts.
+    [[nodiscard]] Clock::SceneListener ClockListener();
+
+    // The save-game serializer, the commands, the publisher and the view.
+    void Register(OloEngine::GameModuleRegistry& registry);
+
+    // ── Routing (KestrelGuestRouting.cpp) ───────────────────────────────────
+
+    inline constexpr u32 kUnreachable = ~0u;
+
+    // Rebuilds `cache` when the network, construction, content or running lifts
+    // changed since it was built; `at` is the instant the lifts are read at.
+    void RefreshRouting(const OloEngine::Scene& scene, RoutingCache& cache, u64 at);
+    // The dense index of a node, or kUnreachable.
+    [[nodiscard]] u32 NodeIndex(const RoutingCache& cache, u64 node);
+    // Table lookups (tier 1..3).
+    [[nodiscard]] u32 SkiToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node);
+    [[nodiscard]] u32 HomeBySkiing(const RoutingCache& cache, u32 tier, u32 home, u32 node);
+    [[nodiscard]] u32 HomeByAny(const RoutingCache& cache, u32 tier, u32 home, u32 node);
+    // HomeSlack's sentinels: no way home at all, and a way home with no lift.
+    inline constexpr i64 kNoWayHome = std::numeric_limits<i64>::max();
+    inline constexpr i64 kNoDeadline = -(i64{ 1 } << 40);
+    [[nodiscard]] i64 HomeSlackOf(const RoutingCache& cache, u32 tier, u32 home, u32 node);
+    // Whether a guest leaving `node` at `at` gets home by some way whose lifts it
+    // boards before `close`, `margin` seconds to spare (at the speed of the least
+    // skilled guest of `tier`, so it holds for every guest of the tier).
+    [[nodiscard]] bool GetsHome(const RoutingCache& cache, u32 tier, u32 home, u32 node, u64 at, u64 close, u64 margin = 0);
+    // The index of `home` (a dense node index) in cache.Homes, or kUnreachable.
+    [[nodiscard]] u32 HomeSlot(const RoutingCache& cache, u32 homeNode);
+} // namespace Kestrel::Guests

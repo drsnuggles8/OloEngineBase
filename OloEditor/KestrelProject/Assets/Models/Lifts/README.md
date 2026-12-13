@@ -1,0 +1,29 @@
+# KESTREL 1950s lifts
+
+Production art for the slice's lifts (#1930): [SingleChair](SingleChair/README.md),
+[DoubleChair](DoubleChair/README.md), [TBar](TBar/README.md) and [RopeTow](RopeTow/README.md).
+Each is a set of static parts; placing them along a line and running the rope and carriers is
+#1744 (functional lift visuals) and #1741 (the lift tool). This is the interface they consume.
+
+- **Line axis.** A part's local +Z points up the line (uphill). Units are metres, +Y up.
+- **Tower pivot.** The middle of the footing at ground level. The footing reaches up to 0.5 m
+  below ground so a tower stands on uneven terrain; sink it, don't float it.
+- **Rope attachment points.** On a tower the ropes rest on the sheave trains at
+  `(±gauge/2, rope height, 0)`: the uphill rope at +x, the returning one at -x.
+- **Station pivot.** The bullwheel axis at ground level; the wheel turns about +Y at its
+  wheel height, radius gauge/2, so the ropes leave it at `(±gauge/2, wheel height, 0)` along
+  +Z (valley station) or -Z (top station).
+- **Carrier pivot.** The grip's contact point on the rope; the carrier hangs along -Y.
+- **Footprint.** Each tower and station spec declares `Footprint: [x0, z0, x1, z1]`, the ground
+  rectangle in its own space that everything of it at or below ground level stays inside. The
+  lift tool reserves that rectangle (and levels the ground under it); the validator holds the
+  model to it.
+
+| lift | gauge | rope height on a tower | wheel height | wheel radius |
+|---|---:|---:|---:|---:|
+| SingleChair | 2.4 m | 8.91 m | 3.2 m | 1.2 m |
+| DoubleChair | 4.2 m | 10.91 m | 3.6 m | 2.1 m |
+| TBar | 3.0 m | 7.41 m | 2.8 m | 1.5 m |
+| RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | — | — |
+
+Every part has a `.oloassetspec`; see [the pipeline guide](../../../../../docs/guides/kestrel-art-pipeline.md).

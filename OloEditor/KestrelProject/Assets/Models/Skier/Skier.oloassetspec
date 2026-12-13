@@ -1,0 +1,15 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
+# The skier (#1748) has authored LODs; the validator measures each against LOD 0. Size is the
+# bind pose's bounding box in metres (x, y up, z forwards), standing height 1.784 m (README.md).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Lods: [LodenLOD0.gltf, LodenLOD1.gltf, LodenLOD2.gltf]
+      Kind: Character
+      Size: [0.6, 1.78, 2.0]
+    - Lods: [GarnetLOD0.gltf, GarnetLOD1.gltf, GarnetLOD2.gltf]
+      Kind: Character
+      Size: [0.6, 1.78, 2.0]
+    - Lods: [SlateLOD0.gltf, SlateLOD1.gltf, SlateLOD2.gltf]
+      Kind: Character
+      Size: [0.6, 1.78, 2.0]

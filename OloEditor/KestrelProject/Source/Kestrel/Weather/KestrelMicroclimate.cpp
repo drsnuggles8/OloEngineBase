@@ -180,6 +180,16 @@ namespace Kestrel::Weather
         return grid;
     }
 
+    TerrainClimate SampleTerrainUV(const MicroclimateGrid& grid, glm::vec2 uv)
+    {
+        return SampleGrid(grid, uv);
+    }
+
+    glm::vec2 DirectionToUV(const MicroclimateGrid& grid, glm::vec2 worldXZ)
+    {
+        return ProjectXZ(grid, worldXZ);
+    }
+
     std::optional<TerrainClimate> SampleMicroclimate(const MicroclimateGrid& grid, glm::vec2 absoluteXZ)
     {
         const glm::vec2 uv = ProjectXZ(grid, absoluteXZ - grid.Origin);

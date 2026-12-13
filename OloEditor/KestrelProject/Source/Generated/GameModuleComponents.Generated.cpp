@@ -33,12 +33,14 @@
 // Every module header that defines a component, relative to the module's source
 // root, which the module target has on its include path.
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Research/KestrelResearchComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
@@ -70,6 +72,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelGeoReferenceComponent>(Entity, ::Kestrel::KestrelGeoReferenceComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelGuestsComponent>(Entity, ::Kestrel::KestrelGuestsComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelGuestsComponent>(Entity, ::Kestrel::KestrelGuestsComponent&)
     {
     }
     template<>
@@ -118,6 +128,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelSimulationComponent>(Entity, ::Kestrel::KestrelSimulationComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelSnowpackComponent>(Entity, ::Kestrel::KestrelSnowpackComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelSnowpackComponent>(Entity, ::Kestrel::KestrelSnowpackComponent&)
     {
     }
     template<>
@@ -264,6 +282,25 @@ namespace OloEngine
                 if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["NorthOffsetDegrees"], v))
                     comp.NorthOffsetDegrees = std::clamp(v, static_cast<f32>(-180.0f), static_cast<f32>(180.0f));
                 comp.MirrorAzimuth = node["MirrorAzimuth"].as<bool>(comp.MirrorAzimuth);
+            }
+        }
+
+        // ── KestrelGuestsComponent ──
+
+        void SerializeYaml_KestrelGuestsComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelGuestsComponent>())
+                return;
+            out << YAML::Key << "KestrelGuestsComponent";
+            out << YAML::BeginMap; // KestrelGuestsComponent
+            out << YAML::EndMap; // KestrelGuestsComponent
+        }
+
+        void DeserializeYaml_KestrelGuestsComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelGuestsComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelGuestsComponent>();
             }
         }
 
@@ -442,6 +479,25 @@ namespace OloEngine
             OLO_CORE_ASSERT(entity);
             auto const& comp = entity.GetComponent<::Kestrel::KestrelSimulationComponent>();
             return comp.WorldSeed;
+        }
+
+        // ── KestrelSnowpackComponent ──
+
+        void SerializeYaml_KestrelSnowpackComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelSnowpackComponent>())
+                return;
+            out << YAML::Key << "KestrelSnowpackComponent";
+            out << YAML::BeginMap; // KestrelSnowpackComponent
+            out << YAML::EndMap; // KestrelSnowpackComponent
+        }
+
+        void DeserializeYaml_KestrelSnowpackComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelSnowpackComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelSnowpackComponent>();
+            }
         }
 
         // ── KestrelWeatherComponent ──
@@ -893,6 +949,13 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
         {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelGuestsComponent>("KestrelGuestsComponent", "Kestrel Guests");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelGuestsComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelGuestsComponent;
+            registry.AddComponent(std::move(info));
+        }
+        {
             GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelLedgerComponent>("KestrelLedgerComponent", "Kestrel Ledger");
             info.ManagedNamespace = "Kestrel";
             info.SerializeYaml = &SerializeYaml_KestrelLedgerComponent;
@@ -981,6 +1044,13 @@ namespace OloEngine
                 field.ReadOnly = false;
                 info.Fields.push_back(std::move(field));
             }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelSnowpackComponent>("KestrelSnowpackComponent", "Kestrel Snowpack");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelSnowpackComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelSnowpackComponent;
             registry.AddComponent(std::move(info));
         }
         {

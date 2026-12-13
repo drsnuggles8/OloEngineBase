@@ -26,7 +26,9 @@ namespace Kestrel.UI
     {
         None = 0,
         Slope = 1,
-        RunDifficulty = 2
+        RunDifficulty = 2,
+        SnowDepth = 3,
+        SnowQuality = 4
     }
 
     /// <summary>One legend row: the class's pattern (in words and as a glyph), colour and label.

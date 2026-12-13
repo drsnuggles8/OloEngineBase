@@ -1483,18 +1483,55 @@ namespace OloEngine::MeshOptimization
                 f32 stepError = 0.0f;
                 // No target_error cap: the triangle target is the goal, and the error the
                 // step actually cost is what decides whether the level is kept.
-                sizet const resultIndexCount = meshopt_simplifyWithAttributes(
-                    simplified.GetData(), prevIndices.GetData(), partIndexCount,
-                    &srcVertices.GetData()[0].Position.x, vertexCount, sizeof(Vertex),
-                    attributes.GetData(), sizeof(f32) * kAttributeCount,
-                    attributeWeights, kAttributeCount,
-                    multiSubmesh ? layout.VertexLock.GetData() : nullptr,
-                    targetIndexCount, std::numeric_limits<f32>::max(), kAttributeSimplifyOptions, &stepError);
+                const auto simplify = [&](TArray<u32>& out, f32 targetError, u32 options, f32& error)
+                {
+                    return meshopt_simplifyWithAttributes(
+                        out.GetData(), prevIndices.GetData(), partIndexCount,
+                        &srcVertices.GetData()[0].Position.x, vertexCount, sizeof(Vertex),
+                        attributes.GetData(), sizeof(f32) * kAttributeCount,
+                        attributeWeights, kAttributeCount,
+                        multiSubmesh ? layout.VertexLock.GetData() : nullptr,
+                        targetIndexCount, targetError, options, &error);
+                };
+                sizet resultIndexCount = simplify(simplified, std::numeric_limits<f32>::max(), kAttributeSimplifyOptions, stepError);
+
+                // A part made of many closed pieces stops well short of the halving: edge
+                // collapse cannot take a closed piece below a tetrahedron. With PruneIslands
+                // the step may instead remove whole pieces, smallest first. Pruning removes
+                // every piece below the error bound, so an unbounded step would empty the
+                // part; search the bound upward from 0.1 % and keep the first result that
+                // reaches the target (#1930). meshopt counts a pruned piece in the error.
+                if (settings.PruneIslands && resultIndexCount * 4 > targetIndexCount * 5)
+                {
+                    TArray<u32> pruned(static_cast<i32>(partIndexCount));
+                    for (f32 bound = 0.001f; bound <= maxStepError; bound *= 2.0f)
+                    {
+                        f32 prunedError = 0.0f;
+                        const sizet prunedCount = simplify(pruned, bound, kAttributeSimplifyOptions | meshopt_SimplifyPrune, prunedError);
+                        if (prunedCount < 12)
+                        {
+                            break; // the bound now removes the whole part
+                        }
+                        if (prunedCount < resultIndexCount)
+                        {
+                            Swap(simplified, pruned);
+                            pruned.SetNum(static_cast<i32>(partIndexCount), EAllowShrinking::No);
+                            resultIndexCount = prunedCount;
+                            stepError = prunedError;
+                        }
+                        if (resultIndexCount * 4 <= targetIndexCount * 5)
+                        {
+                            break;
+                        }
+                    }
+                }
 
                 if (resultIndexCount < 12 || resultIndexCount >= partIndexCount)
                 {
                     // Topology-limited: the simplifier cannot take this part further.
                     // Stop rather than emit a level identical to its parent.
+                    OLO_CORE_TRACE("MeshOptimization::BuildAutoLODChain: level {} part {} stops: {} -> {} indices",
+                                   level, p, partIndexCount, resultIndexCount);
                     partDone[p] = true;
                     continue;
                 }
@@ -1522,6 +1559,8 @@ namespace OloEngine::MeshOptimization
                 // as before clamping, would understate a step whose error hit the clamp.
                 if (stepError > maxStepError)
                 {
+                    OLO_CORE_TRACE("MeshOptimization::BuildAutoLODChain: level {} part {} stops: step error {:.4f} over {:.4f}",
+                                   level, p, stepError, maxStepError);
                     // Past this point the part is visibly a different mesh, not a cheaper
                     // one. Stop it; the caller keeps the chain built so far.
                     partDone[p] = true;
@@ -1553,6 +1592,8 @@ namespace OloEngine::MeshOptimization
                 }
                 if (nextIndexCount * 4 > prevIndexCount * 3)
                 {
+                    OLO_CORE_TRACE("MeshOptimization::BuildAutoLODChain: level {} stops: {} of {} indices is not a quarter fewer",
+                                   level, nextIndexCount, prevIndexCount);
                     break;
                 }
             }

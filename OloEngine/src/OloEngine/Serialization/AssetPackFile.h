@@ -22,7 +22,8 @@ namespace OloEngine
         // bytes they name, so none of them can be read (#1533). v8: the embedded
         // ImportedMaterialCodec blob gained the thickness-map slot (codec v4, #1259).
         // v9: scene texture records can carry a lossless source image (#1785).
-        static constexpr u32 Version = 9;
+        // v10: MeshSource records end with the model's saved import settings (#1930).
+        static constexpr u32 Version = 10;
         static constexpr u16 TextureWithSceneSource = 1u << 0;
 
         // ON-DISK record sizes. Every field is written with WriteRaw, so a record is
