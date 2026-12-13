@@ -3,12 +3,32 @@
 
 #include "OloEngine/Snow/Snowpack.h"
 #include "OloEngine/Snow/SnowGrid.h"
+#include "OloEngine/Snow/SnowAccumulationSystem.h"
 
 #include <gtest/gtest.h>
 #include <array>
 
 namespace OloEngine::Snowpack
 {
+    TEST(SnowClipmap, UndisturbedReferenceIntegratesEnabledGrowthAndMeltOnly)
+    {
+        SnowAccumulationSettings settings;
+        settings.Enabled = true;
+        settings.AccumulationRate = 0.0f;
+        settings.RestorationRate = 10.0f;
+        settings.MeltRate = 0.0f;
+        EXPECT_FLOAT_EQ(SnowAccumulationSystem::AdvanceUndisturbedDepth(0.0f, settings, 1.0f), 0.0f);
+        settings.SnowDensity = 1.0f;
+        settings.AccumulationRate = 1.0f;
+        settings.MaxDepth = 0.5f;
+        settings.MeltRate = 0.05f;
+        const f32 first = SnowAccumulationSystem::AdvanceUndisturbedDepth(0.0f, settings, 1.0f);
+        EXPECT_NEAR(first, 0.25f, 1e-6f);
+        EXPECT_NEAR(SnowAccumulationSystem::AdvanceUndisturbedDepth(first, settings, 1.0f), 0.45f, 1e-6f);
+        settings.Enabled = false;
+        EXPECT_FLOAT_EQ(SnowAccumulationSystem::AdvanceUndisturbedDepth(first, settings, 1.0f), first);
+    }
+
     TEST(Snowpack, DumpSettlesIntoDenserBaseWithoutLosingWater)
     {
         Column pack;
