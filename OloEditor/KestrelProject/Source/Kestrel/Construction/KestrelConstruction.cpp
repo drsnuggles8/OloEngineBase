@@ -1152,7 +1152,6 @@ namespace Kestrel::Construction
             building.AddComponent<LODGroupComponent>(std::move(shared));
         }
 
-
         Entity CreateBox(Scene& scene, std::string_view name, glm::vec3 center, glm::vec3 size, glm::quat rotation, glm::vec4 color)
         {
             Entity entity = scene.CreateEntity(std::string(name));
