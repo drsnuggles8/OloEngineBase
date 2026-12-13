@@ -989,6 +989,37 @@ namespace Kestrel::Tests
         EXPECT_EQ(guest.Day.Ate, 1);
     }
 
+    TEST_F(KestrelGuests, LunchAtClosingUsesEachRunsActualTravelTime)
+    {
+        const auto visit = [](Scene& scene, u64 second)
+        {
+            StartWorld(scene);
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Run(210, 11, 10, 303, 1);
+            mountain.Run(211, 10, kHome, 303, 1);
+            const u64 hut = PlaceFood(scene, "kestrel.building.hut");
+            RunUntil(scene, At(15, 56));
+            Apply(scene, C::kOpen, C::ObjectCommand{ hut });
+            auto& guest = OneVisitor(scene);
+            guest.Where = 11;
+            guest.Skill = 0;
+            guest.Day.Hunger = G::Tuning::kLunch;
+            guest.Since = guest.WakeAt = At(15, 56) + second;
+            G::Ensure(scene).Wakes[0].At = guest.WakeAt;
+            RunUntil(scene, At(16, 11));
+            return GuestsOf(scene).Day.Meals;
+        };
+        // At skill zero each leg takes 393 seconds. Applying the factor
+        // once to 606 instead overestimates the journey by one second.
+        EXPECT_EQ(visit(*m_Scene, 53), 1u) << "break finishes at 16:29:59";
+        auto second = Scene::Create();
+        second->SetRenderingEnabled(false);
+        second->PinGameContent();
+        EXPECT_EQ(visit(*second, 54), 0u) << "break would finish at closing";
+    }
+
     TEST_F(KestrelGuests, AnIcyDescentRecordsACrashThatPackedSnowAvoids)
     {
         const auto descend = [](Scene& scene, G::Surface surface)

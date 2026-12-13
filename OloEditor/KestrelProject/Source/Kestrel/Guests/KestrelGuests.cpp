@@ -636,9 +636,11 @@ namespace Kestrel::Guests
             const auto& route = cache.Service[static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node)];
             const u64 close = CloseOf(context.Config, at);
             const u64 finish = at + Tuning::kBreak + (route.Travel == 0 ? 0 : SpeedTravel(guest, route.Travel));
-            if (!route.Building || finish >= close)
+            if (!route.Building || at + Tuning::kBreak >= close)
                 return false;
-            if (GetsHome(cache, tier, home, route.Stop, finish, close, Tuning::kReturnMarginSeconds))
+            // Each run rounds independently. If the cached total misses
+            // closing, try the actual leg times before refusing the break.
+            if (finish < close && GetsHome(cache, tier, home, route.Stop, finish, close, Tuning::kReturnMarginSeconds))
             {
                 if (route.Travel == 0)
                 {
