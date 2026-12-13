@@ -47,29 +47,91 @@ def check_gltf(descriptor: Path, destination: Path | None = None) -> list[str]:
     return names
 
 
-def _process_alive(pid: int) -> bool:
-    """Whether `pid` names a running process. Never signals it (os.kill(pid, 0) is Ctrl+C on Windows)."""
+RECOVERY = ".kestrel-publish"
+OWNER = "owner.json"
+
+
+def _process_started(pid: int) -> str | None:
+    """When process `pid` started, as the OS reports it, or None when no such process runs.
+
+    The start time tells a publisher apart from an unrelated process that later got its PID.
+    Never signals the process (os.kill(pid, 0) is Ctrl+C on Windows).
+    """
     if pid <= 0:
-        return False
+        return None
     if os.name == "nt":
         import ctypes
+        from ctypes import wintypes
 
         kernel32 = ctypes.windll.kernel32
+        kernel32.OpenProcess.restype = wintypes.HANDLE
         handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
-            return False
+            return None
         try:
-            code = ctypes.c_ulong()
-            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
+                return None
+            created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+            if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in (created, exited, kernel, user))):
+                return None
+            return str((created.dwHighDateTime << 32) | created.dwLowDateTime)
         finally:
             kernel32.CloseHandle(handle)
+    stat = Path(f"/proc/{pid}/stat")
+    if stat.is_file():
+        try:
+            # Field 22 (starttime) follows the parenthesised command name.
+            return stat.read_text().rsplit(")", 1)[1].split()[19]
+        except (OSError, IndexError):
+            return None
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return False
+        return None
     except PermissionError:
-        return True
-    return True
+        pass
+    return "running"  # no start time on this OS: a live PID is taken as the owner
+
+
+def _owner_running(directory: Path) -> int | None:
+    """The PID of the live publisher that owns `directory`, or None."""
+    try:
+        owner = json.loads((directory / OWNER).read_text(encoding="utf-8"))
+        pid, started = int(owner["pid"]), str(owner["started"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None  # ownership is written before the directory appears, so none means no owner
+    return pid if started == _process_started(pid) else None
+
+
+def _claim(directory: Path) -> Path:
+    """A fresh directory beside `directory`, holding this process's owner record."""
+    pid = os.getpid()
+    claimed = directory.with_name(f"{directory.name}.{pid}.new")
+    shutil.rmtree(claimed, ignore_errors=True)
+    claimed.mkdir()
+    (claimed / OWNER).write_text(json.dumps({"pid": pid, "started": _process_started(pid)}), encoding="utf-8")
+    return claimed
+
+
+def _roll_back(destination: Path, transaction: Path) -> list[str]:
+    """Undo the replacements `transaction` records in `destination`, then delete it."""
+    restored: list[str] = []
+    plan = transaction / "transaction.plan"
+    if plan.is_file():
+        for name in reversed(json.loads(plan.read_text(encoding="utf-8"))):
+            if (transaction / (name + ".pending")).exists():
+                continue  # never replaced
+            backup = transaction / (name + ".previous")
+            if backup.exists():
+                restoring = transaction / (name + ".restore")
+                shutil.copy2(backup, restoring)
+                os.replace(restoring, destination / name)
+            else:
+                (destination / name).unlink(missing_ok=True)
+            restored.append(name)
+    shutil.rmtree(transaction)
+    return restored
 
 
 def recover(destination: Path) -> list[str]:
@@ -78,36 +140,35 @@ def recover(destination: Path) -> list[str]:
     A hard kill (Blender crash, a killed process, power loss) skips publish()'s rollback and
     leaves `.kestrel-publish/` behind. Without a plan no destination file had changed yet. With
     one, every planned file whose `.pending` copy is gone was already replaced: it gets its
-    `.previous` copy back, or is deleted if it was new. A recovery directory whose recorded
-    publisher is still running is not touched: that publisher owns it.
+    `.previous` copy back, or is deleted if it was new. A directory whose recorded publisher is
+    still running (same PID, same start time) is not touched: that publisher owns it. The dead
+    transaction is first renamed to a private name, so two runs never roll it back together.
     """
-    recovery = destination / ".kestrel-publish"
-    if not recovery.is_dir():
-        return []
-    owner = recovery / "owner.pid"
-    try:
-        pid = int(owner.read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        pid = 0
-    if pid != os.getpid() and _process_alive(pid):
-        raise RuntimeError(
-            f"{recovery} belongs to a publisher that is still running (pid {pid}); wait for it, or stop it and run again"
-        )
+    for leftover in destination.glob(f"{RECOVERY}.*.new"):
+        if _owner_running(leftover) is None:
+            shutil.rmtree(leftover, ignore_errors=True)  # a claim that never became the transaction
+    recovery = destination / RECOVERY
     restored: list[str] = []
-    plan = recovery / "transaction.plan"
-    if plan.is_file():
-        for name in reversed(json.loads(plan.read_text(encoding="utf-8"))):
-            if (recovery / (name + ".pending")).exists():
-                continue  # never replaced
-            backup = recovery / (name + ".previous")
-            if backup.exists():
-                restoring = recovery / (name + ".restore")
-                shutil.copy2(backup, restoring)
-                os.replace(restoring, destination / name)
-            else:
-                (destination / name).unlink(missing_ok=True)
-            restored.append(name)
-    shutil.rmtree(recovery)
+    # A rollback a killed run had begun: finish it.
+    for unfinished in sorted(destination.glob(f"{RECOVERY}.*.recovering")):
+        pid = int(unfinished.name.split(".")[-2]) if unfinished.name.split(".")[-2].isdigit() else 0
+        if pid != os.getpid() and _process_started(pid) is None:
+            restored += _roll_back(destination, unfinished)
+    if recovery.is_dir():
+        owner = _owner_running(recovery)
+        if owner is not None and owner != os.getpid():
+            raise RuntimeError(f"{recovery} belongs to a publisher that is still running (pid {owner}); wait for it, or stop it and run again")
+        rolling = recovery.with_name(f"{RECOVERY}.{os.getpid()}.recovering")
+        shutil.rmtree(rolling, ignore_errors=True)
+        try:
+            os.rename(recovery, rolling)
+        except OSError:
+            rolling = None  # another run claimed it first
+        if rolling is not None:
+            restored += _roll_back(destination, rolling)
+    else:
+        if not restored:
+            return []
     print(
         f"recovered an interrupted publish in {destination}: "
         + (f"rolled back {', '.join(restored)}" if restored else "no file had been replaced"),
@@ -131,9 +192,14 @@ def publish(staged: Path, destination: Path, files: list[str] | None = None) -> 
     ordered = [n for n in names if not n.endswith(".gltf")] + [n for n in names if n.endswith(".gltf")]
     destination.mkdir(parents=True, exist_ok=True)
     recover(destination)
-    recovery = destination / ".kestrel-publish"
-    recovery.mkdir()  # raises if another publisher started since recover()
-    (recovery / "owner.pid").write_text(str(os.getpid()), encoding="utf-8")
+    recovery = destination / RECOVERY
+    claimed = _claim(recovery)
+    try:
+        # Atomic: the transaction directory never exists without its owner record.
+        os.rename(claimed, recovery)
+    except OSError:
+        shutil.rmtree(claimed, ignore_errors=True)
+        raise RuntimeError(f"{recovery} appeared while publishing: another publisher started; run again once it ends") from None
     changes: list[str] = []
     replaced: list[str] = []
     try:
