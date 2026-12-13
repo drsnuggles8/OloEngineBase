@@ -6,9 +6,11 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
+#include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 
@@ -65,11 +67,51 @@ namespace Kestrel::Snow
                 Step(*field, *weather, *geo, date, bin);
         }
 
-        void CacheTerrain(Field& field, const Weather::MicroclimateGrid& terrain)
+        // Recompute after a same-day edit as well as a midnight transition.
+        // Only the pinned terrain, the station inputs and the map frame feed
+        // PrepareSite. Hourly sky and storm timing are applied separately.
+        u64 SiteKey(const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, u32 month, glm::vec2 wind)
         {
-            if (field.Terrain.Num() == field.Grid.Size())
+            CanonicalHasher hash;
+            hash.WriteU64(Weather::MicroclimateFingerprint(*weather.Microclimate));
+            hash.WriteF32(geo.Reference.BaseElevationMetres);
+            hash.WriteF32(geo.AbsoluteOrigin.y);
+            hash.WriteF32(wind.x);
+            hash.WriteF32(wind.y);
+            for (const auto* station : { &weather.Normals->Valley, &weather.Normals->Summit })
+            {
+                hash.WriteF32(station->AltitudeMetres);
+                hash.WriteF32(station->Months[month].MeanMinimumC);
+                hash.WriteF32(station->Months[month].MeanMaximumC);
+            }
+            for (const auto* sky : { &weather.Today.Station, &weather.Today.Summit })
+            {
+                hash.WriteF32(sky->TemperatureC);
+                hash.WriteF32(sky->PrecipitationMm);
+                hash.WriteF32(sky->WindMetresPerSecond);
+                hash.WriteF32(sky->CloudFraction);
+            }
+            return hash.Finish();
+        }
+
+        i32 Sector(const Snowpack::Grid::Cell& cell)
+        {
+            return (cell.Z / Snowpack::Grid::kSide) * kTiles + cell.X / Snowpack::Grid::kSide;
+        }
+
+        void PrepareSites(Field& field, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo,
+                          u32 month, glm::vec2 wind)
+        {
+            // Weather opens once per date. Every split changes the grid size,
+            // including the address of the reused first child. A restored
+            // field always starts with an empty cache.
+            const u64 key = SiteKey(weather, geo, month, wind);
+            if (field.CachedForcing == key && field.Sites.Num() == field.Grid.Size())
                 return;
-            field.Terrain.SetNum(field.Grid.Size());
+            field.CachedForcing = key;
+            field.CanDrift = false;
+            field.Sites.SetNum(field.Grid.Size());
+            field.Altitude.SetNum(field.Grid.Size());
             field.Wind.SetNum(field.Grid.Size());
             field.Lee.SetNum(field.Grid.Size());
             i32 index = 0;
@@ -77,7 +119,14 @@ namespace Kestrel::Snow
             {
                 const f32 half = 0.5f * static_cast<f32>(cell.Width);
                 const glm::vec2 uv = (glm::vec2(cell.X, cell.Z) + half) / static_cast<f32>(kResolution);
-                field.Terrain[index++] = Weather::SampleTerrainUV(terrain, uv);
+                const auto sample = Weather::SampleTerrainUV(*weather.Microclimate, uv);
+                const auto altitude = geo.AbsoluteYToAltitude(sample.GroundAbsoluteY);
+                field.Altitude[index] = altitude;
+                field.Sites[index] = Weather::PrepareSiteDay(weather.Today, *weather.Normals, month, altitude, sample.Local, wind);
+                field.Lee[index] = static_cast<i32>(std::lround(glm::dot(wind, sample.Local.Downslope) * 1000.0f));
+                field.Wind[index] = static_cast<i32>(std::lround(field.Sites[index].Weather.WindMetresPerSecond * 10.0f));
+                field.CanDrift |= field.Wind[index] > kAlpine.DriftThreshold;
+                ++index;
             }
         }
 
@@ -125,6 +174,27 @@ namespace Kestrel::Snow
             }
         }
     } // namespace
+
+    WindWindow Field::RecentWind(i32 sector, u32 hours) const
+    {
+        WindWindow total;
+        if (sector < 0 || sector >= kSectors)
+            return total;
+        const u64 count = std::min<u64>({ Hours, hours, kHistoryHours });
+        for (u64 ago = 1; ago <= count; ++ago)
+        {
+            const auto bin = static_cast<i32>((Hours - ago) % kHistoryHours);
+            const auto& flux = WindHistory[bin * kSectors + sector];
+            total.Incoming += flux.Incoming;
+            total.Outgoing += flux.Outgoing;
+        }
+        return total;
+    }
+
+    u64 Field::Drained(i32 sector) const
+    {
+        return sector >= 0 && sector < kSectors ? Drainage[sector] : 0;
+    }
 
     bool Field::Refine(i32 tile)
     {
@@ -193,7 +263,6 @@ namespace Kestrel::Snow
     void Step(Field& field, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, const CalendarDate& date, u32 hour)
     {
         const auto& terrain = *weather.Microclimate;
-        CacheTerrain(field, terrain);
         const auto sky = Climate::PrepareHour(hour, {
                                                         .DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u)),
                                                         .LatitudeDegrees = geo.Reference.LatitudeDegrees,
@@ -201,6 +270,7 @@ namespace Kestrel::Snow
                                                         .MirrorAzimuth = geo.Reference.MirrorAzimuth,
                                                     });
         const auto wind = geo.CompassToWorld(Climate::WindDirection(weather.Today.Station.WindDirection));
+        PrepareSites(field, weather, geo, date.Month - 1, wind);
         const auto uv = Weather::DirectionToUV(terrain, wind);
         const auto direction = [](f32 axis, f32 cross)
         { return std::abs(axis) <= 0.414214f * std::abs(cross) ? 0 : axis > 0.0f ? 1
@@ -210,22 +280,40 @@ namespace Kestrel::Snow
 
         auto& grid = field.Grid;
         const i32 count = grid.Size();
+        const auto row = static_cast<i32>(field.Hours % kHistoryHours) * kSectors;
+        if (field.Hours == 0)
+            field.WindHistory.Reserve(kSectors * kHistoryHours);
+        if (field.Hours < kHistoryHours)
+            field.WindHistory.AddDefaulted(kSectors);
+        else
+            std::fill_n(field.WindHistory.GetData() + row, kSectors, WindLoad{});
         for (i32 i = 0; i < count; ++i)
         {
-            const auto& sample = field.Terrain[i];
-            const auto altitude = geo.AbsoluteYToAltitude(sample.GroundAbsoluteY);
-            const auto local = Climate::SampleHour(weather.Today, sky, *weather.Normals, date.Month - 1, altitude, sample.Local, wind);
-            const auto input = ForcingOf(local, altitude);
+            const auto local = Climate::SampleHour(weather.Today, sky, field.Sites[i]);
+            const auto input = ForcingOf(local, field.Altitude[i]);
             auto& snow = grid[i].Snow;
-            Snowpack::AdvanceHour(snow, input, kAlpine);
+            const i32 runoff = Snowpack::AdvanceHour(snow, input, kAlpine);
+            if (runoff > 0)
+                field.Drainage[Sector(grid[i])] += static_cast<u64>(runoff) * grid[i].Width * grid[i].Width;
             field.Wear[i] = snow.Mass() > 0 ? std::max(0, field.Wear[i] - input.Snow / 10) : 0;
-            field.Lee[i] = static_cast<i32>(std::lround(glm::dot(wind, sample.Local.Downslope) * 1000.0f));
-            field.Wind[i] = input.Wind;
         }
-        const std::span<const i32> lee{ field.Lee.GetData(), static_cast<sizet>(count) };
-        for (i32 i = 0; i < count; ++i)
-            grid.Drift(i, dx, dz, field.Wind[i], lee, kAlpine);
-        grid.FinishDrift();
+        if (field.CanDrift)
+        {
+            const std::span<const i32> lee{ field.Lee.GetData(), static_cast<sizet>(count) };
+            for (i32 i = 0; i < count; ++i)
+                grid.Drift(i, dx, dz, field.Wind[i], lee, kAlpine);
+            for (const auto& cell : grid.Cells())
+            {
+                if (cell.Incoming == 0 && cell.Outgoing == 0)
+                    continue;
+                auto& flux = field.WindHistory[row + Sector(cell)];
+                const i32 area = cell.Width * cell.Width;
+                flux.Incoming += static_cast<u32>(cell.Incoming * area);
+                flux.Outgoing += static_cast<u32>(cell.Outgoing * area);
+            }
+            grid.FinishDrift();
+        }
+        ++field.Hours;
         ++field.Revision;
     }
 
@@ -250,8 +338,13 @@ namespace Kestrel::Snow
     {
         if (!ValidTraffic(input) || field.Grid[field.Grid.Index(input.X, input.Z)].Snow.DepthMm() == 0)
             return false;
-        if (field.Splits.Num() < kOperationalTiles)
-            field.Refine(input.X / Snowpack::Grid::kSide + input.Z / Snowpack::Grid::kSide * kTiles);
+        // Every skied address owns its history. A busy mountain cannot
+        // turn a pass on one lane into traffic over an entire coarse tile.
+        field.Refine(input.X / Snowpack::Grid::kSide + input.Z / Snowpack::Grid::kSide * kTiles);
+        // A cross-tile scrape deposits into the bank lane only.
+        const i32 bank = input.X + input.Side;
+        if (bank >= 0 && bank < kResolution)
+            field.Refine(bank / Snowpack::Grid::kSide + input.Z / Snowpack::Grid::kSide * kTiles);
         return ApplyTraffic(field, input);
     }
 

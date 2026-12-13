@@ -2,6 +2,7 @@
 
 #include "OloEngine/Atmosphere/Climate.h"
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <optional>
@@ -30,6 +31,12 @@ namespace Kestrel
         inline constexpr std::string_view kView = "Kestrel.Weather";
         inline constexpr f32 kValleyFloorMetres = 836.0f;
         inline constexpr u32 kClimateYearStartMonth = 5;
+
+        // EXP-06. Extend the local precipitation curve above the summit.
+        [[nodiscard]] f32 PrecipitationScale(f32 altitudeMetres, f32 summitMetres);
+        [[nodiscard]] OloEngine::Climate::SiteDay PrepareSiteDay(const OloEngine::Climate::Day& day,
+                                                                 const OloEngine::Climate::RegionalNormals& normals, u32 month, f32 altitudeMetres,
+                                                                 const OloEngine::Climate::Microclimate& local, glm::vec2 wind);
 
         [[nodiscard]] std::optional<OloEngine::Climate::RegionalNormals> ReadSliceNormals(const OloEngine::ContentDatabase& database);
         [[nodiscard]] OloEngine::Climate::DailyRolls DrawDay(KestrelRng& rng);

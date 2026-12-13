@@ -8,6 +8,7 @@
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
@@ -41,12 +42,75 @@ namespace Kestrel::Tests
         };
         constexpr std::array kStations{ Station{ 1480, 22.1, 107.4 }, Station{ 1964, 63.1, 269.1 }, Station{ 2317, 95.9, 510.0 } };
 
-        std::array<f64, 3> Winter(const Climate::RegionalNormals& normals, u64 seed)
+        enum Trial : sizet
+        {
+            Previous,
+            South,
+            North,
+            Windward,
+            Lee,
+            NoAirMelt,
+            NoSunMelt,
+            PrecipitationOnly,
+            DensityOnly,
+            Combined,
+            TrialCount
+        };
+
+        // EXP-06 sensitivity controls, not reconstructions of the individual
+        // station slopes. Identical storms drive every arm. Hold the solar
+        // input level in the wind pair and the wind still in the aspect pair.
+        struct StationTrials
+        {
+            std::array<Snowpack::Column, TrialCount> Columns{};
+            std::array<f64, TrialCount> Depths{};
+
+            void Step(const Climate::Day& day, const Climate::HourFrame& frame, const Climate::RegionalNormals& normals,
+                      const CalendarDate& date, f32 altitude)
+            {
+                const auto sample = [&](const Climate::Microclimate& site)
+                { return Climate::SampleHour(day, frame, normals, date.Month - 1, altitude, site, {}); };
+                const auto flat = sample({});
+                const auto high = Climate::SampleHour(day, frame, Weather::PrepareSiteDay(day, normals, date.Month - 1, altitude, {}, {}));
+                auto prior = Snow::kAlpine;
+                prior.WetDensity = 370;
+                const auto normal = Snow::ForcingOf(flat, altitude);
+                const auto scaled = Snow::ForcingOf(high, altitude);
+                for (sizet trial = 0; trial < TrialCount; ++trial)
+                {
+                    auto& column = Columns[trial];
+                    auto inputs = (trial == Combined || trial == PrecipitationOnly) ? scaled : normal;
+                    auto model = (trial == DensityOnly || trial == Combined) ? Snow::kAlpine : prior;
+                    if (trial == South || trial == North)
+                        inputs = Snow::ForcingOf(sample({ { 0.0f, trial == South ? 0.5f : -0.5f } }), altitude);
+                    if (trial == NoAirMelt)
+                        inputs.Air = std::min(inputs.Air, 0);
+                    if (trial == NoSunMelt)
+                        inputs.Insolation = 0;
+                    const i32 water = column.Mass() + inputs.Snow + inputs.Rain;
+                    const i32 runoff = Snowpack::AdvanceHour(column, inputs, model);
+                    if (column.Mass() + runoff != water)
+                        ADD_FAILURE() << "Water balance at " << altitude << " m, trial " << trial;
+                }
+                // Compare a persistent cross-ridge flow using the station's
+                // generated speed and the climate model's full ridge exposure.
+                const auto wind = Climate::SampleLocal(day, normals, altitude, { .RidgeExposure = 1.0f });
+                const auto speed = static_cast<i32>(std::lround(10.0f * wind.WindMetresPerSecond));
+                auto& donor = Columns[Windward];
+                const i32 moved = Snowpack::Driftable(donor, speed, prior);
+                donor.Fresh -= moved;
+                Snowpack::Deposit(Columns[Lee], moved, 0, 180);
+                if (date.Month == 2 && frame.HourOfDay == 6)
+                    for (sizet trial = 0; trial < TrialCount; ++trial)
+                        Depths[trial] += Columns[trial].DepthMm() / 280.0;
+            }
+        };
+
+        std::array<StationTrials, 3> Winter(const Climate::RegionalNormals& normals, u64 seed)
         {
             auto rng = Simulation::SeedDomain(seed, RngDomain::Weather);
             Climate::Day previous;
-            std::array<Snowpack::Column, 3> columns{};
-            std::array<f64, 3> totals{};
+            std::array<StationTrials, 3> sites{};
             constexpr CalendarConfig start{ 1950, Weather::kClimateYearStartMonth, 1 };
             for (u32 day = 0; day < 304; ++day)
             {
@@ -60,33 +124,24 @@ namespace Kestrel::Tests
                                                                     .NorthOffsetDegrees = 180.0f,
                                                                     .MirrorAzimuth = true });
                     for (sizet i = 0; i < kStations.size(); ++i)
-                    {
-                        const auto weather = Climate::SampleHour(previous, frame, normals, date.Month - 1,
-                                                                 static_cast<f32>(kStations[i].Elevation), {}, {});
-                        const auto input = Snow::ForcingOf(weather, static_cast<f32>(kStations[i].Elevation));
-                        auto& column = columns[i];
-                        const i32 water = column.Mass() + input.Snow + input.Rain;
-                        const i32 runoff = Snowpack::AdvanceHour(column, input, Snow::kAlpine);
-                        EXPECT_EQ(column.Mass() + runoff, water);
-                        if (date.Month == 2 && hour == 6)
-                            totals[i] += column.DepthMm() / 280.0;
-                    }
+                        sites[i].Step(previous, frame, normals, date, static_cast<f32>(kStations[i].Elevation));
                 }
             }
-            return totals;
+            return sites;
         }
 
-        // Six synthetic tracks across the real mountain. Each of the 384
+        // Twelve synthetic tracks across the real mountain. Each of the 384
         // operational tiles has a travelled and an untouched control point.
         constexpr i32 kSide = Snowpack::Grid::kSide;
         constexpr i32 kAcross = Snow::kTiles;
         constexpr i32 kExtent = Snow::kResolution;
+        constexpr i32 kTrackTiles = 12 * 32;
 
         template<typename Visit>
         void Tracks(Visit visit)
         {
-            for (i32 x = 6; x < kAcross; x += 10)
-                for (i32 z = 0; z < kAcross; ++z)
+            for (i32 x = 2; x < 38; x += 3)
+                for (i32 z = 4; z < 36; ++z)
                     visit(x * kSide + 1, z * kSide + 1);
         }
 
@@ -154,7 +209,7 @@ namespace Kestrel::Tests
                 layouts[3].Mountain.Refine(tile);
             }
             std::sort(relief.begin(), relief.end());
-            for (i32 i = 0; i < Snow::kOperationalTiles; ++i)
+            for (i32 i = 0; i < kTrackTiles; ++i)
                 layouts[1].Mountain.Refine(relief[i].second);
             // Hybrid starts coarse and discovers tracks through RecordTraffic.
         }
@@ -168,31 +223,51 @@ namespace Kestrel::Tests
         ASSERT_TRUE(content);
         const auto normals = Weather::ReadSliceNormals(*content);
         ASSERT_TRUE(normals);
-        const auto cm = Winter(*normals, 42);
-        std::array<std::array<f64, 30>, 3> samples{};
+        const auto example = Winter(*normals, 42);
+        std::array<std::array<std::array<f64, 30>, TrialCount>, 3> samples{};
         for (u32 seed = 0; seed < 30; ++seed)
         {
             const auto winter = Winter(*normals, 1735 + seed);
             if (seed == 2)
-                std::printf("Snow dry winter 1737: %.2f / %.2f / %.2f cm\n", winter[0], winter[1], winter[2]);
+                std::printf("Snow dry winter 1737: %.2f / %.2f / %.2f cm\n",
+                            winter[0].Depths[Combined], winter[1].Depths[Combined], winter[2].Depths[Combined]);
             for (sizet i = 0; i < kStations.size(); ++i)
-                samples[i][seed] = winter[i];
+                for (sizet trial = 0; trial < TrialCount; ++trial)
+                    samples[i][trial][seed] = winter[i].Depths[trial];
         }
         for (sizet i = 0; i < kStations.size(); ++i)
         {
-            auto& series = samples[i];
-            std::sort(series.begin(), series.end());
             const auto& station = kStations[i];
-            const f64 median = (series[14] + series[15]) / 2.0;
+            std::array<f64, TrialCount> medians{};
+            for (sizet trial = 0; trial < TrialCount; ++trial)
+            {
+                auto& series = samples[i][trial];
+                std::sort(series.begin(), series.end());
+                medians[trial] = (series[14] + series[15]) / 2.0;
+            }
+            const auto& series = samples[i][Combined];
+            const f64 cm = example[i].Depths[Combined];
             std::printf("Snow %d m, Feb mean cm: seed 42 %.2f, 30 seeds %.2f / %.2f / %.2f, observed %.1f..%.1f\n",
-                        station.Elevation, cm[i], series.front(), median, series.back(), station.LowCm, station.HighCm);
-            EXPECT_GE(cm[i], station.LowCm);
-            EXPECT_LE(cm[i], station.HighCm);
-            EXPECT_GE(median, station.LowCm);
-            EXPECT_LE(median, station.HighCm);
+                        station.Elevation, cm, series.front(), medians[Combined], series.back(), station.LowCm, station.HighCm);
+            std::printf("Snow %d m medians: base %.2f S %.2f N %.2f windward %.2f lee %.2f no warm air %.2f no sun %.2f precip %.2f density %.2f combined %.2f\n",
+                        station.Elevation, medians[Previous], medians[South], medians[North], medians[Windward], medians[Lee],
+                        medians[NoAirMelt], medians[NoSunMelt], medians[PrecipitationOnly], medians[DensityOnly], medians[Combined]);
+            EXPECT_GE(cm, station.LowCm);
+            EXPECT_LE(cm, station.HighCm);
+            EXPECT_GE(medians[Combined], station.LowCm);
+            EXPECT_LE(medians[Combined], station.HighCm);
+            EXPECT_GT(medians[Combined], medians[Previous]);
+            EXPECT_GT(medians[North], medians[South]);
+            EXPECT_GT(medians[Lee], medians[Windward]);
+            EXPECT_GT(medians[NoAirMelt], medians[Previous]);
+            EXPECT_GT(medians[NoSunMelt], medians[Previous]);
+            if (station.Elevation > normals->Summit.AltitudeMetres)
+                EXPECT_GT(medians[PrecipitationOnly], medians[Previous]);
+            else
+                EXPECT_DOUBLE_EQ(medians[PrecipitationOnly], medians[Previous]);
         }
-        EXPECT_LT(cm[0], cm[1]);
-        EXPECT_LT(cm[1], cm[2]);
+        EXPECT_LT(example[0].Depths[Combined], example[1].Depths[Combined]);
+        EXPECT_LT(example[1].Depths[Combined], example[2].Depths[Combined]);
     }
 
     TEST_F(KestrelSnowEvidence, CompareLayoutsOnSliceValley)
@@ -219,6 +294,7 @@ namespace Kestrel::Tests
         KestrelWeatherComponent forcing = *weather;
         for (i32 d = 0; d < days; ++d)
         {
+            forcing.DayStart = d * kSecondsPerDay;
             const auto date = Calendar::DateOf(d * kSecondsPerDay, CalendarConfig{ 1950, 3, 1 });
             forcing.Today = Climate::GenerateDay(*weather->Normals, 2, 31, d ? &forcing.Today : nullptr, d != 0, d == 0, Weather::DrawDay(rng));
             for (u32 hour = 0; hour < 24; ++hour)
@@ -251,11 +327,14 @@ namespace Kestrel::Tests
             std::printf("Snow %s: %d cells, %zu h, median %.1f p95 %.1f max %.1f us, MAE %.2f mm, quality %.2f%%, open %d groom %d of %d\n",
                         result.Name, result.Mountain.Grid.Size(), times.size(), times[times.size() / 2], times[times.size() * 95 / 100],
                         times.back(), result.DepthError / samples, result.QualityErrors * 100.0 / samples, result.OpenErrors, result.GroomErrors,
-                        days * 2 * Snow::kOperationalTiles);
+                        days * 2 * kTrackTiles);
         }
         const auto& hybrid = layouts[2];
         EXPECT_EQ(hybrid.Mountain.Grid.Size(), layouts[1].Mountain.Grid.Size());
         EXPECT_LT(hybrid.OpenErrors + hybrid.GroomErrors, layouts[0].OpenErrors + layouts[0].GroomErrors);
-        EXPECT_LT(hybrid.Micros[hybrid.Micros.size() * 95 / 100], 2000.0);
+        // The entire fine reference is reachable if traffic spreads to
+        // every tile. Include daily preparation, allocations and all hours.
+        for (const auto* result : { &layouts[2], &layouts[3] })
+            EXPECT_LT(result->Micros[result->Micros.size() * 95 / 100], 2000.0) << result->Name;
     }
 } // namespace Kestrel::Tests

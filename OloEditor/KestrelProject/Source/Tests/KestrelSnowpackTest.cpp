@@ -14,6 +14,7 @@
 #include "OloEngine/Asset/AssetPack.h"
 #include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/GameModule/GameWorld.h"
@@ -21,11 +22,15 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Serialization/FileStream.h"
+#include "OloEngine/Terrain/TerrainGenerator.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <vector>
@@ -63,6 +68,58 @@ namespace Kestrel::Tests
     } // namespace
 
     using KestrelSnowpack = KestrelSceneTest;
+
+    TEST_F(KestrelSnowpack, BareGroundRendersBare)
+    {
+        // #1736 supplies two final material weight readbacks. White pixels
+        // include lighting, atmosphere and overlays, so cannot prove this.
+        ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        m_Scene->PinGameContent();
+        m_Scene->PrepareNewGameWorld({});
+        RunFrames(1, 0.0f);
+        const auto* field = Snow::Find(*m_Scene);
+        ASSERT_NE(field, nullptr);
+        ASSERT_EQ(field->Grid.IntegratedMass(), 0);
+        auto mountain = m_Scene->TryGetEntityWithUUID(UUID(173000000000003ull));
+        ASSERT_TRUE(mountain);
+        const auto& terrain = mountain->GetComponent<TerrainComponent>();
+        ASSERT_TRUE(terrain.m_AutoMaterial);
+        std::array<f32, MAX_TERRAIN_LAYERS> weights{};
+        TerrainGenerator::EvaluateLayerWeights(0.9f, 10.0f, terrain.m_LayerRules, weights);
+        ASSERT_GT(weights[2], 0.0f) << "The authored alpine snow rule is a counterexample to max(mask, depth).";
+
+        const auto directory = Env::Get("OLO_KESTREL_COVER_MASKS");
+        if (!directory)
+            GTEST_SKIP() << "Set OLO_KESTREL_COVER_MASKS to the #1736 material readbacks for this backend and path";
+        const auto read = [&](const char* name, std::vector<u8>& mask)
+        {
+            std::ifstream input(std::filesystem::path(*directory) / name, std::ios::binary);
+            ASSERT_TRUE(input) << name;
+            mask.resize(Snow::kResolution * Snow::kResolution);
+            ASSERT_TRUE(input.read(reinterpret_cast<char*>(mask.data()), static_cast<std::streamsize>(mask.size())));
+            ASSERT_EQ(input.peek(), std::char_traits<char>::eof());
+        };
+        std::vector<u8> bare;
+        std::vector<u8> covered;
+        ASSERT_NO_FATAL_FAILURE(read("start.r8", bare));
+        ASSERT_NO_FATAL_FAILURE(read("noon.r8", covered));
+        EXPECT_EQ(std::count_if(bare.begin(), bare.end(), [](u8 weight)
+                                { return weight > 0; }),
+                  0);
+        ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*m_Scene, 12 * 3600));
+        ASSERT_GT(field->Grid.IntegratedMass(), 0);
+        i32 visible = 0;
+        i32 leaks = 0;
+        for (i32 z = 0; z < Snow::kResolution; ++z)
+            for (i32 x = 0; x < Snow::kResolution; ++x)
+                if (covered[z * Snow::kResolution + x] > 0)
+                {
+                    ++visible;
+                    leaks += field->Grid[field->Grid.Index(x, z)].Snow.DepthMm() == 0;
+                }
+        EXPECT_GT(visible, 0) << "The positive control must draw snow";
+        EXPECT_EQ(leaks, 0);
+    }
 
     TEST_F(KestrelSnowpack, LooseAndCookedStartScenesHaveBothControlsAndTheSameFirstSnow)
     {
@@ -194,6 +251,153 @@ namespace Kestrel::Tests
         }
     }
 
+    TEST_F(KestrelSnowpack, TrafficBeyondTheOriginal384TilesKeepsUntouchedLanesPristine)
+    {
+        Snow::Field field;
+        const Snowpack::Column initial{ .Fresh = 20'000, .Old = 60'000, .OldDensity = 320 };
+        for (auto& cell : field.Grid.Cells())
+            cell.Snow = initial;
+        const auto mass = field.Grid.IntegratedMass();
+        const auto pass = [](i32 tile)
+        {
+            return Snow::Traffic{ tile % Snow::kTiles * Snowpack::Grid::kSide + 1,
+                                  tile / Snow::kTiles * Snowpack::Grid::kSide + 1, 15, 25, 1 };
+        };
+        for (i32 tile = 0; tile < 384; ++tile)
+            ASSERT_TRUE(Snow::RecordTraffic(field, pass(tile)));
+        for (const i32 tile : { 384, 385 })
+        {
+            auto tested = field;
+            const auto skier = pass(tile);
+            const auto neighbour = pass(tile == 384 ? 385 : 384);
+            ASSERT_TRUE(Snow::RecordTraffic(tested, skier));
+            const auto lane = tested.Grid.Index(skier.X, skier.Z);
+            EXPECT_EQ(tested.Wear[lane], 30);
+            EXPECT_LT(tested.Grid[lane].Snow.DepthMm(), initial.DepthMm());
+            for (const auto control : { tested.Grid.Index(skier.X + 2, skier.Z), tested.Grid.Index(neighbour.X, neighbour.Z) })
+            {
+                EXPECT_EQ(tested.Wear[control], 0);
+                EXPECT_EQ(tested.Grid[control].Snow, initial);
+            }
+            EXPECT_EQ(tested.Grid.IntegratedMass(), mass);
+        }
+    }
+
+    TEST_F(KestrelSnowpack, ScrapingAtTheBoundaryChangesOnlyTheBankLane)
+    {
+        Snow::Field field;
+        for (auto& cell : field.Grid.Cells())
+            cell.Snow = { .Fresh = 20'000, .Old = 60'000 };
+        const auto initial = field.Grid[1].Snow;
+        const auto mass = field.Grid.IntegratedMass();
+        auto reversed = field;
+        ASSERT_TRUE(reversed.Refine(1));
+        for (auto* mountain : { &field, &reversed })
+        {
+            ASSERT_TRUE(Snow::RecordTraffic(*mountain, { 3, 0, 120, 10, 1 }));
+            const auto& grid = mountain->Grid;
+            EXPECT_GT(grid[grid.Index(4, 0)].Snow.Mass(), initial.Mass());
+            EXPECT_EQ(grid[grid.Index(5, 0)].Snow, initial);
+            EXPECT_EQ(grid[grid.Index(4, 1)].Snow, initial);
+            EXPECT_EQ(grid.IntegratedMass(), mass);
+        }
+        EXPECT_EQ(field.Grid[field.Grid.Index(4, 0)].Snow, reversed.Grid[reversed.Grid.Index(4, 0)].Snow);
+    }
+
+    TEST_F(KestrelSnowpack, SameDayMapAndWeatherEditsInvalidateTheLocalCache)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartStorm(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*m_Scene, 3600));
+        auto entity = m_Scene->TryGetEntityWithUUID(UUID(1737));
+        ASSERT_TRUE(entity);
+        auto& reference = entity->GetComponent<KestrelGeoReferenceComponent>();
+        reference.BaseElevationMetres = 2317.0f;
+        reference.NorthOffsetDegrees = 90.0f;
+        auto& weather = *Weather::Find(*m_Scene);
+        weather.Today.Summit.PrecipitationMm = 60.0f;
+        const auto high = Weather::AtHour(*m_Scene, { 0, 0, 0 }, 1);
+        ASSERT_TRUE(high);
+        EXPECT_NEAR(high->Weather.PrecipitationMm, 30.0f * Weather::PrecipitationScale(2317, 1964), 0.001f);
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto cold = Scene::Create();
+        cold->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*cold, saved));
+        ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*m_Scene, 7200));
+        ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*cold, 7200));
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*cold));
+        EXPECT_GT(Snow::Find(*m_Scene)->Grid[0].Snow.Mass(), 80'000);
+    }
+
+    TEST_F(KestrelSnowpack, SectorWindExpiresAt24And72HoursAndDrainageSurvivesRefinementAndReload)
+    {
+        ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        m_Scene->PinGameContent();
+        m_Scene->PrepareNewGameWorld({});
+        RunFrames(1, 0.0f);
+        auto* weather = Weather::Find(*m_Scene);
+        ASSERT_TRUE(weather && weather->Microclimate);
+        auto& day = weather->Today;
+        day.Station = day.Summit = { -15.0f, 60.0f, 14.0f, 0.8f, 0.9f, 2, 20.0f };
+        day.PrecipitationStartHour = 0;
+        day.PrecipitationHours = 1;
+        ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*m_Scene, 3600));
+        auto& field = Simulation::WorldEntity(*m_Scene).GetComponent<KestrelSnowpackComponent>().Mountain;
+        u64 incoming = 0;
+        u64 outgoing = 0;
+        i32 lee = -1;
+        for (i32 sector = 0; sector < Snow::kSectors; ++sector)
+        {
+            const auto flow = field.RecentWind(sector, 24);
+            incoming += flow.Incoming;
+            outgoing += flow.Outgoing;
+            if (flow.Incoming > flow.Outgoing)
+                lee = sector;
+        }
+        ASSERT_GT(incoming, 0u);
+        EXPECT_EQ(incoming, outgoing);
+        ASSERT_GE(lee, 0);
+        const auto loaded = field.RecentWind(lee, 1).Incoming;
+        day.Station = day.Summit = { 12.0f, 40.0f, 0.0f, 0.8f, 0.9f, 2, 0.0f };
+        day.PrecipitationStartHour = 1;
+        ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*m_Scene, 7200));
+        const auto drainage = field.Drained(lee);
+        ASSERT_GT(drainage, 0u);
+        ASSERT_TRUE(field.Refine(lee));
+        EXPECT_EQ(field.Drained(lee), drainage);
+        EXPECT_EQ(field.RecentWind(lee, 72).Incoming, loaded);
+
+        const auto digest = StateDigest::Compute(*m_Scene);
+        const auto bytes = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ++field.Drainage[lee];
+        EXPECT_NE(StateDigest::Compute(*m_Scene), digest);
+        --field.Drainage[lee];
+        ++field.WindHistory[lee].Incoming;
+        EXPECT_NE(StateDigest::Compute(*m_Scene), digest);
+        --field.WindHistory[lee].Incoming;
+
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, bytes));
+        ASSERT_EQ(StateDigest::Compute(*restored), digest);
+        auto& other = Simulation::WorldEntity(*restored).GetComponent<KestrelSnowpackComponent>().Mountain;
+        EXPECT_EQ(other.Drained(lee), drainage);
+        EXPECT_EQ(other.RecentWind(lee, 72).Incoming, loaded);
+        // Keep the following hours calm, isolating expiration from new storms.
+        const auto geo = GeoReference::Find(*restored);
+        ASSERT_TRUE(geo);
+        auto calm = *Weather::Find(*restored);
+        calm.Today.Station.PrecipitationMm = calm.Today.Summit.PrecipitationMm = 0.0f;
+        for (u32 h = 2; h < 73; ++h)
+        {
+            Snow::Step(other, calm, *geo, Calendar::DateOf(h * 3600, {}), h % 24);
+            EXPECT_EQ(other.RecentWind(lee, 24).Incoming, h < 24 ? loaded : 0u);
+            EXPECT_EQ(other.RecentWind(lee, 72).Incoming, h < 72 ? loaded : 0u);
+        }
+        EXPECT_GE(other.Drained(lee), drainage);
+        EXPECT_EQ(other.Hours, 73u);
+        EXPECT_EQ(other.WindHistory.Num(), Snow::kSectors * Snow::kHistoryHours);
+    }
+
     TEST_F(KestrelSnowpack, TrafficPacksAndScrapesLocallyWithNoMassLoss)
     {
         ASSERT_NO_FATAL_FAILURE(StartStorm(*m_Scene));
@@ -290,7 +494,7 @@ namespace Kestrel::Tests
         CanonicalHasher hash;
         hash.BeginSection(Snow::kChannel);
         Snow::Digest(*m_Scene, hash);
-        EXPECT_EQ(hash.Finish(), 1267061593684839842ull);
+        EXPECT_EQ(hash.Finish(), 16151922791208020150ull);
         RecordProperty("snow_digest", std::to_string(hash.Finish()));
         const auto bytes = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(bytes.empty());
@@ -307,12 +511,52 @@ namespace Kestrel::Tests
         EXPECT_NE(StateDigest::Compute(*other), StateDigest::Compute(*m_Scene));
     }
 
+    TEST_F(KestrelSnowpack, FluxRingRoundTripPreservesTheCursorAndRejectsUnbalancedTransport)
+    {
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelSnowpackComponent");
+        ASSERT_NE(info, nullptr);
+        KestrelSnowpackComponent source;
+        auto& field = source.Mountain;
+        field.Hours = 73;
+        field.Drainage[2] = 45'678;
+        field.WindHistory.SetNum(Snow::kHistoryHours * Snow::kSectors);
+        field.WindHistory[0].Incoming = 25;
+        field.WindHistory[1].Outgoing = 25;
+        field.WindHistory[Snow::kSectors].Incoming = 75;
+        field.WindHistory[Snow::kSectors + 1].Outgoing = 75;
+        std::vector<u8> bytes;
+        FMemoryWriter writer(bytes);
+        info->SerializeSaveGame(writer, &source);
+        ASSERT_FALSE(writer.IsError());
+
+        KestrelSnowpackComponent target;
+        FMemoryReader reader(bytes);
+        info->SerializeSaveGame(reader, &target);
+        ASSERT_FALSE(reader.IsError());
+        EXPECT_EQ(target.Mountain.Drained(2), 45'678u);
+        EXPECT_EQ(target.Mountain.RecentWind(0, 24).Incoming, 25u);
+        EXPECT_EQ(target.Mountain.RecentWind(0, 72).Incoming, 100u);
+        EXPECT_EQ(target.Mountain.RecentWind(1, 72).Outgoing, 100u);
+
+        // A plausible per-sector value still violates the whole-hour balance.
+        const u32 extra = 1;
+        ASSERT_GT(bytes.size(), sizeof(extra));
+        std::memcpy(bytes.data() + bytes.size() - sizeof(extra), &extra, sizeof(extra));
+        FMemoryReader invalid(bytes);
+        target.Mountain.Drainage[2] = 99;
+        info->SerializeSaveGame(invalid, &target);
+        EXPECT_TRUE(invalid.IsError());
+        EXPECT_EQ(target.Mountain.Drained(2), 99u);
+    }
+
     TEST_F(KestrelSnowpack, RestoringAUsedBlockDropsOldCellsAndRejectsBadDataAtomically)
     {
         const auto* info = GameModuleHost::FindActiveComponent("KestrelSnowpackComponent");
         ASSERT_NE(info, nullptr);
         KestrelSnowpackComponent source;
         ASSERT_TRUE(source.Mountain.Refine(5));
+        for (i32 tile = 6; tile < 391; ++tile)
+            ASSERT_TRUE(source.Mountain.Refine(tile));
         source.Mountain.Grid[5].Snow = { 12'350, 4650, 100, 502, 140, 370, 0, 24 };
         source.Mountain.Wear[5] = 123;
         std::vector<u8> bytes;
@@ -321,16 +565,19 @@ namespace Kestrel::Tests
         ASSERT_FALSE(writer.IsError());
 
         KestrelSnowpackComponent target;
-        ASSERT_TRUE(target.Mountain.Refine(7));
+        ASSERT_TRUE(target.Mountain.Refine(1));
         ASSERT_TRUE(target.Mountain.Refine(5));
         FMemoryReader reader(bytes);
         info->SerializeSaveGame(reader, &target);
         ASSERT_FALSE(reader.IsError());
         ASSERT_EQ(target.Mountain.Grid.Size(), source.Mountain.Grid.Size());
-        EXPECT_FALSE(target.Mountain.Grid.Refined(7));
+        EXPECT_FALSE(target.Mountain.Grid.Refined(1));
+        EXPECT_TRUE(target.Mountain.Grid.Refined(390));
         EXPECT_EQ(target.Mountain.Grid[5].Snow, source.Mountain.Grid[5].Snow);
         EXPECT_EQ(target.Mountain.Wear[5], 123);
-        for (const sizet word : { 0u, 1u, 2u, 3u, 7u, 11u })
+        const sizet start = 2 + static_cast<sizet>(source.Mountain.Splits.Num());
+        const sizet history = start + 9 * static_cast<sizet>(source.Mountain.Grid.Size());
+        for (const sizet word : std::array<sizet, 8>{ 0, 1, 2, start, start + 4, start + 8, history + 1, history + 2 })
         {
             SCOPED_TRACE(word);
             auto bad = bytes;

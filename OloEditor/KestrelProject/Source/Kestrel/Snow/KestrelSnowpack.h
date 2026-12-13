@@ -61,7 +61,9 @@ namespace Kestrel::Snow
     [[nodiscard]] const Field* Find(const OloEngine::Scene& scene);
     [[nodiscard]] Quality Classify(const OloEngine::Snowpack::Column& snow, i32 wear);
     // EXP-06 Alpine response. Keep tuning on the game side of ADR 0027.
-    inline constexpr OloEngine::Snowpack::Parameters kAlpine{ .ColdDensity = 270, .WetDensity = 370, .AirMeltPerDegree = 120, .OverheadMelt = 1350, .ClearSkyLoss = 215 };
+    // Wetting the surface compacts a winter column toward a proposed 320 kg/m³
+    // bulk density (February sensitivity study in the snowpack contract).
+    inline constexpr OloEngine::Snowpack::Parameters kAlpine{ .ColdDensity = 270, .WetDensity = 320, .AirMeltPerDegree = 120, .OverheadMelt = 1350, .ClearSkyLoss = 215 };
     [[nodiscard]] OloEngine::Snowpack::Forcing ForcingOf(const OloEngine::Climate::Hour& hour, f32 altitudeMetres);
     void Step(Field& field, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, const CalendarDate& date, u32 hour);
     // Native simulation input. No camera, visual tracks, HUD or script writes.

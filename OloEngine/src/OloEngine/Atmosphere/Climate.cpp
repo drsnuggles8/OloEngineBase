@@ -312,17 +312,28 @@ namespace OloEngine::Climate
     Hour SampleHour(const Day& day, const HourFrame& frame, const RegionalNormals& normals, u32 month,
                     f32 altitudeMetres, const Microclimate& terrain, glm::vec2 windDirection)
     {
-        auto conditions = SampleLocal(day, normals, altitudeMetres, terrain, windDirection);
+        return SampleHour(day, frame, PrepareSite(day, normals, month, altitudeMetres, terrain, windDirection));
+    }
+
+    SiteDay PrepareSite(const Day& day, const RegionalNormals& normals, u32 month, f32 altitudeMetres,
+                        const Microclimate& terrain, glm::vec2 windDirection)
+    {
         const auto& valley = normals.Valley.Months[month];
         const auto& summit = normals.Summit.Months[month];
         const f32 weight = std::clamp(AltitudeWeight(normals, altitudeMetres), 0.0f, 1.0f);
         const f32 spread = Mix(valley.MeanMaximumC - valley.MeanMinimumC, summit.MeanMaximumC - summit.MeanMinimumC, weight);
-        conditions.TemperatureC += spread * frame.TemperatureWave;
+        return { SampleLocal(day, normals, altitudeMetres, terrain, windDirection), spread,
+                 glm::normalize(glm::vec3{ terrain.Downslope.x, 1.0f, terrain.Downslope.y }) };
+    }
+
+    Hour SampleHour(const Day& day, const HourFrame& frame, const SiteDay& site)
+    {
+        auto conditions = site.Weather;
+        conditions.TemperatureC += site.TemperatureSpread * frame.TemperatureWave;
         const u32 afterPrecipitationStart = (frame.HourOfDay + 24 - day.PrecipitationStartHour) % 24;
         conditions.PrecipitationMm = afterPrecipitationStart < day.PrecipitationHours ? conditions.PrecipitationMm / static_cast<f32>(day.PrecipitationHours) : 0.0f;
         const auto& sun = frame.Sun;
-        const auto surfaceNormal = glm::normalize(glm::vec3{ terrain.Downslope.x, 1.0f, terrain.Downslope.y });
-        const f32 radiation = sun.y > 0.0f ? std::max(0.0f, glm::dot(sun, surfaceNormal)) * (1.0f - 0.75f * conditions.CloudFraction) : 0.0f;
+        const f32 radiation = sun.y > 0.0f ? std::max(0.0f, glm::dot(sun, site.Normal)) * (1.0f - 0.75f * conditions.CloudFraction) : 0.0f;
         return { conditions, radiation };
     }
 

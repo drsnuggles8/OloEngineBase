@@ -8,6 +8,8 @@
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Serialization/Archive.h"
 
+#include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace Kestrel::Snow
@@ -16,7 +18,63 @@ namespace Kestrel::Snow
 
     namespace
     {
-        constexpr u32 kBlockVersion = 1;
+        constexpr u32 kBlockVersion = 2;
+
+        void SerializeHistory(FArchive& ar, Field& field)
+        {
+            ar << field.Hours;
+            // Even a completely saturated sector plus an extreme hourly
+            // input drains less than 2^32 integrated units in an hour.
+            constexpr u64 maxHourlyDrainage = std::numeric_limits<u32>::max();
+            if (ar.IsError() || field.Hours > std::numeric_limits<u64>::max() / maxHourlyDrainage)
+            {
+                ar.SetError();
+                return;
+            }
+            for (auto& water : field.Drainage)
+            {
+                ar << water;
+                if (ar.IsError() || water > field.Hours * maxHourlyDrainage)
+                {
+                    ar.SetError();
+                    return;
+                }
+            }
+            const auto rows = static_cast<i32>(std::min<u64>(field.Hours, kHistoryHours));
+            if (ar.IsLoading())
+            {
+                field.WindHistory.Reserve(kSectors * kHistoryHours);
+                field.WindHistory.SetNum(rows * kSectors);
+            }
+            if (field.WindHistory.Num() != rows * kSectors)
+            {
+                ar.SetError();
+                return;
+            }
+            for (i32 row = 0; row < rows; ++row)
+            {
+                u64 incoming = 0;
+                u64 outgoing = 0;
+                for (i32 sector = 0; sector < kSectors; ++sector)
+                {
+                    auto& load = field.WindHistory[row * kSectors + sector];
+                    ar << load.Incoming << load.Outgoing;
+                    constexpr u32 bound = Snowpack::kMaxMass * Snowpack::Grid::kChildren;
+                    if (ar.IsError() || load.Incoming > bound || load.Outgoing > bound)
+                    {
+                        ar.SetError();
+                        return;
+                    }
+                    incoming += load.Incoming;
+                    outgoing += load.Outgoing;
+                }
+                if (incoming != outgoing)
+                {
+                    ar.SetError();
+                    return;
+                }
+            }
+        }
 
         // The split sequence determines both the cell count and the order of
         // their addresses. No second, potentially contradictory geometry.
@@ -24,7 +82,7 @@ namespace Kestrel::Snow
         {
             i32 count = field.Splits.Num();
             ar << count;
-            if (ar.IsError() || count < 0 || count > kOperationalTiles)
+            if (ar.IsError() || count < 0 || count > field.Grid.TileCount())
             {
                 ar.SetError();
                 return;
@@ -51,6 +109,7 @@ namespace Kestrel::Snow
                     return;
                 }
             }
+            SerializeHistory(ar, field);
         }
 
         void SerializeSave(FArchive& ar, KestrelSnowpackComponent& component)
@@ -99,6 +158,14 @@ namespace Kestrel::Snow
             hash.WriteI32(snow.Temperature);
             hash.WriteI32(snow.DryHours);
             hash.WriteI32(field->Wear[i]);
+        }
+        hash.WriteU64(field->Hours);
+        for (const auto water : field->Drainage)
+            hash.WriteU64(water);
+        for (const auto& load : field->WindHistory)
+        {
+            hash.WriteU32(load.Incoming);
+            hash.WriteU32(load.Outgoing);
         }
     }
 

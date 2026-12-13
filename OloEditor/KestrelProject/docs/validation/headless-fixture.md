@@ -82,7 +82,7 @@ digest at the start and after 120 steps, and the driver runs the fixture in OloS
 The Snowpack row of `KestrelInvariance` starts this fixture with seed 42. A six-hour
 storm supplies the initial snow. A save after the first hour includes traffic, then
 the trace advances through hours two and three on every replay variant. See the
-[layout and station experiments](../gameplay/snowpack.md).
+[layout and station experiments](snowpack-evidence.md).
 
 ## Slice Valley weather
 

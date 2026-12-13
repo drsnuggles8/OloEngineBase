@@ -981,7 +981,7 @@ namespace Kestrel::Tests
                 EXPECT_EQ(Clock::Now(*scene), second);
             };
             advance(3600);
-            EXPECT_TRUE(Snow::RecordTraffic(*scene, { 126, 128, 120, 25, 1 }));
+            EXPECT_TRUE(Snow::RecordTraffic(*scene, { Snow::kResolution / 2 - 2, Snow::kResolution / 2, 120, 25, 1 }));
             const i64 before = Snow::Find(*scene)->Grid.IntegratedMass();
             EXPECT_GT(before, 0);
             GameTraceRecorder::Options options;
@@ -1394,6 +1394,7 @@ namespace Kestrel::Tests
         // v2 changed construction to 5 and ledger to 4 (#1990).
         // v3 added guests 1 (#1745).
         // v4 added snowpack 1 (#1737).
+        // v5 stores sector wind and drainage in snowpack 2 (#1737).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 5 },
@@ -1405,10 +1406,10 @@ namespace Kestrel::Tests
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
             { "KestrelSimulationComponent", 2 },
-            { "KestrelSnowpackComponent", 1 },
+            { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 4u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 5u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;
