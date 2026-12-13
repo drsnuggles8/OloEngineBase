@@ -14,6 +14,7 @@
 #include <format>
 #include <limits>
 #include <numbers>
+#include <unordered_set>
 
 namespace Kestrel::LiftLine
 {
@@ -22,6 +23,8 @@ namespace Kestrel::LiftLine
     namespace
     {
         constexpr f64 kEpsilon = 1.0e-9;
+        // The most span checks one line's search makes before it gives up and says so.
+        constexpr u64 kSearchBudget = 400'000;
 
         using Samples = TArray<TerrainProfile::Sample>;
 
@@ -63,58 +66,31 @@ namespace Kestrel::LiftLine
         {
             Refusal Fail = Refusal::None;
             bool TooHigh = false;
-            f64 Value = 0.0; // the worst clearance or the gradient
+            f64 Value = 0.0; // the worst clearance bound or the gradient
             f64 At = 0.0;
         };
 
-        // What the ground can do between two samples that the samples do not show:
-        // per sample, the extra clearance the loaded rope needs (Low) and the extra
-        // height the empty rope may be above the ground (High) for the bends either
-        // side of it (Allowances).
-        struct Allowance
+        // How far the ground can stand above (Crest) or below (Hollow) the straight
+        // line between two consecutive samples. The samples include every crossing
+        // of the height field's cell lines (Engineer's `breaks`), so between two of
+        // them the bilinear ground along the line is one quadratic, whose largest
+        // departure from its chord is its departure at the midpoint: reading the
+        // midpoint gives the bound exactly. Without breaks it is a measurement, not
+        // a bound.
+        struct Interval
         {
-            f64 Low = 0.0;
-            f64 High = 0.0;
+            f64 Crest = 0.0;
+            f64 Hollow = 0.0;
         };
 
-        // The ground along a line is read every kProfileStep metres and taken as
-        // linear between samples. A height field bends between its own cells, so
-        // one bend can fall between two samples: a crest there stands above the
-        // straight line between them by at most (slope before − slope after) ×
-        // step / 4, a hollow lies below it by the reverse. The slopes either side of
-        // the bend are those of the neighbouring intervals. The loaded rope itself
-        // sags below its chord between samples by at most step² / (8 × catenary).
-        // With these added, the clearance holds between samples too, unless the
-        // ground bends more than once within one step.
-        TArray<Allowance> Allowances(const Samples& samples, f64 catenary)
-        {
-            const i32 count = samples.Num();
-            TArray<Allowance> result;
-            result.Init(Allowance{}, count);
-            if (count < 2)
-                return result;
-            const auto slope = [&](i32 i)
-            {
-                i = std::clamp(i, 0, count - 2);
-                const f64 run = samples[i + 1].Distance - samples[i].Distance;
-                return run > 0.0 ? (samples[i + 1].Height - samples[i].Height) / run : 0.0;
-            };
-            for (i32 i = 0; i + 1 < count; ++i)
-            {
-                const f64 step = samples[i + 1].Distance - samples[i].Distance;
-                const f64 bend = slope(i - 1) - slope(i + 1);
-                const f64 crest = std::max(0.0, bend) * step * 0.25 + step * step / (8.0 * catenary);
-                const f64 hollow = std::max(0.0, -bend) * step * 0.25;
-                for (const i32 k : { i, i + 1 })
-                {
-                    result[k].Low = std::max(result[k].Low, crest);
-                    result[k].High = std::max(result[k].High, hollow);
-                }
-            }
-            return result;
-        }
-
-        SpanCheck CheckSpan(const Geometry& geometry, const Samples& samples, const TArray<Allowance>& allowances, i32 from, const Support& start,
+        // The span check bounds the rope over every interval between two samples,
+        // including those next to a support: the loaded rope sits at least as high
+        // as the lower end of the interval less its own sag below its chord there
+        // (interval² × the catenary's largest curvature on the span / 8), the
+        // ground at most as high as the higher end plus the interval's crest. So a
+        // span with no sample between its supports is checked too. The empty rope
+        // is the straight chord between the supports.
+        SpanCheck CheckSpan(const Geometry& geometry, const Samples& samples, const TArray<Interval>& intervals, i32 from, const Support& start,
                             i32 to, const Support& end)
         {
             SpanCheck check;
@@ -122,30 +98,53 @@ namespace Kestrel::LiftLine
             const auto span = Catenary::Solve(run, TopOf(end) - TopOf(start), geometry.Catenary);
             if (!span)
                 return { Refusal::Clearance, false, 0.0, start.Distance };
-            const f64 need = geometry.MinClearance;
+            // y'' = sqrt(1 + y'²) / a, largest where the rope is steepest: at a support.
+            const f64 slope = std::max(std::abs(Catenary::SlopeAt(*span, 0.0)), std::abs(Catenary::SlopeAt(*span, run)));
+            const f64 curvature = std::sqrt(1.0 + slope * slope) / geometry.Catenary;
+            const auto loadedClearance = [&](i32 k)
+            {
+                if (k == from)
+                    return start.Height;
+                if (k == to)
+                    return end.Height;
+                return TopOf(start) + Catenary::HeightAt(*span, samples[k].Distance - start.Distance) - samples[k].Height;
+            };
+            const auto emptyClearance = [&](i32 k)
+            {
+                if (k == from)
+                    return start.Height;
+                if (k == to)
+                    return end.Height;
+                const f64 x = samples[k].Distance - start.Distance;
+                return TopOf(start) + (TopOf(end) - TopOf(start)) * (x / run) - samples[k].Height;
+            };
             f64 least = std::numeric_limits<f64>::infinity();
             f64 leastAt = start.Distance;
             f64 most = -std::numeric_limits<f64>::infinity();
             f64 mostAt = start.Distance;
-            for (i32 k = from + 1; k < to; ++k)
+            f64 loadedHere = loadedClearance(from);
+            f64 emptyHere = emptyClearance(from);
+            for (i32 k = from; k < to; ++k)
             {
-                const auto& sample = samples[k];
-                const f64 x = sample.Distance - start.Distance;
-                const f64 loaded = TopOf(start) + Catenary::HeightAt(*span, x) - sample.Height;
-                const f64 empty = TopOf(start) + (TopOf(end) - TopOf(start)) * (x / run) - sample.Height;
-                // Against the ground as it may bend before the next sample.
-                if (loaded - allowances[k].Low < least)
+                const f64 loadedNext = loadedClearance(k + 1);
+                const f64 emptyNext = emptyClearance(k + 1);
+                const f64 step = samples[k + 1].Distance - samples[k].Distance;
+                const f64 low = std::min(loadedHere, loadedNext) - intervals[k].Crest - step * step * curvature * 0.125;
+                const f64 high = std::max(emptyHere, emptyNext) + intervals[k].Hollow;
+                if (low < least)
                 {
-                    least = loaded - allowances[k].Low;
-                    leastAt = sample.Distance;
+                    least = low;
+                    leastAt = 0.5 * (samples[k].Distance + samples[k + 1].Distance);
                 }
-                if (empty + allowances[k].High > most)
+                if (high > most)
                 {
-                    most = empty + allowances[k].High;
-                    mostAt = sample.Distance;
+                    most = high;
+                    mostAt = 0.5 * (samples[k].Distance + samples[k + 1].Distance);
                 }
+                loadedHere = loadedNext;
+                emptyHere = emptyNext;
             }
-            if (least < need - kEpsilon)
+            if (least < geometry.MinClearance - kEpsilon)
                 return { Refusal::Clearance, false, least, leastAt };
             if (most > geometry.MaxClearance + kEpsilon)
                 return { Refusal::Clearance, true, most, mostAt };
@@ -190,7 +189,32 @@ namespace Kestrel::LiftLine
             return std::min({ SegmentDistance(a, c, d), SegmentDistance(b, c, d), SegmentDistance(c, a, b), SegmentDistance(d, a, b) });
         }
 
-        // The envelope over the stretch of `line` whose band overlaps `other`'s.
+        // The steepest the loaded rope runs in the span holding `distance`, as a
+        // curvature bound: y'' = sqrt(1 + y'²) / a, largest at a support.
+        f64 RopeCurvature(const Layout& line, const Geometry& type, f64 distance)
+        {
+            for (i32 i = 1; i < line.Supports.Num(); ++i)
+            {
+                if (distance > line.Supports[i].Distance && i + 1 < line.Supports.Num())
+                    continue;
+                const Support& from = line.Supports[i - 1];
+                const Support& to = line.Supports[i];
+                const auto span = Catenary::Solve(to.Distance - from.Distance, TopOf(to) - TopOf(from), type.Catenary);
+                if (!span)
+                    return std::numeric_limits<f64>::infinity();
+                const f64 slope = std::max(std::abs(Catenary::SlopeAt(*span, 0.0)), std::abs(Catenary::SlopeAt(*span, span->Horizontal)));
+                return std::sqrt(1.0 + slope * slope) / type.Catenary;
+            }
+            return 0.0;
+        }
+
+        // The envelope over the stretch of `line` whose band overlaps `other`'s,
+        // bounded between samples kCrossingStep apart: the loaded rope sags below
+        // its chord there by at most step² × curvature / 8; a surface lift's
+        // riders follow the ground, which can rise above the straight line between
+        // two samples by its midpoint departure (one quadratic between close
+        // samples of a bilinear field); the empty rope is straight there (no
+        // tower or station lies in the band: those are refused first).
         struct Overlap
         {
             bool Any = false;
@@ -201,28 +225,58 @@ namespace Kestrel::LiftLine
             u32 Count = 0;
         };
 
+        constexpr f64 kCrossingStep = 0.5;
+
         Overlap OverlapOf(const CrossingLine& line, const CrossingLine& other, f64 reach, const TerrainProfile::HeightQuery& ground)
         {
             Overlap overlap;
             const Layout& layout = *line.Line;
-            const auto pieces = static_cast<u32>(std::max(1.0, std::ceil(layout.Horizontal / kProfileStep)));
+            const Geometry& type = *line.Type;
+            const auto pieces = static_cast<u32>(std::max(1.0, std::ceil(layout.Horizontal / kCrossingStep)));
+            const auto at = [&](u32 i)
+            { return i == pieces ? layout.Horizontal : layout.Horizontal * (static_cast<f64>(i) / static_cast<f64>(pieces)); };
+            const f64 step = layout.Horizontal / static_cast<f64>(pieces);
             for (u32 i = 0; i <= pieces; ++i)
             {
-                const f64 distance = layout.Horizontal * (static_cast<f64>(i) / static_cast<f64>(pieces));
-                const glm::dvec2 point = layout.PointAt(distance);
-                if (SegmentDistance(point, other.Line->Bottom, other.Line->Top) >= reach)
+                const f64 distance = at(i);
+                if (SegmentDistance(layout.PointAt(distance), other.Line->Bottom, other.Line->Top) >= reach)
                     continue;
-                const auto height = ground(point);
-                if (!height)
+                // This sample and the half steps either side of it.
+                const f64 before = std::max(0.0, distance - 0.5 * step);
+                const f64 after = std::min(layout.Horizontal, distance + 0.5 * step);
+                const auto here = ground(layout.PointAt(distance));
+                const auto lowSide = ground(layout.PointAt(before));
+                const auto highSide = ground(layout.PointAt(after));
+                const auto farLow = ground(layout.PointAt(std::max(0.0, distance - step)));
+                const auto farHigh = ground(layout.PointAt(std::min(layout.Horizontal, distance + step)));
+                if (!here || !lowSide || !highSide || !farLow || !farHigh)
                 {
                     overlap.Unreadable = true;
                     return overlap;
                 }
-                const Envelope envelope = EnvelopeAt(layout, *line.Type, distance, *height);
+                // The ground's highest over the half steps either side: the higher
+                // end of each plus its midpoint departure.
+                const f64 crestLow = std::max(*here, *farLow) + std::max(0.0, *lowSide - 0.5 * (*here + *farLow));
+                const f64 crestHigh = std::max(*here, *farHigh) + std::max(0.0, *highSide - 0.5 * (*here + *farHigh));
+                const f64 groundTop = std::max(crestLow, crestHigh);
+                const f64 empty = RopeHeightAt(layout, type, distance, false);
+                const f64 loaded = RopeHeightAt(layout, type, distance, true);
+                f64 bottom = 0.0;
+                f64 topBound = 0.0;
+                if (type.Aerial)
+                {
+                    bottom = loaded - type.CarrierDrop - step * step * RopeCurvature(layout, type, distance) * 0.125;
+                    topBound = empty;
+                }
+                else
+                {
+                    bottom = *here;
+                    topBound = std::max(empty, groundTop + type.CarrierDrop);
+                }
                 overlap.Any = true;
-                overlap.LowestBottom = std::min(overlap.LowestBottom, envelope.Bottom);
-                overlap.HighestTop = std::max(overlap.HighestTop, envelope.Top);
-                overlap.RopeSum += RopeHeightAt(layout, *line.Type, distance, true);
+                overlap.LowestBottom = std::min(overlap.LowestBottom, bottom);
+                overlap.HighestTop = std::max(overlap.HighestTop, topBound);
+                overlap.RopeSum += loaded;
                 ++overlap.Count;
             }
             return overlap;
@@ -330,7 +384,7 @@ namespace Kestrel::LiftLine
     }
 
     Result Engineer(const Geometry& geometry, std::span<const glm::vec2> points, f64 margin, const TerrainProfile::HeightQuery& ground,
-                    const Blocked& blocked)
+                    const Blocked& blocked, const Breaks& breaks)
     {
         const std::string_view name = geometry.Name.ToView();
         if (points.size() < 2 || !std::isfinite(margin) || margin < 0.0 || margin > kMaxClearanceMargin)
@@ -358,8 +412,13 @@ namespace Kestrel::LiftLine
             pinned.Add(along);
         }
 
+        // The ground every kProfileStep metres, at every crossing of the height
+        // field's cell lines and at every pinned tower.
+        TArray<f64> extra = pinned;
+        if (breaks)
+            breaks(bottom, top, extra);
         const std::array<glm::dvec2, 2> ends{ bottom, top };
-        const auto profile = TerrainProfile::SampleLine(ends, kProfileStep, ground);
+        const auto profile = TerrainProfile::SampleLine(ends, kProfileStep, ground, 1u << 20, std::span(extra.GetData(), static_cast<sizet>(extra.Num())));
         if (!profile)
             return Refuse(Refusal::Shape, "The lift line could not be measured.");
         if (!profile->IsComplete())
@@ -369,6 +428,9 @@ namespace Kestrel::LiftLine
         const f64 rise = samples[last].Height - samples[0].Height;
         if (rise < 0.0)
             return Refuse(Refusal::Gradient, "The top station must not be lower than the bottom station: a lift carries its riders uphill.");
+        const f64 length = std::sqrt(horizontal * horizontal + rise * rise);
+        if (std::llround(length) > static_cast<long long>(kMaxLineMetres))
+            return Refuse(Refusal::Shape, std::format("A lift line is at most {:.0f} km long on the ground.", kMaxLineMetres / 1000.0));
 
         // The gradient: the ground under a surface lift's riders, or an aerial
         // lift's line from station to station (each span is checked below).
@@ -384,12 +446,28 @@ namespace Kestrel::LiftLine
             return Refuse(Refusal::Gradient, std::format("The line climbs {:.0f} % from station to station; a {} takes at most {:.0f} %.",
                                                          Percent(rise / horizontal), name, Percent(geometry.MaxGradient)));
 
+        // The ground's bend between each two samples, from its midpoint.
+        TArray<Interval> intervals;
+        intervals.Init(Interval{}, std::max(0, last));
+        for (i32 k = 0; k < last; ++k)
+        {
+            const auto middle = ground(0.5 * (samples[k].Position + samples[k + 1].Position));
+            if (!middle || !std::isfinite(*middle))
+                return Refuse(Refusal::Land, std::format("The line leaves the buildable ground {:.0f} m from the bottom station.", samples[k].Distance));
+            const f64 departure = *middle - 0.5 * (samples[k].Height + samples[k + 1].Height);
+            intervals[k] = { std::max(0.0, departure), std::max(0.0, -departure) };
+        }
+
         // Where a tower may stand: ground no steeper than the type allows over
-        // two samples either side, and not under another lift.
+        // 5 m either side, and not under another lift.
         const auto slopeAt = [&](i32 i)
         {
-            const i32 a = std::max(0, i - 2);
-            const i32 b = std::min(last, i + 2);
+            i32 a = i;
+            while (a > 0 && samples[i].Distance - samples[a].Distance < 5.0)
+                --a;
+            i32 b = i;
+            while (b < last && samples[b].Distance - samples[i].Distance < 5.0)
+                ++b;
             const f64 run = samples[b].Distance - samples[a].Distance;
             return run > 0.0 ? std::abs(samples[b].Height - samples[a].Height) / run : 0.0;
         };
@@ -398,13 +476,17 @@ namespace Kestrel::LiftLine
         for (i32 i = 1; i < last; ++i)
             standable[i] = slopeAt(i) <= geometry.MaxTowerSlope + kEpsilon && !(blocked && blocked(samples[i].Position));
 
-        // Each pinned tower stands on the sample nearest to it.
+        // Each pinned tower stands on its own sample.
         TArray<i32> pinnedSamples;
         for (const f64 along : pinned)
         {
-            const auto index = static_cast<i32>(std::llround(along / horizontal * static_cast<f64>(last)));
-            const i32 sample = std::clamp(index, 1, last - 1);
-            if (!pinnedSamples.IsEmpty() && sample <= pinnedSamples.Last())
+            i32 sample = 1;
+            for (i32 k = 1; k < last; ++k)
+            {
+                if (std::abs(samples[k].Distance - along) < std::abs(samples[sample].Distance - along))
+                    sample = k;
+            }
+            if (last < 2 || (!pinnedSamples.IsEmpty() && sample <= pinnedSamples.Last()))
                 return Refuse(Refusal::Shape, std::format("Pinned towers stand at least {:.0f} m apart.", geometry.MinSpan));
             if (!standable[sample])
                 return Refuse(Refusal::Span, std::format("A tower cannot stand {:.0f} m along the line: the ground is {:.0f} % steep there, or "
@@ -415,78 +497,71 @@ namespace Kestrel::LiftLine
 
         // Tower heights from the lowest (raised by the player's margin) up, in
         // fixed steps, never above the type's tallest tower or its highest rope.
+        // A line that needs no tower is not refused for a margin it cannot use.
         const f64 lowest = geometry.MinTowerHeight + margin;
         const f64 tallest = std::min(geometry.MaxTowerHeight, geometry.MaxClearance);
         const auto steps = tallest >= lowest ? static_cast<i32>(std::floor((tallest - lowest) / kTowerHeightStep + kEpsilon)) : -1;
-        if (steps < 0)
-            return Refuse(Refusal::Clearance, std::format("A {}'s towers stand at most {:.1f} m tall: they cannot be raised {:.1f} m.", name, tallest,
-                                                          margin));
 
-        const TArray<Allowance> allowances = Allowances(samples, geometry.Catenary);
-        Layout line;
-        line.Bottom = bottom;
-        line.Top = top;
-        line.Horizontal = horizontal;
-        line.Rise = rise;
-        line.Length = std::sqrt(horizontal * horizontal + rise * rise);
-        line.Supports.Add({ 0.0, samples[0].Height, geometry.StationRopeHeight, false });
-
-        i32 current = 0;
-        i32 nextPinned = 0;
-        while (current != last)
+        // A depth-first search over the supports: from each support the farthest
+        // workable next one first (the greedy layout is the first path tried),
+        // then nearer ones, remembering the supports from which no way on exists.
+        struct Search
         {
-            const Support start = line.Supports.Last();
-            const bool toPin = nextPinned < pinnedSamples.Num();
-            const i32 limit = toPin ? pinnedSamples[nextPinned] : last;
-            const f64 limitDistance = samples[limit].Distance;
-            if (limitDistance - start.Distance < geometry.MinSpan - kEpsilon)
-                return Refuse(Refusal::Shape, std::format("Pinned towers and stations stand at least {:.0f} m apart.", geometry.MinSpan));
+            const Geometry& Type;
+            const Samples& Ground;
+            const TArray<Interval>& Bends;
+            const TArray<bool>& Standable;
+            const TArray<i32>& Pins;
+            i32 Last;
+            f64 Lowest;
+            i32 Steps;
+            TArray<Support> Path;
+            std::unordered_set<u64> DeadEnds;
+            u64 Checks = 0;
+            bool Exhausted = false;
+            // The dead end farthest along the line, and why: what the refusal names.
+            f64 DeepestAt = -1.0;
+            bool DeepestEvaluated = false;
+            SpanCheck DeepestCheck;
+            f64 DeepestFrom = 0.0;
+            f64 DeepestLimit = 0.0;
 
-            i32 farthest = current;
-            while (farthest < limit && samples[farthest + 1].Distance - start.Distance <= geometry.MaxSpan + kEpsilon)
-                ++farthest;
-
-            bool found = false;
-            bool evaluated = false;
-            SpanCheck nearest;
-            Support chosen;
-            for (i32 j = farthest; j > current; --j)
+            SpanCheck Check(i32 from, const Support& start, i32 to, const Support& end)
             {
-                const f64 run = samples[j].Distance - start.Distance;
-                if (run < geometry.MinSpan - kEpsilon)
-                    break;
-                const bool fixed = j == limit;
-                if (!fixed && (limitDistance - samples[j].Distance < geometry.MinSpan - kEpsilon || !standable[j]))
-                    continue;
-                evaluated = true;
-                Support end{ samples[j].Distance, samples[j].Height, geometry.StationRopeHeight, fixed && toPin };
-                if (j == last)
+                ++Checks;
+                if (Checks > kSearchBudget)
+                    Exhausted = true;
+                return CheckSpan(Type, Ground, Bends, from, start, to, end);
+            }
+
+            // The next support at sample j: a station, or the lowest tower that
+            // keeps the clearance (bisection), climbing for an aerial gradient.
+            std::optional<Support> End(i32 from, const Support& start, i32 j, bool fixed, bool pinnedHere, SpanCheck& failure)
+            {
+                Support end{ Ground[j].Distance, Ground[j].Height, Type.StationRopeHeight, fixed && pinnedHere };
+                if (j == Last)
                 {
-                    const SpanCheck check = CheckSpan(geometry, samples, allowances, current, start, j, end);
-                    if (check.Fail == Refusal::None)
-                    {
-                        chosen = end;
-                        found = true;
-                        break;
-                    }
-                    nearest = check;
-                    continue;
+                    failure = Check(from, start, j, end);
+                    return failure.Fail == Refusal::None ? std::optional(end) : std::nullopt;
                 }
-                // The lowest tower that keeps the loaded rope's clearance: a taller
-                // tower raises the whole span, so the search is a bisection.
+                if (Steps < 0)
+                {
+                    failure = { Refusal::Clearance, false, 0.0, Ground[j].Distance };
+                    return std::nullopt;
+                }
                 const auto withHeight = [&](i32 step)
                 {
-                    end.Height = lowest + kTowerHeightStep * static_cast<f64>(step);
-                    return CheckSpan(geometry, samples, allowances, current, start, j, end);
+                    end.Height = Lowest + kTowerHeightStep * static_cast<f64>(step);
+                    return Check(from, start, j, end);
                 };
-                i32 low = 0;
-                i32 high = steps;
-                SpanCheck check = withHeight(high);
+                SpanCheck check = withHeight(Steps);
                 if (check.Fail == Refusal::Clearance && !check.TooHigh)
                 {
-                    nearest = check;
-                    continue;
+                    failure = check;
+                    return std::nullopt;
                 }
+                i32 low = 0;
+                i32 high = Steps;
                 while (low < high)
                 {
                     const i32 middle = (low + high) / 2;
@@ -496,81 +571,133 @@ namespace Kestrel::LiftLine
                     else
                         high = middle;
                 }
-                // The lowest height that keeps the clearance; a taller one may still
-                // be needed for an aerial span's gradient (the empty rope only rises
-                // further above the ground with height, so that failure is final).
-                for (i32 step = low; step <= steps; ++step)
+                for (i32 step = low; step <= Steps; ++step)
                 {
                     check = withHeight(step);
                     if (check.Fail != Refusal::Gradient)
                         break;
                 }
-                if (check.Fail == Refusal::None)
-                {
-                    chosen = end;
-                    found = true;
-                    break;
-                }
-                nearest = check;
+                failure = check;
+                return check.Fail == Refusal::None ? std::optional(end) : std::nullopt;
             }
-            if (!found)
+
+            bool From(i32 current, const Support& start, i32 nextPin)
             {
-                if (!evaluated)
-                    return Refuse(Refusal::Span, std::format("No tower can stand between {:.0f} m and {:.0f} m along the line: the ground is too "
-                                                             "steep or another lift runs there, and a {} spans at most {:.0f} m.",
-                                                             start.Distance + geometry.MinSpan,
-                                                             std::min(start.Distance + geometry.MaxSpan, limitDistance), name, geometry.MaxSpan));
-                if (nearest.Fail == Refusal::Gradient)
-                    return Refuse(Refusal::Gradient, std::format("The rope would climb {:.0f} % from {:.0f} m along the line; a {} takes at most {:.0f} %.",
-                                                                 Percent(nearest.Value), nearest.At, name, Percent(geometry.MaxGradient)));
-                if (nearest.TooHigh)
-                    return Refuse(Refusal::Clearance, std::format("The rope would hang {:.1f} m above the ground {:.0f} m along the line; a {} "
-                                                                  "allows at most {:.1f} m.",
-                                                                  nearest.Value, nearest.At, name, geometry.MaxClearance));
-                return Refuse(Refusal::Clearance, std::format("No tower keeps the rope clear of the ground {:.0f} m along the line: it would pass "
-                                                              "{:.1f} m above it, and a {} needs {:.1f} m.",
-                                                              nearest.At, nearest.Value, name, geometry.MinClearance));
-            }
-            line.Supports.Add(chosen);
-            for (i32 k = current + 1; k <= last; ++k)
-            {
-                if (samples[k].Distance >= chosen.Distance - kEpsilon)
+                if (current == Last)
+                    return true;
+                if (Exhausted)
+                    return false;
+                const u64 key = (static_cast<u64>(current) << 32) | (static_cast<u64>(nextPin) << 16) |
+                                static_cast<u64>(std::llround(start.Height / kTowerHeightStep) & 0xFFFF);
+                if (DeadEnds.contains(key))
+                    return false;
+                const bool toPin = nextPin < Pins.Num();
+                const i32 limit = toPin ? Pins[nextPin] : Last;
+                const f64 limitDistance = Ground[limit].Distance;
+                i32 farthest = current;
+                while (farthest < limit && Ground[farthest + 1].Distance - start.Distance <= Type.MaxSpan + kEpsilon)
+                    ++farthest;
+                bool evaluated = false;
+                SpanCheck nearest;
+                for (i32 j = farthest; j > current && !Exhausted; --j)
                 {
-                    current = k;
-                    break;
+                    if (Ground[j].Distance - start.Distance < Type.MinSpan - kEpsilon)
+                        break;
+                    const bool fixed = j == limit;
+                    if (!fixed && (limitDistance - Ground[j].Distance < Type.MinSpan - kEpsilon || !Standable[j]))
+                        continue;
+                    evaluated = true;
+                    SpanCheck failure;
+                    const auto end = End(current, start, j, fixed, toPin, failure);
+                    if (!end)
+                    {
+                        nearest = failure;
+                        continue;
+                    }
+                    Path.Add(*end);
+                    if (From(j, *end, nextPin + (fixed && toPin ? 1 : 0)))
+                        return true;
+                    Path.Pop();
                 }
+                if (start.Distance > DeepestAt)
+                {
+                    DeepestAt = start.Distance;
+                    DeepestEvaluated = evaluated;
+                    DeepestCheck = nearest;
+                    DeepestFrom = start.Distance;
+                    DeepestLimit = limitDistance;
+                }
+                DeadEnds.insert(key);
+                return false;
             }
-            if (toPin && current == limit)
-                ++nextPinned;
+        };
+
+        Search search{ geometry, samples, intervals, standable, pinnedSamples, last, lowest, steps };
+        const Support first{ 0.0, samples[0].Height, geometry.StationRopeHeight, false };
+        search.Path.Add(first);
+        if (!search.From(0, first, 0))
+        {
+            if (search.Exhausted)
+                return Refuse(Refusal::Span, std::format("The engineering found no layout for this {} within its search budget: shorten the line or "
+                                                         "pin towers.",
+                                                         name));
+            if (steps < 0)
+                return Refuse(Refusal::Clearance, std::format("A {}'s towers stand at most {:.1f} m tall: they cannot be raised {:.1f} m.", name,
+                                                              tallest, margin));
+            if (search.DeepestLimit - search.DeepestFrom < geometry.MinSpan - kEpsilon)
+                return Refuse(Refusal::Shape, std::format("Pinned towers and stations stand at least {:.0f} m apart.", geometry.MinSpan));
+            if (!search.DeepestEvaluated)
+                return Refuse(Refusal::Span, std::format("No tower can stand between {:.0f} m and {:.0f} m along the line: the ground is too "
+                                                         "steep or another lift runs there, and a {} spans at most {:.0f} m.",
+                                                         search.DeepestFrom + geometry.MinSpan,
+                                                         std::min(search.DeepestFrom + geometry.MaxSpan, search.DeepestLimit), name, geometry.MaxSpan));
+            const SpanCheck& nearest = search.DeepestCheck;
+            if (nearest.Fail == Refusal::Gradient)
+                return Refuse(Refusal::Gradient, std::format("The rope would climb {:.0f} % from {:.0f} m along the line; a {} takes at most {:.0f} %.",
+                                                             Percent(nearest.Value), nearest.At, name, Percent(geometry.MaxGradient)));
+            if (nearest.TooHigh)
+                return Refuse(Refusal::Clearance, std::format("The rope would hang {:.1f} m above the ground {:.0f} m along the line; a {} "
+                                                              "allows at most {:.1f} m.",
+                                                              nearest.Value, nearest.At, name, geometry.MaxClearance));
+            return Refuse(Refusal::Clearance, std::format("No tower keeps the rope clear of the ground {:.0f} m along the line: it would pass "
+                                                          "{:.1f} m above it, and a {} needs {:.1f} m.",
+                                                          nearest.At, nearest.Value, name, geometry.MinClearance));
         }
 
-        // The finished line's least clearance and its rope length.
+        Layout line;
+        line.Bottom = bottom;
+        line.Top = top;
+        line.Horizontal = horizontal;
+        line.Rise = rise;
+        line.Length = length;
+        line.Supports = std::move(search.Path);
+
+        // The finished line's least clearance, as the span check bounds it, and
+        // its rope length.
         line.LeastClearance = std::numeric_limits<f64>::infinity();
-        i32 span = 0;
-        for (i32 k = 1; k < last; ++k)
+        i32 from = 0;
+        for (i32 i = 1; i < line.Supports.Num(); ++i)
         {
-            while (span + 2 < line.Supports.Num() && samples[k].Distance > line.Supports[span + 1].Distance)
-                ++span;
-            const Support& from = line.Supports[span];
-            const Support& to = line.Supports[span + 1];
-            if (samples[k].Distance <= from.Distance + kEpsilon || samples[k].Distance >= to.Distance - kEpsilon)
-                continue;
-            const f64 clearance = SpanHeight(from, to, geometry.Catenary, samples[k].Distance, true) - samples[k].Height;
-            if (clearance < line.LeastClearance)
+            i32 to = from;
+            while (to < last && samples[to].Distance < line.Supports[i].Distance - kEpsilon)
+                ++to;
+            // A passing span reports no value: asking for an unreachable clearance
+            // makes the check report its least bound.
+            Geometry measuring = geometry;
+            measuring.MinClearance = std::numeric_limits<f64>::infinity();
+            const SpanCheck least = CheckSpan(measuring, samples, intervals, from, line.Supports[i - 1], to, line.Supports[i]);
+            if (least.Value < line.LeastClearance)
             {
-                line.LeastClearance = clearance;
-                line.LeastClearanceAt = samples[k].Distance;
+                line.LeastClearance = least.Value;
+                line.LeastClearanceAt = least.At;
             }
+            if (const auto rope = Catenary::Solve(line.Supports[i].Distance - line.Supports[i - 1].Distance, TopOf(line.Supports[i]) - TopOf(line.Supports[i - 1]),
+                                                  geometry.Catenary))
+                line.RopeLength += Catenary::Length(*rope);
+            from = to;
         }
         if (!std::isfinite(line.LeastClearance))
             line.LeastClearance = geometry.StationRopeHeight;
-        for (i32 i = 1; i < line.Supports.Num(); ++i)
-        {
-            const Support& from = line.Supports[i - 1];
-            const Support& to = line.Supports[i];
-            if (const auto rope = Catenary::Solve(to.Distance - from.Distance, TopOf(to) - TopOf(from), geometry.Catenary))
-                line.RopeLength += Catenary::Length(*rope);
-        }
         Result result;
         result.Line = std::move(line);
         return result;
@@ -646,8 +773,10 @@ namespace Kestrel::LiftLine
         const Overlap overB = OverlapOf(other, line, reach, ground);
         if (overA.Unreadable || overB.Unreadable)
             return std::format("The ground where the line meets {} cannot be read.", otherName);
+        // The bands come within reach, but no sample of one lies in the other's:
+        // the gap cannot be checked, so the crossing is not allowed.
         if (!overA.Any || !overB.Any)
-            return std::nullopt;
+            return std::format("The line would pass {} too narrowly for the clearance check to measure it.", otherName);
         // The line whose loaded rope runs higher where they meet is the upper one.
         const bool lineAbove = overA.RopeSum / overA.Count >= overB.RopeSum / overB.Count;
         const Overlap& upper = lineAbove ? overA : overB;

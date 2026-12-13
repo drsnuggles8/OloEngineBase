@@ -374,6 +374,27 @@ namespace Kestrel
             Vector3 origin = ConstructionCommands.WorldOrigin;
             tool.Update(new Vector3(60, 0, 20), origin, true, false, false, out CommandReceipt? none, out _);
             Require(!none.HasValue, "the first click places the bottom station only");
+
+            // Fine-tuning: Shift+click fixes the top, Shift+clicks pin towers, Backspace takes back the
+            // latest pin first (not the farthest), then the fixed top.
+            tool.Update(new Vector3(60, 0, 220), origin, true, true, false, out _, out _);
+            tool.Update(new Vector3(60, 0, 140), origin, true, true, false, out _, out _); // 120 m along
+            tool.Update(new Vector3(60, 0, 70), origin, true, true, false, out _, out _);  // 50 m along
+            Require(tool.Pins.Count == 2 && Math.Abs(tool.Pins[0] - 50) < 0.01f && Math.Abs(tool.Pins[1] - 120) < 0.01f,
+                    "pins are kept in order along the line");
+            tool.StepBack();
+            Require(tool.Pins.Count == 1 && Math.Abs(tool.Pins[0] - 120) < 0.01f, "Backspace takes back the latest pin, the one at 50 m");
+            tool.StepBack();
+            tool.StepBack(); // the fixed top station
+            Require(tool.Pins.Count == 0, "both pins are taken back");
+
+            // The preview comes back after the cursor leaves the terrain and returns to the same point.
+            tool.Update(new Vector3(60, 0, 220), origin, false, false, false, out _, out _);
+            Require(tool.PreviewBoxes > 0, "the preview draws the line");
+            tool.Update(null, origin, false, false, false, out _, out _);
+            Require(tool.PreviewBoxes == 0, "off the terrain the preview is hidden");
+            tool.Update(new Vector3(60, 0, 220), origin, false, false, false, out _, out _);
+            Require(tool.PreviewBoxes > 0, "back on the same point, the preview is drawn again at once");
             string invalid = tool.Update(new Vector3(60, 0, 400), origin, true, false, false, out CommandReceipt? refused, out _);
             Require(!refused.HasValue && invalid.Contains("Land: The footprint leaves the construction parcel"),
                     $"a click on an invalid line submits nothing and shows the reason: {invalid}");

@@ -435,7 +435,7 @@ namespace Kestrel::Construction
             // terrain source once): the profile and every crossing read through it.
             LiftLine::Result result;
             std::optional<std::string> crossing;
-            const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height)
+            const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height, const GroundCellCrossings& cells)
                                                 {
                 const TerrainProfile::HeightQuery ground = [&](glm::dvec2 point) -> std::optional<f64>
                 {
@@ -443,7 +443,7 @@ namespace Kestrel::Construction
                     return value ? std::optional<f64>(*value) : std::nullopt;
                 };
                 result = LiftLine::Engineer(*geometry, std::span(quote.Shape.Points.GetData(), static_cast<sizet>(quote.Shape.Points.Num())),
-                                            request.TargetHeight, ground, blocked);
+                                            request.TargetHeight, ground, blocked, cells);
                 if (!result.Accepted())
                     return;
                 // What the record stores is what every later check reads.
@@ -1102,6 +1102,28 @@ namespace Kestrel::Construction
             return entity;
         }
 
+        // What a lift's stand-in is drawn from: its line, its corridor and its
+        // supports. A replacement at no cost keeps its asset id, so the parts are
+        // matched by this, not by the asset.
+        u64 LiftGeometryFingerprint(const Record& record)
+        {
+            CanonicalHasher hasher;
+            hasher.WriteString(record.Definition.ToView());
+            hasher.WriteF32(record.Shape.HalfWidth);
+            for (const glm::vec2 point : record.Shape.Points)
+            {
+                hasher.WriteF32(point.x);
+                hasher.WriteF32(point.y);
+            }
+            for (const LiftSupport& support : record.Supports)
+            {
+                hasher.WriteF32(support.Distance);
+                hasher.WriteF32(support.Ground);
+                hasher.WriteF32(support.Height);
+            }
+            return hasher.Finish();
+        }
+
         // A built lift's stand-in: a box for each station and tower, standing on its
         // pivot and facing up the line, and the loaded rope in straight pieces
         // between them. #1744 replaces it with the lift set's models at the same
@@ -1114,8 +1136,9 @@ namespace Kestrel::Construction
                 return;
             const LiftLine::Layout line = StoredLine(record);
             const glm::quat facing = glm::angleAxis(static_cast<f32>(line.Heading()), glm::vec3(0.0f, 1.0f, 0.0f));
+            const u64 effect = LiftGeometryFingerprint(record);
             const auto tag = [&](Entity entity)
-            { entity.AddComponent<LiftVisual>(record.Id, record.Asset, static_cast<u64>(record.Supports.Num())); };
+            { entity.AddComponent<LiftVisual>(record.Id, record.Asset, effect); };
             const auto at = [&](f64 distance, f64 height)
             {
                 const glm::dvec2 point = line.PointAt(distance);
@@ -1186,8 +1209,7 @@ namespace Kestrel::Construction
             {
                 const auto& part = liftParts.get<LiftVisual>(handle);
                 const Record* record = FindPresent(site, part.Id);
-                if (!record || record->Kind != Kind::Lift || record->Asset != part.Asset ||
-                    part.Effect != static_cast<u64>(record->Supports.Num()))
+                if (!record || record->Kind != Kind::Lift || record->Asset != part.Asset || part.Effect != LiftGeometryFingerprint(*record))
                     obsolete.Add(Entity(handle, &scene));
                 else
                     projectedLifts.insert(part.Id);

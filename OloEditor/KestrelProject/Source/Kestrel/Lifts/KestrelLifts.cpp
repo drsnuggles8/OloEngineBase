@@ -40,7 +40,6 @@ namespace Kestrel::Lifts
 
         // 1: lifts, queues, riders on the line, the day's figures (#1743).
         constexpr u32 kSaveVersion = 1;
-        constexpr u32 kMaxLifts = 4'096;
         // A queue or a line longer than this is a malformed save, not a busy lift:
         // above kMaxQueue, and above the riders the fastest demand puts on the
         // longest line (100 000 an hour for its ride of up to 56 hours).
@@ -48,7 +47,6 @@ namespace Kestrel::Lifts
         // The longest carrier interval the schema allows: 1000 m at 0.1 m/s.
         constexpr u32 kMaxIntervalMs = 10'000'000;
         constexpr u32 kMaxRecentMinutes = 60;
-        constexpr u32 kMaxLengthMetres = 20'000;
         constexpr u32 kMaxDemandPerHour = 100'000;
         // Fixed-width fields of one rider, and the minimum of one lift record.
         constexpr u32 kRiderBytes = 8 + 8 + 1;

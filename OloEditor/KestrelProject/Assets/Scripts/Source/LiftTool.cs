@@ -62,9 +62,21 @@ namespace Kestrel
         private Vector3 m_Bottom; // absolute world position
         private bool m_HasTop;
         private Vector3 m_Top;
+        // The pinned towers by distance along the line (what is engineered and sent),
+        // and the same distances in the order they were pinned (what Backspace takes back).
         private readonly List<float> m_Pins = new List<float>();
+        private readonly List<float> m_PinOrder = new List<float>();
         private float m_Margin;
         private readonly List<Entity> m_Ghosts = new List<Entity>();
+
+        // What each preview box should be. A box is queued and exists a frame later,
+        // so the boxes are brought to these every frame, not only when re-quoted.
+        private struct GhostSpec
+        {
+            public Vector3 Center, Size, Rotation;
+            public Vector4 Color;
+        }
+        private readonly List<GhostSpec> m_Specs = new List<GhostSpec>();
 
         // The last native quote and what it was asked for. The engineering samples the whole line and
         // bisects each tower's height, so the tool asks again only when the line, its pins, the raise
@@ -89,6 +101,10 @@ namespace Kestrel
         }
 
         public bool IsActive => m_Selected >= 0 && m_Selected < m_Types.Length;
+        /// <summary>The pinned towers' distances along the line, nearest the bottom station first.</summary>
+        internal IReadOnlyList<float> Pins => m_Pins;
+        /// <summary>How many preview boxes the tool is drawing.</summary>
+        internal int PreviewBoxes => m_Specs.Count;
         /// <summary>The selected lift type's index in <see cref="Types"/>, or -1.</summary>
         public int SelectedIndex => IsActive ? m_Selected : -1;
         public LiftTypeDefinition Selected => IsActive ? m_Types[m_Selected] : null;
@@ -162,16 +178,20 @@ namespace Kestrel
             m_HasBottom = false;
             m_HasTop = false;
             m_Pins.Clear();
+            m_PinOrder.Clear();
             m_Margin = 0;
-            m_QuotedFor = null;
             HideGhosts();
         }
 
         /// <summary>Backspace: the last pinned tower, then the fixed top station, then the bottom station.</summary>
         public void StepBack()
         {
-            if (m_Pins.Count > 0)
-                m_Pins.RemoveAt(m_Pins.Count - 1);
+            if (m_PinOrder.Count > 0)
+            {
+                float latest = m_PinOrder[m_PinOrder.Count - 1];
+                m_PinOrder.RemoveAt(m_PinOrder.Count - 1);
+                m_Pins.Remove(latest);
+            }
             else if (m_HasTop)
                 m_HasTop = false;
             else
@@ -235,6 +255,7 @@ namespace Kestrel
             }
 
             Quote quote = QuoteLine(type, top, worldOrigin, click);
+            ApplyGhosts();
             string refusal = quote.Refusal;
             long cost = quote.Cost;
             float halfWidth = quote.HalfWidth, length = quote.Length, rise = quote.Rise, least = quote.Least;
@@ -248,7 +269,7 @@ namespace Kestrel
                 m_HasBottom = false;
                 m_HasTop = false;
                 m_Pins.Clear();
-                m_QuotedFor = null;
+                m_PinOrder.Clear();
                 HideGhosts();
             }
 
@@ -299,6 +320,7 @@ namespace Kestrel
                 return;
             m_Pins.Add(along);
             m_Pins.Sort();
+            m_PinOrder.Add(along);
         }
 
         private CommandReceipt Submit(LiftTypeDefinition type, Vector3 top, long cost, float halfWidth, ulong terrain, ulong forest)
@@ -334,13 +356,14 @@ namespace Kestrel
         // as straight pieces between their tops; green when the line can be built, red when not.
         private void ShowGhosts(Vector3 worldOrigin, bool valid)
         {
+            m_Specs.Clear();
             var color = valid ? new Vector4(0.04f, 0.92f, 0.29f, 1) : new Vector4(0.95f, 0.02f, 0.06f, 1);
             var tops = new List<Vector3>();
-            int used = 0;
             for (int i = 0; InternalCalls.Construction_GetLiftPreviewSupport(i, out Vector3 pivot, out float height, out float heading); ++i)
             {
                 var local = new Vector3(pivot.X - worldOrigin.X, pivot.Y - worldOrigin.Y, pivot.Z - worldOrigin.Z);
-                Place(used++, new Vector3(local.X, local.Y + height * 0.5f, local.Z), new Vector3(0.8f, height, 0.8f), new Vector3(0, heading, 0), color);
+                m_Specs.Add(new GhostSpec { Center = new Vector3(local.X, local.Y + height * 0.5f, local.Z), Size = new Vector3(0.8f, height, 0.8f),
+                                            Rotation = new Vector3(0, heading, 0), Color = color });
                 tops.Add(new Vector3(local.X, local.Y + height, local.Z));
             }
             for (int i = 1; i < tops.Count; ++i)
@@ -353,35 +376,50 @@ namespace Kestrel
                     continue;
                 // Pitch about X tilts +Z up, then yaw about Y turns it onto the span.
                 var rotation = new Vector3(-(float)Math.Atan2(along.Y, run), (float)Math.Atan2(along.X, along.Z), 0);
-                Place(used++, (from + to) * 0.5f, new Vector3(0.15f, 0.15f, length), rotation, color);
+                m_Specs.Add(new GhostSpec { Center = (from + to) * 0.5f, Size = new Vector3(0.15f, 0.15f, length), Rotation = rotation, Color = color });
             }
-            while (m_Ghosts.Count > used)
+            ApplyGhosts();
+        }
+
+        // Brings the boxes to their specs: queues the missing ones (they exist from the next frame,
+        // when this places and turns them) and destroys the extra ones.
+        private void ApplyGhosts()
+        {
+            for (int i = 0; i < m_Specs.Count; ++i)
+            {
+                GhostSpec spec = m_Specs[i];
+                if (i >= m_Ghosts.Count)
+                {
+                    Entity ghost = Scene.CreateBuildBox("Lift preview", spec.Center, spec.Size, spec.Color, runtimeOwned: true);
+                    if (ghost == null)
+                        break;
+                    m_Ghosts.Add(ghost);
+                    continue;
+                }
+                Entity entity = m_Ghosts[i];
+                var transform = entity.GetComponent<TransformComponent>();
+                if (transform == null)
+                    continue; // still queued
+                entity.Translation = spec.Center;
+                transform.Scale = spec.Size;
+                transform.Rotation = spec.Rotation;
+                var material = entity.GetComponent<MaterialComponent>();
+                if (material != null)
+                    material.AlbedoColor = spec.Color;
+            }
+            while (m_Ghosts.Count > m_Specs.Count)
             {
                 Entity.Destroy(m_Ghosts[m_Ghosts.Count - 1]);
                 m_Ghosts.RemoveAt(m_Ghosts.Count - 1);
             }
         }
 
-        private void Place(int index, Vector3 center, Vector3 size, Vector3 rotation, Vector4 color)
-        {
-            if (index >= m_Ghosts.Count)
-            {
-                // A new box is queued with its place and colour; its turn follows next frame.
-                Entity ghost = Scene.CreateBuildBox("Lift preview", center, size, color, runtimeOwned: true);
-                if (ghost != null)
-                    m_Ghosts.Add(ghost);
-                return;
-            }
-            Entity entity = m_Ghosts[index];
-            entity.Translation = center;
-            var transform = entity.GetComponent<TransformComponent>();
-            transform.Scale = size;
-            transform.Rotation = rotation;
-            entity.GetComponent<MaterialComponent>().AlbedoColor = color;
-        }
-
+        /// <summary>Removes the preview and forgets the quote it showed, so the next frame quotes and
+        /// draws again even at the same point.</summary>
         public void HideGhosts()
         {
+            m_Specs.Clear();
+            m_QuotedFor = null;
             foreach (Entity ghost in m_Ghosts)
                 Entity.Destroy(ghost);
             m_Ghosts.Clear();

@@ -391,6 +391,159 @@ namespace Kestrel::Tests
         EXPECT_EQ(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::NotBuilt));
     }
 
+    // A plain aerial type for the engineering's own tests.
+    LL::Geometry PlainChair()
+    {
+        LL::Geometry chair;
+        chair.Aerial = true;
+        chair.MaxGradient = 1.0;
+        chair.MinSpan = 20.0;
+        chair.MaxSpan = 200.0;
+        chair.StationRopeHeight = 5.0;
+        chair.MinTowerHeight = 6.0;
+        chair.MaxTowerHeight = 18.0;
+        chair.MinClearance = 4.5;
+        chair.MaxClearance = 30.0;
+        chair.Catenary = 900.0;
+        chair.MaxTowerSlope = 0.7;
+        chair.CorridorHalfWidth = 3.0;
+        chair.Name = OloEngine::FString("Test chair");
+        return chair;
+    }
+
+    std::optional<f64> Flat(glm::dvec2)
+    {
+        return 50.0;
+    }
+
+    // Ground that bends between every two samples: flat at each 2.5 m sample,
+    // crests 1.25 m high halfway between them. The midpoint reading sees each
+    // crest, so a line whose rope clears the samples by 5 m but the crests by only
+    // 3.75 m is refused; flat ground under the same line is a control.
+    TEST(KestrelLiftLine, GroundBendingBetweenSamplesIsBounded)
+    {
+        const LL::Geometry chair = PlainChair();
+        const TerrainProfile::HeightQuery crests = [](glm::dvec2 point) -> std::optional<f64>
+        {
+            const f64 phase = std::fmod(point.y, LL::kProfileStep) / LL::kProfileStep;
+            return 50.0 + 1.25 * (1.0 - std::abs(2.0 * phase - 1.0));
+        };
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 20.0f) };
+        const auto refused = LL::Engineer(chair, points, 0.0, crests, {});
+        EXPECT_EQ(refused.Kind, LL::Refusal::Clearance) << refused.Reason;
+        EXPECT_TRUE(LL::Engineer(chair, points, 0.0, Flat, {}).Accepted()) << "flat ground under the same line is buildable";
+    }
+
+    // A span with no ground sample between its supports is still checked: a
+    // slack rope over a 2.5 m flat span sags 0.08 m from its stations' 1 m, below
+    // a 0.95 m minimum; a taut one sags under a millimetre and keeps it.
+    TEST(KestrelLiftLine, ASpanWithoutInteriorSamplesIsChecked)
+    {
+        LL::Geometry tow = PlainChair();
+        tow.Aerial = false;
+        tow.MinSpan = 2.0;
+        tow.StationRopeHeight = 1.0;
+        tow.MinClearance = 0.95;
+        tow.MaxClearance = 3.0;
+        tow.MinTowerHeight = 1.0;
+        tow.MaxTowerHeight = 2.0;
+        tow.Catenary = 10.0;
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 2.5f) };
+        EXPECT_EQ(LL::Engineer(tow, points, 0.0, Flat, {}).Kind, LL::Refusal::Clearance) << "a slack rope dips below 0.95 m at mid-span";
+        tow.Catenary = 1'000.0;
+        EXPECT_TRUE(LL::Engineer(tow, points, 0.0, Flat, {}).Accepted()) << "a taut rope keeps the clearance";
+    }
+
+    // A pinned tower on a line too short for a profile sample between its
+    // stations still gets its own sample.
+    TEST(KestrelLiftLine, APinOnAShortLineStandsOnItsOwnSample)
+    {
+        LL::Geometry tow = PlainChair();
+        tow.MinSpan = 1.0;
+        tow.Catenary = 100'000.0;
+        const std::array<glm::vec2, 3> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 1.0f), glm::vec2(0.0f, 2.0f) };
+        const auto result = LL::Engineer(tow, points, 0.0, Flat, {});
+        ASSERT_TRUE(result.Accepted()) << result.Reason;
+        ASSERT_EQ(result.Line.TowerCount(), 1u);
+        EXPECT_NEAR(result.Line.Supports[1].Distance, 1.0, 1.0e-9);
+    }
+
+    // The raise applies to towers: a line that needs none is not refused for it.
+    TEST(KestrelLiftLine, ARaiseALineDoesNotNeedIsNoRefusal)
+    {
+        LL::Geometry tow = PlainChair();
+        tow.MaxTowerHeight = 7.0; // 6 + 2 m raise is above it
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 30.0f) };
+        const auto direct = LL::Engineer(tow, points, 2.0, Flat, {});
+        EXPECT_TRUE(direct.Accepted()) << direct.Reason;
+        EXPECT_EQ(direct.Line.TowerCount(), 0u);
+        const std::array<glm::vec2, 2> longer{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 300.0f) };
+        const auto raised = LL::Engineer(tow, longer, 2.0, Flat, {});
+        EXPECT_EQ(raised.Kind, LL::Refusal::Clearance) << "a line that needs a tower cannot raise it past the tallest";
+        EXPECT_NE(raised.Reason.find("cannot be raised"), std::string::npos) << raised.Reason;
+    }
+
+    // The greedy layout's dead end is not the last word: with spans of 20 to
+    // 25 m, a 62.5 m line has no room after a first 25 m span, but 20 + 20 + 22.5
+    // works.
+    TEST(KestrelLiftLine, TheSearchBacktracksFromTheGreedyDeadEnd)
+    {
+        LL::Geometry tow = PlainChair();
+        tow.MaxSpan = 25.0;
+        tow.Catenary = 100'000.0;
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 62.5f) };
+        const auto result = LL::Engineer(tow, points, 0.0, Flat, {});
+        ASSERT_TRUE(result.Accepted()) << result.Reason;
+        for (i32 i = 1; i < result.Line.Supports.Num(); ++i)
+        {
+            const f64 span = result.Line.Supports[i].Distance - result.Line.Supports[i - 1].Distance;
+            EXPECT_GE(span, 20.0 - 1.0e-9);
+            EXPECT_LE(span, 25.0 + 1.0e-9);
+        }
+    }
+
+    // A line within the map's 20 km but longer than 20 km on the ground cannot
+    // be registered as a lift: the engineering refuses it first.
+    TEST(KestrelLiftLine, TheLengthOnTheGroundIsLimited)
+    {
+        LL::Geometry chair = PlainChair();
+        chair.MaxGradient = 3.0;
+        const TerrainProfile::HeightQuery ramp = [](glm::dvec2 point) -> std::optional<f64>
+        { return 700.0 * point.y / 19'990.0; };
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 19'990.0f) };
+        const auto result = LL::Engineer(chair, points, 0.0, ramp, {});
+        EXPECT_EQ(result.Kind, LL::Refusal::Shape);
+        EXPECT_NE(result.Reason.find("on the ground"), std::string::npos) << result.Reason;
+    }
+
+    // Bands that come within reach where no crossing sample lands: the gap
+    // cannot be measured, so the crossing is refused, not waved through.
+    TEST(KestrelLiftLine, ACrossingTheCheckCannotMeasureIsRefused)
+    {
+        LL::Geometry narrow = PlainChair();
+        narrow.CorridorHalfWidth = 0.05;
+        narrow.CarrierDrop = 0.0;
+        narrow.SwingRadians = 0.0;
+        const auto layout = [](glm::dvec2 bottom, glm::dvec2 top)
+        {
+            LL::Layout line;
+            line.Bottom = bottom;
+            line.Top = top;
+            line.Horizontal = glm::length(top - bottom);
+            line.Length = line.Horizontal;
+            line.Supports.Add({ 0.0, 50.0, 40.0, false });
+            line.Supports.Add({ line.Horizontal, 50.0, 40.0, false });
+            return line;
+        };
+        // A runs along z through x = 0, sampled every 0.5 m from z = -100; B runs
+        // along x at z = 0.25, so A's samples at z = 0 and 0.5 lie 0.25 m from it.
+        const LL::Layout a = layout({ 0.0, -100.0 }, { 0.0, 100.0 });
+        const LL::Layout b = layout({ -100.0, 0.25 }, { 100.0, 0.25 });
+        const auto reason = LL::CheckCrossing({ &a, &narrow, 0.05 }, { &b, &narrow, 0.05 }, "the other", Flat);
+        ASSERT_TRUE(reason.has_value());
+        EXPECT_NE(reason->find("too narrowly"), std::string::npos) << *reason;
+    }
+
     // The tower height search keeps a downhill span within an aerial lift's
     // gradient: there a taller end tower makes the span flatter, so the lowest
     // tower that keeps the clearance is not always the one to stand.
@@ -453,6 +606,19 @@ namespace Kestrel::Tests
         EXPECT_FALSE(receipt.Accepted);
         EXPECT_NE(receipt.Reason.find("A lift line in the piste network follows this lift"), std::string::npos) << receipt.Reason;
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+    }
+
+    // An operated lift keeps its ID after its segment leaves the network: the next
+    // line the tool builds takes an ID neither has, instead of failing for ever.
+    TEST_F(KestrelLiftTool, ANewLineAvoidsARetainedLiftsId)
+    {
+        StartSite(*m_Scene, false);
+        const auto first = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 20 }, { 60, 220 } }));
+        Apply(*m_Scene, N::kRemove, N::Removal{ first.Segment, N::ElementKind::Segment });
+        ASSERT_NE(Lifts::FindLift(*Lifts::Find(*m_Scene), first.Segment), nullptr) << "the operated lift stays";
+        const auto second = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 160, 20 }, { 160, 220 } }));
+        EXPECT_GT(second.Segment, first.Segment);
+        EXPECT_NE(Lifts::FindLift(*Lifts::Find(*m_Scene), second.Segment), nullptr);
     }
 
     // Acceptance: the stations appear as nodes in the piste network, bound to the

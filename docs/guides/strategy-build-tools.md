@@ -27,7 +27,7 @@ valid line submits `Kestrel.BuildLift`, which builds the lift's construction rec
 and its segment in the piste network and the operated lift in one transaction; an invalid line is
 never sent. Shift+click fixes the top station instead, then each Shift+click pins a tower where the
 cursor meets the line (up to four) and a plain click builds; ] and [ raise and lower every tower a
-metre; Backspace takes back the last pin, then the top station, then the bottom station; Esc puts the
+metre; Backspace takes back the latest pin, then the top station, then the bottom station; Esc puts the
 tool away. The built lift follows the same lifecycle as a building (Ctrl+T, Ctrl+G, Ctrl+Z before
 opening, Ctrl+Delete after). The preview and the built lift are drawn as stand-in boxes for the
 stations, towers and rope until #1744 draws the models. The contract, the refusals and the crossing

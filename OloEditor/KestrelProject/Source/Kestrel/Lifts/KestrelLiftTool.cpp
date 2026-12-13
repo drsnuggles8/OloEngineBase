@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <span>
 #include <string>
@@ -59,6 +60,10 @@ namespace Kestrel::LiftTool
             edit.Line.Capacity = static_cast<u32>(std::clamp(carriers * machine.CarrierCapacity, 1.0, static_cast<f64>(std::numeric_limits<u32>::max())));
             edit.Line.ConstructionObject = record;
             PisteNetwork::AssignLiftLineIds(PisteNetwork::Find(scene), edit);
+            // An operated lift keeps its ID after its segment is removed: the new
+            // segment takes an ID no lift has either (a lift's ID is its segment's).
+            if (const auto* lifts = Lifts::Find(scene); lifts && !lifts->Operated.IsEmpty() && lifts->Operated.Last().Id >= edit.Line.Key)
+                edit.Line.Key = lifts->Operated.Last().Id + 1;
             return edit;
         }
 
@@ -82,6 +87,9 @@ namespace Kestrel::LiftTool
             const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
             if (!machine)
                 return Verdict::Refuse("This lift type's machine is unavailable.");
+            // The registration's own limit, before anything is paid for.
+            if (const auto* lifts = Lifts::Find(scene); lifts && lifts->Operated.Num() >= static_cast<i32>(Lifts::kMaxLifts))
+                return Verdict::Refuse(std::format("A world operates at most {} lifts.", Lifts::kMaxLifts));
             // The network edit as it will be made, its binding left out: the record
             // does not exist until the placement.
             const auto edit = EditFor(scene, command, *machine, 0, 1);

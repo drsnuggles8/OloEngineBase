@@ -18,31 +18,36 @@ reason, and builds the record, the stations in the network and the operated lift
 
 ## The engineering
 
-The ground is sampled every 2.5 m along the line (the engine's `TerrainProfile::SampleLine`, reading the
-construction ground: the parcel's pinned height field plus every present grading). The rope between two
-supports hangs as a catenary (the engine's `Catenary`) of the type's `CatenaryMetres` when loaded, and is
-at most the straight chord between them when empty.
+The ground is sampled along the line (the engine's `TerrainProfile::SampleLine`, reading the construction
+ground: the parcel's pinned height field plus every present grading) every 2.5 m, at every pinned tower,
+and wherever the line crosses a cell line of the height field. Between two samples the bilinear ground is
+then one quadratic, whose largest departure from the straight line between them is its departure at the
+midpoint, which is read too. The rope between two supports hangs as a catenary (the engine's `Catenary`)
+of the type's `CatenaryMetres` when loaded, and is the straight chord between them when empty.
 
-- **Supports.** Greedily from the bottom station: each next support is the farthest sample within
+- **Supports.** From the bottom station, each next support is the farthest sample within
   `MaxSpanMetres` (and at least `MinSpanMetres` on, and at least `MinSpanMetres` short of the next pinned
-  tower or the top station) where a tower may stand and some tower height works. A tower may stand where
-  the ground over ±5 m is no steeper than `MaxTowerSlopePercent` and not under another lift's swept band.
+  tower or the top station) where a tower may stand and some tower height works; where that leads to a
+  dead end, the search backs up and tries nearer supports, remembering the dead ends (a stated budget of
+  400,000 span checks ends it with a reason). A tower may stand where the ground over ±5 m is no steeper
+  than `MaxTowerSlopePercent` and not under another lift's swept band.
 - **Tower height.** The lowest height, in 0.5 m steps from `MinTowerHeightMetres` (raised by the
-  player's margin) to `MaxTowerHeightMetres` (and never above `MaxRopeClearanceMetres`), at which the
-  loaded rope stays at least `MinRopeClearanceMetres` above every sample between the two supports and the
-  empty rope at most `MaxRopeClearanceMetres` above it. A taller tower raises the whole span, so the
-  search bisects on the clearance; an aerial span that is then too steep tries taller towers in turn
-  (a downhill span gets flatter as its end tower grows).
+  player's margin, which a line needing no tower ignores) to `MaxTowerHeightMetres` (and never above
+  `MaxRopeClearanceMetres`), at which the loaded rope stays at least `MinRopeClearanceMetres` and the empty
+  rope at most `MaxRopeClearanceMetres` above the ground over every interval between two samples,
+  including those next to a support: the bound is the lower end's clearance less the interval's crest and
+  the rope's own sag below its chord there (interval² × the catenary's largest curvature on the span / 8),
+  so a span with no sample inside it is checked too. A taller tower raises the whole span, so the search
+  bisects on the clearance; an aerial span that is then too steep tries taller towers in turn (a downhill
+  span gets flatter as its end tower grows).
 - **Stations** carry the rope `StationRopeHeightMetres` above the ground.
-- **Between samples.** A height field bends between its own cells, so the ground can bend between two
-  samples. Each sample carries an allowance for one bend on either side, estimated from the neighbouring
-  intervals' slopes (a crest stands at most (slope before − slope after) × 2.5 m / 4 above the straight
-  line between two samples, a hollow lies below it by the reverse), and for the rope's own curve
-  between samples (2.5² / (8 × `CatenaryMetres`)). The clearance then holds everywhere along the line,
-  unless the ground bends more than once within 2.5 m. The ridge test checks it every 0.25 m.
+- **Guarantee.** With the cell crossings as samples, the bounds hold everywhere along the line for the
+  bilinear construction ground. The ridge test checks it every 0.25 m; ground that bends between every
+  two samples is refused for its crests (`GroundBendingBetweenSamplesIsBounded`).
 - **Determinism.** The catenary and the swing use the engine's `PortableMath` (series built from
   correctly rounded IEEE operations), so the supports are the same bits on Windows and Linux; they are
   authoritative state. One verified read of the parcel serves the whole line (`WithGroundHeights`).
+- **Length.** A line is at most 20 km on the map and on the ground (an operated lift's limit).
 
 The record stores the supports (distance along the line, the ground under each and the rope's height
 above it, `Record::Supports`), and every later check, the save, the digest and the drawing read them, so
@@ -81,10 +86,13 @@ conservative:
 - two surface lifts never cross;
 - no station of either line stands in the other's reach, no tower of the new line stands in the other's
   band (the engineering avoids it) and the new line passes over no tower of the other;
-- over the whole stretch where the bands overlap, the line whose loaded rope runs higher is the upper
-  one; the upper line's lowest loaded carrier (aerial: the loaded rope less `CarrierDropMetres`) must clear
-  the lower line's highest point (the empty rope, or a surface lift's riders `CarrierDropMetres` above the
-  ground) by the larger of the two types' `CrossingClearanceMetres`.
+- over the whole stretch where the bands overlap, sampled every 0.5 m and bounded between samples (the
+  loaded rope's own sag there, the ground's midpoint departure under a surface lift's riders), the line
+  whose loaded rope runs higher is the upper one; the upper line's lowest loaded carrier (aerial: the
+  loaded rope less `CarrierDropMetres`) must clear the lower line's highest point (the empty rope, or a
+  surface lift's riders `CarrierDropMetres` above the ground) by the larger of the two types'
+  `CrossingClearanceMetres`;
+- bands that come within reach where no sample lands cannot be measured, and the crossing is refused.
 
 The reason says by how much it misses ("with 1.8 m between the upper line's carriers and the lower line;
 a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers are how a player makes
@@ -104,12 +112,13 @@ it lies on). Its apply, all or nothing:
 
 1. places the lift-kind construction record, engineered and paid (red);
 2. registers its two stations as lift-station nodes and the line as a directed lift segment from the
-   bottom to the top, all bound to the record, with the next free node and segment IDs
-   (`PisteNetwork::AddLiftLine`); the segment's travel time is the ride, its capacity the riders the line
+   bottom to the top, all bound to the record, with the next free node and segment IDs, a segment ID
+   no operated lift keeps either (`PisteNetwork::AddLiftLine`); the segment's travel time is the ride, its capacity the riders the line
    holds at once;
 3. registers the operated lift on that segment with the line's length and rise (`Kestrel.RegisterLift`).
 
-A refused step takes back the earlier ones. `Kestrel.PlaceConstruction` still places a lift-kind record
+A refused step takes back the earlier ones; the preview and the command's validation already refuse what
+the registration would (the 4,096-lift limit, a line over 20 km on the ground). `Kestrel.PlaceConstruction` still places a lift-kind record
 alone (engineered and checked the same way), for a fixture that binds its own network. A paid
 replacement (`Kestrel.ModifyConstruction`) of a lift-kind record that a lift segment of the network
 follows is refused: its stations stand at the old line's ends ("A lift line in the piste network
@@ -141,7 +150,7 @@ submits, and every 30 frames otherwise, since the engineering samples the whole 
 `KestrelLiftTool.APreviewQuoteOfALongLineIsRecorded` records the time of one quote of a 3 km double chair.
 A second click on a valid line submits `Kestrel.BuildLift`; an invalid one is never sent. **Shift+click** fixes the top station instead; then each Shift+click pins a
 tower where the cursor meets the line (up to four), and a plain click builds. **]** and **[** raise
-and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the last pin, then the fixed top station, then
+and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the latest pin, then the fixed top station, then
 the bottom station; **Escape** puts the tool away. The preview and the built lift are drawn as stand-in
 boxes (stations, towers, rope pieces) until #1744.
 

@@ -4,13 +4,14 @@
 // engineering, the line's refusals and the 3D crossing check (AUD-23).
 //
 // A line runs straight from its bottom station to its top station. The
-// engineering samples the ground every kProfileStep metres along it, then puts
-// supports (the two stations and the towers between them) where the rope, hanging
-// as a catenary under load between them, keeps the type's clearance: greedily,
-// each next support as far on as the type's spans allow, each tower the lowest
-// height that keeps the loaded rope at least MinRopeClearanceMetres above the
-// ground, without the empty rope rising more than MaxRopeClearanceMetres above
-// it. C-03's optional fine-tuning: the player may pin towers at chosen points on
+// engineering samples the ground every kProfileStep metres along it and at every
+// cell crossing of the height field, then puts supports (the two stations and the
+// towers between them) where the rope, hanging as a catenary under load between
+// them, keeps the type's clearance over every interval between samples: each next
+// support as far on as the type's spans allow (backing up from a dead end), each
+// tower the lowest height that keeps the loaded rope at least
+// MinRopeClearanceMetres above the ground, without the empty rope rising more
+// than MaxRopeClearanceMetres above it. C-03's optional fine-tuning: the player may pin towers at chosen points on
 // the line (the engineering stands a tower there and fills the rest), and raise
 // every tower by a margin, to carry the rope higher over another lift.
 //
@@ -56,7 +57,7 @@ namespace Kestrel::LiftLine
     inline constexpr f64 kTowerHeightStep = 0.5;
     // The most the player may raise every tower above the type's lowest.
     inline constexpr f32 kMaxClearanceMargin = 30.0f;
-    // The longest line the engineering samples (8192 samples).
+    // The longest line, on the map and on the ground (an operated lift's limit).
     inline constexpr f64 kMaxLineMetres = 20'000.0;
 
     // A LiftType's engineering fields, as ratios and metres.
@@ -158,11 +159,19 @@ namespace Kestrel::LiftLine
     // Whether a tower may not stand at a point on the map (under another lift).
     using Blocked = std::function<bool(glm::dvec2)>;
 
+    // Adds to `distances` the horizontal distances from `from` along the line to
+    // `to` where the ground's height field changes cell: between two of them the
+    // ground is one bilinear patch, so the engineering's bound between samples is
+    // exact (KestrelLiftLine.cpp, Interval).
+    using Breaks = std::function<void(glm::dvec2 from, glm::dvec2 to, OloEngine::TArray<f64>& distances)>;
+
     // Engineers a line from `points` (bottom station, any pinned towers, top
     // station) with every tower at least `margin` metres above the type's lowest
-    // tower. `ground` is the authoritative ground; `blocked` may be empty.
+    // tower. `ground` is the authoritative ground; `blocked` and `breaks` may be
+    // empty (without breaks, the bound between samples is a midpoint reading,
+    // not a proof).
     [[nodiscard]] Result Engineer(const Geometry& geometry, std::span<const glm::vec2> points, f64 margin,
-                                  const OloEngine::TerrainProfile::HeightQuery& ground, const Blocked& blocked);
+                                  const OloEngine::TerrainProfile::HeightQuery& ground, const Blocked& blocked, const Breaks& breaks = {});
 
     // The rope's height (world) at a distance along an engineered line: loaded
     // hangs as the type's catenary, empty is the straight chord between the two
