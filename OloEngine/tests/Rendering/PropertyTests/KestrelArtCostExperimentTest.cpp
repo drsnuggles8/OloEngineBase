@@ -35,7 +35,6 @@
 #include "OloEngine/Renderer/Benchmark/BenchmarkCapture.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
-#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -81,8 +80,12 @@ namespace OloEngine::Tests
         // #1733's strategy views (Benchmarks/mountain.yaml): 70 degree field of view, the
         // distances to the station pivot, the pitches; and a close look at the nearest model.
         constexpr Pose kPoses[] = {
-            { "station", 50.0f, 60.0f }, { "slope", 250.0f, 60.0f }, { "valley", 1000.0f, 60.0f },
-            { "ridge", 4000.0f, 30.0f }, { "massif", 8000.0f, 84.693f }, { "close", 14.0f, 18.0f },
+            { "station", 50.0f, 60.0f },
+            { "slope", 250.0f, 60.0f },
+            { "valley", 1000.0f, 60.0f },
+            { "ridge", 4000.0f, 30.0f },
+            { "massif", 8000.0f, 84.693f },
+            { "close", 14.0f, 18.0f },
         };
 
         fs::path KestrelDir()
@@ -134,7 +137,8 @@ namespace OloEngine::Tests
 
         void WriteFrame(const std::string& name, std::vector<u8> rgba, u32 w, u32 h)
         {
-            if (RHI::RenderTargetRowsAreBottomUp())
+            // ReadbackComposite returns rows bottom-up in both processes (checked by looking at
+            // the GL and Vulkan PNGs; DogPlayEvidenceTest flips the same way): turn them over.
             {
                 for (u32 y = 0; y < h / 2; ++y)
                     std::swap_ranges(rgba.begin() + static_cast<std::ptrdiff_t>(y) * w * 4, rgba.begin() + static_cast<std::ptrdiff_t>(y + 1) * w * 4,
@@ -309,9 +313,7 @@ namespace OloEngine::Tests
                     top += fmt::format("{} {:.2f}  ", s.Passes[i].first, s.Passes[i].second);
             }
             std::cout << "    passes: " << top << "\n";
-            return Json{ { "passes", passes }, { "arm", arm },          { "repeat", repeat },           { "pose", pose.Id },
-                         { "gpuMedianMs", s.MedianMs }, { "gpuP95Ms", s.P95Ms },        { "validFrames", s.ValidFrames },
-                         { "gpuResidentBytes", s.GpuResidentBytes }, { "drawCalls", s.DrawCalls } };
+            return Json{ { "passes", passes }, { "arm", arm }, { "repeat", repeat }, { "pose", pose.Id }, { "gpuMedianMs", s.MedianMs }, { "gpuP95Ms", s.P95Ms }, { "validFrames", s.ValidFrames }, { "gpuResidentBytes", s.GpuResidentBytes }, { "drawCalls", s.DrawCalls } };
         }
 
         void Save(const std::string& study, const Json& rows)
@@ -362,8 +364,7 @@ namespace OloEngine::Tests
             u32 Huts;
             bool Virtual;
         };
-        const std::vector<Arm> arms = { { "Control", 0, false }, { "AutoLod50", 50, false }, { "Virtual50", 50, true },
-                                        { "AutoLod200", 200, false }, { "Virtual200", 200, true } };
+        const std::vector<Arm> arms = { { "Control", 0, false }, { "AutoLod50", 50, false }, { "Virtual50", 50, true }, { "AutoLod200", 200, false }, { "Virtual200", 200, true } };
         // OLO_KESTREL_ART_COST_ARMS=Virtual50,AutoLod200 runs only those arms, in that order, once.
         std::vector<Arm> chosen = arms;
         u32 repeats = kRepeats;
@@ -403,7 +404,7 @@ namespace OloEngine::Tests
                         std::vector<u8> frame;
                         u32 w = 0, h = 0;
                         if (ReadbackComposite(frame, w, h))
-                            WriteFrame(TestRenderBackend::EvidenceName("KestrelArtCost_" + arm.Name) + "_Deferred_close", frame, w, h);
+                            WriteFrame(TestRenderBackend::EvidenceName("KestrelArtCost_" + arm.Name) + "Deferred_close", frame, w, h);
                     }
                 }
             }

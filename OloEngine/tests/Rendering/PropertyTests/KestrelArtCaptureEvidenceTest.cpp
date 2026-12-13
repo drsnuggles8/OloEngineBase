@@ -21,7 +21,6 @@
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
-#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Vertex.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -68,10 +67,11 @@ namespace OloEngine::Tests
             return out;
         }
 
-        // The composite as an image: top row first, whichever way the backend stores rows.
+        // The composite as an image, top row first.
         void WriteEvidence(const std::string& name, std::vector<u8> rgba, u32 w, u32 h)
         {
-            if (RHI::RenderTargetRowsAreBottomUp())
+            // ReadbackComposite returns rows bottom-up in both processes (checked by looking at
+            // the GL and Vulkan PNGs; DogPlayEvidenceTest flips the same way): turn them over.
             {
                 for (u32 y = 0; y < h / 2; ++y)
                     std::swap_ranges(rgba.begin() + static_cast<std::ptrdiff_t>(y) * w * 4, rgba.begin() + static_cast<std::ptrdiff_t>(y + 1) * w * 4,
@@ -292,7 +292,7 @@ namespace OloEngine::Tests
             {
                 Aim(centre, pose.Distance, pose.Pitch, pose.Yaw);
                 references.push_back(Capture());
-                WriteEvidence(TestRenderBackend::EvidenceName("KestrelArtOff_" + Tidy(name)) + "_Forward_" + pose.Name, references.back(), kWidth, kHeight);
+                WriteEvidence(TestRenderBackend::EvidenceName("KestrelArtOff_" + Tidy(name)) + "Forward_" + pose.Name, references.back(), kWidth, kHeight);
             }
 
             Entity subject = GetScene().CreateEntity(name);
@@ -307,7 +307,7 @@ namespace OloEngine::Tests
                 const std::vector<u8> frame = Capture();
                 const sizet covered = Coverage(frame, references[i]);
                 EXPECT_GE(covered, pose.MinPixels) << pose.Name << ": the asset covers too few pixels";
-                WriteEvidence(TestRenderBackend::EvidenceName("KestrelArt_" + Tidy(name)) + "_Forward_" + pose.Name, frame, kWidth, kHeight);
+                WriteEvidence(TestRenderBackend::EvidenceName("KestrelArt_" + Tidy(name)) + "Forward_" + pose.Name, frame, kWidth, kHeight);
             }
 
             // The first turntable angle on the other two render paths.
@@ -318,7 +318,7 @@ namespace OloEngine::Tests
                 Aim(centre, poses[0].Distance, poses[0].Pitch, poses[0].Yaw);
                 const std::vector<u8> frame = Capture();
                 EXPECT_GE(Coverage(frame, references[0]), poses[0].MinPixels / 2) << pathName;
-                WriteEvidence(TestRenderBackend::EvidenceName("KestrelArt_" + Tidy(name)) + "_" + pathName + "_Turntable0", frame, kWidth, kHeight);
+                WriteEvidence(TestRenderBackend::EvidenceName("KestrelArt_" + Tidy(name)) + pathName + "_Turntable0", frame, kWidth, kHeight);
             }
             Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
             Renderer3D::ApplyRendererSettings();
