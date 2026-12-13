@@ -419,6 +419,11 @@ def canonicalize(descriptor: Path) -> None:
         count = acc["count"]
         return start, np.frombuffer(bytes(blob[start : start + count * width * dtype.itemsize]), dtype=dtype).reshape(count, width).copy()
 
+    # Permuting in place is only safe when no accessor is shared and nothing else indexes the
+    # vertices: refuse rather than corrupt (the generators never emit either).
+    used = [i for mesh in doc["meshes"] for prim in mesh["primitives"] for i in [*prim["attributes"].values(), prim["indices"]]]
+    if len(used) != len(set(used)) or any("targets" in prim for mesh in doc["meshes"] for prim in mesh["primitives"]):
+        raise ValueError(f"{descriptor.name}: shared accessors or morph targets; canonicalize() would corrupt them")
     for mesh in doc["meshes"]:
         for prim in mesh["primitives"]:
             attrs = {name: view(index) for name, index in sorted(prim["attributes"].items())}

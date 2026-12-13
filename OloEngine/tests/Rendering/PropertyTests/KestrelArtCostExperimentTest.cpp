@@ -90,11 +90,14 @@ namespace OloEngine::Tests
             { "close", 14.0f, 18.0f },
         };
 
-        // Asked for by name: the environment variable, or a gtest filter that names the suite
-        // (a plain whole-suite run never does).
+        // Asked for by name: the environment variable, or a gtest filter whose POSITIVE patterns
+        // name the suite (a whole-suite run never does, and "*-KestrelArtCost.*" excludes it).
         bool Requested()
         {
-            return std::getenv("OLO_KESTREL_ART_COST") || ::testing::GTEST_FLAG(filter).find("KestrelArtCost") != std::string::npos;
+            if (std::getenv("OLO_KESTREL_ART_COST"))
+                return true;
+            const std::string filter = ::testing::GTEST_FLAG(filter);
+            return filter.substr(0, filter.find('-')).find("KestrelArtCost") != std::string::npos;
         }
 
         fs::path KestrelDir()

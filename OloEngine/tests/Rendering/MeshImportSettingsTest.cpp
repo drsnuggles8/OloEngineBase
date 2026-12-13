@@ -95,5 +95,7 @@ namespace
         EXPECT_TRUE(ModelTexturePath::Resolve(model, "Textures/a.png", fs::path(), reason).has_value()) << reason;
         EXPECT_FALSE(ModelTexturePath::Resolve(model, "../a.png", fs::path(), reason).has_value());
         EXPECT_FALSE(ModelTexturePath::Resolve(model, "Textures/../../a.png", project, reason).has_value()) << "an escape hidden mid-path";
+        // Opened by bare file name ("cube.obj"): the model's folder is the working directory.
+        EXPECT_TRUE(ModelTexturePath::Resolve(fs::path(), "cube.png", fs::path(), reason).has_value()) << reason;
     }
 } // namespace

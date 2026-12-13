@@ -39,14 +39,16 @@ namespace OloEngine::ModelTexturePath
             reason = "absolute texture path";
             return std::nullopt;
         }
+        // A model opened by bare file name has an empty directory: its folder is the working one.
+        const std::filesystem::path folder = modelDirectory.empty() ? std::filesystem::path(".") : modelDirectory;
         std::error_code ec;
-        const std::filesystem::path resolved = std::filesystem::weakly_canonical(modelDirectory / reference, ec);
+        const std::filesystem::path resolved = std::filesystem::weakly_canonical(folder / reference, ec);
         if (ec)
         {
             reason = "texture path cannot be resolved: " + ec.message();
             return std::nullopt;
         }
-        if (IsInside(resolved, modelDirectory) || IsInside(resolved, projectAssets))
+        if (IsInside(resolved, folder) || IsInside(resolved, projectAssets))
             return resolved;
         reason = "texture path outside the model's folder" + (projectAssets.empty() ? std::string() : " and " + projectAssets.generic_string());
         return std::nullopt;

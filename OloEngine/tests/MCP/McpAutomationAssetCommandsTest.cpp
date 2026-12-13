@@ -599,7 +599,8 @@ namespace OloEngine::Automation::Tests
         EXPECT_FLOAT_EQ(*loaded.MaxStepError, 0.25f);
         EXPECT_EQ(loaded.MinTriangleCount, std::optional<u32>(64u));
 
-        for (const Json& settings : { Json{ { "Format", "BC7" } }, Json{ { "MaxStepError", -1 } }, Json{ { "PruneIslands", "yes" } } })
+        for (const Json& settings : { Json{ { "Format", "BC7" } }, Json{ { "MaxStepError", -1 } }, Json{ { "PruneIslands", "yes" } },
+                                      Json{ { "MaxStepError", 1e-50 } }, Json{ { "MaxStepError", 1e39 } }, Json{ { "MinTriangleCount", 5000000000LL } } })
         {
             const auto refused = Call("olo_asset_import_settings", Json{ { "path", "Assets/Models/Hut.gltf" }, { "settings", settings } });
             EXPECT_TRUE(refused.Result.IsError) << settings.dump();

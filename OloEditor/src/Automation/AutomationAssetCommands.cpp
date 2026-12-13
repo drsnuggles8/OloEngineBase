@@ -14,6 +14,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/MaterialAsset.h"
 #include "OloEngine/Renderer/MeshImportSettings.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/TextureImportSettings.h"
@@ -25,6 +26,7 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <exception>
@@ -1427,8 +1429,9 @@ namespace OloEngine::Automation
             {
                 if (value.is_null())
                     settings.MaxStepError.reset();
-                else if (value.is_number() && std::isfinite(value.get<f64>()) && value.get<f64>() > 0.0)
-                    settings.MaxStepError = value.get<f32>();
+                else if (value.is_number() && std::isfinite(value.get<f64>()) && value.get<f64>() > 0.0 &&
+                         value.get<f64>() <= static_cast<f64>(std::numeric_limits<f32>::max()) && value.get<f32>() > 0.0f)
+                    settings.MaxStepError = value.get<f32>(); // checked as an f32: what the sidecar stores
                 else
                     return "MaxStepError must be a finite positive number, or null for the process default.";
                 return {};
@@ -1437,10 +1440,11 @@ namespace OloEngine::Automation
             {
                 if (value.is_null())
                     settings.MinTriangleCount.reset();
-                else if (value.is_number_unsigned() || (value.is_number_integer() && value.get<i64>() >= 0))
-                    settings.MinTriangleCount = value.get<u32>();
+                else if (value.is_number_integer() && value.get<f64>() >= 0.0 &&
+                         value.get<f64>() <= static_cast<f64>(std::numeric_limits<u32>::max()))
+                    settings.MinTriangleCount = static_cast<u32>(value.get<u64>());
                 else
-                    return "MinTriangleCount must be a non-negative integer, or null for the process default.";
+                    return "MinTriangleCount must be an integer from 0 to 4294967295, or null for the process default.";
                 return {};
             }
             return "Unknown import setting '" + key + "'. A model's settings are AutoLOD, PruneIslands, MaxStepError and MinTriangleCount.";
@@ -1448,7 +1452,7 @@ namespace OloEngine::Automation
 
         // A model's saved auto-LOD settings (#1930): the same read/merge contract as a texture's,
         // over MeshImportSettings, which ModelImporter::EnsureAutoLODGroup applies.
-        AutomationResult MeshImportSettingsCommand(const ProjectView& project, const AssetTarget& target, const Json& args)
+        AutomationResult MeshImportSettingsCommand(IAutomationHost& host, const ProjectView& project, const AssetTarget& target, const Json& args)
         {
             const std::filesystem::path sidecar(MeshImport::SidecarPathFor(target.AbsolutePath.generic_string()));
             FileContents existing;
@@ -1496,6 +1500,17 @@ namespace OloEngine::Automation
                 {
                     return AutomationResult::Error(std::string("Cannot write import settings: ") + error.what());
                 }
+                // A loaded MeshSource carries the settings it was imported with; give it the new
+                // ones so the next placement builds the chain they describe without a reimport.
+                (void)host.MarshalRead([&target, &settings]() -> Json
+                                       {
+                    auto manager = EditorManager();
+                    if (manager && target.Registered && manager->IsAssetLoaded(target.Handle))
+                    {
+                        if (auto source = manager->GetAsset(target.Handle).As<MeshSource>())
+                            source->SetImportSettings(settings);
+                    }
+                    return Json::object(); });
             }
             return AutomationResult::Structured(Json{ { "asset", DescribeTarget(target, project) },
                                                       { "sidecar", sidecar.generic_string() },
@@ -1533,7 +1548,7 @@ namespace OloEngine::Automation
                                                "source image it was cooked from.");
             }
             if (target.Type == AssetType::MeshSource)
-                return MeshImportSettingsCommand(project, target, args);
+                return MeshImportSettingsCommand(host, project, target, args);
             if (target.Type != AssetType::Texture2D)
             {
                 return AutomationResult::Error(
