@@ -43,11 +43,11 @@ namespace OloEngine::AssetValidation
     struct KindRules
     {
         FString Kind;
-        u32 MaxTriangles = 0;     // LOD 0, all submeshes
-        u32 MaxTextureSize = 0;   // largest side of any map
-        f64 MaxTextureMiB = 0.0;  // GPU memory of the part's distinct maps, block-compressed, with mips
-        u32 MinLodLevels = 1;     // including LOD 0
-        f32 MinHeight = 0.0f;     // metres, bounding-box height
+        u32 MaxTriangles = 0;    // LOD 0, all submeshes
+        u32 MaxTextureSize = 0;  // largest side of any map
+        f64 MaxTextureMiB = 0.0; // GPU memory of the part's distinct maps, block-compressed, with mips
+        u32 MinLodLevels = 1;    // including LOD 0
+        f32 MinHeight = 0.0f;    // metres, bounding-box height
         f32 MaxHeight = 0.0f;
         f32 MaxBelowGround = 0.0f; // BaseCentre: how far a footing may reach below the origin
         Pivot PivotConvention = Pivot::BaseCentre;
@@ -86,8 +86,8 @@ namespace OloEngine::AssetValidation
 
     struct PartSpec
     {
-        FString Mesh;          // absolute, generic separators, after loading
-        TArray<FString> Lods;  // authored chain (LOD 0 first, absolute); empty = auto-LOD
+        FString Mesh;         // absolute, generic separators, after loading
+        TArray<FString> Lods; // authored chain (LOD 0 first, absolute); empty = auto-LOD
         FString Kind;
         glm::vec3 Size{ 0.0f }; // declared bounding-box extent, metres (x, y up, z)
     };

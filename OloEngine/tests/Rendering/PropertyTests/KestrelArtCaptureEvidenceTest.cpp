@@ -273,15 +273,16 @@ namespace OloEngine::Tests
             };
             std::vector<Pose> poses;
             for (int k = 0; k < 4; ++k)
-                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 25.0f, 35.0f + 90.0f * static_cast<f32>(k), kWidth * kHeight / 50 });
-            // From 60 degrees up a single chair is its seat: 4 x 4 pixels at 50 m and less than
-            // one at 250 m. Require 2 % of the projected box, and nothing once the largest
-            // side spans fewer than 4 pixels (the pose then shows only that it is there).
+                poses.push_back({ "Turntable" + std::to_string(k), closeDistance, 25.0f, 35.0f + 90.0f * static_cast<f32>(k), kWidth * kHeight / 200 });
+            // Close up the part fills the frame's height, but a thin one (a T-bar, a post, a
+            // chair's hanger) covers little of it: 0.5 % of the frame proves it draws. From 60
+            // degrees up a hanging carrier is a speck, cream on snow: require 0.5 % of the projected box
+            // only once the part's largest side spans 8 pixels or more.
             const auto strategyPixels = [&](f32 distance)
             {
                 const f32 pixelsPerMetre = static_cast<f32>(kHeight) / (2.0f * distance * std::tan(glm::radians(kStrategyFovDegrees * 0.5f)));
                 const f32 extent = std::max({ hi.x - lo.x, hi.y - lo.y, hi.z - lo.z }) * pixelsPerMetre;
-                return extent < 4.0f ? sizet{ 0 } : static_cast<sizet>(std::max(1.0f, 0.02f * extent * extent));
+                return extent < 8.0f ? sizet{ 0 } : static_cast<sizet>(std::max(1.0f, 0.005f * extent * extent));
             };
             poses.push_back({ "Station50m", 50.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(50.0f) });
             poses.push_back({ "Slope250m", 250.0f, kStrategyPitchDegrees, 20.0f, strategyPixels(250.0f) });

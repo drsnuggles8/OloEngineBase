@@ -88,7 +88,10 @@ Edge collapse cannot take a closed piece below a tetrahedron, so without help th
 chain stopped after a level or two: the hut went 7762 → 5768 triangles and no further. Each
 generated model's import settings turn on `PruneIslands`: a step may then remove whole small
 pieces, smallest first, with the removal counted in the error. The hut's chain is now
-7762 → 3432 → 2016. See `MeshImportSettings.h` and `MeshOptimization::AutoLODSettings`.
+7762 → 3432 → 2016. See `MeshImportSettings.h` and `MeshOptimization::AutoLODSettings`. The
+settings ride on the imported `MeshSource` and in the asset pack (v10), so a packaged game builds
+the chain the validator measured. Buildings that share a model share one chain
+(`KestrelConstruction`'s `AttachSharedLods`).
 
 ## The licence register
 
@@ -111,8 +114,8 @@ validator reads the same file with the same longest-prefix rule.
 ## Shared textures and the project root
 
 Models reference library maps as `../../../Materials/Library/<Map>.png`. The engine accepts a
-`..` reference when the resolved path stays inside the active project's asset directory
-(`ModelTexturePath::Resolve`); without a project the model's own folder is the root, as before.
+reference whose resolved, canonical path stays inside the model's own folder (the rule before
+#1930) or inside the active project's asset directory (`ModelTexturePath::Resolve`).
 Build Game stages a referenced map at its normalised project path, so packages keep the library
 once, not per model.
 
