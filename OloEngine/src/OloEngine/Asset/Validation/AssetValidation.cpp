@@ -14,9 +14,13 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <fstream>
+#include <iterator>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -66,6 +70,20 @@ namespace OloEngine::AssetValidation
             return static_cast<f32>(value);
         }
 
+        // One element of a numeric list: a non-number names the file and the field, not a bare
+        // YAML::BadConversion.
+        f64 Number(const YAML::Node& value, const fs::path& file, std::string_view context, std::string_view key)
+        {
+            try
+            {
+                return value.as<f64>();
+            }
+            catch (const YAML::Exception&)
+            {
+                Malformed(file, std::string(context) + ": " + std::string(key) + " must hold numbers");
+            }
+        }
+
         glm::vec3 Vec3(const YAML::Node& node, const char* key, const fs::path& file, std::string_view context)
         {
             const YAML::Node value = node[key];
@@ -74,12 +92,25 @@ namespace OloEngine::AssetValidation
             glm::vec3 out{};
             for (int i = 0; i < 3; ++i)
             {
-                const f64 component = value[i].as<f64>();
+                const f64 component = Number(value[i], file, context, key);
                 if (!std::isfinite(component) || component <= 0.0)
                     Malformed(file, std::string(context) + ": " + key + " components must be finite and positive");
                 out[i] = static_cast<f32>(component);
             }
             return out;
+        }
+
+        // A licence Id naming a non-commercial licence (CC-BY-NC-*, "NonCommercial"): never on the
+        // allowlist, whatever its Commercial field claims (the pre-commit hook refuses it too).
+        bool NamesNonCommercial(std::string id)
+        {
+            // The hook's rule exactly: "-NC" anywhere, or "NONCOMMERCIAL" once dashes are gone.
+            std::ranges::transform(id, id.begin(), [](unsigned char c)
+                                   { return static_cast<char>(std::toupper(c)); });
+            if (id.find("-NC") != std::string::npos)
+                return true;
+            std::erase(id, '-');
+            return id.find("NONCOMMERCIAL") != std::string::npos;
         }
 
         // The asset-root-relative generic path of `file`, or empty when it is outside the root.
@@ -271,52 +302,155 @@ namespace OloEngine::AssetValidation
         {
             TArray<FString> Buffers; // absolute
             TArray<FString> Images;  // absolute
+            // Maps stored inside the model file (a data: URI or a buffer view): the validator can
+            // neither budget nor license them, so each is a failure.
+            TArray<FString> EmbeddedImages;
             // Nodes that scale: a skinned mesh is measured in its bind pose, which ignores the
-            // node, but its joints carry the scale on screen. Every scale must be applied.
+            // node, but its joints carry the scale on screen. Every scale must be applied, whether
+            // a node stores it as TRS or as a matrix.
             TArray<FString> ScaledNodes;
+            // Scene roots that rotate a skinned file: its bind-pose bounds are already upright, so
+            // only this sees a Z-up rig turned upright by its root.
+            TArray<FString> RotatedSkinRoots;
         };
 
-        bool ReadGltfFiles(const fs::path& descriptor, GltfFiles& out, FString& error)
+        // The JSON of a .gltf, or of a .glb's first (JSON) chunk.
+        bool ReadGltfJson(const fs::path& descriptor, nlohmann::json& doc, FString& error)
         {
-            std::ifstream stream(descriptor);
+            std::ifstream stream(descriptor, std::ios::binary);
             if (!stream)
             {
                 error = "cannot be opened";
                 return false;
             }
-            const nlohmann::json doc = nlohmann::json::parse(stream, nullptr, false);
+            std::string bytes((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+            if (descriptor.extension() == ".glb")
+            {
+                const auto word = [&](sizet at)
+                {
+                    u32 value = 0;
+                    std::memcpy(&value, bytes.data() + at, sizeof(value));
+                    return value;
+                };
+                static constexpr u32 kMagic = 0x46546C67;     // "glTF"
+                static constexpr u32 kJsonChunk = 0x4E4F534A; // "JSON"
+                if (bytes.size() < 20 || word(0) != kMagic || word(16) != kJsonChunk || 20 + static_cast<sizet>(word(12)) > bytes.size())
+                {
+                    error = "is not a binary glTF with a JSON chunk";
+                    return false;
+                }
+                bytes = bytes.substr(20, word(12));
+            }
+            doc = nlohmann::json::parse(bytes, nullptr, false);
             if (doc.is_discarded() || !doc.is_object())
             {
                 error = "is not glTF JSON";
                 return false;
             }
-            const auto collect = [&](const char* key, TArray<FString>& into)
+            return true;
+        }
+
+        // Scale of a node, from its TRS `scale` or the column lengths of its `matrix`.
+        std::optional<glm::dvec3> NodeScale(const nlohmann::json& node)
+        {
+            if (node.contains("scale") && node["scale"].is_array() && node["scale"].size() == 3)
+            {
+                glm::dvec3 scale{ 0.0 };
+                for (int i = 0; i < 3; ++i)
+                    scale[i] = node["scale"][i].is_number() ? node["scale"][i].get<f64>() : 0.0;
+                return scale;
+            }
+            if (node.contains("matrix") && node["matrix"].is_array() && node["matrix"].size() == 16)
+            {
+                glm::dvec3 scale{ 0.0 };
+                for (int column = 0; column < 3; ++column)
+                {
+                    glm::dvec3 axis{ 0.0 };
+                    for (int row = 0; row < 3; ++row)
+                    {
+                        const auto& v = node["matrix"][column * 4 + row];
+                        axis[row] = v.is_number() ? v.get<f64>() : 0.0;
+                    }
+                    scale[column] = glm::length(axis);
+                }
+                return scale;
+            }
+            return std::nullopt;
+        }
+
+        // Whether a node rotates: a non-identity TRS `rotation`, or a matrix whose normalised
+        // columns are not the identity basis.
+        bool NodeRotates(const nlohmann::json& node)
+        {
+            if (node.contains("rotation") && node["rotation"].is_array() && node["rotation"].size() == 4)
+            {
+                const auto& q = node["rotation"];
+                return !q[3].is_number() || std::abs(std::abs(q[3].get<f64>()) - 1.0) > 1e-4;
+            }
+            if (node.contains("matrix") && node["matrix"].is_array() && node["matrix"].size() == 16)
+            {
+                for (int column = 0; column < 3; ++column)
+                {
+                    glm::dvec3 axis{ 0.0 };
+                    for (int row = 0; row < 3; ++row)
+                    {
+                        const auto& v = node["matrix"][column * 4 + row];
+                        axis[row] = v.is_number() ? v.get<f64>() : 0.0;
+                    }
+                    const f64 length = glm::length(axis);
+                    if (length <= 0.0 || std::abs(axis[column] / length - 1.0) > 1e-4)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        bool ReadGltfFiles(const fs::path& descriptor, GltfFiles& out, FString& error)
+        {
+            nlohmann::json doc;
+            if (!ReadGltfJson(descriptor, doc, error))
+                return false;
+            const auto collect = [&](const char* key, TArray<FString>& into, TArray<FString>* embedded)
             {
                 if (!doc.contains(key) || !doc[key].is_array())
                     return;
+                i32 index = 0;
                 for (const auto& entry : doc[key])
                 {
-                    if (entry.is_object() && entry.contains("uri") && entry["uri"].is_string())
-                    {
-                        const std::string uri = entry["uri"].get<std::string>();
-                        if (!uri.starts_with("data:"))
-                            into.Add(Generic(descriptor.parent_path() / fs::path(uri)));
-                    }
+                    const bool hasUri = entry.is_object() && entry.contains("uri") && entry["uri"].is_string();
+                    const std::string uri = hasUri ? entry["uri"].get<std::string>() : std::string();
+                    if (hasUri && !uri.starts_with("data:"))
+                        into.Add(Generic(descriptor.parent_path() / fs::path(uri)));
+                    else if (embedded)
+                        embedded->Add(FString(fmt::format("image {} ('{}')", index, entry.is_object() ? entry.value("name", std::string("?")) : "?")));
+                    ++index;
                 }
             };
-            collect("buffers", out.Buffers);
-            collect("images", out.Images);
+            collect("buffers", out.Buffers, nullptr); // an embedded buffer is inside the model file
+            collect("images", out.Images, &out.EmbeddedImages);
             if (doc.contains("nodes") && doc["nodes"].is_array())
             {
                 for (const auto& node : doc["nodes"])
                 {
-                    if (!node.is_object() || !node.contains("scale") || !node["scale"].is_array() || node["scale"].size() != 3)
+                    if (!node.is_object())
                         continue;
-                    f64 worst = 0.0;
-                    for (const auto& component : node["scale"])
-                        worst = std::max(worst, component.is_number() ? std::abs(component.get<f64>() - 1.0) : 1.0);
+                    const std::optional<glm::dvec3> scale = NodeScale(node);
+                    if (!scale)
+                        continue;
+                    const f64 worst = std::max({ std::abs(scale->x - 1.0), std::abs(scale->y - 1.0), std::abs(scale->z - 1.0) });
                     if (worst > 1e-3)
-                        out.ScaledNodes.Add(FString(fmt::format("'{}' scales by {}", node.value("name", std::string("?")), node["scale"].dump())));
+                        out.ScaledNodes.Add(FString(fmt::format("'{}' scales by [{:.4g}, {:.4g}, {:.4g}]", node.value("name", std::string("?")), scale->x,
+                                                                scale->y, scale->z)));
+                }
+                const bool skinned = doc.contains("skins") && doc["skins"].is_array() && !doc["skins"].empty();
+                const sizet sceneIndex = doc.value("scene", 0);
+                if (skinned && doc.contains("scenes") && doc["scenes"].is_array() && sceneIndex < doc["scenes"].size())
+                {
+                    for (const auto& root : doc["scenes"][sceneIndex].value("nodes", nlohmann::json::array()))
+                    {
+                        if (root.is_number_unsigned() && root.get<sizet>() < doc["nodes"].size() && NodeRotates(doc["nodes"][root.get<sizet>()]))
+                            out.RotatedSkinRoots.Add(FString(doc["nodes"][root.get<sizet>()].value("name", std::string("?"))));
+                    }
                 }
             }
             return true;
@@ -377,7 +511,10 @@ namespace OloEngine::AssetValidation
                                 part.Kind.ToView(), part.Submeshes, size.x, size.y, size.z);
             for (const LodMeasure& lod : part.Lods)
                 text += fmt::format(" {}/{:.4f}", lod.Triangles, lod.Error);
-            text += fmt::format(", {} maps (largest {}), {:.1f} MiB\n", part.TextureCount, part.LargestTexture, part.TextureMiB);
+            text += fmt::format(", {} maps (largest {}), {:.1f} MiB", part.TextureCount, part.LargestTexture, part.TextureMiB);
+            if (part.HasBase)
+                text += fmt::format(", stands on x {:.2f}..{:.2f} z {:.2f}..{:.2f}", part.Base.x, part.Base.z, part.Base.y, part.Base.w);
+            text += "\n";
             for (const FString& failure : part.Failures)
                 text += fmt::format("    FAIL {}\n", failure.ToView());
         }
@@ -403,7 +540,7 @@ namespace OloEngine::AssetValidation
         PipelineConfig config;
         config.AssetRoot = Generic(projectDir / Required<std::string>(root, "AssetRoot", configFile, "ArtPipeline"));
         if (root["RequireMeshImportSettings"])
-            config.RequireMeshImportSettings = root["RequireMeshImportSettings"].as<bool>();
+            config.RequireMeshImportSettings = Required<bool>(root, "RequireMeshImportSettings", configFile, "ArtPipeline");
         if (root["SizeTolerance"])
             config.SizeTolerance = FiniteNonNegative(root, "SizeTolerance", configFile, "ArtPipeline");
 
@@ -422,11 +559,12 @@ namespace OloEngine::AssetValidation
             const YAML::Node height = node["Height"];
             if (!height || !height.IsSequence() || height.size() != 2)
                 Malformed(configFile, context + ": Height must be [min, max] in metres");
-            rules.MinHeight = height[0].as<f32>();
-            rules.MaxHeight = height[1].as<f32>();
+            rules.MinHeight = static_cast<f32>(Number(height[0], configFile, context, "Height"));
+            rules.MaxHeight = static_cast<f32>(Number(height[1], configFile, context, "Height"));
             if (!std::isfinite(rules.MinHeight) || !std::isfinite(rules.MaxHeight) || rules.MinHeight <= 0.0f || rules.MaxHeight < rules.MinHeight)
                 Malformed(configFile, context + ": Height must be finite with 0 < min <= max");
             rules.MaxBelowGround = node["MaxBelowGround"] ? FiniteNonNegative(node, "MaxBelowGround", configFile, context) : 0.0f;
+            rules.RequireFootprint = node["RequireFootprint"] ? Required<bool>(node, "RequireFootprint", configFile, context) : false;
             const std::string pivot = Required<std::string>(node, "Pivot", configFile, context);
             if (pivot == "BaseCentre")
                 rules.PivotConvention = Pivot::BaseCentre;
@@ -453,16 +591,39 @@ namespace OloEngine::AssetValidation
         }
         for (const YAML::Node& licence : registry["Licences"])
         {
-            // Only a licence that says it permits commercial distribution is on the allowlist.
-            if (licence["Commercial"] && licence["Commercial"].as<bool>())
-                config.Register.Allowlist.Add(FString(Required<std::string>(licence, "Id", registerFile, "a Licences entry")));
+            // Only a licence that says it permits commercial distribution, and whose Id names no
+            // non-commercial licence, is on the allowlist (the hook's rule).
+            const std::string id = Required<std::string>(licence, "Id", registerFile, "a Licences entry");
+            const bool commercial = licence["Commercial"] ? Required<bool>(licence, "Commercial", registerFile, "licence " + id) : false;
+            if (commercial && !NamesNonCommercial(id))
+                config.Register.Allowlist.Add(FString(id));
+        }
+        if (const YAML::Node roots = registry["PerAssetRoots"])
+        {
+            if (!roots.IsSequence())
+                Malformed(registerFile, "PerAssetRoots must be a list of directories ending in '/'");
+            for (const YAML::Node& rootNode : roots)
+            {
+                std::string directory;
+                try
+                {
+                    directory = rootNode.as<std::string>();
+                }
+                catch (const YAML::Exception&)
+                {
+                    Malformed(registerFile, "PerAssetRoots must be a list of directories ending in '/'");
+                }
+                if (!directory.ends_with('/'))
+                    Malformed(registerFile, "PerAssetRoots entry " + directory + " must end in '/'");
+                config.Register.PerAssetRoots.Add(FString(directory));
+            }
         }
         for (const YAML::Node& entry : registry["Assets"])
         {
             LicenceEntry parsed;
             parsed.Path = FString(Required<std::string>(entry, "Path", registerFile, "an Assets entry"));
             parsed.Licence = FString(Required<std::string>(entry, "Licence", registerFile, "an Assets entry"));
-            parsed.Notice = FString(entry["Notice"] ? entry["Notice"].as<std::string>() : std::string());
+            parsed.Notice = FString(entry["Notice"] ? Required<std::string>(entry, "Notice", registerFile, "an Assets entry") : std::string());
             config.Register.Entries.Add(std::move(parsed));
         }
         return config;
@@ -499,7 +660,11 @@ namespace OloEngine::AssetValidation
                 if (!node["Lods"].IsSequence() || node["Lods"].size() < 2)
                     Malformed(specFile, "a part's Lods must list at least two authored levels, LOD 0 first");
                 for (const YAML::Node& lod : node["Lods"])
-                    part.Lods.Add(Generic(directory / lod.as<std::string>()));
+                {
+                    if (!lod.IsScalar())
+                        Malformed(specFile, "a part's Lods must be file names");
+                    part.Lods.Add(Generic(directory / lod.Scalar()));
+                }
                 part.Mesh = part.Lods[0];
                 if (node["Mesh"])
                     Malformed(specFile, "a part has either Mesh (auto-LOD) or Lods (authored), not both");
@@ -508,7 +673,23 @@ namespace OloEngine::AssetValidation
             {
                 part.Mesh = Generic(directory / Required<std::string>(node, "Mesh", specFile, "a part"));
             }
-            part.Size = Vec3(node, "Size", specFile, "part " + part.Mesh.ToStdString());
+            const std::string context = "part " + part.Mesh.ToStdString();
+            part.Size = Vec3(node, "Size", specFile, context);
+            if (const YAML::Node footprint = node["Footprint"])
+            {
+                if (!footprint.IsSequence() || footprint.size() != 4)
+                    Malformed(specFile, context + ": Footprint must be [x0, z0, x1, z1] in metres");
+                for (int i = 0; i < 4; ++i)
+                {
+                    const f64 value = Number(footprint[i], specFile, context, "Footprint");
+                    if (!std::isfinite(value))
+                        Malformed(specFile, context + ": Footprint must be finite");
+                    part.Footprint[i] = static_cast<f32>(value);
+                }
+                if (!(part.Footprint.x < part.Footprint.z) || !(part.Footprint.y < part.Footprint.w))
+                    Malformed(specFile, context + ": Footprint must have x0 < x1 and z0 < z1");
+                part.HasFootprint = true;
+            }
             spec.Parts.Add(std::move(part));
         }
         return spec;
@@ -576,6 +757,19 @@ namespace OloEngine::AssetValidation
                                                      { return id.ToView() == entry->Licence.ToView(); });
             if (!allowed)
                 failures.Add(FString(fmt::format("Assets/{} is under licence {}, which is not on the allowlist", relative, entry->Licence.ToView())));
+            // Under a per-asset root a catch-all cannot vouch for the file: the entry must name
+            // the file or the folder that holds it.
+            const std::string folder = fs::path(relative).parent_path().generic_string() + "/";
+            for (const FString& perAsset : config.Register.PerAssetRoots)
+            {
+                if (relative.starts_with(perAsset.ToView()) && entry->Path.ToView() != relative && entry->Path.ToView() != folder)
+                {
+                    failures.Add(FString(fmt::format("Assets/{} is covered only by the register entry {}; a file under {} needs an entry for "
+                                                     "itself or its asset folder {}",
+                                                     relative, entry->Path.ToView(), perAsset.ToView(), folder)));
+                    break;
+                }
+            }
         };
 
         checkLicence(AsPath(spec.File), report.Failures);
@@ -613,8 +807,13 @@ namespace OloEngine::AssetValidation
                 checkLicence(file, licenceFailures);
                 GltfFiles files;
                 FString error;
-                if (file.extension() == ".gltf" && !ReadGltfFiles(file, files, error))
+                if ((file.extension() == ".gltf" || file.extension() == ".glb") && !ReadGltfFiles(file, files, error))
                     fail(fmt::format("{} {}", file.filename().string(), error.ToView()));
+                for (const FString& embedded : files.EmbeddedImages)
+                    fail(fmt::format("{} embeds {}: store maps as files beside the model so they can be budgeted and licensed",
+                                     file.filename().string(), embedded.ToView()));
+                for (const FString& rotated : files.RotatedSkinRoots)
+                    fail(fmt::format("root node '{}' rotates a skinned mesh: apply the rotation before export (a Z-up rig?)", rotated.ToView()));
                 for (const FString& buffer : files.Buffers)
                 {
                     if (!fs::is_regular_file(AsPath(buffer)))
@@ -726,6 +925,32 @@ namespace OloEngine::AssetValidation
             else if (std::abs(out.BoundsMax.y) > 0.1f)
             {
                 fail(fmt::format("its top is at y = {}, the pivot must be at the grip on top", Metres(out.BoundsMax.y)));
+            }
+
+            // Footprint: what the part stands on lies inside the rectangle a placement reserves.
+            // A TopAnchor part hangs, so nothing of it stands on the ground.
+            for (const u32 index : rules->PivotConvention == Pivot::TopAnchor ? TArray<u32>{} : geometry.Indices)
+            {
+                const glm::vec3& p = geometry.Positions[static_cast<i32>(index)];
+                if (p.y > 0.1f)
+                    continue;
+                const glm::vec4 point{ p.x, p.z, p.x, p.z };
+                out.Base = out.HasBase ? glm::vec4(std::min(out.Base.x, p.x), std::min(out.Base.y, p.z), std::max(out.Base.z, p.x), std::max(out.Base.w, p.z))
+                                       : point;
+                out.HasBase = true;
+            }
+            if (rules->RequireFootprint && !part.HasFootprint)
+                fail(fmt::format("declares no Footprint, which every {} needs", rules->Kind.ToView()));
+            if (part.HasFootprint)
+            {
+                static constexpr f32 kFootprintSlack = 0.05f;
+                if (!out.HasBase)
+                    fail("declares a Footprint but nothing of it reaches the ground (y <= 0.1 m)");
+                else if (out.Base.x < part.Footprint.x - kFootprintSlack || out.Base.y < part.Footprint.y - kFootprintSlack ||
+                         out.Base.z > part.Footprint.z + kFootprintSlack || out.Base.w > part.Footprint.w + kFootprintSlack)
+                    fail(fmt::format("stands on x {:.2f}..{:.2f}, z {:.2f}..{:.2f} m, outside its declared Footprint x {:.2f}..{:.2f}, z {:.2f}..{:.2f}",
+                                     out.Base.x, out.Base.z, out.Base.y, out.Base.w, part.Footprint.x, part.Footprint.z, part.Footprint.y,
+                                     part.Footprint.w));
             }
 
             // LOD chain: falling triangles, rising error, at least MinLodLevels levels.

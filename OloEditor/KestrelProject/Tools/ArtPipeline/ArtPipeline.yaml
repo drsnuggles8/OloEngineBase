@@ -18,6 +18,7 @@ ArtPipeline:
       Height: [2.5, 30]
       MaxBelowGround: 0.5
       Pivot: BaseCentre
+      RequireFootprint: true
     - Kind: LiftCarrier
       MaxTriangles: 3000
       MaxTextureSize: 1024
@@ -34,6 +35,7 @@ ArtPipeline:
       Height: [1.5, 16]
       MaxBelowGround: 0.5
       Pivot: BaseAnchor
+      RequireFootprint: true
     - Kind: Building
       MaxTriangles: 30000
       MaxTextureSize: 1024
@@ -42,6 +44,7 @@ ArtPipeline:
       Height: [0.3, 25]
       MaxBelowGround: 0.3
       Pivot: BaseCentre
+      RequireFootprint: true
     - Kind: Character
       MaxTriangles: 9000
       MaxTextureSize: 512

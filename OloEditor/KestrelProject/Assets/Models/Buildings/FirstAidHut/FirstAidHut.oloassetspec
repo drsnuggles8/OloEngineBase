@@ -1,9 +1,11 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
 # Size is kestrel.building.first_aid_hut's Size in Content/Buildings.olocontent: the bounding box,
 # roof overhang included, in metres (x, y up, z).
+# Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: FirstAidHut.gltf
       Kind: Building
       Size: [6, 4, 6]
+      Footprint: [-3, -3, 3, 3]

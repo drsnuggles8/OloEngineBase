@@ -1,9 +1,11 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
 # Size is kestrel.building.parking's Size in Content/Buildings.olocontent: the bounding box,
 # roof overhang included, in metres (x, y up, z).
+# Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: Parking.gltf
       Kind: Building
       Size: [32, 0.55, 24]
+      Footprint: [-16, -12, 16, 12]

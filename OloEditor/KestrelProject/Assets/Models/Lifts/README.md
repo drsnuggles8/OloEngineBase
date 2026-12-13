@@ -14,6 +14,10 @@ Each is a set of static parts; placing them along a line and running the rope an
   wheel height, radius gauge/2, so the ropes leave it at `(±gauge/2, wheel height, 0)` along
   +Z (valley station) or -Z (top station).
 - **Carrier pivot.** The grip's contact point on the rope; the carrier hangs along -Y.
+- **Footprint.** Each tower and station spec declares `Footprint: [x0, z0, x1, z1]`, the ground
+  rectangle in its own space that everything of it at or below ground level stays inside. The
+  lift tool reserves that rectangle (and levels the ground under it); the validator holds the
+  model to it.
 
 | lift | gauge | rope height on a tower | wheel height | wheel radius |
 |---|---:|---:|---:|---:|

@@ -16,6 +16,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -134,6 +136,14 @@ namespace
                     EXPECT_EQ(part.Kind.ToView(), "Building");
                     for (int axis = 0; axis < 3; ++axis)
                         EXPECT_NEAR(part.Size[axis], definition["Size"][axis].as<f32>(), 1e-4f) << "axis " << axis;
+                    // The ground rectangle placement reserves is the definition's footprint.
+                    ASSERT_TRUE(part.HasFootprint);
+                    const f32 halfX = definition["Size"][0].as<f32>() * 0.5f;
+                    const f32 halfZ = definition["Size"][2].as<f32>() * 0.5f;
+                    EXPECT_NEAR(part.Footprint.x, -halfX, 1e-4f);
+                    EXPECT_NEAR(part.Footprint.y, -halfZ, 1e-4f);
+                    EXPECT_NEAR(part.Footprint.z, halfX, 1e-4f);
+                    EXPECT_NEAR(part.Footprint.w, halfZ, 1e-4f);
                 }
             }
             EXPECT_TRUE(found) << model.generic_string() << " has no spec part";
@@ -152,9 +162,10 @@ namespace
     };
 
     const Pilot kPilots[] = {
-        { "Ropeway", "Models/Lifts/SingleChair/SingleChair.oloassetspec", "Models/Lifts/SingleChair/SingleChairTower.gltf", "Models/" },
-        { "Hut", "Models/Buildings/Hut/Hut.oloassetspec", "Models/Buildings/Hut/Hut.gltf", "Models/" },
-        { "Skier", "Models/Skier/Skier.oloassetspec", "Models/Skier/LodenLOD0.gltf", "Models/" },
+        { "Ropeway", "Models/Lifts/SingleChair/SingleChair.oloassetspec", "Models/Lifts/SingleChair/SingleChairTower.gltf",
+          "Models/Lifts/SingleChair/" },
+        { "Hut", "Models/Buildings/Hut/Hut.oloassetspec", "Models/Buildings/Hut/Hut.gltf", "Models/Buildings/Hut/" },
+        { "Skier", "Models/Skier/Skier.oloassetspec", "Models/Skier/LodenLOD0.gltf", "Models/Skier/" },
     };
 
     nlohmann::json ReadJson(const fs::path& path)
@@ -166,6 +177,74 @@ namespace
     void WriteJson(const fs::path& path, const nlohmann::json& doc)
     {
         std::ofstream(path) << doc.dump(1);
+    }
+
+    std::string ReadText(const fs::path& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        return { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    }
+
+    void WriteText(const fs::path& path, const std::string& text)
+    {
+        std::ofstream(path, std::ios::binary) << text;
+    }
+
+    // Replace `from` with `to` in a staged file; the edit must apply.
+    void Rewrite(const fs::path& path, std::string_view from, std::string_view to)
+    {
+        std::string text = ReadText(path);
+        const sizet at = text.find(from);
+        ASSERT_NE(at, std::string::npos) << from << " not in " << path.generic_string();
+        text.replace(at, from.size(), to);
+        WriteText(path, text);
+    }
+
+    // Edit one Kinds entry of the staged ArtPipeline.yaml.
+    void EditKind(const fs::path& project, std::string_view kind, const char* key, const YAML::Node& value)
+    {
+        const fs::path file = project / "Tools" / "ArtPipeline" / "ArtPipeline.yaml";
+        YAML::Node root = YAML::LoadFile(file.string());
+        bool found = false;
+        for (YAML::Node entry : root["ArtPipeline"]["Kinds"])
+        {
+            if (entry["Kind"].as<std::string>() == kind)
+            {
+                entry[key] = value;
+                found = true;
+            }
+        }
+        ASSERT_TRUE(found) << kind;
+        std::ofstream(file) << YAML::Dump(root);
+    }
+
+    // The staged register, to edit and write back.
+    fs::path RegisterFile(const fs::path& project)
+    {
+        return project / "Assets" / "Credits" / "Credits.yaml";
+    }
+
+    // Point the root nodes of a staged glTF's scene at `apply`.
+    template<typename F>
+    void EditRoots(const fs::path& gltf, F&& apply)
+    {
+        nlohmann::json doc = ReadJson(gltf);
+        for (const auto& root : doc["scenes"][doc.value("scene", 0)]["nodes"])
+            apply(doc["nodes"][root.get<int>()]);
+        WriteJson(gltf, doc);
+    }
+
+    std::vector<unsigned char> PngBytes(int width, int height)
+    {
+        std::vector<unsigned char> pixels(static_cast<sizet>(width) * height * 3, 128);
+        std::vector<unsigned char> out;
+        stbi_write_png_to_func([](void* context, void* data, int size)
+                               {
+                                   auto* bytes = static_cast<std::vector<unsigned char>*>(context);
+                                   bytes->insert(bytes->end(), static_cast<unsigned char*>(data), static_cast<unsigned char*>(data) + size);
+                               },
+                               &out, width, height, 3, pixels.data(), width * 3);
+        return out;
     }
 
     // True when a FAIL line of the report contains `needle`.
@@ -294,11 +373,11 @@ namespace
     TEST(KestrelArtPipeline, RejectsALicenceOffTheAllowlist)
     {
         const fs::path project = StageProject("allowlist");
-        const fs::path registerFile = project / "Assets" / "Credits" / "Credits.yaml";
+        const fs::path registerFile = RegisterFile(project);
         YAML::Node root = YAML::LoadFile(registerFile.string());
         for (YAML::Node entry : root["Assets"])
         {
-            if (entry["Path"].as<std::string>() == "Models/")
+            if (entry["Path"].as<std::string>() == kPilots[0].Entry)
                 entry["Licence"] = "CC-BY-NC-4.0";
         }
         std::ofstream(registerFile) << YAML::Dump(root);
@@ -314,6 +393,316 @@ namespace
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "has no saved import settings")) << report.Describe().ToView();
+    }
+
+    // The allowlist rule itself: a licence that is listed but does not state Commercial: true
+    // is not allowlisted. Deleting the Commercial filter turns this red.
+    TEST(KestrelArtPipeline, RejectsALicenceThatIsNotCommercial)
+    {
+        const fs::path project = StageProject("commercial");
+        const fs::path registerFile = RegisterFile(project);
+        YAML::Node root = YAML::LoadFile(registerFile.string());
+        for (YAML::Node licence : root["Licences"])
+        {
+            if (licence["Id"].as<std::string>() == "KESTREL-Proprietary")
+                licence["Commercial"] = false;
+        }
+        std::ofstream(registerFile) << YAML::Dump(root);
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "is under licence KESTREL-Proprietary, which is not on the allowlist")) << report.Describe().ToView();
+    }
+
+    // A non-commercial licence that claims Commercial: true stays off the allowlist, as in the
+    // pre-commit hook.
+    TEST(KestrelArtPipeline, RejectsANonCommercialLicenceThatClaimsCommercial)
+    {
+        const fs::path project = StageProject("noncommercial");
+        const fs::path registerFile = RegisterFile(project);
+        YAML::Node root = YAML::LoadFile(registerFile.string());
+        YAML::Node licence;
+        licence["Id"] = "CC-BY-NC-4.0";
+        licence["Name"] = "Creative Commons Attribution-NonCommercial 4.0";
+        licence["Url"] = "https://creativecommons.org/licenses/by-nc/4.0/";
+        licence["Commercial"] = true;
+        licence["Attribution"] = true;
+        root["Licences"].push_back(licence);
+        for (YAML::Node entry : root["Assets"])
+        {
+            if (entry["Path"].as<std::string>() == kPilots[0].Entry)
+                entry["Licence"] = "CC-BY-NC-4.0";
+        }
+        std::ofstream(registerFile) << YAML::Dump(root);
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "is under licence CC-BY-NC-4.0, which is not on the allowlist")) << report.Describe().ToView();
+    }
+
+    // A third-party model dropped into a new folder under Models/ is not vouched for by a
+    // Models/ catch-all: it needs an entry of its own.
+    TEST(KestrelArtPipeline, RejectsAnAssetCoveredOnlyByACatchAll)
+    {
+        const fs::path project = StageProject("catchall");
+        const fs::path source = project / "Assets" / "Models" / "Buildings" / "Hut";
+        const fs::path bench = project / "Assets" / "Models" / "Props" / "Bench";
+        fs::create_directories(bench);
+        for (const char* file : { "Hut.gltf", "Hut.bin", "Hut.gltf.oloimport", "Hut.oloassetspec" })
+            fs::copy_file(source / file, bench / file);
+        Rewrite(bench / "Hut.oloassetspec", "HutSnow.gltf", "Hut.gltf");
+        const fs::path registerFile = RegisterFile(project);
+        YAML::Node root = YAML::LoadFile(registerFile.string());
+        YAML::Node catchAll;
+        catchAll["Path"] = "Models/";
+        catchAll["Licence"] = "KESTREL-Proprietary";
+        root["Assets"].push_back(catchAll);
+        std::ofstream(registerFile) << YAML::Dump(root);
+        const Report report = ValidateFile(bench / "Hut.oloassetspec", Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "Assets/Models/Props/Bench/Hut.gltf is covered only by the register entry Models/")) << report.Describe().ToView();
+        // The committed asset beside it keeps its own entry and still passes.
+        EXPECT_TRUE(ValidateFile(source / "Hut.oloassetspec", Config(project)).Passed());
+    }
+
+    TEST(KestrelArtPipeline, AMalformedRegisterNamesTheFileAndTheField)
+    {
+        const fs::path project = StageProject("malformed");
+        const fs::path registerFile = RegisterFile(project);
+        Rewrite(registerFile, "Commercial: true", "Commercial: perhaps");
+        try
+        {
+            (void)Config(project);
+            FAIL() << "a non-bool Commercial loaded";
+        }
+        catch (const std::runtime_error& error)
+        {
+            EXPECT_NE(std::string(error.what()).find("Credits.yaml"), std::string::npos) << error.what();
+            EXPECT_NE(std::string(error.what()).find("Commercial has the wrong type"), std::string::npos) << error.what();
+        }
+        const fs::path again = StageProject("malformed-height");
+        EditKind(again, "LiftTower", "Height", YAML::Load("[tall, 20]"));
+        try
+        {
+            (void)Config(again);
+            FAIL() << "a non-numeric Height loaded";
+        }
+        catch (const std::runtime_error& error)
+        {
+            EXPECT_NE(std::string(error.what()).find("Height must hold numbers"), std::string::npos) << error.what();
+        }
+    }
+
+    // --- pivot ---------------------------------------------------------------------------------
+
+    TEST(KestrelArtPipeline, RejectsAPivotOffTheMiddleOfTheFootprint)
+    {
+        const fs::path project = StageProject("pivot-lateral");
+        EditRoots(project / "Assets" / kPilots[0].Gltf, [](nlohmann::json& node)
+                  { node["translation"] = { 2.0, 0.0, 0.0 }; });
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "m off the middle of its footprint")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsABaseBelowGroundLevel)
+    {
+        const fs::path project = StageProject("pivot-ground");
+        EditRoots(project / "Assets" / kPilots[1].Gltf, [](nlohmann::json& node)
+                  { node["translation"] = { 0.0, -1.0, 0.0 }; });
+        const Report report = ValidateFile(project / "Assets" / kPilots[1].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "the pivot must be at ground level")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsACarrierNotHangingFromItsPivot)
+    {
+        const fs::path project = StageProject("pivot-top");
+        EditRoots(project / "Assets" / "Models" / "Lifts" / "SingleChair" / "SingleChairCarrier.gltf", [](nlohmann::json& node)
+                  { node["translation"] = { 0.0, -1.0, 0.0 }; });
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "the pivot must be at the grip on top")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsAStationPivotOutsideItsFootprint)
+    {
+        const fs::path project = StageProject("pivot-anchor");
+        EditRoots(project / "Assets" / "Models" / "Lifts" / "SingleChair" / "SingleChairValleyStation.gltf", [](nlohmann::json& node)
+                  { node["translation"] = { 20.0, 0.0, 0.0 }; });
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "its pivot lies outside its own footprint")) << report.Describe().ToView();
+    }
+
+    // --- footprint -----------------------------------------------------------------------------
+
+    TEST(KestrelArtPipeline, RejectsAPartStandingOutsideItsFootprint)
+    {
+        const fs::path project = StageProject("footprint");
+        const fs::path spec = project / "Assets" / kPilots[0].Spec;
+        YAML::Node root = YAML::LoadFile(spec.string());
+        root["AssetSpec"]["Parts"][0]["Footprint"] = YAML::Load("[-0.1, -0.1, 0.1, 0.1]");
+        std::ofstream(spec) << YAML::Dump(root);
+        const Report report = ValidateFile(spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "outside its declared Footprint")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsAGroundedPartWithoutAFootprint)
+    {
+        const fs::path project = StageProject("no-footprint");
+        const fs::path spec = project / "Assets" / kPilots[1].Spec;
+        YAML::Node root = YAML::LoadFile(spec.string());
+        root["AssetSpec"]["Parts"][0].remove("Footprint");
+        std::ofstream(spec) << YAML::Dump(root);
+        const Report report = ValidateFile(spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "declares no Footprint, which every Building needs")) << report.Describe().ToView();
+    }
+
+    // --- LOD chain ------------------------------------------------------------------------------
+
+    TEST(KestrelArtPipeline, RejectsAnLodChainThatDoesNotFall)
+    {
+        const fs::path project = StageProject("lod-flat");
+        Rewrite(project / "Assets" / kPilots[2].Spec, "[LodenLOD0.gltf, LodenLOD1.gltf, LodenLOD2.gltf]", "[LodenLOD0.gltf, LodenLOD0.gltf, LodenLOD2.gltf]");
+        const Report report = ValidateFile(project / "Assets" / kPilots[2].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "triangles, not fewer than LOD 0's")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsAnLodChainWhoseErrorFalls)
+    {
+        // The coarse levels swapped: LOD 2's error 0.014 comes before LOD 1's 0.004.
+        const fs::path project = StageProject("lod-order");
+        Rewrite(project / "Assets" / kPilots[2].Spec, "[LodenLOD0.gltf, LodenLOD1.gltf, LodenLOD2.gltf]", "[LodenLOD0.gltf, LodenLOD2.gltf, LodenLOD1.gltf]");
+        const Report report = ValidateFile(project / "Assets" / kPilots[2].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "LOD 2's error")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "the chain is not monotone")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsTooFewLodLevels)
+    {
+        const fs::path project = StageProject("lod-count");
+        EditKind(project, "LiftTower", "MinLodLevels", YAML::Node(9));
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "LOD level(s), the LiftTower rules need 9")) << report.Describe().ToView();
+    }
+
+    // --- maps -----------------------------------------------------------------------------------
+
+    TEST(KestrelArtPipeline, RejectsMapsOverTheMemoryBudget)
+    {
+        const fs::path project = StageProject("mib");
+        EditKind(project, "LiftTower", "MaxTextureMiB", YAML::Node(0.5));
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "MiB, over the LiftTower budget of 0.5 MiB")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsANonPowerOfTwoMap)
+    {
+        const fs::path project = StageProject("npot");
+        const fs::path gltf = project / "Assets" / kPilots[0].Gltf;
+        const fs::path image = gltf.parent_path() / "Odd.png";
+        const std::vector<unsigned char> png = PngBytes(1000, 1000);
+        WriteText(image, std::string(png.begin(), png.end()));
+        std::ofstream(image.string() + ".oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
+        nlohmann::json doc = ReadJson(gltf);
+        doc["images"].push_back({ { "uri", "Odd.png" } });
+        doc["textures"].push_back({ { "source", doc["images"].size() - 1 } });
+        doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = { { "index", doc["textures"].size() - 1 } };
+        WriteJson(gltf, doc);
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "Odd.png is 1000x1000, not a power of two")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsAMapEmbeddedAsADataUri)
+    {
+        const fs::path project = StageProject("embedded-uri");
+        const fs::path gltf = project / "Assets" / kPilots[0].Gltf;
+        nlohmann::json doc = ReadJson(gltf);
+        doc["images"].push_back({ { "name", "Inline" }, { "uri", "data:image/png;base64,iVBORw0KGgo=" } });
+        WriteJson(gltf, doc);
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "('Inline'): store maps as files beside the model")) << report.Describe().ToView();
+    }
+
+    // A binary glTF: its JSON chunk is read (so its maps are counted), and a map stored in its
+    // binary chunk fails instead of validating as "0 maps, 0.0 MiB".
+    TEST(KestrelArtPipeline, RejectsAGlbWithAnEmbeddedMap)
+    {
+        const fs::path project = StageProject("glb");
+        const fs::path folder = project / "Assets" / "Models" / "Lifts" / "SingleChair";
+        nlohmann::json doc = ReadJson(folder / "SingleChairTower.gltf");
+        std::string bin = ReadText(folder / doc["buffers"][0]["uri"].get<std::string>());
+        while (bin.size() % 4 != 0)
+            bin.push_back('\0');
+        const std::vector<unsigned char> png = PngBytes(4096, 4);
+        const sizet offset = bin.size();
+        bin.append(png.begin(), png.end());
+        while (bin.size() % 4 != 0)
+            bin.push_back('\0');
+        doc["buffers"] = nlohmann::json::array({ { { "byteLength", bin.size() } } });
+        doc["bufferViews"].push_back({ { "buffer", 0 }, { "byteOffset", offset }, { "byteLength", png.size() } });
+        doc["images"].push_back({ { "name", "Packed" }, { "bufferView", doc["bufferViews"].size() - 1 }, { "mimeType", "image/png" } });
+        std::string json = doc.dump();
+        while (json.size() % 4 != 0)
+            json.push_back(' ');
+        const auto word = [](std::string& out, u32 value)
+        { out.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+        std::string glb;
+        word(glb, 0x46546C67);
+        word(glb, 2);
+        word(glb, static_cast<u32>(12 + 8 + json.size() + 8 + bin.size()));
+        word(glb, static_cast<u32>(json.size()));
+        word(glb, 0x4E4F534A);
+        glb += json;
+        word(glb, static_cast<u32>(bin.size()));
+        word(glb, 0x004E4942);
+        glb += bin;
+        WriteText(folder / "PackedTower.glb", glb);
+        WriteText(folder / "PackedTower.oloassetspec",
+                  "AssetSpec:\n  Version: 1\n  Parts:\n    - Mesh: PackedTower.glb\n      Kind: LiftTower\n      Size: [3.2, 9.3, 2.2]\n"
+                  "      Footprint: [-1.6, -1.1, 1.6, 1.1]\n");
+        const Report report = ValidateFile(folder / "PackedTower.oloassetspec", Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "PackedTower.glb embeds image")) << report.Describe().ToView();
+        EXPECT_TRUE(Fails(report, "('Packed'): store maps as files beside the model")) << report.Describe().ToView();
+        // The JSON chunk was read: the tower's external library maps are counted as before.
+        ASSERT_FALSE(report.Parts.IsEmpty());
+        EXPECT_GT(report.Parts[0].TextureCount, 0u) << report.Describe().ToView();
+    }
+
+    // --- unit and up axis held by a node ---------------------------------------------------------
+
+    TEST(KestrelArtPipeline, RejectsAScaleStoredAsAMatrix)
+    {
+        // A centimetre rig: the skier's root carries 0.01 as a matrix, not TRS. The skinned
+        // mesh is measured in its bind pose, so only the node check can see it.
+        const fs::path project = StageProject("matrix");
+        EditRoots(project / "Assets" / kPilots[2].Gltf, [](nlohmann::json& node)
+                  {
+                      node.erase("translation");
+                      node["matrix"] = { 0.01, 0, 0, 0, 0, 0.01, 0, 0, 0, 0, 0.01, 0, 0, 0, 0, 1 };
+                  });
+        const Report report = ValidateFile(project / "Assets" / kPilots[2].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "scales by [0.01, 0.01, 0.01]: apply the scale before export")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsARotatedSkinnedRoot)
+    {
+        // A Z-up rig turned upright by its root: the bind-pose bounds are already upright.
+        const fs::path project = StageProject("skin-rotation");
+        EditRoots(project / "Assets" / kPilots[2].Gltf, [](nlohmann::json& node)
+                  { node["rotation"] = { -0.70710678, 0.0, 0.0, 0.70710678 }; });
+        const Report report = ValidateFile(project / "Assets" / kPilots[2].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "rotates a skinned mesh")) << report.Describe().ToView();
     }
 
     // --- the LOD deviation measure ------------------------------------------------------------

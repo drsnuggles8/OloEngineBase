@@ -1,9 +1,11 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
 # Size is kestrel.building.ski_school's Size in Content/Buildings.olocontent: the bounding box,
 # roof overhang included, in metres (x, y up, z).
+# Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: SkiSchool.gltf
       Kind: Building
       Size: [15, 7, 11]
+      Footprint: [-7.5, -5.5, 7.5, 5.5]

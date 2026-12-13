@@ -31,8 +31,11 @@ the licence register ([ADR 0027](../adr/0027-kestrel-lives-in-the-engine-repo-as
    It stages every part, prints the budget report, and publishes `<Part>.gltf`, `.bin` and
    `.gltf.oloimport` next to the generator in one transaction. Generators are deterministic: a
    rerun without changes publishes nothing.
-3. Write `<Name>.oloassetspec` beside it: one entry per part with its `Kind` and its `Size` (the
-   bounding box in metres). A building's Size is its `Buildings.olocontent` Size.
+3. Write `<Name>.oloassetspec` beside it: one entry per part with its `Kind`, its `Size` (the
+   bounding box in metres) and, for a part that stands on the ground, its `Footprint`
+   `[x0, z0, x1, z1]` (the ground rectangle in its own space that placement reserves). A
+   building's Size is its `Buildings.olocontent` Size, and its Footprint is ±Size/2 in x and z.
+   Add a register entry for the new asset folder (see [the licence register](#the-licence-register)).
 4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
    asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview, and
    `--gtest_filter=KestrelArt/KestrelArtCaptureEvidence.*` writes the engine's captures to
@@ -49,19 +52,27 @@ entry and a `NOTICE` before it is committed.
 what the engine sees. Each check fails with the file, the measured value and the limit.
 
 - **Scale and up axis.** The bounding box matches the spec's `Size` within 10 % plus 5 cm, its
-  height is in the kind's range, and no glTF node carries an unapplied scale. A centimetre
-  export or a Z-up export fails. A skinned mesh is measured in its bind pose, which ignores node
-  transforms, so the node check is what catches a scaled skeleton.
+  height is in the kind's range, and no glTF node carries an unapplied scale, whether as TRS
+  `scale` or inside a `matrix`. A centimetre export or a Z-up export fails. A skinned mesh is
+  measured in its bind pose, which ignores node transforms, so the node checks are what catch a
+  scaled skeleton or a Z-up rig turned upright by a rotated root node.
 - **Pivot.** `BaseCentre`: origin at the middle of the footprint, base at ground level (a
   footing may go `MaxBelowGround` deeper). `BaseAnchor`: base at ground, origin inside the
   footprint at the point the README names (a station's bullwheel axis). `TopAnchor`: origin at
   the top inside the footprint (a carrier's grip).
+- **Footprint.** Every part of a kind with `RequireFootprint` (towers, stations, buildings)
+  declares a `Footprint`, and everything of it at or below ground level (y ≤ 0.1 m) lies inside
+  that rectangle within 5 cm. That rectangle is what the lift tool (#1741) and the build mode
+  reserve. These models carry no collider: construction refuses overlaps by footprint
+  (`KestrelConstruction`), so the footprint is the only shape to check.
 - **Triangles and LODs.** The triangle budget at LOD 0, and at least `MinLodLevels` levels whose
   triangle counts fall and errors rise at every step. Auto-LOD parts are measured with
   `MeshOptimization::BuildAutoLODChain` and the model's saved settings; authored chains (the
   skier) by `SurfaceDeviation` against LOD 0.
 - **Textures.** Every map exists, is a power of two no larger than `MaxTextureSize`, has saved
-  import settings, and all the part's maps fit `MaxTextureMiB` (block-compressed, with mips).
+  import settings, and all the part's maps fit `MaxTextureMiB` (block-compressed, with mips). A
+  map embedded in the model (a `data:` URI, a buffer view, any map inside a `.glb`) fails: it
+  can be neither budgeted nor licensed, so store maps as files beside the model.
 - **Licence.** Every file the part consists of (descriptor, buffers, maps, import settings, the
   spec) resolves to a register entry whose licence is on the allowlist.
 
@@ -101,15 +112,28 @@ register is part of `Assets/Credits/Credits.yaml`, the file the playtest Credits
 the two cannot disagree:
 
 - `Licences:` is the allowlist. Each licence says `Commercial: true` and whether it needs
-  `Attribution`. A non-commercial (NC) licence is refused outright.
+  `Attribution`. A non-commercial (NC) licence is refused outright, whatever its `Commercial`
+  field says; the engine validator applies the same rule.
 - `Assets:` maps paths to licences. `Path` is a file or a directory ending in `/`; the longest
   match wins. Third-party entries name the `Notice` file beside the content and, when the
   licence needs attribution, the `Credit`: the Subjects of their `Attributions` entries.
 - Every `Attributions` entry must be credited by at least one asset entry.
+- `PerAssetRoots: [Models/, Materials/]`: below these, no catch-all vouches for a file. Each
+  asset folder (or file) has its own entry, so a downloaded model dropped into a new folder fails
+  both checks until someone registers it under its real licence.
 
 `scripts/check_kestrel_licence_register.py` checks the index on every commit that touches the
 project's assets (and in CI's pre-commit job), after running its own broken fixtures. The engine
-validator reads the same file with the same longest-prefix rule.
+validator reads the same file with the same longest-prefix and per-asset rules.
+
+## An interrupted publish
+
+A generator killed mid-publish (Blender crash, a killed process, power loss) leaves
+`<asset folder>/.kestrel-publish/` behind. The next run of any generator for that folder rolls it
+back first: each file the transaction had replaced gets its previous copy, a file it had added
+is deleted, and the run says so on stderr. A folder whose recorded publisher is still running is
+left alone, and the second run stops with its PID. The unit tests are
+`Tools/ArtPipeline/test_kestrel_publish.py` (pre-commit `kestrel-publish-tests`).
 
 ## Shared textures and the project root
 

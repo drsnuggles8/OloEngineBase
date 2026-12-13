@@ -1,14 +1,18 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
-# Size is each part's bounding box in metres (x, y up, z along the line).
+# Size is each part's bounding box in metres (x, y up, z along the line). Footprint is the ground
+# rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a carrier hangs.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: RopeTowPost.gltf
       Kind: LiftTower
       Size: [2.0, 3.05, 0.6]
+      Footprint: [-0.4, -0.4, 0.4, 0.4]
     - Mesh: RopeTowDrive.gltf
       Kind: LiftStation
       Size: [3.71, 3.42, 4.0]
+      Footprint: [-1.4, -1.7, 1.4, 1.7]
     - Mesh: RopeTowReturn.gltf
       Kind: LiftStation
       Size: [2.6, 2.1, 2.45]
+      Footprint: [-1.4, -0.9, 1.4, 0.9]

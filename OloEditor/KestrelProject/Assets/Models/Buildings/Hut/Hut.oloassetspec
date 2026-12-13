@@ -1,12 +1,15 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
 # Size is kestrel.building.hut's Size in Content/Buildings.olocontent: the bounding box, roof
 # overhang included, in metres (x, y up, z).
+# Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: Hut.gltf
       Kind: Building
       Size: [7, 4, 7]
+      Footprint: [-3.5, -3.5, 3.5, 3.5]
     - Mesh: HutSnow.gltf
       Kind: Building
       Size: [7, 4, 7]
+      Footprint: [-3.5, -3.5, 3.5, 3.5]

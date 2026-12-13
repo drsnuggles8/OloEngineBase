@@ -1,9 +1,11 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
 # Size is kestrel.building.ticket_office's Size in Content/Buildings.olocontent: the bounding box,
 # roof overhang included, in metres (x, y up, z).
+# Footprint is the definition's ground rectangle, +/- Size/2 in x and z, which placement reserves.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: TicketOffice.gltf
       Kind: Building
       Size: [10, 5, 8]
+      Footprint: [-5, -4, 5, 4]

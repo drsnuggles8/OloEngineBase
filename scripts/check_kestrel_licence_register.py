@@ -10,6 +10,8 @@ reads, so an asset cannot be registered in one place and missing from the other 
   non-commercial (NC) licence is refused.
 - `Assets` maps every tracked file under Assets/ to a licence. Path is a file, or a directory
   ending in "/"; the longest matching Path wins.
+- Under a `PerAssetRoots` directory (Models/, Materials/) the matching entry must name the file
+  or the folder that holds it: a catch-all never vouches for a dropped-in third-party asset.
 - A third-party entry (any licence but KESTREL-Proprietary) names the Notice file beside the
   content, and, when its licence requires attribution, the Subjects of its Attributions entries
   (Credit). Every Attributions entry must be credited by at least one asset entry.
@@ -126,10 +128,22 @@ def check(register_text: str | None, assets: list[str]) -> list[str]:
         if subject not in credited:
             problems.append(f"Attributions entry '{subject}' is credited by no register entry")
 
+    roots = data.get("PerAssetRoots") or []
+    if not isinstance(roots, list) or not all(isinstance(r, str) and r.endswith("/") for r in roots):
+        problems.append("PerAssetRoots must be a list of directories ending in '/'")
+        roots = []
     for path in assets:
         entry = resolve(entries, path)
         if entry is None:
             problems.append(f"Assets/{path} has no licence entry in {REGISTER}")
+            continue
+        folder = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
+        root = next((r for r in roots if path.startswith(r)), None)
+        if root is not None and str(entry["Path"]) not in (path, folder):
+            problems.append(
+                f"Assets/{path} is covered only by the register entry {entry['Path']}; a file under {root} needs an "
+                f"entry for itself or its asset folder {folder}"
+            )
     return problems
 
 
@@ -142,8 +156,9 @@ Attributions:
 Licences:
   - {Id: KESTREL-Proprietary, Name: own, Url: LICENSE, Commercial: true, Attribution: false}
   - {Id: CC-BY-4.0, Name: by, Url: u, Commercial: true, Attribution: true}
+PerAssetRoots: [Models/]
 Assets:
-  - {Path: Models/, Licence: KESTREL-Proprietary}
+  - {Path: Models/Hut/, Licence: KESTREL-Proprietary}
   - {Path: Models/Scan/, Licence: CC-BY-4.0, Notice: Models/Scan/NOTICE.txt, Credit: Scan}
 """
     files = ["Models/Hut/Hut.gltf", "Models/Scan/Scan.png", "Models/Scan/NOTICE.txt"]
@@ -152,6 +167,10 @@ Assets:
         failures.append(f"clean fixture reported {check(clean, files)}")
     controls = {
         "an unregistered file": (clean, files + ["Textures/Rock.png"]),
+        "a new asset folder under a per-asset root covered only by a catch-all": (
+            clean.replace("  - {Path: Models/Hut/,", "  - {Path: Models/, Licence: KESTREL-Proprietary}\n  - {Path: Models/Hut/,"),
+            files + ["Models/Bench/Bench.glb"],
+        ),
         "a licence not on the allowlist": (clean.replace("Licence: CC-BY-4.0,", "Licence: CC-BY-NC-4.0,"), files),
         "a non-commercial licence on the allowlist": (
             clean.replace("Id: CC-BY-4.0, Name: by", "Id: CC-BY-NC-4.0, Name: by").replace(

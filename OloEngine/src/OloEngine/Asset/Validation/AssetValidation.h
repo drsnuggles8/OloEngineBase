@@ -16,16 +16,23 @@
 // names the licence register. Validate() then checks, per part:
 //
 //   - the mesh imports through the engine's importer, in metres with +Y up: its bounding box
-//     matches the declared Size and the kind's height range (a centimetre or Z-up export fails);
+//     matches the declared Size and the kind's height range (a centimetre or Z-up export fails),
+//     and no node carries a scale (TRS or matrix) or, in a skinned file, a root rotation;
 //   - the pivot convention: the middle of the base (BaseCentre), a named point at ground level
 //     inside the footprint (BaseAnchor, a station's bullwheel axis) or a point at the top inside
 //     the footprint (TopAnchor, a carrier hanging from its grip);
+//   - the footprint: what the part stands on (its geometry at or below ground level) lies inside
+//     the rectangle its spec declares, which is what a placement tool reserves for it;
 //   - the triangle budget at LOD 0, and an LOD chain of at least MinLodLevels levels whose
 //     triangle counts fall and whose errors rise at every step: the engine's own auto-LOD
 //     chain (MeshOptimization::BuildAutoLODChain) or the authored levels, measured here;
 //   - the texture budget: every map exists, is a power of two no larger than the kind allows,
 //     carries saved import settings (.oloimport), and all maps together fit the memory budget;
-//   - a licence register entry on the allowlist for every file the part consists of.
+//     a map embedded in the model file (a data: URI, a buffer view, any .glb image) fails,
+//     because it can be neither budgeted nor licensed;
+//   - a licence register entry on the allowlist for every file the part consists of; under a
+//     per-asset root (KESTREL: Models/, Materials/) the entry must name the file or its own
+//     asset folder, so a top-level catch-all never vouches for a dropped-in third-party file.
 //
 // Every problem is a failure with a sentence that names the file, the measured value and the
 // limit; nothing is a warning. The game owns the rules and the register (ADR 0027); this file
@@ -51,6 +58,7 @@ namespace OloEngine::AssetValidation
         f32 MaxHeight = 0.0f;
         f32 MaxBelowGround = 0.0f; // BaseCentre: how far a footing may reach below the origin
         Pivot PivotConvention = Pivot::BaseCentre;
+        bool RequireFootprint = false; // every part of this kind declares a Footprint
     };
 
     struct LicenceEntry
@@ -61,11 +69,14 @@ namespace OloEngine::AssetValidation
     };
 
     // The project's licence register: the allowlist and the longest-prefix path entries. The
-    // pre-commit check (scripts/check_kestrel_licence_register.py) applies the same rule.
+    // pre-commit check (scripts/check_kestrel_licence_register.py) applies the same rules: a
+    // licence is allowlisted when it states Commercial: true and its Id names no non-commercial
+    // (NC) licence; a file under a PerAssetRoots directory needs an entry for itself or its folder.
     struct LicenceRegister
     {
         TArray<FString> Allowlist;
         TArray<LicenceEntry> Entries;
+        TArray<FString> PerAssetRoots; // e.g. "Models/": each asset folder below needs its own entry
 
         // The entry with the longest Path covering `relative` (a generic path under the asset
         // root), or nullptr.
@@ -90,6 +101,10 @@ namespace OloEngine::AssetValidation
         TArray<FString> Lods; // authored chain (LOD 0 first, absolute); empty = auto-LOD
         FString Kind;
         glm::vec3 Size{ 0.0f }; // declared bounding-box extent, metres (x, y up, z)
+        // Ground rectangle in the part's own space, metres: x0, z0, x1, z1. HasFootprint is
+        // false for a part that hangs (a carrier) or whose kind does not require one.
+        glm::vec4 Footprint{ 0.0f };
+        bool HasFootprint = false;
     };
 
     struct AssetSpec
@@ -110,6 +125,9 @@ namespace OloEngine::AssetValidation
         FString Kind;
         glm::vec3 BoundsMin{ 0.0f };
         glm::vec3 BoundsMax{ 0.0f };
+        // Extent of the geometry at or below ground level (y <= 0.1 m): x0, z0, x1, z1.
+        glm::vec4 Base{ 0.0f };
+        bool HasBase = false;
         u32 Submeshes = 0;
         TArray<LodMeasure> Lods;
         u32 TextureCount = 0;
@@ -165,13 +183,13 @@ namespace OloEngine
     struct TIsTriviallyRelocatable<AssetValidation::PartSpec>
     {
         static constexpr bool Value = TIsTriviallyRelocatable_V<FString> && TIsTriviallyRelocatable_V<TArray<FString>> &&
-                                      TIsTriviallyRelocatable_V<glm::vec3>;
+                                      TIsTriviallyRelocatable_V<glm::vec3> && TIsTriviallyRelocatable_V<glm::vec4>;
     };
     template<>
     struct TIsTriviallyRelocatable<AssetValidation::PartReport>
     {
         static constexpr bool Value = TIsTriviallyRelocatable_V<FString> && TIsTriviallyRelocatable_V<TArray<FString>> &&
                                       TIsTriviallyRelocatable_V<TArray<AssetValidation::LodMeasure>> &&
-                                      TIsTriviallyRelocatable_V<glm::vec3>;
+                                      TIsTriviallyRelocatable_V<glm::vec3> && TIsTriviallyRelocatable_V<glm::vec4>;
     };
 } // namespace OloEngine

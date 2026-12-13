@@ -61,6 +61,11 @@ Licences:
 # the Notice file recorded beside the content (LICENSE requires one) and, when its licence needs
 # attribution, its Credit: the Subjects of its Attributions entries. Everything new under
 # Terrain/SliceValley/ is taken to derive from the elevation data unless listed as KESTREL's own.
+#
+# Under a PerAssetRoots directory no catch-all vouches for a file: each asset folder (or file)
+# has an entry of its own, so a third-party model dropped into a new folder fails both checks
+# until someone registers it with its real licence.
+PerAssetRoots: [Models/, Materials/]
 Assets:
   - Path: Content/
     Licence: KESTREL-Proprietary
@@ -78,9 +83,31 @@ Assets:
       - "Daily climate calibration (Zell am See and Schmittenhöhe)"
   - Path: Credits/
     Licence: KESTREL-Proprietary
-  - Path: Materials/
+  - Path: Materials/Library/
     Licence: KESTREL-Proprietary
-  - Path: Models/
+  - Path: Models/Buildings/FirstAidHut/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Hut/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Parking/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Restaurant/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/SkiSchool/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/TicketOffice/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/DoubleChair/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/README.md
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/RopeTow/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/SingleChair/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/TBar/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Skier/
     Licence: KESTREL-Proprietary
   - Path: Scenes/
     Licence: KESTREL-Proprietary

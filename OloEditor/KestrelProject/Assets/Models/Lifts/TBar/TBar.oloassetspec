@@ -1,17 +1,21 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930).
-# Size is each part's bounding box in metres (x, y up, z along the line).
+# Size is each part's bounding box in metres (x, y up, z along the line). Footprint is the ground
+# rectangle [x0, z0, x1, z1] the part stands in, which the lift tool reserves (#1741); a carrier hangs.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: TBarTower.gltf
       Kind: LiftTower
       Size: [3.8, 7.68, 1.2]
+      Footprint: [-0.7, -0.7, 0.7, 0.7]
     - Mesh: TBarCarrier.gltf
       Kind: LiftCarrier
       Size: [1.16, 3.09, 0.36]
     - Mesh: TBarValleyStation.gltf
       Kind: LiftStation
       Size: [9.45, 4.16, 7.1]
+      Footprint: [-6.2, -2.6, 3, 1.9]
     - Mesh: TBarTopStation.gltf
       Kind: LiftStation
       Size: [8.9, 5.81, 7.95]
+      Footprint: [-3, -2, 5.7, 3.8]
