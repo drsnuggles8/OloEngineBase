@@ -13,6 +13,7 @@
 #include "OloEngine/Asset/InstancePlacementAsset.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/MaterialAsset.h"
+#include "OloEngine/Renderer/MeshImportSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/TextureImportSettings.h"
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -1395,6 +1397,117 @@ namespace OloEngine::Automation
                    "'. A texture's settings are Format, ColorSpace, GenerateMips and AlphaMipChain.";
         }
 
+        Json MeshImportSettingsToJson(const MeshImportSettings& settings)
+        {
+            const auto value = [](const auto& field) -> Json
+            { return field.has_value() ? Json(*field) : Json(nullptr); };
+            return Json{ { "AutoLOD", value(settings.AutoLODEnabled) },
+                         { "PruneIslands", value(settings.PruneIslands) },
+                         { "MaxStepError", value(settings.MaxStepError) },
+                         { "MinTriangleCount", value(settings.MinTriangleCount) } };
+        }
+
+        std::string ApplyMeshImportField(MeshImportSettings& settings, const std::string& key, const Json& value)
+        {
+            const auto flag = [&](std::optional<bool>& field) -> std::string
+            {
+                if (value.is_null())
+                    field.reset();
+                else if (value.is_boolean())
+                    field = value.get<bool>();
+                else
+                    return key + " must be true, false, or null for the process default.";
+                return {};
+            };
+            if (key == "AutoLOD")
+                return flag(settings.AutoLODEnabled);
+            if (key == "PruneIslands")
+                return flag(settings.PruneIslands);
+            if (key == "MaxStepError")
+            {
+                if (value.is_null())
+                    settings.MaxStepError.reset();
+                else if (value.is_number() && std::isfinite(value.get<f64>()) && value.get<f64>() > 0.0)
+                    settings.MaxStepError = value.get<f32>();
+                else
+                    return "MaxStepError must be a finite positive number, or null for the process default.";
+                return {};
+            }
+            if (key == "MinTriangleCount")
+            {
+                if (value.is_null())
+                    settings.MinTriangleCount.reset();
+                else if (value.is_number_unsigned() || (value.is_number_integer() && value.get<i64>() >= 0))
+                    settings.MinTriangleCount = value.get<u32>();
+                else
+                    return "MinTriangleCount must be a non-negative integer, or null for the process default.";
+                return {};
+            }
+            return "Unknown import setting '" + key + "'. A model's settings are AutoLOD, PruneIslands, MaxStepError and MinTriangleCount.";
+        }
+
+        // A model's saved auto-LOD settings (#1930): the same read/merge contract as a texture's,
+        // over MeshImportSettings, which ModelImporter::EnsureAutoLODGroup applies.
+        AutomationResult MeshImportSettingsCommand(const ProjectView& project, const AssetTarget& target, const Json& args)
+        {
+            const std::filesystem::path sidecar(MeshImport::SidecarPathFor(target.AbsolutePath.generic_string()));
+            FileContents existing;
+            try
+            {
+                existing = ReadFileContents(sidecar);
+            }
+            catch (const std::exception& error)
+            {
+                return AutomationResult::Error(std::string("Cannot read import settings: ") + error.what());
+            }
+            MeshImportSettings settings;
+            if (existing && !MeshImport::Parse(*existing, settings))
+            {
+                return AutomationResult::Error("The import-settings sidecar is not a MeshImportSettings file the importer can "
+                                               "read: " +
+                                               sidecar.generic_string() + ". Refusing to read or overwrite it; fix or remove it by hand.");
+            }
+            const bool writing = args.contains("settings");
+            if (writing)
+            {
+                if (!args.at("settings").is_object())
+                    return AutomationResult::Error("settings must be a JSON object.");
+                if (Json contained = RequireWritableTarget(project, target, "write import settings for"); IsFailure(contained))
+                    return AutomationResult::Error(contained.at("__error").get<std::string>());
+            }
+            const std::string before = MeshImport::Emit(settings);
+            if (writing)
+            {
+                for (const auto& [key, value] : args.at("settings").items())
+                {
+                    if (const std::string problem = ApplyMeshImportField(settings, key, value); !problem.empty())
+                        return AutomationResult::Error(problem);
+                }
+            }
+            const std::string replacement = MeshImport::Emit(settings);
+            const bool changed = writing && (!existing || before != replacement);
+            if (changed)
+            {
+                try
+                {
+                    ReplaceFileContents(sidecar, existing, replacement);
+                }
+                catch (const std::exception& error)
+                {
+                    return AutomationResult::Error(std::string("Cannot write import settings: ") + error.what());
+                }
+            }
+            return AutomationResult::Structured(Json{ { "asset", DescribeTarget(target, project) },
+                                                      { "sidecar", sidecar.generic_string() },
+                                                      { "exists", existing.has_value() || changed },
+                                                      { "settings", MeshImportSettingsToJson(settings) },
+                                                      { "changed", changed },
+                                                      // Applied when the model is next put on an entity
+                                                      // (ModelImporter::EnsureAutoLODGroup), not to one already placed.
+                                                      { "appliedByImporter", true },
+                                                      { "undoable", false } });
+        }
+
         AutomationResult AssetImportSettings(IAutomationHost& host, const Json& args)
         {
             ProjectView project;
@@ -1419,11 +1532,13 @@ namespace OloEngine::Automation
                                                "' is an already-cooked container; import settings apply to the "
                                                "source image it was cooked from.");
             }
+            if (target.Type == AssetType::MeshSource)
+                return MeshImportSettingsCommand(project, target, args);
             if (target.Type != AssetType::Texture2D)
             {
                 return AutomationResult::Error(
-                    "Import settings exist only for texture sources: the texture cook is the one importer that reads "
-                    "an '<asset>.oloimport' sidecar. '" +
+                    "Import settings exist for texture sources (read by the texture cook) and model sources (their "
+                    "auto-LOD settings, read by the importer). '" +
                     target.AbsolutePath.filename().string() + "' is a " + std::string(AssetUtils::AssetTypeToString(target.Type)) +
                     ", which nothing reads import settings for.");
             }
@@ -1757,7 +1872,10 @@ namespace OloEngine::Automation
                  "(Auto|BC7|BC5|BC4|BC6H|BC6HSigned), ColorSpace (Auto|Linear|sRGB), GenerateMips (true|false), "
                  "AlphaMipChain (Auto|Coverage|Box: Coverage keeps an alpha cutout's alpha-test coverage at every "
                  "mip, Box averages alpha for a blended or data alpha; Auto measures it). A null value resets a "
-                 "field to Auto. Texture sources only. NOT undoable.",
+                 "field to Auto. For a model source (glTF, FBX, OBJ) the sidecar holds its auto-LOD settings instead: "
+                 "AutoLOD (true|false), PruneIslands (true|false: remove small disconnected parts first, for models "
+                 "built from many closed pieces), MaxStepError (number), MinTriangleCount (integer); null means the "
+                 "process default, and the settings apply when the model is next placed. NOT undoable.",
                  TargetSelector().Prop("settings", Schema::Object().Desc(
                                                        "Fields to merge into the sidecar. Omit to read. A null value "
                                                        "resets that field to Auto.")),
