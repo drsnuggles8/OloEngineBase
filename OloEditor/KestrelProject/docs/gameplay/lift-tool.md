@@ -31,11 +31,18 @@ at most the straight chord between them when empty.
   player's margin) to `MaxTowerHeightMetres` (and never above `MaxRopeClearanceMetres`), at which the
   loaded rope stays at least `MinRopeClearanceMetres` above every sample between the two supports and the
   empty rope at most `MaxRopeClearanceMetres` above it. A taller tower raises the whole span, so the
-  search is a bisection.
+  search bisects on the clearance; an aerial span that is then too steep tries taller towers in turn
+  (a downhill span gets flatter as its end tower grows).
 - **Stations** carry the rope `StationRopeHeightMetres` above the ground.
-- **Guarantee.** The clearance holds at every 2.5 m sample. Between samples the ground is read as
-  linear, so a ground feature narrower than the sample spacing (a spike between two samples) can come
-  closer than the clearance.
+- **Between samples.** A height field bends between its own cells, so the ground can bend between two
+  samples. Each sample carries an allowance for one bend on either side, estimated from the neighbouring
+  intervals' slopes (a crest stands at most (slope before − slope after) × 2.5 m / 4 above the straight
+  line between two samples, a hollow lies below it by the reverse), and for the rope's own curve
+  between samples (2.5² / (8 × `CatenaryMetres`)). The clearance then holds everywhere along the line,
+  unless the ground bends more than once within 2.5 m. The ridge test checks it every 0.25 m.
+- **Determinism.** The catenary and the swing use the engine's `PortableMath` (series built from
+  correctly rounded IEEE operations), so the supports are the same bits on Windows and Linux; they are
+  authoritative state. One verified read of the parcel serves the whole line (`WithGroundHeights`).
 
 The record stores the supports (distance along the line, the ground under each and the rope's height
 above it, `Record::Supports`), and every later check, the save, the digest and the drawing read them, so
@@ -103,7 +110,10 @@ it lies on). Its apply, all or nothing:
 3. registers the operated lift on that segment with the line's length and rise (`Kestrel.RegisterLift`).
 
 A refused step takes back the earlier ones. `Kestrel.PlaceConstruction` still places a lift-kind record
-alone (engineered and checked the same way), for a fixture that binds its own network.
+alone (engineered and checked the same way), for a fixture that binds its own network. A paid
+replacement (`Kestrel.ModifyConstruction`) of a lift-kind record that a lift segment of the network
+follows is refused: its stations stand at the old line's ends ("A lift line in the piste network
+follows this lift: demolish it and build the new line with the lift tool.").
 
 ## Lifecycle
 

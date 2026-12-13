@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(15); // 14: generic construction records, the ledger's next asset ID (#1990); 15: guests (#1745)
+            hasher.WriteU32(16); // 14: generic construction records, the ledger's next asset ID (#1990); 15: guests (#1745); 16: a lift's supports (#1741)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -290,7 +290,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v15@71dc4261fc21d688:51cdb12a8a221057");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v16@4b24518266fee958:4a596ab2fef7aefb");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

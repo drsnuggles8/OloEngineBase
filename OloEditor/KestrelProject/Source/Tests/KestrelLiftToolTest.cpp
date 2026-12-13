@@ -17,6 +17,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "OloEngine/Terrain/TerrainProfile.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -29,6 +30,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -248,20 +250,19 @@ namespace Kestrel::Tests
                 EXPECT_LE(LL::RopeHeightAt(*line, geometry, distance, false) - ground.value_or(0.0f), geometry.MaxClearance + 0.01);
             }
 
-            // The negative control: one tower within 30 m of the crest (z = 110)
-            // carries the rope over it; without that tower, the rope between its
-            // neighbours would pass below the minimum clearance.
-            bool predicted = false;
-            for (i32 i = 1; i + 1 < line->Supports.Num() && !predicted; ++i)
-            {
-                if (std::abs(line->PointAt(line->Supports[i].Distance).y - 110.0) > 30.0)
-                    continue;
-                LL::Layout without = *line;
-                without.Supports.RemoveAt(i);
-                f64 where = 0.0;
-                predicted = LeastClearance(*m_Scene, without, geometry, where) < geometry.MinClearance;
-            }
-            EXPECT_TRUE(predicted) << "no tower near the crest is what keeps the rope clear of the ridge";
+            // The negative control: the same line engineered on the plain ramp
+            // (x = 140, no ridge), its towers and rope carried over to this line,
+            // passes below the minimum clearance over the ridge. The towers above
+            // follow the ridge; the ramp's would not.
+            const auto ramp = C::QuotePlacement(*m_Scene, Line(*m_Scene, type, { { 140.0f, 10.0f }, { 140.0f, 246.0f } }));
+            ASSERT_TRUE(ramp.Line.has_value()) << ramp.Verdict.Reason;
+            LL::Layout rampHere = *ramp.Line;
+            rampHere.Bottom.x = x;
+            rampHere.Top.x = x;
+            f64 rampAt = 0.0;
+            const f64 rampLeast = LeastClearance(*m_Scene, rampHere, geometry, rampAt);
+            EXPECT_LT(rampLeast, geometry.MinClearance) << "the ramp's line would clear the ridge too: the ridge proves nothing";
+            EXPECT_NEAR(rampAt, 100.0, 30.0) << "and it fails at the ridge (its crest is 100 m along)";
             x += 20.0f;
         }
     }
@@ -388,6 +389,70 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ built.Record });
         EXPECT_EQ(Cash(*m_Scene), beforeDemolition - Ledger::ToMinorUnits(site.DemolitionCost)) << "no recovery at the default 0 %";
         EXPECT_EQ(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::NotBuilt));
+    }
+
+    // The tower height search keeps a downhill span within an aerial lift's
+    // gradient: there a taller end tower makes the span flatter, so the lowest
+    // tower that keeps the clearance is not always the one to stand.
+    TEST(KestrelLiftLine, ATallerTowerKeepsADescendingSpanWithinItsGradient)
+    {
+        LL::Geometry chair;
+        chair.Aerial = true;
+        chair.MaxGradient = 0.5;
+        chair.MinSpan = 20.0;
+        chair.MaxSpan = 60.0;
+        chair.StationRopeHeight = 5.0;
+        chair.MinTowerHeight = 5.0;
+        chair.MaxTowerHeight = 40.0;
+        chair.MinClearance = 4.0;
+        chair.MaxClearance = 60.0;
+        chair.Catenary = 2'000.0;
+        chair.MaxTowerSlope = 10.0;
+        chair.CorridorHalfWidth = 3.0;
+        chair.Name = OloEngine::FString("Test chair");
+        // Flat, then down 60 m at 100 %, then back up to the start's height at 43 %.
+        const TerrainProfile::HeightQuery ground = [](glm::dvec2 point) -> std::optional<f64>
+        {
+            const f64 z = point.y;
+            if (z < 100.0)
+                return 0.0;
+            if (z < 160.0)
+                return -(z - 100.0);
+            return -60.0 + 60.0 * (z - 160.0) / 140.0;
+        };
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 300.0f) };
+        const auto result = LL::Engineer(chair, points, 0.0, ground, {});
+        ASSERT_TRUE(result.Accepted()) << LL::RefusalName(result.Kind) << ": " << result.Reason;
+        bool tallerThanTheLowest = false;
+        for (i32 i = 1; i < result.Line.Supports.Num(); ++i)
+        {
+            const LL::Support& from = result.Line.Supports[i - 1];
+            const LL::Support& to = result.Line.Supports[i];
+            EXPECT_LE(std::abs(to.Ground + to.Height - from.Ground - from.Height) / (to.Distance - from.Distance), chair.MaxGradient + 1.0e-9);
+            tallerThanTheLowest = tallerThanTheLowest || (i + 1 < result.Line.Supports.Num() && to.Height > 20.0);
+        }
+        EXPECT_TRUE(tallerThanTheLowest) << "a tower in the dip stands tall to flatten the span into it";
+    }
+
+    // A lift the tool built keeps its stations where its line ends: a paid
+    // replacement that would move the line is refused with the reason, even
+    // once the operated lift is removed (demolish and build anew instead).
+    TEST_F(KestrelLiftTool, ALiftWithNetworkStationsIsNotReplacedUnderThem)
+    {
+        auto& site = StartSite(*m_Scene, false);
+        const auto built = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 20 }, { 60, 220 } }));
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(*m_Scene, site.TestDurationSeconds);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ built.Record });
+        Apply(*m_Scene, Lifts::kRemoveCommand, Lifts::RemoveLiftCommand{ built.Segment });
+        auto moved = Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 20 }, { 60, 240 } });
+        moved.Object = built.Record;
+        moved.QuotedCost = C::QuotePlacement(*m_Scene, moved).Cost;
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto receipt = Submit(*m_Scene, C::kModify, moved);
+        EXPECT_FALSE(receipt.Accepted);
+        EXPECT_NE(receipt.Reason.find("A lift line in the piste network follows this lift"), std::string::npos) << receipt.Reason;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
     }
 
     // Acceptance: the stations appear as nodes in the piste network, bound to the

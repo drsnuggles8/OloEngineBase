@@ -22,8 +22,9 @@
 // construction transaction. Every number is a LiftType tunable (schema 4); the
 // clearances are game tuning, not engineering certification (AUD-23).
 //
-// All arithmetic is f64 over f32 inputs in a fixed order, so a quote, a command
-// and a replay produce the same supports on every platform.
+// All arithmetic is f64 over f32 inputs in a fixed order, and the catenary and
+// swing go through the engine's PortableMath, so a quote, a command and a replay
+// produce the same supports on every platform.
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"

@@ -69,28 +69,40 @@ namespace Kestrel::LiftTool
         }
     } // namespace
 
+    namespace
+    {
+        // What the command adds beyond the placement: a lift line, a machine and a
+        // network edit that can be made. Cheap: no engineering.
+        Verdict CheckBeyondPlacement(const Scene& scene, const Construction::PlacementCommand& command)
+        {
+            if (command.Kind != static_cast<u32>(Construction::Kind::Lift) || command.Object != 0 || command.PointCount < 2 ||
+                command.PointCount > Construction::kMaxShapePoints)
+                return Verdict::Refuse("The lift tool builds a new lift line from a bottom station to a top station.");
+            const ContentDefinition* type = TypeOf(scene, command.Definition);
+            const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
+            if (!machine)
+                return Verdict::Refuse("This lift type's machine is unavailable.");
+            // The network edit as it will be made, its binding left out: the record
+            // does not exist until the placement.
+            const auto edit = EditFor(scene, command, *machine, 0, 1);
+            if (const auto reason = PisteNetwork::CheckLiftLine(scene, edit); !reason.empty())
+                return Verdict::Refuse(std::string(reason));
+            return Verdict::Accept();
+        }
+    } // namespace
+
     Verdict Validate(const Scene& scene, const Construction::PlacementCommand& command)
     {
-        if (command.Kind != static_cast<u32>(Construction::Kind::Lift) || command.Object != 0 || command.PointCount < 2 ||
-            command.PointCount > Construction::kMaxShapePoints)
-            return Verdict::Refuse("The lift tool builds a new lift line from a bottom station to a top station.");
-        if (const auto verdict = Construction::ValidatePlace(scene, command); !verdict.Accepted)
+        if (const auto verdict = CheckBeyondPlacement(scene, command); !verdict.Accepted)
             return verdict;
-        const ContentDefinition* type = TypeOf(scene, command.Definition);
-        const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
-        if (!machine)
-            return Verdict::Refuse("This lift type's machine is unavailable.");
-        // The network edit as it will be made, its binding left out: the record
-        // does not exist until the placement.
-        const auto edit = EditFor(scene, command, *machine, 0, 1);
-        if (const auto reason = PisteNetwork::CheckLiftLine(scene, edit); !reason.empty())
-            return Verdict::Refuse(std::string(reason));
-        return Verdict::Accept();
+        return Construction::ValidatePlace(scene, command);
     }
 
+    // The queue validated the command at the command point; the placement
+    // validates its own part again as it commits.
     Verdict Apply(Scene& scene, const Construction::PlacementCommand& command, Built* built)
     {
-        if (const auto verdict = Validate(scene, command); !verdict.Accepted)
+        if (const auto verdict = CheckBeyondPlacement(scene, command); !verdict.Accepted)
             return verdict;
         auto* site = const_cast<KestrelConstructionComponent*>(Construction::Find(scene));
         auto* ledger = Ledger::Find(scene);
@@ -264,10 +276,11 @@ namespace Kestrel::LiftTool
             }
             if (!quote.Verdict.Accepted)
                 return ScriptEngine::CreateString(quote.Verdict.Reason.c_str());
-            // The tool sends the network edit too: refuse here what the command would.
+            // The command also edits the network: refuse here what it would, without
+            // engineering the line a second time.
             command.QuotedCost = quote.Cost;
             command.Uses = quote.Required;
-            if (const auto verdict = Validate(*scene, command); !verdict.Accepted)
+            if (const auto verdict = CheckBeyondPlacement(*scene, command); !verdict.Accepted)
                 return ScriptEngine::CreateString(verdict.Reason.c_str());
             return nullptr;
         }

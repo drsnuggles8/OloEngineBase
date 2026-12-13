@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -80,6 +81,15 @@ namespace Kestrel::Construction
     // outside the parcel or without readable terrain.
     [[nodiscard]] std::optional<f32> ReadGroundHeight(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point,
                                                       TerrainRead read = TerrainRead::Preview);
+
+    // Many ground heights under one read of the parcel: `body` gets a height query
+    // (empty outside the parcel) valid only during the call, which holds the
+    // ground cache, so it must not read the ground any other way. A command's
+    // read verifies the terrain source once, not once a point: the lift
+    // engineering's profile (#1741). Refused when the parcel cannot be read.
+    using GroundHeightQuery = std::function<std::optional<f32>(glm::vec2)>;
+    [[nodiscard]] OloEngine::GameCommandVerdict WithGroundHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                  TerrainRead read, const std::function<void(const GroundHeightQuery&)>& body);
 
     // Whether a present clear-kind record clears the forest at the height-field
     // sample nearest to the point.

@@ -6,6 +6,7 @@
 
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Math/Catenary.h"
+#include "OloEngine/Math/PortableMath.h"
 
 #include <algorithm>
 #include <array>
@@ -66,16 +67,58 @@ namespace Kestrel::LiftLine
             f64 At = 0.0;
         };
 
-        SpanCheck CheckSpan(const Geometry& geometry, const Samples& samples, i32 from, const Support& start, i32 to, const Support& end)
+        // What the ground can do between two samples that the samples do not show:
+        // per sample, the extra clearance the loaded rope needs (Low) and the extra
+        // height the empty rope may be above the ground (High) for the bends either
+        // side of it (Allowances).
+        struct Allowance
+        {
+            f64 Low = 0.0;
+            f64 High = 0.0;
+        };
+
+        // The ground along a line is read every kProfileStep metres and taken as
+        // linear between samples. A height field bends between its own cells, so
+        // one bend can fall between two samples: a crest there stands above the
+        // straight line between them by at most (slope before − slope after) ×
+        // step / 4, a hollow lies below it by the reverse. The slopes either side of
+        // the bend are those of the neighbouring intervals. The loaded rope itself
+        // sags below its chord between samples by at most step² / (8 × catenary).
+        // With these added, the clearance holds between samples too, unless the
+        // ground bends more than once within one step.
+        TArray<Allowance> Allowances(const Samples& samples, f64 catenary)
+        {
+            const i32 count = samples.Num();
+            TArray<Allowance> result;
+            result.Init(Allowance{}, count);
+            if (count < 2)
+                return result;
+            const auto slope = [&](i32 i)
+            {
+                i = std::clamp(i, 0, count - 2);
+                const f64 run = samples[i + 1].Distance - samples[i].Distance;
+                return run > 0.0 ? (samples[i + 1].Height - samples[i].Height) / run : 0.0;
+            };
+            for (i32 i = 0; i + 1 < count; ++i)
+            {
+                const f64 step = samples[i + 1].Distance - samples[i].Distance;
+                const f64 bend = slope(i - 1) - slope(i + 1);
+                const f64 crest = std::max(0.0, bend) * step * 0.25 + step * step / (8.0 * catenary);
+                const f64 hollow = std::max(0.0, -bend) * step * 0.25;
+                for (const i32 k : { i, i + 1 })
+                {
+                    result[k].Low = std::max(result[k].Low, crest);
+                    result[k].High = std::max(result[k].High, hollow);
+                }
+            }
+            return result;
+        }
+
+        SpanCheck CheckSpan(const Geometry& geometry, const Samples& samples, const TArray<Allowance>& allowances, i32 from, const Support& start,
+                            i32 to, const Support& end)
         {
             SpanCheck check;
             const f64 run = end.Distance - start.Distance;
-            if (geometry.Aerial)
-            {
-                const f64 gradient = std::abs(TopOf(end) - TopOf(start)) / run;
-                if (gradient > geometry.MaxGradient + kEpsilon)
-                    return { Refusal::Gradient, false, gradient, start.Distance };
-            }
             const auto span = Catenary::Solve(run, TopOf(end) - TopOf(start), geometry.Catenary);
             if (!span)
                 return { Refusal::Clearance, false, 0.0, start.Distance };
@@ -90,14 +133,15 @@ namespace Kestrel::LiftLine
                 const f64 x = sample.Distance - start.Distance;
                 const f64 loaded = TopOf(start) + Catenary::HeightAt(*span, x) - sample.Height;
                 const f64 empty = TopOf(start) + (TopOf(end) - TopOf(start)) * (x / run) - sample.Height;
-                if (loaded < least)
+                // Against the ground as it may bend before the next sample.
+                if (loaded - allowances[k].Low < least)
                 {
-                    least = loaded;
+                    least = loaded - allowances[k].Low;
                     leastAt = sample.Distance;
                 }
-                if (empty > most)
+                if (empty + allowances[k].High > most)
                 {
-                    most = empty;
+                    most = empty + allowances[k].High;
                     mostAt = sample.Distance;
                 }
             }
@@ -105,6 +149,14 @@ namespace Kestrel::LiftLine
                 return { Refusal::Clearance, false, least, leastAt };
             if (most > geometry.MaxClearance + kEpsilon)
                 return { Refusal::Clearance, true, most, mostAt };
+            // Checked after the clearance, so the tower-height search can bisect on
+            // the clearance alone: a taller tower can make a span steeper or flatter.
+            if (geometry.Aerial)
+            {
+                const f64 gradient = std::abs(TopOf(end) - TopOf(start)) / run;
+                if (gradient > geometry.MaxGradient + kEpsilon)
+                    return { Refusal::Gradient, false, gradient, start.Distance };
+            }
             return check;
         }
 
@@ -213,6 +265,8 @@ namespace Kestrel::LiftLine
         return Bottom + Direction() * distance;
     }
 
+    // Presentation only (a model's facing): never part of a rule, so the C
+    // library's atan2 is fine here.
     f64 Layout::Heading() const
     {
         const glm::dvec2 direction = Direction();
@@ -368,6 +422,7 @@ namespace Kestrel::LiftLine
             return Refuse(Refusal::Clearance, std::format("A {}'s towers stand at most {:.1f} m tall: they cannot be raised {:.1f} m.", name, tallest,
                                                           margin));
 
+        const TArray<Allowance> allowances = Allowances(samples, geometry.Catenary);
         Layout line;
         line.Bottom = bottom;
         line.Top = top;
@@ -407,7 +462,7 @@ namespace Kestrel::LiftLine
                 Support end{ samples[j].Distance, samples[j].Height, geometry.StationRopeHeight, fixed && toPin };
                 if (j == last)
                 {
-                    const SpanCheck check = CheckSpan(geometry, samples, current, start, j, end);
+                    const SpanCheck check = CheckSpan(geometry, samples, allowances, current, start, j, end);
                     if (check.Fail == Refusal::None)
                     {
                         chosen = end;
@@ -422,7 +477,7 @@ namespace Kestrel::LiftLine
                 const auto withHeight = [&](i32 step)
                 {
                     end.Height = lowest + kTowerHeightStep * static_cast<f64>(step);
-                    return CheckSpan(geometry, samples, current, start, j, end);
+                    return CheckSpan(geometry, samples, allowances, current, start, j, end);
                 };
                 i32 low = 0;
                 i32 high = steps;
@@ -441,7 +496,15 @@ namespace Kestrel::LiftLine
                     else
                         high = middle;
                 }
-                check = withHeight(low);
+                // The lowest height that keeps the clearance; a taller one may still
+                // be needed for an aerial span's gradient (the empty rope only rises
+                // further above the ground with height, so that failure is final).
+                for (i32 step = low; step <= steps; ++step)
+                {
+                    check = withHeight(step);
+                    if (check.Fail != Refusal::Gradient)
+                        break;
+                }
                 if (check.Fail == Refusal::None)
                 {
                     chosen = end;
@@ -543,7 +606,7 @@ namespace Kestrel::LiftLine
 
     f64 SweptHalfWidth(const Geometry& geometry, f64 corridorHalfWidth)
     {
-        return std::max(corridorHalfWidth, geometry.CorridorHalfWidth) + geometry.CarrierDrop * std::sin(geometry.SwingRadians);
+        return std::max(corridorHalfWidth, geometry.CorridorHalfWidth) + geometry.CarrierDrop * PortableMath::Sin(geometry.SwingRadians);
     }
 
     std::optional<std::string> CheckCrossing(const CrossingLine& line, const CrossingLine& other, std::string_view otherName,

@@ -868,6 +868,23 @@ namespace Kestrel::Construction
         return height;
     }
 
+    GameCommandVerdict WithGroundHeights(const Scene& scene, const KestrelConstructionComponent& site, TerrainRead read,
+                                         const std::function<void(const GroundHeightQuery&)>& body)
+    {
+        return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
+                          {
+            const auto overlay = MakeOverlay(site, ground, 0);
+            const GroundHeightQuery query = [&](glm::vec2 point) -> std::optional<f32>
+            {
+                if (!parcel.Uv(point))
+                    return std::nullopt;
+                const f32 value = parcel.WorldHeight(overlay, point);
+                return std::isfinite(value) ? std::optional(value) : std::nullopt;
+            };
+            body(query);
+            return Verdict::Accept(); });
+    }
+
     bool ReadForestCleared(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
     {
         bool cleared = false;

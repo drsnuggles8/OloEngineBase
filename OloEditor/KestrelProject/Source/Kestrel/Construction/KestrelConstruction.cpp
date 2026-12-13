@@ -8,6 +8,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -385,15 +386,6 @@ namespace Kestrel::Construction
             return line;
         }
 
-        TerrainProfile::HeightQuery GroundQuery(const Scene& scene, const Site& site, TerrainRead read)
-        {
-            return [&scene, &site, read](glm::dvec2 point) -> std::optional<f64>
-            {
-                const auto height = ReadGroundHeight(scene, site, glm::vec2(point), read);
-                return height ? std::optional<f64>(*height) : std::nullopt;
-            };
-        }
-
         // Engineers a lift-kind request's line (#1741): its towers, its refusals and
         // its crossings with every other present lift, as built. The supports are
         // kept at the precision the record stores, so the quote, the record and every
@@ -430,7 +422,6 @@ namespace Kestrel::Construction
                 types.Add(*type);
                 lines.Add(StoredLine(record));
             }
-            const auto ground = GroundQuery(scene, site, quote.Read);
             const auto blocked = [&](glm::dvec2 point)
             {
                 for (i32 i = 0; i < rows.Num(); ++i)
@@ -440,25 +431,42 @@ namespace Kestrel::Construction
                 }
                 return false;
             };
-            auto result = LiftLine::Engineer(*geometry, std::span(quote.Shape.Points.GetData(), static_cast<sizet>(quote.Shape.Points.Num())),
-                                             request.TargetHeight, ground, blocked);
+            // One read of the parcel for the whole line (a command's verifies the
+            // terrain source once): the profile and every crossing read through it.
+            LiftLine::Result result;
+            std::optional<std::string> crossing;
+            const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height)
+                                                {
+                const TerrainProfile::HeightQuery ground = [&](glm::dvec2 point) -> std::optional<f64>
+                {
+                    const auto value = height(glm::vec2(point));
+                    return value ? std::optional<f64>(*value) : std::nullopt;
+                };
+                result = LiftLine::Engineer(*geometry, std::span(quote.Shape.Points.GetData(), static_cast<sizet>(quote.Shape.Points.Num())),
+                                            request.TargetHeight, ground, blocked);
+                if (!result.Accepted())
+                    return;
+                // What the record stores is what every later check reads.
+                quote.Supports.Reset();
+                for (LiftLine::Support& support : result.Line.Supports)
+                {
+                    quote.Supports.Add({ static_cast<f32>(support.Distance), static_cast<f32>(support.Ground), static_cast<f32>(support.Height) });
+                    const LiftSupport& stored = quote.Supports.Last();
+                    support = { stored.Distance, stored.Ground, stored.Height, support.Pinned };
+                }
+                for (i32 i = 0; i < rows.Num() && !crossing; ++i)
+                {
+                    const std::string name = std::format("the {} built as construction {}", types[i].Name.ToView(), rows[i]->Id);
+                    const LiftLine::CrossingLine line{ &result.Line, &*geometry, quote.Shape.HalfWidth };
+                    const LiftLine::CrossingLine existing{ &lines[i], &types[i], rows[i]->Shape.HalfWidth };
+                    crossing = LiftLine::CheckCrossing(line, existing, name, ground);
+                } });
+            if (!read.Accepted)
+                return refuse(LiftLine::Refusal::Land, read.Reason);
             if (!result.Accepted())
                 return refuse(result.Kind, std::move(result.Reason));
-            quote.Supports.Reset();
-            for (LiftLine::Support& support : result.Line.Supports)
-            {
-                quote.Supports.Add({ static_cast<f32>(support.Distance), static_cast<f32>(support.Ground), static_cast<f32>(support.Height) });
-                const LiftSupport& stored = quote.Supports.Last();
-                support = { stored.Distance, stored.Ground, stored.Height, support.Pinned };
-            }
-            for (i32 i = 0; i < rows.Num(); ++i)
-            {
-                const std::string name = std::format("the {} built as construction {}", types[i].Name.ToView(), rows[i]->Id);
-                const LiftLine::CrossingLine line{ &result.Line, &*geometry, quote.Shape.HalfWidth };
-                const LiftLine::CrossingLine existing{ &lines[i], &types[i], rows[i]->Shape.HalfWidth };
-                if (auto crossing = LiftLine::CheckCrossing(line, existing, name, ground))
-                    return refuse(LiftLine::Refusal::Crossing, std::move(*crossing));
-            }
+            if (crossing)
+                return refuse(LiftLine::Refusal::Crossing, std::move(*crossing));
             quote.Line = std::move(result.Line);
             return Verdict::Accept();
         }
@@ -784,6 +792,21 @@ namespace Kestrel::Construction
                                    { return removed.contains(record.Id); });
         }
 
+        // Whether a lift segment of the piste network is bound to this record (the
+        // lift tool's, #1741): its stations and travel time are the line's.
+        bool LiftSegmentFollows(const Scene& scene, u64 id)
+        {
+            const auto* network = PisteNetwork::Find(scene);
+            if (!network)
+                return false;
+            for (const auto& [key, segment] : network->GetGraph().Segments)
+            {
+                if (segment.Kind == PisteNetwork::SegmentKind::Lift && segment.ConstructionObject == id)
+                    return true;
+            }
+            return false;
+        }
+
         Verdict ValidatePlacement(const Scene& scene, const PlacementCommand& command, bool modify, Quote& quote)
         {
             const Site* site = Find(scene);
@@ -811,6 +834,9 @@ namespace Kestrel::Construction
                 // A lift runs as the line its record paid for (Lifts::Validate).
                 if (Lifts::RunsOn(scene, record->Id))
                     return Verdict::Refuse("A lift runs on this construction. Remove the lift before replacing its line.");
+                // Its stations and segment stand where the old line's ends were.
+                if (record->Kind == Kind::Lift && LiftSegmentFollows(scene, record->Id))
+                    return Verdict::Refuse("A lift line in the piste network follows this lift: demolish it and build the new line with the lift tool.");
                 if (const auto verdict = CheckRemoval(scene, *site, *record); !verdict.Accepted)
                     return verdict;
                 id = record->Id;
