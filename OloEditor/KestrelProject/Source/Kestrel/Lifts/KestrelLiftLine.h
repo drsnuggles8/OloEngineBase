@@ -57,7 +57,8 @@ namespace Kestrel::LiftLine
     inline constexpr f64 kTowerHeightStep = 0.5;
     // The most the player may raise every tower above the type's lowest.
     inline constexpr f32 kMaxClearanceMargin = 30.0f;
-    // The longest line, on the map and on the ground (an operated lift's limit).
+    // The longest line: on the map exactly, on the ground station to station in
+    // whole metres (rounded, as an operated lift registers its length).
     inline constexpr f64 kMaxLineMetres = 20'000.0;
 
     // A LiftType's engineering fields, as ratios and metres.
@@ -208,7 +209,7 @@ namespace Kestrel::LiftLine
     // other's band, and never two surface lifts. Empty when the lines do not
     // conflict, otherwise the reason. `ground` reads the ground under the lines.
     [[nodiscard]] std::optional<std::string> CheckCrossing(const CrossingLine& line, const CrossingLine& other, std::string_view otherName,
-                                                           const OloEngine::TerrainProfile::HeightQuery& ground);
+                                                           const OloEngine::TerrainProfile::HeightQuery& ground, const Breaks& breaks = {});
 } // namespace Kestrel::LiftLine
 
 namespace OloEngine

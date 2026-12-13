@@ -34,6 +34,7 @@
 #include <format>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -459,7 +460,7 @@ namespace Kestrel::Construction
                     const std::string name = std::format("the {} built as construction {}", types[i].Name.ToView(), rows[i]->Id);
                     const LiftLine::CrossingLine line{ &result.Line, &*geometry, quote.Shape.HalfWidth };
                     const LiftLine::CrossingLine existing{ &lines[i], &types[i], rows[i]->Shape.HalfWidth };
-                    crossing = LiftLine::CheckCrossing(line, existing, name, ground);
+                    crossing = LiftLine::CheckCrossing(line, existing, name, ground, cells);
                 } });
             if (!read.Accepted)
                 return refuse(LiftLine::Refusal::Land, read.Reason);
@@ -1202,14 +1203,23 @@ namespace Kestrel::Construction
                 else
                     projected.insert(visual.Id);
             }
-            // A lift's parts stand as long as its record, its asset and its supports do.
+            // A lift's parts stand as long as its record, its asset and its geometry
+            // do; each present lift's geometry is hashed once, not once a part.
+            std::unordered_map<u64, u64> fingerprints;
+            for (const Record& record : site.Records)
+            {
+                if (record.Present && record.Kind == Kind::Lift)
+                    fingerprints.emplace(record.Id, LiftGeometryFingerprint(record));
+            }
             std::unordered_set<u64> projectedLifts;
             auto liftParts = scene.GetAllEntitiesWith<LiftVisual>();
             for (auto handle : liftParts)
             {
                 const auto& part = liftParts.get<LiftVisual>(handle);
                 const Record* record = FindPresent(site, part.Id);
-                if (!record || record->Kind != Kind::Lift || record->Asset != part.Asset || part.Effect != LiftGeometryFingerprint(*record))
+                const auto fingerprint = fingerprints.find(part.Id);
+                if (!record || record->Kind != Kind::Lift || record->Asset != part.Asset || fingerprint == fingerprints.end() ||
+                    part.Effect != fingerprint->second)
                     obsolete.Add(Entity(handle, &scene));
                 else
                     projectedLifts.insert(part.Id);

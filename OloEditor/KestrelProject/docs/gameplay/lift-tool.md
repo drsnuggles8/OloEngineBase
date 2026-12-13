@@ -29,7 +29,11 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
   `MaxSpanMetres` (and at least `MinSpanMetres` on, and at least `MinSpanMetres` short of the next pinned
   tower or the top station) where a tower may stand and some tower height works; where that leads to a
   dead end, the search backs up and tries nearer supports, remembering the dead ends (a stated budget of
-  400,000 span checks ends it with a reason). A tower may stand where the ground over ±5 m is no steeper
+  400,000 span checks ends it with a reason). A pinned tower that leads to a dead end is tried taller in
+  turn, since it has no other place to stand; an unpinned tower keeps its lowest workable height, and the
+  neighbouring places stand in for a taller one (climbing every place through every height overruns the
+  budget on a line no tower can clear). A dead end whose spans failed on nothing a tower's height
+  changes (no place to stand within reach) is remembered for every height. A tower may stand where the ground over ±5 m is no steeper
   than `MaxTowerSlopePercent` and not under another lift's swept band.
 - **Tower height.** The lowest height, in 0.5 m steps from `MinTowerHeightMetres` (raised by the
   player's margin, which a line needing no tower ignores) to `MaxTowerHeightMetres` (and never above
@@ -47,7 +51,9 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
 - **Determinism.** The catenary and the swing use the engine's `PortableMath` (series built from
   correctly rounded IEEE operations), so the supports are the same bits on Windows and Linux; they are
   authoritative state. One verified read of the parcel serves the whole line (`WithGroundHeights`).
-- **Length.** A line is at most 20 km on the map and on the ground (an operated lift's limit).
+- **Length.** A line is at most 20 km on the map, measured exactly, and at most 20,000 m on the ground
+  station to station in whole metres (rounded, as the operated lift registers it): a 20 km run rising
+  100 m is 20,000.25 m long and passes.
 
 The record stores the supports (distance along the line, the ground under each and the rope's height
 above it, `Record::Supports`), and every later check, the save, the digest and the drawing read them, so
@@ -58,7 +64,9 @@ the line's point at `Distance` on `Ground`, face up the line (`Layout::Heading`)
 ### Optional fine-tuning (C-03)
 
 - **Pinned towers.** The command's line may carry up to 14 points between its stations, each on the
-  straight line (within 0.5 m) and in order: the engineering stands a tower at each and places the rest.
+  straight line (within 0.5 m), in order, and at least `MinSpanMetres` from the stations and from each
+  other: the engineering stands a tower exactly at each (never on a nearby sample instead) and places the
+  rest.
 - **Raised towers.** The command's `TargetHeight` (0 to 30 m) raises every tower's lowest height, to
   carry the rope higher, for example over another lift.
 
@@ -86,13 +94,15 @@ conservative:
 - two surface lifts never cross;
 - no station of either line stands in the other's reach, no tower of the new line stands in the other's
   band (the engineering avoids it) and the new line passes over no tower of the other;
-- over the whole stretch where the bands overlap, sampled every 0.5 m and bounded between samples (the
-  loaded rope's own sag there, the ground's midpoint departure under a surface lift's riders), the line
+- over the whole stretch where the bands overlap, in intervals of at most 0.5 m split at every cell line of
+  the height field and every support, each bounded from its ends and its midpoint (the loaded rope's own
+  sag below its chord there, the bilinear ground's midpoint departure under a surface lift's riders), the line
   whose loaded rope runs higher is the upper one; the upper line's lowest loaded carrier (aerial: the
   loaded rope less `CarrierDropMetres`) must clear the lower line's highest point (the empty rope, or a
   surface lift's riders `CarrierDropMetres` above the ground) by the larger of the two types'
   `CrossingClearanceMetres`;
-- bands that come within reach where no sample lands cannot be measured, and the crossing is refused.
+- bands that come within reach where no interval lies in both cannot be measured, nor can ground that
+  cannot be read there, and the crossing is refused.
 
 The reason says by how much it misses ("with 1.8 m between the upper line's carriers and the lower line;
 a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers are how a player makes

@@ -154,13 +154,25 @@ namespace Kestrel::Tests
             return command;
         }
 
+        // Builds the line with the tool's command. A failed build is a test failure
+        // and returns an empty Built (Record 0), never reading a record that is not there.
         LiftTool::Built Build(Scene& scene, const C::PlacementCommand& command)
         {
             const auto quote = C::QuotePlacement(scene, command);
             EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
-            Apply(scene, LiftTool::kBuildCommand, command);
-            const u64 record = C::Find(scene)->Records.Last().Id;
-            const auto built = LiftTool::FindBuilt(scene, record);
+            const auto* site = C::Find(scene);
+            const i32 before = site ? site->Records.Num() : 0;
+            const auto receipt = Submit(scene, LiftTool::kBuildCommand, command);
+            EXPECT_TRUE(receipt.Accepted) << receipt.Reason;
+            if (!receipt.Accepted)
+                return {};
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            const auto outcome = scene.GetGameState().Commands.GetOutcome(receipt.Id);
+            EXPECT_EQ(outcome.Status, GameCommandStatus::Applied) << outcome.Reason;
+            site = C::Find(scene);
+            if (outcome.Status != GameCommandStatus::Applied || !site || site->Records.Num() <= before)
+                return {};
+            const auto built = LiftTool::FindBuilt(scene, site->Records.Last().Id);
             EXPECT_TRUE(built.has_value());
             return built.value_or(LiftTool::Built{});
         }
@@ -468,6 +480,33 @@ namespace Kestrel::Tests
         EXPECT_NEAR(result.Line.Supports[1].Distance, 1.0, 1.0e-9);
     }
 
+    // A pin a hair short of a station is refused for the spacing the player asked
+    // for, not moved onto another sample.
+    TEST(KestrelLiftLine, APinTooCloseToAStationIsRefused)
+    {
+        LL::Geometry tow = PlainChair();
+        tow.MinSpan = 1.0;
+        const std::array<glm::vec2, 3> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 7.499999523162842f), glm::vec2(0.0f, 7.5f) };
+        const auto result = LL::Engineer(tow, points, 0.0, Flat, {});
+        EXPECT_EQ(result.Kind, LL::Refusal::Shape);
+        EXPECT_NE(result.Reason.find("stand at least"), std::string::npos) << result.Reason;
+    }
+
+    // Where the next span needs a taller tower than the lowest that reaches a
+    // position, the search grows it: a pin at 20 m, then nowhere to stand until
+    // the top station 180 m on, which only a pin about 13 m tall can carry.
+    TEST(KestrelLiftLine, TheSearchTriesTallerTowersForTheNextSpan)
+    {
+        const LL::Geometry chair = PlainChair();
+        const LL::Blocked noTowers = [](glm::dvec2 point)
+        { return point.y > 21.0 && point.y < 199.0; };
+        const std::array<glm::vec2, 3> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 20.0f), glm::vec2(0.0f, 200.0f) };
+        const auto result = LL::Engineer(chair, points, 0.0, Flat, noTowers);
+        ASSERT_TRUE(result.Accepted()) << result.Reason;
+        ASSERT_EQ(result.Line.TowerCount(), 1u);
+        EXPECT_GT(result.Line.Supports[1].Height, chair.MinTowerHeight + 1.0) << "the pinned tower grew to carry the long span";
+    }
+
     // The raise applies to towers: a line that needs none is not refused for it.
     TEST(KestrelLiftLine, ARaiseALineDoesNotNeedIsNoRefusal)
     {
@@ -535,13 +574,61 @@ namespace Kestrel::Tests
             line.Supports.Add({ line.Horizontal, 50.0, 40.0, false });
             return line;
         };
-        // A runs along z through x = 0, sampled every 0.5 m from z = -100; B runs
-        // along x at z = 0.25, so A's samples at z = 0 and 0.5 lie 0.25 m from it.
+        // A runs along z through x = 0, its intervals 0.5 m from z = -100 read at
+        // their ends and midpoints (every 0.25 m); B runs along x at z = 0.125, so
+        // no point of A lies within the 0.1 m reach of B's line.
         const LL::Layout a = layout({ 0.0, -100.0 }, { 0.0, 100.0 });
-        const LL::Layout b = layout({ -100.0, 0.25 }, { 100.0, 0.25 });
+        const LL::Layout b = layout({ -100.0, 0.125 }, { 100.0, 0.125 });
         const auto reason = LL::CheckCrossing({ &a, &narrow, 0.05 }, { &b, &narrow, 0.05 }, "the other", Flat);
         ASSERT_TRUE(reason.has_value());
         EXPECT_NE(reason->find("too narrowly"), std::string::npos) << *reason;
+    }
+
+    // Under a surface lift's riders the crossing check reads the ground on every
+    // cell of the height field: a 5 m peak between x = 0 and 0.2, where the cell
+    // lines are, lies wholly inside one 0.5 m interval and is missed by reading
+    // that interval's ends and midpoint alone.
+    TEST(KestrelLiftLine, ACrossingReadsTheGroundOnEveryCell)
+    {
+        LL::Geometry chair = PlainChair();
+        chair.CorridorHalfWidth = 0.3;
+        chair.CrossingClearance = 1.5;
+        LL::Geometry tow = chair;
+        tow.Aerial = false;
+        tow.CarrierDrop = 1.0;
+        const auto layout = [](glm::dvec2 bottom, glm::dvec2 top, f64 height)
+        {
+            LL::Layout line;
+            line.Bottom = bottom;
+            line.Top = top;
+            line.Horizontal = glm::length(top - bottom);
+            line.Length = line.Horizontal;
+            line.Supports.Add({ 0.0, 0.0, height, false });
+            line.Supports.Add({ line.Horizontal, 0.0, height, false });
+            return line;
+        };
+        // The chair runs along z through x = 0.1, its loaded rope about 6.4 m up
+        // there; the tow runs along x, its empty rope 2 m up.
+        const LL::Layout chairLine = layout({ 0.1, -100.0 }, { 0.1, 100.0 }, 12.0);
+        const LL::Layout towLine = layout({ -100.0, 0.0 }, { 100.0, 0.0 }, 2.0);
+        const TerrainProfile::HeightQuery peak = [](glm::dvec2 point) -> std::optional<f64>
+        { return 5.0 * std::max(0.0, 1.0 - std::abs(point.x - 0.1) / 0.1); };
+        const LL::Breaks cells = [](glm::dvec2 from, glm::dvec2 to, OloEngine::TArray<f64>& distances)
+        {
+            if (std::abs(to.x - from.x) < 1.0)
+                return;
+            for (const f64 x : { 0.0, 0.1, 0.2 })
+                distances.Add(x - from.x);
+        };
+        const LL::CrossingLine chairCrossing{ &chairLine, &chair, 0.3 };
+        const LL::CrossingLine towCrossing{ &towLine, &tow, 0.3 };
+        // The control: without the cell lines the peak goes unseen and the riders
+        // seem to pass 4.4 m under the chair.
+        EXPECT_FALSE(LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak).has_value());
+        // With them the riders stand 6 m up at the peak, 0.4 m under the chair.
+        const auto reason = LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak, cells);
+        ASSERT_TRUE(reason.has_value());
+        EXPECT_NE(reason->find("the tow"), std::string::npos) << *reason;
     }
 
     // The tower height search keeps a downhill span within an aerial lift's
@@ -614,6 +701,7 @@ namespace Kestrel::Tests
     {
         StartSite(*m_Scene, false);
         const auto first = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 20 }, { 60, 220 } }));
+        ASSERT_NE(first.Record, 0u) << "the first lift must be built before its segment is removed";
         Apply(*m_Scene, N::kRemove, N::Removal{ first.Segment, N::ElementKind::Segment });
         ASSERT_NE(Lifts::FindLift(*Lifts::Find(*m_Scene), first.Segment), nullptr) << "the operated lift stays";
         const auto second = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 160, 20 }, { 160, 220 } }));
