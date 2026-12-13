@@ -9,6 +9,7 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Core/InputActionManager.h"
 #include "OloEngine/Core/Gamepad.h"
 #include "OloEngine/Core/GamepadManager.h"
@@ -2499,6 +2500,17 @@ namespace OloEngine
         return Input::WasKeyReleasedSinceScriptTick(keycode);
     }
 
+    static MonoString* Input_GetTypedText()
+    {
+        const auto typed = Input::TypedSinceScriptTick();
+        if (typed.empty())
+            return nullptr;
+        std::string text;
+        for (u32 codepoint : typed)
+            UTF8::EncodeCodepoint(codepoint, text);
+        return ScriptEngine::CreateString(text.c_str());
+    }
+
     static void Input_GetMousePosition(glm::vec2* outPosition)
     {
         glm::vec2 raw = Input::GetMousePosition();
@@ -4805,6 +4817,7 @@ namespace OloEngine
 
         OLO_ADD_INTERNAL_CALL(Input_IsKeyDown);
         OLO_ADD_INTERNAL_CALL(Input_IsKeyJustPressed);
+        OLO_ADD_INTERNAL_CALL(Input_GetTypedText);
         OLO_ADD_INTERNAL_CALL(Input_IsKeyJustReleased);
 
         ///////////////////////////////////////////////////////////////

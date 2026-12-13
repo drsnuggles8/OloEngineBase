@@ -76,6 +76,8 @@ namespace OloEngine
         if (ScopedGameplayInputCapture::IsActive())
             return;
         s_TypedCharsPending.push_back(codepoint);
+        if (s_ScriptTextLength < s_ScriptText.size())
+            s_ScriptText[s_ScriptTextLength++] = codepoint;
     }
 
     glm::vec2 Input::GetMouseScrollDelta()
@@ -212,6 +214,7 @@ namespace OloEngine
 
     void Input::EndScriptTick()
     {
+        s_ScriptTextLength = 0;
         std::memset(s_PressedSinceScriptTick, 0, sizeof(s_PressedSinceScriptTick));
         std::memset(s_ReleasedSinceScriptTick, 0, sizeof(s_ReleasedSinceScriptTick));
     }

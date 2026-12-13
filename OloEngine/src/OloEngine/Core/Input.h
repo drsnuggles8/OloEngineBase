@@ -1,10 +1,13 @@
 #pragma once
 
+#include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/MouseCodes.h"
 
 #include <glm/glm.hpp>
 
+#include <array>
+#include <span>
 #include <vector>
 
 namespace OloEngine
@@ -55,6 +58,13 @@ namespace OloEngine
         // can't be reconstructed from IsKeyPressed. UI text fields consume this.
         static const std::vector<u32>& GetTypedCharacters();
 
+        // Same ordered Unicode events for fixed-step consumers. All scripts
+        // see the same text through the end of the tick, even across frames.
+        [[nodiscard]] static std::span<const u32> TypedSinceScriptTick()
+        {
+            return { s_ScriptText.data(), s_ScriptTextLength };
+        }
+
         // Record a typed codepoint. Called by the platform window's char
         // callback; accumulated until the next Update() rotates the buffer.
         static void OnCharTyped(u32 codepoint);
@@ -75,5 +85,10 @@ namespace OloEngine
         // Called once per frame from Application::Run() to snapshot keyboard
         // state and rotate the typed-character buffer for this frame.
         static void Update();
+
+      private:
+        // Edit-only sessions may run indefinitely without a script tick.
+        static inline std::array<u32, 1024> s_ScriptText{};
+        static inline sizet s_ScriptTextLength = 0;
     };
 } // namespace OloEngine

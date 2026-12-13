@@ -3,6 +3,7 @@
 #include "OloEngine/Terrain/CorridorMask.h"
 
 #include <glm/geometric.hpp>
+#include <glm/matrix.hpp>
 #include <glm/common.hpp>
 #include <algorithm>
 #include <cmath>
@@ -28,13 +29,23 @@ namespace OloEngine::CorridorMask
             return std::isfinite(v.x) && std::isfinite(v.y);
         }
 
-        void Paint(const Grid& grid, std::span<f32> field, const Knot& from, const Knot& to, f64 falloff)
+        struct Frame
+        {
+            glm::dmat2 Steps;
+            glm::dmat2 Inverse;
+            glm::dvec2 SamplesPerMetre;
+        };
+
+        void Paint(const Grid& grid, const Frame& frame, std::span<f32> field, const Knot& from, const Knot& to, f64 falloff)
         {
             const auto origin = glm::dvec2(grid.Origin);
-            const auto spacing = glm::dvec2(grid.Spacing);
-            const f64 reach = std::max(from.HalfWidth, to.HalfWidth) + falloff;
-            const auto low = (glm::dvec2(glm::min(from.Position, to.Position)) - reach - origin) / spacing;
-            const auto high = (glm::dvec2(glm::max(from.Position, to.Position)) + reach - origin) / spacing;
+            // Bound the stroke in grid coordinates but measure every distance
+            // in the original metric. The inverse rows bound a world circle.
+            const auto reach = frame.SamplesPerMetre * (std::max(from.HalfWidth, to.HalfWidth) + falloff);
+            const auto a = frame.Inverse * (glm::dvec2(from.Position) - origin);
+            const auto b = frame.Inverse * (glm::dvec2(to.Position) - origin);
+            const auto low = glm::min(a, b) - reach;
+            const auto high = glm::max(a, b) + reach;
             const auto bound = [](f64 v, u32 size)
             { return static_cast<u32>(std::clamp(v, 0.0, static_cast<f64>(size))); };
             const u32 firstX = bound(std::ceil(low.x), grid.Width);
@@ -44,7 +55,7 @@ namespace OloEngine::CorridorMask
             {
                 for (u32 x = firstX; x < endX; ++x)
                 {
-                    const f64 d = DistanceToEdge(origin + glm::dvec2(x, z) * spacing, from, to);
+                    const f64 d = DistanceToEdge(origin + frame.Steps * glm::dvec2(x, z), from, to);
                     auto& weight = field[static_cast<sizet>(z) * grid.Width + x];
                     if (d <= 0.0)
                         weight = 1.0f;
@@ -68,7 +79,7 @@ namespace OloEngine::CorridorMask
     bool Rasterize(const Grid& grid, std::span<f32> field, std::span<const Knot> knots, f32 falloff, u32 subdivisions)
     {
         if (!grid.Width || !grid.Depth || static_cast<u64>(grid.Width) * grid.Depth != field.size() ||
-            !Finite(grid.Origin) || !Finite(grid.Spacing) || grid.Spacing.x <= 0.0f || grid.Spacing.y <= 0.0f ||
+            !Finite(grid.Origin) || !Finite(grid.StepX) || !Finite(grid.StepZ) ||
             knots.size() < 2 || !std::isfinite(falloff) || falloff < 0.0f || !subdivisions || subdivisions > 1024)
             return false;
         for (const auto& knot : knots)
@@ -79,13 +90,19 @@ namespace OloEngine::CorridorMask
                 !std::isfinite(knot.HalfWidth) || knot.HalfWidth <= 0.0f)
                 return false;
         }
+        const glm::dmat2 steps{ glm::dvec2(grid.StepX), glm::dvec2(grid.StepZ) };
+        if (std::abs(glm::determinant(steps)) <= std::numeric_limits<f64>::min())
+            return false;
+        const auto inverse = glm::inverse(steps);
+        const auto rows = glm::transpose(inverse);
+        const Frame frame{ steps, inverse, { glm::length(rows[0]), glm::length(rows[1]) } };
         Knot previous = knots.front();
         for (sizet i = 0, count = knots.size() - 1; i < count; ++i)
         {
             for (u32 j = 1; j <= subdivisions; ++j)
             {
                 const Knot next = j == subdivisions ? knots[i + 1] : Evaluate(knots, i, static_cast<f64>(j) / subdivisions);
-                Paint(grid, field, previous, next, falloff);
+                Paint(grid, frame, field, previous, next, falloff);
                 previous = next;
             }
         }

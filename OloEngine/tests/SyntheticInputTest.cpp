@@ -319,3 +319,24 @@ TEST_F(SyntheticInputTest, ATapBetweenTwoFramePollsStillReachesTheNextStep)
     EXPECT_TRUE(Input::WasKeyReleasedSinceScriptTick(Key::Space));
     Input::EndScriptTick();
 }
+
+TEST_F(SyntheticInputTest, TextRetainsInputOrderAndDuplicatesUntilTheScriptTickEnds)
+{
+    Input::EndScriptTick();
+    Input::OnCharTyped('b');
+    Input::OnCharTyped('a');
+    Input::Update();
+    Input::OnCharTyped('a');
+    Input::OnCharTyped(0xE9);
+    Input::Update();
+    const auto text = Input::TypedSinceScriptTick();
+    ASSERT_EQ(text.size(), 4u);
+    EXPECT_EQ(text[0], static_cast<u32>('b'));
+    EXPECT_EQ(text[1], static_cast<u32>('a'));
+    EXPECT_EQ(text[2], static_cast<u32>('a'));
+    EXPECT_EQ(text[3], 0xE9u);
+    EXPECT_EQ(Input::TypedSinceScriptTick().size(), 4u);
+    Input::EndScriptTick();
+    EXPECT_TRUE(Input::TypedSinceScriptTick().empty());
+    Input::Update();
+}

@@ -50,6 +50,16 @@ namespace OloEngine::Tests
         }
     }
 
+    TEST(CorridorMask, AGridWithNonOrthogonalAxesPreservesTheWorldMetric)
+    {
+        const Knot run[]{ { { 1, 1 }, 1.1f }, { { 8, 1 }, 1.1f } };
+        std::array<f32, 25> weights{};
+        ASSERT_TRUE(Rasterize({ {}, { 2, 0 }, { 1, 1 }, 5, 5 }, weights, run));
+        EXPECT_FLOAT_EQ(weights[2 * 5 + 2], 1) << "(6,2) is one metre from the line";
+        EXPECT_FLOAT_EQ(weights[3 * 5 + 2], 0);
+        EXPECT_FALSE(Rasterize({ {}, { 2, 0 }, { 1, 0 }, 5, 5 }, weights, run)) << "singular grid";
+    }
+
     TEST(CorridorMask, InvalidTailDoesNotPartiallyPaint)
     {
         const Knot path[]{ { { 0, 0 }, 1 }, { { 1, 0 }, 1 }, { { 2, 0 }, std::numeric_limits<f32>::quiet_NaN() } };

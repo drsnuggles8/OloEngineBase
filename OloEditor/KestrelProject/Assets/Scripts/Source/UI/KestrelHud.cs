@@ -194,8 +194,7 @@ namespace Kestrel.UI
                 }
                 m_MenuWasOpen = m_Dock.IsMenuOpen;
             }
-            if (!(m_BuildMode?.NamingTrail ?? false))
-                HandleSpeedInput();
+            HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
             HandlePanelInput();
 
@@ -245,20 +244,19 @@ namespace Kestrel.UI
 
         private void HandleSpeedInput()
         {
-            if (!m_View.ClockAvailable)
-                return;
+            bool enabled = m_View.ClockAvailable && !(m_BuildMode?.NamingTrail ?? false);
             // "Just pressed" is relative to this script's previous tick, so a tap
             // that starts and ends between two simulation steps still counts once.
-            if (Input.IsKeyJustPressed(KeyCode.Space))
+            if (enabled && Input.IsKeyJustPressed(KeyCode.Space))
                 SpeedControl.TogglePause(m_View, m_Commands);
-            if (Input.IsKeyJustPressed(KeyCode.Minus) || Input.IsKeyJustPressed(KeyCode.KPSubtract))
+            if (enabled && (Input.IsKeyJustPressed(KeyCode.Minus) || Input.IsKeyJustPressed(KeyCode.KPSubtract)))
                 SpeedControl.Step(m_View, m_Commands, -1);
-            if (Input.IsKeyJustPressed(KeyCode.Equal) || Input.IsKeyJustPressed(KeyCode.KPAdd))
+            if (enabled && (Input.IsKeyJustPressed(KeyCode.Equal) || Input.IsKeyJustPressed(KeyCode.KPAdd)))
                 SpeedControl.Step(m_View, m_Commands, +1);
 
             for (int i = 0; i < SpeedButtons; ++i)
             {
-                if (m_SpeedClicks[i].Poll())
+                if (m_SpeedClicks[i].Poll(enabled))
                 {
                     if (i == 0)
                         SpeedControl.TogglePause(m_View, m_Commands);

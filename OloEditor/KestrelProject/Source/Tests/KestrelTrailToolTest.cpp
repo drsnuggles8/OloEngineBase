@@ -161,6 +161,45 @@ namespace Kestrel::Tests
         }
     }
 
+    TEST_F(KestrelTrails, AParentScaleAndParcelYawKeepTheClearingInWorldMetres)
+    {
+        auto& site = CreateConstructionSite(*m_Scene);
+        auto parent = m_Scene->CreateEntity("Stretched parent");
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        terrain->SetParent(parent);
+        auto& scale = parent.GetComponent<TransformComponent>();
+        auto& yaw = terrain->GetComponent<TransformComponent>();
+        scale.Scale = { 2, 1, 1 };
+        yaw.SetRotationEuler({ 0.0f, glm::radians(30.0f), 0.0f });
+        const auto model = scale.GetTransform() * yaw.GetTransform();
+        const auto world = [&](f32 x, f32 z)
+        {
+            const auto p = model * glm::vec4(x, 0.0f, z, 1.0f);
+            return glm::vec2(p.x, p.z);
+        };
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        auto run = DrawRun(*m_Scene);
+        run.Count = 2;
+        for (u32 i = 0; i < 2; ++i)
+        {
+            const auto p = world(i ? 180.0f : 40.0f, 100.0f);
+            run.Points[i] = { static_cast<i32>(std::lround(100.0f * p.x)), static_cast<i32>(std::lround(100.0f * p.y)) };
+            run.WidthsCm[i] = 1060;
+        }
+        run.QuotedCost = C::GetTrailPreview(*m_Scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        TArray<u8> weights;
+        ASSERT_TRUE(C::BuildTrailExclusion(*m_Scene, site, 256, weights));
+        ASSERT_EQ(weights.Num(), 256 * 256);
+        // A 4.5-cell offset is 4.99 m perpendicular to the transformed
+        // centre line. Treating the axes as orthogonal gives 5.95 m.
+        EXPECT_TRUE(C::IsForestCleared(*m_Scene, world(100.5f, 104.5f)));
+        EXPECT_EQ(weights[104 * 256 + 100], 255);
+        EXPECT_FALSE(C::IsForestCleared(*m_Scene, world(100.5f, 105.5f)));
+        EXPECT_EQ(weights[105 * 256 + 100], 0);
+    }
+
     TEST_F(KestrelTrails, SupportingAnExistingPisteCannotInvalidateItsProfile)
     {
         SetupConstructionSite(*m_Scene);

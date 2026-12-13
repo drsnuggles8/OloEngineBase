@@ -204,8 +204,30 @@ namespace Kestrel
         private bool Press(KeyCode key) =>
             Pressed(ref m_Held[(int)key], Input.IsKeyDown(key), Input.IsKeyJustPressed(key));
 
+        internal static string AppendName(string current, string typed)
+        {
+            // 32 UTF-16 units fit the 127-byte UTF-8 field, including when
+            // every character takes three bytes. Never split a surrogate pair.
+            if (string.IsNullOrEmpty(typed))
+                return current;
+            var text = new StringBuilder(current);
+            for (int i = 0; i < typed.Length && text.Length < 32; ++i)
+            {
+                if (char.IsSurrogatePair(typed, i))
+                {
+                    if (text.Length == 31)
+                        break;
+                    text.Append(typed[i]).Append(typed[++i]);
+                }
+                else if (!char.IsControl(typed[i]) && !char.IsSurrogate(typed[i]))
+                    text.Append(typed[i]);
+            }
+            return text.ToString();
+        }
+
         private void EditName()
         {
+            m_Input = AppendName(m_Input, Input.GetTypedText());
             if (Press(KeyCode.Escape))
                 m_Input = null;
             else if (Press(KeyCode.Enter))
@@ -216,14 +238,9 @@ namespace Kestrel
                 m_Input = null;
             }
             else if (Press(KeyCode.Backspace) && m_Input.Length > 0)
-                m_Input = m_Input.Substring(0, m_Input.Length - 1);
-            else
             {
-                bool upper = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
-                const string keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -";
-                foreach (char c in keys)
-                    if (m_Input.Length < 32 && Press((KeyCode)c))
-                        m_Input += upper ? c : char.ToLowerInvariant(c);
+                int units = char.IsLowSurrogate(m_Input[m_Input.Length - 1]) ? 2 : 1;
+                m_Input = m_Input.Substring(0, m_Input.Length - units);
             }
         }
 

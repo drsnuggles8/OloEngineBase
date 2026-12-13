@@ -48,6 +48,12 @@ namespace Kestrel
 
         private static void CheckTrail()
         {
+            Require(TrailTool.AppendName("B", "aa\u00df") == "Baa\u00df", "preserve order, duplicates and the keyboard layout");
+            string almost = new string('a', 31);
+            Require(TrailTool.AppendName(almost, "\U0001F3BF") == almost, "a full name does not split a surrogate pair");
+            int button = 2;
+            Require(!ButtonClick.Advance(ref button, 1, false) && !ButtonClick.Advance(ref button, 1, true),
+                    "a speed-button release during naming cannot fire afterwards");
             bool held = false;
             Require(TrailTool.Pressed(ref held, true, true) && !TrailTool.Pressed(ref held, true, true) &&
                     !TrailTool.Pressed(ref held, false, false) && TrailTool.Pressed(ref held, false, true),
@@ -328,6 +334,11 @@ namespace Kestrel
         }
 
         // The module test calls these with an active scene and the real content.
+        public static void CheckTrailText()
+        {
+            Require(Input.GetTypedText() == "baa\u00e9", "ordered native character events cross the managed binding once");
+        }
+
         public static void SubmitTrail()
         {
             var sketch = new TrailTool();

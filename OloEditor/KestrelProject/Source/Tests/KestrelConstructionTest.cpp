@@ -14,6 +14,7 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "OloEngine/Asset/AssetSerializer.h"
+#include "OloEngine/Core/Input.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
@@ -1065,6 +1066,15 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(hut.Center.y, 3.0f) << "a 4 m hut on 1 m of grading";
 
         const auto cash = Cash(*m_Scene);
+        Input::EndScriptTick();
+        Input::OnCharTyped('b');
+        Input::OnCharTyped('a');
+        Input::OnCharTyped('a');
+        Input::OnCharTyped(0xE9);
+        run("CheckTrailText");
+        Input::EndScriptTick();
+        Input::Update();
+        Input::Update();
         run("SubmitTrail");
         ASSERT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
         RunFrames(1, 0.0f);

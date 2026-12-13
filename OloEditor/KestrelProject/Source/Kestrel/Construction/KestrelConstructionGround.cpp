@@ -939,9 +939,10 @@ namespace Kestrel::Construction
         TArray<f32> field;
         const auto result = WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache&)
                                        {
-            const glm::vec2 extent = glm::vec2(glm::length(parcel.StepX), glm::length(parcel.StepZ)) * static_cast<f32>(parcel.Resolution - 1);
-            const glm::vec2 step = extent / static_cast<f32>(resolution);
-            const CorridorMask::Grid grid{ step * 0.5f, step, resolution, resolution };
+            const f32 scale = static_cast<f32>(parcel.Resolution - 1) / static_cast<f32>(resolution);
+            const glm::vec2 stepX = parcel.StepX * scale;
+            const glm::vec2 stepZ = parcel.StepZ * scale;
+            const CorridorMask::Grid grid{ parcel.Origin + 0.5f * (stepX + stepZ), stepX, stepZ, resolution, resolution };
             for (const Record& row : site.Records)
             {
                 if (!row.Present || !row.Trail.Piste)
@@ -951,7 +952,7 @@ namespace Kestrel::Construction
                 std::array<CorridorMask::Knot, kMaxShapePoints> knots{};
                 const i32 n = row.Shape.Points.Num();
                 for (i32 i = 0; i < n; ++i)
-                    knots[i] = { parcel.LocalUv(row.Shape.Points[i]) * extent, static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f };
+                    knots[i] = { row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f };
                 if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.data(), static_cast<sizet>(n) }))
                     return Verdict::Refuse("Invalid trail projection.");
             }

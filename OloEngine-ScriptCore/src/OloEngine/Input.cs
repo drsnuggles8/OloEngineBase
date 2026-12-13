@@ -44,6 +44,10 @@ namespace OloEngine
 			return InternalCalls.Input_IsKeyJustReleased(keycode);
 		}
 
+		/// <summary>Ordered text entered since the last script tick, including
+		/// repeats and the active keyboard layout. Up to 1024 codepoints.</summary>
+		public static string GetTypedText() => InternalCalls.Input_GetTypedText() ?? string.Empty;
+
 		public static Vector2 GetMousePosition()
 		{
 			InternalCalls.Input_GetMousePosition(out Vector2 position);
