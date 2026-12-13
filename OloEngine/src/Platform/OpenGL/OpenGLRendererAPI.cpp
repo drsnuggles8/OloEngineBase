@@ -371,6 +371,7 @@ namespace OloEngine
         vertexArray->Bind();
         OpenGLBlockContract::ValidateBeforeDraw();
         glDrawArrays(GL_TRIANGLE_FAN, 0, static_cast<GLsizei>(vertexCount));
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
     void OpenGLRendererAPI::DrawIndexed(const Ref<VertexArray>& vertexArray, const u32 indexCount)
     {
@@ -1600,12 +1601,9 @@ namespace OloEngine
 
     // --- Draws from already-bound geometry -------------------------------------
     //
-    // These deliberately do NOT touch RendererProfiler, unlike the
-    // DrawIndexedRaw family above. The call sites they replace (CommandDispatch's
-    // raw glDrawElements / glDrawArrays, TiledForwardPlus's debug overlay) never
-    // incremented it either, and several of them keep their own counters in
-    // CommandDispatch::Statistics. Adding increments here would silently change
-    // every profiler-derived number the sweep is supposed to leave untouched.
+    // Charge issued calls here, like DrawIndexedRaw. CommandDispatch's own
+    // statistics are separate from the frame counter that benchmarks export.
+    // Leaving the bound draws out made a whole village cost zero draws (#2030).
 
     namespace
     {
@@ -1627,6 +1625,7 @@ namespace OloEngine
 
         glDrawElements(Utils::ToGL(topology), static_cast<GLsizei>(indexCount), Utils::ToGL(indexType),
                        IndexByteOffset(indexType, baseIndex));
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
 
     void OpenGLRendererAPI::DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount,
@@ -1640,6 +1639,7 @@ namespace OloEngine
         glDrawElementsInstanced(Utils::ToGL(topology), static_cast<GLsizei>(indexCount),
                                 Utils::ToGL(indexType), IndexByteOffset(indexType, baseIndex),
                                 static_cast<GLsizei>(instanceCount));
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
 
     void OpenGLRendererAPI::DrawBoundArrays(RHI::PrimitiveTopology topology, u32 firstVertex, u32 vertexCount)
@@ -1649,6 +1649,7 @@ namespace OloEngine
         OpenGLBlockContract::ValidateBeforeDraw();
 
         glDrawArrays(Utils::ToGL(topology), static_cast<GLint>(firstVertex), static_cast<GLsizei>(vertexCount));
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
 
     void OpenGLRendererAPI::SetPatchVertexCount(u32 patchVertices)

@@ -15,10 +15,10 @@
 //
 // Skips cleanly without a GL 4.6 context (never DISABLED_), per CLAUDE.md.
 //
-// Vulkan is NOT covered here and cannot be: these fixtures need a real GL
-// context and skip without one. The Vulkan producer is covered by
+// The timer fixture needs a real GL context. The Vulkan producer is covered by
 // VulkanPassSuiteTest's timer tenant, which asserts the same validity contract
 // on a real device, and by the live-editor cells in the PR's matrix.
+// The draw-counter fixture below exercises both backends.
 // =============================================================================
 
 #include "OloEnginePCH.h"
@@ -29,6 +29,8 @@
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Debug/GPUTimingStatus.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/Passes/CommandBufferRenderPass.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -41,6 +43,58 @@ using namespace OloEngine::Tests; // NOLINT(google-build-using-namespace)
 
 namespace
 {
+    class DrawCountEvidence : public RendererAttachedTest
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            EnableRendering(256, 256);
+            Entity camera = GetScene().CreateEntity("Camera");
+            auto& lens = camera.AddComponent<CameraComponent>();
+            lens.Primary = true;
+            lens.Camera.SetProjectionType(SceneCamera::ProjectionType::Perspective);
+            camera.GetComponent<TransformComponent>().Translation.z = 8.0f;
+        }
+    };
+
+    TEST_F(DrawCountEvidence, ExportCountsBoundGeometryOncePerDrawNotPerInstance)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        RunFrames(4);
+        const auto empty = Benchmark::SnapshotRendererCounters().DrawCalls;
+        auto* pass = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry);
+        ASSERT_TRUE(pass);
+        auto& bucket = pass->GetCommandBucket();
+        const auto config = bucket.GetConfig();
+        auto unbatched = config;
+        unbatched.EnableBatching = false;
+        const auto source = MeshPrimitives::CreateCube()->GetMeshSource();
+        for (f32 x : { -1.0f, 1.0f })
+        {
+            Entity cube = GetScene().CreateEntity("Cube");
+            cube.AddComponent<MeshComponent>(source);
+            cube.GetComponent<TransformComponent>().Translation.x = x;
+        }
+        RunFrames(4);
+        ASSERT_EQ(bucket.GetCommandCount(), 1u);
+        const auto batched = Benchmark::SnapshotRendererCounters().DrawCalls;
+        bucket.SetConfig(unbatched);
+        RunFrames(4);
+        bucket.SetConfig(config);
+        ASSERT_EQ(bucket.GetCommandCount(), 2u);
+        const auto separate = Benchmark::SnapshotRendererCounters().DrawCalls;
+        // Every replay contributes one draw in the first arm, two in
+        // the second. Fullscreen passes are identical in all three.
+        EXPECT_GT(batched, empty);
+        EXPECT_EQ(separate - empty, 2u * (batched - empty));
+        std::cout << "[draw-count] empty=" << empty << " batched=" << batched << " separate=" << separate << '\n';
+    }
+
     class GpuTimingPoolEvidence : public RendererAttachedTest
     {
       protected:

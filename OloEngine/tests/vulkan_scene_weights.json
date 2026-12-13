@@ -42,6 +42,7 @@
     "DeferredOnly/TerrainDataOverlayMsaaEvidence": 104,
     "DisplayOutputEvidence": 3,
     "DogShowcaseEvidenceTest": 4,
+    "DrawCountEvidence": 1,
     "DriftKeeperEvidenceTest": 360,
     "EmptyScene": 0,
     "FoliageStableCompactionTest": 0,
