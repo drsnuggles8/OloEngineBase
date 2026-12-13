@@ -22,9 +22,11 @@ namespace OloEngine::ModelTexturePath
     {
         if (root.empty())
             return false;
-        std::error_code ec;
-        const std::filesystem::path base = std::filesystem::weakly_canonical(root, ec);
-        if (ec)
+        std::error_code absoluteError;
+        std::error_code canonicalError;
+        const std::filesystem::path base =
+            std::filesystem::weakly_canonical(std::filesystem::absolute(root, absoluteError), canonicalError);
+        if (absoluteError || canonicalError)
             return false;
         const std::filesystem::path relative = path.lexically_relative(base);
         return !relative.empty() && *relative.begin() != "..";
@@ -40,12 +42,14 @@ namespace OloEngine::ModelTexturePath
             return std::nullopt;
         }
         // A model opened by bare file name has an empty directory: its folder is the working one.
-        const std::filesystem::path folder = modelDirectory.empty() ? std::filesystem::path(".") : modelDirectory;
-        std::error_code ec;
-        const std::filesystem::path resolved = std::filesystem::weakly_canonical(folder / reference, ec);
-        if (ec)
+        std::error_code folderError;
+        std::error_code resolveError;
+        const std::filesystem::path folder =
+            modelDirectory.empty() ? std::filesystem::current_path(folderError) : std::filesystem::absolute(modelDirectory, folderError);
+        const std::filesystem::path resolved = std::filesystem::weakly_canonical(folder / reference, resolveError);
+        if (folderError || resolveError)
         {
-            reason = "texture path cannot be resolved: " + ec.message();
+            reason = "texture path cannot be resolved: " + (folderError ? folderError : resolveError).message();
             return std::nullopt;
         }
         if (IsInside(resolved, folder) || IsInside(resolved, projectAssets))
