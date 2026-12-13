@@ -8,7 +8,7 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Middle drag | Pan by the pointer displacement |
 | Right drag or Q/E | Orbit. Right drag also changes pitch |
 | Wheel or Page Up/Down | Zoom between 20 m and the full mountain view |
-| 1â€“5 | Select ticket office, ski school, restaurant, parking, or hut |
+| 1–5 | Select ticket office, ski school, restaurant, parking, or hut |
 | T | Start drawing a piste |
 | **Build** in the dock | Open the build menu: choose a building by name and price ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-overlays)) |
 | **Slope**, **Runs** in the dock | Show the slope or run-difficulty overlay on the whole mountain |
@@ -19,7 +19,7 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 
 ## Trail construction
 
-Choose **Build â†’ Draw a piste** or press **T**. Use **Slope** to plan a descent. Click the mountain from start to finish. The two rails mark the corridor edges and the yellow post marks the selected point. Use **X** to cycle through points, **Shift-click** to move one, **[** and **]** to adjust its width and **Delete** to remove it. New points inherit the selected width.
+Choose **Build → Draw a piste** or press **T**. Use **Slope** to plan a descent. Click the mountain from start to finish. The two rails mark the corridor edges and the yellow post marks the selected point. Use **X** to cycle through points, **Shift-click** to move one, **[** and **]** to adjust its width and **Delete** to remove it. New points inherit the selected width.
 
 Press **F2**, type a name and press **Enter** to keep it. **R** cycles the loaded rating choices. Check the advertised and assessed ratings, steepest gradient, cost and any refusal on the status line. Press **Enter** to build when the line is valid. **Esc** cancels the sketch. Editing a sketch is free.
 
@@ -126,7 +126,7 @@ The KESTREL controller queries `Camera.RenderedScreenToWorldRay` against the dis
 camera, including its interpolated pose. It converts the top-left viewport input Y to the ray API's bottom-left
 coordinate. The ray origin follows a rebase between render and click, and the controller accepts
 placement ray hits only from the prototype terrain. The preview rejects
-occupied footprints and slopes over 18Â° across the terrain cells that intersect a footprint. The engine's async GPU editor picker remains available
+occupied footprints and slopes over 18° across the terrain cells that intersect a footprint. The engine's async GPU editor picker remains available
 for authoring tools.
 
 ## Verify placement and refund

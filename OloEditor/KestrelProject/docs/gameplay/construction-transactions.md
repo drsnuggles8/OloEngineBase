@@ -40,10 +40,10 @@ replacement and demolition are the same for every kind.
 | kind | definition | footprint | price | effect |
 |---|---|---|---|---|
 | building | `Building` | the definition's `Size` as a rectangle around one anchor point | `Cost` | none |
-| lift | `LiftType` | a corridor along a line of 2 to 16 points | `BaseCost` + `CostPerMetre` Ã— metres of line | none |
-| trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` Ã— metres of centre line | named designs add a network route and mask trees |
-| grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` Ã— cubic metres moved (cut plus fill) | a terrain delta |
-| clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` Ã— square metres cleared | a forest delta |
+| lift | `LiftType` | a corridor along a line of 2 to 16 points | `BaseCost` + `CostPerMetre` × metres of line | none |
+| trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` × metres of centre line | named designs add a network route and mask trees |
+| grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` × cubic metres moved (cut plus fill) | a terrain delta |
+| clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` × square metres cleared | a forest delta |
 
 Sizes are rounded to the nearest whole unit before they are priced. A **corridor** is the area within its half
 width (at most 100 m) of a polyline; an **area** is a convex polygon of 3 to 16 points. Footprints are absolute
@@ -64,7 +64,7 @@ X/Z coordinates, as authored.
 
 Two present records of these kinds may not overlap: building with building, lift or trail; lift with lift (lift
 crossings wait for the conservative clearance check of [AUD-23](construction.md#aud-23), #1741); grade with grade;
-clear with clear. A trail may pass under a lift and join another trail. Footprints that only touch do not overlap;
+clear with clear. A named trail may join a lift station and another trail. A crossing needs demonstrated clearance. The tool refuses overlaps with lifts that have no engineered clearance profile. Footprints that only touch do not overlap;
 the test is exact geometry, not a bounding box.
 
 A record whose footprint lies on a present grade or clear **relies on it**: the placement must name that grade as

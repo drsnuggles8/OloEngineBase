@@ -368,7 +368,7 @@ namespace Kestrel.UI
             m_LeftWasDown = left;
         }
 
-        internal void SelectTrail(ulong id) => Select(-1, id);
+        internal void SelectConstruction(ulong id) => Select(-1, id);
 
         private void Select(int liftId, ulong buildingId)
         {

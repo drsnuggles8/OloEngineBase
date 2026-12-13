@@ -229,13 +229,17 @@ namespace Kestrel
 
         public string Update(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
-            // A release outside the viewport must not eat the next press.
-            if (!active)
-            {
-                for (int i = 0; i < m_Held.Length; ++i)
-                    if (m_Held[i] && !Input.IsKeyDown((KeyCode)i))
-                        m_Held[i] = false;
-            }
+            string status = UpdateSketch(cursor, click, active, request);
+            // A key can be released while its action is unavailable, e.g.
+            // Enter after naming a sketch with fewer than two points.
+            for (int i = 0; i < m_Held.Length; ++i)
+                if (m_Held[i] && !Input.IsKeyDown((KeyCode)i))
+                    m_Held[i] = false;
+            return status;
+        }
+
+        private string UpdateSketch(Vector3? cursor, bool click, bool active, BuildRequest request)
+        {
             if (m_Waiting)
                 return $"Building {m_Name}…";
             if (Naming)

@@ -949,7 +949,7 @@ namespace Kestrel::Tests
         scene->OnRuntimeStop();
     }
 
-    // â”€â”€ The foundation invariance suite â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── The foundation invariance suite ─────────────────────────────────────
 
     namespace
     {
@@ -1195,7 +1195,7 @@ namespace Kestrel::Tests
                              [](const ::testing::TestParamInfo<std::tuple<sizet, sizet>>& info)
                              { return std::string(kScenarios[std::get<0>(info.param)].Name) + "_" + kVariants[std::get<1>(info.param)].Name; });
 
-    // â”€â”€ One world-setup path â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── One world-setup path ────────────────────────────────────────────────
 
     // The editor's Play and a new game open the start scene and start its
     // runtime; a fixture names the same scene. Both build the starting state
@@ -1234,7 +1234,7 @@ namespace Kestrel::Tests
         prepared->OnRuntimeStop();
     }
 
-    // â”€â”€ Save and resume through the save file (#1755) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Save and resume through the save file (#1755) ─────────────────────────
 
     namespace
     {

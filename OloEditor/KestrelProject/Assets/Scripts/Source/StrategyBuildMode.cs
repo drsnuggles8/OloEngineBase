@@ -66,7 +66,7 @@ namespace Kestrel
             m_Catalog.Cancel();
             m_Trail.Cancel();
             HideGhost();
-            m_Hud.SelectTrail(id);
+            m_Hud.SelectConstruction(id);
             return true;
         }
 
@@ -76,6 +76,7 @@ namespace Kestrel
                 return;
             m_Catalog.Cancel();
             HideGhost();
+            m_Hud?.SelectConstruction(0);
             m_Trail.Start();
             m_Hint = null;
             m_RequestSubject = 0;
@@ -305,11 +306,11 @@ namespace Kestrel
             else if ((pressed & TestBit) != 0)
                 Track(ConstructionCommands.Test(selected), "Test run started", selected);
             else if ((pressed & OpenBit) != 0)
-                Track(ConstructionCommands.Open(selected), "Building opened", selected);
+                Track(ConstructionCommands.Open(selected), "Construction opened", selected);
             else if ((pressed & CloseBit) != 0)
-                Track(ConstructionCommands.Close(selected), "Building closed", selected);
+                Track(ConstructionCommands.Close(selected), "Construction closed", selected);
             else if ((pressed & DemolishBit) != 0)
-                Track(ConstructionCommands.Demolish(selected), "Building demolished", selected);
+                Track(ConstructionCommands.Demolish(selected), "Construction demolished", selected);
             else if ((pressed & ModifyBit) != 0)
                 ModifySelected(selected);
         }

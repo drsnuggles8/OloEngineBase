@@ -21,7 +21,7 @@ Each system saves its component in its own block, and each block also refuses a 
 | Guests | `KestrelGuestsComponent` | 1 | [guests](../gameplay/guests.md) |
 | Snow, refinement, wind and drainage | `KestrelSnowpackComponent` | 2 | [snowpack](../gameplay/snowpack.md) |
 | Weather | `KestrelWeatherComponent` | 2 | [weather](climate-weather.md) |
-| Geographic reference | `KestrelGeoReferenceComponent` | none of its own | â€” |
+| Geographic reference | `KestrelGeoReferenceComponent` | none of its own | — |
 
 The world's content IDs and fingerprint travel in the engine's `GameContent` block: a save whose content is not available is refused ([content definitions](content-definitions.md)). The integrated CP3 save is verified in [#1867](https://github.com/drsnuggles8/OloEngineBase/issues/1867).
 
