@@ -1,0 +1,269 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
+
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
+
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <span>
+
+namespace Kestrel::Snow
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        constexpr u64 kHour = 3600;
+
+        Field* Writable(Scene& scene)
+        {
+            return const_cast<Field*>(Find(scene));
+        }
+
+        void StartDay(Scene& scene, const CalendarConfig&, ClockState&, const ClockEvent& event)
+        {
+            if (event.Class != ClockEventClass::Day || event.Sequence != 0 || Find(scene))
+                return;
+            // Flat climate fixtures deliberately have no mountain. Weather has
+            // just opened the day and pinned the terrain on the game thread.
+            if (const auto* weather = Weather::Find(scene); weather && weather->Microclimate && weather->Normals)
+                Simulation::WorldEntity(scene).AddComponent<KestrelSnowpackComponent>();
+        }
+
+        u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
+        {
+            if (!Find(scene))
+                return Clock::kNever;
+            // The *start* of the elementary tick completing the hour. A tick
+            // divides a day but need not divide an hour.
+            const u64 remaining = kHour - from % kHour;
+            return from + ((remaining - 1) / config.TickSeconds) * config.TickSeconds;
+        }
+
+        void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
+        {
+            auto* field = Writable(scene);
+            const auto* weather = Weather::Find(scene);
+            const auto geo = GeoReference::Find(scene);
+            if (!field || !weather || !geo || !weather->Normals || !weather->Microclimate || weather->DayStart == kNoWeatherDay)
+                return;
+            // Ticks precede calendar events. Even the last bin of the day
+            // consumes that day's weather, before midnight rolls a new one.
+            const auto date = Calendar::DateOf(start, config);
+            const auto first = static_cast<u32>(start % kSecondsPerDay);
+            for (u32 bin = first / kHour; bin < (first + seconds) / kHour; ++bin)
+                Step(*field, *weather, *geo, date, bin);
+        }
+
+        void CacheTerrain(Field& field, const Weather::MicroclimateGrid& terrain)
+        {
+            if (field.Terrain.Num() == field.Grid.Size())
+                return;
+            field.Terrain.SetNum(field.Grid.Size());
+            field.Wind.SetNum(field.Grid.Size());
+            field.Lee.SetNum(field.Grid.Size());
+            i32 index = 0;
+            for (const auto& cell : field.Grid.Cells())
+            {
+                const f32 half = 0.5f * static_cast<f32>(cell.Width);
+                const glm::vec2 uv = (glm::vec2(cell.X, cell.Z) + half) / static_cast<f32>(kResolution);
+                field.Terrain[index++] = Weather::SampleTerrainUV(terrain, uv);
+            }
+        }
+
+        bool ValidTraffic(const Traffic& input)
+        {
+            return input.X >= 0 && input.X < kResolution && input.Z >= 0 && input.Z < kResolution &&
+                   input.Passes > 0 && input.WidthMetres > 0 && (input.Side == -1 || input.Side == 1);
+        }
+
+        // EXP-06. Move the worn surface to the bank, leaving any amount
+        // smaller than a common unit on the source side of a resolution jump.
+        void Scrape(Field& field, i32 index, i32 side, i32 pressure)
+        {
+            auto& cell = field.Grid[index];
+            const i32 bank = field.Grid.Index(cell.X + (side < 0 ? -1 : cell.Width), cell.Z + cell.Width / 2);
+            if (bank < 0)
+                return;
+            auto& target = field.Grid[bank];
+            auto& snow = cell.Snow;
+            const i32 area = cell.Width * cell.Width;
+            const i32 bankArea = target.Width * target.Width;
+            const i32 quantum = std::max(area, bankArea);
+            const i32 solid = snow.Fresh + snow.Old;
+            const i32 available = std::min(solid, pressure * 5);
+            const i32 capacity = Snowpack::kMaxMass - target.Snow.Mass();
+            // Wet grains carry their share of pore water. Across a fine to
+            // coarse boundary a remainder must stay with some of the snow.
+            const i32 water = static_cast<i32>(static_cast<i64>(snow.Liquid) * available / solid);
+            const i32 liquidMass = std::min(water * area, capacity * bankArea) / quantum * quantum;
+            const i32 removable = std::min(available, solid - (liquidMass < snow.Liquid * area ? 1 : 0));
+            const i32 mass = std::min(removable * area, capacity * bankArea - liquidMass) / quantum * quantum;
+            if (mass == 0)
+                return;
+            snow.Liquid -= liquidMass / area;
+            target.Snow.Liquid += liquidMass / bankArea;
+            const i32 loose = std::min(mass / area, snow.Fresh);
+            snow.Fresh -= loose;
+            snow.Old -= mass / area - loose;
+            snow.Crust = std::min(snow.Crust, snow.Old);
+            Snowpack::Deposit(target.Snow, 0, mass / bankArea, 400);
+            if (snow.Old + snow.Fresh == 0)
+            {
+                snow = {};
+                field.Wear[index] = 0;
+            }
+        }
+    } // namespace
+
+    bool Field::Refine(i32 tile)
+    {
+        if (!Grid.Refine(tile))
+            return false;
+        Splits.Add(tile);
+        const i32 inherited = Wear[tile];
+        const i32 start = Wear.Num();
+        Wear.SetNum(Grid.Size());
+        std::fill_n(Wear.GetData() + start, Grid.Size() - start, inherited);
+        ++Revision;
+        return true;
+    }
+
+    const Field* Find(const Scene& scene)
+    {
+        const Field* selected = nullptr;
+        u64 lowest = 0;
+        auto view = scene.GetAllEntitiesWith<IDComponent, KestrelSnowpackComponent>();
+        for (const auto entity : view)
+        {
+            const auto id = static_cast<u64>(view.get<IDComponent>(entity).ID);
+            if (!selected || id < lowest)
+            {
+                selected = &view.get<KestrelSnowpackComponent>(entity).Mountain;
+                lowest = id;
+            }
+        }
+        return selected;
+    }
+
+    // EXP-06 proposed thresholds. Wetness and refrozen water at the surface
+    // take priority over traffic. Enough fresh cover hides the buried crust.
+    Quality Classify(const Snowpack::Column& snow, i32 wear)
+    {
+        if (snow.DepthMm() == 0)
+            return Quality::Bare;
+        if (snow.Liquid * 100LL >= 3LL * snow.Mass())
+            return Quality::Slush;
+        if (snow.Liquid > 0)
+            return Quality::Wet;
+        if (snow.Fresh >= 3000 && snow.FreshDensity < 200 && wear < 50)
+            return Quality::Powder;
+        if (snow.Fresh < 3000 && (snow.Crust >= 500 || wear >= 800))
+            return Quality::Ice;
+        return wear >= 250 ? Quality::Crud : Quality::Packed;
+    }
+
+    Snowpack::Forcing ForcingOf(const Climate::Hour& hour, f32 altitudeMetres)
+    {
+        const auto& local = hour.Weather;
+        // Content validation permits extreme monthly totals concentrated
+        // into one storm. Bound before converting mm to integer micrometres.
+        const auto water = static_cast<i32>(std::lround(std::clamp(local.PrecipitationMm, 0.0f, 10'000.0f) * 1000.0f));
+        const auto air = static_cast<i32>(std::lround(local.TemperatureC * 10.0f));
+        // Climate::Kind changes from snow to sleet at -1 C and to rain at 2 C.
+        const auto snow = static_cast<i32>(static_cast<i64>(water) * std::clamp(20 - air, 0, 30) / 30);
+        // EXP-06 proposed catch correction for high-altitude snowfall. This
+        // is an external input, before the grid's conserved water balance.
+        const auto correction = static_cast<i32>(std::clamp((altitudeMetres - 1400.0f) * 0.5f, 0.0f, 500.0f));
+        const auto snowfall = snow + static_cast<i32>(static_cast<i64>(snow) * correction / 1000);
+        return { snowfall, water - snow, air, static_cast<i32>(std::lround(hour.SolarRadiationFraction * 1000.0f)),
+                 static_cast<i32>(std::lround(local.WindMetresPerSecond * 10.0f)) };
+    }
+
+    void Step(Field& field, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, const CalendarDate& date, u32 hour)
+    {
+        const auto& terrain = *weather.Microclimate;
+        CacheTerrain(field, terrain);
+        const auto sky = Climate::PrepareHour(hour, {
+                                                        .DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u)),
+                                                        .LatitudeDegrees = geo.Reference.LatitudeDegrees,
+                                                        .NorthOffsetDegrees = geo.Reference.NorthOffsetDegrees,
+                                                        .MirrorAzimuth = geo.Reference.MirrorAzimuth,
+                                                    });
+        const auto wind = geo.CompassToWorld(Climate::WindDirection(weather.Today.Station.WindDirection));
+        const auto uv = Weather::DirectionToUV(terrain, wind);
+        const auto direction = [](f32 axis, f32 cross)
+        { return std::abs(axis) <= 0.414214f * std::abs(cross) ? 0 : axis > 0.0f ? 1
+                                                                                 : -1; };
+        const i32 dx = direction(uv.x, uv.y);
+        const i32 dz = direction(uv.y, uv.x);
+
+        auto& grid = field.Grid;
+        const i32 count = grid.Size();
+        for (i32 i = 0; i < count; ++i)
+        {
+            const auto& sample = field.Terrain[i];
+            const auto altitude = geo.AbsoluteYToAltitude(sample.GroundAbsoluteY);
+            const auto local = Climate::SampleHour(weather.Today, sky, *weather.Normals, date.Month - 1, altitude, sample.Local, wind);
+            const auto input = ForcingOf(local, altitude);
+            auto& snow = grid[i].Snow;
+            Snowpack::AdvanceHour(snow, input, kAlpine);
+            field.Wear[i] = snow.Mass() > 0 ? std::max(0, field.Wear[i] - input.Snow / 10) : 0;
+            field.Lee[i] = static_cast<i32>(std::lround(glm::dot(wind, sample.Local.Downslope) * 1000.0f));
+            field.Wind[i] = input.Wind;
+        }
+        const std::span<const i32> lee{ field.Lee.GetData(), static_cast<sizet>(count) };
+        for (i32 i = 0; i < count; ++i)
+            grid.Drift(i, dx, dz, field.Wind[i], lee, kAlpine);
+        grid.FinishDrift();
+        ++field.Revision;
+    }
+
+    bool ApplyTraffic(Field& field, const Traffic& input)
+    {
+        if (!ValidTraffic(input))
+            return false;
+        const i32 index = field.Grid.Index(input.X, input.Z);
+        auto& snow = field.Grid[index].Snow;
+        if (snow.DepthMm() == 0)
+            return false;
+        const auto pressure = static_cast<i32>(std::clamp<i64>(50LL * input.Passes / input.WidthMetres, 1, kMaxWear));
+        field.Wear[index] = std::min(kMaxWear, field.Wear[index] + pressure);
+        snow.FreshDensity = std::max(snow.FreshDensity, std::min(450, snow.FreshDensity + pressure));
+        snow.OldDensity = std::max(snow.OldDensity, std::min(550, snow.OldDensity + pressure / 2));
+        Scrape(field, index, input.Side, pressure);
+        ++field.Revision;
+        return true;
+    }
+
+    bool RecordTraffic(Field& field, const Traffic& input)
+    {
+        if (!ValidTraffic(input) || field.Grid[field.Grid.Index(input.X, input.Z)].Snow.DepthMm() == 0)
+            return false;
+        if (field.Splits.Num() < kOperationalTiles)
+            field.Refine(input.X / Snowpack::Grid::kSide + input.Z / Snowpack::Grid::kSide * kTiles);
+        return ApplyTraffic(field, input);
+    }
+
+    bool RecordTraffic(Scene& scene, const Traffic& input)
+    {
+        Field* field = Writable(scene);
+        return field && RecordTraffic(*field, input);
+    }
+
+    Clock::SceneListener ClockListener()
+    {
+        static constexpr std::array writes{ kChannel };
+        return { .Name = "Snowpack", .Writes = writes, .RngDomains = {}, .NextTick = &NextTick, .Tick = &Tick, .Event = &StartDay };
+    }
+} // namespace Kestrel::Snow

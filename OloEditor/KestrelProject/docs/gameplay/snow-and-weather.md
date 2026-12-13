@@ -11,8 +11,9 @@ No destructive natural disasters. Avalanche mechanics emphasize abstract protect
 Competent automation is the baseline; optional manual optimization rewards better decisions, not more clicks.
 
 The Slice Valley implementation uses two historical station baselines and a terrain field for
-local winds, cold pools and aspect. Its hourly weather queries supply inputs for the snowpack
-system. See the [weather model and verification](../validation/climate-weather.md).
+local winds, cold pools and aspect. Its hourly weather drives the [snowpack and depth and
+quality maps](snowpack.md) (#1737). Traffic enters through a native input pending the CP4
+guest integration. See the [weather model and verification](../validation/climate-weather.md).
 
 ## Decision records
 

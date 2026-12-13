@@ -20,6 +20,10 @@ in registry order and uses the earliest next elementary tick among its listeners
 queues for the current instant (an alert) is delivered when the tick ends. Gameplay state advances
 in simulated time. The clock jumps over every tick no listener needs.
 
+The [snowpack](../gameplay/snowpack.md) consumes completed hours in the last tick
+of each hour. It integrates the last hour of the outgoing day before the next
+`Day` event updates the weather.
+
 The ledger closes the outgoing month before the boundary's events are delivered. If posting
 depreciation fails, the clock pauses at the boundary with the events still pending. Presentation
 keeps the previous date and weather, and construction payments wait for the ledger. Resuming time

@@ -6,6 +6,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -758,7 +759,7 @@ namespace Kestrel
         std::span<const SceneListener> ListenerRegistry()
         {
             // Lifts after the ledger, whose month close they post into after.
-            static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener() };
+            static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(), Snow::ClockListener() };
             return listeners;
         }
 

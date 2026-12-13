@@ -39,7 +39,7 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 
 ## The state digest
 
-`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value. Its printed form is `kestrel-state-v13@<schema fingerprint>:<value>`, with both hashes in 16 hex digits. It is the same value everywhere it is shown.
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value. Its printed form is `kestrel-state-v14@<schema fingerprint>:<value>`, with both hashes in 16 hex digits. It is the same value everywhere it is shown.
 
 | where | how |
 |---|---|
@@ -58,11 +58,11 @@ A world pins one content snapshot at startup and when it restores a checkpoint
 next world. A checkpoint requires a matching content fingerprint before replacing
 the running state.
 
-### Definition, version 13
+### Definition, version 14
 
 The digest is XXH64 (seed 0) over this sequence of writes, made with the engine's `CanonicalHasher`:
 
-1. The string `kestrel-state`, followed by `u32` version `13`.
+1. The string `kestrel-state`, followed by `u32` version `14`.
 2. Section `Kestrel.Clock` ([simulation-clock.md](simulation-clock.md)): the calendar's rules (`i32` StartYear, then `u32` StartMonth, StartDay, TickSeconds, SkiSeasonOpenMonth, SkiSeasonOpenDay, SkiSeasonCloseMonth, SkiSeasonCloseDay, LiftsOpenMinute, LiftsCloseMinute), then the clock's state: `u64` Now, CalendarCursor, `u8` StartDelivered, `u64` DeliveredAtNow, NextSequence, the accrued LiftsOpen, Night and OffSeason seconds, `u32` event-class count and a `u64` delivered count per class, then `u64` queued-event count and every queued event in (Due, Sequence) order as `u64` Due, Sequence, Payload, `u32` Kind, `u8` Class. The pacing (speed, simulated time owed, an advance in progress, the last stop) and the rate report are not included. A scene without the clock is digested as the default clock, which its first step creates.
 3. Section `Kestrel.Construction` (#1850). Writes a site presence flag, then the parcel ID, whether its terrain was initialized, the presence flag and `u64` value for the pinned terrain fingerprint, then the rights holder, opening capital, refund and recovery basis points, test duration, test and demolition costs, and the next building and asset IDs. (Version 11 removed the counted list of inherited prototype footprints that followed: the prototype-site migration is retired, #1849.) Writes the building count and each record in ascending building-ID order. A record includes its building and asset IDs, stable definition ID, center, size, paid cost, land and rights reservation, terrain signature, dependency and effect sources, build instant (`BuiltAt`, `u64` simulated seconds, 0 while undone; added in version 10), test deadline, closure flags, lifecycle, ever-opened flag and presence. Undo and redo follow as two counted lists in stack order. Published views and the derived building meshes are excluded.
 4. Section `Kestrel.Ledger` (the resort ledger, #1844, [ledger.md](../gameplay/ledger.md)): `u32` account count; `u32` financial-year start month; `u64` book count, then for every book in key order `u64` Resort, `u64` Owner, `u64` posting count, `i32` closed-through month and every account's `i64` balance in chart order; `u64` month-record count, then for every record in book-then-month order `u64` Resort, `u64` Owner, `i32` month index, `u64` posting count, every account's `i64` debits, then every account's `i64` credits; `u64` fixed-asset count, then for every asset in book-then-id order `u64` Resort, `u64` Owner, `u64` asset id, `i64` cost, `i64` accumulated depreciation, `u8` method, `u16` useful life, `u16` residual and `u16` annual rate in basis points, `i32` acquisition month, `i32` first depreciation month, `i32` depreciation cursor. A scene without a ledger is digested as an empty one. The view publisher's bookkeeping (revision counters and publish serial) is not included.
@@ -71,7 +71,8 @@ The digest is XXH64 (seed 0) over this sequence of writes, made with the engine'
 7. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks, then where the rate took effect: `u64` RateSince, `f32` AccumulatedAtRateSince, `u32` TicksAtRateSince (added in version 11, when the probe became a function of simulated time).
 8. Section `Kestrel.Research` ([research](../gameplay/research.md), added in version 12): `u64` researched count, then every record in node-ID byte order: the node ID as a string, `u64` ResearchedAt, `i64` Paid. A scene without the component is digested as an empty list. The publisher's bookkeeping is not included; unlock statuses are derived from this list, the pinned content and the clock.
 9. Section `Kestrel.Simulation`: `u64` WorldSeed, `u32` domain count, then for every domain in table order: its name as a string, `u64` State, `u64` Increment. A scene without the component is digested as the default component, because its first step creates exactly that. The reseed lineage is not included.
-10. Section `Kestrel.Weather` ([climate-weather.md](climate-weather.md)). The geo-reference presence is a `u8`. When present, write latitude, longitude, base altitude and north angle as `f32`, azimuth reflection as `u8`, and the authored-origin presence as `u8`. When pinned, write the three authored origin coordinates as `f32`. Then write the weather presence byte. If present, write `u64` DayStart, the climate lookup and baked-grid presence bytes, the grid's `u64` fingerprint when present and the normals presence byte. Write each station in valley then summit order, with altitude and gust factor as `f32`, dry and wet wind-rose bytes in compass order, and each month's `f32` values in scene content schema order. For an open day, write both daily and both seasonal anomalies as `f32`, precipitation start and duration as `u8`, then both stations in the same order. Each station writes temperature, precipitation, wind, humidity and cloud fraction as `f32`, wind direction as `u8` and gust as `f32`. The Weather stream state is in the simulation section.
+10. Section `Kestrel.Snowpack` ([snowpack](../gameplay/snowpack.md), added in version 14). A `u8` presence flag. When present, an `i32` split count and the tile indices in split order as `i32`, then 4096 + 15 per split columns in storage order. Each writes fresh, old, liquid and crust water, fresh and old densities, temperature, dry hours and wear, all `i32`. Tile origins and sizes follow from the split sequence.
+11. Section `Kestrel.Weather` ([climate-weather.md](climate-weather.md)). The geo-reference presence is a `u8`. When present, write latitude, longitude, base altitude and north angle as `f32`, azimuth reflection as `u8`, and the authored-origin presence as `u8`. When pinned, write the three authored origin coordinates as `f32`. Then write the weather presence byte. If present, write `u64` DayStart, the climate lookup and baked-grid presence bytes, the grid's `u64` fingerprint when present and the normals presence byte. Write each station in valley then summit order, with altitude and gust factor as `f32`, dry and wet wind-rose bytes in compass order, and each month's `f32` values in scene content schema order. For an open day, write both daily and both seasonal anomalies as `f32`, precipitation start and duration as `u8`, then both stations in the same order. Each station writes temperature, precipitation, wind, humidity and cloud fraction as `f32`, wind direction as `u8` and gust as `f32`. The Weather stream state is in the simulation section.
 
 Sections are digested in name order. The encoding rules are the `CanonicalHasher`'s:
 
@@ -126,6 +127,10 @@ accumulator. Every variant must reach the recorded digest at every checkpoint.
 `Kestrel.Lifts` before the third checkpoint is reported at that checkpoint, naming `Kestrel.Simulation`
 and `rng:Kestrel.Lifts`. `run_headless.py --verify` replays the editor-path traces, one from a fixture
 and one from a save-game, in separate OloServer processes ([headless-fixture.md](headless-fixture.md)).
+
+The [snowpack](../gameplay/snowpack.md) scenario replays an editor-path storm
+from a save with active traffic wear. Its section golden covers a split field
+after traffic, and a one-unit wear perturbation must change the digest.
 
 A later system joins the suite by adding a scenario row to `kScenarios` whose recorder drives the
 system through its commands.

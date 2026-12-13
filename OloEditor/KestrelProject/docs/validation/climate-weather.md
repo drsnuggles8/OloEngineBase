@@ -77,9 +77,9 @@ only shows a snow depth when one is available from the active resort view.
 The Play camera selects precipitation at the terrain under its center ray. The camera can show
 rain at the valley and snow at the summit on the same simulated day. The local precipitation
 preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
-wind provided to physics and the valley forecast stay fixed while orbiting on that day. This change
-delivers the weather inputs only: snowpack (#1737) and lift wind holds (#1864) are follow-up work
-that will consume them, and neither is part of this validation. At every speed the sun shows the
+wind provided to physics and the valley forecast stay fixed while orbiting on that day. The
+[snowpack](../gameplay/snowpack.md) uses the same hourly weather, sharing the solar direction
+and temperature wave across cells. Lift wind holds remain separate (#1864). At every speed the sun shows the
 calendar's own solar hour, except while it catches up after an as-fast-as-possible advance, and
 the sky and its ambient light change without steps
 ([simulation clock](simulation-clock.md#presentation)).

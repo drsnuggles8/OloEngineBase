@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace OloEngine::Climate
 {
@@ -280,22 +281,46 @@ namespace OloEngine::Climate
     Hour AtHour(const Day& day, u32 hour, const RegionalNormals& normals, u32 month, f32 altitudeMetres,
                 EphemerisInputs solar, const Microclimate& terrain, glm::vec2 windDirection)
     {
+        return SampleHour(day, PrepareHour(hour, solar), normals, month, altitudeMetres, terrain, windDirection);
+    }
+
+    HourFrame PrepareHour(u32 hour, const EphemerisInputs& solar)
+    {
         hour %= 24;
+        // Cooper declination and hour angle as in Ephemeris. Work directly
+        // in Cartesian coordinates to avoid the atan2/asin round trip. Round
+        // the double precision basis once before any authoritative cell math.
+        constexpr f64 pi = std::numbers::pi;
+        constexpr f64 rad = pi / 180.0;
+        const auto day = ((solar.DayOfYear % 365 + 364) % 365) + 1;
+        const f64 delta = -23.44 * rad * std::cos(2.0 * pi * (day + 10) / 365.0);
+        const f64 lat = (std::isfinite(solar.LatitudeDegrees) ? std::clamp(solar.LatitudeDegrees, -89.9f, 89.9f) : 48.0f) * rad;
+        const f64 yaw = (std::isfinite(solar.NorthOffsetDegrees) ? solar.NorthOffsetDegrees : 0.0f) * rad;
+        const f64 angle = (static_cast<f64>(hour) - 11.5) * 15.0 * rad;
+        const f64 east = std::sin(angle) * std::cos(delta) * (solar.MirrorAzimuth ? 1.0 : -1.0);
+        const f64 north = std::sin(delta) * std::cos(lat) - std::cos(angle) * std::cos(delta) * std::sin(lat);
+        const f64 up = std::sin(delta) * std::sin(lat) + std::cos(angle) * std::cos(delta) * std::cos(lat);
+        const glm::vec3 sun{ static_cast<f32>(east * std::cos(yaw) + north * std::sin(yaw)), static_cast<f32>(up),
+                             static_cast<f32>(north * std::cos(yaw) - east * std::sin(yaw)) };
+        // Half-cosines from the 06:00 minimum to the 15:00 maximum, then
+        // back. Each arc has a zero mean, even over discrete hourly samples.
+        const u32 afterMinimum = (hour + 18) % 24;
+        const f64 phase = afterMinimum <= 9 ? afterMinimum / 9.0 : 1.0 + (afterMinimum - 9) / 15.0;
+        return { sun, static_cast<f32>(-0.5 * std::cos(pi * phase)), hour };
+    }
+
+    Hour SampleHour(const Day& day, const HourFrame& frame, const RegionalNormals& normals, u32 month,
+                    f32 altitudeMetres, const Microclimate& terrain, glm::vec2 windDirection)
+    {
         auto conditions = SampleLocal(day, normals, altitudeMetres, terrain, windDirection);
         const auto& valley = normals.Valley.Months[month];
         const auto& summit = normals.Summit.Months[month];
         const f32 weight = std::clamp(AltitudeWeight(normals, altitudeMetres), 0.0f, 1.0f);
         const f32 spread = Mix(valley.MeanMaximumC - valley.MeanMinimumC, summit.MeanMaximumC - summit.MeanMinimumC, weight);
-        // Half-cosines from the 06:00 minimum to the 15:00 maximum, then
-        // back. Each arc has a zero mean, even over discrete hourly samples.
-        const u32 afterMinimum = (hour + 18) % 24;
-        constexpr f32 pi = 3.14159265358979f;
-        const f32 phase = afterMinimum <= 9 ? static_cast<f32>(afterMinimum) / 9.0f : 1.0f + static_cast<f32>(afterMinimum - 9) / 15.0f;
-        conditions.TemperatureC -= 0.5f * spread * std::cos(pi * phase);
-        const u32 afterPrecipitationStart = (hour + 24 - day.PrecipitationStartHour) % 24;
+        conditions.TemperatureC += spread * frame.TemperatureWave;
+        const u32 afterPrecipitationStart = (frame.HourOfDay + 24 - day.PrecipitationStartHour) % 24;
         conditions.PrecipitationMm = afterPrecipitationStart < day.PrecipitationHours ? conditions.PrecipitationMm / static_cast<f32>(day.PrecipitationHours) : 0.0f;
-        solar.TimeOfDayHours = static_cast<f32>(hour) + 0.5f;
-        const auto sun = Ephemeris::ComputeSunMoon(solar).SunDirection;
+        const auto& sun = frame.Sun;
         const auto surfaceNormal = glm::normalize(glm::vec3{ terrain.Downslope.x, 1.0f, terrain.Downslope.y });
         const f32 radiation = sun.y > 0.0f ? std::max(0.0f, glm::dot(sun, surfaceNormal)) * (1.0f - 0.75f * conditions.CloudFraction) : 0.0f;
         return { conditions, radiation };

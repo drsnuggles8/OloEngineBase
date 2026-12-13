@@ -114,6 +114,17 @@ namespace OloEngine
             f32 SolarRadiationFraction = 0.0f; // relative to clear overhead sun
         };
 
+        // Compute the sky and daily cycle once for an entire terrain.
+        struct HourFrame
+        {
+            glm::vec3 Sun;
+            f32 TemperatureWave;
+            u32 HourOfDay;
+        };
+        [[nodiscard]] HourFrame PrepareHour(u32 hour, const EphemerisInputs& solar);
+        [[nodiscard]] Hour SampleHour(const Day& day, const HourFrame& frame, const RegionalNormals& normals, u32 month,
+                                      f32 altitudeMetres, const Microclimate& terrain, glm::vec2 windDirection);
+
         inline constexpr f32 kTemperatureMemory = 0.56f;
 
         [[nodiscard]] bool AreValid(const MonthNormals& normals, u32 maxDaysInMonth);

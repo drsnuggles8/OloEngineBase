@@ -75,6 +75,7 @@ add_executable(OloEngine-Tests
 		Core/AtomicFileWriteTest.cpp
 		ContainerTest.cpp
 		SnowSettingsTest.cpp
+		SnowpackTest.cpp
 		WindSettingsTest.cpp
 		PrecipitationSettingsTest.cpp
 		PrecipitationEmitterTest.cpp
