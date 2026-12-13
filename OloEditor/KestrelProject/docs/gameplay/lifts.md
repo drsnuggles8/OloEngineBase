@@ -6,7 +6,7 @@ disruption is toggleable), [AUD-21](guests-and-networks.md#aud-21) (scale eviden
 work), [G-17](guests-and-networks.md#g-17) (camera, rendering and speed never change it) and the
 construction lifecycle of [construction transactions](construction-transactions.md#lifecycle). Every
 number in the lift content is a placeholder tunable; nothing here is human-playtested. Wind holds,
-breakdowns and repair are #1864's; guests are #1745's; staff are #1750's; lift construction is #1741's.
+breakdowns and repair are #1864's; [guests](guests.md) are #1745's; staff are #1750's; lift construction is #1741's.
 
 **A lift is a machine with a queue at its bottom station: carriers pass the loading point at a fixed
 interval, each offers its seats to the front of the queue, and a rider takes a seat when its skill's
@@ -67,11 +67,15 @@ the tick that holds its opening.
 ## Riders
 
 A rider is an ID, a skill and a time: when it joined (in the queue) or when it arrives at the top
-(on the line). Queues and lines are FIFO. `Lifts::Join(scene, lift, rider, skill)` is the seam guests
-(#1745) join through; it is refused, with the cause, unless the lift is `Running`. The arrival hand-off
-back to the guest is #1745's to add; today the lift counts arrivals.
+(on the line). Queues and lines are FIFO. `Lifts::JoinAt(scene, lift, rider, skill, at)` is the seam
+[guests](guests.md) join through, at their decision second; it is refused, with the cause, unless the lift
+is `Running` at that second. A rider whose ID has `Lifts::kGuestRiderBit` set is a guest: the lift hands it
+back (`KestrelLiftsComponent::GuestHandoffs`) when it is clear of the top station, or at the bottom when a
+shut gate turns its queue away; riders put off a stopped line are handed back at the top at once. The
+guests' clock listener runs after the lifts' and takes every hand-off in the same tick, so the buffer is
+neither saved nor digested. `HandoffKind::Fell` is reserved for #2015.
 
-Until guests exist, `Kestrel.Test.SetLiftDemand` drives a lift's queue: riders an hour, and the
+In tests and fixtures, `Kestrel.Test.SetLiftDemand` drives a lift's queue without guests: riders an hour, and the
 beginner and intermediate shares (experts are the rest). Owed fractions of a rider carry over, so
 the demand never drifts. Each tick's riders join at its start, beginners first.
 
@@ -125,7 +129,7 @@ The lifts are a save-game block (format 1): the policy, then every lift with its
 queue, line, remainders, today's figures and the last hour's boardings. A save from another format, or
 one this module could not have written (out of order, a line not in arrival order, an accumulator out of
 range, a skill outside the enum, a rise above the length), refuses the whole load with an error. The
-[digest section](../validation/deterministic-core.md#the-state-digest) `Kestrel.Lifts` (digest version 13)
+[digest section](../validation/deterministic-core.md#the-state-digest) `Kestrel.Lifts` (added in digest version 13)
 covers the same fields. `KestrelReplayTest`'s `Lifts` scenario replays lift commands to the same
 digest at every speed, budget, camera and preset, and on the editor's fixed-step path.
 
@@ -142,5 +146,5 @@ day. `KestrelLiftsScale` runs it in `Kestrel-Tests`; the CPU per simulated hour 
   only that it is toggleable), and a lift serving its last queue at running cost after closing time.
 - The rest of G-07's disruption, decided by [D-19](guests-and-networks.md#d-19) and owed by #2015 after
   guests (#1745): falls on surface lifts only, a slow unload causing a brief rope stop, both rates
-  EXP-05 tunables. A queue that guests leave is #1745's.
+  EXP-05 tunables. A guest leaving a queue it already joined (reneging) is not built ([guests](guests.md#open-and-not-built)).
 - Revenue per ride: passes are sold for the domain, not per lift ([economy](economy.md)).

@@ -30,6 +30,31 @@ namespace Kestrel::Lifts
         Skill Level = Skill::Expert;
     };
 
+    // A rider whose ID has this bit set is a guest (#1745): the lift hands it back
+    // (Handoff) when it reaches the top or leaves the queue. The test rider
+    // source counts its IDs up from 1 and never reaches it.
+    inline constexpr u64 kGuestRiderBit = 1ull << 63;
+
+    // How a guest rider left the lift's hands.
+    enum class HandoffKind : u8
+    {
+        Delivered,  // clear of the top station at At
+        TurnedAway, // the queue was turned away at At (a shut gate); the rider is at the bottom
+        // Reserved for #2015 (D-19): a rider who fell off a surface lift, at the
+        // bottom station at At. The lifts never produce it yet; the guest's next
+        // move after a fall is its own choice, made where this kind is handled.
+        Fell,
+    };
+
+    // One guest rider handed back to the guests, in the order the lift released them.
+    struct Handoff
+    {
+        u64 Rider = 0;
+        u64 Lift = 0;
+        u64 At = 0;
+        HandoffKind Kind = HandoffKind::Delivered;
+    };
+
     // A LiftType's machine, derived from its definition (Lifts::MachineOf).
     struct Machine
     {
@@ -175,6 +200,12 @@ namespace Kestrel
         // The next ID the test rider source gives a rider.
         OLO_SERIALIZE(Skip)
         u64 NextTestRider = 1;
+
+        // Guest riders the lift tick released (#1745), drained by the guests'
+        // clock listener within the same tick. Never holds anything between
+        // ticks, so it is neither saved nor digested.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Lifts::Handoff> GuestHandoffs;
 
         // Running cost the ledger refused, by account, retried every tick (minor units).
         OLO_SERIALIZE(Skip)

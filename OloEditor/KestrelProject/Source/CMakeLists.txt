@@ -34,6 +34,10 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstructionShape.h
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h
+        Kestrel/Guests/KestrelGuestRouting.cpp
+        Kestrel/Guests/KestrelGuests.cpp
+        Kestrel/Guests/KestrelGuests.h
+        Kestrel/Guests/KestrelGuestsComponent.h
         Kestrel/KestrelModule.cpp
         Kestrel/KestrelModule.h
         Kestrel/Ledger/KestrelLedger.cpp
@@ -127,6 +131,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelSnowpackTest.cpp
         Tests/KestrelSnowpackBenchmark.cpp
         Tests/KestrelResearchTest.cpp
+        Tests/KestrelGuestsTest.cpp
+        Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
 )
