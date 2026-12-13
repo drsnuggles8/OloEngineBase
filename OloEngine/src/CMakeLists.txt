@@ -574,6 +574,8 @@
 		"OloEngine/Math/Catenary.cpp"
 		"OloEngine/Math/Catenary.h"
 		"OloEngine/Math/Math.cpp"
+		"OloEngine/Math/PortableMath.cpp"
+		"OloEngine/Math/PortableMath.h"
 		"OloEngine/Math/Math.h"
 		"OloEngine/Math/GLMFormatter.h"
 

@@ -8,8 +8,9 @@
 // a·(cosh(L / 2a) − 1), close to L² / 8a for a taut rope.
 //
 // Everything is closed form in f64, with the sinh-product identities that stay
-// exact for a taut rope (a ≫ L), so the answer is the same on every platform
-// and costs a handful of transcendental calls. Useful for ski lifts, power
+// exact for a taut rope (a ≫ L), and the transcendental calls are the engine's
+// PortableMath, so the answer is the same bits on every platform (a game may
+// make it authoritative state) and costs a handful of series evaluations. Useful for ski lifts, power
 // lines, cable cars, suspension bridges' main cables and hanging props.
 
 #include "OloEngine/Core/Base.h"

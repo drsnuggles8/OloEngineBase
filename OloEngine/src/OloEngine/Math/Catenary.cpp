@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "OloEngine/Math/Catenary.h"
+#include "OloEngine/Math/PortableMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,8 +23,8 @@ namespace OloEngine::Catenary
             return std::nullopt;
         // The supports' height difference fixes the vertex: with D = 2a·sinh(L / 2a),
         // h = D·sinh((L − 2·x0) / 2a), so x0 = L / 2 − a·asinh(h / D).
-        const f64 chord = 2.0 * parameter * std::sinh(half);
-        const f64 vertex = horizontal * 0.5 - parameter * std::asinh(rise / chord);
+        const f64 chord = 2.0 * parameter * PortableMath::Sinh(half);
+        const f64 vertex = horizontal * 0.5 - parameter * PortableMath::Asinh(rise / chord);
         if (!std::isfinite(vertex))
             return std::nullopt;
         return Span{ horizontal, rise, parameter, vertex };
@@ -34,7 +35,7 @@ namespace OloEngine::Catenary
         // a·(cosh((x − x0) / a) − cosh(x0 / a)) as a product of sinh terms, exact
         // for a taut rope where the cosh difference would cancel.
         const f64 a = span.Parameter;
-        return 2.0 * a * std::sinh((x - 2.0 * span.Vertex) / (2.0 * a)) * std::sinh(x / (2.0 * a));
+        return 2.0 * a * PortableMath::Sinh((x - 2.0 * span.Vertex) / (2.0 * a)) * PortableMath::Sinh(x / (2.0 * a));
     }
 
     f64 SagAt(const Span& span, f64 x)
@@ -44,7 +45,7 @@ namespace OloEngine::Catenary
 
     f64 Length(const Span& span)
     {
-        const f64 chord = 2.0 * span.Parameter * std::sinh(span.Horizontal / (2.0 * span.Parameter));
+        const f64 chord = 2.0 * span.Parameter * PortableMath::Sinh(span.Horizontal / (2.0 * span.Parameter));
         return std::sqrt(span.Rise * span.Rise + chord * chord);
     }
 
@@ -59,7 +60,7 @@ namespace OloEngine::Catenary
 
     f64 SlopeAt(const Span& span, f64 x)
     {
-        return std::sinh((x - span.Vertex) / span.Parameter);
+        return PortableMath::Sinh((x - span.Vertex) / span.Parameter);
     }
 
     std::optional<f64> ParameterForMidspanSag(f64 horizontal, f64 rise, f64 sag)

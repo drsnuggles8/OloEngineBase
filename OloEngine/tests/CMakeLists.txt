@@ -82,6 +82,7 @@ add_executable(OloEngine-Tests
 		CoreUtilitiesTest.cpp
 		MathTest.cpp
 		CatenaryTest.cpp
+		PortableMathTest.cpp
 		# Issue #1019: every type compared whole-object through Math::BitwiseEqual
 		# must have no padding bytes.
 		BitwiseEqualLayoutTest.cpp
