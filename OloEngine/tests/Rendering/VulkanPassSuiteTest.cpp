@@ -11803,7 +11803,10 @@ TEST_F(VulkanPassSuite, FarFieldDepthPrepassReadsEachVertexBlockTransform)
     ASSERT_TRUE(shader);
     ASSERT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
     ShaderBindingLayout::CameraUBO camera{};
-    camera.ViewProjection = glm::mat4(1.0f);
+    camera.ViewProjection = RHI::AdjustProjectionForBackend(glm::mat4(1.0f));
+    EXPECT_FLOAT_EQ(RHI::WindowSpaceFrontFaceSign(), -1.0f);
+    EXPECT_FLOAT_EQ(RHI::NdcToWindowDepthScaleBias().x, 1.0f);
+    EXPECT_FLOAT_EQ(RHI::NdcToWindowDepthScaleBias().y, 0.0f);
     auto cameraBuffer = UniformBuffer::Create(sizeof(camera), ShaderBindingLayout::UBO_CAMERA);
     cameraBuffer->SetData(&camera, sizeof(camera));
 

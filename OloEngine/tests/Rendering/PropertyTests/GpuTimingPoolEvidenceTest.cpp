@@ -36,6 +36,7 @@
 #include "OloEngine/Scene/Entity.h"
 
 #include <algorithm>
+#include <iostream>
 #include <string>
 
 using namespace OloEngine;        // NOLINT(google-build-using-namespace)
@@ -90,8 +91,9 @@ namespace
         const auto separate = Benchmark::SnapshotRendererCounters().DrawCalls;
         // Every replay contributes one draw in the first arm, two in
         // the second. Fullscreen passes are identical in all three.
-        EXPECT_GT(batched, empty);
-        EXPECT_EQ(separate - empty, 2u * (batched - empty));
+        const u32 replays = Renderer3D::IsDepthPrepassEnabled() ? 2u : 1u;
+        EXPECT_EQ(batched, empty + replays);
+        EXPECT_EQ(separate, empty + 2u * replays);
         std::cout << "[draw-count] empty=" << empty << " batched=" << batched << " separate=" << separate << '\n';
     }
 

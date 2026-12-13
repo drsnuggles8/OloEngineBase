@@ -1071,13 +1071,17 @@ namespace OloEngine
 
         // Keep the nominal, independently culled packet. Only the main
         // bucket may replace it, after checking the entire instance group.
-        if (isStatic && lodGroup && lodResult.SelectedLODIndex >= 0 && lodGroup->HasErrorData() &&
-            !s_Data.OcclusionCullingEnabled && !Renderer3DDetail::t_DebugDraw.Active &&
-            (shaderToUse == s_Data.PBRMultiLightShader || shaderToUse == s_Data.PBRGBufferShader) &&
-            material.GetAlphaMode() == AlphaMode::Opaque && !material.GetFlag(MaterialFlag::Blend) &&
-            material.GetTransmissionFactor() <= 0.0f)
+        const bool rigidLOD = isStatic && lodGroup && lodResult.SelectedLODIndex >= 0 && lodGroup->HasErrorData();
+        if (rigidLOD && !s_Data.OcclusionCullingEnabled && !Renderer3DDetail::t_DebugDraw.Active)
         {
-            s_Data.Pipeline->FrameCorePasses.Scene->GetFarFieldHLOD().Stage(*packet, meshToUse->GetMeshSource(), modelMatrix, s_Data.View.LODView);
+            // Even opaque sections are order dependent without a depth test.
+            const bool opaque = material.GetAlphaMode() == AlphaMode::Opaque && !material.GetFlag(MaterialFlag::Blend) &&
+                                material.GetTransmissionFactor() <= 0.0f && material.GetFlag(MaterialFlag::DepthTest);
+            if (opaque && (shaderToUse == s_Data.PBRMultiLightShader || shaderToUse == s_Data.PBRGBufferShader))
+            {
+                cmd->farFieldCandidate = s_Data.Pipeline->FrameCorePasses.Scene->GetFarFieldHLOD().Stage(
+                    meshToUse->GetMeshSource(), modelMatrix, s_Data.View.LODView);
+            }
         }
 
         return packet;

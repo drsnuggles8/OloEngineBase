@@ -76,7 +76,7 @@ invariant gl_Position;
 
 void main()
 {
-    int instanceIndex = oloRigidInstanceIndex();
+    int instanceIndex = oloRigidInstanceIndex(instances[0].CrowdPose, gl_InstanceIndex, gl_VertexIndex);
 #ifdef OLO_PULLED_VERTEX
     int vertBase = gl_VertexIndex * 8;
     vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);

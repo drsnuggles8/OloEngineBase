@@ -57,6 +57,7 @@
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -843,7 +844,7 @@ namespace OloEngine::Tests
             EnableRendering(768, 512);
         }
 
-        void CheckCut(RenderingPath path)
+        void CheckCut(RenderingPath path, bool withAO = false)
         {
             SCOPED_TRACE(ToToken(path));
             Renderer3D::GetRendererSettings().Path = path;
@@ -867,13 +868,28 @@ namespace OloEngine::Tests
             const bool readControl = ReadbackComposite(before, w, h);
             bucket.SetConfig(saved);
             ASSERT_TRUE(readControl);
+            std::vector<f32> normals;
+            if (withAO)
+            {
+                ASSERT_TRUE(scene->IsForwardScreenSpaceAOProduced());
+                ASSERT_NO_FATAL_FAILURE(ReadNormals(normals, w, h));
+            }
             RunFrames(5);
             EXPECT_EQ(bucket.GetCommandCount(), 2u);
             ASSERT_TRUE(ReadbackComposite(after, w, h));
             ASSERT_EQ(before.size(), after.size());
-            WriteEvidence(TestRenderBackend::EvidenceName("FarFieldLODOff") + ToToken(path), before, w, h);
-            WriteEvidence(TestRenderBackend::EvidenceName("FarFieldLOD") + ToToken(path), after, w, h);
+            const auto cell = std::string(ToToken(path)) + (withAO ? "_AO" : "");
+            WriteEvidence(TestRenderBackend::EvidenceName("FarFieldLODOff") + cell, before, w, h);
+            WriteEvidence(TestRenderBackend::EvidenceName("FarFieldLOD") + cell, after, w, h);
             EXPECT_TRUE(before == after) << "merging must preserve the rendered frame";
+            if (withAO)
+            {
+                ASSERT_TRUE(scene->IsForwardScreenSpaceAOProduced());
+                std::vector<f32> merged;
+                ASSERT_NO_FATAL_FAILURE(ReadNormals(merged, w, h));
+                ASSERT_EQ(merged.size(), normals.size());
+                EXPECT_EQ(std::memcmp(normals.data(), merged.data(), normals.size() * sizeof(f32)), 0);
+            }
 
             const bool deferred = path == RenderingPath::Deferred;
             if (deferred)
@@ -897,6 +913,17 @@ namespace OloEngine::Tests
             EXPECT_EQ(bucket.GetCommandCount(), 6u);
         }
 
+        static void ReadNormals(std::vector<f32>& normals, u32 width, u32 height)
+        {
+            const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(target);
+            normals.resize(static_cast<sizet>(width) * height * 2);
+            ASSERT_TRUE(RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(2), 0, RHI::Format::RG16Float,
+                                                        normals.size() * sizeof(f32), normals.data()));
+            // (-2,-2) is the clear sentinel. At least the sphere centres must be covered.
+            ASSERT_GT(normals[(static_cast<sizet>(height / 2) * width + width / 2) * 2], -1.5f);
+        }
+
         Entity m_Camera;
         std::array<Entity, 3> m_Parts;
     };
@@ -909,6 +936,39 @@ namespace OloEngine::Tests
             CheckCut(path);
         Renderer3D::GetRendererSettings().Path = previous;
         Renderer3D::ApplyRendererSettings();
+    }
+
+    TEST_F(FarFieldLODScene, ForwardDepthNormalPassKeepsTheSameViewNormals)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto previous = Renderer3D::GetRendererSettings().Path;
+        auto& post = Renderer3D::GetPostProcessSettings();
+        const auto saved = post;
+        post.ActiveAOTechnique = AOTechnique::SSAO;
+        post.SSAOEnabled = true;
+        post.GTAOEnabled = false;
+        CheckCut(RenderingPath::Forward, true);
+        CheckCut(RenderingPath::ForwardPlus, true);
+        post = saved;
+        Renderer3D::GetRendererSettings().Path = previous;
+        Renderer3D::ApplyRendererSettings();
+    }
+
+    TEST_F(FarFieldLODScene, OverlappingSectionsWithoutDepthTestingKeepTheirDrawOrder)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        m_Camera.GetComponent<TransformComponent>().Translation.z = 600.0f;
+        f32 z = -50.0f;
+        for (auto& part : m_Parts)
+        {
+            part.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, z };
+            part.AddComponent<MaterialComponent>().m_Material.SetFlag(MaterialFlag::DepthTest, false);
+            z += 50.0f;
+        }
+        RunFrames(4);
+        const auto* pass = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry);
+        ASSERT_TRUE(pass);
+        EXPECT_EQ(pass->GetCommandBucket().GetCommandCount(), 6u);
     }
 
     // Acceptance criterion: SelectLODByPixelError switches all submeshes together.

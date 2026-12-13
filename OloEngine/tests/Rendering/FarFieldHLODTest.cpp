@@ -15,7 +15,7 @@ namespace OloEngine::Tests
         // Absolute indices, a nonzero first vertex, a shared edge inside
         // the first section and a shorter second section.
         std::array<Vertex, 8> vertices{};
-        for (u32 i = 0; i < vertices.size(); ++i)
+        for (u32 i = 0, count = vertices.size(); i < count; ++i)
             vertices[i].Position.x = static_cast<f32>(i);
         constexpr std::array<u32, 6> wall{ 2, 4, 6, 6, 4, 3 };
         constexpr std::array<u32, 3> roof{ 5, 6, 7 };
@@ -26,7 +26,7 @@ namespace OloEngine::Tests
         ASSERT_EQ(result.Vertices.Num(), 16);
         ASSERT_EQ(result.Indices.Num(), 9);
         i32 corner = 0;
-        for (u32 part = 0; part < parts.size(); ++part)
+        for (u32 part = 0, count = parts.size(); part < count; ++part)
         {
             for (const u32 original : parts[part].Indices)
             {

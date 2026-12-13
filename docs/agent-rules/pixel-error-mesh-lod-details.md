@@ -362,13 +362,15 @@ geometry. Count calls where the backend issues them. One instanced draw counts o
 chains. From 500 m it joins different geometry groups in the same kilometre cell when their
 materials and render state match. It keeps existing instance groups whole. A group straddling
 the cut or a cell boundary remains instanced. Skinned, morphing, lightmapped and conditionally
-rendered geometry stays on its original path. Shadow, GI and ray tracing records are unchanged.
+rendered geometry stays on its original path. A draw without a depth test stays in sort order.
+Shadow, GI and ray tracing records are unchanged.
 
 The first observation records the ordered vertex array handles and index ranges. A repeat can
 build a shared vertex and index buffer. A change of level, membership or array generation
 requires a fresh match. The cache belongs to the scene pass and releases unused clusters on
 the next view after a miss. The vertex and index budget is 4 MiB per cluster and 16 MiB per
-view. A refusal leaves the original draws in the bucket. No proxy data is serialized.
+view. A refusal leaves the original draws in the bucket. Cache the failed budget with the
+ranges so an oversized cluster cannot trigger an index scan every frame. No proxy data is serialized.
 
 Every section occupies a power-of-two vertex block in its original model space. The high bits
 of each index give the source ordinal in the ordinary instance stream. Keep that order through
@@ -379,5 +381,6 @@ poses, material links and picking IDs follow the source even while the proxy sta
 
 Compare against `CommandBucketConfig::EnableFarFieldHLOD = false` with ordinary batching still
 enabled. `FarFieldLODScene.MergesByMaterialWithoutChangingCoverageOrPicking` checks the same
-pixels and three IDs on either backend. `VulkanPassSuite.FarFieldDepthPrepassReadsEachVertexBlockTransform`
+pixels and three IDs on either backend. The forward normal comparison enables SSAO to select
+the depth-normal program. `VulkanPassSuite.FarFieldDepthPrepassReadsEachVertexBlockTransform`
 checks the depth shader in isolation.

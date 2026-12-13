@@ -6,12 +6,11 @@
 // the whole buffer once. Its block number is the original instance ordinal.
 // The pose lane is unused by rigid meshes. A zero shift keeps ordinary
 // instance indexing, including indirect cull draws.
-int oloRigidInstanceIndex()
+int oloRigidInstanceIndex(uvec4 pose, int hardwareInstance, int vertexIndex)
 {
-    uvec4 pose = instances[0].CrowdPose;
     if (pose.z > 0u && pose.z < 32u && (pose.x | pose.y | pose.w) == 0u)
-        return int(uint(gl_VertexIndex) >> pose.z);
-    return gl_InstanceIndex;
+        return int(uint(vertexIndex) >> pose.z);
+    return hardwareInstance;
 }
 
 #endif

@@ -701,6 +701,9 @@ namespace OloEngine
         // Entity ID for picking (editor support)
         i32 entityID = -1;
 
+        // Preparation only. Slot in this view's far-field candidate list.
+        i32 farFieldCandidate = -1;
+
         // Shader handle (for asset tracking — shaderRendererID lives in PODMaterialData)
         AssetHandle shaderHandle = 0;
 

@@ -3069,7 +3069,7 @@ namespace OloEngine
         // Bind VAO (cached) and draw instanced
         BindVAOIfNeeded(api, cmd->vertexArrayID);
         ++Data().Tally.Stats.DrawCalls;
-        const u32 rasterInstances = cmd->farFieldVertexShift ? 1u : static_cast<u32>(instanceCount);
+        const u32 rasterInstances = cmd->farFieldVertexShift ? cmd->instanceCount : static_cast<u32>(instanceCount);
         api.DrawBoundIndexedInstanced(RHI::PrimitiveTopology::TriangleList, cmd->indexCount,
                                       RHI::IndexType::UInt32, cmd->baseIndex, rasterInstances);
 

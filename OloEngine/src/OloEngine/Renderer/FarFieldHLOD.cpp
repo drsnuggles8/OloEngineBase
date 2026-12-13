@@ -11,6 +11,8 @@
 #include <cmath>
 #include <map>
 #include <tuple>
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
 
 namespace OloEngine
 {
@@ -33,20 +35,25 @@ namespace OloEngine
         // mesh optimization on the combined buffer would move vertices across
         // section boundaries and change which transform a triangle reads.
         // A shift of zero is reserved for ordinary instancing.
-        u32 maxVertices = 2;
         u64 totalIndices = 0;
-        TArray<u32> starts;
         for (const auto& section : sections)
         {
             if (section.Indices.empty() || section.Indices.size() % 3 != 0 ||
-                section.Indices.size() > byteBudget / sizeof(u32))
+                section.Indices.size() > byteBudget / sizeof(u32) - totalIndices)
                 return {};
+            totalIndices += section.Indices.size();
+        }
+
+        u32 maxVertices = 2;
+        TArray<u32> starts;
+        starts.Reserve(static_cast<i32>(sections.size()));
+        for (const auto& section : sections)
+        {
             const auto [first, last] = std::ranges::minmax(section.Indices);
             if (last >= section.Vertices.size() || last - first >= byteBudget / sizeof(Vertex))
                 return {};
             starts.Add(first);
             maxVertices = std::max(maxVertices, last - first + 1);
-            totalIndices += section.Indices.size();
         }
 
         const u32 stride = std::bit_ceil(maxVertices);
@@ -73,9 +80,10 @@ namespace OloEngine
         return result;
     }
 
-    void FarFieldHLOD::BeginView()
+    void FarFieldHLOD::BeginView(const CommandBucketConfig& config)
     {
-        m_Candidates.clear();
+        m_Enabled = config.EnableBatching && config.EnableFarFieldHLOD;
+        m_Candidates.Reset();
         for (auto it = m_Cache.begin(); it != m_Cache.end();)
         {
             if (it->second.Used)
@@ -93,29 +101,28 @@ namespace OloEngine
 
     void FarFieldHLOD::Clear()
     {
-        m_Candidates.clear();
+        m_Candidates.Empty();
         m_Cache.clear();
         m_Bytes = 0;
     }
 
-    void FarFieldHLOD::Stage(const CommandPacket& packet, const Ref<MeshSource>& source, const glm::mat4& model,
-                             const LODViewParams& view)
+    i32 FarFieldHLOD::Stage(const Ref<MeshSource>& source, const glm::mat4& model, const LODViewParams& view)
     {
-        if (!source || source->HasSkeleton() || source->IsSourceRigged() || source->HasMorphTargets() ||
+        if (!m_Enabled || !source || source->HasSkeleton() || source->IsSourceRigged() || source->HasMorphTargets() ||
             source->HasLightmapUVs() || !source->IsBuilt())
-            return;
+            return -1;
 
         const auto center = glm::vec3(model * glm::vec4(source->GetBoundingBox().GetCenter(), 1.0f));
         const f32 distance = glm::length(center - view.ViewPosition);
         if (!std::isfinite(distance) || distance < kFarDistance)
-            return;
+            return -1;
 
         // A cell is centred at the origin too, so a village around (0,0)
         // doesn't split four ways. All children were independently culled.
         const glm::vec3 cell = glm::floor(center / kCellWidth + 0.5f);
         if (std::abs(cell.x) >= 2147483648.0f || std::abs(cell.z) >= 2147483648.0f)
-            return;
-        m_Candidates.emplace(&packet, Candidate{ source, static_cast<i32>(cell.x), static_cast<i32>(cell.z) });
+            return -1;
+        return m_Candidates.Add(FarFieldCandidate{ source, { static_cast<i32>(cell.x), static_cast<i32>(cell.z) } });
     }
 
     const FarFieldHLOD::Cluster* FarFieldHLOD::Resolve(std::span<const CommandPacket* const> packets, const TArray64<sizet>& members)
@@ -123,6 +130,7 @@ namespace OloEngine
         // Only geometry and its order belong in the key. As an entity moves or
         // its ID is reused, the current bucket still supplies all instance data.
         TArray<Range> ranges;
+        ranges.Reserve(static_cast<i32>(members.Num()));
         u64 hash = 14695981039346656037ull;
         for (const sizet index : members)
         {
@@ -149,15 +157,20 @@ namespace OloEngine
         cluster.Used = true;
         if (cluster.Proxy)
             return &cluster;
-        if (seenThisView)
+        // A cluster that exceeds the cap cannot become cheaper while its
+        // ordered ranges stay the same. Retry a view-budget refusal only
+        // after another cluster retires and more storage becomes available.
+        const u32 budget = std::min(kClusterBytes, kViewBytes - m_Bytes);
+        if (seenThisView || budget <= cluster.RejectedBudget)
             return nullptr;
 
         TArray<FarFieldSection> sections;
+        sections.Reserve(static_cast<i32>(members.Num()));
         for (const sizet index : members)
         {
             const auto* packet = packets[index];
             const auto* draw = packet->GetCommandData<DrawMeshCommand>();
-            const auto& source = m_Candidates.at(packet).Source;
+            const auto& source = m_Candidates[draw->farFieldCandidate].Source;
             const auto& indices = source->GetIndices();
             const auto& vertices = source->GetVertices();
             const auto size = static_cast<u32>(indices.Num());
@@ -166,10 +179,12 @@ namespace OloEngine
             sections.Add(FarFieldSection{ { vertices.GetData(), static_cast<sizet>(vertices.Num()) },
                                           { indices.GetData() + draw->baseIndex, draw->indexCount } });
         }
-        auto geometry = MergeFarFieldSections({ sections.GetData(), static_cast<sizet>(sections.Num()) },
-                                              std::min(kClusterBytes, kViewBytes - m_Bytes));
+        auto geometry = MergeFarFieldSections({ sections.GetData(), static_cast<sizet>(sections.Num()) }, budget);
         if (geometry.Indices.IsEmpty())
+        {
+            cluster.RejectedBudget = budget;
             return nullptr;
+        }
 
         const auto vertexCount = static_cast<u32>(geometry.Vertices.Num());
         const auto indexCount = static_cast<u32>(geometry.Indices.Num());
@@ -194,7 +209,7 @@ namespace OloEngine
 
     void FarFieldHLOD::Merge(CommandBucket::InstanceGroupMap& groups, std::span<const CommandPacket* const> packets, u32 maxInstances)
     {
-        if (m_Candidates.size() < 2)
+        if (m_Candidates.Num() < 2)
             return;
 
         // Don't split an existing instance batch across cells or the near
@@ -205,20 +220,23 @@ namespace OloEngine
         {
             if (key.blendOrderKey != 0 || key.bonePaletteID != 0 || members.IsEmpty())
                 continue;
-            const auto first = m_Candidates.find(packets[members[0]]);
-            if (first == m_Candidates.end())
+            const i32 first = packets[members[0]]->GetCommandData<DrawMeshCommand>()->farFieldCandidate;
+            if (!m_Candidates.IsValidIndex(first))
                 continue;
 
-            const auto& cell = first->second;
-            const bool compatible = std::ranges::all_of(members, [&](sizet index)
-                                                        {
+            const glm::ivec2 cell = m_Candidates[first].Cell;
+            const auto compatible = [&](sizet index)
+            {
                 const auto* packet = packets[index];
-                const auto candidate = m_Candidates.find(packet);
                 const auto* draw = packet->GetCommandData<DrawMeshCommand>();
-                return candidate != m_Candidates.end() && candidate->second.CellX == cell.CellX &&
-                       candidate->second.CellZ == cell.CellZ && draw->lightmapScaleOffset.x <= 0.0f; });
-            if (compatible)
-                cells[{ cell.CellX, cell.CellZ, key.materialDataIndex, key.renderStateIndex }].Add(key);
+                if (!m_Candidates.IsValidIndex(draw->farFieldCandidate))
+                    return false;
+                const auto& candidate = m_Candidates[draw->farFieldCandidate];
+                return candidate.Cell.x == cell.x && candidate.Cell.y == cell.y &&
+                       draw->lightmapScaleOffset.x <= 0.0f && packet->GetMetadata().m_GroupID == 0;
+            };
+            if (std::ranges::all_of(members, compatible))
+                cells[{ cell.x, cell.y, key.materialDataIndex, key.renderStateIndex }].Add(key);
         }
 
         for (const auto& [cell, keys] : cells)
