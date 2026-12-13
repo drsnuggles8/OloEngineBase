@@ -4,6 +4,7 @@
 
 #include "../TestTempDir.h"
 
+#include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Asset/Validation/AssetValidation.h"
 
 #include <nlohmann/json.hpp>
@@ -96,6 +97,48 @@ namespace
         for (const char* pilot : { "Models/Lifts/SingleChair/SingleChair.oloassetspec", "Models/Buildings/Hut/Hut.oloassetspec",
                                    "Models/Skier/Skier.oloassetspec" })
             EXPECT_NE(std::ranges::find(specs, pilot), specs.end()) << pilot << " is a #1930 pilot asset and needs a spec";
+    }
+
+    // Every building the build mode offers draws its validated model: Buildings.olocontent's Mesh
+    // handle resolves in KESTREL's registry to a spec part whose Size is the definition's Size,
+    // so the placement checks and the drawn building agree.
+    TEST(KestrelArtPipeline, EveryBuildingDefinitionNamesAValidatedModelOfItsSize)
+    {
+        AssetRegistry registry;
+        ASSERT_TRUE(registry.Deserialize(ProjectDir() / "AssetRegistry.oar"));
+        const YAML::Node content = YAML::LoadFile((ProjectDir() / "Assets" / "Content" / "Buildings.olocontent").string());
+        sizet buildings = 0;
+        for (const YAML::Node& definition : content["Definitions"])
+        {
+            if (definition["Type"].as<std::string>() != "Building")
+                continue;
+            ++buildings;
+            const std::string id = definition["Id"].as<std::string>();
+            SCOPED_TRACE(id);
+            ASSERT_TRUE(definition["Mesh"]) << "the build mode would draw a tinted box";
+            const u64 handle = std::stoull(definition["Mesh"].as<std::string>());
+            const AssetMetadata metadata = registry.GetMetadata(AssetHandle(handle));
+            ASSERT_TRUE(metadata.IsValid()) << "Mesh " << handle << " is not in AssetRegistry.oar";
+            const fs::path model = ProjectDir() / metadata.FilePath;
+            ASSERT_EQ(model.extension(), ".gltf") << metadata.FilePath.generic_string();
+            bool found = false;
+            for (const fs::path& spec : fs::directory_iterator(model.parent_path()))
+            {
+                if (spec.extension() != ".oloassetspec")
+                    continue;
+                for (const PartSpec& part : LoadAssetSpec(spec).Parts)
+                {
+                    if (fs::path(part.Mesh.ToStdString()).filename() != model.filename())
+                        continue;
+                    found = true;
+                    EXPECT_EQ(part.Kind.ToView(), "Building");
+                    for (int axis = 0; axis < 3; ++axis)
+                        EXPECT_NEAR(part.Size[axis], definition["Size"][axis].as<f32>(), 1e-4f) << "axis " << axis;
+                }
+            }
+            EXPECT_TRUE(found) << model.generic_string() << " has no spec part";
+        }
+        EXPECT_GE(buildings, 6u);
     }
 
     // --- negative controls -------------------------------------------------------------------
