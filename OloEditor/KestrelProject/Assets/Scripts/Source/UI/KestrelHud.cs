@@ -518,7 +518,9 @@ namespace Kestrel.UI
             if (lift == null && building == null)
                 return;
 
-            InfoPanelContent content = lift != null ? InfoPanel.ForLift(lift) : InfoPanel.ForBuilding(building);
+            InfoPanelContent content = lift != null ? InfoPanel.ForLift(lift)
+                : m_BuildMode?.Construction.IsNamedTrail(building.Id) == true ? InfoPanel.ForTrail(building)
+                : InfoPanel.ForBuilding(building);
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);

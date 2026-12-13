@@ -347,6 +347,12 @@ namespace Kestrel
             view.Refresh(tools);
             Require(view.IsNamedTrail(view.Records().Last().Id) && !view.IsNamedTrail(view.Records().First().Id),
                     "only the named trail uses the Built row for selection");
+            var resort = new NativeResort();
+            resort.Refresh();
+            var panel = InfoPanel.ForTrail(resort.FindBuilding(view.Records().Last().Id));
+            Require(panel.Title == "New piste" && panel.Subtitle == "Piste" && panel.Summary.Contains("Build cost 300") &&
+                    !panel.Summary.Contains("hours") && panel.Detail.Contains("Ctrl+T") && !panel.Detail.Contains("Footprint"),
+                    "the selected piste shows its price and lifecycle without a building footprint");
         }
 
         public static void SubmitHut()
