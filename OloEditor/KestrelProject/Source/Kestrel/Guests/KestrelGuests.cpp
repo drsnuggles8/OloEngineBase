@@ -36,7 +36,7 @@ namespace Kestrel::Guests
 
         // 1: the policy, the arrival sources, every guest on the mountain (#1745).
         constexpr u32 kSaveVersion = 1;
-        constexpr u32 kGuestBytes = 6 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4;
+        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
 
         // ── Weighted choice ─────────────────────────────────────────────────
@@ -207,6 +207,9 @@ namespace Kestrel::Guests
         {
             SetActivity(context.Guests, guest, Activity::Skiing);
             guest.Where = segment.Id;
+            // The run ends where it ended when the guest set off, even if the
+            // corridor is edited under it.
+            guest.Destination = context.Guests.Routing.NodeIds[static_cast<i32>(segment.To)];
             guest.Since = at;
             guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
             AddMood(context.Guests, guest, RunMood(guest, segment.Rank));
@@ -352,6 +355,14 @@ namespace Kestrel::Guests
                         keep = expected <= static_cast<u64>(Lifts::AverageWaitSecondsToday(*record)) + Tuning::kSurpriseSeconds;
                     }
                     queueCaused = !keep && withoutQueue;
+                    // A guest that already diverted once does not change queues
+                    // again: if this queue alone leaves it no way home, it goes home.
+                    if (queueCaused && guest.Committed != 0)
+                    {
+                        guest.Leaving = Departure::Closing;
+                        HeadHome(context, guest, at, node, home, homeNode);
+                        return;
+                    }
                 }
                 if (!keep)
                 {
@@ -500,14 +511,9 @@ namespace Kestrel::Guests
             guest.SkiedSeconds += static_cast<u32>(std::min<u64>(guest.WakeAt - guest.Since, std::numeric_limits<u32>::max() - guest.SkiedSeconds));
             guest.Runs = static_cast<u16>(std::min<u32>(guest.Runs + 1u, 0xFFFF));
             ++context.Guests.RunsToday;
-            const PisteNetwork::Segment* segment = SegmentOf(context, guest.Where);
-            if (!segment)
-            {
-                Depart(context, guest, Departure::Recovered);
-                return;
-            }
             SetActivity(context.Guests, guest, Activity::Deciding);
-            guest.Where = segment->To;
+            guest.Where = guest.Destination;
+            guest.Destination = 0;
             guest.Since = at;
             Decide(context, guest, at);
         }
@@ -710,6 +716,21 @@ namespace Kestrel::Guests
             return next;
         }
 
+        // Takes the earliest wake and lets its guest act, at its second or `floor`.
+        void WakeOne(Context& context, u64 floor)
+        {
+            const Wake wake = PopWake(context.Guests);
+            Guest* guest = FindWritableGuest(context.Guests, wake.Id);
+            // A stale entry: the guest moved on or left since it was queued.
+            if (!guest || guest->WakeAt != wake.At || (guest->Act != Activity::Deciding && guest->Act != Activity::Skiing))
+                return;
+            const u64 at = std::max(wake.At, floor);
+            if (guest->Act == Activity::Skiing)
+                FinishRun(context, *guest, at);
+            else
+                Decide(context, *guest, at);
+        }
+
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
         {
             Component* guests = FindWritable(scene);
@@ -719,20 +740,27 @@ namespace Kestrel::Guests
             Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities,
                              guests->ScratchOptions };
             TakeHandoffs(context);
+            // The guests admitted this tick are on the mountain from their own
+            // arrival second, which their first wake marks: the peak is taken in
+            // time order, arrivals and departures as they happen.
+            const u64 firstNew = guests->NextSerial;
             Arrive(context, start, seconds);
+            TArray<u8>& arrived = guests->ScratchArrived;
+            arrived.Reset();
+            arrived.SetNumZeroed(static_cast<i32>(guests->NextSerial - firstNew));
+            u32 pending = static_cast<u32>(arrived.Num());
             const u64 end = start + seconds;
             while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At < end)
             {
-                const Wake wake = PopWake(*guests);
-                Guest* guest = FindWritableGuest(*guests, wake.Id);
-                // A stale entry: the guest moved on or left since it was queued.
-                if (!guest || guest->WakeAt != wake.At || (guest->Act != Activity::Deciding && guest->Act != Activity::Skiing))
-                    continue;
-                const u64 at = std::max(wake.At, start);
-                if (guest->Act == Activity::Skiing)
-                    FinishRun(context, *guest, at);
-                else
-                    Decide(context, *guest, at);
+                const u64 serial = guests->Wakes[0].Id & ~Lifts::kGuestRiderBit;
+                if (serial >= firstNew && !arrived[static_cast<i32>(serial - firstNew)])
+                {
+                    arrived[static_cast<i32>(serial - firstNew)] = 1;
+                    --pending;
+                    const u32 out = guests->Active[0] + guests->Active[1] + guests->Active[2] - pending;
+                    guests->PeakToday = std::max(guests->PeakToday, out);
+                }
+                WakeOne(context, start);
             }
             const CalendarDate date = Calendar::DateOf(start, config);
             PostRevenue(scene, *guests, Ledger::LedgerMonth{ date.Year, date.Month });
@@ -743,13 +771,23 @@ namespace Kestrel::Guests
             ++guests->Revision;
         }
 
-        void OnEvent(Scene& scene, const CalendarConfig&, ClockState&, const ClockEvent& event)
+        void OnEvent(Scene& scene, const CalendarConfig& config, ClockState& state, const ClockEvent& event)
         {
             if (event.Class != ClockEventClass::Day || event.Sequence != 0)
                 return;
             Component* guests = FindWritable(scene);
             if (!guests)
                 return;
+            // A run or a decision due at midnight itself happens first: the tick
+            // that ended at midnight took only what came before it.
+            if (!guests->Wakes.IsEmpty() && guests->Wakes[0].At <= state.Now)
+            {
+                RefreshRouting(scene, guests->Routing, state.Now);
+                Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config,
+                                 Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities, guests->ScratchOptions };
+                while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At <= state.Now)
+                    WakeOne(context, state.Now);
+            }
             // Day visitors do not stay the night: anyone still out at midnight
             // (stranded with no way home) is brought back by staff (G-14).
             // A guest still queuing or riding at midnight (a queue its lift could not
@@ -848,7 +886,7 @@ namespace Kestrel::Guests
         {
             u8 act = static_cast<u8>(guest.Act);
             u8 leaving = static_cast<u8>(guest.Leaving);
-            ar << guest.Id << guest.Home << guest.Where << guest.Target << guest.Since << guest.WakeAt;
+            ar << guest.Id << guest.Home << guest.Where << guest.Destination << guest.Target << guest.Since << guest.WakeAt;
             ar << guest.Recent[0] << guest.Recent[1] << guest.Budget << guest.SkiedSeconds << guest.StaminaSeconds;
             ar << guest.Skill << guest.Challenge << guest.Patience << guest.Variety << guest.Mood << guest.Runs << guest.Rides;
             ar << guest.Lateral << act << leaving << guest.Committed;
@@ -873,8 +911,8 @@ namespace Kestrel::Guests
                 return "a guest's characteristics are out of range";
             if (guest.Committed > 1)
                 return "a guest's commitment flag is out of range";
-            if (guest.Act == Activity::Skiing && guest.WakeAt < guest.Since)
-                return "a guest ends its run before it started";
+            if (guest.Act == Activity::Skiing && (guest.WakeAt < guest.Since || guest.Destination == 0))
+                return "a guest's run ends before it started or nowhere";
             return {};
         }
 
@@ -992,6 +1030,7 @@ namespace Kestrel::Guests
                 return false;
             const Component none;
             return views.template GetColumn<u32>(kView, "Present")[0] == 0 && views.template GetColumn<u64>(kView, "ArrivedToday")[0] == 0 &&
+                   views.template GetColumn<u64>(kView, "DeclinedToday")[0] == 0 &&
                    views.template GetColumn<u64>(kView, "RecoveredLastNight")[0] == 0 &&
                    views.template GetColumn<i64>(kView, "DayPassPrice")[0] == none.DayPassPrice &&
                    views.template GetColumn<i64>(kView, "UnpostedRevenue")[0] == 0;
@@ -1048,6 +1087,7 @@ namespace Kestrel::Guests
             hasher.WriteU64(guest.Id);
             hasher.WriteU64(guest.Home);
             hasher.WriteU64(guest.Where);
+            hasher.WriteU64(guest.Destination);
             hasher.WriteU64(guest.Target);
             hasher.WriteU64(guest.Since);
             hasher.WriteU64(guest.WakeAt);

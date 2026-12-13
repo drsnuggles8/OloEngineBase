@@ -42,6 +42,7 @@ namespace Kestrel::Guests
         u64 Id = 0;                  // Lifts::kGuestRiderBit | serial: its rider ID at the lifts too
         u64 Home = 0;                // the access node it arrived at and leaves from
         u64 Where = 0;               // Deciding: node; Skiing: segment; WithLift: lift
+        u64 Destination = 0;         // Skiing: the node the run ends at, as it was when the run began
         u64 Target = 0;              // the lift it is heading for, 0 for none
         u64 Since = 0;               // the second its activity began
         u64 WakeAt = 0;              // Deciding: its decision second; Skiing: the second it reaches the segment's end
@@ -218,6 +219,8 @@ namespace Kestrel
         OloEngine::TArray<i32> ScratchUtilities;
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<u32> ScratchOptions;
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<u8> ScratchArrived;
 
         // Deciding and Skiing guests by (WakeAt, Id): a min-heap.
         OLO_SERIALIZE(Skip)

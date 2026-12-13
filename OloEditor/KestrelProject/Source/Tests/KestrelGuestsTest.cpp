@@ -845,6 +845,7 @@ namespace Kestrel::Tests
         skier.Id = L::kGuestRiderBit | 1;
         skier.Home = kHome;
         skier.Where = 301;
+        skier.Destination = 10;
         skier.Since = 100;
         skier.WakeAt = 400;
         skier.Skill = 420;
@@ -854,6 +855,7 @@ namespace Kestrel::Tests
         G::Guest queuing = skier;
         queuing.Id = L::kGuestRiderBit | 2;
         queuing.Where = 101;
+        queuing.Destination = 0;
         queuing.WakeAt = 0;
         queuing.Act = G::Activity::WithLift;
         guests.Present.Add(skier);

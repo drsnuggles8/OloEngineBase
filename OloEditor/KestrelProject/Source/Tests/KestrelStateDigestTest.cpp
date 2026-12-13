@@ -289,7 +289,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v14@47cb86619d82215c:4509b491f0ddda49");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v14@8ee5d331915ff3bb:4509b491f0ddda49");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

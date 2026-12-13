@@ -26,7 +26,7 @@ Code: `Source/Kestrel/Guests/` (`KestrelGuests.h` is the API).
 | budget | 300 to 3,000 minor units at arrival; the day pass is paid from it |
 | stamina, fatigue | 2 to 5 hours of skiing; the seconds skied today |
 | mood | 600 to 800 at arrival, 0 to 1000; unhappy below 250 |
-| where | the node it decides at, the run it skis (with its start and end second), or the lift that holds it |
+| where | the node it decides at, the run it skis (with its start and end second, and the node it ends at as it was when the guest set off, so a corridor edited under a skier does not move its end), or the lift that holds it |
 | committed | whether it already diverted from a queue since its last ride |
 | lateral | where across a run it skis, for presentation (#1863) |
 
@@ -79,7 +79,8 @@ holds its capacity (G-07).
 **Diversion and reroute.** A guest keeps its target while it can reach it. At the target's bottom it
 sees the real queue; when that is more than 5 minutes longer than the wait the lift posts, it chooses
 again with the real queue in the score, and a long queue sends some guests to another lift
-(`DivertedToday`). A guest diverts at most once per ride: it joins its next target's queue as it finds it.
+(`DivertedToday`). A guest diverts at most once per ride: it joins its next target's queue as it finds it,
+and if that queue alone would leave it no way home, it goes home instead of changing queues again.
 A closed run or lift changes the routing tables; a guest whose target is gone or unreachable chooses
 again at its next node (`ReroutedToday`), and a run that closed is never started again. Guests already on
 a run when it closes finish it.
@@ -90,7 +91,8 @@ whenever it can ski home from where it stands, each run shortening the ski-only 
 the ways that still get it home with every lift boarded before closing (the latest-moment table), each
 step lowering that latest moment, the shortest first. Each measure falls with every step, so it never
 goes round in circles, and no working way home is passed over. With no such way, staff bring it back at
-once (`Recovered`, G-14; fees and attribution stay open). At midnight anyone still out, a guest still
+once (`Recovered`, G-14; fees and attribution stay open). At midnight a run or decision due at midnight
+itself happens first, so a guest reaching home then leaves normally; anyone still out after that, a guest still
 queuing for or riding a lift that could not clear its queue included, is taken off the lift and recovered
 and logged; that night's count is kept past the reset of the day's figures (`RecoveredLastNight`). A day
 visitor never stays the night.
@@ -120,7 +122,8 @@ rider is at the bottom station and makes its own next choice there.
 
 ## State view
 
-`Kestrel.Guests`, one row, published also when the world has no guests (0, so the HUD reads "Guests 0"):
+`Kestrel.Guests`, one row, published also when the world has no guests (0, so the HUD reads "Guests 0").
+`PeakToday` is taken in time order, each admission counted at its own arrival second within a tick:
 `Present`, `PeakToday`, `Deciding`, `Skiing`, `WithLifts` (queuing or riding), `ArrivedToday`,
 `DeclinedToday`, `LeftTiredToday`, `LeftUnhappyToday`, `LeftClosingToday`, `LeftNoTerrainToday`,
 `RecoveredToday`, `RunsToday`, `RidesToday`, `DivertedToday`, `ReroutedToday`, `TurnedAwayToday`,
