@@ -3023,6 +3023,12 @@ namespace OloEngine
                     }
                 }
             }
+            if (cmd->farFieldVertexShift != 0)
+            {
+                // Rigid geometry never has a pose. In a merged HLOD the
+                // third lane names the vertex block size (FarFieldLOD.glsl).
+                scratch[0].CrowdPose.z = cmd->farFieldVertexShift;
+            }
             const std::span<const InstanceData> instances(scratch.data(), instanceCount);
             Data().Uploads.ModelInstanceBuffer->Upload(instances);
             Data().Uploads.ModelInstanceBuffer->Bind();
@@ -3063,8 +3069,9 @@ namespace OloEngine
         // Bind VAO (cached) and draw instanced
         BindVAOIfNeeded(api, cmd->vertexArrayID);
         ++Data().Tally.Stats.DrawCalls;
+        const u32 rasterInstances = cmd->farFieldVertexShift ? 1u : static_cast<u32>(instanceCount);
         api.DrawBoundIndexedInstanced(RHI::PrimitiveTopology::TriangleList, cmd->indexCount,
-                                      RHI::IndexType::UInt32, cmd->baseIndex, instanceCount);
+                                      RHI::IndexType::UInt32, cmd->baseIndex, rasterInstances);
 
         // RendererProfiler: surface the batching savings. One instanced draw
         // covers `instanceCount` entities; `InstancesBatched` reports the
@@ -3083,9 +3090,8 @@ namespace OloEngine
         profiler.IncrementCounter(RendererProfiler::MetricType::InstancesRendered, static_cast<u32>(instanceCount));
         if (instanceCount > 1)
             profiler.IncrementCounter(RendererProfiler::MetricType::InstancesBatched, static_cast<u32>(instanceCount - 1));
-        const u32 instCount32 = static_cast<u32>(instanceCount);
-        profiler.IncrementCounter(RendererProfiler::MetricType::TrianglesRendered, (cmd->indexCount / 3u) * instCount32);
-        profiler.IncrementCounter(RendererProfiler::MetricType::VerticesRendered, cmd->indexCount * instCount32);
+        profiler.IncrementCounter(RendererProfiler::MetricType::TrianglesRendered, (cmd->indexCount / 3u) * rasterInstances);
+        profiler.IncrementCounter(RendererProfiler::MetricType::VerticesRendered, cmd->indexCount * rasterInstances);
 
         // Per-call breakdown for the "which entities collapsed together?" view
         // in the profiler UI. Recording is opt-in (toggle in the panel) so

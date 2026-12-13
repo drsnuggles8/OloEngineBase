@@ -1176,6 +1176,7 @@ namespace OloEngine
                 node->ResetCommandBucket();
         };
         ForEachRenderStreamNode(resetRenderStreamBucket);
+        FrameCorePasses.Scene->GetFarFieldHLOD().BeginView();
 
         CommandDispatch::ResetState();
 

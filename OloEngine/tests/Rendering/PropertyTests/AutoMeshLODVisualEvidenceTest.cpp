@@ -56,8 +56,10 @@
 #include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -789,6 +791,115 @@ namespace OloEngine::Tests
         LODGroup m_Group;
         Entity m_Subject;
     };
+
+    // Distinct meshes prevent ordinary instancing. At the far cut their two
+    // materials should need two draws, still with three distinct picking IDs.
+    class FarFieldLODScene : public AutoMeshLODScene
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            SetUpAssetManager();
+            m_Camera = GetScene().CreateEntity("Camera");
+            auto& camera = m_Camera.AddComponent<CameraComponent>();
+            camera.Primary = true;
+            camera.Camera.SetProjectionType(SceneCamera::ProjectionType::Perspective);
+            camera.Camera.SetPerspectiveVerticalFOV(glm::radians(60.0f));
+            camera.Camera.SetPerspectiveFarClip(4000.0f);
+
+            Entity sun = GetScene().CreateEntity("Sun");
+            auto& light = sun.AddComponent<DirectionalLightComponent>();
+            light.m_Direction = glm::normalize(glm::vec3(0.3f, -1.0f, -0.5f));
+            light.m_Intensity = 3.0f;
+            for (i32 i = 0; i < 3; ++i)
+            {
+                Ref<MeshSource> source = MakeCappedSphere();
+                AssetHandle const base = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(source, 0));
+                Entity part = GetScene().CreateEntity("Section");
+                part.AddComponent<MeshComponent>(source);
+                auto& group = part.AddComponent<LODGroupComponent>().m_LODGroup;
+                group = MeshOptimization::GenerateAutoLODGroup(*source, base);
+                ASSERT_GE(group.Levels.Num(), 2);
+                auto& transform = part.GetComponent<TransformComponent>();
+                transform.Translation.x = 80.0f * static_cast<f32>(i - 1);
+                transform.Scale = { 12.0f + 2.0f * static_cast<f32>(i), 16.0f, 14.0f };
+                m_Parts[i] = part;
+            }
+            EnableRendering(768, 512);
+        }
+
+        void CheckCut(RenderingPath path)
+        {
+            SCOPED_TRACE(ToToken(path));
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+            auto* scene = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+            ASSERT_TRUE(scene);
+            auto& bucket = scene->GetCommandBucket();
+            const auto saved = bucket.GetConfig();
+            auto config = saved;
+
+            auto& camera = m_Camera.GetComponent<TransformComponent>();
+            camera.Translation.z = 440.0f;
+            RunFrames(3);
+            EXPECT_EQ(bucket.GetCommandCount(), 6u);
+            camera.Translation.z = 560.0f;
+            config.EnableFarFieldHLOD = false;
+            bucket.SetConfig(config);
+            RunFrames(5);
+            u32 w = 0, h = 0;
+            std::vector<u8> before, after;
+            const bool readControl = ReadbackComposite(before, w, h);
+            bucket.SetConfig(saved);
+            ASSERT_TRUE(readControl);
+            RunFrames(5);
+            EXPECT_EQ(bucket.GetCommandCount(), 2u);
+            ASSERT_TRUE(ReadbackComposite(after, w, h));
+            ASSERT_EQ(before.size(), after.size());
+            WriteEvidence(TestRenderBackend::EvidenceName("FarFieldLODOff") + ToToken(path), before, w, h);
+            WriteEvidence(TestRenderBackend::EvidenceName("FarFieldLOD") + ToToken(path), after, w, h);
+            EXPECT_TRUE(before == after) << "merging must preserve the rendered frame";
+
+            const bool deferred = path == RenderingPath::Deferred;
+            if (deferred)
+            {
+                ASSERT_TRUE(scene->GetGBuffer());
+            }
+            auto target = deferred ? scene->GetGBuffer()->GetSamplingFramebuffer()
+                                   : Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(target);
+            const f32 focal = 0.5f * static_cast<f32>(h) / std::tan(glm::radians(30.0f));
+            for (const auto& part : m_Parts)
+            {
+                const f32 x = 0.5f * static_cast<f32>(w) + focal * part.GetWorldTransform()[3].x / 560.0f;
+                const auto id = static_cast<i32>(std::to_underlying(static_cast<entt::entity>(part)));
+                EXPECT_EQ(target->ReadPixel(deferred ? std::to_underlying(GBuffer::EntityID) : 1u,
+                                            static_cast<int>(x), static_cast<int>(h / 2)),
+                          id);
+            }
+            camera.Translation.z = 440.0f;
+            RunFrames(2);
+            EXPECT_EQ(bucket.GetCommandCount(), 6u);
+        }
+
+        Entity m_Camera;
+        std::array<Entity, 3> m_Parts;
+    };
+
+    TEST_F(FarFieldLODScene, MergesByMaterialWithoutChangingCoverageOrPicking)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto previous = Renderer3D::GetRendererSettings().Path;
+        for (const auto path : kRenderingPaths)
+            CheckCut(path);
+        Renderer3D::GetRendererSettings().Path = previous;
+        Renderer3D::ApplyRendererSettings();
+    }
 
     // Acceptance criterion: SelectLODByPixelError switches all submeshes together.
     // Each submesh is drawn on its own and calls SelectLODMesh on its own; the

@@ -81,6 +81,7 @@ layout(std140, binding = 0) uniform CameraMatrices {
 
 // Model UBO (binding 3)
 #include "include/InstanceBlock_Vertex.glsl"
+#include "include/FarFieldLOD.glsl"
 
 // MotionBlur UBO (binding 8) — reused for previous-frame ViewProjection so we
 // can compute screen-space velocity. PrevViewProjection equals
@@ -104,6 +105,7 @@ invariant gl_Position;
 
 void main()
 {
+    int instanceIndex = oloRigidInstanceIndex();
 #ifdef OLO_PULLED_VERTEX
     int vertBase = gl_VertexIndex * 8;
     vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);
@@ -117,14 +119,14 @@ void main()
     // (89)). LightmapScaleOffset.x > 0 is only ever published for a mesh whose
     // UV2 stream was actually built.
     vec2 a_TexCoord2 = vec2(0.0);
-    if (instances[gl_InstanceIndex].LightmapScaleOffset.x > 0.0)
+    if (instances[instanceIndex].LightmapScaleOffset.x > 0.0)
     {
         a_TexCoord2 = b_LightmapUV.v[gl_VertexIndex];
     }
 #endif
-    OLO_INSTANCE_FORWARD();
-    v_WorldPos = vec3(instances[gl_InstanceIndex].Transform * vec4(a_Position, 1.0));
-    v_Normal = mat3(instances[gl_InstanceIndex].Normal) * a_Normal;
+    v_InstanceIndex = instanceIndex;
+    v_WorldPos = vec3(instances[instanceIndex].Transform * vec4(a_Position, 1.0));
+    v_Normal = mat3(instances[instanceIndex].Normal) * a_Normal;
     v_TexCoord = a_TexCoord;
     v_TexCoord2 = a_TexCoord2;
 
@@ -134,7 +136,7 @@ void main()
     // velocity including object motion. Renderer3D caches prev transforms per
     // entity ID; the first frame copies current→prev so velocity reads zero
     // for newly-spawned geometry.
-    vec4 prevWorldPos = instances[gl_InstanceIndex].PrevTransform * vec4(a_Position, 1.0);
+    vec4 prevWorldPos = instances[instanceIndex].PrevTransform * vec4(a_Position, 1.0);
     v_ClipPosPrev = u_PrevViewProjection * prevWorldPos;
 
     gl_Position = v_ClipPosCurr;

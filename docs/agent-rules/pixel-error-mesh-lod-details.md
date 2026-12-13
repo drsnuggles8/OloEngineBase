@@ -349,3 +349,35 @@ the uniform shrinkage of a coarser tessellation. The stored error is the larger 
 accumulated step error, so selection uses the level only once the lost patch is below the pixel
 threshold. Pinned by `MultiSubmeshLODScene.AnAtlasModelsLevelErrorCoversTheColourItLoses` on the
 shipped Kenney sedan: every island larger than twice a level's error keeps at least half its share.
+
+## 8. Merged far-field geometry
+
+Retain the selected geometry and merge only compatible draws. At 1 km in the #2030 village,
+OpenGL and Vulkan selected the same mixture of levels. The original OpenGL capture contained
+145 draws in each of the depth and colour passes, even though the benchmark reported 11 draws
+for both the village and its empty control. The frame profiler missed draws from already-bound
+geometry. Count calls where the backend issues them. One instanced draw counts once per replay.
+
+`FarFieldHLOD` works on a view's surviving rigid, opaque PBR mesh sections with measured LOD
+chains. From 500 m it joins different geometry groups in the same kilometre cell when their
+materials and render state match. It keeps existing instance groups whole. A group straddling
+the cut or a cell boundary remains instanced. Skinned, morphing, lightmapped and conditionally
+rendered geometry stays on its original path. Shadow, GI and ray tracing records are unchanged.
+
+The first observation records the ordered vertex array handles and index ranges. A repeat can
+build a shared vertex and index buffer. A change of level, membership or array generation
+requires a fresh match. The cache belongs to the scene pass and releases unused clusters on
+the next view after a miss. The vertex and index budget is 4 MiB per cluster and 16 MiB per
+view. A refusal leaves the original draws in the bucket. No proxy data is serialized.
+
+Every section occupies a power-of-two vertex block in its original model space. The high bits
+of each index give the source ordinal in the ordinary instance stream. Keep that order through
+batching and skip vertex-fetch reordering on the merged buffer. One hardware instance draws
+all the blocks. `FarFieldLOD.glsl` reads the shift from record zero's unused rigid pose lane.
+Both opaque depth variants and both PBR programs use that ordinal, so transforms, previous
+poses, material links and picking IDs follow the source even while the proxy stays cached.
+
+Compare against `CommandBucketConfig::EnableFarFieldHLOD = false` with ordinary batching still
+enabled. `FarFieldLODScene.MergesByMaterialWithoutChangingCoverageOrPicking` checks the same
+pixels and three IDs on either backend. `VulkanPassSuite.FarFieldDepthPrepassReadsEachVertexBlockTransform`
+checks the depth shader in isolation.

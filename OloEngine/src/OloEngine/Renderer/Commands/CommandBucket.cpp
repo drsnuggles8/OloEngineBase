@@ -5,6 +5,7 @@
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/RendererAPI.h"
+#include "OloEngine/Renderer/FarFieldHLOD.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Debug/GPUTimerQueryPool.h"
@@ -748,7 +749,7 @@ namespace OloEngine
         return false;
     }
 
-    void CommandBucket::BatchCommands(CommandAllocator& allocator)
+    void CommandBucket::BatchCommands(CommandAllocator& allocator, FarFieldHLOD* farField)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -841,6 +842,8 @@ namespace OloEngine
         }
 
         PartitionSkinnedGroups(skinnedCandidates, groups);
+        if (farField && m_Config.EnableFarFieldHLOD)
+            farField->Merge(groups, GetPackets(), m_Config.MaxMeshInstances);
 
         // The counter is cumulative for the bucket's lifetime, like
         // BatchedCommands; warn on what THIS pass found so a scene that hits it
@@ -1065,13 +1068,14 @@ namespace OloEngine
             icmd->header.type = CommandType::DrawMeshInstanced;
             icmd->header.dispatchFn = nullptr;
             icmd->meshHandle = firstCmd->meshHandle;
-            icmd->vertexArrayID = firstCmd->vertexArrayID;
-            icmd->indexCount = firstCmd->indexCount;
+            icmd->vertexArrayID = key.vertexArrayID;
+            icmd->indexCount = key.indexCount;
             // baseIndex was never copied here, so a batched submesh with a
             // non-zero base drew the wrong index range. Safe now that the
             // group key includes it (all group members share the same value).
-            icmd->baseIndex = firstCmd->baseIndex;
-            icmd->instanceCount = totalInstances;
+            icmd->baseIndex = key.baseIndex;
+            icmd->farFieldVertexShift = key.vertexShift;
+            icmd->instanceCount = key.vertexShift ? 1u : totalInstances;
             icmd->transformBufferOffset = transformOffset;
             icmd->transformCount = totalInstances;
             icmd->prevTransformBufferOffset = prevTransformOffset; // UINT32_MAX on alloc failure -> dispatcher aliases current

@@ -744,6 +744,8 @@
 		"OloEngine/Renderer/IndexBuffer.cpp"
 		"OloEngine/Renderer/IndexBuffer.h"
 		"OloEngine/Renderer/LOD.cpp"
+		"OloEngine/Renderer/FarFieldHLOD.cpp"
+		"OloEngine/Renderer/FarFieldHLOD.h"
 		"OloEngine/Renderer/LOD.h"
 		"OloEngine/Renderer/Impostor/OctahedralImpostor.h"
 		"OloEngine/Renderer/Impostor/ImpostorBaker.cpp"

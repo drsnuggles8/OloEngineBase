@@ -45,6 +45,7 @@
     "DrawCountEvidence": 1,
     "DriftKeeperEvidenceTest": 360,
     "EmptyScene": 0,
+    "FarFieldLODScene": 18,
     "FoliageStableCompactionTest": 0,
     "FoliageStableOrder": 626,
     "GPUFluidFeedbackTest": 11,

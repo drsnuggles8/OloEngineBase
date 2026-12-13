@@ -439,7 +439,7 @@ namespace OloEngine
         // When batching is disabled, fall back to sort-only.
         if (m_CommandBucket.GetCommandCount() > 0)
         {
-            m_CommandBucket.BatchCommands(*m_Allocator);
+            m_CommandBucket.BatchCommands(*m_Allocator, &m_FarField);
 
             // If batching was disabled or no-op, ensure we're still sorted
             if (!m_CommandBucket.IsSorted())
