@@ -1026,20 +1026,53 @@ namespace Kestrel::Tests
         EXPECT_EQ(visit(*second, 54), 0u) << "break would finish at closing";
     }
 
+    TEST_F(KestrelGuests, ShortConnectorsCannotHideAFasterDirectRunAtClosing)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 40'000, 20'000);
+        mountain.Node(12, 60'000, 30'000);
+        mountain.Run(210, 12, 11, 1, 1);
+        mountain.Run(211, 11, 10, 1, 1);
+        mountain.Run(212, 10, kHome, 1, 1);
+        mountain.Run(213, 12, kHome, 4, 1);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        RunUntil(*m_Scene, At(16, 9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 12;
+        guest.Skill = 1'000;
+        guest.Day.Hunger = G::Tuning::kLunch;
+        guest.Since = guest.WakeAt = At(16, 9) + 57;
+        G::Ensure(*m_Scene).Wakes[0].At = guest.WakeAt;
+        RunUntil(*m_Scene, At(16, 10));
+        // Three nominal seconds still take three. The four-second direct
+        // run takes two for an expert, just in time to eat before closing.
+        EXPECT_EQ(guest.Act, G::Activity::Resting);
+        EXPECT_EQ(guest.Day.Ate, 1u);
+    }
+
     TEST_F(KestrelGuests, AnIcyDescentRecordsACrashThatPackedSnowAvoids)
     {
         const auto descend = [](Scene& scene, Snow::Quality surface)
         {
             StartWorld(scene, 60, 8 * 60 + 30, true);
             Mountain mountain(scene);
-            mountain.Node(10, 102'400, 102'400);
+            mountain.Node(10, 40'959, 20'000);
             mountain.Run(211, 10, kHome, 60, 1);
+            N::CorridorEdit corridor;
+            corridor.Edge = { 211, 10, kHome, 60, 200, 0 };
+            corridor.SampleCount = 2;
+            corridor.Samples[0] = { { 40'959, 20'000 }, 100'000, 3'000 };
+            corridor.Samples[1] = { { 0, 0 }, 80'000, 3'000 };
+            Apply(scene, N::kEditCorridor, corridor);
             RunUntil(scene, At(9));
             auto& guest = OneVisitor(scene);
             guest.Where = 10;
             guest.Leaving = G::Departure::Closing;
-            // Run 211's centre sample is at (527 m, 512 m) in the 8192 m
-            // parcel. Refine that one tile and change only this cell's crust.
+            // The midpoint at (204.795 m, 100 m) is half a centimetre
+            // short of the next tile. Refine only its tile and vary crust.
             auto world = Simulation::WorldEntity(scene);
             if (!world.HasComponent<KestrelSnowpackComponent>())
             {
@@ -1047,8 +1080,8 @@ namespace Kestrel::Tests
                 return u16{ 0 };
             }
             auto& field = world.GetComponent<KestrelSnowpackComponent>().Mountain;
-            constexpr i32 x = 527 * Snow::kResolution / 8192;
-            constexpr i32 z = 512 * Snow::kResolution / 8192;
+            constexpr i32 x = 40'959 * Snow::kResolution / (8192 * 200);
+            constexpr i32 z = 100 * Snow::kResolution / 8192;
             EXPECT_TRUE(field.Refine(x / Snowpack::Grid::kSide + z / Snowpack::Grid::kSide * Snow::kTiles));
             const i32 cell = field.Grid.Index(x, z);
             field.Grid[cell].Snow = { .Old = 60'000, .Crust = surface == Snow::Quality::Ice ? 500 : 0 };

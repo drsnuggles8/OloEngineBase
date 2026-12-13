@@ -293,7 +293,7 @@ namespace Kestrel::Guests
             // bare cell is a distinct quality, even at the edge of the map.
             if (!context.Snowpack || !context.Climate || !context.Climate->Microclimate)
                 return Snow::Quality::Packed;
-            const auto uv = Weather::TerrainUV(*context.Climate->Microclimate, { segment.SnowXcm / 100.0f, segment.SnowZcm / 100.0f });
+            const auto uv = Weather::TerrainUV(*context.Climate->Microclimate, { segment.SnowX, segment.SnowZ });
             if (!uv)
                 return Snow::Quality::Packed;
             const auto cell = [](f32 fraction)
@@ -656,11 +656,14 @@ namespace Kestrel::Guests
             const u32 tier = TierOf(guest.Skill);
             const auto& route = cache.Service[static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node)];
             const u64 close = CloseOf(context.Config, at);
-            const u64 finish = at + Tuning::kBreak + (route.Travel == 0 ? 0 : SpeedTravel(guest, route.Travel));
             if (!route.Building || at + Tuning::kBreak >= close)
                 return false;
-            // Each run rounds independently. If the cached total misses
-            // closing, try the actual leg times before refusing the break.
+            // Rounding down per leg can save seconds, but the one-second
+            // minimum can cost a fast skier seconds on short connectors.
+            // Nominal travel bounds the fast case. Check exact times below
+            // whenever the conservative estimate misses a deadline.
+            const u64 upper = route.Travel == 0 ? 0 : std::max<u64>(route.Travel, SpeedTravel(guest, route.Travel));
+            const u64 finish = at + Tuning::kBreak + upper;
             if (finish < close && GetsHome(cache, tier, home, route.Stop, finish, close, Tuning::kReturnMarginSeconds))
             {
                 if (route.Travel == 0)

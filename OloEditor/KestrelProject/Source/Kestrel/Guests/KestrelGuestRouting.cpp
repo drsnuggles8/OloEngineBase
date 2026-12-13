@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <numeric>
 #include <queue>
 #include <unordered_map>
 #include <utility>
@@ -294,8 +293,10 @@ namespace Kestrel::Guests
                     const auto& samples = network->GetCorridors().at(id).Samples;
                     const auto& a = samples[(samples.Num() - 1) / 2].Position;
                     const auto& b = samples[samples.Num() / 2].Position;
-                    routed.SnowXcm = std::midpoint(a.X, b.X);
-                    routed.SnowZcm = std::midpoint(a.Z, b.Z);
+                    // Preserve half centimetres across snow-cell boundaries,
+                    // independent of which direction the skier travels.
+                    routed.SnowX = static_cast<f32>(static_cast<i64>(a.X) + b.X) / 200.0f;
+                    routed.SnowZ = static_cast<f32>(static_cast<i64>(a.Z) + b.Z) / 200.0f;
                 }
                 cache.Segments.Add(routed);
             }
