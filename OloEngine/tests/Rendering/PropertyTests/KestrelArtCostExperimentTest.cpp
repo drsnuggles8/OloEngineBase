@@ -8,7 +8,7 @@
 // reaches it), under a `fleet.py gpu claim --kind timing` in the night window on the dev box.
 //
 //   OLO_KESTREL_ART_COST=1 OloEngine-Tests --gtest_filter=KestrelArtCost.*
-//   gh workflow run gpu-conformance-amd.yml --ref <branch> -f gtest_filter='KestrelArtCost.*' 
+//   gh workflow run gpu-conformance-amd.yml --ref <branch> -f gtest_filter='KestrelArtCost.*'
 //
 // Two studies, each against an empty control scene that is otherwise identical (sun, snow
 // ground, camera path), arms run in alternating order between repeats so a positional effect
