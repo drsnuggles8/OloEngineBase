@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/MeshImportSettings.h"
+#include "OloEngine/Renderer/MeshOptimization.h"
 
 #include <yaml-cpp/yaml.h>
 

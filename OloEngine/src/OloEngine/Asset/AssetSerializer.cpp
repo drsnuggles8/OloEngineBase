@@ -2970,6 +2970,12 @@ namespace OloEngine
             return false;
         }
 
+        // The model's saved import settings (#1930) travel with the source, into the pack too.
+        if (MeshImportSettings saved; MeshImport::LoadForModel(path.generic_string(), saved))
+        {
+            meshSource->SetImportSettings(saved);
+        }
+
         // Importers deliberately do NOT call Build() (the source is also used for cache-only
         // serialization on the headless/asset-pack path). Build GPU buffers here so the asset
         // is renderable.
@@ -3592,6 +3598,25 @@ namespace OloEngine
             {
                 stream.WriteData(reinterpret_cast<const char*>(materialBlob.data()), materialBlob.size());
             }
+        }
+
+        // ── Saved import settings (#1930, pack v10) ──
+        // The model's auto-LOD settings, so a packaged game builds the chain the editor built.
+        // Flags say which optional fields are set; both values are always written.
+        {
+            const MeshImportSettings& settings = meshSource->GetImportSettings();
+            u8 flags = 0;
+            if (settings.AutoLODEnabled)
+                flags |= static_cast<u8>(1u | (*settings.AutoLODEnabled ? 2u : 0u));
+            if (settings.PruneIslands)
+                flags |= static_cast<u8>(4u | (*settings.PruneIslands ? 8u : 0u));
+            if (settings.MaxStepError)
+                flags |= 16u;
+            if (settings.MinTriangleCount)
+                flags |= 32u;
+            stream.WriteRaw<u8>(flags);
+            stream.WriteRaw<f32>(settings.MaxStepError.value_or(0.0f));
+            stream.WriteRaw<u32>(settings.MinTriangleCount.value_or(0u));
         }
 
         outInfo.Size = stream.GetStreamPosition() - outInfo.Offset;
@@ -4307,6 +4332,33 @@ namespace OloEngine
                 OLO_CORE_WARN("MeshSourceSerializer::DeserializeFromAssetPack - Imported-material table is malformed; "
                               "the mesh loads without materials");
             }
+        }
+
+        // ── Saved import settings (#1930) ── always present since pack v10.
+        {
+            u8 flags = 0;
+            f32 maxStepError = 0.0f;
+            u32 minTriangleCount = 0;
+            stream.ReadRaw<u8>(flags);
+            stream.ReadRaw<f32>(maxStepError);
+            stream.ReadRaw<u32>(minTriangleCount);
+            if (flags > 63u || ((flags & 16u) && (!std::isfinite(maxStepError) || maxStepError <= 0.0f)))
+            {
+                OLO_CORE_ERROR("MeshSourceSerializer::DeserializeFromAssetPack - import settings are corrupt (flags {}, MaxStepError {}); "
+                               "rebuild the pack",
+                               flags, maxStepError);
+                return nullptr;
+            }
+            MeshImportSettings settings;
+            if (flags & 1u)
+                settings.AutoLODEnabled = (flags & 2u) != 0;
+            if (flags & 4u)
+                settings.PruneIslands = (flags & 8u) != 0;
+            if (flags & 16u)
+                settings.MaxStepError = maxStepError;
+            if (flags & 32u)
+                settings.MinTriangleCount = minTriangleCount;
+            meshSource->SetImportSettings(settings);
         }
 
         meshSource->SetHandle(assetInfo.Handle);

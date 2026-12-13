@@ -309,28 +309,20 @@ namespace OloEngine
         auto baseMesh = Ref<Mesh>::Create(meshSource, 0);
         AssetHandle const baseHandle = AssetManager::AddMemoryOnlyAsset(baseMesh);
 
-        // The model's saved import settings (#1930), if it has a sidecar, override the
-        // process-wide ones for this mesh: the chain the validator measured is the one built.
+        // The model's saved import settings (#1930), carried by its MeshSource from the sidecar
+        // or the pack, override the process-wide ones: the chain the validator measured is the
+        // one built, in the editor and in a packaged game.
         MeshOptimization::AutoLODSettings settings = config.Settings;
-        if (const AssetMetadata metadata = AssetManager::GetAssetMetadata(meshSource->GetHandle()); metadata.IsValid())
+        const MeshImportSettings& saved = meshSource->GetImportSettings();
+        if (saved.AutoLODEnabled.has_value() && !*saved.AutoLODEnabled)
         {
-            MeshImportSettings saved;
-            // Registry paths are project-relative ("Assets/Models/..."), or absolute
-            // (EditorAssetManager::GetFileSystemPath).
-            const auto modelPath = metadata.FilePath.is_absolute() ? metadata.FilePath : Project::GetProjectDirectory() / metadata.FilePath;
-            if (MeshImport::LoadForModel(modelPath.generic_string(), saved))
+            if (AssetManager::IsMemoryAsset(baseHandle))
             {
-                if (saved.AutoLODEnabled.has_value() && !*saved.AutoLODEnabled)
-                {
-                    if (AssetManager::IsMemoryAsset(baseHandle))
-                    {
-                        AssetManager::RemoveAsset(baseHandle);
-                    }
-                    return false;
-                }
-                saved.ApplyTo(settings);
+                AssetManager::RemoveAsset(baseHandle);
             }
+            return false;
         }
+        saved.ApplyTo(settings);
 
         LODGroup group = MeshOptimization::GenerateAutoLODGroup(*meshSource, baseHandle, settings);
         if (group.Levels.Num() < 2)

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
-#include "OloEngine/Renderer/MeshOptimization.h"
 
 #include <optional>
 #include <string>
@@ -21,12 +20,18 @@
 //         MinTriangleCount: 32
 //
 // Every field but Version is optional; an omitted one keeps the process-wide value
-// (ModelImporter::GetAutoLODConfig). ModelImporter::EnsureAutoLODGroup applies the sidecar of the
-// model a mesh was imported from, and AssetValidation measures the chain with the same settings,
-// so the validated chain is the one the editor builds. A sidecar that does not parse is an error
-// logged with its path, and the model imports with the process-wide settings.
+// (ModelImporter::GetAutoLODConfig). MeshSourceSerializer reads the sidecar when it imports the
+// model and keeps it on the MeshSource (MeshSource::GetImportSettings), which the asset pack
+// carries, so ModelImporter::EnsureAutoLODGroup builds the same chain in the editor and in a
+// packaged game, and AssetValidation measures that chain. A sidecar that does not parse is an
+// error logged with its path, and the model imports with the process-wide settings.
 namespace OloEngine
 {
+    namespace MeshOptimization
+    {
+        struct AutoLODSettings;
+    }
+
     struct MeshImportSettings
     {
         std::optional<bool> AutoLODEnabled;
@@ -36,6 +41,11 @@ namespace OloEngine
 
         // Overwrite the fields this sidecar sets.
         void ApplyTo(MeshOptimization::AutoLODSettings& settings) const;
+
+        [[nodiscard]] bool IsEmpty() const
+        {
+            return !AutoLODEnabled && !PruneIslands && !MaxStepError && !MinTriangleCount;
+        }
     };
 
     namespace MeshImport
