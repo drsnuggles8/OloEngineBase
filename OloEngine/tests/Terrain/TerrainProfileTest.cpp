@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <vector>
 
 // =============================================================================
 // TerrainProfileTest: the terrain-profile sampler over a synthetic ridge, a
@@ -107,6 +108,45 @@ namespace
         const auto limited = Profile::SampleLine(line, 5.0, Ridge, 5, ignored);
         ASSERT_TRUE(limited.has_value());
         EXPECT_EQ(limited->Samples.Num(), 5);
+    }
+
+    // Every vertex is a sample, however close to the one before: an end a hair
+    // past a vertex is still read (and its missing ground found). A repeated
+    // vertex adds no sample and is not charged against the limit.
+    TEST(TerrainProfileTest, KeepsCloseVerticesAndSkipsRepeatedOnes)
+    {
+        const auto beforeEnd = [](glm::dvec2 point) -> std::optional<f64>
+        { return point.y > 19.99999999 ? std::nullopt : Ridge(point); };
+        const std::array<glm::dvec2, 3> close{ glm::dvec2(0.0, 0.0), glm::dvec2(0.0, 19.9999995), glm::dvec2(0.0, 20.0) };
+        const auto profile = Profile::SampleLine(close, 5.0, beforeEnd);
+        ASSERT_TRUE(profile.has_value());
+        EXPECT_FALSE(profile->IsComplete());
+        EXPECT_NEAR(*profile->MissingAt, 20.0, 1.0e-12);
+        const std::array<glm::dvec2, 3> repeated{ glm::dvec2(0.0, 0.0), glm::dvec2(0.0, 0.0), glm::dvec2(5.0, 0.0) };
+        const auto two = Profile::SampleLine(repeated, 5.0, Ridge, 2);
+        ASSERT_TRUE(two.has_value());
+        EXPECT_EQ(two->Samples.Num(), 2);
+    }
+
+    // Many copies of one extra distance are gathered within twice the limit
+    // (compacted as they come), not refused and not held all at once.
+    TEST(TerrainProfileTest, ManyDuplicateExtrasStayWithinTheLimit)
+    {
+        const std::array<glm::dvec2, 2> line{ glm::dvec2(0.0, 0.0), glm::dvec2(0.0, 20.0) };
+        std::vector<f64> copies(10'000, 7.0);
+        const auto profile = Profile::SampleLine(line, 5.0, Ridge, 6, copies);
+        ASSERT_TRUE(profile.has_value());
+        EXPECT_EQ(profile->Samples.Num(), 6);
+    }
+
+    // Heights far apart divide by the run before they are subtracted.
+    TEST(TerrainProfileTest, TheGradientOfExtremeHeightsIsFinite)
+    {
+        std::array<Profile::Sample, 2> samples{};
+        samples[0] = { 0.0, glm::dvec2(0.0), -1.0e308 };
+        samples[1] = { 10.0, glm::dvec2(0.0, 10.0), 1.0e308 };
+        const auto steepest = Profile::SteepestGradient(samples, 5.0);
+        EXPECT_NEAR(steepest.Gradient / 2.0e307, 1.0, 1.0e-12);
     }
 
     TEST(TerrainProfileTest, FindsAPairLongerThanTheFirstOverTheBaseline)

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace OloEngine::Catenary
 {
@@ -43,8 +44,9 @@ namespace OloEngine::Catenary
             return std::nullopt;
         // The supports' height difference fixes the vertex: with D = 2a·sinh(L / 2a),
         // h = D·sinh((L − 2·x0) / 2a), so x0 = L / 2 − a·asinh(h / D).
-        const f64 chord = horizontal * SinhOverX(half);
-        const f64 vertex = horizontal * 0.5 - parameter * PortableMath::Asinh(rise / chord);
+        // h / D as (h / L) / SinhOverX(L / 2a): D itself can overflow while the
+        // ratio, and so the shape, is representable.
+        const f64 vertex = horizontal * 0.5 - parameter * PortableMath::Asinh((rise / horizontal) / SinhOverX(half));
         if (!std::isfinite(vertex))
             return std::nullopt;
         return Span{ horizontal, rise, parameter, vertex };
@@ -55,8 +57,10 @@ namespace OloEngine::Catenary
         // a·(cosh((x − x0) / a) − cosh(x0 / a)) as a product of sinh terms, exact
         // for a taut rope where the cosh difference would cancel.
         // 2a·sinh(x / 2a) written as x·SinhOverX(x / 2a), so 2a is never formed.
+        // The two ratios first, then x: their product is the rise over the run, so
+        // the height overflows only where it truly exceeds f64.
         const f64 a = span.Parameter;
-        return PortableMath::Sinh((x * 0.5 - span.Vertex) / a) * x * SinhOverX((x * 0.5) / a);
+        return (PortableMath::Sinh((x * 0.5 - span.Vertex) / a) * SinhOverX((x * 0.5) / a)) * x;
     }
 
     f64 SagAt(const Span& span, f64 x)
@@ -95,7 +99,9 @@ namespace OloEngine::Catenary
         };
         // The sag falls as the parameter grows: bracket it, then bisect in log space.
         f64 slack = (horizontal * 0.5) / kMaxHalfSpanRatio * 1.0001;
-        f64 taut = std::max(horizontal, horizontal * horizontal / sag) * 16.0;
+        // L² / sag formed as L · (L / sag), and kept finite: the bracket only has to
+        // hold the answer.
+        f64 taut = std::min(std::max(horizontal, horizontal * (horizontal / sag)) * 16.0, std::numeric_limits<f64>::max());
         const auto most = sagFor(slack);
         if (!most || *most < sag)
             return std::nullopt;
@@ -111,12 +117,13 @@ namespace OloEngine::Catenary
             return std::nullopt;
         for (int i = 0; i < 200 && taut / slack > 1.0 + 1.0e-15; ++i)
         {
-            const f64 middle = std::sqrt(slack * taut);
+            // The geometric mean without the product, which can overflow.
+            const f64 middle = std::sqrt(slack) * std::sqrt(taut);
             const auto value = sagFor(middle);
             if (!value)
                 return std::nullopt;
             (*value > sag ? slack : taut) = middle;
         }
-        return std::sqrt(slack * taut);
+        return std::sqrt(slack) * std::sqrt(taut);
     }
 } // namespace OloEngine::Catenary

@@ -158,5 +158,32 @@ namespace
         const auto endless = Catenary::Solve(1.0e308, 0.0, 2.5e307);
         ASSERT_TRUE(endless.has_value());
         EXPECT_TRUE(std::isinf(Catenary::Length(*endless)));
+        // Its chord overflows too, but its rise is kept: the far support is 1e308 up.
+        const auto steep = Catenary::Solve(1.0e308, 1.0e308, 2.5e307);
+        ASSERT_TRUE(steep.has_value());
+        EXPECT_NEAR(Catenary::HeightAt(*steep, 1.0e308) / 1.0e308, 1.0, 1.0e-9);
+    }
+
+    // The design-sag inverse never squares the span or multiplies its bracket's
+    // ends, so a representable parameter is found at the f64 extremes; L² / 8s
+    // is the answer for a taut level span.
+    TEST(CatenaryTest, ADesignSagAtTheExtremesIsFound)
+    {
+        const struct
+        {
+            f64 Horizontal;
+            f64 Sag;
+        } cases[] = { { 1.0e155, 1.0e154 }, { 1.0e100, 1.0e-70 } };
+        for (const auto& c : cases)
+        {
+            const auto parameter = Catenary::ParameterForMidspanSag(c.Horizontal, 0.0, c.Sag);
+            ASSERT_TRUE(parameter.has_value()) << c.Horizontal << " / " << c.Sag;
+            const auto span = Catenary::Solve(c.Horizontal, 0.0, *parameter);
+            ASSERT_TRUE(span.has_value());
+            EXPECT_NEAR(Catenary::SagAt(*span, c.Horizontal * 0.5) / c.Sag, 1.0, 1.0e-9) << c.Horizontal;
+        }
+        const auto taut = Catenary::ParameterForMidspanSag(1.0e100, 0.0, 1.0e-70);
+        ASSERT_TRUE(taut.has_value());
+        EXPECT_NEAR(*taut / 1.25e269, 1.0, 1.0e-9);
     }
 } // namespace

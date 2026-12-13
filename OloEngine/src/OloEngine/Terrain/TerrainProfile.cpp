@@ -36,12 +36,15 @@ namespace OloEngine::TerrainProfile
                 !std::isfinite(points[i - 1].y))
                 return std::nullopt;
             const f64 length = glm::length(points[i] - points[i - 1]);
+            starts.Add(total);
+            total += length;
+            // A repeated vertex adds no sample.
+            if (!(length > 0.0))
+                continue;
             const f64 pieces = std::max(1.0, std::ceil(length / step));
             count += static_cast<u64>(std::min(pieces, static_cast<f64>(maxSamples) + 1.0));
             if (count > maxSamples)
                 return std::nullopt;
-            starts.Add(total);
-            total += length;
         }
         TArray<Place> places;
         places.Reserve(static_cast<i32>(count));
@@ -51,13 +54,16 @@ namespace OloEngine::TerrainProfile
             const glm::dvec2 from = points[i - 1];
             const glm::dvec2 to = points[i];
             const f64 length = glm::length(to - from);
+            if (!(length > 0.0))
+                continue;
             const auto pieces = static_cast<u32>(std::max(1.0, std::ceil(length / step)));
             for (u32 piece = 1; piece <= pieces; ++piece)
             {
                 const f64 t = static_cast<f64>(piece) / static_cast<f64>(pieces);
                 const f64 distance = starts[static_cast<i32>(i - 1)] + length * t;
-                // A zero-length segment repeats its vertex: keep one.
-                if (distance - places.Last().Distance < kSameSample)
+                // Every vertex and regular sample is kept, however close to the last
+                // (a length too small to move the distance adds nothing).
+                if (distance <= places.Last().Distance)
                     continue;
                 places.Add({ distance, piece == pieces ? to : from + (to - from) * t });
             }
@@ -65,24 +71,45 @@ namespace OloEngine::TerrainProfile
         // The extra distances that fall on the line and are not already a sample
         // (the regular samples and the vertices are never given up for them),
         // counted against the limit only once kept.
-        TArray<f64> kept;
-        for (const f64 distance : extra)
-        {
-            if (std::isfinite(distance) && distance > 0.0 && distance < total)
-                kept.Add(distance);
-        }
-        std::sort(kept.begin(), kept.end());
-        TArray<Place> extras;
-        for (const f64 distance : kept)
+        const auto isNew = [&](f64 distance)
         {
             const auto next = std::lower_bound(places.begin(), places.end(), distance, [](const Place& place, f64 value)
                                                { return place.Distance < value; });
             const bool nearNext = next != places.end() && next->Distance - distance < kSameSample;
             const bool nearPrevious = next != places.begin() && distance - (next - 1)->Distance < kSameSample;
-            if (nearNext || nearPrevious || (!extras.IsEmpty() && distance - extras.Last().Distance < kSameSample))
+            return !nearNext && !nearPrevious;
+        };
+        // Sorted, without the extras on a sample or on one another; false when
+        // more are left than the limit allows. Run whenever the gathered extras
+        // reach twice the limit, so they never take more memory than that.
+        TArray<f64> kept;
+        const auto compact = [&]
+        {
+            std::sort(kept.begin(), kept.end());
+            TArray<f64> distinct;
+            for (const f64 distance : kept)
+            {
+                if (isNew(distance) && (distinct.IsEmpty() || distance - distinct.Last() >= kSameSample))
+                    distinct.Add(distance);
+            }
+            kept = std::move(distinct);
+            return static_cast<u64>(places.Num()) + static_cast<u64>(kept.Num()) <= maxSamples;
+        };
+        const u64 gather = 2 * static_cast<u64>(maxSamples) + 2;
+        for (const f64 distance : extra)
+        {
+            if (!std::isfinite(distance) || distance <= 0.0 || distance >= total)
                 continue;
-            if (static_cast<u64>(places.Num()) + static_cast<u64>(extras.Num()) + 1 > maxSamples)
+            kept.Add(distance);
+            if (static_cast<u64>(kept.Num()) >= gather && !compact())
                 return std::nullopt;
+        }
+        if (!compact())
+            return std::nullopt;
+        TArray<Place> extras;
+        extras.Reserve(kept.Num());
+        for (const f64 distance : kept)
+        {
             sizet segment = 1;
             while (segment + 1 < points.size() && distance > starts[static_cast<i32>(segment)])
                 ++segment;
@@ -144,7 +171,12 @@ namespace OloEngine::TerrainProfile
         const auto grade = [](const Sample& a, const Sample& b)
         {
             const f64 run = b.Distance - a.Distance;
-            return run > 0.0 ? std::abs(b.Height - a.Height) / run : 0.0;
+            if (!(run > 0.0))
+                return 0.0;
+            // Two finite heights far apart can differ by more than f64 holds:
+            // then each is divided by the run first.
+            const f64 rise = b.Height - a.Height;
+            return std::isfinite(rise) ? std::abs(rise) / run : std::abs(b.Height / run - a.Height / run);
         };
         if (samples.back().Distance - samples.front().Distance < baseline)
         {
