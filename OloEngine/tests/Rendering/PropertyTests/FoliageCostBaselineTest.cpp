@@ -1481,6 +1481,13 @@ namespace OloEngine::Tests
     class FoliageStableOrder : public FoliageCostBaselineTest
     {
       protected:
+        // Frames ticked at a pose before its cull lists are read. Every list,
+        // main and shadow slot alike, read back the same rows after the first
+        // tick as after the sixth at all three traversal poses (#1905). Two
+        // leaves a tick of margin. Each tick draws the woodland's cards into
+        // four cascades, which on a software rasteriser is half a minute.
+        static constexpr u32 kSettleTicks = 2u;
+
         [[nodiscard]] bool RunsInVulkanProcess() const override
         {
             return true;
@@ -1502,7 +1509,7 @@ namespace OloEngine::Tests
         for (const sizet index : { sizet{ 0 }, traversal->size() / 2u, traversal->size() - 1u })
         {
             const Pose& pose = (*traversal)[index];
-            Tick(pose, 6u);
+            Tick(pose, kSettleTicks);
             const auto& plants = Plants();
             ASSERT_TRUE(plants.WasMainViewCulled());
             const auto inputs = plants.MakeCullInputs(Renderer3D::GetCullViewProjectionMatrix(), Renderer3D::GetCullViewPosition());
@@ -1586,7 +1593,7 @@ namespace OloEngine::Tests
         const auto poses = DeriveTraversal();
         ASSERT_TRUE(poses);
         const auto& pose = poses->front();
-        Tick(pose, 6u);
+        Tick(pose, kSettleTicks);
 
         auto& plants = Plants();
         constexpr u32 capacity = 32u;

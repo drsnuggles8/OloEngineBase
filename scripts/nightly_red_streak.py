@@ -172,15 +172,30 @@ def job_verdict(run: dict, job: dict | None, timeout_minutes: float) -> str:
     return "neutral" if night == "green" else night
 
 
+def night_jobs(records: dict[str, dict | None], job_names: list[str],
+               legacy_names: list[str]) -> list[dict | None]:
+    """The jobs a past night is judged by: the current names, or, for a run from before
+    the jobs were renamed (none of the current names, a legacy one present), the legacy
+    ones. Without that, every night before a rename reads neutral when green and red when
+    red, and the first red night after it counts all the old red ones (#1905)."""
+    current = [records[name] for name in job_names]
+    legacy = [records[name] for name in legacy_names]
+    if all(job is None for job in current) and any(job is not None for job in legacy):
+        return legacy
+    return current
+
+
 def streak(repo: str, runs: list[dict], this_run_id: int, job_names: list[str],
-           timeout_minutes: float) -> tuple[list[dict], dict | None]:
+           timeout_minutes: float, legacy_names: list[str] | None = None) -> tuple[list[dict], dict | None]:
     """The unbroken run of red nights ending with this (red) run, and the last green one."""
+    legacy_names = legacy_names or []
     red: list[dict] = [{"id": this_run_id, "created_at": "this run", "html_url": None}]
     for run in runs:
         if run["id"] == this_run_id or run.get("status") != "completed":
             continue
+        records = run_jobs(repo, run["id"], job_names + legacy_names)
         night = combine([job_verdict(run, job, timeout_minutes)
-                         for job in run_jobs(repo, run["id"], job_names).values()])
+                         for job in night_jobs(records, job_names, legacy_names)])
         if night == "red":
             red.append(run)
         elif night == "green":
@@ -214,6 +229,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--workflow", required=True, help="workflow file name, e.g. gpu-conformance-amd.yml")
     parser.add_argument("--job", required=True, action="append",
                         help="display name of a job a night is judged by; repeat it for several")
+    parser.add_argument("--legacy-job", action="append", default=[],
+                        help="a judged job's display name before a rename; judges past runs that have none of --job")
     parser.add_argument("--result", required=True,
                         help="this run's needs.<job>.result, quoted in the issue; the verdict reads each job's record")
     parser.add_argument("--run-id", type=int, required=True)
@@ -263,7 +280,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     red, last_green = streak(args.repo, scheduled_runs(args.repo, args.workflow), args.run_id, args.job,
-                             args.timeout_minutes)
+                             args.timeout_minutes, args.legacy_job)
     since = last_green["created_at"] if last_green else "before the oldest of the 60 scheduled runs listed"
     print(f"{args.workflow}: this run {args.result}; {len(red)} red scheduled run(s) in a row; "
           f"last green scheduled run: {since}")

@@ -27,6 +27,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [vulkan-test-process-drops-work-outside-a-frame.md](vulkan-test-process-drops-work-outside-a-frame.md): in the Vulkan test process issue every draw and bake inside `RunInFrame`, `BuildScene` included; a dropped call leaves its target unwritten and the fixture fails the test.
 - [../testing.md](../testing.md): why we test what we test; value heuristic, anti-patterns, retirement criteria.
 - [vulkan-software-driver-ci.md](vulkan-software-driver-ci.md): check a software Vulkan driver against the ADR 0010 extension contract.
+- [lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md](lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md): before cutting a scene case that is slow on lavapipe, profile it per pass and test its frames for convergence.
 - [lavapipe-ray-query-suites.md](lavapipe-ray-query-suites.md): the L7 ray-query suites run nightly on lavapipe behind a gate that fails when any case did not execute.
 - [vulkan-support-matrix.md](vulkan-support-matrix.md): run `OloEngine-Tests --olo-vulkan-capability-report` before claiming a machine can or cannot run a Vulkan configuration.
 - [renderer-pr-gpu-tests-run-after-merge.md](renderer-pr-gpu-tests-run-after-merge.md): PR CI has no GPU, so run the evidence, CrossPath and Vulkan device suites a renderer change reaches before the PR.
