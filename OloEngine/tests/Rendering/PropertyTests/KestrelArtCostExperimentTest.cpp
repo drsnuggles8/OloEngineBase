@@ -3,10 +3,12 @@
 //
 // OLO_TEST_LAYER: plumbing
 //
-// A timing tool, not a regression test (#1930): it skips unless OLO_KESTREL_ART_COST is set,
-// and is run under a `fleet.py gpu claim --kind timing` in the night window.
+// A timing tool, not a regression test (#1930): it runs only when OLO_KESTREL_ART_COST is set or
+// the gtest filter names KestrelArtCost (how the RX 5600 XT runner's gtest_filter dispatch input
+// reaches it), under a `fleet.py gpu claim --kind timing` in the night window on the dev box.
 //
 //   OLO_KESTREL_ART_COST=1 OloEngine-Tests --gtest_filter=KestrelArtCost.*
+//   gh workflow run gpu-conformance-amd.yml --ref <branch> -f gtest_filter='KestrelArtCost.*' 
 //
 // Two studies, each against an empty control scene that is otherwise identical (sun, snow
 // ground, camera path), arms run in alternating order between repeats so a positional effect
@@ -88,6 +90,13 @@ namespace OloEngine::Tests
             { "close", 14.0f, 18.0f },
         };
 
+        // Asked for by name: the environment variable, or a gtest filter that names the suite
+        // (a plain whole-suite run never does).
+        bool Requested()
+        {
+            return std::getenv("OLO_KESTREL_ART_COST") || ::testing::GTEST_FLAG(filter).find("KestrelArtCost") != std::string::npos;
+        }
+
         fs::path KestrelDir()
         {
             return fs::path{ OLO_TEST_EDITOR_ROOT } / "KestrelProject";
@@ -161,7 +170,7 @@ namespace OloEngine::Tests
 
         void BuildScene() override
         {
-            if (!std::getenv("OLO_KESTREL_ART_COST"))
+            if (!Requested())
                 return;
             m_Root = TempDir("kestrel-art-cost") / "KestrelProject";
             for (const char* sub : { "Models", "Materials" })
@@ -342,8 +351,8 @@ namespace OloEngine::Tests
 
     TEST_F(KestrelArtCost, VirtualGeometryVsAutoLod)
     {
-        if (!std::getenv("OLO_KESTREL_ART_COST"))
-            GTEST_SKIP() << "a timing tool: set OLO_KESTREL_ART_COST=1 under a fleet.py timing claim";
+        if (!Requested())
+            GTEST_SKIP() << "a timing tool: set OLO_KESTREL_ART_COST=1 or name KestrelArtCost in --gtest_filter, under a timing claim";
         OLO_ENSURE_GPU_OR_SKIP();
         const RenderingPath previous = Renderer3D::GetRendererSettings().Path;
         SetPath(RenderingPath::Deferred);
@@ -416,8 +425,8 @@ namespace OloEngine::Tests
 
     TEST_F(KestrelArtCost, SliceSetCost)
     {
-        if (!std::getenv("OLO_KESTREL_ART_COST"))
-            GTEST_SKIP() << "a timing tool: set OLO_KESTREL_ART_COST=1 under a fleet.py timing claim";
+        if (!Requested())
+            GTEST_SKIP() << "a timing tool: set OLO_KESTREL_ART_COST=1 or name KestrelArtCost in --gtest_filter, under a timing claim";
         OLO_ENSURE_GPU_OR_SKIP();
         const RenderingPath previous = Renderer3D::GetRendererSettings().Path;
         SetPath(RenderingPath::Forward);
