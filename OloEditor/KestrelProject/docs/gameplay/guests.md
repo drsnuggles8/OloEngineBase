@@ -1,6 +1,6 @@
-# Guests: day visitors choosing lifts and runs, commands, views and save
+# Guests: day visitors, routes, needs and satisfaction
 
-Status: technical contract of the native module (#1745), implemented 2026-12-12. It applies
+Status: technical contract of the native module (#1745, #1746), updated 2026-12-13. It applies
 [G-01](guests-and-networks.md#g-01) (day visitors only in the slice), [G-02](guests-and-networks.md#g-02)
 (individual, continuously varying characteristics), [G-03](guests-and-networks.md#g-03) (the no-visit
 alternative), [G-05](guests-and-networks.md#g-05) and [G-14](guests-and-networks.md#g-14) (safe returns
@@ -9,11 +9,11 @@ before closing), [G-06](guests-and-networks.md#g-06) (recreational route choice 
 (imperfect information), [G-17](guests-and-networks.md#g-17) and [AUD-21](guests-and-networks.md#aud-21)
 (20,000 individually simulated skiers from the first version, never camera-dependent). Every number is
 an [EXP-05](../OPEN_QUESTIONS.md) placeholder tunable (`Guests::Tuning` in `KestrelGuests.h`); nothing
-here is human-playtested. Needs, falls and satisfaction are #1746's; slice-scale optimisation #1747's;
+here is human-playtested. Slice-scale optimisation is #1747's,
 guests on screen #1863's; pricing and demand #1751's; the ski school #1859's; surface-lift falls #2015's.
 
 **A guest is a record in one contiguous array that acts only at its decision instants: when it arrives,
-when it reaches the end of a run, and when a lift hands it back. Each decision is one weighted draw from
+when a run or break ends, and when a lift hands it back. Each decision is one weighted draw from
 the `Kestrel.Guests` random domain over integer utilities; eight points halve an option's weight.**
 Code: `Source/Kestrel/Guests/` (`KestrelGuests.h` is the API).
 
@@ -24,9 +24,9 @@ Code: `Source/Kestrel/Guests/` (`KestrelGuests.h` is the API).
 | skill | 0 (first day) to 1000, drawn within its arrival band: beginners 0-299, intermediates 300-649, experts 650-1000 |
 | wants | the challenge it likes relative to its skill (-150 to +150), patience (points per 10 minutes of queue, 2 to 8), variety (points for a lift it did not just ride, 0 to 8) |
 | budget | 300 to 3,000 minor units at arrival; the day pass is paid from it |
-| stamina, fatigue | 2 to 5 hours of skiing; the seconds skied today |
+| stamina, fatigue | 2 to 5 hours of skiing; outdoor time and skiing effort since rest |
 | mood | 600 to 800 at arrival, 0 to 1000; unhappy below 250 |
-| where | the node it decides at, the run it skis (with its start and end second, and the node it ends at as it was when the guest set off, so a corridor edited under a skier does not move its end), or the lift that holds it |
+| where | the node it decides at, the run it skis (with its start and end second, and the node it ends at as it was when the guest set off, so a corridor edited under a skier does not move its end), the lift that holds it, or a rest stop |
 | committed | whether it already diverted from a queue since its last ride |
 | lateral | where across a run it skis, for presentation (#1863) |
 
@@ -85,7 +85,7 @@ A closed run or lift changes the routing tables; a guest whose target is gone or
 again at its next node (`ReroutedToday`), and a run that closed is never started again. Guests already on
 a run when it closes finish it.
 
-**Leaving.** A guest leaves when it has skied its stamina (`Tired`), its mood is below 250 (`Unhappy`), or
+**Leaving.** A guest leaves when exhausted (`Tired`), hungry, cold or below 250 mood (`Unhappy`), or
 the lifts have closed (`Closing`). It then routes home (destination routing, G-06): down safe runs
 whenever it can ski home from where it stands, each run shortening the ski-only way home; otherwise among
 the ways that still get it home with every lift boarded before closing (the latest-moment table, a lift
@@ -101,7 +101,46 @@ visitor never stays the night.
 **Moving.** A run takes its `TravelSeconds` x (1300 - 0.6 x skill) / 1000: beginners 1.3 times as long,
 experts 0.7. A run adds up to 6 mood points, less one per fit point: a run easier than the guest wants
 adds at least 0 (dull, not miserable), a harder one at least -12. A queue costs
-patience / 2 points per 10 minutes past 10 minutes; a turned-away queue 30.
+one point plus patience / 2 per 10 minutes past 10 minutes. A turned-away queue costs 30.
+
+## Needs and breaks
+
+These are EXP-05/06/07 proposals for [G-10](guests-and-networks.md#g-10). Guests accumulate needs at
+each run end and lift hand-off, including time spent waiting. Hunger measures outdoor seconds. Fatigue
+accumulates five units per second skiing and one otherwise, with a threshold of six times stamina.
+Cold reaches its limit at six hours of mild exposure. Each hour uses the resort's weather at the
+absolute origin. Temperature below −8 °C, wind above 8 m/s and precipitation above 0.1 mm each add
+one exposure unit per second to the base rate of one. A world without weather has the base rate.
+
+After three outdoor hours a visitor seeks lunch. Someone cold or tired can seek shelter independently.
+An open restaurant or hut serves the nearest open node within 80 m. One reverse search from all such
+nodes per tier gives each skier the shortest safe downhill route to service. They check closing time
+and the way home, and reconsider at each node. A closed, testing or demolished building cannot sell.
+Someone unable to get food leaves after five hungry hours. Cold or exhausted guests without shelter
+also head home.
+
+A break lasts 20 minutes. On entry guests warm up, halve fatigue and can buy lunch. An ordinary meal
+costs 100 minor units from the remaining budget and clears hunger. Each visitor can buy **one**.
+Cold, exhaustion, crowding and crashes never set the price or unlock a meal. Shelter, rest and recovery
+are free, even with no money. Sales go to the [resort book](ledger.md#rules) as direct
+`FoodAndBeverage` revenue. A refused posting stays in `UnpostedFood` for retry, separately from passes.
+
+## Crashes and satisfaction
+
+At the start of a run a local PCG uses the Guests domain state XOR visitor ID as seed and departure
+second XOR segment ID as stream. It consumes no arrival or routing draws. Risk rises with the shortfall against the
+harder of assessed and posted difficulty, surface risk and actual speed relative to the run's usual
+travel time. Ice has six times the risk of packed snow. A world without a snow field uses packed snow.
+One crash in ten causes injury under the proposed tuning. An injured skier leaves occupancy at the
+end of the run and receives unconditional abstract recovery (`Injured`). This keeps accident response
+([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. Staffed patrol
+is #1857. A lift fall can use the same response after hand-off (#2015).
+
+Mood is each visitor's 0–1000 satisfaction score. The day report counts each visitor once per
+complaint category ([G-11](guests-and-networks.md#g-11)). Long waits and turned-away queues retain
+the lift ID. A poor run retains the segment ID. Crowding, crashes, a pass taking over half the budget,
+bad weather and unmet needs also reduce the score. A meal adds 60 points. The report retains the final
+scores and complaints of guests who left, so sending unhappy visitors home cannot improve the average.
 
 ## Lifts
 
@@ -129,17 +168,21 @@ rider is at the bottom station and makes its own next choice there.
 `DeclinedToday`, `LeftTiredToday`, `LeftUnhappyToday`, `LeftClosingToday`, `LeftNoTerrainToday`,
 `RecoveredToday`, `RunsToday`, `RidesToday`, `DivertedToday`, `ReroutedToday`, `TurnedAwayToday`,
 `AverageMood`, `DayPassPrice`, `RevenueToday`, `UnpostedRevenue`, `RecoveredLastNight`. The HUD's guest indicator reads
-`Present`. A per-guest view is #1863's and G-12's.
+`Present`. The same row publishes `Resting`, `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
+`CrashesToday`, `InjuriesRecoveredToday`, `Satisfaction` (mean for all arrivals today) and a count
+ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue.
+The feed shows satisfaction as a percentage, meals and the leading complaint with its affected guest
+count. The native read-only `FindGuest` exposes the individual reasons. Selection is #1863's and G-12's.
 
 ## Save and digest
 
-The guests are a save-game block (format 1): the price, the next serial, the unposted revenue, today's
+The guests are a save-game block (format 2, including needs, breaks, pending injuries, complaints and the day report): the price, the next serial, the unposted revenue, today's
 figures and the last night's recoveries, the arrival sources and every guest still out, in ID order. A save from another format, or one
 this module could not have written (out of order, an ID without the rider bit or beyond the next serial,
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing
 tables are rebuilt on load. The [digest section](../validation/deterministic-core.md#the-state-digest)
-`Kestrel.Guests` (digest version 15) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
+`Kestrel.Guests` (digest version 16) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
 replays guest commands to the same digest at every speed, budget, camera and preset, and on the
 editor's fixed-step path.
 
@@ -155,5 +198,5 @@ budget. `KestrelGuestsScale` runs the 1k rung in `Kestrel-Tests`.
 - Every tunable above (EXP-05), the integer utility and its 8-point halving, unrated segments as black,
   and the posted average wait as the information about lifts out of sight. The guest choice model in code
   is a default, not a decision, like the [piste network model](piste-network.md).
-- Holiday guests and groups (G-01, G-04), needs and satisfaction (#1746), skill progression (#1859), the
+- Holiday guests and groups (G-01, G-04), skill progression (#1859), the
   per-guest view and inspection (G-12), and a guest leaving a queue it has already joined (reneging).

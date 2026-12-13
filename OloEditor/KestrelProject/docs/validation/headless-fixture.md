@@ -182,6 +182,10 @@ simulation itself: passes, choices, queues, rides and the way home.
 
 The [ladder](../../Fixtures/cp1-guests-ladder.json) runs 1 080 steps (00:00 to 18:00, one tick a step)
 at 1k, 5k, 10k and 20k concurrent guests (`min_peak`, checked) and the 50k, 100k and 200k stress rungs.
+For a second run with lunch, set `restaurant` to 1 in the rung's `data`. This places, tests and opens
+a restaurant near the first lift. Leave the key out to repeat the original load. The first-day
+`guest_meals_posted` invariant reconciles the meal count and revenue with the ledger in both runs.
+
 The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
 then runs 60 steps (one second of engine time, the clock's rate window) at each player speed under the
 editor's 8 000 µs step budget and the speeds' default rates, so every window starts at the busiest hour;
@@ -190,7 +194,7 @@ editor's 8 000 µs step budget and the speeds' default rates, so every window st
 
 The report's `metrics.guests` holds the guests present and their peak, by activity, arrivals,
 declines, departures by reason, the last night's recoveries, runs, rides, diversions, reroutes, turned-away queues, revenue against
-the ledger's `PassSales`, average mood and the network's size; `metrics.guests_by_hour` the guests out
+the ledger's `PassSales`, average mood, visitors resting, meals, food revenue, crashes, injury recoveries, daily satisfaction and the network's size; `metrics.guests_by_hour` the guests out
 at each full hour. Invariants within the first day: `guests_conserved` (every arrival is out or left
 for a counted reason), `guest_counts_consistent` (the counts the module keeps as guests change agree
 with a count of the records), `guests_with_lifts_placed` (every guest with a lift is in that lift's queue or

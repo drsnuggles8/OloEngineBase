@@ -885,6 +885,7 @@ namespace Kestrel::Tests
         Entity indicators = MakeLabel("HUD Indicators");
         Entity status = MakeLabel("HUD Clock");
         Entity availability = MakeLabel("Feed Text 0");
+        Entity feedback = MakeLabel("Feed Text 1");
         const UUID hudId = AddScript("Kestrel.UI.KestrelHud");
         const UUID probeId = AddScript("Kestrel.UI.NativeHudSeamProbe");
         ASSERT_TRUE(StartScript(hudId));
@@ -908,6 +909,9 @@ namespace Kestrel::Tests
             guest.Home = guest.Where = 1;
             guest.StaminaSeconds = 3'600;
             guest.Mood = 700;
+            guests.ArrivedToday = 1;
+            guest.Day.Complaints = Guests::ReasonBit(Guests::Reason::Queue);
+            guests.Day.Complaints[static_cast<u32>(Guests::Reason::Queue)] = 1;
             guests.Present.Add(guest);
             guests.NextSerial = 2;
             Guests::Recount(guests);
@@ -915,6 +919,9 @@ namespace Kestrel::Tests
             RunFrames(1);
             EXPECT_NE(indicators.GetComponent<UITextComponent>().m_Text.find("Guests 1   |"), std::string::npos)
                 << indicators.GetComponent<UITextComponent>().m_Text;
+            EXPECT_EQ(feedback.GetComponent<UITextComponent>().m_Text, "Satisfaction 70%   |   Meals 0   |   Queues (1)");
+            guests.ArrivedToday = 0;
+            guests.Day = {};
             guests.Present.Reset();
             Guests::Recount(guests);
             ++guests.Revision;

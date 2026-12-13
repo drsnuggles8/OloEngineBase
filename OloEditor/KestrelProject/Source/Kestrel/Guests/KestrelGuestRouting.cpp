@@ -54,18 +54,75 @@ namespace Kestrel::Guests
             return rank && *rank >= 1 && *rank <= 3 ? static_cast<u8>(*rank) : 0;
         }
 
+        // Associate a green facility with its nearest open network node.
+        // Ties use the first node ID and then the first construction ID.
+        template<typename IsOpen>
+        void LocateServices(const Scene& scene, const PisteNetwork::Network& network, RoutingCache& cache, IsOpen&& open)
+        {
+            const auto* site = Construction::Find(scene);
+            if (!site)
+                return;
+            for (const auto& record : site->Records)
+            {
+                if (!record.Present || record.Kind != Construction::Kind::Building ||
+                    (record.Definition.ToView() != "kestrel.building.restaurant" && record.Definition.ToView() != "kestrel.building.hut"))
+                    continue;
+                if (const auto gate = Construction::QueryAvailability(scene, record.Id); !gate || !gate->AllowsPassengerRevenue())
+                    continue;
+
+                u32 stop = kUnreachable;
+                f64 best = Tuning::kWalkMetres * Tuning::kWalkMetres;
+                for (const auto& [id, node] : network.GetNodes())
+                {
+                    const f64 dx = node.Position.X / 100.0 - record.Center.x;
+                    const f64 dz = node.Position.Z / 100.0 - record.Center.z;
+                    const f64 distance = dx * dx + dz * dz;
+                    if ((stop == kUnreachable ? distance <= best : distance < best) && open(PisteNetwork::ElementKind::Node, id))
+                    {
+                        best = distance;
+                        stop = NodeIndex(cache, id);
+                    }
+                }
+                if (stop == kUnreachable)
+                    continue;
+                const i32 nodes = cache.NodeIds.Num();
+                if (cache.Service.IsEmpty())
+                    cache.Service.SetNum(nodes * static_cast<i32>(kTiers));
+                for (i32 i = static_cast<i32>(stop); i < nodes * static_cast<i32>(kTiers); i += nodes)
+                {
+                    if (cache.Service[i].Building == 0)
+                        cache.Service[i] = { record.Id, stop, 0, kUnreachable };
+                }
+            }
+        }
+
         // Shortest times to `targets` over the reversed edges `allowed` admits.
         // `distance` is one row of N entries.
         template<typename Allowed>
         void ReverseDijkstra(const RoutingCache& cache, const TArray<u32>& inStart, const TArray<u32>& inSegments, u32 target,
-                             u32* distance, Allowed&& allowed)
+                             u32* distance, Allowed&& allowed, ServiceRoute* services = nullptr)
         {
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
             std::fill(distance, distance + nodes, kUnreachable);
             using Entry = std::pair<u64, u32>;
             std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-            distance[target] = 0;
-            open.emplace(0, target);
+            if (services)
+            {
+                // All open stops seed one search per tier, regardless of guest count.
+                for (u32 node = 0; node < nodes; ++node)
+                {
+                    if (services[node].Building != 0)
+                    {
+                        distance[node] = 0;
+                        open.emplace(0, node);
+                    }
+                }
+            }
+            else
+            {
+                distance[target] = 0;
+                open.emplace(0, target);
+            }
             while (!open.empty())
             {
                 const auto [cost, node] = open.top();
@@ -81,6 +138,8 @@ namespace Kestrel::Guests
                     if (next < distance[segment.From])
                     {
                         distance[segment.From] = static_cast<u32>(next);
+                        if (services)
+                            services[segment.From] = { services[node].Building, services[node].Stop, static_cast<u32>(next), inSegments[static_cast<i32>(i)] };
                         open.emplace(next, segment.From);
                     }
                 }
@@ -143,6 +202,7 @@ namespace Kestrel::Guests
             cache.Segments.Reset();
             cache.Lifts.Reset();
             cache.Homes.Reset();
+            cache.Service.Reset();
             cache.SkiToLift.Reset();
             cache.ReachStart.Reset();
             cache.ReachLifts.Reset();
@@ -169,14 +229,20 @@ namespace Kestrel::Guests
             }
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
 
+            LocateServices(scene, *network, cache, open);
+
             // The ranks guests read: the highest published rank of the pistes a
             // segment belongs to (current conditions where posted, else advertised).
             std::unordered_map<u64, u8> ranks;
+            std::unordered_map<u64, u8> assessed;
             for (const auto& [id, piste] : network->GetPistes())
             {
                 const u8 rank = RankOf(content.Raw(), piste.Current.IsEmpty() ? piste.Advertised : piste.Current);
+                const u8 physical = RankOf(content.Raw(), piste.Assessed);
                 for (const u64 segment : piste.Segments)
                 {
+                    u8& difficulty = assessed[segment];
+                    difficulty = std::max(difficulty, physical);
                     u8& known = ranks[segment];
                     known = std::max(known, rank == 0 ? Tuning::kUnratedRank : rank);
                 }
@@ -220,6 +286,7 @@ namespace Kestrel::Guests
                     routed.Travel = std::max(1u, segment.TravelSeconds);
                     const auto rank = ranks.find(id);
                     routed.Rank = rank != ranks.end() ? rank->second : Tuning::kUnratedRank;
+                    routed.AssessedRank = std::max(routed.Rank, assessed[id]);
                 }
                 cache.Segments.Add(routed);
             }
@@ -262,6 +329,13 @@ namespace Kestrel::Guests
             {
                 const auto ski = [tier](const RoutingSegment& segment)
                 { return segment.Ski && segment.Rank <= tier; };
+                if (!cache.Service.IsEmpty())
+                {
+                    TArray<u32> distances;
+                    distances.SetNumUninitialized(static_cast<i32>(nodes));
+                    ReverseDijkstra(cache, inStart, inSegments, kUnreachable, distances.GetData(), ski,
+                                    &cache.Service[static_cast<i32>((tier - 1) * nodes)]);
+                }
                 const auto any = [tier](const RoutingSegment& segment)
                 { return !segment.Ski || segment.Rank <= tier; };
                 for (u32 lift = 0; lift < liftCount; ++lift)

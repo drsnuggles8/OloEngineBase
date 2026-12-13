@@ -11,27 +11,68 @@
 
 namespace Kestrel::Guests
 {
-    // What a guest is doing. Mirrored nowhere yet: the per-guest view is #1863's.
+    // What a guest is doing. The per-guest view is #1863's.
     enum class Activity : u8
     {
         Deciding, // at the node Where, choosing at WakeAt
         Skiing,   // on the ski segment Where since Since; at its end at WakeAt
         WithLift, // queuing for or riding the lift Where (the lift holds it)
+        Resting,  // sheltered at node Where until WakeAt
         Departed, // gone home; its record is dropped at the next compaction
     };
 
-    // Why a guest is leaving (or left). None while it is skiing for fun.
+    // Why a guest is leaving (or left). None during recreation and breaks.
     enum class Departure : u8
     {
         None,
-        Tired,     // skied its stamina
-        Unhappy,   // its mood fell below the threshold
+        Tired,     // exhausted without rest
+        Unhappy,   // low mood, hunger or cold
         Closing,   // the lifts closed
         NoTerrain, // nothing it can and wants to ride is open
         Recovered, // stranded with no ordinary way home: staff brought it back (G-14)
+        Injured,   // recovered by the abstract patrol after an injury
         Count,
     };
     inline constexpr u32 kDepartureCount = static_cast<u32>(Departure::Count);
+
+    // A bit per complaint. The resort counts distinct visitors per cause,
+    // including guests who have already left.
+    enum class Reason : u8
+    {
+        Queue,
+        Run,
+        Crowding,
+        Crash,
+        Price,
+        Weather,
+        Hunger,
+        Cold,
+        Fatigue,
+        Count
+    };
+    inline constexpr u32 kReasons = static_cast<u32>(Reason::Count);
+
+    struct Experience
+    {
+        u64 QueueLift = 0; // most recent long wait or turned-away queue
+        u64 PoorRun = 0;
+        u64 Facility = 0; // current rest stop, zero outdoors
+        u32 Hunger = 0;
+        u32 Cold = 0;
+        u32 Fatigue = 0;
+        u16 Complaints = 0;
+        u8 Ate = 0;
+        u8 Injured = 0; // pending recovery at the end of the run
+    };
+
+    struct DayReport
+    {
+        std::array<u64, kReasons> Complaints{};
+        u64 DepartedMood = 0;
+        u64 Crashes = 0;
+        u64 Meals = 0;
+        i64 FoodRevenue = 0;
+    };
 
     // One day visitor (G-01) on the mountain: an individual with continuous
     // characteristics (G-02), wants and a budget, where it is and what it is
@@ -48,8 +89,8 @@ namespace Kestrel::Guests
         u64 WakeAt = 0;              // Deciding: its decision second; Skiing: the second it reaches the segment's end
         std::array<u64, 2> Recent{}; // the lifts it rode last, newest first (novelty)
         i64 Budget = 0;              // minor units left after the day pass
-        u32 SkiedSeconds = 0;        // fatigue: seconds of skiing today
-        u32 StaminaSeconds = 0;      // it is tired at this many
+        u32 SkiedSeconds = 0;        // total seconds of skiing today
+        u32 StaminaSeconds = 0;      // base endurance for the fatigue threshold
         u16 Skill = 0;               // 0 (first day) to 1000 (racer)
         i16 Challenge = 0;           // wants: how much harder than its skill it likes its runs
         u16 Patience = 0;            // wants: utility points lost per 10 minutes of queue
@@ -63,6 +104,7 @@ namespace Kestrel::Guests
         // 1 once it diverted from a queue: it joins its next target's queue as it
         // finds it, until it has ridden (a guest hops queues at most once).
         u8 Committed = 0;
+        Experience Day;
     };
 
     // Day visitors arriving through one access node (the stand-in demand source,
@@ -98,6 +140,7 @@ namespace Kestrel::Guests
         i32 Lift = -1;    // index into RoutingLift, for a running lift's segment
         u8 Rank = 0;      // the published difficulty, 1 (easiest) to 3; 0 for a lift
         bool Ski = true;
+        u8 AssessedRank = 0; // physical difficulty, independent of advertising
     };
 
     struct RoutingLift
@@ -109,6 +152,14 @@ namespace Kestrel::Guests
         // Per ability tier: the ranks a guest of that tier can ski down from the
         // top (bit r for rank r), the terrain the lift serves it.
         std::array<u8, 3> TopRanks{};
+    };
+
+    struct ServiceRoute
+    {
+        u64 Building = 0;
+        u32 Stop = 0; // dense node within walking distance
+        u32 Travel = ~0u;
+        u32 Next = ~0u; // next ski segment toward Stop
     };
 
     struct RoutingCache
@@ -132,6 +183,8 @@ namespace Kestrel::Guests
         // [tier][lift][node]: seconds of skiing from the node to the lift's bottom
         // on runs the tier may ski, kUnreachable when none.
         OloEngine::TArray<u32> SkiToLift;
+        // Nearest open restaurant or hut by safe runs, [tier][node].
+        OloEngine::TArray<ServiceRoute> Service;
         // [tier][node]: CSR of the lifts reachable by skiing from the node (indices
         // into Lifts), for the candidates of a choice.
         OloEngine::TArray<u32> ReachStart;
@@ -176,6 +229,10 @@ namespace Kestrel
         // Pass revenue the ledger refused, retried every tick (minor units).
         OLO_SERIALIZE(Skip)
         i64 UnpostedRevenue = 0;
+        OLO_SERIALIZE(Skip)
+        i64 UnpostedFood = 0;
+        OLO_SERIALIZE(Skip)
+        Guests::DayReport Day;
 
         // Since 00:00 today (reset by the Day event).
         OLO_SERIALIZE(Skip)
@@ -206,12 +263,12 @@ namespace Kestrel
         // ── Derived (rebuilt on load, never saved or digested) ───────────────
 
         // Departed records still in Present, the guests out by activity
-        // (Deciding, Skiing, WithLift) and the sum of their moods: kept as guests
+        // (Deciding, Skiing, WithLift, Resting) and the sum of their moods: kept as guests
         // change, so the view needs no scan (Guests::Recount rebuilds them).
         OLO_SERIALIZE(Skip)
         u32 Departed = 0;
         OLO_SERIALIZE(Skip)
-        std::array<u32, 3> Active{};
+        std::array<u32, static_cast<u32>(Guests::Activity::Departed)> Active{};
         OLO_SERIALIZE(Skip)
         u64 MoodSum = 0;
         // Scratch for a choice's options, kept to avoid allocating every tick.
@@ -222,7 +279,7 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<u8> ScratchArrived;
 
-        // Deciding and Skiing guests by (WakeAt, Id): a min-heap.
+        // Deciding, Skiing and Resting guests by (WakeAt, Id): a min-heap.
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Guests::Wake> Wakes;
         // Skiers on each ski segment, for congestion (G-07).
@@ -241,6 +298,8 @@ namespace Kestrel
         // Whether a refusal was already logged. Not state.
         OLO_SERIALIZE(Skip)
         bool RevenueErrorReported = false;
+        OLO_SERIALIZE(Skip)
+        bool FoodErrorReported = false;
         OLO_SERIALIZE(Skip)
         bool StaleSourceReported = false;
         OLO_SERIALIZE(Skip)

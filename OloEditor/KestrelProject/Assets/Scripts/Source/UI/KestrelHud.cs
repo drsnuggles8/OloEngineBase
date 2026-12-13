@@ -481,7 +481,9 @@ namespace Kestrel.UI
             m_Feed.Update(m_View.Notifications ?? Array.Empty<ResortNotification>());
             string refusal = HudFormat.CommandRefusals(m_View);
             string availability = HudFormat.ServiceAvailability(m_View);
-            m_ShownFeedRows = Math.Min(FeedRows, m_Feed.Visible.Count + (refusal == null ? 0 : 1) + (availability == null ? 0 : 1));
+            string feedback = ShowGuests && m_View is NativeResort native ? native.GuestFeedback : null;
+            int services = m_Feed.Visible.Count + (refusal == null ? 0 : 1);
+            m_ShownFeedRows = Math.Min(FeedRows, services + (availability == null ? 0 : 1) + (feedback == null ? 0 : 1));
             for (int i = 0; i < FeedRows; ++i)
             {
                 m_Visibility.SetShown(m_FeedRows[i], i < m_ShownFeedRows);
@@ -495,7 +497,7 @@ namespace Kestrel.UI
                 bool isRefusal = !isNotification && refusal != null && i == m_Feed.Visible.Count;
                 StatusBadge badge = isNotification ? HudFormat.NotificationBadge(notification.Kind)
                     : isRefusal ? HudFormat.NotificationBadge(NotificationKind.Warning) : HudFormat.NotificationBadge(NotificationKind.Info);
-                SetText(m_FeedText[i], isNotification ? HudFormat.NotificationLine(notification) : isRefusal ? refusal : availability);
+                SetText(m_FeedText[i], isNotification ? HudFormat.NotificationLine(notification) : isRefusal ? refusal : i == services && availability != null ? availability : feedback);
                 SetText(m_FeedGlyph[i], badge.Glyph);
                 KestrelStyle.Panel(m_FeedBadge[i], KestrelStyle.Tone(badge.Tone));
             }

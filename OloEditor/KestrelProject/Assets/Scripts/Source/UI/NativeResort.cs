@@ -75,6 +75,8 @@ namespace Kestrel.UI
         private ulong[] m_BookResort = new ulong[1], m_BookOwner = new ulong[1];
         private int[] m_SignedColumn = new int[1];
         private uint[] m_UnsignedColumn = new uint[1];
+        private ulong m_GuestVersion = ulong.MaxValue;
+        private ulong[] m_GuestTotal = new ulong[1];
         private uint[] m_GuestColumn = new uint[1];
         private ulong[] m_WideColumn = new ulong[1];
         private float[] m_WeatherColumn = new float[1];
@@ -97,6 +99,7 @@ namespace Kestrel.UI
         public WeatherView? Weather { get; private set; }
         public long? Money { get; private set; }
         public int? Guests { get; private set; }
+        public string GuestFeedback { get; private set; }
         public float? Rating => null; // #1860
         public IReadOnlyList<ILiftView> Lifts => m_Lifts.Available ? m_Lifts.Rows : null;
         public IReadOnlyList<ResortNotification> Notifications => null; // #1864 supplies the first lift disruption alerts.
@@ -157,11 +160,18 @@ namespace Kestrel.UI
                 m_Pending.RemoveAt(i);
             }
 
-            int? guests = ReadGuests();
-            if (Guests != guests)
+            ulong guestVersion = GameState.GetVersion(GuestsView);
+            if (guestVersion != m_GuestVersion)
             {
-                Guests = guests;
-                ++Revision;
+                m_GuestVersion = guestVersion;
+                int? guests = ReadGuests();
+                string feedback = guests.HasValue ? ReadGuestFeedback() : null;
+                if (Guests != guests || GuestFeedback != feedback)
+                {
+                    Guests = guests;
+                    GuestFeedback = feedback;
+                    ++Revision;
+                }
             }
 
             long? money = m_MoneyOverride != null ? m_MoneyOverride() : ReadFunds();
@@ -198,6 +208,38 @@ namespace Kestrel.UI
                 return null;
             m_Ledger.RefreshIfStale();
             return m_Ledger.Complete ? m_Ledger.Balance(book.Resort, book.Owner, LedgerAccount.Cash) : null;
+        }
+
+        private static readonly (string Column, string Label)[] s_Complaints =
+        {
+            ("QueueComplaints", "Queues"), ("RunComplaints", "Runs"), ("CrowdingComplaints", "Crowds"),
+            ("CrashComplaints", "Crashes"), ("PriceComplaints", "Prices"), ("WeatherComplaints", "Weather"),
+            ("HungerComplaints", "Hunger"), ("ColdComplaints", "Cold"), ("FatigueComplaints", "Fatigue")
+        };
+
+        // One aggregate row. No individual skier crosses the script boundary.
+        private string ReadGuestFeedback()
+        {
+            if (GameState.ReadColumn(GuestsView, "ArrivedToday", ref m_GuestTotal) != 1 || m_GuestTotal[0] == 0 ||
+                GameState.ReadColumn(GuestsView, "Satisfaction", ref m_GuestColumn) != 1 ||
+                GameState.ReadColumn(GuestsView, "MealsToday", ref m_GuestTotal) != 1)
+                return null;
+            uint score = m_GuestColumn[0];
+            ulong meals = m_GuestTotal[0];
+            ulong most = 0;
+            string cause = null;
+            foreach (var reason in s_Complaints)
+            {
+                if (GameState.ReadColumn(GuestsView, reason.Column, ref m_GuestTotal) != 1)
+                    return null;
+                if (m_GuestTotal[0] > most)
+                {
+                    most = m_GuestTotal[0];
+                    cause = reason.Label;
+                }
+            }
+            string line = $"Satisfaction {(score + 5) / 10}%   |   Meals {meals}";
+            return cause == null ? line : $"{line}   |   {cause} ({most})";
         }
 
         // The guests on the mountain (#1745), or null when no guest view is published.

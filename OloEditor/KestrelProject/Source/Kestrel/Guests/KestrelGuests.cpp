@@ -10,6 +10,7 @@
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -29,14 +30,35 @@ namespace Kestrel::Guests
 {
     using namespace OloEngine;
 
+    u32 CrashRisk(u32 skill, u32 rank, Surface surface, u32 speed)
+    {
+        // EXP-05. The advertised rank limits choices, but cannot make a
+        // mislabelled descent safer. Faster travel compounds the other risks.
+        const u32 challenge = Tuning::kRankChallenge[std::min(rank, 3u)];
+        const u32 mismatch = challenge - std::min(skill, challenge);
+        constexpr std::array<u32, 7> kSurfaceRisk{ 5, 2, 1, 3, 6, 3, 2 };
+        return (500 + 8 * mismatch) * kSurfaceRisk[static_cast<u8>(surface)] * std::clamp(speed, 500u, 2'000u) / 1'000;
+    }
+
+    bool Crashes(u32 skill, u32 rank, Surface surface, u32 speed, u32 roll)
+    {
+        return roll < CrashRisk(skill, rank, surface, speed);
+    }
+
+    u32 ExposureRate(f32 temperature, f32 wind, f32 precipitation)
+    {
+        return 1u + (temperature < -8.0f ? 1u : 0u) + (wind > 8.0f ? 1u : 0u) + (precipitation > 0.1f ? 1u : 0u);
+    }
+
     namespace
     {
         using Verdict = GameCommandVerdict;
         using Component = KestrelGuestsComponent;
 
         // 1: the policy, the arrival sources, every guest on the mountain (#1745).
-        constexpr u32 kSaveVersion = 1;
-        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4;
+        // 2: needs, breaks, incidents, daily satisfaction and meal sales (#1746).
+        constexpr u32 kSaveVersion = 2;
+        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 * 8 + 3 * 4 + 2 + 2;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
 
         // ── Weighted choice ─────────────────────────────────────────────────
@@ -129,6 +151,16 @@ namespace Kestrel::Guests
                 guests.MoodSum = guests.MoodSum - before + guest.Mood;
         }
 
+        void Complain(Component& guests, Guest& guest, Reason reason, i32 loss)
+        {
+            if (!(guest.Day.Complaints & ReasonBit(reason)))
+            {
+                guest.Day.Complaints |= ReasonBit(reason);
+                ++guests.Day.Complaints[static_cast<u32>(reason)];
+            }
+            AddMood(guests, guest, -loss);
+        }
+
         // Moves a guest to `next`, keeping the derived counts (Census) current.
         void SetActivity(Component& guests, Guest& guest, Activity next)
         {
@@ -163,7 +195,40 @@ namespace Kestrel::Guests
             KestrelRng& Rng;
             TArray<i32>& Utilities; // scratch, kept in the component
             TArray<u32>& Options;
+            std::array<u32, 24> Exposure{}; // shared hourly weather, lazy within the tick
         };
+
+        // Accrue the interval exactly once, including waits. A sheltered
+        // break advances the wake clock without accruing outdoor exposure.
+        void AccrueNeeds(Context& context, Guest& guest, u64 at)
+        {
+            auto& day = guest.Day;
+            const auto seconds = static_cast<u32>(std::min<u64>(at - std::min(at, guest.Since), kSecondsPerDay));
+            day.Hunger += seconds;
+            day.Fatigue += seconds * (guest.Act == Activity::Skiing ? 5u : 1u);
+            const u32 before = day.Cold;
+            for (u64 from = at - seconds; from < at;)
+            {
+                const auto hour = static_cast<u32>((from % kSecondsPerDay) / 3'600);
+                u32& rate = context.Exposure[hour];
+                if (!rate)
+                {
+                    rate = 1;
+                    // Sample the resort at a fixed absolute location, independent
+                    // of camera and world-origin shifts.
+                    if (const auto sample = Weather::AtHour(context.World, context.World.AbsoluteToRebased(glm::vec3{ 0.0f }), hour))
+                    {
+                        const auto& weather = sample->Weather;
+                        rate = ExposureRate(weather.TemperatureC, weather.WindMetresPerSecond, weather.PrecipitationMm);
+                    }
+                }
+                const auto span = static_cast<u32>(std::min<u64>(at - from, 3'600 - from % 3'600));
+                day.Cold += span * rate;
+                from += span;
+            }
+            if (day.Cold - before > seconds && !(day.Complaints & ReasonBit(Reason::Weather)))
+                Complain(context.Guests, guest, Reason::Weather, 35);
+        }
 
         Component* FindWritable(Scene& scene)
         {
@@ -200,7 +265,22 @@ namespace Kestrel::Guests
         {
             SetActivity(context.Guests, guest, Activity::Departed);
             guest.Leaving = reason;
+            context.Guests.Day.DepartedMood += guest.Mood;
             ++context.Guests.LeftToday[static_cast<u32>(reason)];
+        }
+
+        // Patrol seam (#1857). A run or a future lift fall (#2015) can
+        // request recovery once the passenger is clear of the line. No bill.
+        void RecoverInjury(Context& context, Guest& guest)
+        {
+            guest.Day.Injured = 0;
+            Depart(context, guest, Departure::Injured);
+        }
+
+        Surface SurfaceAt(const Scene&, const RoutingSegment&)
+        {
+            // No snow field in this world. #1737 supplies the spatial sample.
+            return Surface::Packed;
         }
 
         void StartSkiing(Context& context, Guest& guest, const RoutingSegment& segment, u64 at)
@@ -212,8 +292,28 @@ namespace Kestrel::Guests
             guest.Destination = context.Guests.Routing.NodeIds[static_cast<i32>(segment.To)];
             guest.Since = at;
             guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
-            AddMood(context.Guests, guest, RunMood(guest, segment.Rank));
-            ++context.Guests.Occupancy[segment.Id];
+            const auto surface = SurfaceAt(context.World, segment);
+            const i32 quality = RunMood(guest, segment.AssessedRank) - (surface == Surface::Ice ? 8 : 0);
+            if (quality < 0)
+            {
+                guest.Day.PoorRun = segment.Id;
+                Complain(context.Guests, guest, Reason::Run, -quality);
+            }
+            else
+                AddMood(context.Guests, guest, quality);
+            const u32 occupancy = ++context.Guests.Occupancy[segment.Id];
+            if (segment.Capacity && occupancy > segment.Capacity)
+                Complain(context.Guests, guest, Reason::Crowding, 6);
+            const auto speed = static_cast<u32>(1'000ull * segment.Travel / (guest.WakeAt - at));
+            // Derive a local PCG from the Guests domain. Sampling risk
+            // must not spend the next visitor's arrival or route draw.
+            auto incident = KestrelRng::FromSeed(context.Rng.State ^ guest.Id, at ^ segment.Id);
+            if (Crashes(guest.Skill, segment.AssessedRank, surface, speed, incident.UniformU32(Tuning::kRiskScale)))
+            {
+                ++context.Guests.Day.Crashes;
+                Complain(context.Guests, guest, Reason::Crash, 100);
+                guest.Day.Injured = incident.UniformU32(10) == 0 ? 1 : 0;
+            }
             PushWake(context.Guests, guest);
         }
 
@@ -466,6 +566,81 @@ namespace Kestrel::Guests
             HeadHome(context, guest, at, node, home, homeNode);
         }
 
+        void Serve(Context& context, Guest& guest, u64 building, u64 at, bool buy)
+        {
+            // Service is delivered on entry. A closure during a break
+            // cannot charge again or undo a served meal.
+            auto& day = guest.Day;
+            if (buy)
+            {
+                day.Ate = 1;
+                day.Hunger = 0;
+                guest.Budget -= Tuning::kMealPrice;
+                ++context.Guests.Day.Meals;
+                context.Guests.Day.FoodRevenue += Tuning::kMealPrice;
+                context.Guests.UnpostedFood += Tuning::kMealPrice;
+                AddMood(context.Guests, guest, 60);
+            }
+            day.Facility = building;
+            day.Cold = 0;
+            day.Fatigue /= 2;
+            guest.Since = at;
+            guest.WakeAt = at + Tuning::kBreak;
+            SetActivity(context.Guests, guest, Activity::Resting);
+            PushWake(context.Guests, guest);
+        }
+
+        bool SeekService(Context& context, Guest& guest, u64 at, u32 node, u32 home, bool buy)
+        {
+            const auto& cache = context.Guests.Routing;
+            const u32 tier = TierOf(guest.Skill);
+            const auto& route = cache.Service[static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node)];
+            const u64 close = CloseOf(context.Config, at);
+            const u64 finish = at + Tuning::kBreak + (route.Travel == 0 ? 0 : SpeedTravel(guest, route.Travel));
+            if (!route.Building || finish >= close || !GetsHome(cache, tier, home, route.Stop, finish, close, Tuning::kReturnMarginSeconds))
+                return false;
+
+            if (route.Travel == 0)
+                Serve(context, guest, route.Building, at, buy);
+            else
+            {
+                // Check one step too. If the destination closes en route,
+                // the skier still has a safe return at the next decision.
+                const auto& next = cache.Segments[static_cast<i32>(route.Next)];
+                if (!GetsHome(cache, tier, home, next.To, at + SpeedTravel(guest, next.Travel), close, Tuning::kReturnMarginSeconds))
+                    return false;
+                StartSkiing(context, guest, next, at);
+            }
+            return true;
+        }
+
+        bool TakeBreak(Context& context, Guest& guest, u64 at, u32 node, u32 home)
+        {
+            const Experience& day = guest.Day;
+            const bool buy = !day.Ate && day.Hunger >= Tuning::kLunch && guest.Budget >= Tuning::kMealPrice;
+            const bool cold = day.Cold >= Tuning::kChilled;
+            const bool tired = day.Fatigue >= 6ull * guest.StaminaSeconds;
+            if ((buy || cold || tired) && !context.Guests.Routing.Service.IsEmpty() && SeekService(context, guest, at, node, home, buy))
+                return true;
+            if (day.Hunger >= Tuning::kHungry)
+            {
+                Complain(context.Guests, guest, Reason::Hunger, 240);
+                guest.Leaving = Departure::Unhappy;
+            }
+            if (cold)
+            {
+                Complain(context.Guests, guest, Reason::Cold, 120);
+                guest.Leaving = Departure::Unhappy;
+            }
+            if (tired)
+            {
+                Complain(context.Guests, guest, Reason::Fatigue, 60);
+                if (guest.Leaving == Departure::None)
+                    guest.Leaving = Departure::Tired;
+            }
+            return false;
+        }
+
         // The guest at node `guest.Where` acts at `at`.
         void Decide(Context& context, Guest& guest, u64 at)
         {
@@ -486,12 +661,12 @@ namespace Kestrel::Guests
             }
             if (guest.Leaving == Departure::None)
             {
-                if (guest.SkiedSeconds >= guest.StaminaSeconds)
-                    guest.Leaving = Departure::Tired;
-                else if (guest.Mood < Tuning::kUnhappyMood)
+                if (guest.Mood < Tuning::kUnhappyMood)
                     guest.Leaving = Departure::Unhappy;
                 else if (at >= CloseOf(context.Config, at) || Calendar::PhaseAt(at, context.Config) != OperatingPhase::LiftsOpen)
                     guest.Leaving = Departure::Closing;
+                else if (TakeBreak(context, guest, at, node, home))
+                    return;
             }
             if (guest.Leaving != Departure::None)
                 HeadHome(context, guest, at, node, home, homeNode);
@@ -515,6 +690,12 @@ namespace Kestrel::Guests
             auto occupied = context.Guests.Occupancy.find(guest.Where);
             if (occupied != context.Guests.Occupancy.end() && --occupied->second == 0)
                 context.Guests.Occupancy.erase(occupied);
+            AccrueNeeds(context, guest, at);
+            if (guest.Day.Injured)
+            {
+                RecoverInjury(context, guest);
+                return;
+            }
             guest.SkiedSeconds += static_cast<u32>(std::min<u64>(guest.WakeAt - guest.Since, std::numeric_limits<u32>::max() - guest.SkiedSeconds));
             guest.Runs = static_cast<u16>(std::min<u32>(guest.Runs + 1u, 0xFFFF));
             ++context.Guests.RunsToday;
@@ -539,6 +720,7 @@ namespace Kestrel::Guests
                     continue;
                 const PisteNetwork::Segment* line = SegmentOf(context, handoff.Lift);
                 const u64 joined = guest->Since;
+                AccrueNeeds(context, *guest, handoff.At);
                 SetActivity(context.Guests, *guest, Activity::Deciding);
                 guest->Since = handoff.At;
                 guest->WakeAt = handoff.At;
@@ -556,13 +738,17 @@ namespace Kestrel::Guests
                         const u64 ride = record ? Lifts::RideSecondsOf(context.World, *record).value_or(0) : 0;
                         const u64 wait = handoff.At - std::min(handoff.At, joined + ride);
                         if (wait > Tuning::kToleratedWaitSeconds)
-                            AddMood(context.Guests, *guest, -static_cast<i32>(std::min<u64>((wait - Tuning::kToleratedWaitSeconds) * guest->Patience / 1'200, 1'000)));
+                        {
+                            guest->Day.QueueLift = handoff.Lift;
+                            Complain(context.Guests, *guest, Reason::Queue, static_cast<i32>(std::min<u64>(1 + (wait - Tuning::kToleratedWaitSeconds) * guest->Patience / 1'200, 1'000)));
+                        }
                         break;
                     }
                     case Lifts::HandoffKind::TurnedAway:
                         guest->Where = line ? line->From : 0;
                         ++context.Guests.TurnedAwayToday;
-                        AddMood(context.Guests, *guest, -static_cast<i32>(Tuning::kTurnedAwayMood));
+                        guest->Day.QueueLift = handoff.Lift;
+                        Complain(context.Guests, *guest, Reason::Queue, static_cast<i32>(Tuning::kTurnedAwayMood));
                         break;
                     case Lifts::HandoffKind::Fell:
                         // #2015 (D-19): a fallen rider is back at the bottom station,
@@ -640,6 +826,13 @@ namespace Kestrel::Guests
                     guest.Where = source.Node;
                     guest.Since = at;
                     guest.WakeAt = at;
+                    if (guest.Budget < guests.DayPassPrice)
+                    {
+                        // The pass took more than half this visitor's budget.
+                        guest.Day.Complaints = ReasonBit(Reason::Price);
+                        ++guests.Day.Complaints[static_cast<u32>(Reason::Price)];
+                        guest.Mood -= 40;
+                    }
                     guests.Present.Add(guest);
                     ++guests.Active[static_cast<u32>(Activity::Deciding)];
                     guests.MoodSum += guest.Mood;
@@ -651,22 +844,22 @@ namespace Kestrel::Guests
 
         // ── Revenue ─────────────────────────────────────────────────────────
 
-        void PostRevenue(Scene& scene, Component& guests, Ledger::LedgerMonth month)
+        void PostRevenue(Scene& scene, Ledger::LedgerMonth month, Ledger::RevenueCategory category, i64& owed, bool& reported)
         {
-            if (guests.UnpostedRevenue <= 0)
+            if (owed <= 0)
                 return;
             auto* ledger = Ledger::Find(scene);
-            const auto error = ledger ? Ledger::RecordRevenue(*ledger, Construction::kBook, month, Ledger::RevenueCategory::PassSales, guests.UnpostedRevenue)
+            const auto error = ledger ? Ledger::RecordRevenue(*ledger, Construction::kBook, month, category, owed)
                                       : Ledger::PostingError::UnknownBook;
             if (error == Ledger::PostingError::None)
             {
-                guests.UnpostedRevenue = 0;
-                guests.RevenueErrorReported = false;
+                owed = 0;
+                reported = false;
                 return;
             }
-            if (!std::exchange(guests.RevenueErrorReported, true))
-                OLO_ERROR("[Kestrel.Guests] The ledger refused the day-pass revenue ({}): {} minor units stay owed and are retried every tick.",
-                          Ledger::Describe(error), guests.UnpostedRevenue);
+            if (!std::exchange(reported, true))
+                OLO_ERROR("[Kestrel.Guests] The ledger refused {} revenue ({}). {} minor units stay owed and are retried every tick.",
+                          category == Ledger::RevenueCategory::PassSales ? "day-pass" : "food", Ledger::Describe(error), owed);
         }
 
         // ── Derived state ───────────────────────────────────────────────────
@@ -687,7 +880,7 @@ namespace Kestrel::Guests
             guests.Occupancy.clear();
             for (const Guest& guest : guests.Present)
             {
-                if (guest.Act == Activity::Deciding || guest.Act == Activity::Skiing)
+                if (guest.Act != Activity::WithLift)
                     PushWake(guests, guest);
                 if (guest.Act == Activity::Skiing)
                     ++guests.Occupancy[guest.Where];
@@ -702,7 +895,7 @@ namespace Kestrel::Guests
             if (!guests)
                 return Clock::kNever;
             const auto* lifts = Lifts::Find(scene);
-            if ((lifts && !lifts->GuestHandoffs.IsEmpty()) || guests->UnpostedRevenue > 0)
+            if ((lifts && !lifts->GuestHandoffs.IsEmpty()) || guests->UnpostedRevenue > 0 || guests->UnpostedFood > 0)
                 return from;
             u64 next = Clock::kNever;
             if (!guests->Wakes.IsEmpty())
@@ -729,13 +922,21 @@ namespace Kestrel::Guests
             const Wake wake = PopWake(context.Guests);
             Guest* guest = FindWritableGuest(context.Guests, wake.Id);
             // A stale entry: the guest moved on or left since it was queued.
-            if (!guest || guest->WakeAt != wake.At || (guest->Act != Activity::Deciding && guest->Act != Activity::Skiing))
+            if (!guest || guest->WakeAt != wake.At || guest->Act == Activity::WithLift || guest->Act == Activity::Departed)
                 return;
             const u64 at = std::max(wake.At, floor);
             if (guest->Act == Activity::Skiing)
                 FinishRun(context, *guest, at);
             else
+            {
+                if (guest->Act == Activity::Resting)
+                {
+                    guest->Day.Facility = 0;
+                    guest->Since = at;
+                    SetActivity(context.Guests, *guest, Activity::Deciding);
+                }
                 Decide(context, *guest, at);
+            }
         }
 
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
@@ -764,13 +965,15 @@ namespace Kestrel::Guests
                 {
                     arrived[static_cast<i32>(serial - firstNew)] = 1;
                     --pending;
-                    const u32 out = guests->Active[0] + guests->Active[1] + guests->Active[2] - pending;
+                    const u32 out = guests->Active[0] + guests->Active[1] + guests->Active[2] + guests->Active[3] - pending;
                     guests->PeakToday = std::max(guests->PeakToday, out);
                 }
                 WakeOne(context, start);
             }
             const CalendarDate date = Calendar::DateOf(start, config);
-            PostRevenue(scene, *guests, Ledger::LedgerMonth{ date.Year, date.Month });
+            const Ledger::LedgerMonth month{ date.Year, date.Month };
+            PostRevenue(scene, month, Ledger::RevenueCategory::PassSales, guests->UnpostedRevenue, guests->RevenueErrorReported);
+            PostRevenue(scene, month, Ledger::RevenueCategory::FoodAndBeverage, guests->UnpostedFood, guests->FoodErrorReported);
             const u32 present = static_cast<u32>(guests->Present.Num()) - guests->Departed;
             guests->PeakToday = std::max(guests->PeakToday, present);
             if (guests->Departed > 1'024 && guests->Departed * 4 > static_cast<u32>(guests->Present.Num()))
@@ -816,6 +1019,7 @@ namespace Kestrel::Guests
             guests->RecoveredOvernight = recovered;
             if (recovered > 0)
                 OLO_WARN("[Kestrel.Guests] {} guests were still out at midnight and were brought back by staff.", recovered);
+            guests->Day = {};
             guests->ArrivedToday = 0;
             guests->DeclinedToday = 0;
             guests->LeftToday = {};
@@ -899,6 +1103,8 @@ namespace Kestrel::Guests
             ar << guest.Recent[0] << guest.Recent[1] << guest.Budget << guest.SkiedSeconds << guest.StaminaSeconds;
             ar << guest.Skill << guest.Challenge << guest.Patience << guest.Variety << guest.Mood << guest.Runs << guest.Rides;
             ar << guest.Lateral << act << leaving << guest.Committed;
+            auto& day = guest.Day;
+            ar << day.QueueLift << day.PoorRun << day.Facility << day.Hunger << day.Cold << day.Fatigue << day.Complaints << day.Ate << day.Injured;
             if (ar.IsLoading())
             {
                 guest.Act = static_cast<Activity>(act);
@@ -914,10 +1120,17 @@ namespace Kestrel::Guests
             if ((guest.Id & Lifts::kGuestRiderBit) == 0 || (guest.Id & ~Lifts::kGuestRiderBit) == 0 || (guest.Id & ~Lifts::kGuestRiderBit) >= nextSerial)
                 return "a guest's ID is not one this world gave";
             if (static_cast<u8>(guest.Act) >= static_cast<u8>(Activity::Departed) || static_cast<u8>(guest.Leaving) >= kDepartureCount ||
-                guest.Leaving == Departure::Recovered)
+                guest.Leaving == Departure::Recovered || guest.Leaving == Departure::Injured)
                 return "a guest's activity or departure is out of range";
             if (guest.Home == 0 || guest.Where == 0 || guest.Skill > 1'000 || guest.Mood > 1'000 || guest.Budget < 0 || guest.StaminaSeconds == 0)
                 return "a guest's characteristics are out of range";
+            const auto& day = guest.Day;
+            if (day.Hunger > kSecondsPerDay || day.Cold > 4 * kSecondsPerDay || day.Fatigue > 5 * kSecondsPerDay ||
+                day.Complaints >= (1u << kReasons) || day.Ate > 1 || day.Injured > 1 || (day.Injured && guest.Act != Activity::Skiing))
+                return "a guest's needs, reasons or injury are out of range";
+            if ((day.Facility != 0) != (guest.Act == Activity::Resting) ||
+                (guest.Act == Activity::Resting && (guest.WakeAt <= guest.Since || guest.WakeAt - guest.Since != Tuning::kBreak)))
+                return "a guest's rest stop is inconsistent";
             if (guest.Committed > 1)
                 return "a guest's commitment flag is out of range";
             if (guest.Act == Activity::Skiing && (guest.WakeAt < guest.Since || guest.Destination == 0))
@@ -944,6 +1157,9 @@ namespace Kestrel::Guests
                 ar << left;
             ar << guests.RunsToday << guests.RidesToday << guests.DivertedToday << guests.ReroutedToday << guests.TurnedAwayToday
                << guests.RevenueToday << guests.PeakToday << guests.RecoveredOvernight;
+            ar << guests.UnpostedFood << guests.Day.DepartedMood << guests.Day.Crashes << guests.Day.Meals << guests.Day.FoodRevenue;
+            for (auto& count : guests.Day.Complaints)
+                ar << count;
             u32 sources = static_cast<u32>(guests.Sources.Num());
             ar << sources;
             if (ar.IsLoading())
@@ -1000,6 +1216,14 @@ namespace Kestrel::Guests
             std::string problem;
             if (guests.NextSerial == 0 || guests.UnpostedRevenue < 0 || guests.DayPassPrice < 0 || guests.DayPassPrice > kMaxDayPassPrice)
                 problem = "the guest policy is out of range";
+            const u64 maxArrivals = static_cast<u64>(kMaxSources) * kMaxVisitorsPerDay;
+            if (guests.ArrivedToday > maxArrivals || guests.Day.Meals > guests.ArrivedToday ||
+                guests.Day.FoodRevenue != static_cast<i64>(guests.Day.Meals) * Tuning::kMealPrice ||
+                guests.UnpostedFood < 0 || guests.UnpostedFood > std::numeric_limits<i64>::max() - static_cast<i64>(maxArrivals) * Tuning::kMealPrice ||
+                guests.Day.DepartedMood > guests.ArrivedToday * 1'000 ||
+                std::ranges::any_of(guests.Day.Complaints, [&](u64 n)
+                                    { return n > guests.ArrivedToday; }))
+                problem = "the daily satisfaction or food totals are inconsistent";
             for (i32 i = 0; problem.empty() && i < guests.Sources.Num(); ++i)
             {
                 const ArrivalSource& source = guests.Sources[i];
@@ -1042,6 +1266,7 @@ namespace Kestrel::Guests
                    views.template GetColumn<u64>(kView, "DeclinedToday")[0] == 0 &&
                    views.template GetColumn<u64>(kView, "RecoveredLastNight")[0] == 0 &&
                    views.template GetColumn<i64>(kView, "DayPassPrice")[0] == none.DayPassPrice &&
+                   views.template GetColumn<i64>(kView, "UnpostedFood")[0] == 0 &&
                    views.template GetColumn<i64>(kView, "UnpostedRevenue")[0] == 0;
         }
 
@@ -1088,6 +1313,22 @@ namespace Kestrel::Guests
             row.Column<i64>("RevenueToday")[0] = guests.RevenueToday;
             row.Column<i64>("UnpostedRevenue")[0] = guests.UnpostedRevenue;
             row.Column<u64>("RecoveredLastNight")[0] = guests.RecoveredOvernight;
+            row.Column<u32>("Resting")[0] = census.Resting;
+            row.Column<u64>("MealsToday")[0] = guests.Day.Meals;
+            row.Column<i64>("FoodRevenueToday")[0] = guests.Day.FoodRevenue;
+            row.Column<i64>("UnpostedFood")[0] = guests.UnpostedFood;
+            row.Column<u64>("CrashesToday")[0] = guests.Day.Crashes;
+            row.Column<u64>("InjuriesRecoveredToday")[0] = guests.LeftToday[static_cast<u32>(Departure::Injured)];
+            row.Column<u32>("Satisfaction")[0] = guests.ArrivedToday ? static_cast<u32>((guests.Day.DepartedMood + census.MoodSum) / guests.ArrivedToday) : 0;
+            row.Column<u64>("QueueComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Queue)];
+            row.Column<u64>("RunComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Run)];
+            row.Column<u64>("CrowdingComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Crowding)];
+            row.Column<u64>("CrashComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Crash)];
+            row.Column<u64>("PriceComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Price)];
+            row.Column<u64>("WeatherComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Weather)];
+            row.Column<u64>("HungerComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Hunger)];
+            row.Column<u64>("ColdComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Cold)];
+            row.Column<u64>("FatigueComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Fatigue)];
             guests.PublishedRevision = guests.Revision;
         }
 
@@ -1116,6 +1357,16 @@ namespace Kestrel::Guests
             hasher.WriteU8(static_cast<u8>(guest.Act));
             hasher.WriteU8(static_cast<u8>(guest.Leaving));
             hasher.WriteU8(guest.Committed);
+            const auto& day = guest.Day;
+            hasher.WriteU64(day.QueueLift);
+            hasher.WriteU64(day.PoorRun);
+            hasher.WriteU64(day.Facility);
+            hasher.WriteU32(day.Hunger);
+            hasher.WriteU32(day.Cold);
+            hasher.WriteU32(day.Fatigue);
+            hasher.WriteU16(day.Complaints);
+            hasher.WriteU8(day.Ate);
+            hasher.WriteU8(day.Injured);
         }
     } // namespace
 
@@ -1160,6 +1411,9 @@ namespace Kestrel::Guests
                 case Activity::WithLift:
                     ++census.WithLifts;
                     break;
+                case Activity::Resting:
+                    ++census.Resting;
+                    break;
                 case Activity::Departed:
                     continue;
             }
@@ -1175,7 +1429,8 @@ namespace Kestrel::Guests
         census.Deciding = guests.Active[static_cast<u32>(Activity::Deciding)];
         census.Skiing = guests.Active[static_cast<u32>(Activity::Skiing)];
         census.WithLifts = guests.Active[static_cast<u32>(Activity::WithLift)];
-        census.Present = census.Deciding + census.Skiing + census.WithLifts;
+        census.Resting = guests.Active[static_cast<u32>(Activity::Resting)];
+        census.Present = census.Deciding + census.Skiing + census.WithLifts + census.Resting;
         census.MoodSum = guests.MoodSum;
         return census;
     }
@@ -1183,7 +1438,7 @@ namespace Kestrel::Guests
     void Recount(KestrelGuestsComponent& guests)
     {
         const Census census = CountGuests(guests);
-        guests.Active = { census.Deciding, census.Skiing, census.WithLifts };
+        guests.Active = { census.Deciding, census.Skiing, census.WithLifts, census.Resting };
         guests.MoodSum = census.MoodSum;
         guests.Departed = static_cast<u32>(guests.Present.Num()) - census.Present;
     }
@@ -1214,6 +1469,14 @@ namespace Kestrel::Guests
 
     const Guest* FindGuest(const KestrelGuestsComponent& guests, u64 id)
     {
+        // Until compaction, serials are contiguous. Verify the candidate
+        // before falling back to binary search across gaps after a load.
+        if (!guests.Present.IsEmpty())
+        {
+            const u64 offset = id - guests.Present[0].Id;
+            if (offset < static_cast<u64>(guests.Present.Num()) && guests.Present[static_cast<i32>(offset)].Id == id)
+                return &guests.Present[static_cast<i32>(offset)];
+        }
         const auto it = std::lower_bound(guests.Present.begin(), guests.Present.end(), id, [](const Guest& guest, u64 key)
                                          { return guest.Id < key; });
         return it != guests.Present.end() && it->Id == id ? &*it : nullptr;
@@ -1239,6 +1502,13 @@ namespace Kestrel::Guests
         hasher.WriteI64(guests.RevenueToday);
         hasher.WriteU32(guests.PeakToday);
         hasher.WriteU64(guests.RecoveredOvernight);
+        hasher.WriteI64(guests.UnpostedFood);
+        hasher.WriteU64(guests.Day.DepartedMood);
+        hasher.WriteU64(guests.Day.Crashes);
+        hasher.WriteU64(guests.Day.Meals);
+        hasher.WriteI64(guests.Day.FoodRevenue);
+        for (const u64 count : guests.Day.Complaints)
+            hasher.WriteU64(count);
         hasher.WriteU64(static_cast<u64>(guests.Sources.Num()));
         for (const ArrivalSource& source : guests.Sources)
         {
@@ -1310,6 +1580,22 @@ namespace Kestrel::Guests
                                   { "DayPassPrice", GameViewColumnType::I64 },
                                   { "RevenueToday", GameViewColumnType::I64 },
                                   { "UnpostedRevenue", GameViewColumnType::I64 },
+                                  { "Resting", GameViewColumnType::U32 },
+                                  { "MealsToday", GameViewColumnType::U64 },
+                                  { "FoodRevenueToday", GameViewColumnType::I64 },
+                                  { "UnpostedFood", GameViewColumnType::I64 },
+                                  { "CrashesToday", GameViewColumnType::U64 },
+                                  { "InjuriesRecoveredToday", GameViewColumnType::U64 },
+                                  { "Satisfaction", GameViewColumnType::U32 },
+                                  { "QueueComplaints", GameViewColumnType::U64 },
+                                  { "RunComplaints", GameViewColumnType::U64 },
+                                  { "CrowdingComplaints", GameViewColumnType::U64 },
+                                  { "CrashComplaints", GameViewColumnType::U64 },
+                                  { "PriceComplaints", GameViewColumnType::U64 },
+                                  { "WeatherComplaints", GameViewColumnType::U64 },
+                                  { "HungerComplaints", GameViewColumnType::U64 },
+                                  { "ColdComplaints", GameViewColumnType::U64 },
+                                  { "FatigueComplaints", GameViewColumnType::U64 },
                                   { "RecoveredLastNight", GameViewColumnType::U64 } } });
     }
 } // namespace Kestrel::Guests
