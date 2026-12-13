@@ -76,9 +76,15 @@ Entities:
           GroundOffset: -0.45
           MinScale: 0.84
           MaxScale: 1.16
-          ViewDistance: 135
-          FadeStartDistance: 65
+          ViewDistance: 105
+          FadeStartDistance: 36
           LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 32
+          DensityLodEndDistance: 84
+          DensityLodMinFraction: 0.18
+          DensityLodFadeFraction: 0.12
+          DensityLodMaxScale: 1.0
           UseAuthoredMesh: true
           MeshViewDistance: 40
           MeshFadeStartDistance: 28
@@ -87,8 +93,8 @@ Entities:
           BaseColor: [0.055, 0.151, 0.075]
           Roughness: 0.86
           UseImpostor: true
-          ImpostorStartDistance: 14
-          ImpostorTransitionBand: 12
+          ImpostorStartDistance: 76
+          ImpostorTransitionBand: 24
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -106,9 +112,15 @@ Entities:
           GroundOffset: -0.45
           MinScale: 0.84
           MaxScale: 1.16
-          ViewDistance: 135
-          FadeStartDistance: 65
+          ViewDistance: 105
+          FadeStartDistance: 36
           LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 32
+          DensityLodEndDistance: 84
+          DensityLodMinFraction: 0.18
+          DensityLodFadeFraction: 0.12
+          DensityLodMaxScale: 1.0
           UseAuthoredMesh: true
           MeshViewDistance: 40
           MeshFadeStartDistance: 28
@@ -117,8 +129,8 @@ Entities:
           BaseColor: [0.152, 0.268, 0.084]
           Roughness: 0.86
           UseImpostor: true
-          ImpostorStartDistance: 14
-          ImpostorTransitionBand: 12
+          ImpostorStartDistance: 76
+          ImpostorTransitionBand: 24
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
@@ -136,9 +148,15 @@ Entities:
           GroundOffset: -0.45
           MinScale: 0.84
           MaxScale: 1.16
-          ViewDistance: 135
-          FadeStartDistance: 65
+          ViewDistance: 105
+          FadeStartDistance: 36
           LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 32
+          DensityLodEndDistance: 84
+          DensityLodMinFraction: 0.18
+          DensityLodFadeFraction: 0.12
+          DensityLodMaxScale: 1.0
           UseAuthoredMesh: true
           MeshViewDistance: 40
           MeshFadeStartDistance: 28
@@ -147,8 +165,8 @@ Entities:
           BaseColor: [0.070, 0.185, 0.124]
           Roughness: 0.86
           UseImpostor: true
-          ImpostorStartDistance: 14
-          ImpostorTransitionBand: 12
+          ImpostorStartDistance: 76
+          ImpostorTransitionBand: 24
           ImpostorFramesPerAxis: 8
           ImpostorAtlasResolution: 1024
           CastShadows: true
