@@ -133,7 +133,9 @@ The build mode's tool (`LiftTool.cs`): **L** picks the next unlocked lift type (
 last, the tool is put away), as does the build menu's Lifts tab. A click places the bottom station; the
 line then follows the cursor, the native preview (`Construction_GetLiftQuote`, the command's own
 validation with a preview terrain read) places the towers, and the status line shows the stats and
-either "Valid" or the refusal with its kind ("Land: The footprint leaves the construction parcel."). The
+either "Valid" or, on a line of its own, the refusal with its kind ("Land: The footprint leaves the
+construction parcel."); a line refused before its towers were placed shows its towers, clearance and
+price as "-". The
 tool asks for a new quote only when the line, its pins, the raise or the type change, before a click
 submits, and every 30 frames otherwise, since the engineering samples the whole line.
 `KestrelLiftTool.APreviewQuoteOfALongLineIsRecorded` records the time of one quote of a 3 km double chair.

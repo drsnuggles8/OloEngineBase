@@ -532,7 +532,7 @@ namespace Kestrel::Construction
             quote.Definition = definition.Id;
             quote.TargetHeight = request.TargetHeight;
             if (const auto verdict = ShapeOf(request, quote); !verdict.Accepted)
-                return verdict;
+                return lift(LiftLine::Refusal::Shape, verdict);
 
             // A building's anchor is its centre; another kind's is the first point
             // of its normalised footprint, the same on placement and on redo.

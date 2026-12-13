@@ -227,6 +227,12 @@ namespace Kestrel
             }
 
             Vector3 top = m_HasTop ? m_Top : hit.Value;
+            float spanX = top.X - m_Bottom.X, spanZ = top.Z - m_Bottom.Z;
+            if (spanX * spanX + spanZ * spanZ < 0.01f)
+            {
+                HideGhosts();
+                return $"{type.Name}{margin}   |   Move to the top station";
+            }
 
             Quote quote = QuoteLine(type, top, worldOrigin, click);
             string refusal = quote.Refusal;
@@ -247,12 +253,17 @@ namespace Kestrel
             }
 
             string pinsNote = m_HasTop ? $"   Pinned {m_Pins.Count}/{MaxPins} (Shift+click the line)" : "";
-            string stats = $"{type.Name}   Length {length:0} m   Rise {rise:0} m   Capacity {capacity}/h   Towers {towers}   " +
-                           $"Clearance {least:0.0} m{margin}{pinsNote}   Cost {KestrelMoney.FormatMoney(cost)}";
+            // A line refused before its towers were placed (towers -1) has no towers,
+            // clearance or price yet: say so rather than show zeros.
+            bool engineered = towers >= 0;
+            string stats = $"{type.Name}   Length {length:0} m   Rise {rise:0} m   Capacity {capacity}/h   " +
+                           (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}   " +
+                           (engineered && cost > 0 ? $"Cost {KestrelMoney.FormatMoney(cost)}" : "Cost -");
             if (refusal == null)
                 return $"{stats}   |   Valid: click to build";
+            // The reason on a line of its own, so a narrow window does not cut it off.
             string label = kind > 0 && kind < s_RefusalKinds.Length ? s_RefusalKinds[kind] + ": " : "";
-            return $"{stats}   |   {label}{refusal}";
+            return $"{stats}\n{label}{refusal}";
         }
 
         private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)

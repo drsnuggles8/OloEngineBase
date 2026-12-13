@@ -258,11 +258,15 @@ namespace Kestrel::LiftTool
             else
             {
                 // A line refused before its towers could be placed still says how
-                // long it would be, and shows its two stations, so the tool can draw
-                // where it was refused.
+                // long it would be and how far it rises, and shows its two stations,
+                // so the tool can draw where it was refused. No towers (-1): the
+                // tool shows its towers, clearance and price as not known.
                 *length = horizontal;
+                *towers = -1;
                 const auto groundBottom = Construction::GroundHeight(*scene, bottom);
                 const auto groundTop = Construction::GroundHeight(*scene, top);
+                if (groundBottom && groundTop)
+                    *rise = *groundTop - *groundBottom;
                 if (groundBottom && groundTop && horizontal > 0.0f)
                 {
                     LiftLine::Layout stations;
