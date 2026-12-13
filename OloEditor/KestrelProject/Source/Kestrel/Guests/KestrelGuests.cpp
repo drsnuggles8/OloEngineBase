@@ -105,10 +105,10 @@ namespace Kestrel::Guests
 
         // ── The guest's arithmetic ──────────────────────────────────────────
 
-        u32 SpeedTravel(const Guest& guest, u32 travel)
+        u64 SpeedTravel(const Guest& guest, u64 travel)
         {
             const u64 factor = Tuning::kSlowest - static_cast<u64>(guest.Skill) * Tuning::kSpeedSlope / 1'000;
-            return static_cast<u32>(std::max<u64>(1, static_cast<u64>(travel) * factor / 1'000));
+            return std::max<u64>(1, travel * factor / 1'000);
         }
 
         i32 TravelPoints(u64 seconds)
@@ -543,13 +543,13 @@ namespace Kestrel::Guests
                         continue;
                     // This run's own timing must still reach the lift before it closes
                     // and leave a way home from its top: a longer run can miss both.
-                    const u64 arrive = at + SpeedTravel(guest, segment.Travel + onward);
+                    const u64 arrive = at + SpeedTravel(guest, static_cast<u64>(segment.Travel) + onward);
                     if (arrive >= close || !ReturnsFrom(cache, tier, home, lift, arrive + posted + lift.Ride, close))
                         continue;
                     const u64 detour = static_cast<u64>(segment.Travel) + onward - std::min<u64>(here, static_cast<u64>(segment.Travel) + onward);
                     const auto occupied = context.Guests.Occupancy.find(segment.Id);
                     const bool crowded = segment.Capacity > 0 && occupied != context.Guests.Occupancy.end() && occupied->second >= segment.Capacity;
-                    context.Utilities.Add(FitPoints(guest, segment.Rank) - TravelPoints(SpeedTravel(guest, static_cast<u32>(detour))) -
+                    context.Utilities.Add(FitPoints(guest, segment.Rank) - TravelPoints(SpeedTravel(guest, detour)) -
                                           (crowded ? static_cast<i32>(Tuning::kCrowdedPoints) : 0));
                     context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
                 }

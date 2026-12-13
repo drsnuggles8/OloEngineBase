@@ -792,6 +792,22 @@ namespace Kestrel::Tests
         ExpectConserved(*m_Scene);
     }
 
+    TEST_F(KestrelGuests, SlowSkierTravelDoesNotWrapToZero)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Run(211, 10, kHome, 3'303'820'997u, 1);
+        RunUntil(*m_Scene, At(9));
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 10;
+        guest.Skill = 0;
+        guest.Leaving = G::Departure::Tired;
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(guest.Act, G::Activity::Skiing);
+        EXPECT_EQ(guest.WakeAt - guest.Since, 1ull << 32);
+    }
+
     TEST_F(KestrelGuests, LunchKeepsTheSameVisitorLongerAndHappier)
     {
         struct Visit
