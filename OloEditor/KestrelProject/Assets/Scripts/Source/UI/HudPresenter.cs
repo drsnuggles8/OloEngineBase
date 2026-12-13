@@ -152,15 +152,15 @@ namespace Kestrel.UI
             return advance == null ? speed : $"{speed}   |   {advance}";
         }
 
-        /// <summary>The services' line: how the lifts run, or that they are
-        /// unavailable, and whether notifications are.</summary>
-        public static string ServiceAvailability(IResortStateView view)
+        /// <summary>Give a live lift report the full feed width. Only the
+        /// short empty states share a row with the notification status.</summary>
+        public static (string Lifts, string Notices) ServiceAvailability(IResortStateView view)
         {
             string lifts = view.Lifts == null ? "Lifts unavailable" : LiftOperations(view.Lifts);
             string notifications = view.Notifications == null ? "Notifications unavailable" : null;
-            if (lifts == null)
-                return notifications;
-            return notifications == null ? lifts : $"{lifts}   |   {notifications}";
+            if (notifications != null && (view.Lifts == null || view.Lifts.Count == 0))
+                return ($"{lifts}   |   {notifications}", null);
+            return (lifts, notifications);
         }
 
         /// <summary>The resort's lifts in one line: how many run, how many riders
@@ -185,7 +185,7 @@ namespace Kestrel.UI
                 if (longest == null || lift.QueueLength > longest.QueueLength)
                     longest = lift;
             }
-            string line = $"Lifts {Number(running)} of {Number(lifts.Count)} running, {Number(riders)} riders/h of {Number(capacity)}";
+            string line = $"Lifts {Number(running)} of {Number(lifts.Count)} running, {Number(riders)}/{Number(capacity)} riders/h";
             if (longest.QueueLength > 0)
                 line += $", longest queue {Number(longest.QueueLength)} at {longest.Name} ({Number(longest.WaitMinutes)} min)";
             else if (running == 0 && !string.IsNullOrEmpty(longest.StatusCause))
