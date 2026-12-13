@@ -15,7 +15,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable | Shown while an overlay is on |
 | Info panel, left | A placed building's name, lifecycle in words (`Closed`, `Test run`, `Open`, or `Closed for now: weather`), build date and cost, with **Show details** for its footprint. Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
-Lifts, runs and guests will get the same panel as their simulation entities become available.
+Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
 
 Status is never told by colour alone: every badge has a glyph and a text label, the active speed is
 underlined and named, and every overlay class has a pattern and a label.
@@ -30,9 +30,9 @@ state.
 
 | Tab | Rows | Can it be chosen? |
 | --- | --- | --- |
-| **Build** | [Draw a piste](strategy-build-tools.md#trail-construction) and each `Building` definition the build mode offers, in `MenuOrder`, with its cost | Yes, unless the funds cannot pay for it. Then the row is greyed out, marked `$` and says why: `Needs 1,600, funds 975`. Choosing it selects the same tool as its number key. A click on the map submits `Kestrel.PlaceConstruction`, and the footer shows the module's outcome or refusal reason |
+| **Build** | [Draw a piste](strategy-build-tools.md#trail-construction) and each `Building` definition the build mode offers, in `MenuOrder`, with its cost | Choose a building and click to place it. An unaffordable building shows the shortfall. Choose **Draw a piste** or press **T**, add up to 16 points and press **Enter** to submit `Kestrel.BuildTrail`. The preview quotes the line and explains refusals |
 | **Lifts** | Each `LiftType` definition with its price (`8,000 + 20/m`) | Not yet: the rows say `Lifts are built with the lift tool, which is not in the game yet` (#1741) |
-| **Built** | Each placed building with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Each building keeps its own refusal until a command about it applies. Named trails show their piste name | Informational; select a building on the map for its panel and commands |
+| **Built** | Each placed building with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Each building keeps its own refusal until a command about it applies. Named trails show their piste name | Select a piste by name here, or a building on the map |
 
 **Availability.** A definition locked by research is hidden from the menu and the number keys. The
 seam is `IBuildAvailability` (`LockedReason(definitionId)`, `Revision`), passed to `BuildToolCatalog`.
@@ -47,10 +47,10 @@ state ([terrain-data-overlay.md](terrain-data-overlay.md)):
 
 | Overlay | Field | Legend and notes |
 | --- | --- | --- |
-| **Slope** | Each cell's gradient from the construction ground: the terrain's height field with every present grading applied, the same ground placement validates against | One band per piste rule up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
+| **Slope** | Each cell's gradient from the construction ground: the terrain's height field with every present grading applied, the same ground placement validates against | One band per rule in the selected regional convention up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
 | **Depth** | Current [snow depth](../../OloEditor/KestrelProject/docs/gameplay/snowpack.md) on the mountain | Bare ground and six bands in cm. Settling can reduce depth without melting snow. |
 | **Quality** | The snow surface on the same terrain | Bare, powder, packed, crud, ice, slush and wet. Each has a distinct pattern. |
-| **Runs** | Each named run's corridors where they lie in plan view (on a tilted terrain too), in its assessed grade's class when it is as advertised. Otherwise in `Invalid`, `Advertised easier than it is` or `Advertised harder than it is`, or, when it is advertised as a different grade of the same rank, `Advertised as another grade of the same rank` (only a rank orders grades). A problem paints over a shared segment | One note per run: `Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.` An invalid run names its first three reasons from the network's validation, with segment and sample, then `And N more.` A note names the runs whose rule sets no minimum width (EXP-05), whose width is not checked |
+| **Runs** | Each named run's corridors where they lie in plan view (on a tilted terrain too), in its assessed grade's class when it is as advertised. Otherwise in `Invalid`, `Advertised easier than it is` or `Advertised harder than it is`, or, when it is advertised as a different grade of the same rank, `Advertised as another grade of the same rank` (only a rank orders grades). A problem paints over a shared segment | One note per run: `Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.` An invalid run names its first three reasons from the network's validation, with segment and sample, then `And N more.` Constructed runs use at least 4 m (EXP-05), or more if their rule requires it. A note lists unbound runs whose rules supply no minimum width |
 
 The active snow map checks once a second for a new weather hour or skier traffic.
 The run overlay redraws itself about once a second when the network or the content changes. The

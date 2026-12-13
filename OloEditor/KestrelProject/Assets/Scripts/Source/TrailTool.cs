@@ -63,6 +63,7 @@ namespace Kestrel
         private readonly bool[] m_Held = new bool[(int)KeyCode.F2 + 1];
         private const int RefreshTicks = 15;
         public ulong Rating { get; private set; }
+        internal string EditRefusal { get; private set; }
         public bool Active { get; private set; }
         public bool Naming => m_Input != null;
         private Point Selected => m_Selected >= 0 ? m_Line[m_Selected] : null;
@@ -103,6 +104,7 @@ namespace Kestrel
         public void Cancel()
         {
             Active = false;
+            EditRefusal = null;
             m_Input = null;
             m_Waiting = false;
             m_Line.Clear();
@@ -122,6 +124,7 @@ namespace Kestrel
         internal void Place(Vector3 hit, ulong join, bool move)
         {
             m_Age = RefreshTicks;
+            EditRefusal = null;
             if (move && Selected != null)
             {
                 Selected.Position = hit;
@@ -132,6 +135,8 @@ namespace Kestrel
                 m_Line.Add(new Point { Position = hit, Join = join, Width = Selected?.Width ?? m_DefaultWidth });
                 m_Selected = m_Line.Count - 1;
             }
+            else
+                EditRefusal = $"Limit of {Limit} points. Move or delete a point, or build this run and continue from its end.";
         }
 
         internal void Resize(int delta)
@@ -149,6 +154,7 @@ namespace Kestrel
             m_Age = RefreshTicks;
             if (Selected == null)
                 return;
+            EditRefusal = null;
             m_Line.RemoveAt(m_Selected);
             m_Selected = Math.Min(m_Selected, m_Line.Count - 1);
         }
@@ -282,6 +288,8 @@ namespace Kestrel
             }
 
             bool build = active && !Naming && Press(KeyCode.Enter) && !request.IsPending;
+            if (build)
+                EditRefusal = null;
             if (build || ++m_Age >= RefreshTicks)
             {
                 m_Age = 0;
@@ -296,7 +304,7 @@ namespace Kestrel
                 if (!m_Waiting)
                     m_Refusal = request.Message;
             }
-            string verdict = m_Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   X select   Shift-click move   Del remove";
+            string verdict = EditRefusal ?? m_Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   X select   Shift-click move   Del remove";
             return $"{m_Title}   Assessed {m_Assessed ?? "—"}\n{verdict}";
         }
 

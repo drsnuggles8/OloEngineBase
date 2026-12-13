@@ -63,6 +63,12 @@ namespace Kestrel
                     command.Points[3] == 700 && command.Widths[1] == command.Widths[0] + 200, "move, snap and resize just the selected point");
             sketch.Delete();
             Require(sketch.Payload(1, 2).Count == 1, "delete a point without committing a trail");
+            for (int i = 1; i <= ConstructionCommands.MaxShapePoints; ++i)
+                sketch.Place(new Vector3(10 + i, 0, 3), 0, false);
+            Require(sketch.Payload(1, 2).Count == 16 && sketch.EditRefusal?.Contains("16 points") == true,
+                    "refuse point seventeen visibly and preserve the original sketch");
+            sketch.Delete();
+            Require(sketch.EditRefusal == null, "deleting a point makes room again");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.
