@@ -462,6 +462,32 @@ namespace
         EXPECT_TRUE(ValidateFile(source / "Hut.oloassetspec", Config(project)).Passed());
     }
 
+    // The material library is one flat folder of shared maps, so a folder entry would vouch for
+    // any downloaded texture dropped into it: every library file needs an entry naming it.
+    TEST(KestrelArtPipeline, RejectsALibraryMapCoveredOnlyByItsFolder)
+    {
+        const fs::path project = StageProject("library");
+        const fs::path library = project / "Assets" / "Materials" / "Library";
+        const std::vector<unsigned char> png = PngBytes(256, 256);
+        WriteText(library / "Downloaded.png", std::string(png.begin(), png.end()));
+        std::ofstream(library / "Downloaded.png.oloimport") << "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n";
+        const fs::path gltf = project / "Assets" / kPilots[0].Gltf;
+        nlohmann::json doc = ReadJson(gltf);
+        doc["images"].push_back({ { "uri", "../../../Materials/Library/Downloaded.png" } });
+        WriteJson(gltf, doc);
+        const fs::path registerFile = RegisterFile(project);
+        YAML::Node root = YAML::LoadFile(registerFile.string());
+        YAML::Node folder;
+        folder["Path"] = "Materials/Library/";
+        folder["Licence"] = "KESTREL-Proprietary";
+        root["Assets"].push_back(folder);
+        std::ofstream(registerFile) << YAML::Dump(root);
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "Assets/Materials/Library/Downloaded.png is covered only by the register entry Materials/Library/; a file under Materials/ needs an entry naming it"))
+            << report.Describe().ToView();
+    }
+
     TEST(KestrelArtPipeline, AMalformedRegisterNamesTheFileAndTheField)
     {
         const fs::path project = StageProject("malformed");
@@ -701,6 +727,35 @@ namespace
         const Report report = ValidateFile(project / "Assets" / kPilots[2].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "rotates a skinned mesh")) << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsAMirroringMatrix)
+    {
+        // Unit column lengths, so the scale check passes; the negative determinant flips it.
+        const fs::path project = StageProject("mirror");
+        EditRoots(project / "Assets" / kPilots[0].Gltf, [](nlohmann::json& node)
+                  { node["matrix"] = { -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }; });
+        const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "mirrors the model (negative determinant)")) << report.Describe().ToView();
+        EXPECT_FALSE(Fails(report, "apply the scale before export")) << "the mirror is not a scale: " << report.Describe().ToView();
+    }
+
+    TEST(KestrelArtPipeline, RejectsARotatedArmatureUnderAWrapperRoot)
+    {
+        // A plain wrapper at the scene root, the rotation one level down on the skeleton root.
+        const fs::path project = StageProject("skin-wrapper");
+        const fs::path gltf = project / "Assets" / kPilots[2].Gltf;
+        nlohmann::json doc = ReadJson(gltf);
+        auto& roots = doc["scenes"][doc.value("scene", 0)]["nodes"];
+        const int armature = roots[0].get<int>();
+        doc["nodes"][armature]["rotation"] = { -0.70710678, 0.0, 0.0, 0.70710678 };
+        doc["nodes"].push_back({ { "name", "Wrapper" }, { "children", { armature } } });
+        roots[0] = doc["nodes"].size() - 1;
+        WriteJson(gltf, doc);
+        const Report report = ValidateFile(project / "Assets" / kPilots[2].Spec, Config(project));
+        EXPECT_FALSE(report.Passed());
+        EXPECT_TRUE(Fails(report, "above the skeleton rotates a skinned mesh")) << report.Describe().ToView();
     }
 
     // --- the LOD deviation measure ------------------------------------------------------------

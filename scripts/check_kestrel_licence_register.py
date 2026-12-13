@@ -10,8 +10,9 @@ reads, so an asset cannot be registered in one place and missing from the other 
   non-commercial (NC) licence is refused.
 - `Assets` maps every tracked file under Assets/ to a licence. Path is a file, or a directory
   ending in "/"; the longest matching Path wins.
-- Under a `PerAssetRoots` directory (Models/, Materials/) the matching entry must name the file
-  or the folder that holds it: a catch-all never vouches for a dropped-in third-party asset.
+- Under a `PerAssetRoots` directory (Models/) the matching entry must name the file or the folder
+  that holds it; under a `PerFileRoots` directory (Materials/, one flat folder of shared maps) it
+  must name the file. A catch-all never vouches for a dropped-in third-party asset.
 - A third-party entry (any licence but KESTREL-Proprietary) names the Notice file beside the
   content, and, when its licence requires attribution, the Subjects of its Attributions entries
   (Credit). Every Attributions entry must be credited by at least one asset entry.
@@ -128,14 +129,25 @@ def check(register_text: str | None, assets: list[str]) -> list[str]:
         if subject not in credited:
             problems.append(f"Attributions entry '{subject}' is credited by no register entry")
 
-    roots = data.get("PerAssetRoots") or []
-    if not isinstance(roots, list) or not all(isinstance(r, str) and r.endswith("/") for r in roots):
-        problems.append("PerAssetRoots must be a list of directories ending in '/'")
-        roots = []
+    def root_list(key: str) -> list[str]:
+        value = data.get(key) or []
+        if not isinstance(value, list) or not all(isinstance(r, str) and r.endswith("/") for r in value):
+            problems.append(f"{key} must be a list of directories ending in '/'")
+            return []
+        return value
+
+    roots = root_list("PerAssetRoots")
+    file_roots = root_list("PerFileRoots")
     for path in assets:
         entry = resolve(entries, path)
         if entry is None:
             problems.append(f"Assets/{path} has no licence entry in {REGISTER}")
+            continue
+        file_root = next((r for r in file_roots if path.startswith(r)), None)
+        if file_root is not None and str(entry["Path"]) != path:
+            problems.append(
+                f"Assets/{path} is covered only by the register entry {entry['Path']}; a file under {file_root} needs an entry naming it"
+            )
             continue
         folder = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
         root = next((r for r in roots if path.startswith(r)), None)
@@ -157,16 +169,22 @@ Licences:
   - {Id: KESTREL-Proprietary, Name: own, Url: LICENSE, Commercial: true, Attribution: false}
   - {Id: CC-BY-4.0, Name: by, Url: u, Commercial: true, Attribution: true}
 PerAssetRoots: [Models/]
+PerFileRoots: [Materials/]
 Assets:
+  - {Path: Materials/Snow.png, Licence: KESTREL-Proprietary}
   - {Path: Models/Hut/, Licence: KESTREL-Proprietary}
   - {Path: Models/Scan/, Licence: CC-BY-4.0, Notice: Models/Scan/NOTICE.txt, Credit: Scan}
 """
-    files = ["Models/Hut/Hut.gltf", "Models/Scan/Scan.png", "Models/Scan/NOTICE.txt"]
+    files = ["Models/Hut/Hut.gltf", "Models/Scan/Scan.png", "Models/Scan/NOTICE.txt", "Materials/Snow.png"]
     failures = []
     if check(clean, files):
         failures.append(f"clean fixture reported {check(clean, files)}")
     controls = {
         "an unregistered file": (clean, files + ["Textures/Rock.png"]),
+        "a map under a per-file root covered only by its folder's entry": (
+            clean.replace("  - {Path: Materials/Snow.png,", "  - {Path: Materials/, Licence: KESTREL-Proprietary}\n  - {Path: Materials/Snow.png,"),
+            files + ["Materials/Downloaded.png"],
+        ),
         "a new asset folder under a per-asset root covered only by a catch-all": (
             clean.replace("  - {Path: Models/Hut/,", "  - {Path: Models/, Licence: KESTREL-Proprietary}\n  - {Path: Models/Hut/,"),
             files + ["Models/Bench/Bench.glb"],

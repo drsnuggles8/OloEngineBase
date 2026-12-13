@@ -24,6 +24,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace OloEngine::AssetValidation
 {
@@ -314,9 +315,13 @@ namespace OloEngine::AssetValidation
             // node, but its joints carry the scale on screen. Every scale must be applied, whether
             // a node stores it as TRS or as a matrix.
             TArray<FString> ScaledNodes;
-            // Scene roots that rotate a skinned file: its bind-pose bounds are already upright, so
-            // only this sees a Z-up rig turned upright by its root.
+            // In a skinned file, nodes above the skeleton that rotate (a non-joint node: a wrapper,
+            // an armature, the mesh node; or a joint whose parent is not a joint): the bind-pose
+            // bounds are already upright, so only this sees a Z-up rig turned upright above its
+            // skeleton. Joints below the skeleton root keep their bind-pose rotations.
             TArray<FString> RotatedSkinRoots;
+            // Nodes whose matrix mirrors (negative determinant): a flipped export.
+            TArray<FString> MirroredNodes;
         };
 
         // The JSON of a .gltf, or of a .glb's first (JSON) chunk.
@@ -353,6 +358,24 @@ namespace OloEngine::AssetValidation
                 return false;
             }
             return true;
+        }
+
+        // Determinant of a node matrix's upper 3x3, or 1 for a TRS node (whose negative scale the
+        // scale check already reports).
+        f64 MatrixDeterminant(const nlohmann::json& node)
+        {
+            if (!node.contains("matrix") || !node["matrix"].is_array() || node["matrix"].size() != 16)
+                return 1.0;
+            glm::dmat3 basis{ 1.0 };
+            for (int column = 0; column < 3; ++column)
+            {
+                for (int row = 0; row < 3; ++row)
+                {
+                    const auto& v = node["matrix"][column * 4 + row];
+                    basis[column][row] = v.is_number() ? v.get<f64>() : 0.0;
+                }
+            }
+            return glm::determinant(basis);
         }
 
         // Scale of a node, from its TRS `scale` or the column lengths of its `matrix`.
@@ -446,15 +469,38 @@ namespace OloEngine::AssetValidation
                     if (worst > 1e-3)
                         out.ScaledNodes.Add(FString(fmt::format("'{}' scales by [{:.4g}, {:.4g}, {:.4g}]", node.value("name", std::string("?")), scale->x,
                                                                 scale->y, scale->z)));
+                    if (MatrixDeterminant(node) < 0.0)
+                        out.MirroredNodes.Add(FString(node.value("name", std::string("?"))));
                 }
                 const bool skinned = doc.contains("skins") && doc["skins"].is_array() && !doc["skins"].empty();
-                const sizet sceneIndex = doc.value("scene", 0);
-                if (skinned && doc.contains("scenes") && doc["scenes"].is_array() && sceneIndex < doc["scenes"].size())
+                if (skinned)
                 {
-                    for (const auto& root : doc["scenes"][sceneIndex].value("nodes", nlohmann::json::array()))
+                    const sizet count = doc["nodes"].size();
+                    std::vector<i64> parent(count, -1);
+                    for (sizet i = 0; i < count; ++i)
                     {
-                        if (root.is_number_unsigned() && root.get<sizet>() < doc["nodes"].size() && NodeRotates(doc["nodes"][root.get<sizet>()]))
-                            out.RotatedSkinRoots.Add(FString(doc["nodes"][root.get<sizet>()].value("name", std::string("?"))));
+                        if (!doc["nodes"][i].is_object())
+                            continue;
+                        for (const auto& child : doc["nodes"][i].value("children", nlohmann::json::array()))
+                        {
+                            if (child.is_number_unsigned() && child.get<sizet>() < count)
+                                parent[child.get<sizet>()] = static_cast<i64>(i);
+                        }
+                    }
+                    std::vector<bool> joint(count, false);
+                    for (const auto& skin : doc["skins"])
+                    {
+                        for (const auto& index : skin.is_object() ? skin.value("joints", nlohmann::json::array()) : nlohmann::json::array())
+                        {
+                            if (index.is_number_unsigned() && index.get<sizet>() < count)
+                                joint[index.get<sizet>()] = true;
+                        }
+                    }
+                    for (sizet i = 0; i < count; ++i)
+                    {
+                        const bool aboveSkeleton = !joint[i] || parent[i] < 0 || !joint[static_cast<sizet>(parent[i])];
+                        if (aboveSkeleton && doc["nodes"][i].is_object() && NodeRotates(doc["nodes"][i]))
+                            out.RotatedSkinRoots.Add(FString(doc["nodes"][i].value("name", std::string("?"))));
                     }
                 }
             }
@@ -603,26 +649,23 @@ namespace OloEngine::AssetValidation
             if (commercial && !NamesNonCommercial(id))
                 config.Register.Allowlist.Add(FString(id));
         }
-        if (const YAML::Node roots = registry["PerAssetRoots"])
+        const auto readRoots = [&](const char* key, TArray<FString>& into)
         {
+            const YAML::Node roots = registry[key];
+            if (!roots)
+                return;
+            const std::string message = std::string(key) + " must be a list of directories ending in '/'";
             if (!roots.IsSequence())
-                Malformed(registerFile, "PerAssetRoots must be a list of directories ending in '/'");
+                Malformed(registerFile, message);
             for (const YAML::Node& rootNode : roots)
             {
-                std::string directory;
-                try
-                {
-                    directory = rootNode.as<std::string>();
-                }
-                catch (const YAML::Exception&)
-                {
-                    Malformed(registerFile, "PerAssetRoots must be a list of directories ending in '/'");
-                }
-                if (!directory.ends_with('/'))
-                    Malformed(registerFile, "PerAssetRoots entry " + directory + " must end in '/'");
-                config.Register.PerAssetRoots.Add(FString(directory));
+                if (!rootNode.IsScalar() || !rootNode.Scalar().ends_with('/'))
+                    Malformed(registerFile, message);
+                into.Add(FString(rootNode.Scalar()));
             }
-        }
+        };
+        readRoots("PerAssetRoots", config.Register.PerAssetRoots);
+        readRoots("PerFileRoots", config.Register.PerFileRoots);
         for (const YAML::Node& entry : registry["Assets"])
         {
             LicenceEntry parsed;
@@ -765,6 +808,15 @@ namespace OloEngine::AssetValidation
             // Under a per-asset root a catch-all cannot vouch for the file: the entry must name
             // the file or the folder that holds it.
             const std::string folder = fs::path(relative).parent_path().generic_string() + "/";
+            for (const FString& perFile : config.Register.PerFileRoots)
+            {
+                if (relative.starts_with(perFile.ToView()) && entry->Path.ToView() != relative)
+                {
+                    failures.Add(FString(fmt::format("Assets/{} is covered only by the register entry {}; a file under {} needs an entry naming it",
+                                                     relative, entry->Path.ToView(), perFile.ToView())));
+                    return;
+                }
+            }
             for (const FString& perAsset : config.Register.PerAssetRoots)
             {
                 if (relative.starts_with(perAsset.ToView()) && entry->Path.ToView() != relative && entry->Path.ToView() != folder)
@@ -818,7 +870,10 @@ namespace OloEngine::AssetValidation
                     fail(fmt::format("{} embeds {}: store maps as files beside the model so they can be budgeted and licensed",
                                      file.filename().string(), embedded.ToView()));
                 for (const FString& rotated : files.RotatedSkinRoots)
-                    fail(fmt::format("root node '{}' rotates a skinned mesh: apply the rotation before export (a Z-up rig?)", rotated.ToView()));
+                    fail(fmt::format("node '{}' above the skeleton rotates a skinned mesh: apply the rotation before export (a Z-up rig?)",
+                                     rotated.ToView()));
+                for (const FString& mirrored : files.MirroredNodes)
+                    fail(fmt::format("node '{}' mirrors the model (negative determinant): apply the transform before export", mirrored.ToView()));
                 for (const FString& buffer : files.Buffers)
                 {
                     if (!fs::is_regular_file(AsPath(buffer)))

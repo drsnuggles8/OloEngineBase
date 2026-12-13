@@ -17,7 +17,8 @@
 //
 //   - the mesh imports through the engine's importer, in metres with +Y up: its bounding box
 //     matches the declared Size and the kind's height range (a centimetre or Z-up export fails),
-//     and no node carries a scale (TRS or matrix) or, in a skinned file, a root rotation;
+//     and no node carries a scale (TRS or matrix), mirrors (a negative-determinant matrix) or,
+//     in a skinned file, rotates above the skeleton;
 //   - the pivot convention: the middle of the base (BaseCentre), a named point at ground level
 //     inside the footprint (BaseAnchor, a station's bullwheel axis) or a point at the top inside
 //     the footprint (TopAnchor, a carrier hanging from its grip);
@@ -31,8 +32,9 @@
 //     a map embedded in the model file (a data: URI, a buffer view, any .glb image) fails,
 //     because it can be neither budgeted nor licensed;
 //   - a licence register entry on the allowlist for every file the part consists of; under a
-//     per-asset root (KESTREL: Models/, Materials/) the entry must name the file or its own
-//     asset folder, so a top-level catch-all never vouches for a dropped-in third-party file.
+//     per-asset root (KESTREL: Models/) the entry must name the file or its own asset folder,
+//     and under a per-file root (KESTREL: Materials/, one flat folder of shared maps) the file
+//     itself, so no catch-all vouches for a dropped-in third-party file.
 //
 // Every problem is a failure with a sentence that names the file, the measured value and the
 // limit; nothing is a warning. The game owns the rules and the register (ADR 0027); this file
@@ -71,12 +73,14 @@ namespace OloEngine::AssetValidation
     // The project's licence register: the allowlist and the longest-prefix path entries. The
     // pre-commit check (scripts/check_kestrel_licence_register.py) applies the same rules: a
     // licence is allowlisted when it states Commercial: true and its Id names no non-commercial
-    // (NC) licence; a file under a PerAssetRoots directory needs an entry for itself or its folder.
+    // (NC) licence; a file under a PerAssetRoots directory needs an entry for itself or its folder,
+    // and one under a PerFileRoots directory an entry naming the file.
     struct LicenceRegister
     {
         TArray<FString> Allowlist;
         TArray<LicenceEntry> Entries;
         TArray<FString> PerAssetRoots; // e.g. "Models/": each asset folder below needs its own entry
+        TArray<FString> PerFileRoots;  // e.g. "Materials/": each file below needs its own entry
 
         // The entry with the longest Path covering `relative` (a generic path under the asset
         // root), or nullptr.

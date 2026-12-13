@@ -53,9 +53,11 @@ what the engine sees. Each check fails with the file, the measured value and the
 
 - **Scale and up axis.** The bounding box matches the spec's `Size` within 10 % plus 5 cm, its
   height is in the kind's range, and no glTF node carries an unapplied scale, whether as TRS
-  `scale` or inside a `matrix`. A centimetre export or a Z-up export fails. A skinned mesh is
-  measured in its bind pose, which ignores node transforms, so the node checks are what catch a
-  scaled skeleton or a Z-up rig turned upright by a rotated root node.
+  `scale` or inside a `matrix`, and no node matrix mirrors (negative determinant). A centimetre
+  export or a Z-up export fails. A skinned mesh is measured in its bind pose, which ignores node
+  transforms, so the node checks are what catch a scaled skeleton or a Z-up rig turned upright
+  above its skeleton: in a skinned file no non-joint node (a wrapper, the armature, the mesh
+  node) and no skeleton root may rotate; joints below the root keep their bind-pose rotations.
 - **Pivot.** `BaseCentre`: origin at the middle of the footprint, base at ground level (a
   footing may go `MaxBelowGround` deeper). `BaseAnchor`: base at ground, origin inside the
   footprint at the point the README names (a station's bullwheel axis). `TopAnchor`: origin at
@@ -118,9 +120,13 @@ the two cannot disagree:
   match wins. Third-party entries name the `Notice` file beside the content and, when the
   licence needs attribution, the `Credit`: the Subjects of their `Attributions` entries.
 - Every `Attributions` entry must be credited by at least one asset entry.
-- `PerAssetRoots: [Models/, Materials/]`: below these, no catch-all vouches for a file. Each
-  asset folder (or file) has its own entry, so a downloaded model dropped into a new folder fails
-  both checks until someone registers it under its real licence.
+- `PerAssetRoots: [Models/]`: below it, no catch-all vouches for a file. Each asset folder (or
+  file) has its own entry, so a downloaded model dropped into a new folder fails both checks
+  until someone registers it under its real licence.
+- `PerFileRoots: [Materials/]`: the material library is one flat folder of shared maps, so a
+  folder entry would vouch for any texture dropped into it. Every file there has an entry naming
+  it, so a new library map from `build_materials.py` needs its entry in the same commit (the hook
+  fails the commit until it has one).
 
 `scripts/check_kestrel_licence_register.py` checks the index on every commit that touches the
 project's assets (and in CI's pre-commit job), after running its own broken fixtures. The engine
@@ -131,8 +137,12 @@ validator reads the same file with the same longest-prefix and per-asset rules.
 A generator killed mid-publish (Blender crash, a killed process, power loss) leaves
 `<asset folder>/.kestrel-publish/` behind. The next run of any generator for that folder rolls it
 back first: each file the transaction had replaced gets its previous copy, a file it had added
-is deleted, and the run says so on stderr. A folder whose recorded publisher is still running is
-left alone, and the second run stops with its PID. The unit tests are
+is deleted, and the run says so on stderr. The directory is created by renaming a finished claim
+into place, so it never exists without its `owner.json` (PID and the process's start time). A
+transaction whose owner still runs (same PID, same start time; a reused PID does not count) is
+left alone, and the second run stops with its PID. A rollback is itself claimed by renaming the
+directory first, so two runs never roll back together, and one a killed run had begun is
+finished by the next. The unit tests are
 `Tools/ArtPipeline/test_kestrel_publish.py` (pre-commit `kestrel-publish-tests`).
 
 ## Shared textures and the project root
