@@ -57,7 +57,7 @@ much. The order is the order they are checked:
 
 | kind | refused when |
 |---|---|
-| land | the corridor leaves the parcel, the resort has no rights there, it overlaps a building, or the line leaves the readable ground (the construction transaction's checks) |
+| land | the corridor leaves the parcel, the resort has no rights there, it lies on more than one grading or clearing, it overlaps a building, or the line leaves the readable ground (the construction transaction's checks) |
 | line (`Shape`) | the line is shorter than one span, a pinned tower is off the line or out of order, or its corridor is narrower than the type's `CorridorHalfWidthMetres` |
 | gradient | the top station is lower than the bottom one; a surface lift's ground is steeper than `MaxGradientPercent` over a 10 m baseline; an aerial lift's line, or one of its spans, climbs more steeply |
 | span | a stretch longer than `MaxSpanMetres` has nowhere a tower may stand, or a pinned tower cannot stand where it was put |
@@ -123,8 +123,11 @@ The build mode's tool (`LiftTool.cs`): **L** picks the next unlocked lift type (
 last, the tool is put away), as does the build menu's Lifts tab. A click places the bottom station; the
 line then follows the cursor, the native preview (`Construction_GetLiftQuote`, the command's own
 validation with a preview terrain read) places the towers, and the status line shows the stats and
-either "Valid" or the refusal with its kind. A second click on a valid line submits `Kestrel.BuildLift`;
-an invalid one is never sent. **Shift+click** fixes the top station instead; then each Shift+click pins a
+either "Valid" or the refusal with its kind ("Land: The footprint leaves the construction parcel."). The
+tool asks for a new quote only when the line, its pins, the raise or the type change, before a click
+submits, and every 30 frames otherwise, since the engineering samples the whole line.
+`KestrelLiftTool.APreviewQuoteOfALongLineIsRecorded` records the time of one quote of a 3 km double chair.
+A second click on a valid line submits `Kestrel.BuildLift`; an invalid one is never sent. **Shift+click** fixes the top station instead; then each Shift+click pins a
 tower where the cursor meets the line (up to four), and a plain click builds. **]** and **[** raise
 and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the last pin, then the fixed top station, then
 the bottom station; **Escape** puts the tool away. The preview and the built lift are drawn as stand-in

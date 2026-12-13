@@ -89,11 +89,12 @@ namespace Kestrel::LiftLine
     {
         None,
         Shape,     // the line itself: too short, a pinned tower off the line
-        Land,      // the line leaves the readable ground
+        Land,      // off the parcel or the readable ground, no rights, over a building
         Gradient,  // too steep for the type
         Span,      // a stretch longer than the type's span with nowhere for a tower
         Clearance, // no tower height keeps the rope's clearance
         Crossing,  // another lift's envelope is too close
+        Cost,      // the ledger cannot pay (the construction transaction's check)
     };
 
     [[nodiscard]] std::string_view RefusalName(Refusal refusal);

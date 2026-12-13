@@ -499,10 +499,18 @@ namespace Kestrel::Construction
         // The order of the checks is the order of their refusals.
         Verdict QuoteRecord(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote)
         {
+            // A lift's refusal also names its kind (#1741): land, rights and
+            // footprint refusals are land, the ledger's is cost.
+            const auto lift = [&](LiftLine::Refusal kind, Verdict verdict)
+            {
+                if (!verdict.Accepted && request.Kind == Kind::Lift && quote.LiftRefusal == LiftLine::Refusal::None)
+                    quote.LiftRefusal = kind;
+                return verdict;
+            };
             if (const auto verdict = CheckUses(site, id, request.Uses); !verdict.Accepted)
                 return verdict;
             if (site.RightHolder != kBook.Owner)
-                return Verdict::Refuse("The resort has no construction rights on this parcel.");
+                return lift(LiftLine::Refusal::Land, Verdict::Refuse("The resort has no construction rights on this parcel."));
             const ContentDefinition& definition = *request.Definition;
             // The pinned content scheme is the one this definition came from.
             if (const auto content = Content::ForScene(scene))
@@ -524,11 +532,11 @@ namespace Kestrel::Construction
             GroundSample ground;
             const FootprintQuery query{ &quote.Shape, anchor, request.Kind == Kind::Building, id };
             if (const auto verdict = SampleFootprint(scene, site, query, ground, quote.Read); !verdict.Accepted)
-                return verdict;
+                return lift(LiftLine::Refusal::Land, verdict);
             if (ground.Grades.Num() > 1)
-                return Verdict::Refuse("The footprint lies on more than one grading.");
+                return lift(LiftLine::Refusal::Land, Verdict::Refuse("The footprint lies on more than one grading."));
             if (ground.Clears.Num() > 1)
-                return Verdict::Refuse("The footprint lies in more than one forest clearing.");
+                return lift(LiftLine::Refusal::Land, Verdict::Refuse("The footprint lies in more than one forest clearing."));
             quote.Required = { request.Uses.Support, ground.Grades.IsEmpty() ? 0 : ground.Grades[0], ground.Clears.IsEmpty() ? 0 : ground.Clears[0] };
             if (!quote.AdoptRequiredUses)
             {
@@ -572,12 +580,12 @@ namespace Kestrel::Construction
                 return Verdict::Refuse(Named("This {} is too large to price.", request.Kind));
             quote.Cost = *cost;
             if (const auto verdict = CheckCash(scene, quote.Cost); !verdict.Accepted)
-                return verdict;
+                return lift(LiftLine::Refusal::Cost, verdict);
             for (const Record& record : site.Records)
             {
                 if (record.Present && record.Id != id && record.Parcel == site.Parcel && Conflicts(request.Kind, record.Kind) &&
                     Shape::Overlaps(quote.Shape, record.Shape))
-                    return Verdict::Refuse(ConflictReason(record.Kind));
+                    return lift(LiftLine::Refusal::Land, Verdict::Refuse(ConflictReason(record.Kind)));
             }
             return Verdict::Accept();
         }

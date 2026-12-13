@@ -637,9 +637,9 @@ namespace Kestrel::Tests
             auto camera = scene->CreateEntity("Camera");
             camera.AddComponent<CameraComponent>().Primary = true;
             camera.GetComponent<TransformComponent>().Translation.z = static_cast<f32>(speed) * 70.0f;
-            Apply(*scene, C::kPlace, Square(*scene, C::Kind::Grade, "kestrel.work.grade", 60, 60, 10, 1.5f));                       // 1
-            Apply(*scene, C::kPlace, Square(*scene, C::Kind::Clear, "kestrel.work.clear", 160, 60, 10));                            // 2
-            Apply(*scene, C::kPlace, Shaped(*scene, C::Kind::Trail, "kestrel.work.trail", { { 200, 120 }, { 200, 220 } }, 3.0f));   // 3
+            Apply(*scene, C::kPlace, Square(*scene, C::Kind::Grade, "kestrel.work.grade", 60, 60, 10, 1.5f));                                // 1
+            Apply(*scene, C::kPlace, Square(*scene, C::Kind::Clear, "kestrel.work.clear", 160, 60, 10));                                     // 2
+            Apply(*scene, C::kPlace, Shaped(*scene, C::Kind::Trail, "kestrel.work.trail", { { 200, 120 }, { 200, 220 } }, 3.0f));            // 3
             Apply(*scene, C::kPlace, Shaped(*scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 120, 120 }, { 120, 220 } }, kLiftCorridor)); // 4
             auto hut = Request(60.0f);
             hut.Points[0].y = 60.0f;

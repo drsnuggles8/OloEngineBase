@@ -245,8 +245,22 @@ namespace Kestrel::LiftTool
             }
             else
             {
-                // A refused line still says how long it would be.
+                // A line refused before its towers could be placed still says how
+                // long it would be, and shows its two stations, so the tool can draw
+                // where it was refused.
                 *length = horizontal;
+                const auto groundBottom = Construction::GroundHeight(*scene, bottom);
+                const auto groundTop = Construction::GroundHeight(*scene, top);
+                if (groundBottom && groundTop && horizontal > 0.0f)
+                {
+                    LiftLine::Layout stations;
+                    stations.Bottom = glm::dvec2(bottom);
+                    stations.Top = glm::dvec2(top);
+                    stations.Horizontal = horizontal;
+                    stations.Supports.Add({ 0.0, *groundBottom, geometry->StationRopeHeight, false });
+                    stations.Supports.Add({ static_cast<f64>(horizontal), *groundTop, geometry->StationRopeHeight, false });
+                    LastPreview() = { std::move(stations), true };
+                }
             }
             if (!quote.Verdict.Accepted)
                 return ScriptEngine::CreateString(quote.Verdict.Reason.c_str());

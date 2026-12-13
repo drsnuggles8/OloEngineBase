@@ -29,8 +29,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <iostream>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <initializer_list>
 #include <span>
@@ -84,7 +87,8 @@ namespace Kestrel::Tests
                 }
             }
             std::ofstream file(path, std::ios::binary);
-            file << "P5\n" << kResolution << ' ' << kResolution << "\n65535\n";
+            file << "P5\n"
+                 << kResolution << ' ' << kResolution << "\n65535\n";
             file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
             return path;
         }
@@ -108,10 +112,12 @@ namespace Kestrel::Tests
 
         // A construction site in 1960 (every 1950s lift type researched) on the test
         // mountain or the flat parcel, with `capital` whole units to spend.
-        KestrelConstructionComponent& StartSite(Scene& scene, bool mountain, u32 capital = 5'000'000)
+        KestrelConstructionComponent& StartSite(Scene& scene, bool mountain, u32 capital = 5'000'000, f32 flatSize = 256.0f)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             auto& surface = terrain.AddComponent<TerrainComponent>();
+            surface.m_WorldSizeX = flatSize;
+            surface.m_WorldSizeZ = flatSize;
             if (mountain)
             {
                 surface.m_HeightmapPath = WriteMountain().string();
@@ -287,10 +293,10 @@ namespace Kestrel::Tests
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 80, 60 }, { 118, 70 } }), LL::Refusal::Crossing,
                       "two surface lifts cannot cross");
         // Land: off the parcel, and through a building.
-        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 40, 10 }, { 40, 300 } }), LL::Refusal::None,
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 40, 10 }, { 40, 300 } }), LL::Refusal::Land,
                       "leaves the construction parcel");
         Apply(*m_Scene, C::kPlace, Request(140.0f, "kestrel.building.hut"));
-        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 140, 10 }, { 140, 200 } }), LL::Refusal::None,
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 140, 10 }, { 140, 200 } }), LL::Refusal::Land,
                       "overlaps an existing building");
         // The line itself: a pinned tower off the line between the stations.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 10 }, { 65, 100 }, { 60, 246 } }), LL::Refusal::Shape,
@@ -302,7 +308,7 @@ namespace Kestrel::Tests
         poor->SetRenderingEnabled(false);
         poor->PinGameContent();
         StartSite(*poor, false, 80'000);
-        ExpectRefusal(*poor, Line(*poor, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 230 } }), LL::Refusal::None, "Insufficient funds");
+        ExpectRefusal(*poor, Line(*poor, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 230 } }), LL::Refusal::Cost, "Insufficient funds");
     }
 
     // Acceptance (AUD-23): a crossing is allowed when the 3D clearance check
@@ -424,7 +430,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(second.Bottom, built.Top + 1);
         EXPECT_EQ(second.Segment, built.Segment + 1);
         const auto nodes = network->GetNodes().size();
-        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 100, 20 }, { 100, 400 } }), LL::Refusal::None,
+        ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 100, 20 }, { 100, 400 } }), LL::Refusal::Land,
                       "leaves the construction parcel");
         EXPECT_EQ(N::Find(*m_Scene)->GetNodes().size(), nodes);
     }
@@ -454,6 +460,29 @@ namespace Kestrel::Tests
         EXPECT_TRUE(LiftTool::FindBuilt(*restored, built.Record).has_value());
     }
 
+    // The preview runs the command's whole validation, engineering included. A 3 km
+    // double chair on an 8 km flat parcel, quoted as the tool does: the time is
+    // recorded as evidence (the tool re-quotes only when its line changes), not
+    // asserted.
+    TEST_F(KestrelLiftTool, APreviewQuoteOfALongLineIsRecorded)
+    {
+        StartSite(*m_Scene, false, 5'000'000, 8192.0f);
+        const auto command = Line(*m_Scene, "kestrel.lift.double_chair", { { 100, 100 }, { 100, 3100 } });
+        constexpr int kQuotes = 5;
+        const auto start = std::chrono::steady_clock::now();
+        u32 towers = 0;
+        for (int i = 0; i < kQuotes; ++i)
+        {
+            const auto quote = C::QuotePlacement(*m_Scene, command);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            towers = quote.Line->TowerCount();
+        }
+        const f64 milliseconds = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - start).count() / kQuotes;
+        EXPECT_GE(towers, 3000u / 220u) << "a tower at most every 220 m";
+        RecordProperty("quote_ms_3km_double_chair", std::format("{:.2f}", milliseconds));
+        std::cout << "[KestrelLiftTool] Quote of a 3 km double chair with " << towers << " towers: " << milliseconds << " ms\n";
+    }
+
 #if OLO_ENABLE_CSHARP_SCRIPTING
     using KestrelLiftToolScript = KestrelScriptTest;
     // The C# build tool previews a line through the native quote and submits
@@ -467,7 +496,7 @@ namespace Kestrel::Tests
         bool threw = false;
         (void)checks.InvokeMethod(nullptr, method, nullptr, &threw);
         ASSERT_FALSE(threw);
-        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u) << "the valid line only: the invalid one was never sent";
         EXPECT_TRUE(C::Find(*m_Scene)->Records.IsEmpty()) << "the tool submits; only the command point builds";
         RunFrames(1, 0.0f);
         ASSERT_EQ(C::Find(*m_Scene)->Records.Num(), 1);

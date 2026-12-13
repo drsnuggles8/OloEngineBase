@@ -51,7 +51,7 @@ namespace Kestrel
         private const int MaxPins = 4;
         private const float MaxMargin = 30.0f;
         // The refusal kinds, value for value Kestrel::LiftLine::Refusal.
-        private static readonly string[] s_RefusalKinds = { "", "Line", "Land", "Gradient", "Span", "Clearance", "Crossing" };
+        private static readonly string[] s_RefusalKinds = { "", "Line", "Land", "Gradient", "Span", "Clearance", "Crossing", "Cost" };
 
         private readonly IBuildAvailability m_Availability;
         private LiftTypeDefinition[] m_Types = Array.Empty<LiftTypeDefinition>();
@@ -65,6 +65,23 @@ namespace Kestrel
         private readonly List<float> m_Pins = new List<float>();
         private float m_Margin;
         private readonly List<Entity> m_Ghosts = new List<Entity>();
+
+        // The last native quote and what it was asked for. The engineering samples the whole line and
+        // bisects each tower's height, so the tool asks again only when the line, its pins, the raise
+        // or the type change, a click is about to submit it, or RequoteFrames have passed (the world
+        // around the line may have changed).
+        private const int RequoteFrames = 30;
+        private struct Quote
+        {
+            public string Refusal;
+            public long Cost;
+            public float HalfWidth, Length, Rise, Least;
+            public int Capacity, Towers, Kind;
+            public ulong Terrain, Forest;
+        }
+        private Quote m_Quote;
+        private string m_QuotedFor;
+        private int m_FramesSinceQuote;
 
         public LiftTool(IBuildAvailability availability)
         {
@@ -146,6 +163,7 @@ namespace Kestrel
             m_HasTop = false;
             m_Pins.Clear();
             m_Margin = 0;
+            m_QuotedFor = null;
             HideGhosts();
         }
 
@@ -210,14 +228,12 @@ namespace Kestrel
 
             Vector3 top = m_HasTop ? m_Top : hit.Value;
 
-            float[] pins = new float[MaxPins];
-            for (int i = 0; i < m_Pins.Count; ++i)
-                pins[i] = m_Pins[i];
-            string refusal = InternalCalls.Construction_GetLiftQuote(type.Reference, m_Bottom.X, m_Bottom.Z, top.X, top.Z, m_Margin, pins[0], pins[1],
-                                                                     pins[2], pins[3], m_Pins.Count, out long cost, out float halfWidth,
-                                                                     out float length, out float rise, out int capacity, out int towers,
-                                                                     out float least, out int kind, out ulong terrain, out ulong forest);
-            ShowGhosts(worldOrigin, refusal == null);
+            Quote quote = QuoteLine(type, top, worldOrigin, click);
+            string refusal = quote.Refusal;
+            long cost = quote.Cost;
+            float halfWidth = quote.HalfWidth, length = quote.Length, rise = quote.Rise, least = quote.Least;
+            int capacity = quote.Capacity, towers = quote.Towers, kind = quote.Kind;
+            ulong terrain = quote.Terrain, forest = quote.Forest;
 
             if (click && refusal == null && !requestPending)
             {
@@ -226,6 +242,7 @@ namespace Kestrel
                 m_HasBottom = false;
                 m_HasTop = false;
                 m_Pins.Clear();
+                m_QuotedFor = null;
                 HideGhosts();
             }
 
@@ -236,6 +253,26 @@ namespace Kestrel
                 return $"{stats}   |   Valid: click to build";
             string label = kind > 0 && kind < s_RefusalKinds.Length ? s_RefusalKinds[kind] + ": " : "";
             return $"{stats}   |   {label}{refusal}";
+        }
+
+        private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)
+        {
+            string key = $"{type.Reference}|{m_Bottom.X:F2},{m_Bottom.Z:F2}|{top.X:F2},{top.Z:F2}|{string.Join(",", m_Pins)}|{m_Margin}";
+            if (!fresh && key == m_QuotedFor && ++m_FramesSinceQuote < RequoteFrames)
+                return m_Quote;
+            float[] pins = new float[MaxPins];
+            for (int i = 0; i < m_Pins.Count; ++i)
+                pins[i] = m_Pins[i];
+            var quote = new Quote();
+            quote.Refusal = InternalCalls.Construction_GetLiftQuote(type.Reference, m_Bottom.X, m_Bottom.Z, top.X, top.Z, m_Margin, pins[0], pins[1],
+                                                                    pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.HalfWidth,
+                                                                    out quote.Length, out quote.Rise, out quote.Capacity, out quote.Towers,
+                                                                    out quote.Least, out quote.Kind, out quote.Terrain, out quote.Forest);
+            m_Quote = quote;
+            m_QuotedFor = key;
+            m_FramesSinceQuote = 0;
+            ShowGhosts(worldOrigin, quote.Refusal == null);
+            return quote;
         }
 
         // Pins a tower where the cursor meets the fixed line: its distance from the bottom station

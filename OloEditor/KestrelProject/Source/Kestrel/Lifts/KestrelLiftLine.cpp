@@ -195,6 +195,8 @@ namespace Kestrel::LiftLine
                 return "clearance";
             case Refusal::Crossing:
                 return "crossing";
+            case Refusal::Cost:
+                return "cost";
         }
         return "unknown";
     }

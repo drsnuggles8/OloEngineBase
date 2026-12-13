@@ -369,10 +369,14 @@ namespace Kestrel
                                                               out _, out _, out _, out _);
             Require(refusal != null && refusal.Contains("leaves the construction parcel"), refusal ?? "a line off the parcel was accepted");
 
-            // Two clicks: the bottom station, then the top station, which builds.
+            // Two clicks: the bottom station, then the top station, which builds. A click on a line the
+            // module refuses sends nothing and says why, with the refusal's kind.
             Vector3 origin = ConstructionCommands.WorldOrigin;
             tool.Update(new Vector3(60, 0, 20), origin, true, false, false, out CommandReceipt? none, out _);
             Require(!none.HasValue, "the first click places the bottom station only");
+            string invalid = tool.Update(new Vector3(60, 0, 400), origin, true, false, false, out CommandReceipt? refused, out _);
+            Require(!refused.HasValue && invalid.Contains("Land: The footprint leaves the construction parcel"),
+                    $"a click on an invalid line submits nothing and shows the reason: {invalid}");
             string status = tool.Update(new Vector3(60, 0, 220), origin, true, false, false, out CommandReceipt? receipt, out string completion);
             Require(receipt.HasValue && receipt.Value.Accepted && GameCommands.GetStatus(receipt.Value.Id) == CommandStatus.Queued,
                     receipt.HasValue ? receipt.Value.Reason ?? status : status);
