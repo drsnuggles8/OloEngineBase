@@ -288,7 +288,10 @@ namespace OloEngine
             return false;
         try
         {
-            out.LayerBuffer = StorageBuffer::Create(static_cast<u32>(bytes), kLayerBinding, StorageBufferUsage::DynamicDraw);
+            // The immutable group tables of a large forest together exceed
+            // Vulkan's whole frame arena. Upload into the persistent SSBO in
+            // command order, including when a rebuild spans multiple frames.
+            out.LayerBuffer = StorageBuffer::Create(static_cast<u32>(bytes), kLayerBinding, StorageBufferUsage::StreamCommandOrdered);
         }
         catch (const std::exception& error)
         {
@@ -738,6 +741,8 @@ namespace OloEngine
         out.GroupsVisible = header.GroupsVisible;
         out.Visible = header.VisibleCount;
         out.Reserved = header.ReserveCursor;
+        out.ListDemand = header.ListDemand;
+        out.MeshDemand = header.MeshDemand;
         out.Submitted = card ? card->InstanceCount : std::min(header.VisibleCount, header.OutputCapacity);
         out.MeshSubmitted = mesh ? mesh->InstanceCount : 0u;
         if (!view.Dispatched)
