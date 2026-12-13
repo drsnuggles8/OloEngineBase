@@ -45,6 +45,9 @@ namespace Kestrel
 
         private Entity m_Terrain, m_Ghost;
         private UITextComponent m_Status;
+        private UITextComponent m_Controls;
+        private string m_OrdinaryControls;
+        private bool m_TrailControls;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         private string m_LastStatus;
@@ -119,6 +122,8 @@ namespace Kestrel
                 GroundTop = GroundTop
             }, Vector2.Zero, height, 0, 1.0f, 600);
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
+            m_Controls = FindEntityByName("Build Controls")?.GetComponent<UITextComponent>();
+            m_OrdinaryControls = m_Controls?.Text;
             m_Catalog.Load();
             LogCatalogProblem();
         }
@@ -217,6 +222,15 @@ namespace Kestrel
             {
                 m_Status.Text = status;
                 m_LastStatus = status;
+            }
+            if (m_Controls != null && m_TrailControls != m_Trail.Active)
+            {
+                m_TrailControls = m_Trail.Active;
+                m_Controls.Text = m_TrailControls
+                    ? "Click add   ·   Tab select   ·   Shift-click move   ·   Delete remove   ·   [ ] width\n" +
+                      "F2 name   ·   R rating   ·   Enter confirm   ·   Esc cancel\n" +
+                      "Snap the first or last point to a junction to branch or rejoin."
+                    : m_OrdinaryControls;
             }
 
             if (!naming && !NamingTrail)

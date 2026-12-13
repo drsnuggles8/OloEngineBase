@@ -48,6 +48,10 @@ namespace Kestrel
 
         private static void CheckTrail()
         {
+            bool held = false;
+            Require(TrailTool.Pressed(ref held, true, true) && !TrailTool.Pressed(ref held, true, true) &&
+                    !TrailTool.Pressed(ref held, false, false) && TrailTool.Pressed(ref held, false, true),
+                    "one letter per held key, and a short tap between ticks still counts");
             Require(Marshal.SizeOf<TrailTool.Command>() == 384, "native trail payload size");
             var sketch = new TrailTool();
             sketch.Place(new Vector3(1, 0, 3), 9, false);

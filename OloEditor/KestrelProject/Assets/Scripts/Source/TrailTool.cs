@@ -60,6 +60,7 @@ namespace Kestrel
         private string m_Problem, m_Refusal, m_Assessed;
         private Command m_Quote;
         private int m_Age;
+        private readonly bool[] m_Held = new bool[(int)KeyCode.F2 + 1];
         private const int RefreshTicks = 15;
         public ulong Rating { get; private set; }
         public bool Active { get; private set; }
@@ -70,6 +71,7 @@ namespace Kestrel
         {
             Cancel();
             Active = true;
+            Array.Clear(m_Held, 0, m_Held.Length);
             m_Name = "New piste";
             m_Age = RefreshTicks;
             m_Problem = GameContent.UnavailableReason;
@@ -184,7 +186,17 @@ namespace Kestrel
                                                   out command.ForestSource, out assessed);
         }
 
-        private static bool Press(KeyCode key) => Input.IsKeyJustPressed(key);
+        // A held key can appear both in the event latch and in the next
+        // polled frame. Accept one transition, retaining taps between ticks.
+        internal static bool Pressed(ref bool held, bool down, bool latched)
+        {
+            bool fire = !held && (down || latched);
+            held = down;
+            return fire;
+        }
+
+        private bool Press(KeyCode key) =>
+            Pressed(ref m_Held[(int)key], Input.IsKeyDown(key), Input.IsKeyJustPressed(key));
 
         private void EditName()
         {
@@ -249,6 +261,8 @@ namespace Kestrel
             {
                 m_TitleKey = titleKey;
                 string point = $"Point {m_Selected + 1}/{m_Line.Count}   {m_TitleKey.Width} m";
+                if (Selected?.Join > 0 && (m_Selected == 0 || m_Selected + 1 == m_Line.Count))
+                    point += $"   Joined #{Selected.Join}";
                 if (snap != 0)
                     point += $"   Snap #{snap}";
                 m_Title = $"{m_Name}   {point}   Advertise {m_Region} {m_Label}";
@@ -288,7 +302,7 @@ namespace Kestrel
             {
                 Point p = m_Line[i];
                 var center = p.Position + localOffset;
-                Box(used++, center, new Vector3(3, 5, 3), Vector3.Zero, i == m_Selected ? active : color);
+                Box(used++, center, new Vector3(4, 8, 4), Vector3.Zero, i == m_Selected ? active : color);
                 if (i == 0)
                     continue;
                 Point prev = m_Line[i - 1];
@@ -304,7 +318,7 @@ namespace Kestrel
                     float horizontal = (float)Math.Sqrt(span.X * span.X + span.Z * span.Z);
                     float length = (float)Math.Sqrt(horizontal * horizontal + span.Y * span.Y);
                     var rotation = new Vector3(-(float)Math.Atan2(span.Y, horizontal), (float)Math.Atan2(span.X, span.Z), 0);
-                    Box(used++, end + span * -0.5f, new Vector3(0.9f, 1.4f, length), rotation, color);
+                    Box(used++, end + span * -0.5f, new Vector3(1.8f, 2.5f, length), rotation, color);
                 }
             }
             if (cursor.HasValue)
