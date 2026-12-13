@@ -119,6 +119,16 @@ reference whose resolved, canonical path stays inside the model's own folder (th
 Build Game stages a referenced map at its normalised project path, so packages keep the library
 once, not per model.
 
+## Measured times
+
+Measured on 2026-12-13 on the dev box (Debug editor and test binary, OpenGL):
+
+| loop | time |
+|---|---|
+| a generator change to a validated asset in the editor | **7 s**: the generator 5 s (Blender start-up 4 s, the build 0.8 s), the editor's hot reload 5 s after the edit, the validator 2 s more |
+| cold KESTREL import in a fresh worktree (no `Assets/cache`), the showcase scene with all 22 models | **7 s** from launch to the last model loaded; 5 s warm |
+| the material library | 48 s to rebuild all eleven sets |
+
 ## Where it runs
 
 | check | local | CI |
