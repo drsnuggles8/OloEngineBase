@@ -198,7 +198,10 @@ namespace OloEngine::Tests
                         "  AssetDirectory: \"Assets\"\n"
                         "  ScriptModulePath: \"\"\n";
             }
+            m_PreviousProject = Project::GetActive();
+            m_PreviousManager = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
             ASSERT_TRUE(Project::Load(projectFile)) << "Project::Load failed for " << m_TempDir.string();
+            m_ReplacedProject = true;
 
             m_AssetManager = Ref<EditorAssetManager>::Create();
             m_AssetManager->Initialize(/*startFileWatcher=*/false);
@@ -209,6 +212,10 @@ namespace OloEngine::Tests
         {
             RendererAttachedTest::TearDown();
             m_AssetManager.Reset();
+            // Project owns the last reference. Shutdown writes the registry,
+            // so release it while the temporary project and directory exist.
+            if (m_ReplacedProject)
+                Project::RestoreActive(m_PreviousProject, m_PreviousManager);
             std::error_code ec;
             fs::remove_all(m_TempDir, ec);
         }
@@ -314,6 +321,9 @@ namespace OloEngine::Tests
         }
 
         Ref<EditorAssetManager> m_AssetManager;
+        Ref<Project> m_PreviousProject;
+        Ref<AssetManagerBase> m_PreviousManager;
+        bool m_ReplacedProject = false;
         fs::path m_TempDir;
         Ref<MeshSource> m_SubjectMeshSource;
         LODGroup m_SharedGroup;
