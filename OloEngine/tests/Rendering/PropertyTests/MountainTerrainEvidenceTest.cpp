@@ -3,6 +3,7 @@
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
+#include "MountainEvidence.h"
 #include "../../TestOptions.h"
 #include "OloEngine/Math/Math.h"
 
@@ -20,7 +21,6 @@
 
 #include <gtest/gtest.h>
 #include <glm/gtc/constants.hpp>
-#include <stb_image/stb_image_write.h>
 
 #include <algorithm>
 #include <array>
@@ -40,33 +40,8 @@ namespace OloEngine::Tests
         constexpr u32 kWidth = 1920;
         constexpr u32 kHeight = 1080;
 
-        const char* PathName(RenderingPath path)
-        {
-            switch (path)
-            {
-                case RenderingPath::Forward:
-                    return "Forward";
-                case RenderingPath::ForwardPlus:
-                    return "ForwardPlus";
-                case RenderingPath::Deferred:
-                    return "Deferred";
-                default:
-                    return "Unknown";
-            }
-        }
-
-        u32 ChangedPixels(const std::vector<u8>& before, const std::vector<u8>& after)
-        {
-            u32 changed = 0;
-            for (sizet i = 0; i < before.size(); i += 4)
-                for (u32 c = 0; c < 3; ++c)
-                    if (std::abs(static_cast<int>(before[i + c]) - after[i + c]) > 12)
-                    {
-                        ++changed;
-                        break;
-                    }
-            return changed;
-        }
+        using MountainEvidence::ChangedPixels;
+        using MountainEvidence::PathName;
     } // namespace
 
     class MountainTerrainEvidence : public RendererAttachedTest, public ::testing::WithParamInterface<RenderingPath>
@@ -103,14 +78,8 @@ namespace OloEngine::Tests
             ASSERT_EQ(w, kWidth);
             ASSERT_EQ(h, kHeight);
             ASSERT_EQ(image.size(), kWidth * kHeight * 4u);
-            const auto dir = std::filesystem::path("assets/tests/visual");
-            std::filesystem::create_directories(dir);
             const auto name = TestRenderBackend::EvidenceName("Mountain") + PathName(GetParam()) + "_" + angle;
-            ::stbi_flip_vertically_on_write(0);
-            constexpr i32 rowBytes = kWidth * 4;
-            ASSERT_NE(::stbi_write_png((dir / (name + ".png")).string().c_str(), kWidth, kHeight, 4,
-                                       image.data() + (kHeight - 1) * rowBytes, -rowBytes),
-                      0);
+            MountainEvidence::WriteFrame(name, image, w, h, Renderer3D::GetRenderScale());
         }
 
         void FarView(const std::string& variant)
