@@ -2273,6 +2273,7 @@ namespace OloEngine
     {
         return m_RequestedTerrain != &terrainData || m_RequestedMaterial != material ||
                m_RequestedHeightRevision != terrainData.GetHeightRevision() ||
+               m_RequestedClearingRevision != terrainData.GetClearingRevision() ||
                m_RequestedSplatmapRevision != (material ? material->GetSplatmapRevision() : 0u) ||
                !Math::BitwiseEqual(m_RequestedTerrainSize, glm::vec3(worldSizeX, worldSizeZ, heightScale));
     }
@@ -2283,6 +2284,9 @@ namespace OloEngine
         m_RequestedTerrain = &terrainData;
         m_RequestedMaterial = material;
         m_RequestedHeightRevision = terrainData.GetHeightRevision();
+        m_RequestedClearingRevision = terrainData.GetClearingRevision();
+        const auto& recipe = terrainData.GetRecipe();
+        m_CasterDistance = recipe && recipe->Forest ? recipe->Forest->CasterDistance : 0.0f;
         m_RequestedSplatmapRevision = material ? material->GetSplatmapRevision() : 0u;
         m_RequestedTerrainSize = glm::vec3(worldSizeX, worldSizeZ, heightScale);
     }
@@ -2299,7 +2303,10 @@ namespace OloEngine
         // A changed height field is already visible on the terrain. Commit its
         // roots in this frame; holding old Y coordinates would detach plants.
         // Cold generation has no complete previous canopy to retain.
-        if (LowLevelTasks::FScheduler::Get().GetNumWorkers() == 0 || GetTotalInstanceCount() == 0 || !sameTerrain)
+        // Publish a committed corridor with its new roots and canopy in one
+        // physical frame, even when it supersedes an in-flight layer edit.
+        if (LowLevelTasks::FScheduler::Get().GetNumWorkers() == 0 || GetTotalInstanceCount() == 0 || !sameTerrain ||
+            m_RequestedTerrain != &terrainData || m_RequestedClearingRevision != terrainData.GetClearingRevision())
         {
             GenerateInstances(layers, terrainData, material, worldSizeX, worldSizeZ, heightScale);
             return;
@@ -2318,7 +2325,7 @@ namespace OloEngine
             layer.ThicknessTexture.Reset();
         }
         next.Input->Heights = heights;
-        next.Input->Masks = FoliagePlacement::SnapshotMasks(material);
+        next.Input->Masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
         // A GPU mirror synchronization may itself advance the height revision.
         RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
         next.Input->Resolution = terrainData.GetResolution();
@@ -2688,6 +2695,7 @@ namespace OloEngine
         // GetNormalAt cost (each calls SyncFromGPU).
         const TArray<f32>& heights = terrainData.GetHeightData();
         const u32 heightResolution = terrainData.GetResolution();
+        const auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
         finishStage(m_RebuildTimings.TerrainSnapshotMs);
 
         TArray<FoliagePlacement::Placement> placements;
@@ -2717,7 +2725,7 @@ namespace OloEngine
             const auto spec = PrepareLayerRenderData(renderData, layer);
             stageStart = std::chrono::steady_clock::now();
             FoliagePlacement::GenerateLayer(layer, static_cast<u32>(layerIdx), heights, heightResolution,
-                                            material, worldSizeX, worldSizeZ, heightScale, placements);
+                                            masks, worldSizeX, worldSizeZ, heightScale, placements);
             finishStage(m_RebuildTimings.PlacementMs);
 
             m_Canonical->Registry.BeginLayer(static_cast<u32>(layerIdx), layer,
@@ -2802,8 +2810,15 @@ namespace OloEngine
             (void)Tasks::Launch("RetireSynchronousFoliageGeneration", [retired = std::move(retiredCanonical)]() {}, Tasks::ETaskPriority::BackgroundNormal);
     }
 
+    void FoliageRenderer::PrepareCanopy(const TerrainData& terrain, const TArray<Ref<TerrainTile>>& tiles)
+    {
+        m_Canopy.Update(m_PublishedRebuildSerial, terrain, m_PublishedTerrainSize, m_PublishedLayers,
+                        m_Canonical->Registry.GetRecords(), tiles);
+    }
+
     void FoliageRenderer::ClearInstances()
     {
+        m_Canopy = {};
         if (GetTotalInstanceCount() != 0u)
             Renderer3D::InvalidateWorldTemporalHistories();
         CancelRebuild();
@@ -3041,6 +3056,7 @@ namespace OloEngine
         };
         const u64 generation = m_Canonical->Registry.GetGeneration();
         mix(&generation, sizeof(generation));
+        mix(&m_CasterDistance, sizeof(m_CasterDistance));
         mix(&m_TerrainTransform, sizeof(m_TerrainTransform));
         for (const auto& layer : m_Layers)
         {
@@ -3298,8 +3314,9 @@ namespace OloEngine
                 ApplyFoliageInteraction(foliageUBOData, layer.InteractionResponse);
                 if (impostor)
                 {
-                    foliageUBOData.ViewDistance = draw.ViewDistance;
-                    foliageUBOData.FadeStart = draw.FadeStart;
+                    const bool shorter = m_CasterDistance > 0.0f && m_CasterDistance < draw.ViewDistance;
+                    foliageUBOData.ViewDistance = shorter ? m_CasterDistance : draw.ViewDistance;
+                    foliageUBOData.FadeStart = shorter ? std::min(draw.FadeStart, 0.8f * m_CasterDistance) : draw.FadeStart;
                     foliageUBOData.ImpostorParams0 = glm::vec4(layer.Impostor.FramesPerAxis, layer.Impostor.Hemi ? 1.0f : 0.0f, layer.ImpostorStartDistance, layer.ImpostorTransitionBand);
                     foliageUBOData.ImpostorParams1 = glm::vec4(1.0f, layer.Impostor.Radius, 0.5f, 0.0f);
                     HeapBinding::BindTextureOrOffset(ShaderBindingLayout::TEX_DIFFUSE, layer.Impostor.Albedo->GetRHIHandle(), RHI::HeapSlotLifetime::Persistent);
@@ -3906,17 +3923,21 @@ namespace OloEngine
     {
         m_Culler.SetDebugOutputCapacity(entries);
     }
+    bool FoliageRenderer::IsCullViewActive(u32 layerIndex, u32 slot) const
+    {
+        return layerIndex < static_cast<u32>(m_Layers.Num()) && slot < FoliageGPUCuller::kViewSlotCount &&
+               m_Layers[layerIndex].CullViews[slot].Active;
+    }
+
     bool FoliageRenderer::ReadbackCull(u32 layerIndex, FoliageGPUCuller::ViewSlot slot,
                                        FoliageGPUCuller::Readback& out) const
     {
         out = {};
-        if (layerIndex >= m_Layers.Num())
+        if (!IsCullViewActive(layerIndex, static_cast<u32>(slot)))
             return false;
 
         const auto& layer = m_Layers[layerIndex];
         const auto& view = layer.CullViews[static_cast<u32>(slot)];
-        if (!view.Active)
-            return false;
 
         return m_Culler.ReadbackResult(layer.CullLayer, view.Resources, out);
     }
@@ -4168,6 +4189,8 @@ namespace OloEngine
 
             FoliageGPUCuller::ViewInputs layerInputs = inputs;
             layerInputs.MaxDistance = layer.ViewDistance;
+            if (slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main) && m_CasterDistance > 0.0f)
+                layerInputs.MaxDistance = std::min(layerInputs.MaxDistance, m_CasterDistance);
 
             // Every draw of a layer carries the same hand-over band.
             // A cards-only view (#1580) needs no mesh region: its mesh parts are

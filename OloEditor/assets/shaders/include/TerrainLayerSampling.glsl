@@ -236,9 +236,20 @@ void oloTerrainBlendLayers(OloTerrainLayerCoords c, vec3 worldNormal, float view
 // The macro map, applied to the surface the layer blend or the virtual-texture
 // resolve produced. Does nothing — to the bit — when the terrain has none:
 // u_TerrainMacroParams.x is a UBO value, so the branch is uniform over the draw.
-void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, inout vec3 albedo, inout float roughness)
+void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, inout vec3 albedo, inout float roughness)
 {
-    if (u_TerrainMacroParams.x > 0.5)
+    // Negative mode is a generated canopy. Its premultiplied mip chain
+    // preserves small crowns and clearings as the ground footprint grows.
+    // The horizon has no individual trees and always uses the full field.
+    if (u_TerrainMacroParams.x < -0.5)
+    {
+        vec4 forest = textureGrad(u_TerrainMacroMap, c.P.Top, c.TopDx, c.TopDy);
+        float fade = max(u_TerrainMacroParams.w,
+                         smoothstep(u_TerrainMacroParams.y, u_TerrainMacroParams.z, viewDistance));
+        albedo = albedo * (1.0 - forest.a * fade) + forest.rgb * fade;
+        roughness = mix(roughness, 0.87, forest.a * fade);
+    }
+    else if (u_TerrainMacroParams.x > 0.5)
     {
         // The macro map covers the terrain's own [0,1] UV once.
         vec4 macro = textureGrad(u_TerrainMacroMap, c.P.Top, c.TopDx, c.TopDy);

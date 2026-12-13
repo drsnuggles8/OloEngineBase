@@ -63,7 +63,7 @@ def read_run(directory):
             if entry["gpuFrameId"] in complete:
                 raise ValueError(f"duplicate pass frame in {directory}")
             current = {}
-            complete[entry["gpuFrameId"]] = (camera, current)
+            complete[entry["gpuFrameId"]] = (camera, entry["index"], current)
             for name, group in grouped.items():
                 if all(t["status"] == "valid" for t in group):
                     current[name] = sum(duration(t["gpuMs"]) for t in group)
@@ -144,7 +144,7 @@ def forest_report(folder):
     print("### Forest GPU milliseconds at native 1920 × 1080")
     print()
     print("Each frame includes view culling, the foliage depth and colour passes, CSM culling and all casters.")
-    print("Add the positive part of the paired change in median terrain colour cost for canopy shading.")
+    print("Each sample includes the positive change in terrain colour at the matching control frame index.")
     print()
     print("| pose | pair | frames | CSM casters median | canopy increment | median | p95 | frame delta |")
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
@@ -152,13 +152,21 @@ def forest_report(folder):
     required = ("FoliageCull", "FoliagePrepassPass", "FoliagePass", "ShadowPass/Csm/FoliageCull", casters)
     for pose in POSES:
         for i, (base, forest) in enumerate(pairs):
-            color = (pose, "ScenePass/Color")
-            extra = max(0, forest["passes"][color] - base["passes"][color])
-            samples = sorted(sum(row[name] for name in required) + extra
-                             for camera, row in forest["complete"]
-                             if camera == pose and all(name in row for name in required))
+            color = "ScenePass/Color"
+            controls = {index: row[color] for camera, index, row in base["complete"]
+                        if camera == pose and color in row}
+            samples = []
+            increments = []
+            for camera, index, row in forest["complete"]:
+                if camera != pose or index not in controls or color not in row:
+                    continue
+                if all(name in row for name in required):
+                    increments.append(max(0, row[color] - controls[index]))
+                    samples.append(sum(row[name] for name in required) + increments[-1])
+            samples.sort()
             if len(samples) < 100:
                 raise ValueError(f"incomplete foliage timings for {pose} pair {i}, {len(samples)} samples")
+            extra = median(increments)
             shadow = forest["passes"][pose, casters]
             delta = forest["gpu"][pose] - base["gpu"][pose]
             print(f"| {pose} | {i} | {len(samples)} | {shadow:.3f} | {extra:.3f} | "

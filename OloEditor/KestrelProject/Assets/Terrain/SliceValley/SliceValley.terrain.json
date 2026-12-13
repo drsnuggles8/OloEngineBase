@@ -45,7 +45,13 @@
   "Terrain": {
     "Heightmap": "SliceValley_Height.png",
     "BaseElevationMetres": 800.0,
-    "HeightScaleMetres": 1500.0
+    "HeightScaleMetres": 1500.0,
+    "Forest": {
+      "Seed": 1734,
+      "PatchMetres": 340,
+      "CasterDistance": 155,
+      "Openings": [[5000, 5000, 36], [4520, 4280, 145], [4580, 4140, 180], [5790, 5220, 90], [5930, 5240, 135]]
+    }
   },
   "AuthoredChanges": []
 }

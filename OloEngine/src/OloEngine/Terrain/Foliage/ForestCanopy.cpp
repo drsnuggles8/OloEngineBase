@@ -1,0 +1,211 @@
+#include "OloEnginePCH.h"
+#include "ForestCanopy.h"
+
+#include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+#include "OloEngine/Terrain/TerrainTile.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace OloEngine
+{
+    namespace
+    {
+        constexpr f32 kCrownRadiusRatio = 0.31f;
+
+        ForestImage EmptyImage(u32 size)
+        {
+            ForestImage image;
+            if (size > 0 && size <= 4096)
+            {
+                image.Size = size;
+                image.Pixels.Init(0, size * size * 4);
+            }
+            return image;
+        }
+
+        void Store(u8* pixel, glm::vec3 color, f32 cover)
+        {
+            const glm::vec4 value{ color * cover, cover };
+            for (i32 channel = 0; channel < 4; ++channel)
+                pixel[channel] = std::isfinite(value[channel])
+                                     ? static_cast<u8>(255.0f * std::clamp(value[channel], 0.0f, 1.0f) + 0.5f)
+                                     : 0;
+        }
+
+        Ref<Texture2D> Upload(ForestImage image)
+        {
+            if (image.Pixels.IsEmpty())
+                return {};
+            TextureSpecification spec;
+            spec.Width = spec.Height = image.Size;
+            spec.Format = ImageFormat::RGBA8;
+            spec.GenerateMips = true;
+            auto texture = Texture2D::Create(spec);
+            if (!texture || !texture->TrySetData(image.Pixels.GetData(), static_cast<u32>(image.Pixels.Num())))
+            {
+                OLO_CORE_ERROR("Canopy texture upload failed at {} x {}", image.Size, image.Size);
+                return {};
+            }
+            RenderCommand::SetTextureWrap(texture->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
+            return texture;
+        }
+    } // namespace
+
+    ForestImage ForestImage::FromTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
+                                       const TArray<FoliageInstanceRecord>& trees,
+                                       std::span<const ForestCorridor> clearings)
+    {
+        auto image = EmptyImage(size);
+        if (!image.Size || !std::isfinite(extent.x) || !std::isfinite(extent.y) || !(extent.x > 0.0f && extent.y > 0.0f))
+            return {};
+        const auto step = extent / static_cast<f32>(size);
+        if (!(step.x > 0.0f && step.y > 0.0f))
+            return {};
+        const auto texel = [step, size](glm::vec2 p)
+        {
+            return glm::ivec2(glm::clamp(p / step, glm::vec2(0), glm::vec2(size - 1)));
+        };
+        for (const auto& tree : trees)
+        {
+            const auto root = glm::vec2(tree.m_Position.x, tree.m_Position.z);
+            const f32 radius = kCrownRadiusRatio * tree.m_Scale * tree.m_Height;
+            if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(root.x) || !std::isfinite(root.y) ||
+                tree.m_LayerIndex >= static_cast<u32>(layers.Num()) || IsForestCleared(clearings, root))
+                continue;
+            const auto& layer = layers[tree.m_LayerIndex];
+            const auto lo = texel(root - radius);
+            const auto hi = texel(root + radius);
+            for (i32 y = lo.y; y <= hi.y; ++y)
+                for (i32 x = lo.x; x <= hi.x; ++x)
+                {
+                    const auto point = (glm::vec2(x, y) + 0.5f) * step;
+                    const f32 d = glm::distance(point, root) / radius;
+                    if (d >= 1.0f || IsForestCleared(clearings, point))
+                        continue;
+                    auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
+                    const f32 cover = 1.0f - glm::smoothstep(0.55f, 1.0f, d);
+                    if (cover * 255.0f > pixel[3])
+                        Store(pixel, layer.BaseColor * (1.15f - 0.55f * d), cover);
+                }
+        }
+        return image;
+    }
+
+    ForestImage ForestImage::FromHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
+                                         const TArray<FoliageLayer>& layers, const ForestMask& mask,
+                                         std::span<const ForestCorridor> clearings)
+    {
+        auto image = EmptyImage(size);
+        const auto& heights = tile.GetHeightData();
+        const auto resolution = tile.GetResolution();
+        if (!image.Size || resolution < 2 || heights.IsEmpty())
+            return {};
+        for (u32 z = 0; z < size; ++z)
+            for (u32 x = 0; x < size; ++x)
+            {
+                const auto uv = (glm::vec2(x, z) + 0.5f) / static_cast<f32>(size);
+                const auto point = origin + uv * glm::vec2(dimensions);
+                const f32 weight = mask.Weight(point);
+                if (weight <= 0.0f || IsForestCleared(clearings, point))
+                    continue;
+                const f32 height = TerrainData::SampleHeight(heights, resolution, uv.x, uv.y);
+                const auto normal = TerrainData::SampleNormal(heights, resolution, uv.x, uv.y, dimensions.x, dimensions.y, dimensions.z);
+                glm::vec3 color(0);
+                f32 area = 0.0f;
+                for (const auto& layer : layers)
+                {
+                    if (!layer.Enabled || !(layer.Density > 0.0f))
+                        continue;
+                    const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
+                    const f32 r = kCrownRadiusRatio * 0.25f * (layer.MinHeight + layer.MaxHeight) * (layer.MinScale + layer.MaxScale);
+                    // Integral of the soft disc above is about 1.92 r².
+                    const f32 contribution = weight * habitat * layer.Density * 1.92f * r * r;
+                    area += contribution;
+                    color += layer.BaseColor * contribution;
+                }
+                // Independent overlapping crowns cover a fraction 1-exp(-area).
+                if (area > 0.0f)
+                    Store(image.Pixels.GetData() + (z * size + x) * 4, color * (0.86f / area), 1.0f - std::exp(-area));
+            }
+        return image;
+    }
+
+    void ForestCanopy::Update(u64 generation, const TerrainData& terrain, glm::vec3 dimensions,
+                              const TArray<FoliageLayer>& layers, const TArray<FoliageInstanceRecord>& trees,
+                              const TArray<Ref<TerrainTile>>& tiles)
+    {
+        const auto& recipe = terrain.GetRecipe();
+        if (!recipe || !recipe->Forest || layers.IsEmpty())
+        {
+            m_Maps.clear();
+            return;
+        }
+        const auto clearings = terrain.GetForestClearings();
+        if (generation == m_Generation && m_RetryIn && --m_RetryIn)
+            return;
+        if (generation != m_Generation || !m_Maps.contains(&terrain))
+        {
+            // Interior construction changes only the central map. Keep all
+            // horizon uploads unless either projection crosses the rim, the
+            // habitat changes, or a grade might have moved a shared post.
+            const bool exterior = std::ranges::any_of(clearings, [dimensions](const ForestCorridor& cut)
+                                                      {
+                const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
+                const auto hi = glm::max(cut.From, cut.To) + 0.5f * cut.Width;
+                return lo.x < 0 || lo.y < 0 || hi.x > dimensions.x || hi.y > dimensions.y; });
+            if (!m_Maps.contains(&terrain) || exterior || m_ClearsHorizon || m_HeightRevision != terrain.GetHeightRevision() ||
+                !Math::BitwiseEqual(m_Dimensions, dimensions) || !(layers == m_Layers))
+                m_Maps.clear();
+            m_Maps.erase(&terrain);
+            m_Layers = layers;
+            m_Dimensions = dimensions;
+            m_HeightRevision = terrain.GetHeightRevision();
+            m_ClearsHorizon = exterior;
+            m_Generation = generation;
+            m_RetryIn = 0;
+            m_Start = m_End = 0.0f;
+            for (const auto& layer : layers)
+            {
+                if (layer.Enabled && layer.Density > 0.0f && layer.ViewDistance > m_End)
+                {
+                    m_Start = std::max(0.0f, layer.FadeStartDistance);
+                    m_End = layer.ViewDistance;
+                }
+            }
+            m_End = std::max(m_End, m_Start + 1.0f);
+            if (auto map = Upload(ForestImage::FromTrees(2048, glm::vec2(dimensions), layers, trees, clearings)))
+                m_Maps.emplace(&terrain, std::move(map));
+            else
+            {
+                m_RetryIn = 120;
+                return;
+            }
+        }
+        for (const auto& tile : tiles)
+        {
+            const auto data = tile->GetTerrainData();
+            if (data && !m_Maps.contains(data.get()))
+            {
+                const auto origin = glm::vec2(tile->WorldOrigin.x, tile->WorldOrigin.z);
+                if (auto map = Upload(ForestImage::FromHabitat(256, *data, origin, dimensions,
+                                                               layers, *recipe->Forest, clearings)))
+                    m_Maps.emplace(data.get(), std::move(map));
+                else
+                {
+                    m_RetryIn = 120;
+                    return;
+                }
+            }
+        }
+    }
+
+    Ref<Texture2D> ForestCanopy::Find(const TerrainData* tile) const
+    {
+        if (const auto it = m_Maps.find(tile); it != m_Maps.end())
+            return it->second;
+        return {};
+    }
+} // namespace OloEngine

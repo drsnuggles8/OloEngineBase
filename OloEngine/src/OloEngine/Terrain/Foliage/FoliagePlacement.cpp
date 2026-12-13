@@ -362,9 +362,16 @@ namespace OloEngine::FoliagePlacement
                              normalizedHeight, upDot);
     }
 
-    MaskSnapshot SnapshotMasks(const TerrainMaterial* material)
+    MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain)
     {
         MaskSnapshot snapshot;
+        if (terrain)
+        {
+            if (const auto& recipe = terrain->GetRecipe())
+                snapshot.Forest = recipe->Forest;
+            for (const auto& corridor : terrain->GetForestClearings())
+                snapshot.Clearings.Add(corridor);
+        }
         if (material && material->HasCPUSplatmaps())
         {
             snapshot.Resolution = material->GetSplatmapResolution();
@@ -489,6 +496,13 @@ namespace OloEngine::FoliagePlacement
                     if (rules.m_ClumpStrength > 0.0f)
                         suitability *= glm::mix(1.0f, clump, rules.m_ClumpStrength);
                 }
+
+                const glm::vec2 root{ worldX, worldZ };
+                if (masks.Forest)
+                    suitability *= masks.Forest->Weight(root);
+                if (!masks.Clearings.IsEmpty() &&
+                    IsForestCleared({ masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) }, root))
+                    continue;
 
                 if (suitability < 1.0f)
                 {

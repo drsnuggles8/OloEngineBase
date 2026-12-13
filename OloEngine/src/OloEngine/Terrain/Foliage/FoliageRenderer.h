@@ -9,6 +9,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "OloEngine/Terrain/Foliage/FoliageGeneration.h"
+#include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
 #include "OloEngine/Renderer/Model.h"
@@ -598,6 +599,11 @@ namespace OloEngine
         {
             return m_Rebuild.has_value();
         }
+        void PrepareCanopy(const TerrainData& terrain, const TArray<Ref<TerrainTile>>& tiles);
+        [[nodiscard]] const ForestCanopy& GetCanopy() const
+        {
+            return m_Canopy;
+        }
         [[nodiscard]] u64 GetPublishedRebuildSerial() const
         {
             return m_PublishedRebuildSerial;
@@ -827,6 +833,7 @@ namespace OloEngine
 
         // Read one layer's cull result back to the CPU. STALLS -- see
         // FoliageGPUCuller::Readback. False when that slot has no live cull.
+        [[nodiscard]] bool IsCullViewActive(u32 layerIndex, u32 slot) const;
         [[nodiscard]] bool ReadbackCull(u32 layerIndex, FoliageGPUCuller::ViewSlot slot,
                                         FoliageGPUCuller::Readback& out) const;
 
@@ -1118,6 +1125,9 @@ namespace OloEngine
         // requested snapshot, so unchanged input does not cancel a running task.
         const TerrainData* m_RequestedTerrain = nullptr;
         const TerrainMaterial* m_RequestedMaterial = nullptr;
+        ForestCanopy m_Canopy;
+        u64 m_RequestedClearingRevision = 0;
+        f32 m_CasterDistance = 0.0f;
         u64 m_RequestedHeightRevision = 0;
         u64 m_RequestedSplatmapRevision = 0;
         glm::vec3 m_RequestedTerrainSize{ 0.0f };

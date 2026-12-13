@@ -463,7 +463,7 @@ void main()
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before the brush overlay, snow and weather — the same place
     // Terrain_PBR applies it.
-    oloTerrainApplyMacroMap(layerCoords, albedo, roughness);
+    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), albedo, roughness);
 
     // Brush preview overlay (editor).
     if (v_BrushParams.x > 0.5)

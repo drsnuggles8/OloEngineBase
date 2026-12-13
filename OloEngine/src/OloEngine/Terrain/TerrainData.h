@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Asset/Asset.h"
+#include "OloEngine/Terrain/Foliage/Forest.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Texture.h"
@@ -24,6 +25,7 @@ namespace OloEngine
         std::filesystem::path HorizonDirectory;
         i32 Radius = 0;
         u32 TileResolution = 65;
+        std::optional<ForestMask> Forest{};
 
         [[nodiscard]] static std::optional<TerrainRecipe> Read(const std::filesystem::path& file);
         [[nodiscard]] static std::optional<TerrainRecipe> Parse(std::istream& input, const std::filesystem::path& directory);
@@ -47,6 +49,18 @@ namespace OloEngine
         [[nodiscard]] const std::optional<TerrainRecipe>& GetRecipe() const
         {
             return m_Recipe;
+        }
+
+        // Supply all segments after a commit, undo or load. An empty set
+        // restores the authored forest. No view or GPU is needed.
+        [[nodiscard]] bool SetForestClearings(std::span<const ForestCorridor> corridors);
+        [[nodiscard]] std::span<const ForestCorridor> GetForestClearings() const
+        {
+            return { m_Clearings.GetData(), static_cast<sizet>(m_Clearings.Num()) };
+        }
+        [[nodiscard]] u64 GetClearingRevision() const
+        {
+            return m_ClearingRevision;
         }
 
         // Normalised row-major replacement samples. Call Scene::EditTerrainHeights
@@ -222,6 +236,8 @@ namespace OloEngine
 
       private:
         std::optional<TerrainRecipe> m_Recipe;
+        TArray<ForestCorridor> m_Clearings;
+        u64 m_ClearingRevision = 0;
         u32 m_Resolution = 0; // Heightmap is m_Resolution × m_Resolution
         // Mutable because SyncFromGPU() refreshes them from a const read
         // accessor — see the sync-point comment above.
