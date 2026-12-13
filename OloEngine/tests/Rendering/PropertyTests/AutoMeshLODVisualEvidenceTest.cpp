@@ -58,6 +58,7 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -1165,10 +1166,20 @@ namespace OloEngine::Tests
         std::error_code ec;
         fs::copy_file(shipped, copy, fs::copy_options::overwrite_existing, ec);
         ASSERT_FALSE(ec) << ec.message();
+        // The glTF names an external atlas relative to the model. A lone
+        // copy still imports the geometry, but every material load fails.
+        fs::path const atlas = "Textures/colormap-car.png";
+        fs::create_directories((copy.parent_path() / atlas).parent_path(), ec);
+        ASSERT_FALSE(ec) << ec.message();
+        fs::copy_file(shipped.parent_path() / atlas, copy.parent_path() / atlas, fs::copy_options::overwrite_existing, ec);
+        ASSERT_FALSE(ec) << ec.message();
         MeshImportResult const imported = MeshImporterRegistry::Get().Import(copy);
         ASSERT_TRUE(imported.Succeeded()) << imported.Error;
         const MeshSource& source = *imported.Source;
         ASSERT_GT(source.GetSubmeshes().Num(), 1) << "the sedan is a multi-submesh model";
+        const auto materials = source.GetImportedMaterials();
+        ASSERT_TRUE(std::ranges::any_of(materials, [](const Ref<Material>& material)
+                                        { return material && material->GetAlbedoMap() && material->GetAlbedoMap()->IsLoaded(); }));
 
         // Islands of the source, keyed by exact (position, uv): a level's vertices are
         // copies of source vertices, so the key finds them again.
