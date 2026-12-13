@@ -14,7 +14,8 @@ field at true scale: metres across, metres up. KESTREL's slice mountain is the f
 | scale | same | `NormaliseElevation`: heights to [0, 1] over a stated `[base, base + HeightScale]` |
 | write | same | `WriteHeightmapPng16`: the 16-bit grey PNG `TerrainData::DecodeHeightmapFile` reads |
 
-A scene then uses it as any height-map terrain: `HeightmapPath` names the PNG, `WorldSizeX` and
+A scene can set `HeightmapPath` to the PNG or to a [multi-crop recipe](terrain-at-scale.md).
+`WorldSizeX` and
 `WorldSizeZ` are the box's extents, `HeightScale` is the range, and the entity's Y is the base
 elevation's place in the world (KESTREL puts Y = 0 at the base). See
 [procedural-terrain.md](procedural-terrain.md#terrain-from-files) for the rest of a file-built
@@ -33,7 +34,8 @@ ellipsoid at the box centre, east along +X and north along -Z (row 0 of the heig
 northern edge). The point is mapped back to latitude / longitude exactly (plane to ECEF to
 geodetic), so horizontal positions are right to millimetres. Heights are the DEM's own (GLO-30:
 metres above the EGM2008 geoid). The ellipsoid's fall below the plane, d^2 / 2R (about 2 m at 5 km,
-8 m at 10 km), is not applied: the game world is flat. Keep a box under a few tens of kilometres;
+8 m at 10 km), is omitted for gameplay. Horizon imports set `ApplyCurvature` to include the
+ellipsoid's signed offset along the tangent normal. Keep a flat box under a few tens of kilometres,
 the importer refuses anything over 200 km.
 
 **Resampling.** Catmull-Rom by default: it passes through every source post and is C1 between
@@ -46,8 +48,9 @@ that names the place.
 refused with the reason. Samples are read as metres: a file that declares a vertical unit other
 than metres, a vertical CRS not known to be in metres (EGM2008, EGM96, mean sea level and NAVD88 in
 metres are; NAVD88 in US survey feet is not), or a vertical mapping (`ScaleZ`, tiepoint Z) is
-refused, not converted. A file with no vertical keys, as GLO-30's, is read as metres. Mosaicking several tiles is not implemented: choose a box inside one 1°
-GLO-30 tile, or merge tiles first. A box across the antimeridian needs a raster that runs
+refused, not converted. A file with no vertical keys, as GLO-30's, is read as metres.
+`MosaicEast` joins adjacent grids with the same post spacing and latitude rows before
+interpolation. It rejects gaps, overlaps and misaligned posts. A box across the antimeridian needs a raster that runs
 continuously past 180° (a merged raster such as 179.9 to 180.1; no single 1° GLO-30 tile crosses
 it, and a global raster's -180 / 180 seam is not wrapped). `FromLatLonBox` reads east < west as
 such a box when it is narrower than 180°. It adds no detail finer than the source; erosion, noise

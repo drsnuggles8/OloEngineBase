@@ -29,6 +29,8 @@ tracks also untracks or retires-and-releases) and
   every allocation made on this thread while it lives; the innermost scope wins. The render
   graph opens one per executing pass, so lazily created pass resources are attributed with no
   code in the pass. The name must outlive the scope (a literal, or a name the owner holds).
+  Each reported owner and lifetime includes its GPU high-water mark, live and retiring
+  together. Do not add peaks across owners. Their busiest instants can differ.
 - **Capacity row.** An owner that knows what it holds versus what the last frame used
   registers a `RendererMemoryReporterHandle` (a member declared **last**, so it unregisters
   before what it reads is destroyed). Rows attribute bytes that are already in the totals;

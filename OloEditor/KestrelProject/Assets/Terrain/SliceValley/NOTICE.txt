@@ -1,7 +1,8 @@
-SliceValley_GLO30_Crop.tif and SliceValley_Height.png in this folder are third-party data under
+SliceValley_GLO30_Crop.tif, SliceValley_Height.png and Horizon/*.png are third-party data under
 their own licence, not under KESTREL's proprietary licence or the engine's BSD licence.
 
-Source: Copernicus DEM GLO-30 Public, tile Copernicus_DSM_COG_10_N47_00_E012_00_DEM.
+Source: Copernicus DEM GLO-30 Public, tiles Copernicus_DSM_COG_10_N47_00_E012_00_DEM
+and Copernicus_DSM_COG_10_N47_00_E013_00_DEM.
 Licence: "Licence for Copernicus DEM instance COP-DEM-GLO-30-F Global 30m Full, Free & Open"
 https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf
 
@@ -10,7 +11,7 @@ Article 6(a):
 
 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 
-SliceValley_Height.png is adapted from it (reprojected, resampled, rescaled). Notice required by
+SliceValley_Height.png and Horizon/*.png are adapted elevations. Notice required by
 Article 6(b):
 
 produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved

@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/TerrainTile.h"
+#include "OloEngine/Math/Math.h"
 
 namespace OloEngine
 {
@@ -18,6 +19,71 @@ namespace OloEngine
         m_TerrainData = TerrainData::FromCPUHeights(resolution, std::move(heights));
         TileResolution = resolution;
         return true;
+    }
+
+    bool TerrainTile::LoadHorizon(const std::string& path, u32 expectedResolution)
+    {
+        if (!LoadFromFile(path))
+            return false;
+        if (TileResolution != expectedResolution)
+        {
+            OLO_CORE_ERROR("Horizon tile '{}' has {} posts per side, expected {}", path, TileResolution, expectedResolution);
+            return false;
+        }
+        for (auto& sample : m_TerrainData->GetHeightData())
+            sample = 4.0f * sample - 1.0f;
+        return true;
+    }
+
+    bool TerrainTile::MatchCentreBorder(const TerrainData& centre)
+    {
+        if (!m_TerrainData || !centre.HasCurrentCPUHeights() || centre.GetResolution() < 2 ||
+            GridX < -1 || GridX > 1 || GridZ < -1 || GridZ > 1 || (GridX == 0 && GridZ == 0))
+            return false;
+        // Axis parallel to the shared edge spans the whole tile. The
+        // perpendicular axis contributes just its endpoint. The four
+        // diagonal tiles share a corner too.
+        auto& heights = m_TerrainData->GetHeightData();
+        const u32 last = m_TerrainData->GetResolution() - 1;
+        if (last == 0)
+            return false;
+        const f32 step = 1.0f / static_cast<f32>(last);
+        bool changed = false;
+        if (GridX == 0 || GridZ == 0)
+        {
+            const auto& samples = centre.GetHeightData();
+            const u32 n = centre.GetResolution();
+            changed = static_cast<u32>(m_CentreEdge.Num()) != n;
+            m_CentreEdge.SetNum(static_cast<i32>(n));
+            for (u32 i = 0; i < n; ++i)
+            {
+                const u32 col = GridX == 0 ? i : (GridX > 0 ? n - 1 : 0);
+                const u32 row = GridZ == 0 ? i : (GridZ > 0 ? n - 1 : 0);
+                const f32 h = samples[row * n + col] * HeightScale;
+                changed = changed || !Math::BitwiseEqual(m_CentreEdge[i], h);
+                m_CentreEdge[i] = h;
+            }
+        }
+        for (u32 z = GridZ < 0 ? last : 0; z <= (GridZ > 0 ? 0u : last); ++z)
+            for (u32 x = GridX < 0 ? last : 0; x <= (GridX > 0 ? 0u : last); ++x)
+            {
+                auto& edge = heights[z * (last + 1) + x];
+                const f32 height = centre.GetHeightAt(static_cast<f32>(GridX) + static_cast<f32>(x) * step,
+                                                      static_cast<f32>(GridZ) + static_cast<f32>(z) * step);
+                changed |= !Math::BitwiseEqual(edge, height);
+                edge = height;
+            }
+        return changed;
+    }
+
+    void TerrainTile::BuildHorizonResources()
+    {
+        m_Material = nullptr; // recompute the weight maps from the edited border
+        m_TerrainData->UploadToGPU();
+        m_ChunkManager = Ref<TerrainChunkManager>::Create();
+        m_ChunkManager->GenerateHorizonChunk(*m_TerrainData, { WorldSizeX, WorldSizeZ }, HeightScale,
+                                             { GridX, GridZ }, CentreEdgeMetres());
+        SetState(State::Ready);
     }
 
     void TerrainTile::CreateFlat(u32 resolution, f32 defaultHeight)
@@ -61,6 +127,7 @@ namespace OloEngine
 
         m_ChunkManager = nullptr;
         m_TerrainData = nullptr;
+        m_CentreEdge.Reset();
         m_Material = nullptr;
         SetState(State::Unloaded);
     }

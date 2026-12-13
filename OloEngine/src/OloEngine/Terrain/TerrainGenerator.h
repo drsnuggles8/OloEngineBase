@@ -5,6 +5,7 @@
 #include "OloEngine/Terrain/TerrainLayer.h"
 
 #include <array>
+#include <glm/glm.hpp>
 #include "OloEngine/Containers/Array.h"
 
 namespace OloEngine
@@ -173,6 +174,10 @@ namespace OloEngine
         static void GenerateSplatmap(TerrainMaterial& material, const TerrainData& data,
                                      const TArray<TerrainLayerRule>& rules, u32 splatmapResolution,
                                      f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+
+        // Refresh existing maps after a half-open height-sample edit.
+        static void RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
+                                          const TArray<TerrainLayerRule>& rules, glm::vec3 extent, glm::uvec4 bounds);
 
         // ── Pure helpers (unit-tested) ──────────────────────────────────────
 

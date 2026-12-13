@@ -16,4 +16,6 @@ void main()
                    oloTerrainDisplacedHeight(10.0, 2.0, 4.0, 0.5),
                    oloTerrainDisplacedHeight(10.0, 2.0, 4.0, 1.0),
                    oloTerrainDisplacedHeight(10.0, 0.0, 4.0, 0.0));
+    if (gl_FragCoord.x > 4.0)
+        o_Color.x = oloTerrainDisplacedHeight(4.0, 2.0, 10.0, -1.0);
 }

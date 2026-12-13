@@ -7,6 +7,7 @@
 #include "OloEngine/Threading/SharedMutex.h"
 
 #include <glm/glm.hpp>
+#include <optional>
 #include "OloEngine/Containers/String.h"
 #include <unordered_map>
 #include "OloEngine/Containers/Array.h"
@@ -15,6 +16,7 @@ namespace OloEngine
 {
     class Frustum;
     class TerrainMaterial;
+    struct TerrainLayerRule;
 
     // Key for the tile grid (hash-friendly pair of ints)
     struct TileCoord
@@ -65,6 +67,16 @@ namespace OloEngine
         // Pattern for tile filenames, %d/%d replaced by GridX/GridZ
         // e.g., "tile_%d_%d.raw"
         FString TileFilePattern = "tile_%d_%d.raw";
+
+        // Empty for a malformed pattern. Optional decimal field widths
+        // and zero padding are supported, e.g. tile_%03d_%03d.png.
+        // Only the two coordinate slots
+        // are substitutions. Never interpret a scene string as printf code.
+        [[nodiscard]] FString TilePath(i32 x, i32 z) const;
+
+        // Camera-centred streaming only. Visit concentric square rings,
+        // stopping at the first of the radius and the resident tile budget.
+        [[nodiscard]] std::optional<TileCoord> WindowOffset(u32 ordinal) const;
     };
 
     // Manages a grid of terrain tiles, streaming them in/out based on camera proximity.
@@ -93,6 +105,11 @@ namespace OloEngine
 
         void Initialize(const TerrainStreamerConfig& config);
 
+        // Finite recipe extent. The central field remains on the entity
+        // for gameplay, collision, picking and the adaptive material cache.
+        void InitializeHorizon(const Ref<TerrainData>& centre, glm::vec2 extent, f32 heightScale);
+        [[nodiscard]] bool MatchesHorizon(const Ref<TerrainData>& centre, glm::vec2 extent, f32 heightScale) const;
+
         // Call each frame with the camera position. Determines which tiles are needed,
         // queues loads for missing tiles, and evicts tiles over the budget.
         void Update(const glm::vec3& cameraPos, u64 frameNumber);
@@ -105,6 +122,7 @@ namespace OloEngine
 
         // Set shared material for all tiles
         void SetMaterial(const Ref<TerrainMaterial>& material);
+        void PrepareHorizonWeights(const TArray<TerrainLayerRule>& source);
 
         // Stitch edges between loaded neighboring tiles
         void StitchLoadedTiles();
@@ -123,9 +141,6 @@ namespace OloEngine
         void UnloadAll();
 
       private:
-        // Build the file path for a tile at the given grid coordinates
-        [[nodiscard]] FString BuildTilePath(i32 gridX, i32 gridZ) const;
-
         // Request async load for a tile
         void RequestTileLoad(i32 gridX, i32 gridZ);
 
@@ -133,6 +148,9 @@ namespace OloEngine
         void EvictOverBudget();
 
         TerrainStreamerConfig m_Config;
+        Ref<TerrainData> m_Centre;
+        glm::vec2 m_HorizonExtent{ 0.0f };
+        u64 m_CentreRevision = 0;
         Ref<TerrainMaterial> m_SharedMaterial;
 
         // All known tiles, keyed by grid coordinate
@@ -143,9 +161,10 @@ namespace OloEngine
         TArray<PendingLoad> m_PendingLoads;
 
         // Protects m_Tiles and m_SharedMaterial during async load completion.
-        // Reader/writer separation: GetReadyTiles / GetTile / GetLoadedTileCount /
-        // StitchLoadedTiles take shared locks; ProcessCompletedLoads / SetMaterial /
-        // EvictOverBudget / UnloadAll and the camera-tile scan in Update take exclusive locks.
+        // GetReadyTiles, GetTile and GetLoadedTileCount take shared locks.
+        // Publication, border changes, material changes and eviction take
+        // exclusive locks. A Ref extends lifetime, not the lock. Inspect
+        // mutable rendering resources only on the game thread.
         mutable FSharedMutex m_TileMutex;
 
         // Current frame number for LRU tracking of newly requested tiles
