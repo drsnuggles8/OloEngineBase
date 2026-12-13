@@ -32,8 +32,9 @@ def main() -> None:
           ViewDistance: 1350
           FadeStartDistance: 1120
           UseAuthoredMesh: true
-          MeshViewDistance: 820
-          MeshFadeStartDistance: 690
+          MeshViewDistance: 100
+          MeshFadeStartDistance: 70
+          UseImpostor: false
           WindStrength: 0
           BaseColor: [0.09, 0.26, 0.13]
 """
@@ -47,6 +48,11 @@ def main() -> None:
         "HeightScale: 1500": "HeightScale: 229.5",
         "VirtualTextureEnabled: true": "VirtualTextureEnabled: false",
         "OpeningCapital: 10000": "OpeningCapital: 50000",
+        "    TimeOfDayComponent:": "    TimeOfDayComponent:\n      TimeOfDayHours: 12\n      Paused: true",
+        "    KestrelConstructionComponent:": (
+            "    KestrelClockComponent:\n      DriveTimeOfDay: false\n      StartSpeed: 0\n"
+            "    KestrelConstructionComponent:"
+        ),
         "    KestrelGeoReferenceComponent:": forest + "    KestrelGeoReferenceComponent:",
     }
     for source, replacement in replacements.items():

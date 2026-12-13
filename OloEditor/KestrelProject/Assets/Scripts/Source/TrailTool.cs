@@ -314,12 +314,31 @@ namespace Kestrel
 
         private void Box(int index, Vector3 position, Vector3 size, Vector3 rotation, Vector4 color)
         {
-            if (index == m_Ghosts.Count)
+            if (index > m_Ghosts.Count)
+                return; // a previous request could not be queued
+            if (index == m_Ghosts.Count || !m_Ghosts[index].Box.IsValid)
             {
+                // CreateBuildBox queues the spawn. The returned ID is live to
+                // scripts immediately, but has no transform until the drain.
                 var box = Scene.CreateBuildBox("Trail preview", position, size, color, runtimeOwned: true);
-                m_Ghosts.Add((box, box.GetComponent<TransformComponent>(), box.GetComponent<MaterialComponent>()));
+                if (box != null)
+                {
+                    if (index == m_Ghosts.Count)
+                        m_Ghosts.Add((box, null, null));
+                    else
+                        m_Ghosts[index] = (box, null, null);
+                }
+                return;
             }
             var ghost = m_Ghosts[index];
+            if (ghost.Pose == null || ghost.Material == null)
+            {
+                ghost.Pose = ghost.Box.GetComponent<TransformComponent>();
+                ghost.Material = ghost.Box.GetComponent<MaterialComponent>();
+                if (ghost.Pose == null || ghost.Material == null)
+                    return;
+                m_Ghosts[index] = ghost;
+            }
             ghost.Box.Translation = position;
             ghost.Pose.Scale = size;
             ghost.Pose.Rotation = rotation;
