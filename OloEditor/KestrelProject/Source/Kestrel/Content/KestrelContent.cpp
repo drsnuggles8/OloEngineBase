@@ -82,6 +82,25 @@ namespace Kestrel::Content
             return schema;
         }
 
+        // A construction record of a kind other than a building or a lift (#1990):
+        // its price is BaseCost plus UnitCost for each whole unit of its size.
+        // The unit follows the kind: a metre of trail centre line, a cubic metre
+        // of ground moved by grading (cut plus fill), a square metre of forest
+        // cleared.
+        ContentTypeSchema Work()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kWork);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.work.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            schema.Fields.Add(F::Enum("Kind", { "Trail", "Grade", "Clear" }));
+            schema.Fields.Add(Price("BaseCost"));
+            schema.Fields.Add(Price("UnitCost"));
+            schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
+            return schema;
+        }
+
         ContentTypeSchema PisteRule()
         {
             ContentTypeSchema schema;
@@ -161,6 +180,7 @@ namespace Kestrel::Content
         TArray<ContentTypeSchema> schemas;
         schemas.Add(Building());
         schemas.Add(LiftType());
+        schemas.Add(Work());
         schemas.Add(PisteRule());
         schemas.Add(TechNode());
         schemas.Add(ClimateMonth());

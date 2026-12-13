@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(13);
+            hasher.WriteU32(14); // 14: generic construction records, the ledger's next asset ID (#1990)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -98,6 +98,7 @@ namespace Kestrel::Tests
             hasher.BeginSection("Kestrel.Ledger");
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
             hasher.WriteU32(ledger.FinancialYearStartMonth);
+            hasher.WriteU64(ledger.NextAssetId); // version 14
             hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));
             for (const Ledger::BookRecord& book : ledger.Books)
             {
@@ -275,7 +276,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v13@1a669dd204b2e551:07ccbce1c2ebb22d");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v14@b8e999b193adc57a:8bed17f0005b4a4a");
         RecordProperty("canonical_digest", golden.ToString());
     }
 
@@ -369,6 +370,14 @@ namespace Kestrel::Tests
         ASSERT_EQ(Ledger::RecordRevenue(*Ledger::Find(*m_Scene), kBook, { 1951, 3 }, Ledger::RevenueCategory::PassSales, 1),
                   Ledger::PostingError::None);
         EXPECT_NE(StateDigest::Compute(*m_Scene).Value, withBooks.Value) << "a posting of one minor unit must change the digest";
+
+        // #1990: the asset-id allocator is ledger state. One step of it, and
+        // nothing else, changes the digest.
+        const GameStateDigest posted = StateDigest::Compute(*m_Scene);
+        ++Ledger::Find(*m_Scene)->NextAssetId;
+        EXPECT_NE(StateDigest::Compute(*m_Scene).Value, posted.Value) << "the next fixed-asset ID must change the digest";
+        --Ledger::Find(*m_Scene)->NextAssetId;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene).Value, posted.Value);
 
         // The publisher's bookkeeping is not state.
         KestrelLedgerComponent& live = *Ledger::Find(*m_Scene);

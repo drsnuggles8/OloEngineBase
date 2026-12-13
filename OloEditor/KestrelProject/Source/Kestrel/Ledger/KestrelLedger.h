@@ -23,6 +23,7 @@
 #include "OloEngine/Core/Base.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -123,6 +124,13 @@ namespace Kestrel::Ledger
     [[nodiscard]] PostingError Capitalize(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId, Money cost,
                                           DepreciationPolicy policy = Tunables::kDefaultDepreciation,
                                           AssetService service = AssetService::InService);
+
+    // A fixed-asset id no asset of this ledger has had, or empty when the id space
+    // is exhausted. The next Capitalize with it registers the asset; an id that is
+    // allocated and then not capitalized is simply skipped. Every system that
+    // capitalizes assets takes its ids from here (#1990), so ids never collide
+    // across systems and roll back with the ledger they were drawn from.
+    [[nodiscard]] std::optional<u64> AllocateAssetId(KestrelLedgerComponent& ledger);
 
     // An asset awaiting its first opening begins monthly depreciation in the
     // opening month. A later reopening leaves its original schedule in place.

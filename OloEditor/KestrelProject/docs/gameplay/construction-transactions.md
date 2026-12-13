@@ -1,15 +1,17 @@
 # Construction transactions: commands, lifecycle and refusals
 
-Status: technical contract of the native module (#1850), implemented by PR #1978. It implements
-[AUD-01](construction.md#aud-01) as refined by [D-7](construction.md#d-7), [AUD-13](construction.md#aud-13)
-(revalidate at placement), [AUD-22](construction.md#aud-22) (the 100 % pre-opening refund default) and
-[D-3](construction.md#d-3) (terrain pinned at world start). It is not a design decision. Rates, costs and the
-test duration are **defaults under EXP-03** ([open questions](../OPEN_QUESTIONS.md)), not decisions; nothing
-here is human-validated. Code: `Source/Kestrel/Construction/` (`KestrelConstruction.h` is the API).
+Status: technical contract of the native module (#1850), implemented by PR #1978 for buildings and generalised to
+every construction record kind by #1990. It implements [AUD-01](construction.md#aud-01) as refined by
+[D-7](construction.md#d-7), [AUD-13](construction.md#aud-13) (revalidate at placement), [AUD-22](construction.md#aud-22)
+(the 100 % pre-opening refund default), [C-04](construction.md#c-04) (volume-priced grading) and
+[D-3](construction.md#d-3) (terrain pinned at world start). It is not a design decision. Rates, costs, the test
+duration, the overlap and dependency rules for each kind and the unit prices of works are **defaults under EXP-03**
+([open questions](../OPEN_QUESTIONS.md)), not decisions; nothing here is human-validated. Code:
+`Source/Kestrel/Construction/` (`KestrelConstruction.h` is the API).
 
-**Every construction change is one command that either commits its site change and its ledger postings
-together, or is refused with a reason and changes nothing.** C# and the UI submit commands and read state
-views; nothing outside the module writes a building.
+**Every construction change is one command that either commits its site change, its terrain and forest change and
+its ledger postings together, or is refused with a reason and changes nothing.** C# and the UI submit commands and
+read state views; nothing outside the module writes a construction record.
 
 ## The site
 
@@ -29,32 +31,86 @@ units on load ([D-8](economy.md#d-8)).
 A refund or recovery rate above 100 %, or a zero test duration, refuses every placement and lifecycle command on the site.
 The site pays from one ledger book (`kBook`, published in the `Kestrel.ConstructionSite` view).
 
+## Records
+
+Every construction is one **record** of one kind. The kind decides what definition prices it, the shape of its
+footprint, what it may not overlap and what it does to the ground; the lifecycle, payments, undo, redo,
+replacement and demolition are the same for every kind.
+
+| kind | definition | footprint | price | effect |
+|---|---|---|---|---|
+| building | `Building` | the definition's `Size` as a rectangle around one anchor point | `Cost` | none |
+| lift | `LiftType` | a corridor along a line of 2 to 16 points | `BaseCost` + `CostPerMetre` × metres of line | none |
+| trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` × metres of centre line | none |
+| grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` × cubic metres moved (cut plus fill) | a terrain delta |
+| clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` × square metres cleared | a forest delta |
+
+Sizes are rounded to the nearest whole unit before they are priced. A **corridor** is the area within its half
+width (at most 100 m) of a polyline; an **area** is a convex polygon of 3 to 16 points. Footprints are absolute
+X/Z coordinates, as authored.
+
+- A **terrain delta** is the CPU region delta [#1855](https://github.com/drsnuggles8/OloEngineBase/issues/1855)
+  amends in: one height offset per height-field sample of the parcel, over the sample rectangle the grading
+  covers, bringing every sample strictly inside the footprint to the target world height. The ground every
+  placement, foundation and undo reads is the authored height field plus the delta of every present grade. The
+  renderer, physics and terrain LODs do not read it yet; #1855 derives them from it.
+- A **forest delta** is the list of parcel samples strictly inside the footprint whose forest is cleared. The
+  forest is cleared where a present clear's delta says so (`Construction::IsForestCleared`); #1855 writes it to
+  the foliage exclusion channel.
+- **Asset ids** come from the ledger (`Ledger::AllocateAssetId`), so every system that capitalizes assets draws
+  from one id space that rolls back with the ledger draft it was taken from.
+
+### What may share ground
+
+Two present records of these kinds may not overlap: building with building, lift or trail; lift with lift (lift
+crossings wait for the conservative clearance check of [AUD-23](construction.md#aud-23), #1741); grade with grade;
+clear with clear. A trail may pass under a lift and join another trail. Footprints that only touch do not overlap;
+the test is exact geometry, not a bounding box.
+
+A record whose footprint lies on a present grade or clear **relies on it**: the placement must name that grade as
+its `TerrainSource` and that clear as its `ForestSource`, exactly, or it is refused with the reason ("The footprint
+lies on graded ground: the placement must name that grading."). A footprint on two gradings, or in two clearings,
+is refused. The preview quote says which records the footprint lies on, and the build tools send them. `Support`
+names any older present record the new one relies on. A grading may not move the ground under a present record it does not rely on,
+nor anywhere under a record a lift runs on: the lift runs as the line it registered, and the towers of #1741 will
+stand along that line, so the conservative rule is to remove the lift before grading under it.
+
 ## Commands
 
 | command | payload | what it does |
 |---|---|---|
-| `Kestrel.PlaceBuilding` | `PlacementCommand`: stable definition handle, X and Z, the quoted cost, the support, terrain and forest sources it relies on | quotes against the definition and the pinned terrain, reserves rights, land and footprint, capitalizes the cost and adds a red building |
-| `Kestrel.ModifyBuilding` | `PlacementCommand` with `Object` set | a paid replacement of an opened building: retires the old asset at the recovery rate and places the new design as a new asset |
-| `Kestrel.UndoConstruction` | `ObjectCommand` (0 = top of the undo stack) | before first opening only: reverses the capital expenditure at the refund rate and moves the building to the redo stack |
-| `Kestrel.RedoConstruction` | `ObjectCommand` (0 = top of the redo stack) | re-places an undone building, re-quoted and revalidated as a new placement |
+| `Kestrel.PlaceConstruction` | `PlacementCommand` (192 bytes): stable definition handle, kind, up to 16 points, half width, target height (grade), the quoted cost, and the support, terrain and forest sources it relies on | quotes against the definition and the current ground, reserves rights, land and footprint, writes its terrain or forest delta, capitalizes the cost and adds a red record |
+| `Kestrel.ModifyConstruction` | `PlacementCommand` with `Object` set | a paid replacement of an opened record of the same kind: retires the old asset at the recovery rate and places the new design as a new asset |
+| `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening only: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack |
+| `Kestrel.RedoConstruction` | `ObjectCommand` (0 = top of the redo stack) | re-places an undone record, re-quoted and revalidated as a new placement (its deltas quoted again) |
 | `Kestrel.TestConstruction` | `ObjectCommand` | red to yellow; posts the test expense and starts the test timer |
 | `Kestrel.OpenConstruction` | `ObjectCommand` | yellow to green once the test run is complete; places the asset in service, which starts depreciation |
 | `Kestrel.CloseConstruction` | `ObjectCommand` | back to red; never resets the ever-opened flag |
 | `Kestrel.SetConstructionClosures` | `ClosuresCommand`: a mask of daily, weather and safety closures | temporary closures; the lifecycle stays as it is |
-| `Kestrel.DemolishConstruction` | `ObjectCommand` | after first opening only: retires the asset at the recovery rate, posts the demolition expense and removes the building and any undone entries that depended on it |
+| `Kestrel.DemolishConstruction` | `ObjectCommand` | after first opening only: retires the asset at the recovery rate, posts the demolition expense and removes the record and any undone entries that depended on it |
+
+Unused payload fields must be zero: a building sends one point and no half width, and only a grading sends a
+target height.
 
 ## Lifecycle
 
 - **Red** (closed or under construction), **yellow** (test run, no ordinary guests or passenger revenue),
-  **green** (open). A building accepts ordinary guests, and earns passenger revenue, only when it is green
-  with no temporary closure (`QueryAvailability`).
+  **green** (open). A record accepts ordinary guests, and earns passenger revenue, only when it is green with no
+  temporary closure (`QueryAvailability`, which also reports the record's kind).
 - **First opening is the refund boundary.** The sticky `EverOpened` flag is set by the first opening and
   never cleared ([D-7](construction.md#d-7)). Before it, undo is the correction path; after it, only a paid
-  replacement or a demolition changes the building, and closing or retesting never restores the refund.
+  replacement or a demolition changes the record, and closing or retesting never restores the refund.
 - **A test run is paid** and takes `TestDurationSeconds` of simulated time; opening before it ends is refused.
-  Test expenses stay posted when a building is undone ([D-7](construction.md#d-7)).
-- `BuiltAt` records the simulated second the building was last placed, redone or replaced; it is 0 while the
-  building is undone.
+  Test expenses stay posted when a record is undone ([D-7](construction.md#d-7)).
+- `BuiltAt` records the simulated second the record was last placed, redone or replaced; it is 0 while the
+  record is undone.
+
+## Undo is dependency-safe
+
+A step is **undoable** when it has never opened and no present record relies on it. `Kestrel.UndoConstruction`
+with no target undoes the newest undoable step, passing over opened steps and steps something relies on; with
+nothing undoable it is refused with the reason. A named step is undone or refused on its own. The history view
+publishes the undo stack's depth and the undoable count, and the build mode shows the undoable count.
 
 ## Postings
 
@@ -68,57 +124,82 @@ site change:
 - **Replacement and demolition** retire the asset and recover `RecoveryBasisPoints` of its original cost.
 - **Test runs and demolition** post their cost as an expense.
 
-Placement, modification, undo, redo, test runs and demolition change drafts of the site and the ledger. A
-refused posting, or an injected failure at any placement stage (dependencies, rights, land, terrain, forest,
-money), discards both drafts without a compensating posting. Opening and closing change the live state:
-opening places a paid building's asset in service before it changes the site (not a posting; a free
-building has no asset), so a refused asset update leaves both unchanged. Only the first opening sets the
-depreciation schedule; reopening after a close and retest validates the asset and month and leaves the
-schedule as it was. Closing touches only the site. While the clock owes the ledger a month close, every command except close and temporary closures is refused with
-"Construction is paused until the ledger closes the previous month."
+Placement, modification, undo, redo, test runs and demolition change drafts of the site and the ledger. The site's
+draft carries every record and with it every terrain and forest delta; the ledger's carries the postings and the
+asset-id allocator. A refused posting, or an injected failure at any placement stage (dependencies, rights, land,
+terrain after the terrain delta is written, forest after the forest delta is written, money), discards both
+drafts without a compensating posting. Opening and closing change the live state: opening places a paid record's
+asset in service before it changes the site (not a posting; a free record has no asset), so a refused asset update
+leaves both unchanged. Only the first opening sets the depreciation schedule; reopening after a close and retest
+validates the asset and month and leaves the schedule as it was. Closing touches only the site. While the clock
+owes the ledger a month close, every command except close and temporary closures is refused with "Construction is
+paused until the ledger closes the previous month."
 
 ## Validation and refusals
 
-Every refusal states its reason. A placement is refused when:
+Every refusal states its reason, naming the kind where it matters ("This lift has opened. Use paid modification or
+demolition."). A placement is refused when:
 
 - the scenario has no parcel, the resort has no rights on it, or the definition's required technology is
   unavailable;
-- the quoted cost differs from the definition's current cost ("The building price changed. Refresh the quote
-  and try again.");
-- the footprint leaves the parcel, overlaps an existing structure or building, is too steep, or samples
-  invalid ground;
+- the definition does not exist or is not the kind's definition type, or the payload is malformed;
+- the quoted cost differs from the current quote ("The construction price changed. Refresh the quote and try
+  again.");
+- the footprint is not a valid shape for its kind, leaves the parcel, overlaps a record it may not share ground
+  with, lies on a grading or in a clearing it does not name, is too steep (buildings only, 18 degrees), or samples
+  invalid ground; a grading would move the ground under a record it does not rely on, or covers no ground sample;
 - the parcel's terrain differs from the terrain pinned when the world started
   ([D-3](construction.md#d-3)), or the parcel is procedural terrain with non-portable shaping that has not
   been baked to a heightmap;
-- the support, terrain or forest source it relies on is unavailable, or the ledger cannot pay.
+- a named support, terrain or forest source is not an older present record of the right kind, or the ledger
+  cannot pay.
 
-Undo additionally refuses when another building depends on the target, when the land and rights reservation
-cannot be reversed, when the original payment cannot be verified in the ledger, or when the terrain under the
-building changed since placement. Redo uses the content snapshot the world pinned at start
-([D-1](../content/modding-and-sharing.md#d-1)), so a hot reload never changes a redo's price.
+Undo additionally refuses when another record relies on the target, when the land and rights reservation
+cannot be reversed, when the original payment cannot be verified in the ledger, or when the ground under the
+record (without its own terrain delta) changed since placement. Redo uses the content snapshot the world pinned at
+start ([D-1](../content/modding-and-sharing.md#d-1)), so a hot reload never changes a redo's price.
+
+## Who follows a record's lifecycle
+
+Anything that runs on a construction binds to its record ID and reads `QueryAvailability`, whatever the kind:
+
+- the [piste network](piste-network.md): a lift segment binds a lift-kind record, a ski corridor a trail-kind
+  record, a station or junction a record of any kind; the binding must name a present record (an undone one
+  may be dropped by the next placement), and a record removed later closes the element;
+- [operated lifts](lifts.md): `Kestrel.RegisterLift` follows a lift-kind record and must name its lift type,
+  and the length and rise of its line on the ground to the metre, so a lift runs as the line that was paid
+  for. One record builds one lift, and a paid replacement of a record a lift runs on is refused until the
+  lift is removed.
 
 ## State views
 
-- `Kestrel.Buildings`: one row per present building with `Id`, `DefinitionKey`, `Center`, `Size`, `Paid`,
-  `Lifecycle`, `Closures` and `BuiltAt`.
-- `Kestrel.ConstructionHistory`: the undo and redo stack depths.
+- `Kestrel.ConstructionRecords`: one row per present record with `Id`, `Kind`, `DefinitionKey`, `Center`, `Size`,
+  `Paid`, `Lifecycle`, `Closures` and `BuiltAt`. For a building, `Center` and `Size` are its box; for the other
+  kinds, the ground under the first point and the footprint's horizontal extent.
+- `Kestrel.ConstructionHistory`: `Undo` (the undo stack's depth), `Undoable` and `Redo`.
 - `Kestrel.ConstructionSite`: the ledger book the site pays from.
 
-C# reads a placement preview through `Construction_GetPlacementQuote`, which runs the same validation as the
-command with a preview terrain read.
+C# reads a building's placement preview through `Construction_GetPlacementQuote`, which runs the same validation as
+the command with a preview terrain read and returns the grading and clearing the footprint lies on; C++ callers use
+`QuotePlacement` for any kind. Only buildings are drawn yet: lifts, trails, grading and clearing get theirs with
+#1741, #1742 and #1855.
 
 ## State, saves and the digest
 
-The site, its buildings, the undo and redo stacks and the pinned terrain fingerprint are authoritative state:
-saved in the module's save block (version 4; any other version is refused, [D-6](time-and-history.md#d-6))
-and digested as the `Kestrel.Construction` section of the
-[state digest](../validation/deterministic-core.md#the-state-digest). Published views and the building
-meshes are derived and excluded.
+The site, its records with their footprints and deltas, the undo and redo stacks and the pinned terrain
+fingerprint are authoritative state: saved in the module's save block (version 5; any other version is refused,
+[D-6](time-and-history.md#d-6)) and digested as the `Kestrel.Construction` section of the
+[state digest](../validation/deterministic-core.md#the-state-digest). The ledger saves and digests the asset-id
+allocator. Published views and the building meshes are derived and excluded.
 
 ## Verification
 
 `KestrelConstructionTest.cpp` (`KestrelConstruction.*`, `KestrelConstructionScript.*`) covers the refusals,
 an injected failure at every placement stage, ledger rollback, refund and recovery amounts, the month-close
 pause, dependency-safe undo and demolition, checkpoint restoration of the pinned terrain, and equal results
-at speed 1, speed 5 and advance-to. The CP1 checks are listed in
+at speed 1, speed 5 and advance-to. `KestrelConstructionRecordsTest.cpp` covers the footprint geometry
+(`KestrelConstructionShape.*`), the ledger's asset ids, a lift-kind and a trail-kind record through the whole
+lifecycle with refunds and replacement, the refusal reason of every kind, terrain and forest deltas rolled back at
+each injected stage, dependency-safe undo over gradings, network binding by kind, and every kind saved, restored
+and digested. The CP1 checks are listed in
 [production checkpoints](../validation/production-checkpoints.md#cp1-construction-verification).

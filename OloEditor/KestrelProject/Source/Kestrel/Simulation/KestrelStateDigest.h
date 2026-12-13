@@ -25,7 +25,7 @@ namespace OloEngine
 namespace Kestrel::StateDigest
 {
     inline constexpr std::string_view kScheme = "kestrel-state";
-    inline constexpr u32 kVersion = 13; // 13: Kestrel.Lifts (#1743)
+    inline constexpr u32 kVersion = 14; // 13: Kestrel.Lifts (#1743); 14: generic construction records, ledger asset ids (#1990)
 
     // The digest of the scene's KESTREL state. Reads only; any thread that may
     // read the registry (the game thread, or a marshaled read).
