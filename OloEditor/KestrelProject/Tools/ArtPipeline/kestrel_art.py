@@ -389,6 +389,58 @@ def bind_library(descriptor: Path, destination: Path) -> None:
     descriptor.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
+_COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+_DTYPES = {5121: "u1", 5123: "u2", 5125: "u4", 5126: "f4"}
+
+
+def canonicalize(descriptor: Path) -> None:
+    """Rewrite every primitive in a canonical order, so a rebuild is byte-identical.
+
+    Blender's ops and exporter emit vertices and triangles in an order that depends on memory
+    layout (whether Python had a bytecode cache was enough to change it). Here each primitive's
+    unique vertices are sorted by their attribute bytes, each triangle is rotated to start at its
+    smallest vertex (winding kept), and the triangles are sorted. The geometry is unchanged; the
+    engine's mesh optimiser reorders for the GPU on import anyway.
+    """
+    import numpy as np
+
+    doc = json.loads(descriptor.read_text(encoding="utf-8"))
+    buffer_path = descriptor.parent / doc["buffers"][0]["uri"]
+    blob = bytearray(buffer_path.read_bytes())
+
+    def view(accessor_index):
+        acc = doc["accessors"][accessor_index]
+        bv = doc["bufferViews"][acc["bufferView"]]
+        start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        width = _COMPONENTS[acc["type"]]
+        dtype = np.dtype("<" + _DTYPES[acc["componentType"]])
+        if bv.get("byteStride", width * dtype.itemsize) != width * dtype.itemsize:
+            raise ValueError(f"{descriptor.name}: interleaved buffers are not canonicalised")
+        count = acc["count"]
+        return start, np.frombuffer(bytes(blob[start : start + count * width * dtype.itemsize]), dtype=dtype).reshape(count, width).copy()
+
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            attrs = {name: view(index) for name, index in sorted(prim["attributes"].items())}
+            istart, indices = view(prim["indices"])
+            tris = indices.reshape(-1, 3).astype(np.int64)
+            count = next(iter(attrs.values()))[1].shape[0]
+            keys = np.concatenate([a.view(np.uint8).reshape(count, -1) for _, a in attrs.values()], axis=1)
+            order = np.lexsort(keys.T[::-1])  # vertices by their attribute bytes
+            remap = np.empty(count, dtype=np.int64)
+            remap[order] = np.arange(count)
+            tris = remap[tris]
+            roll = np.argmin(tris, axis=1)
+            tris = np.stack([tris[np.arange(len(tris)), (roll + k) % 3] for k in range(3)], axis=1)
+            tris = tris[np.lexsort(tris.T[::-1])]
+            for name, (start, values) in attrs.items():
+                data = values[order].tobytes()
+                blob[start : start + len(data)] = data
+            data = tris.astype(indices.dtype).reshape(-1, 1).tobytes()
+            blob[istart : istart + len(data)] = data
+    buffer_path.write_bytes(bytes(blob))
+
+
 def export(obj, stage: Path, destination: Path) -> Path:
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
@@ -405,6 +457,7 @@ def export(obj, stage: Path, destination: Path) -> Path:
         export_materials="EXPORT",
         export_image_format="NONE",
     )
+    canonicalize(path)
     bind_library(path, destination)
     return path
 
