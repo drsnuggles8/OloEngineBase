@@ -1065,6 +1065,69 @@ static Ref<MeshSource> MakeScaledWavyGridMesh(u32 gridSize, f32 scale)
     return source;
 }
 
+// A model built from many closed pieces: a 20 x 20 lattice of separate cubes from 1 to 8 cm,
+// flat shaded (24 vertices, 12 triangles each). The sizes vary as a real kit's do; identical
+// pieces would all fall under the same pruning bound at once. This is what KESTREL's generated buildings and
+// towers are made of (#1930): logs, stones, shutters, lattice members.
+static Ref<MeshSource> MakeKitBuiltMesh()
+{
+    TArray<Vertex> vertices;
+    TArray<u32> indices;
+    const glm::vec3 axes[3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    for (int gz = 0; gz < 20; ++gz)
+    {
+        for (int gx = 0; gx < 20; ++gx)
+        {
+            const glm::vec3 centre(static_cast<f32>(gx) * 0.1f, 0.0f, static_cast<f32>(gz) * 0.1f);
+            const f32 half = 0.005f + 0.035f * static_cast<f32>((gx * 7 + gz * 13) % 20) / 19.0f;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                for (const f32 side : { -1.0f, 1.0f })
+                {
+                    const glm::vec3 n = axes[axis] * side;
+                    const glm::vec3 u = axes[(axis + 1) % 3];
+                    const glm::vec3 v = axes[(axis + 2) % 3] * side;
+                    const u32 base = static_cast<u32>(vertices.Num());
+                    for (const auto& [a, b] : { std::pair{ -1.0f, -1.0f }, std::pair{ 1.0f, -1.0f }, std::pair{ 1.0f, 1.0f }, std::pair{ -1.0f, 1.0f } })
+                        vertices.Add(Vertex(centre + half * (n + a * u + b * v), n, { (a + 1) * 0.5f, (b + 1) * 0.5f }));
+                    for (const u32 k : { 0u, 1u, 2u, 0u, 2u, 3u })
+                        indices.Add(base + k);
+                }
+            }
+        }
+    }
+    const auto vertexCount = static_cast<u32>(vertices.Num());
+    const auto indexCount = static_cast<u32>(indices.Num());
+    auto mesh = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    Submesh sub;
+    sub.m_VertexCount = vertexCount;
+    sub.m_IndexCount = indexCount;
+    mesh->AddSubmesh(sub);
+    return mesh;
+}
+
+TEST(MeshOptimization, AutoLODChainPruneIslandsLetsAKitBuiltModelHalve)
+{
+    // Edge collapse alone cannot take a closed cube below a tetrahedron, so a model of
+    // many small closed pieces stops after a level or two. With PruneIslands a step may
+    // remove whole pieces, smallest first, and the chain keeps halving with rising error.
+    auto mesh = MakeKitBuiltMesh();
+    MeshOptimization::AutoLODSettings plain;
+    MeshOptimization::AutoLODSettings pruning;
+    pruning.PruneIslands = true;
+    const auto without = MeshOptimization::BuildAutoLODChain(*mesh, plain);
+    const auto with = MeshOptimization::BuildAutoLODChain(*mesh, pruning);
+
+    ASSERT_GE(with.Num(), 4) << "pruning must let the 4800-triangle lattice halve at least three times";
+    EXPECT_GT(with.Num(), without.Num()) << "the negative control: without pruning the chain is shorter";
+    EXPECT_LT(with.Last().TriangleCount, without.Last().TriangleCount);
+    for (i32 i = 1; i < with.Num(); ++i)
+    {
+        EXPECT_LT(with[i].TriangleCount, with[i - 1].TriangleCount) << "level " << i;
+        EXPECT_GT(with[i].Error, with[i - 1].Error) << "level " << i << ": a pruned piece's size counts as error";
+    }
+}
+
 TEST(MeshOptimization, AutoLODChainProducesMultipleLevels)
 {
     auto mesh = MakeWavyGridMesh(64); // 8192 triangles

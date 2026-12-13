@@ -1,0 +1,55 @@
+# KESTREL's art pipeline rules (#1930): the budgets and pivot convention for each kind of asset.
+# The engine's validator (OloEngine/src/OloEngine/Asset/Validation) checks every
+# Assets/**/*.oloassetspec against them; KestrelArtPipelineTest runs it. Paths are relative to
+# the project directory. The figures are sized for the slice's GTX 1660 target at 20,000 skiers
+# (north star); see docs/guides/kestrel-art-pipeline.md#budgets for how they were derived.
+ArtPipeline:
+  Version: 1
+  AssetRoot: Assets
+  Register: Assets/Credits/Credits.yaml
+  SizeTolerance: 0.10
+  RequireMeshImportSettings: true
+  Kinds:
+    - Kind: LiftTower
+      MaxTriangles: 12000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 12
+      MinLodLevels: 3
+      Height: [2.5, 30]
+      MaxBelowGround: 0.5
+      Pivot: BaseCentre
+      RequireFootprint: true
+    - Kind: LiftCarrier
+      MaxTriangles: 3000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 12
+      # 752 triangles at LOD 0: one level halves it, a second would buy nothing.
+      MinLodLevels: 2
+      Height: [0.3, 4]
+      Pivot: TopAnchor
+    - Kind: LiftStation
+      MaxTriangles: 24000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 40
+      MinLodLevels: 3
+      Height: [1.5, 16]
+      MaxBelowGround: 0.5
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    - Kind: Building
+      MaxTriangles: 30000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 40
+      MinLodLevels: 3
+      Height: [0.3, 25]
+      MaxBelowGround: 0.3
+      Pivot: BaseCentre
+      RequireFootprint: true
+    - Kind: Character
+      MaxTriangles: 9000
+      MaxTextureSize: 512
+      MaxTextureMiB: 4
+      MinLodLevels: 3
+      Height: [1.5, 2.1]
+      MaxBelowGround: 0.05
+      Pivot: BaseCentre

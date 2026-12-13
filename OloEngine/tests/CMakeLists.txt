@@ -269,6 +269,7 @@ add_executable(OloEngine-Tests
 		Rendering/BC6HModeCoverageTest.cpp
 		Rendering/PropertyTests/BC6HGpuEncoderTest.cpp
 		Rendering/TextureImportSettingsTest.cpp
+		Rendering/MeshImportSettingsTest.cpp
 		Rendering/TextureChannelAnalysisTest.cpp
 		Rendering/BoundingVolumeTest.cpp
 		Rendering/FrustumCullingTest.cpp
@@ -889,6 +890,9 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/DriftKeeperDeliveryTest.cpp
 		Rendering/PropertyTests/DriftKeeperEvidenceTest.cpp
 		Rendering/PropertyTests/DriftHarbourCraneDeliveryTest.cpp
+		Rendering/PropertyTests/KestrelArtCaptureEvidenceTest.cpp
+		Rendering/PropertyTests/KestrelArtCostExperimentTest.cpp
+		Rendering/PropertyTests/KestrelArtPackDeliveryTest.cpp
 		# Criterion 4's pictures: both reference animals under front/side/backlight,
 		# on all three rendering paths, plus the silhouette-under-budget and
 		# layer-separability measurements a screenshot cannot make (#1251).
@@ -1294,6 +1298,7 @@ add_executable(OloEngine-Tests
 		Terrain/ElevationImportTest.cpp
 		Terrain/GeoTiffInventoryTest.cpp
 		Terrain/KestrelSliceTerrainTest.cpp
+		Asset/KestrelArtPipelineTest.cpp
 		# Morph Target Tests
 		MorphTargetTest.cpp
 		# AI Behavior Tree & FSM Tests

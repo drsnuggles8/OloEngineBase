@@ -25,6 +25,8 @@
 #include "OloEngine/Renderer/EmbeddedModelTexture.h"
 #include "OloEngine/Renderer/GltfPhysicalMaterial.h"
 #include "OloEngine/Renderer/Model.h"
+#include "OloEngine/Renderer/ModelTexturePath.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
@@ -1150,8 +1152,11 @@ namespace OloEngine
                 // down the Assimp re-import branch above: slower, but it reproduces the cold
                 // result exactly. A cache that is slow is a cost; a cache that is wrong on
                 // the second run only is a bug that reads as a flaky test.
-                if (m_TextureOverride)
+                if (m_TextureOverride || !RenderCommand::IsDeviceAvailable())
                 {
+                    // Without a device the import skipped every map (LoadMaterialTextures), so the
+                    // table has empty slots; cache the geometry only, and the next load with a
+                    // device re-imports the materials with their maps (#1930).
                     combinedMeshSource->SetImportedMaterials({});
                 }
                 else if (!ImportedMaterialCodec::CanPersistEveryTexture(combinedMeshSource->GetImportedMaterials()))
@@ -1398,6 +1403,14 @@ namespace OloEngine
 
         TArray<Ref<Texture2D>> textures;
 
+        // Without a graphics device there is nothing to create a texture on: a headless
+        // import (the asset validator, a server) reads geometry and material factors only.
+        // Texture2D::Create would dereference the missing context (#1930).
+        if (!RenderCommand::IsDeviceAvailable())
+        {
+            return textures;
+        }
+
         // Albedo/base-color/emissive textures encode authored colour in sRGB;
         // the GPU should convert to linear on sample. Normal / metallic /
         // roughness / AO / height maps store linear-space data already and
@@ -1485,32 +1498,19 @@ namespace OloEngine
 
             std::filesystem::path relativePath = str.C_Str();
 
-            // Reject absolute paths and parent-traversal ("..") components
-            // before any load attempt — same guard pattern AnimatedModel uses,
-            // so malformed model files can't reach outside m_Directory.
-            if (relativePath.is_absolute())
+            // Before any load attempt: the reference must resolve inside the model's folder or the
+            // project's asset directory, the same rule AnimatedModel uses, so a malformed model
+            // file cannot reach anywhere else (ModelTexturePath.h).
+            std::string refusal;
+            const auto resolvedPath = ModelTexturePath::Resolve(std::filesystem::path(m_Directory.ToStdString()), relativePath,
+                                                                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path(), refusal);
+            if (!resolvedPath)
             {
-                OLO_CORE_WARN("Model::LoadMaterialTextures: Rejecting absolute texture path '{}'", relativePath.string());
+                OLO_CORE_WARN("Model::LoadMaterialTextures: Rejecting texture path '{}': {}", relativePath.string(), refusal);
                 continue;
             }
-            {
-                bool safe = true;
-                for (const auto& comp : relativePath)
-                {
-                    if (comp == "..")
-                    {
-                        safe = false;
-                        break;
-                    }
-                }
-                if (!safe)
-                {
-                    OLO_CORE_WARN("Model::LoadMaterialTextures: Rejecting texture path with traversal '{}'", relativePath.string());
-                    continue;
-                }
-            }
 
-            std::filesystem::path texturePath = std::filesystem::path(m_Directory.ToStdString()) / relativePath;
+            std::filesystem::path texturePath = *resolvedPath;
 
             // A model file often names a texture that is not where it says: a folder
             // from the authoring machine, or a format converted after export
