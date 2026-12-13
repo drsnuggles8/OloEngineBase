@@ -145,6 +145,13 @@ namespace OloEngine
             // UVs get a small weight purely to stop the simplifier from erasing
             // mirrored/atlassed UV seams it sees no geometric value in.
             f32 TexCoordWeight = 1.0f;
+            // Let a step remove whole disconnected parts, smallest first (meshoptimizer's
+            // SimplifyPrune), with the removal counted in the step's error. A model built
+            // from many closed pieces (a building's logs, stones and shutters, a lattice
+            // tower's members) cannot halve by edge collapse alone: without this its chain
+            // stops after a level or two. Off by default so no existing chain moves; a
+            // model opts in through its MeshImportSettings sidecar (#1930).
+            bool PruneIslands = false;
         };
 
         // One generated level: the simplified geometry plus the measurement that

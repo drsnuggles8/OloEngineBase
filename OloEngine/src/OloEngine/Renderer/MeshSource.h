@@ -6,6 +6,7 @@
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Vertex.h"
 #include "OloEngine/Renderer/Material.h"
+#include "OloEngine/Renderer/MeshImportSettings.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Animation/Skeleton.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetSet.h"
@@ -589,6 +590,18 @@ namespace OloEngine
             m_SourceIsRigged = rigged;
         }
 
+        // The model file's saved import settings (#1930), read from its sidecar at import and
+        // carried by the asset pack: the auto-LOD settings ModelImporter::EnsureAutoLODGroup
+        // applies to this source. Empty when the model has no sidecar.
+        [[nodiscard]] const MeshImportSettings& GetImportSettings() const
+        {
+            return m_ImportSettings;
+        }
+        void SetImportSettings(const MeshImportSettings& settings)
+        {
+            m_ImportSettings = settings;
+        }
+
         // Cooked virtualized-geometry cluster DAG (OVGM blob, issue #629).
         // Produced at import time and persisted through the .omesh cache's
         // VirtualMesh section; VirtualMeshRegistry deserializes it instead of
@@ -634,7 +647,8 @@ namespace OloEngine
         TArray<Vertex> m_Vertices;
         TArray<u32> m_Indices;
         TArray<Submesh> m_Submeshes;
-        TMap<u32, AssetHandle> m_Materials;        // Material mapping for submeshes (asset-pack path)
+        TMap<u32, AssetHandle> m_Materials; // Material mapping for submeshes (asset-pack path)
+        MeshImportSettings m_ImportSettings;
         TArray<Ref<Material>> m_ImportedMaterials; // Materials from the source file, by Submesh::m_MaterialIndex
 
         // Rigging data (Hazel-style: separated from vertex data)

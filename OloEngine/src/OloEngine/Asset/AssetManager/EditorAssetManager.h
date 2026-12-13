@@ -366,12 +366,6 @@ namespace OloEngine
         void ReplaceLoadedAsset(AssetHandle handle, Ref<Asset> newAsset);
 
         /**
-         * @brief Write asset registry to file
-         * @return True if successful
-         */
-        bool WriteRegistryToFile();
-
-        /**
          * @brief Import an asset from a file path
          * @param filepath Path to the asset file
          * @return Handle of the imported asset, or 0 if failed
