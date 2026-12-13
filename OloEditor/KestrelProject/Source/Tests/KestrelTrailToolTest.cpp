@@ -214,6 +214,10 @@ namespace Kestrel::Tests
         unpaid.Samples[0] = original.Samples[0];
         unpaid.Samples[1] = original.Samples.Last();
         EXPECT_FALSE(Submit(*m_Scene, Trails::kEditCorridor, unpaid).Accepted);
+        unpaid.Edge.ConstructionObject = 0;
+        const auto unbound = Submit(*m_Scene, Trails::kEditCorridor, unpaid);
+        EXPECT_FALSE(unbound.Accepted);
+        EXPECT_NE(unbound.Reason.find("construction"), std::string::npos);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
         ASSERT_EQ(Trails::Find(*m_Scene)->GetNodes().size(), 1u);
         EXPECT_EQ(Trails::Find(*m_Scene)->GetNodes().at(81).Kind, Trails::NodeKind::LiftStation);

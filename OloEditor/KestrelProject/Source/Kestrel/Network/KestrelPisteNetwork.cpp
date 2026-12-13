@@ -401,7 +401,8 @@ namespace Kestrel::PisteNetwork
         }
         std::string_view BindingReason(const Scene& scene, const CorridorEdit& corridor)
         {
-            if (TrailOwns(scene, ElementKind::Segment, corridor.Edge.Key) || IsNamedTrail(scene, corridor.Edge.ConstructionObject))
+            if (TrailOwns(scene, ElementKind::Segment, corridor.Edge.Key) || IsNamedTrail(scene, corridor.Edge.ConstructionObject) ||
+                TrailOwns(scene, ElementKind::Node, corridor.Edge.From) || TrailOwns(scene, ElementKind::Node, corridor.Edge.To))
                 return kTrailOwned;
             return CheckBinding(scene, corridor.Edge.ConstructionObject, Construction::Kind::Trail);
         }
