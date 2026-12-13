@@ -26,10 +26,13 @@ midpoint, which is read too. The rope between two supports hangs as a catenary (
 of the type's `CatenaryMetres` when loaded, and is the straight chord between them when empty.
 
 - **Reachability first.** A taller tower only raises the rope (two catenaries of one parameter through a
-  common support meet nowhere else), so every tower at its tallest gives the most clearance any layout
-  has. The engineering first asks whether a chain of such spans reaches the top station, clearance alone
-  considered; if none does, no tower heights do, and the line is refused at once with the place no span
-  clears.
+  common support meet nowhere else, and the empty chord rises with its ends). The clearance at the
+  samples is therefore monotone in the towers' heights. The interval bound is not: a taller tower steepens
+  the rope and widens its sag allowance. Every span the bound passes also passes the samples-only check.
+  The engineering first asks whether a chain of spans reaches the top station, each with the loaded rope
+  clear at the samples when its towers are at their tallest and the empty rope low enough when they are at
+  their lowest. If none does, no tower heights do, and the line is refused at once with the place no span
+  works.
 - **Supports.** From the bottom station, each next support is the farthest sample within
   `MaxSpanMetres` (and at least `MinSpanMetres` on, and at least `MinSpanMetres` short of the next pinned
   tower or the top station) where a tower may stand and some tower height works; where that leads to a
@@ -46,13 +49,14 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
   rope at most `MaxRopeClearanceMetres` above the ground over every interval between two samples,
   including those next to a support: the bound is the lower end's clearance less the interval's crest and
   the rope's own sag below its chord there (interval² × the catenary's largest curvature on the span / 8),
-  so a span with no sample inside it is checked too. A taller tower raises the whole span, so the search
-  bisects on the clearance; an aerial span that is then too steep tries taller towers in turn (a downhill
-  span gets flatter as its end tower grows).
+  so a span with no sample inside it is checked too. The search bisects with the samples-only check, which
+  is monotone, for the lowest height that can work, then tries the full bound from there up: a span still
+  too low (the bound can fall as a tower grows) or too steep (a downhill span gets flatter as its end
+  tower grows) tries the next height, and one that hangs too high ends the climb.
 - **Stations** carry the rope `StationRopeHeightMetres` above the ground.
-- **Stored precision.** The record keeps each support's distance, ground and height as `f32`; the
-  engineering rounds the supports so and checks every span again, so the saved line is the one that keeps
-  its clearance.
+- **Stored precision.** The record keeps each support's distance, ground and height as `f32`. The
+  engineering works on supports rounded the same way, span lengths included, and checks the stored line
+  once more, so the saved line is the one that keeps its clearance.
 - **Guarantee.** With the cell crossings as samples, the bounds hold everywhere along the line for the
   bilinear construction ground. The ridge test checks it every 0.25 m; ground that bends between every
   two samples is refused for its crests (`GroundBendingBetweenSamplesIsBounded`).

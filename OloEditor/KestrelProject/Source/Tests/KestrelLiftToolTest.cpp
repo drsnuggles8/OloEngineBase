@@ -713,6 +713,39 @@ namespace Kestrel::Tests
         EXPECT_GE(result.Line.Supports[1].Height, 6.0) << "the tower grew to carry the rope over the ridge";
     }
 
+    // The interval bound falls as a tower grows (its sag allowance widens), so a
+    // tall tower failing it says nothing of a short one: a 4 m line with a pin
+    // at 2 m and 2 m spans, its bound 4.9995 m with a 5 m tower and 4.9967 m with
+    // an 18 m one, against 4.999 m, is built with the 5 m tower.
+    TEST(KestrelLiftLine, AShortTowerIsNotRefusedForATallOnesBound)
+    {
+        LL::Geometry chair = PlainChair();
+        chair.MinSpan = 2.0;
+        chair.MaxSpan = 2.0;
+        chair.StationRopeHeight = 5.0;
+        chair.MinTowerHeight = 5.0;
+        chair.MaxTowerHeight = 18.0;
+        chair.Catenary = 1'000.0;
+        chair.MinClearance = 4.999;
+        chair.MaxClearance = 30.0;
+        const std::array<glm::vec2, 3> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 2.0f), glm::vec2(0.0f, 4.0f) };
+        const auto result = LL::Engineer(chair, points, 0.0, Flat, {});
+        ASSERT_TRUE(result.Accepted()) << result.Reason;
+        ASSERT_EQ(result.Line.TowerCount(), 1u);
+        EXPECT_NEAR(result.Line.Supports[1].Height, 5.0, 1.0e-6);
+    }
+
+    // Span lengths are checked as stored: a diagonal 1.41421356 m line rounds to
+    // 1.41421354 m in f32, below a 1.41421355 m shortest span.
+    TEST(KestrelLiftLine, SpanLengthsAreCheckedAsStored)
+    {
+        LL::Geometry chair = PlainChair();
+        chair.MinSpan = 1.41421355;
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 1.0f) };
+        const auto result = LL::Engineer(chair, points, 0.0, Flat, {});
+        EXPECT_EQ(result.Kind, LL::Refusal::Shape) << result.Reason;
+    }
+
     // The supports are checked as the record stores them (f32): a rope exactly
     // at the type's highest clearance in f64 rounds above it, and is refused;
     // with a hair more allowed it is built.
