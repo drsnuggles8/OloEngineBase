@@ -302,7 +302,9 @@ class Builder:
             n = from_blender(face.normal)
             for loop in face.loops:
                 p = from_blender(loop.vert.co)
-                if projection is not None:
+                # An override projects onto its own plane; a face nearly perpendicular to that
+                # plane (a log's end grain) would collapse to a line, so it takes the box map.
+                if projection is not None and abs(n.dot(projection[0].cross(projection[1]))) > 0.25:
                     u_axis, v_axis = projection
                     uv = (p.dot(u_axis), p.dot(v_axis))
                 elif abs(n.y) >= max(abs(n.x), abs(n.z)):
