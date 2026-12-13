@@ -227,7 +227,7 @@ namespace Kestrel
             {
                 m_TrailControls = m_Trail.Active;
                 m_Controls.Text = m_TrailControls
-                    ? "Click add   ·   Tab select   ·   Shift-click move   ·   Delete remove   ·   [ ] width\n" +
+                    ? "Click add   ·   X select   ·   Shift-click move   ·   Delete remove   ·   [ ] width\n" +
                       "F2 name   ·   R rating   ·   Enter confirm   ·   Esc cancel\n" +
                       "Snap the first or last point to a junction to branch or rejoin."
                     : m_OrdinaryControls;

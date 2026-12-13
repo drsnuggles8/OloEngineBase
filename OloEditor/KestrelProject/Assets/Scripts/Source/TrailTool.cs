@@ -223,6 +223,13 @@ namespace Kestrel
 
         public string Update(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
+            // A release outside the viewport must not eat the next press.
+            if (!active)
+            {
+                for (int i = 0; i < m_Held.Length; ++i)
+                    if (m_Held[i] && !Input.IsKeyDown((KeyCode)i))
+                        m_Held[i] = false;
+            }
             if (m_Waiting)
                 return $"Building {m_Name}…";
             if (Naming)
@@ -245,7 +252,8 @@ namespace Kestrel
                     m_Input = "";
                 if (Press(KeyCode.R))
                     SelectRating((m_Rating + 1) % m_Ratings.Length);
-                if (Press(KeyCode.Tab) && m_Line.Count > 0)
+                // Tab also gives the editor toolbar keyboard focus in Play.
+                if (Press(KeyCode.X) && m_Line.Count > 0)
                     m_Selected = (m_Selected + 1) % m_Line.Count;
                 if (Press(KeyCode.LeftBracket))
                     Resize(-2);
@@ -288,7 +296,7 @@ namespace Kestrel
                 if (!m_Waiting)
                     m_Refusal = request.Message;
             }
-            string verdict = m_Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   Tab select   Shift-click move   Del remove";
+            string verdict = m_Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   X select   Shift-click move   Del remove";
             return $"{m_Title}   Assessed {m_Assessed ?? "—"}\n{verdict}";
         }
 
