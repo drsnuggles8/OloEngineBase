@@ -214,14 +214,30 @@ frame looks right. One live-verifier at a time: the editor and the GPU are share
 
 ### 2c. Claim the GPU box before you measure on it
 
-**Claim the box with `fleet.py gpu claim`; don't message the orchestrator for a slot.** The claim
-is ledger state every worktree, the orchestrator and the `olo-fleet` status line read:
+**First decide where the run executes.** There are two GPU machines, and only one has a ledger:
 
-    python .claude/scripts/fleet.py gpu claim <slug> --kind timing|correctness --minutes MAX [--estimate N] --wait
+- **The owner's PC** (this machine, the RTX 4090; "the GPU box" below). The owner games and works
+  on it, so it has a ledger, a queue and the 23:00-08:00 timing rule. Claim it with `--on pc`.
+- **The olo-ci server** (the self-hosted Radeon runners, reached by dispatching a workflow such as
+  `gpu-conformance-amd.yml`). Nobody sits at it, and the 23:00 rule does **not** apply to it.
+  `gpu claim --on server` records nothing and prints the server's rules: dispatch the run **now**,
+  in the daytime too; the runner queue serialises server jobs. The one constraint is the server's
+  own nightly, 00:47-09:00 UTC: `gpu-conformance-amd.yml` cancels a run still in progress when its
+  nightly starts, so a server run must end before 00:47 UTC. On 2026-12-13 a server timing run
+  booked here sat behind the PC's 23:00 rule for hours while the server was idle; never again.
+
+A task that times on the server **and** renders or runs GPU tests on the PC claims the PC part
+separately, with `--on pc`.
+
+**Claim the PC with `fleet.py gpu claim --on pc`; don't message the orchestrator for a slot.** The
+claim is ledger state every worktree, the orchestrator and the `olo-fleet` status line read:
+
+    python .claude/scripts/fleet.py gpu claim <slug> --on pc --kind timing|correctness --minutes MAX [--estimate N] --wait
     python .claude/scripts/fleet.py gpu release <slug>     # the moment the run ends (exit 1: you had no claim)
     python .claude/scripts/fleet.py gpu status             # who holds it, the queue, your start
 
-- **Timing and benchmark runs go only between 23:00 and 08:00 local time, start to finish.** A
+- **On the PC, timing and benchmark runs go only between 23:00 and 08:00 local time, start to
+  finish** (server runs: above). A
   `--kind timing` claim that starts in the daytime, or whose `--minutes` would run past 08:00, is
   refused (exit 4) with the next allowed start. A daytime timing A/B is contended by the owner's
   own use, and its numbers get thrown away. Only an owner-opened window

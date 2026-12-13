@@ -1,7 +1,13 @@
 """The GPU window: who holds the GPU box, who waits, and when each claim may start.
 
-The owner's rule (2026-11-29): timing and benchmark runs only between 23:00 and 08:00 local time,
-start to finish; correctness runs any time. A correctness run under ~15 min may still go without a
+The ledger is for ONE machine: the owner's PC (the dev box, RTX 4090), the one he games and works
+on. Runs on the olo-ci server (the self-hosted Radeon runners, dispatched through GitHub Actions)
+never claim it: `gpu claim --on server` answers with the server's rules and records nothing
+(2026-12-13: a server timing run queued here sat behind the PC's 23:00 rule for hours while the
+server was idle).
+
+The owner's rule (2026-11-29), for the PC only: timing and benchmark runs only between 23:00 and
+08:00 local time, start to finish; correctness runs any time. A correctness run under ~15 min may still go without a
 claim while no OloEngine-Tests, OloEditor or OloRuntime process runs. Every function takes `now`
 (an aware local datetime) so the tests inject the clock, and none touches a file: fleet.py loads
 and saves the ledger around them.
@@ -38,6 +44,23 @@ TIMING_END_HOUR = 8
 NIGHT_MINUTES = (TIMING_END_HOUR + 24 - TIMING_START_HOUR) * 60
 GPU_GRANTED, GPU_QUEUED, GPU_REFUSED = 0, 3, 4  # exit codes; argparse already uses 2
 GPU_NO_CLAIM = 1  # `gpu release` / `gpu ack` of a slug that holds nothing
+GPU_PLACES = ("pc", "server")  # `gpu claim --on`: the owner's PC holds a claim; the server never does
+
+# The olo-ci server's own schedule (.github/workflows/gpu-conformance-amd.yml and
+# gpu-sanitizers-amd.yml): its nightly GPU jobs start at 00:47 UTC and the last scheduled ones end
+# around 09:00 UTC. gpu-conformance-amd.yml's concurrency group cancels a run still in progress when
+# the next one starts, so a dispatch running at 00:47 UTC is killed by the nightly.
+SERVER_NIGHTLY_UTC = "00:47-09:00 UTC"
+
+
+def server_run_message(kind: str) -> str:
+    """What `gpu claim --on server` prints: no claim, the server's rules instead."""
+    return (f"no claim recorded: a {kind} run on the olo-ci server does not use the owner's PC, and the PC's "
+            "23:00-08:00 timing rule does not apply to it. Dispatch it now (`gh workflow run ...`); the runner "
+            "queue serialises server jobs. Keep a server run out of the server's own nightly, "
+            f"{SERVER_NIGHTLY_UTC}: gpu-conformance-amd.yml cancels a run still going when its nightly starts. "
+            "If your task ALSO renders, measures or runs GPU tests on this PC, claim that part separately "
+            "with `--on pc`.")
 UNACKED_PROMOTION_MINUTES = 10  # a promoted worker silent this long becomes a standing row
 HOLD_FOR_MAX_MINUTES = 30  # `release --hold-for`: a reservation between chained runs, not a parking spot
 
