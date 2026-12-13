@@ -110,10 +110,13 @@ namespace Kestrel::Snow
                 return;
             field.CachedForcing = key;
             field.CanDrift = false;
-            field.Sites.SetNum(field.Grid.Size());
-            field.Altitude.SetNum(field.Grid.Size());
-            field.Wind.SetNum(field.Grid.Size());
-            field.Lee.SetNum(field.Grid.Size());
+            // The full grid was slowest at startup in the diagnostic runs. Construct each site once
+            // and write each scalar buffer once, without a zero-fill pass.
+            const i32 count = field.Grid.Size();
+            field.Sites.Empty(count);
+            field.Altitude.SetNumUninitialized(count);
+            field.Wind.SetNumUninitialized(count);
+            field.Lee.SetNumUninitialized(count);
             i32 index = 0;
             for (const auto& cell : field.Grid.Cells())
             {
@@ -122,9 +125,9 @@ namespace Kestrel::Snow
                 const auto sample = Weather::SampleTerrainUV(*weather.Microclimate, uv);
                 const auto altitude = geo.AbsoluteYToAltitude(sample.GroundAbsoluteY);
                 field.Altitude[index] = altitude;
-                field.Sites[index] = Weather::PrepareSiteDay(weather.Today, *weather.Normals, month, altitude, sample.Local, wind);
+                const auto& site = field.Sites.Add_GetRef(Weather::PrepareSiteDay(weather.Today, *weather.Normals, month, altitude, sample.Local, wind));
                 field.Lee[index] = static_cast<i32>(std::lround(glm::dot(wind, sample.Local.Downslope) * 1000.0f));
-                field.Wind[index] = static_cast<i32>(std::lround(field.Sites[index].Weather.WindMetresPerSecond * 10.0f));
+                field.Wind[index] = static_cast<i32>(std::lround(site.Weather.WindMetresPerSecond * 10.0f));
                 field.CanDrift |= field.Wind[index] > kAlpine.DriftThreshold;
                 ++index;
             }

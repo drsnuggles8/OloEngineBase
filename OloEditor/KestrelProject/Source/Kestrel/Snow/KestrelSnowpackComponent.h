@@ -11,7 +11,8 @@ namespace Kestrel
     {
         // EXP-06 proposals. The finest address is stable even while a tile
         // still owns one column. Split only where operations need detail.
-        // Budget for full occupancy. See the 256² and 160² runs in
+        // Require <2 ms for every measured tick, including cold full occupancy.
+        // See the 256² and 160² runs in
         // OloEditor/KestrelProject/docs/validation/snowpack-evidence.md.
         inline constexpr i32 kTiles = 40;
         inline constexpr i32 kSectors = kTiles * kTiles;

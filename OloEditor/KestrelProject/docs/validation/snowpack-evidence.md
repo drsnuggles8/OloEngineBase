@@ -26,23 +26,38 @@ Open requires at least 20 cm and no ice. Groom requires 15 cm and crud or
 slush. Both are probes, independent of future operations policy.
 
 Release, Core i7-14700KF, one thread, 13 December 2026. Times are in ms per
-game hour. Quality is the fraction of different classes. The last two columns
+game hour for the first of three consecutive runs. Quality is the fraction of different classes. The last two columns
 count different decisions out of 16,128 probes each.
 
 | Layout | Final columns | Median / p95 / max | Mean absolute depth error | Quality | Open | Groom |
 |---|---:|---:|---:|---:|---:|---:|
-| Uniform | 1,600 | 0.068 / 0.113 / 0.182 | 41.82 mm | 9.01% | 3,223 | 2,265 |
-| Adaptive | 7,360 | 0.275 / 0.444 / 0.788 | 31.34 mm | 6.87% | 2,339 | 1,637 |
-| Hybrid | 7,360 | 0.268 / 0.432 / 0.831 | 11.58 mm | 4.34% | 148 | 80 |
-| Fine | 25,600 | 0.917 / 1.536 / 2.723 | reference | reference | — | — |
+| Uniform | 1,600 | 0.037 / 0.063 / 0.102 | 41.82 mm | 9.01% | 3,223 | 2,265 |
+| Adaptive | 7,360 | 0.144 / 0.255 / 0.398 | 31.34 mm | 6.87% | 2,339 | 1,637 |
+| Hybrid | 7,360 | 0.139 / 0.250 / 0.457 | 11.58 mm | 4.34% | 148 | 80 |
+| Fine | 25,600 | 0.469 / 0.802 / 1.432 | reference | reference | — | — |
 
 Use the hybrid layout provisionally. It preserves a lane's wear regardless of
 the order in which the first 384 tiles receive traffic. The previous cutoff
 gave the 385th tile's untouched control the same wear as its skier. The new
 layout also splits the adjacent bank when a pass scrapes across a boundary.
-All tiles may eventually split, so the test gates the p95 of **both** Hybrid
-and Fine at 2 ms. The full-field peak exceeds 2 ms. This is a percentile
-budget, not a worst-case bound. Both measurements include cold-cache hours.
+All tiles may eventually split, so the test fails if **any measured hour**
+of Hybrid or Fine takes 2 ms or longer. Include the cold start, daily weather
+preparation and splits. No samples are discarded. The gate uses elapsed time
+on one thread. Use a quiet host, with other builds excluded.
+
+| Run | Hybrid p95 / max (ms) | Fine p95 / max (ms) | Fine peak hour (from 0) |
+|---|---:|---:|---:|
+| 1 | 0.250 / 0.457 | 0.802 / 1.432 | 0 |
+| 2 | 0.258 / 0.467 | 0.834 / 1.939 | 129 |
+| 3 | 0.241 / 0.469 | 0.803 / 1.528 | 0 |
+
+All 1,512 ticks per layout stayed under 2 ms. The second run left only
+0.061 ms of headroom. The earlier full-occupancy run on this layout **missed**
+the per-tick target at 2.723 ms despite a 1.536 ms p95. Three diagnostic
+runs put the peak at the cold start. The current version constructs each site
+once and avoids pre-filling scalar buffers that it immediately overwrites.
+Performance varies between runs. The difference between measurements cannot
+all be attributed to the change.
 
 With the same weather, physics and saved histories, a 256 × 256 trial gave
 0.346 / 0.558 / 1.005 ms on 9,856 active columns, but 2.246 / 3.600 / 6.494 ms

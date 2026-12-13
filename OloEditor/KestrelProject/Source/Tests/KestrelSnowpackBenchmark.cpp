@@ -322,6 +322,11 @@ namespace Kestrel::Tests
         for (auto& result : layouts)
         {
             auto& times = result.Micros;
+            const auto peak = std::max_element(times.begin(), times.end());
+            const auto slow = std::count_if(times.begin(), times.end(), [](f64 us)
+                                            { return us >= 2000.0; });
+            std::printf("Snow %s cold %.1f us, peak at hour %td, %td ticks at or above 2 ms\n",
+                        result.Name, times.front(), peak - times.begin(), slow);
             std::sort(times.begin(), times.end());
             constexpr f64 samples = days * kExtent * kExtent;
             std::printf("Snow %s: %d cells, %zu h, median %.1f p95 %.1f max %.1f us, MAE %.2f mm, quality %.2f%%, open %d groom %d of %d\n",
@@ -335,6 +340,6 @@ namespace Kestrel::Tests
         // The entire fine reference is reachable if traffic spreads to
         // every tile. Include daily preparation, allocations and all hours.
         for (const auto* result : { &layouts[2], &layouts[3] })
-            EXPECT_LT(result->Micros[result->Micros.size() * 95 / 100], 2000.0) << result->Name;
+            EXPECT_LT(result->Micros.back(), 2000.0) << result->Name;
     }
 } // namespace Kestrel::Tests
