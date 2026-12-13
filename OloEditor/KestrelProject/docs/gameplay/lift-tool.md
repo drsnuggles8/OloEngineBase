@@ -25,15 +25,20 @@ then one quadratic, whose largest departure from the straight line between them 
 midpoint, which is read too. The rope between two supports hangs as a catenary (the engine's `Catenary`)
 of the type's `CatenaryMetres` when loaded, and is the straight chord between them when empty.
 
+- **Reachability first.** A taller tower only raises the rope (two catenaries of one parameter through a
+  common support meet nowhere else), so every tower at its tallest gives the most clearance any layout
+  has. The engineering first asks whether a chain of such spans reaches the top station, clearance alone
+  considered; if none does, no tower heights do, and the line is refused at once with the place no span
+  clears.
 - **Supports.** From the bottom station, each next support is the farthest sample within
   `MaxSpanMetres` (and at least `MinSpanMetres` on, and at least `MinSpanMetres` short of the next pinned
   tower or the top station) where a tower may stand and some tower height works; where that leads to a
-  dead end, the search backs up and tries nearer supports, remembering the dead ends (a stated budget of
-  400,000 span checks ends it with a reason). A pinned tower that leads to a dead end is tried taller in
-  turn, since it has no other place to stand; an unpinned tower keeps its lowest workable height, and the
-  neighbouring places stand in for a taller one (climbing every place through every height overruns the
-  budget on a line no tower can clear). A dead end whose spans failed on nothing a tower's height
-  changes (no place to stand within reach) is remembered for every height. A tower may stand where the ground over ±5 m is no steeper
+  dead end, the search backs up and tries nearer supports, remembering the dead ends. A tower that leads
+  to a dead end is tried taller in turn, unless the line beyond failed on nothing a taller tower changes;
+  such a dead end (no place to stand within reach, or every span from it passing and leading nowhere) is
+  remembered for every height. A stated budget of 24 million intervals read in span checks, over both
+  passes, ends the engineering with a reason; a span check stops at the first interval where the rope is
+  too low. A tower may stand where the ground over ±5 m is no steeper
   than `MaxTowerSlopePercent` and not under another lift's swept band.
 - **Tower height.** The lowest height, in 0.5 m steps from `MinTowerHeightMetres` (raised by the
   player's margin, which a line needing no tower ignores) to `MaxTowerHeightMetres` (and never above
@@ -45,6 +50,9 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
   bisects on the clearance; an aerial span that is then too steep tries taller towers in turn (a downhill
   span gets flatter as its end tower grows).
 - **Stations** carry the rope `StationRopeHeightMetres` above the ground.
+- **Stored precision.** The record keeps each support's distance, ground and height as `f32`; the
+  engineering rounds the supports so and checks every span again, so the saved line is the one that keeps
+  its clearance.
 - **Guarantee.** With the cell crossings as samples, the bounds hold everywhere along the line for the
   bilinear construction ground. The ridge test checks it every 0.25 m; ground that bends between every
   two samples is refused for its crests (`GroundBendingBetweenSamplesIsBounded`).
@@ -102,7 +110,8 @@ conservative:
   surface lift's riders `CarrierDropMetres` above the ground) by the larger of the two types'
   `CrossingClearanceMetres`;
 - bands that come within reach where no interval lies in both cannot be measured, nor can ground that
-  cannot be read there, and the crossing is refused.
+  cannot be read there, nor a surface lift's ground when the height field's cell lines are not given,
+  and the crossing is refused.
 
 The reason says by how much it misses ("with 1.8 m between the upper line's carriers and the lower line;
 a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers are how a player makes
@@ -128,7 +137,8 @@ it lies on). Its apply, all or nothing:
 3. registers the operated lift on that segment with the line's length and rise (`Kestrel.RegisterLift`).
 
 A refused step takes back the earlier ones; the preview and the command's validation already refuse what
-the registration would (the 4,096-lift limit, a line over 20 km on the ground). `Kestrel.PlaceConstruction` still places a lift-kind record
+the registration would (the 4,096-lift limit, a station-to-station length over 20,000 m once rounded
+to whole metres). `Kestrel.PlaceConstruction` still places a lift-kind record
 alone (engineered and checked the same way), for a fixture that binds its own network. A paid
 replacement (`Kestrel.ModifyConstruction`) of a lift-kind record that a lift segment of the network
 follows is refused: its stations stand at the old line's ends ("A lift line in the piste network

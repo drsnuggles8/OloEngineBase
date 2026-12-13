@@ -622,9 +622,14 @@ namespace Kestrel::Tests
         };
         const LL::CrossingLine chairCrossing{ &chairLine, &chair, 0.3 };
         const LL::CrossingLine towCrossing{ &towLine, &tow, 0.3 };
-        // The control: without the cell lines the peak goes unseen and the riders
-        // seem to pass 4.4 m under the chair.
-        EXPECT_FALSE(LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak).has_value());
+        // The control: ground reported with no cell lines hides the peak, and the
+        // riders seem to pass 4.4 m under the chair.
+        const LL::Breaks noCells = [](glm::dvec2, glm::dvec2, OloEngine::TArray<f64>&) {};
+        EXPECT_FALSE(LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak, noCells).has_value());
+        // With no cell lines at all the riders' ground cannot be bounded: refused.
+        const auto unbounded = LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak);
+        ASSERT_TRUE(unbounded.has_value());
+        EXPECT_NE(unbounded->find("cannot be bounded"), std::string::npos) << *unbounded;
         // With them the riders stand 6 m up at the peak, 0.4 m under the chair.
         const auto reason = LL::CheckCrossing(chairCrossing, towCrossing, "the tow", peak, cells);
         ASSERT_TRUE(reason.has_value());
@@ -634,6 +639,100 @@ namespace Kestrel::Tests
     // The tower height search keeps a downhill span within an aerial lift's
     // gradient: there a taller end tower makes the span flatter, so the lowest
     // tower that keeps the clearance is not always the one to stand.
+    // The crossing check agrees with a dense reading of the overlap: two
+    // perpendicular 102.5 m chairs, the lower one's empty rope climbing 10 %
+    // through the crossing, the upper one level with its rope sagging there.
+    // The gap read every 0.1 mm over the bands is set 1 cm short of the 3 m a
+    // crossing needs (refused), then 15 cm over it (allowed).
+    TEST(KestrelLiftLine, ACrossingAgreesWithADenseReadingOfTheOverlap)
+    {
+        LL::Geometry chair = PlainChair();
+        chair.CorridorHalfWidth = 1.0;
+        chair.CarrierDrop = 2.5;
+        chair.SwingRadians = 0.0;
+        chair.CrossingClearance = 3.0;
+        const f64 half = 51.25;
+        const auto layout = [&](glm::dvec2 bottom, glm::dvec2 top, f64 bottomHeight, f64 topHeight)
+        {
+            LL::Layout line;
+            line.Bottom = bottom;
+            line.Top = top;
+            line.Horizontal = glm::length(top - bottom);
+            line.Length = line.Horizontal;
+            line.Supports.Add({ 0.0, 0.0, bottomHeight, false });
+            line.Supports.Add({ line.Horizontal, 0.0, topHeight, false });
+            return line;
+        };
+        const LL::Layout lower = layout({ -half, 0.0 }, { half, 0.0 }, 5.0, 5.0 + 0.1 * 2.0 * half);
+        const f64 reach = 2.0 * LL::SweptHalfWidth(chair, 1.0);
+        const auto denseGap = [&](const LL::Layout& upper)
+        {
+            f64 lowestCarrier = std::numeric_limits<f64>::infinity();
+            f64 highestRope = -std::numeric_limits<f64>::infinity();
+            for (f64 offset = -reach + 1.0e-4; offset < reach; offset += 1.0e-4)
+            {
+                lowestCarrier = std::min(lowestCarrier, LL::RopeHeightAt(upper, chair, half + offset, true) - chair.CarrierDrop);
+                highestRope = std::max(highestRope, LL::RopeHeightAt(lower, chair, half + offset, false));
+            }
+            return lowestCarrier - highestRope;
+        };
+        const auto flatGround = [](glm::dvec2) -> std::optional<f64>
+        { return 0.0; };
+        const LL::Breaks noCells = [](glm::dvec2, glm::dvec2, OloEngine::TArray<f64>&) {};
+        const LL::CrossingLine below{ &lower, &chair, 1.0 };
+        const f64 trial = denseGap(layout({ 0.0, -half }, { 0.0, half }, 12.0, 12.0));
+        for (const f64 target : { 2.99, 3.15 })
+        {
+            const f64 height = 12.0 + (target - trial);
+            const LL::Layout upper = layout({ 0.0, -half }, { 0.0, half }, height, height);
+            ASSERT_NEAR(denseGap(upper), target, 1.0e-6);
+            const auto reason = LL::CheckCrossing({ &upper, &chair, 1.0 }, below, "the lower chair", flatGround, noCells);
+            EXPECT_EQ(reason.has_value(), target < chair.CrossingClearance) << target << ": " << reason.value_or("allowed");
+        }
+    }
+
+    // An unpinned tower grows when the next span needs it: a 20 m line whose
+    // spans are exactly 10 m has one place for a tower, and a 1.5 m ridge at
+    // 15 m that a 5 m tower's rope would pass 3.5 m above.
+    TEST(KestrelLiftLine, AnUnpinnedTowerGrowsForTheNextSpan)
+    {
+        LL::Geometry chair = PlainChair();
+        chair.MinSpan = 10.0;
+        chair.MaxSpan = 10.0;
+        chair.StationRopeHeight = 5.0;
+        chair.MinTowerHeight = 5.0;
+        chair.MinClearance = 4.0;
+        chair.Catenary = 1'000.0;
+        const TerrainProfile::HeightQuery ridge = [](glm::dvec2 point) -> std::optional<f64>
+        { return 50.0 + 1.5 * std::max(0.0, 1.0 - std::abs(point.y - 15.0) / 2.0); };
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 20.0f) };
+        const auto result = LL::Engineer(chair, points, 0.0, ridge, {});
+        ASSERT_TRUE(result.Accepted()) << result.Reason;
+        ASSERT_EQ(result.Line.TowerCount(), 1u);
+        EXPECT_NEAR(result.Line.Supports[1].Distance, 10.0, 1.0e-6);
+        EXPECT_GE(result.Line.Supports[1].Height, 6.0) << "the tower grew to carry the rope over the ridge";
+    }
+
+    // The supports are checked as the record stores them (f32): a rope exactly
+    // at the type's highest clearance in f64 rounds above it, and is refused;
+    // with a hair more allowed it is built.
+    TEST(KestrelLiftLine, TheLineIsCheckedAtTheRecordsPrecision)
+    {
+        LL::Geometry tow = PlainChair();
+        tow.MinSpan = 10.0;
+        tow.MaxSpan = 30.0;
+        tow.StationRopeHeight = 5.0000003;
+        tow.MinClearance = 4.0;
+        tow.MaxClearance = 5.0000003;
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 20.0f) };
+        const auto rounded = LL::Engineer(tow, points, 0.0, Flat, {});
+        EXPECT_EQ(rounded.Kind, LL::Refusal::Clearance) << rounded.Reason;
+        EXPECT_NE(rounded.Reason.find("hang"), std::string::npos) << rounded.Reason;
+        tow.MaxClearance = 5.000001;
+        const auto room = LL::Engineer(tow, points, 0.0, Flat, {});
+        EXPECT_TRUE(room.Accepted()) << room.Reason;
+    }
+
     TEST(KestrelLiftLine, ATallerTowerKeepsADescendingSpanWithinItsGradient)
     {
         LL::Geometry chair;

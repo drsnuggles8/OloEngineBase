@@ -207,7 +207,9 @@ namespace Kestrel::LiftLine
     // carriers against the lower line's empty rope and riders, over the whole
     // stretch where their swept bands overlap, no station or tower inside the
     // other's band, and never two surface lifts. Empty when the lines do not
-    // conflict, otherwise the reason. `ground` reads the ground under the lines.
+    // conflict, otherwise the reason. `ground` reads the ground under the lines
+    // and `breaks` gives its cell lines; a crossing with a surface lift is refused
+    // without them, since its riders' ground cannot then be bounded.
     [[nodiscard]] std::optional<std::string> CheckCrossing(const CrossingLine& line, const CrossingLine& other, std::string_view otherName,
                                                            const OloEngine::TerrainProfile::HeightQuery& ground, const Breaks& breaks = {});
 } // namespace Kestrel::LiftLine
