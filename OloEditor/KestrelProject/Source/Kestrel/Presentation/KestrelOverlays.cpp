@@ -836,7 +836,12 @@ namespace Kestrel::Overlays
             if (const auto* mountain = Snow::Find(scene))
                 hash.WriteU64(mountain->Revision);
             if (const auto geo = GeoReference::Find(scene))
+            {
                 hash.WriteU64(static_cast<u64>(scene.GetAllEntitiesWith<IDComponent>().get<IDComponent>(geo->Terrain).ID));
+                // Removing the terrain in paused Play invalidates SnowField
+                // without advancing the snow hour or changing the entity ID.
+                hash.WriteBool(scene.GetAllEntitiesWith<TerrainComponent>().contains(geo->Terrain));
+            }
             return hash.Finish();
         }
         if (const auto content = Content::ForScene(scene))

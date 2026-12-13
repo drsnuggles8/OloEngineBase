@@ -256,6 +256,31 @@ namespace Kestrel::Tests
         }
     }
 
+    TEST_F(KestrelSnowpack, PausedMapsTrackTerrainRemovalAndRestoration)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartStorm(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*m_Scene, 3600));
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(1737));
+        ASSERT_TRUE(terrain);
+        for (const auto kind : { Overlays::Kind::SnowDepth, Overlays::Kind::SnowQuality })
+        {
+            TerrainOverlayField map;
+            u64 id = 0;
+            std::string reason;
+            ASSERT_TRUE(Overlays::BuildField(*m_Scene, kind, map, id, reason)) << reason;
+            const auto initial = Overlays::Revision(*m_Scene, kind);
+            terrain->RemoveComponent<TerrainComponent>();
+            const auto absent = Overlays::Revision(*m_Scene, kind);
+            EXPECT_NE(initial, absent);
+            EXPECT_FALSE(Overlays::BuildField(*m_Scene, kind, map, id, reason));
+            EXPECT_FALSE(reason.empty());
+            terrain->AddComponent<TerrainComponent>();
+            EXPECT_NE(Overlays::Revision(*m_Scene, kind), absent);
+            EXPECT_TRUE(Overlays::BuildField(*m_Scene, kind, map, id, reason)) << reason;
+            EXPECT_EQ(id, 1737u);
+        }
+    }
+
     TEST_F(KestrelSnowpack, SaveResumesWithTheSameRefinementWaterWearAndDigest)
     {
         ASSERT_NO_FATAL_FAILURE(StartStorm(*m_Scene));
