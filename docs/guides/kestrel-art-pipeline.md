@@ -134,15 +134,14 @@ validator reads the same file with the same longest-prefix and per-asset rules.
 
 ## An interrupted publish
 
-A generator killed mid-publish (Blender crash, a killed process, power loss) leaves
-`<asset folder>/.kestrel-publish/` behind. The next run of any generator for that folder rolls it
-back first: each file the transaction had replaced gets its previous copy, a file it had added
-is deleted, and the run says so on stderr. The directory is created by renaming a finished claim
-into place, so it never exists without its `owner.json` (PID and the process's start time). A
-transaction whose owner still runs (same PID, same start time; a reused PID does not count) is
-left alone, and the second run stops with its PID. A rollback is itself claimed by renaming the
-directory first, so two runs never roll back together, and one a killed run had begun is
-finished by the next. The unit tests are
+A publish holds an OS file lock for the whole transaction and any recovery
+(`kestrel_publish.publish_lock`: `msvcrt.locking` on Windows, `fcntl.flock` elsewhere, on one
+file per destination in the system temp directory). A second generator for the same folder
+waits up to two minutes, then stops naming the folder, without touching the first one's files.
+The OS drops the lock when its holder dies, however it dies, so a run that gets the lock knows
+that a `<asset folder>/.kestrel-publish/` it finds was left by a killed publisher (Blender crash,
+a killed process, power loss). It rolls that back first: each file the transaction had replaced
+gets its previous copy, a file it had added is deleted, and the run says so on stderr. The unit tests are
 `Tools/ArtPipeline/test_kestrel_publish.py` (pre-commit `kestrel-publish-tests`).
 
 ## Shared textures and the project root

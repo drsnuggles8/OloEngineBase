@@ -8,11 +8,15 @@ is that code, once, for all KESTREL generators (#1930). It needs only the standa
 
 from __future__ import annotations
 
+import contextlib
 import filecmp
+import hashlib
 import json
 import os
 import shutil
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 
@@ -48,74 +52,62 @@ def check_gltf(descriptor: Path, destination: Path | None = None) -> list[str]:
 
 
 RECOVERY = ".kestrel-publish"
-OWNER = "owner.json"
 
 
-def _process_started(pid: int) -> str | None:
-    """When process `pid` started, as the OS reports it, or None when no such process runs.
+@contextlib.contextmanager
+def publish_lock(destination: Path, timeout: float = 120.0):
+    """Hold the OS lock that makes one process the only publisher to `destination`.
 
-    The start time tells a publisher apart from an unrelated process that later got its PID.
-    Never signals the process (os.kill(pid, 0) is Ctrl+C on Windows).
+    The lock is a byte-range lock (msvcrt.locking on Windows, fcntl.flock on POSIX) on one file
+    per destination in the system temp directory, held until the block ends. The OS drops it
+    when the holder dies, however it dies, so a run that gets the lock knows that any transaction
+    directory it finds was left by a dead publisher. A second run waits up to `timeout` seconds,
+    then fails naming the destination; it never touches the holder's files.
     """
-    if pid <= 0:
-        return None
-    if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
+    key = hashlib.sha1(str(destination.resolve()).lower().encode("utf-8")).hexdigest()[:16]
+    path = Path(tempfile.gettempdir()) / f"kestrel-publish-{key}.lock"
+    handle = open(path, "a+b")
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
 
-        kernel32 = ctypes.windll.kernel32
-        kernel32.OpenProcess.restype = wintypes.HANDLE
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return None
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f"another process is publishing to {destination} (lock {path}); run again once it ends"
+                    ) from None
+                time.sleep(0.1)
         try:
-            code = wintypes.DWORD()
-            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
-                return None
-            created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
-            if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in (created, exited, kernel, user))):
-                return None
-            return str((created.dwHighDateTime << 32) | created.dwLowDateTime)
+            yield
         finally:
-            kernel32.CloseHandle(handle)
-    stat = Path(f"/proc/{pid}/stat")
-    if stat.is_file():
-        try:
-            # Field 22 (starttime) follows the parenthesised command name.
-            return stat.read_text().rsplit(")", 1)[1].split()[19]
-        except (OSError, IndexError):
-            return None
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        pass
-    return "running"  # no start time on this OS: a live PID is taken as the owner
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        handle.close()
 
 
-def _owner_running(directory: Path) -> int | None:
-    """The PID of the live publisher that owns `directory`, or None."""
-    try:
-        owner = json.loads((directory / OWNER).read_text(encoding="utf-8"))
-        pid, started = int(owner["pid"]), str(owner["started"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return None  # ownership is written before the directory appears, so none means no owner
-    return pid if started == _process_started(pid) else None
-
-
-def _claim(directory: Path) -> Path:
-    """A fresh directory beside `directory`, holding this process's owner record."""
-    pid = os.getpid()
-    claimed = directory.with_name(f"{directory.name}.{pid}.new")
-    shutil.rmtree(claimed, ignore_errors=True)
-    claimed.mkdir()
-    (claimed / OWNER).write_text(json.dumps({"pid": pid, "started": _process_started(pid)}), encoding="utf-8")
-    return claimed
-
-
-def _roll_back(destination: Path, transaction: Path) -> list[str]:
-    """Undo the replacements `transaction` records in `destination`, then delete it."""
+def _recover_locked(destination: Path) -> list[str]:
+    """recover(), for a caller that already holds publish_lock(destination)."""
+    transaction = destination / RECOVERY
+    if not transaction.is_dir():
+        return []
     restored: list[str] = []
     plan = transaction / "transaction.plan"
     if plan.is_file():
@@ -131,44 +123,6 @@ def _roll_back(destination: Path, transaction: Path) -> list[str]:
                 (destination / name).unlink(missing_ok=True)
             restored.append(name)
     shutil.rmtree(transaction)
-    return restored
-
-
-def recover(destination: Path) -> list[str]:
-    """Undo a transaction a killed publisher left in `destination`; return the files restored.
-
-    A hard kill (Blender crash, a killed process, power loss) skips publish()'s rollback and
-    leaves `.kestrel-publish/` behind. Without a plan no destination file had changed yet. With
-    one, every planned file whose `.pending` copy is gone was already replaced: it gets its
-    `.previous` copy back, or is deleted if it was new. A directory whose recorded publisher is
-    still running (same PID, same start time) is not touched: that publisher owns it. The dead
-    transaction is first renamed to a private name, so two runs never roll it back together.
-    """
-    for leftover in destination.glob(f"{RECOVERY}.*.new"):
-        if _owner_running(leftover) is None:
-            shutil.rmtree(leftover, ignore_errors=True)  # a claim that never became the transaction
-    recovery = destination / RECOVERY
-    restored: list[str] = []
-    # A rollback a killed run had begun: finish it.
-    for unfinished in sorted(destination.glob(f"{RECOVERY}.*.recovering")):
-        pid = int(unfinished.name.split(".")[-2]) if unfinished.name.split(".")[-2].isdigit() else 0
-        if pid != os.getpid() and _process_started(pid) is None:
-            restored += _roll_back(destination, unfinished)
-    if recovery.is_dir():
-        owner = _owner_running(recovery)
-        if owner is not None and owner != os.getpid():
-            raise RuntimeError(f"{recovery} belongs to a publisher that is still running (pid {owner}); wait for it, or stop it and run again")
-        rolling = recovery.with_name(f"{RECOVERY}.{os.getpid()}.recovering")
-        shutil.rmtree(rolling, ignore_errors=True)
-        try:
-            os.rename(recovery, rolling)
-        except OSError:
-            rolling = None  # another run claimed it first
-        if rolling is not None:
-            restored += _roll_back(destination, rolling)
-    else:
-        if not restored:
-            return []
     print(
         f"recovered an interrupted publish in {destination}: "
         + (f"rolled back {', '.join(restored)}" if restored else "no file had been replaced"),
@@ -177,29 +131,42 @@ def recover(destination: Path) -> list[str]:
     return restored
 
 
-def publish(staged: Path, destination: Path, files: list[str] | None = None) -> list[str]:
+def recover(destination: Path, timeout: float = 120.0) -> list[str]:
+    """Undo a transaction a killed publisher left in `destination`; return the files restored.
+
+    A hard kill (Blender crash, a killed process, power loss) skips publish()'s rollback and
+    leaves `.kestrel-publish/` behind. Under the publish lock that directory can only be a dead
+    publisher's. Without a plan no destination file had changed yet. With one, every planned file
+    whose `.pending` copy is gone was already replaced: it gets its `.previous` copy back, or is
+    deleted if it was new.
+    """
+    with publish_lock(destination, timeout):
+        return _recover_locked(destination)
+
+
+def publish(staged: Path, destination: Path, files: list[str] | None = None, timeout: float = 120.0) -> list[str]:
     """Replace `destination`'s copies of the staged files; return the names that changed.
 
     Files are published dependencies first: every non-descriptor, then the .gltf descriptors,
     so a watcher that reacts to a descriptor finds its buffers in place. Unchanged files are
     left alone (their timestamps too, so the editor does not reimport them). One publisher per
-    destination: a second one finds the recovery directory of a running publisher and stops; one
-    left by a killed publisher is rolled back first (recover()).
+    destination: publish_lock() makes a second one wait, then fail; a transaction a killed
+    publisher left behind is rolled back first.
     """
     names = sorted(files if files is not None else [p.name for p in staged.iterdir() if p.is_file()])
     for descriptor in [n for n in names if n.endswith(".gltf")]:
         check_gltf(staged / descriptor, destination)
     ordered = [n for n in names if not n.endswith(".gltf")] + [n for n in names if n.endswith(".gltf")]
     destination.mkdir(parents=True, exist_ok=True)
-    recover(destination)
+    with publish_lock(destination, timeout):
+        _recover_locked(destination)
+        return _publish_locked(staged, destination, ordered)
+
+
+def _publish_locked(staged: Path, destination: Path, ordered: list[str]) -> list[str]:
+    """publish()'s transaction, for a caller holding publish_lock(destination)."""
     recovery = destination / RECOVERY
-    claimed = _claim(recovery)
-    try:
-        # Atomic: the transaction directory never exists without its owner record.
-        os.rename(claimed, recovery)
-    except OSError:
-        shutil.rmtree(claimed, ignore_errors=True)
-        raise RuntimeError(f"{recovery} appeared while publishing: another publisher started; run again once it ends") from None
+    recovery.mkdir()
     changes: list[str] = []
     replaced: list[str] = []
     try:
