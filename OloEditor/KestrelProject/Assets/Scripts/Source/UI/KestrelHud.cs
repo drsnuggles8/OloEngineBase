@@ -368,6 +368,8 @@ namespace Kestrel.UI
             m_LeftWasDown = left;
         }
 
+        internal void SelectTrail(ulong id) => Select(-1, id);
+
         private void Select(int liftId, ulong buildingId)
         {
             // Progressive disclosure (U-05): a newly selected thing opens on its summary.
@@ -392,6 +394,10 @@ namespace Kestrel.UI
             Vector3 absoluteOrigin = origin + ConstructionCommands.WorldOrigin;
             foreach (IBuildingView building in m_View.Buildings)
             {
+                // A trail's anchor and extents do not form a building box.
+                // Its named row in Built selects it for lifecycle actions.
+                if (m_BuildMode?.Construction.IsNamedTrail(building.Id) == true)
+                    continue;
                 if (RayBox(absoluteOrigin, direction, building.Center, building.Size, out float distance) && distance < bestDistance)
                 {
                     bestDistance = distance;

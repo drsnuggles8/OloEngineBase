@@ -341,6 +341,12 @@ namespace Kestrel
             Require(InternalCalls.Trail_GetSnap(ref point) != 0 && Math.Abs(point.X - 130) < 0.001f && Math.Abs(point.Z - 100) < 0.001f,
                     "the endpoint is available to the next sketch");
             Require(InternalCalls.Trail_GetNames().Last() == "New piste", "the menu shows the name chosen by the author");
+            var tools = ResearchAvailability.CreateBuildTools(new ResearchAvailability());
+            tools.Load();
+            var view = new ConstructionView();
+            view.Refresh(tools);
+            Require(view.IsNamedTrail(view.Records().Last().Id) && !view.IsNamedTrail(view.Records().First().Id),
+                    "only the named trail uses the Built row for selection");
         }
 
         public static void SubmitHut()

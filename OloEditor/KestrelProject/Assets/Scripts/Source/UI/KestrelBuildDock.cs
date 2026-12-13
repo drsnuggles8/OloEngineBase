@@ -164,7 +164,11 @@ namespace Kestrel.UI
             for (int i = 0; i < MenuRows; ++i)
             {
                 int row = m_Page * MenuRows + i;
-                if (m_RowClicks[i].Poll() && row < m_Shown.Length && m_Shown[row].Enabled && m_Tab == BuildMenuTab.Buildings)
+                if (!m_RowClicks[i].Poll() || row >= m_Shown.Length || !m_Shown[row].Enabled)
+                    continue;
+                if (m_Tab == BuildMenuTab.Built && ulong.TryParse(m_Shown[row].Id, out ulong id) && m_BuildMode?.SelectBuiltTrail(id) == true)
+                    SetMenuOpen(false);
+                else if (m_Tab == BuildMenuTab.Buildings)
                 {
                     if (m_Shown[row].Id == "kestrel.work.trail")
                     {
@@ -294,7 +298,9 @@ namespace Kestrel.UI
                 BuildMenuRow row = m_Shown[index];
                 if (m_RowButtons[i] != null)
                 {
-                    m_RowButtons[i].Interactable = row.Enabled && m_Tab == BuildMenuTab.Buildings;
+                    bool trail = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
+                                 m_BuildMode?.Construction.IsNamedTrail(id) == true;
+                    m_RowButtons[i].Interactable = row.Enabled && (m_Tab == BuildMenuTab.Buildings || trail);
                     StyleToggle(m_RowButtons[i], row.Selected);
                 }
                 SetText(m_RowGlyph[i], row.Glyph);

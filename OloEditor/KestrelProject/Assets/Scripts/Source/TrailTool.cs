@@ -54,7 +54,7 @@ namespace Kestrel
         private int m_Rating;
         private string m_Label, m_Region;
         private string m_Title;
-        private (int Selection, int Count, int Width, ulong Snap, ulong Rule, string Name) m_TitleKey;
+        private (int Selection, int Count, int Width, ulong Snap, ulong Join, ulong Rule, string Name) m_TitleKey;
         private int m_DefaultWidth = 24;
         private bool m_Waiting;
         private string m_Problem, m_Refusal, m_Assessed;
@@ -264,7 +264,7 @@ namespace Kestrel
                 if (click && cursor.HasValue)
                     Place(hit, snap, Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift));
             }
-            var titleKey = (m_Selected, m_Line.Count, Selected?.Width ?? m_DefaultWidth, snap, Rating, m_Name);
+            var titleKey = (m_Selected, m_Line.Count, Selected?.Width ?? m_DefaultWidth, snap, Selected?.Join ?? 0, Rating, m_Name);
             if (!m_TitleKey.Equals(titleKey))
             {
                 m_TitleKey = titleKey;

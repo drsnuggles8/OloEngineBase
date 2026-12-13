@@ -59,6 +59,17 @@ namespace Kestrel
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
 
+        internal bool SelectBuiltTrail(ulong id)
+        {
+            if (m_Request.IsPending || m_Hud == null || !m_Construction.IsNamedTrail(id))
+                return false;
+            m_Catalog.Cancel();
+            m_Trail.Cancel();
+            HideGhost();
+            m_Hud.SelectTrail(id);
+            return true;
+        }
+
         internal void SelectTrail()
         {
             if (m_Request.IsPending)
@@ -196,8 +207,9 @@ namespace Kestrel
                            !Input.IsMouseButtonDown(1) && !Input.IsMouseButtonDown(2);
             m_LeftWasDown = left;
             bool naming = NamingTrail;
-            if (!naming)
-                UpdateToolAndHistory(overViewport);
+            // Still sample the controls while renaming. Holding Escape into
+            // the next tick should cancel the rename only, not the sketch.
+            UpdateToolAndHistory(overViewport && !naming);
 
             string detail = m_Catalog.ToolList;
             if (m_Trail.Active)

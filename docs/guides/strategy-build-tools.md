@@ -25,6 +25,8 @@ Press **F2**, type a name and press **Enter** to keep it. **R** cycles the loade
 
 Open **Runs** to inspect the named piste. To branch, press **T** again and move close to an existing control point or station. **Snap** shows the node number. Start there and snap the other end to a downstream point to rejoin. A crossing without a join is refused. **Ctrl+Z** refunds an eligible placement, **Ctrl+Y** rebuilds it. Undo a dependent branch first.
 
+To test, open or close a trail, select its name under **Build → Built** and use **Ctrl+T**, **Ctrl+G** or **Ctrl+L**. The first opening ends the refund period. **Ctrl+Delete** pays for demolition after opening.
+
 On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` and supply a CPU splatmap. The trail mask is combined with the painted weights in the scene's foliage snapshot. Undo regenerates the trees from the remaining designs. The full mountain forest and earthworks are separate tasks (#1734, #1855).
 
 To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/make_trail_lab.py` from the repository root. Open the printed scene path in the KESTREL editor and enter Play. This 768 m test parcel uses the sandbox pines and a synthetic 30% descent. Draw down the fall line with Blue selected, read the refusal, choose Red and build. Branch between two interior points, then undo twice to restore the forest. The generator writes only into `build-cached/`.
