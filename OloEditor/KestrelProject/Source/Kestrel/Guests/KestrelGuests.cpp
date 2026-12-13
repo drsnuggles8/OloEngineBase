@@ -736,7 +736,10 @@ namespace Kestrel::Guests
                         guest->Committed = 0;
                         const Lifts::Lift* record = LiftRecord(context, handoff.Lift);
                         const u64 ride = record ? Lifts::RideSecondsOf(context.World, *record).value_or(0) : 0;
-                        const u64 wait = handoff.At - std::min(handoff.At, joined + ride);
+                        // An early unload shortens the ride, never the queue.
+                        const u64 arrival = std::max(handoff.ScheduledArrival, handoff.At);
+                        const u64 boarded = arrival - std::min(arrival, ride);
+                        const u64 wait = boarded - std::min(boarded, joined);
                         if (wait > Tuning::kToleratedWaitSeconds)
                         {
                             guest->Day.QueueLift = handoff.Lift;

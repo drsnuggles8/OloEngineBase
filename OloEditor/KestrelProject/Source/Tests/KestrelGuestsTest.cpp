@@ -792,6 +792,34 @@ namespace Kestrel::Tests
         ExpectConserved(*m_Scene);
     }
 
+    TEST_F(KestrelGuests, AnEarlyUnloadPreservesTheQueueComplaint)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        const u64 lift = mountain.Lift(101, 10, 11, "kestrel.lift.rope_tow");
+        mountain.Run(211, 10, kHome, 60, 1);
+        mountain.Run(221, 11, 10, 240, 1);
+        RunUntil(*m_Scene, At(9));
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 10;
+        RunUntil(*m_Scene, At(9, 2));
+        ASSERT_EQ(guest.Act, G::Activity::WithLift);
+        const auto* record = L::FindLift(*L::Find(*m_Scene), 101);
+        ASSERT_NE(record, nullptr);
+        ASSERT_EQ(record->OnLine(), 1u);
+        // Model eleven minutes in the queue before this real boarding.
+        // Closing now cuts more than a minute off the scheduled ride.
+        const u64 arrival = record->Line.Last().Since;
+        ASSERT_GT(arrival, Clock::Now(*m_Scene) + 60);
+        guest.Since = arrival - L::RideSecondsOf(*m_Scene, *record).value() - 11 * 60;
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ lift, 1, 0 });
+        RunUntil(*m_Scene, At(9, 3));
+        EXPECT_EQ(guest.Day.QueueLift, 101u);
+        EXPECT_NE(guest.Day.Complaints & G::ReasonBit(G::Reason::Queue), 0);
+    }
+
     TEST_F(KestrelGuests, SlowSkierTravelDoesNotWrapToZero)
     {
         StartWorld(*m_Scene);
