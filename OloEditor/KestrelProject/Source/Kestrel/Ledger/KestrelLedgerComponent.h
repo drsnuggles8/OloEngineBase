@@ -35,6 +35,12 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u32 FinancialYearStartMonth = Ledger::Tunables::kFinancialYearStartMonth;
 
+        // The next fixed-asset id AllocateAssetId hands out: above every asset id
+        // the ledger has ever registered, retired ones included, so an id is never
+        // reused within a world. Saved and digested.
+        OLO_SERIALIZE(Skip)
+        u64 NextAssetId = 1;
+
         // Postings accepted so far, across every book. Shown in the inspector so
         // Play is observable.
         OLO_PROPERTY()

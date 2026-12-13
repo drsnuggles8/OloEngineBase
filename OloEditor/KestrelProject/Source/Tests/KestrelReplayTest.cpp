@@ -54,6 +54,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -112,15 +113,23 @@ namespace Kestrel::Tests
             return receipt;
         }
 
+        // A lift's construction record (#1990): a straight line of the lift's type
+        // and length on the fixture's flat parcel, priced by the quote. The lift
+        // registers with the same length and no rise.
+        Construction::PlacementCommand LiftLine(const Scene& scene, std::string_view type, f32 x, f32 z, f32 length)
+        {
+            const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + length } };
+            auto command = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(type), 0, line, 1.0f);
+            command.QuotedCost = Construction::QuotePlacement(scene, command).Cost;
+            return command;
+        }
+
         Construction::PlacementCommand Hut(f32 x, f32 z)
         {
-            Construction::PlacementCommand command;
-            command.Definition = ContentRef::FromId("kestrel.building.hut");
+            auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, x, z);
             const auto content = GameModuleHost::GetActiveContent();
             const auto* definition = content && content->Database ? content->Database->Find(command.Definition) : nullptr;
             command.QuotedCost = definition ? definition->GetInteger("Cost").value() : 0;
-            command.X = x;
-            command.Z = z;
             return command;
         }
 
@@ -303,13 +312,15 @@ namespace Kestrel::Tests
             };
             Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
             Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
-            Submit(*scene, Construction::kPlace, Hut(60.0f, 60.0f));
-            Submit(*scene, Construction::kPlace, Hut(90.0f, 60.0f));
+            // The T-bar's technology applies first: a lift record is quoted against it.
+            frames(2);
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.rope_tow", 60.0f, 20.0f, 150.0f));
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.t_bar", 90.0f, 20.0f, 220.0f));
             frames(2);
             const auto* site = Construction::Find(*scene);
-            EXPECT_EQ(site->Buildings.Num(), 2);
-            const u64 tow = site->Buildings[0].Id;
-            const u64 tBar = site->Buildings[1].Id;
+            EXPECT_EQ(site->Records.Num(), 2);
+            const u64 tow = site->Records[0].Id;
+            const u64 tBar = site->Records[1].Id;
             for (const u64 object : { tow, tBar })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             using namespace PisteNetwork;
@@ -322,8 +333,8 @@ namespace Kestrel::Tests
             frames(8);
             for (const u64 object : { tow, tBar })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
-            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 450, 120 });
-            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 900, 310 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 150, 0 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
             frames(2);
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 501, 800, 40, 30 });
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 502, 1'100, 20, 50 });
@@ -360,7 +371,7 @@ namespace Kestrel::Tests
         }
 
         // Guests (#1745): a base area, a rope tow and a T-bar with blue and red runs,
-        // one run bound to a hut of its own, day visitors arriving through the
+        // one run bound to a trail record of its own, day visitors arriving through the
         // morning, a price change, the run closed and reopened, and an advance past
         // closing while the last guests go home. Hourly checkpoints cover every
         // guest's choices, the queues and the pass revenue.
@@ -426,15 +437,24 @@ namespace Kestrel::Tests
 
             Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
             Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
-            Submit(*scene, Construction::kPlace, Hut(60.0f, 60.0f));
-            Submit(*scene, Construction::kPlace, Hut(90.0f, 60.0f));
-            Submit(*scene, Construction::kPlace, Hut(60.0f, 90.0f));
+            // The T-bar's line is placed once its research has been applied.
+            frames(2);
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.rope_tow", 60.0f, 20.0f, 200.0f));
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.t_bar", 90.0f, 20.0f, 220.0f));
+            {
+                const std::array<glm::vec2, 2> line{ glm::vec2{ 120.0f, 20.0f }, glm::vec2{ 120.0f, 170.0f } };
+                auto command = Construction::ShapeAt(Construction::Kind::Trail, ContentRef::FromId("kestrel.work.trail"), 0, line, 3.0f);
+                command.QuotedCost = Construction::QuotePlacement(*scene, command).Cost;
+                Submit(*scene, Construction::kPlace, command);
+            }
             frames(2);
             const auto* site = Construction::Find(*scene);
-            EXPECT_EQ(site->Buildings.Num(), 3);
-            const u64 tow = site->Buildings[0].Id;
-            const u64 tBar = site->Buildings[1].Id;
-            const u64 trail = site->Buildings[2].Id;
+            EXPECT_EQ(site->Records.Num(), 3);
+            if (site->Records.Num() != 3)
+                return {};
+            const u64 tow = site->Records[0].Id;
+            const u64 tBar = site->Records[1].Id;
+            const u64 trail = site->Records[2].Id;
             for (const u64 object : { tow, tBar, trail })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             node(1, 0, 0, NodeKind::Access);
@@ -459,8 +479,8 @@ namespace Kestrel::Tests
             frames(6);
             for (const u64 object : { tow, tBar, trail })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
-            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 450, 120 });
-            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 900, 310 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 200, 0 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
             Submit(*scene, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ 1, 700, 35, 40 });
             frames(5);
 
@@ -1296,10 +1316,10 @@ namespace Kestrel::Tests
         constexpr u32 kUnversioned = 0;
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 4 },
+            { "KestrelConstructionComponent", 5 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 1 },
-            { "KestrelLedgerComponent", 3 },
+            { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
@@ -1307,7 +1327,7 @@ namespace Kestrel::Tests
             { "KestrelSimulationComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 2u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 3u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

@@ -218,9 +218,11 @@ namespace Kestrel
         // A flat parcel and its site on fixed ids, for a fixture whose commands
         // build (configuration "construction_site": true). The opening book is
         // NewWorld's.
-        void PrepareConstructionSite(Scene& scene)
+        void PrepareConstructionSite(Scene& scene, f32 worldSize = 256.0f)
         {
-            scene.CreateEntityWithUUID(UUID(kPlacementTerrainId), "Fixture terrain").AddComponent<TerrainComponent>();
+            auto& terrain = scene.CreateEntityWithUUID(UUID(kPlacementTerrainId), "Fixture terrain").AddComponent<TerrainComponent>();
+            terrain.m_WorldSizeX = worldSize;
+            terrain.m_WorldSizeZ = worldSize;
             auto& site = scene.CreateEntityWithUUID(UUID(kPlacementSiteId), "Fixture site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = kPlacementTerrainId;
             Construction::InitializeParcel(scene, site);
@@ -235,6 +237,12 @@ namespace Kestrel
                                                                         "kestrel.lift.single_chair", "kestrel.lift.double_chair" };
         constexpr std::array<std::string_view, 3> kFixtureLiftTech = { "kestrel.tech.t_bar", "kestrel.tech.chairlift",
                                                                        "kestrel.tech.double_chairlift" };
+
+        // The fixture's i-th lift's length in metres.
+        u32 FixtureLiftLength(u32 i)
+        {
+            return 600 + 100 * (i % 10);
+        }
 
         i64 ContentInteger(std::string_view id, std::string_view field)
         {
@@ -277,7 +285,8 @@ namespace Kestrel
             clock->StepBudgetMicroseconds = 0; // the deterministic instant limit still applies
             clock->DriveTimeOfDay = false;
 
-            PrepareConstructionSite(scene);
+            // Flat and 4 km square: room for every lift's whole line.
+            PrepareConstructionSite(scene, 4'096.0f);
 
             for (const std::string_view tech : kFixtureLiftTech)
                 ApplyNetworkEdit(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
@@ -292,13 +301,16 @@ namespace Kestrel
                 const i32 x = static_cast<i32>(i) * 2'000;
                 ApplyNetworkEdit(scene, kEditNode, Node{ bottom, { x, 0 }, NodeKind::LiftStation });
                 ApplyNetworkEdit(scene, kEditNode, Node{ bottom + 1, { x, 100'000 }, NodeKind::LiftStation });
-                Construction::PlacementCommand hut;
-                hut.Definition = ContentRef::FromId("kestrel.building.hut");
-                hut.QuotedCost = ContentInteger("kestrel.building.hut", "Cost");
-                hut.X = 20.0f + 25.0f * static_cast<f32>(i % 8);
-                hut.Z = 20.0f + 25.0f * static_cast<f32>((i / 8) % 8) + (i >= 64 ? 12.0f : 0.0f);
-                ApplyNetworkEdit(scene, Construction::kPlace, hut);
-                objects.Add(Construction::Find(scene)->Buildings.Last().Id);
+                // The lift's construction record (#1990): its whole line, of the
+                // lift's own type and length, 12 m from its neighbour on the flat
+                // parcel, priced through the command's quote.
+                const f32 lineX = 20.0f + 12.0f * static_cast<f32>(i);
+                const std::array<glm::vec2, 2> line{ glm::vec2{ lineX, 20.0f }, glm::vec2{ lineX, 20.0f + static_cast<f32>(FixtureLiftLength(i)) } };
+                auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(kFixtureLiftTypes[i % kFixtureLiftTypes.size()]),
+                                                          0, line, 0.5f);
+                construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
+                ApplyNetworkEdit(scene, Construction::kPlace, construction);
+                objects.Add(Construction::Find(scene)->Records.Last().Id);
                 ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
                 ApplyNetworkEdit(scene, kEditLift, Link{ kLiftSegmentBase + i, bottom, bottom + 1, 300, 200, objects.Last() });
             }
@@ -318,13 +330,13 @@ namespace Kestrel
             {
                 ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ objects[static_cast<i32>(i)] });
                 const std::string_view type = kFixtureLiftTypes[i % kFixtureLiftTypes.size()];
-                const u32 length = 600 + 100 * (i % 10);
+                const u32 length = FixtureLiftLength(i);
                 Lifts::RegisterLiftCommand lift;
                 lift.Segment = kLiftSegmentBase + i;
                 lift.Type = ContentRef::FromId(type);
                 lift.Construction = objects[static_cast<i32>(i)];
                 lift.LengthMetres = length;
-                lift.RiseMetres = length / 3;
+                lift.RiseMetres = 0; // the record's line on flat ground
                 ApplyNetworkEdit(scene, Lifts::kRegisterCommand, lift);
                 const auto rated = static_cast<u64>(ContentInteger(type, "RatedCapacity"));
                 ApplyNetworkEdit(scene, Lifts::kSetDemandCommand,
@@ -388,8 +400,10 @@ namespace Kestrel
 
         // ── The guest fixture (#1745, AUD-21 scale evidence) ────────────────
 
-        constexpr u32 kMaxGuestGroups = 1'024;
-        constexpr u32 kMaxGuestHuts = 64;
+        // Two lifts a group, each on its own lift record: 1,280 lines fit the 4 km
+        // parcel at 330 a row.
+        constexpr u32 kMaxGuestGroups = 640;
+        constexpr u32 kGuestLinesPerRow = 330;
         constexpr PisteNetwork::Id kGuestAccessNode = 1;
         constexpr PisteNetwork::Id kGuestNodeBase = 1'000;
         constexpr PisteNetwork::Id kGuestLiftBase = 100'000;
@@ -433,8 +447,8 @@ namespace Kestrel
         // upper lift to a summit, blue, red and black runs from the summit to the
         // upper lift and from the mid station to the base lift, short connectors,
         // and a red run across to the next group's base lift. The lifts cycle
-        // through the four 1950-65 types; a hut per group (up to 64, then shared)
-        // stands in for the station buildings until the lift tool (#1741).
+        // through the four 1950-65 types, each built on its own lift construction
+        // record of its type and length (#1990), on the flat parcel.
         // Day visitors arrive at the base area over the arrival window.
         void PrepareGuests(Scene& scene, const Json& fixture, const Json& config)
         {
@@ -467,22 +481,27 @@ namespace Kestrel
             clock->StepBudgetMicroseconds = 0;
             clock->DriveTimeOfDay = false;
 
-            PrepareConstructionSite(scene);
+            PrepareConstructionSite(scene, 4'096.0f);
             for (const std::string_view tech : kFixtureLiftTech)
                 ApplyNetworkEdit(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
             ApplyNetworkEdit(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
 
-            const u32 huts = std::min(groups, kMaxGuestHuts);
+            // Lift i: the base lift of group i / 2 (800 m) or its upper lift (600 m),
+            // of the i-th type in the cycle.
+            const auto liftType = [](u32 i)
+            { return kFixtureLiftTypes[i % kFixtureLiftTypes.size()]; };
+            const auto liftLength = [](u32 i)
+            { return i % 2 == 0 ? 800u : 600u; };
             TArray<u64> objects;
-            for (u32 i = 0; i < huts; ++i)
+            for (u32 i = 0; i < 2 * groups; ++i)
             {
-                Construction::PlacementCommand hut;
-                hut.Definition = ContentRef::FromId("kestrel.building.hut");
-                hut.QuotedCost = ContentInteger("kestrel.building.hut", "Cost");
-                hut.X = 20.0f + 25.0f * static_cast<f32>(i % 8);
-                hut.Z = 20.0f + 25.0f * static_cast<f32>(i / 8);
-                ApplyNetworkEdit(scene, Construction::kPlace, hut);
-                objects.Add(Construction::Find(scene)->Buildings.Last().Id);
+                const f32 x = 20.0f + 12.0f * static_cast<f32>(i % kGuestLinesPerRow);
+                const f32 z = 20.0f + 850.0f * static_cast<f32>(i / kGuestLinesPerRow);
+                const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + static_cast<f32>(liftLength(i)) } };
+                auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, 0.5f);
+                construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
+                ApplyNetworkEdit(scene, Construction::kPlace, construction);
+                objects.Add(Construction::Find(scene)->Records.Last().Id);
                 ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
             }
 
@@ -503,9 +522,8 @@ namespace Kestrel
             {
                 const i32 x = static_cast<i32>(g) * 40'000;
                 const Id base = bottom(g);
-                const u64 hut = objects[static_cast<i32>(g % huts)];
-                ApplyNetworkEdit(scene, kEditLift, Link{ kGuestLiftBase + 2 * g, base, base + 1, 360, 200, hut });
-                ApplyNetworkEdit(scene, kEditLift, Link{ kGuestLiftBase + 2 * g + 1, base + 2, base + 3, 300, 200, hut });
+                ApplyNetworkEdit(scene, kEditLift, Link{ kGuestLiftBase + 2 * g, base, base + 1, 360, 200, objects[static_cast<i32>(2 * g)] });
+                ApplyNetworkEdit(scene, kEditLift, Link{ kGuestLiftBase + 2 * g + 1, base + 2, base + 3, 300, 200, objects[static_cast<i32>(2 * g + 1)] });
                 const Id run = kGuestRunBase + 16 * static_cast<Id>(g);
                 const Point access{ 0, -50'000 }, b{ x, 0 }, m{ x, 150'000 }, u{ x + 5'000, 155'000 }, top{ x + 5'000, 300'000 };
                 AddRun(scene, run + 0, kGuestAccessNode, access, 10'000, base, b, 9'000, 60, 1, 0);
@@ -534,16 +552,16 @@ namespace Kestrel
                 request.Target = Construction::Find(scene)->TestDurationSeconds;
                 (void)Clock::Advance(clock->State, calendar, request, &listeners);
             }
-            for (const u64 hut : objects)
-                ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ hut });
+            for (const u64 object : objects)
+                ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ object });
             for (u32 i = 0; i < 2 * groups; ++i)
             {
                 Lifts::RegisterLiftCommand lift;
                 lift.Segment = kGuestLiftBase + i;
-                lift.Type = ContentRef::FromId(kFixtureLiftTypes[i % kFixtureLiftTypes.size()]);
-                lift.Construction = objects[static_cast<i32>((i / 2) % huts)];
-                lift.LengthMetres = i % 2 == 0 ? 800 : 600;
-                lift.RiseMetres = lift.LengthMetres / 3;
+                lift.Type = ContentRef::FromId(liftType(i));
+                lift.Construction = objects[static_cast<i32>(i)];
+                lift.LengthMetres = liftLength(i);
+                lift.RiseMetres = 0; // the record's line on flat ground
                 ApplyNetworkEdit(scene, Lifts::kRegisterCommand, lift);
             }
             ApplyNetworkEdit(scene, Guests::kSetArrivalsCommand,
@@ -861,9 +879,9 @@ namespace Kestrel
 
             if (const auto* site = Construction::Find(scene); site && siteFixture)
             {
-                const bool applied = site->Buildings.Num() == 1 && site->Buildings[0].Present;
-                invariants["placement_applied"] = applied ? Json(true) : Json("recorded placement did not apply to a present building");
-                metrics["placed_buildings"] = site->Buildings.Num();
+                const bool applied = site->Records.Num() == 1 && site->Records[0].Present;
+                invariants["placement_applied"] = applied ? Json(true) : Json("recorded placement did not apply to a present record");
+                metrics["placed_buildings"] = site->Records.Num();
             }
 
             // A replayed advance (#1995): where and why it stopped.

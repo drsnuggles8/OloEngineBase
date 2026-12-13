@@ -120,10 +120,13 @@ namespace Kestrel::Tests
         void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
-            terrain.AddComponent<TerrainComponent>();
+            // Flat and 8 km square: room for each lift's whole line (#1990).
+            auto& ground = terrain.AddComponent<TerrainComponent>();
+            ground.m_WorldSizeX = 8192.0f;
+            ground.m_WorldSizeZ = 8192.0f;
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = kTerrainId;
-            site.OpeningCapital = 1'000'000;
+            site.OpeningCapital = 100'000'000;
             auto& clock = Clock::Ensure(scene);
             clock.StartYear = 1958;
             clock.StartMonth = 1;
@@ -142,16 +145,17 @@ namespace Kestrel::Tests
             Apply(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
         }
 
-        // A hut, tested and opened: the construction object a lift or a run follows.
-        u64 BuildObject(Scene& scene, u32 slot)
+        // A construction record of `kind` (a lift's or a trail's, #1990): a straight
+        // line `length` metres long in slot `slot` (lines 25 m apart on the flat
+        // parcel), priced by the quote, tested and opened. A lift or a run follows it.
+        u64 BuildObject(Scene& scene, u32 slot, C::Kind kind, std::string_view definition, u32 length)
         {
-            C::PlacementCommand hut;
-            hut.Definition = ContentRef::FromId("kestrel.building.hut");
-            hut.QuotedCost = ContentInteger("kestrel.building.hut", "Cost");
-            hut.X = 20.0f + 25.0f * static_cast<f32>(slot % 8);
-            hut.Z = 20.0f + 25.0f * static_cast<f32>(slot / 8);
-            Apply(scene, C::kPlace, hut);
-            const u64 object = C::Find(scene)->Buildings.Last().Id;
+            const f32 x = 20.0f + 25.0f * static_cast<f32>(slot);
+            const std::array<glm::vec2, 2> line{ glm::vec2{ x, 20.0f }, glm::vec2{ x, 20.0f + static_cast<f32>(length) } };
+            auto command = C::ShapeAt(kind, ContentRef::FromId(definition), 0, line, kind == C::Kind::Lift ? 0.5f : 3.0f);
+            command.QuotedCost = C::QuotePlacement(scene, command).Cost;
+            Apply(scene, C::kPlace, command);
+            const u64 object = C::Find(scene)->Records.Last().Id;
             Apply(scene, C::kTest, C::ObjectCommand{ object });
             const u64 tick = Clock::Find(scene)->TickSeconds;
             const u64 ready = Clock::Now(scene) + C::Find(scene)->TestDurationSeconds;
@@ -210,19 +214,21 @@ namespace Kestrel::Tests
                 Apply(m_Scene, N::kEditPiste, piste);
             }
 
-            // A lift of `type` from `bottom` to `top`, on its own opened hut.
+            // A lift of `type` from `bottom` to `top`, on its own opened lift record
+            // of the same type and length (on flat ground: no rise).
             u64 Lift(N::Id id, N::Id bottom, N::Id top, std::string_view type, u32 length = 600)
             {
-                const u64 object = BuildObject(m_Scene, m_Slot++);
+                const u64 object = BuildObject(m_Scene, m_Slot++, C::Kind::Lift, type, length);
                 Apply(m_Scene, N::kEditLift, N::Link{ id, bottom, top, 300, 200, object });
-                Apply(m_Scene, L::kRegisterCommand, L::RegisterLiftCommand{ id, ContentRef::FromId(type), object, length, length / 3 });
+                Apply(m_Scene, L::kRegisterCommand, L::RegisterLiftCommand{ id, ContentRef::FromId(type), object, length, 0 });
                 return object;
             }
 
+            // An opened trail record a run can follow.
             u64 Object(u32 slot)
             {
                 (void)slot;
-                return BuildObject(m_Scene, m_Slot++);
+                return BuildObject(m_Scene, m_Slot++, C::Kind::Trail, "kestrel.work.trail", 100);
             }
 
             [[nodiscard]] u32 RankOf(u64 segment) const

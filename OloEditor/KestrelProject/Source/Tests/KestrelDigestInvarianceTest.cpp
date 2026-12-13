@@ -213,15 +213,12 @@ namespace Kestrel::Tests
         EXPECT_EQ(Construction::Find(*editorPlay)->TerrainFingerprint, Construction::Find(*serverLoad)->TerrainFingerprint);
         EXPECT_EQ(StateDigest::Compute(*editorPlay), StateDigest::Compute(*serverLoad));
 
-        Construction::PlacementCommand command;
-        command.Definition = ContentRef::FromId("kestrel.building.hut");
+        auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, -30.0f, 30.0f);
         const auto database = Content::ForScene(*serverLoad);
         ASSERT_TRUE(database);
         const auto* definition = database->Find(command.Definition);
         ASSERT_NE(definition, nullptr);
         command.QuotedCost = definition->GetInteger("Cost").value();
-        command.X = -30.0f;
-        command.Z = 30.0f;
         const auto outside = [&command](Scene& scene)
         { return scene.GetGameState().Commands.Submit(scene, Construction::kPlace, command); };
         const auto editorRefusal = outside(*editorPlay);
@@ -229,7 +226,7 @@ namespace Kestrel::Tests
         EXPECT_FALSE(editorRefusal.Accepted);
         EXPECT_FALSE(serverRefusal.Accepted);
         EXPECT_EQ(editorRefusal.Reason, serverRefusal.Reason);
-        command.X = 30.0f;
+        command.Points[0].x = 30.0f;
         const auto editorReceipt = outside(*editorPlay);
         const auto serverReceipt = outside(*serverLoad);
         ASSERT_TRUE(editorReceipt.Accepted) << editorReceipt.Reason;
