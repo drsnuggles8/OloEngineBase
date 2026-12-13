@@ -63,7 +63,6 @@ namespace OloEngine::Catenary
 
     // The catenary parameter at which the rope hangs `sag` below the chord at
     // mid-span (x = horizontal / 2): the inverse of SagAt for a design sag.
-    // Empty unless horizontal and sag are positive and finite and the sag is
-    // reachable (a sag above about 700 spans is not).
+    // Empty unless horizontal and sag are positive and finite.
     [[nodiscard]] std::optional<f64> ParameterForMidspanSag(f64 horizontal, f64 rise, f64 sag);
 } // namespace OloEngine::Catenary

@@ -120,7 +120,10 @@ namespace
             EXPECT_NEAR(Catenary::SagAt(*span, 75.0), 4.0, 1.0e-9) << "rise " << rise;
         }
         EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, 0.0).has_value());
-        EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, 1.0e9).has_value()) << "no rope hangs a million spans deep";
+        EXPECT_FALSE(Catenary::ParameterForMidspanSag(0.0, 0.0, 4.0).has_value());
+        EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, std::numeric_limits<f64>::quiet_NaN()).has_value());
+        EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, std::numeric_limits<f64>::infinity()).has_value())
+            << "no catenary sags without bound";
     }
 
     TEST(CatenaryTest, InvalidInputHasNoSpan)
