@@ -88,7 +88,8 @@ a run when it closes finish it.
 **Leaving.** A guest leaves when it has skied its stamina (`Tired`), its mood is below 250 (`Unhappy`), or
 the lifts have closed (`Closing`). It then routes home (destination routing, G-06): down safe runs
 whenever it can ski home from where it stands, each run shortening the ski-only way home; otherwise among
-the ways that still get it home with every lift boarded before closing (the latest-moment table), each
+the ways that still get it home with every lift boarded before closing (the latest-moment table, a lift
+at its station counted with the queue the guest sees there), each
 step lowering that latest moment, the shortest first. Each measure falls with every step, so it never
 goes round in circles, and no working way home is passed over. With no such way, staff bring it back at
 once (`Recovered`, G-14; fees and attribution stay open). At midnight a run or decision due at midnight

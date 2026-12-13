@@ -269,8 +269,15 @@ namespace Kestrel::Guests
                     continue;
                 if (skiing && onward >= here)
                     continue;
-                // With lifts, only a way that gets it home, its lifts boarded before they close.
-                const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : segment.Travel);
+                // With lifts, only a way that gets it home, its lifts boarded before they
+                // close; a lift here counts the queue the guest can see at it.
+                u64 queue = 0;
+                if (!segment.Ski)
+                {
+                    const Lifts::Lift* record = LiftRecord(context, segment.Id);
+                    queue = record ? Lifts::WaitEstimateSeconds(context.World, *record) : 0;
+                }
+                const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : queue + segment.Travel);
                 if (!skiing && (HomeSlackOf(cache, tier, home, segment.To) >= slackHere || !GetsHome(cache, tier, home, segment.To, reached, close)))
                     continue;
                 context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
@@ -779,7 +786,9 @@ namespace Kestrel::Guests
             if (!guests)
                 return;
             // A run or a decision due at midnight itself happens first: the tick
-            // that ended at midnight took only what came before it.
+            // that ended at midnight took only what came before it. A recovery it
+            // makes (a run whose end node is gone) counts with the night's.
+            const u64 recoveredBefore = guests->LeftToday[static_cast<u32>(Departure::Recovered)];
             if (!guests->Wakes.IsEmpty() && guests->Wakes[0].At <= state.Now)
             {
                 RefreshRouting(scene, guests->Routing, state.Now);
@@ -792,7 +801,7 @@ namespace Kestrel::Guests
             // (stranded with no way home) is brought back by staff (G-14).
             // A guest still queuing or riding at midnight (a queue its lift could not
             // clear by then) is taken off the lift without a hand-off and recovered too.
-            u64 recovered = 0;
+            u64 recovered = guests->LeftToday[static_cast<u32>(Departure::Recovered)] - recoveredBefore;
             for (Guest& guest : guests->Present)
             {
                 if (guest.Act == Activity::Departed)
