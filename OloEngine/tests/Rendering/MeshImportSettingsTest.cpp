@@ -5,6 +5,7 @@
 #include "../TestTempDir.h"
 
 #include "OloEngine/Renderer/MeshImportSettings.h"
+#include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/ModelTexturePath.h"
 
 #include <filesystem>
@@ -67,29 +68,32 @@ namespace
         EXPECT_EQ(loaded.PruneIslands, std::optional<bool>(true));
     }
 
-    TEST(ModelTexturePath, AcceptsALibraryInsideTheRootAndRefusesAnEscape)
+    TEST(ModelTexturePath, AcceptsALibraryInsideTheProjectAndRefusesAnEscape)
     {
-        const fs::path root = fs::path("C:/Project/Assets");
+        const fs::path root = fs::weakly_canonical(OloEngine::Tests::TempDir("paths") / "Project" / "Assets");
         const fs::path model = root / "Models" / "Buildings" / "Hut";
         std::string reason;
         const auto library = ModelTexturePath::Resolve(model, "../../../Materials/Library/SnowColor.png", root, reason);
         ASSERT_TRUE(library.has_value()) << reason;
-        EXPECT_EQ(library->generic_string(), "C:/Project/Assets/Materials/Library/SnowColor.png");
+        EXPECT_EQ(library->generic_string(), (root / "Materials" / "Library" / "SnowColor.png").generic_string());
 
         EXPECT_TRUE(ModelTexturePath::Resolve(model, "HutColor.png", root, reason).has_value());
-        EXPECT_FALSE(ModelTexturePath::Resolve(model, "../../../../Secrets/key.png", root, reason).has_value()) << "out of the root";
+        EXPECT_FALSE(ModelTexturePath::Resolve(model, "../../../../Secrets/key.png", root, reason).has_value()) << "out of the project";
         EXPECT_FALSE(ModelTexturePath::Resolve(model, "../../../../AssetsX/x.png", root, reason).has_value()) << "a sibling sharing the prefix";
-        EXPECT_FALSE(ModelTexturePath::Resolve(model, "C:/Windows/x.png", root, reason).has_value()) << "absolute";
+        EXPECT_FALSE(ModelTexturePath::Resolve(model, (root / "x.png").generic_string(), root, reason).has_value()) << "absolute";
     }
 
-    TEST(ModelTexturePath, WithoutAProjectTheModelsDirectoryIsTheRoot)
+    TEST(ModelTexturePath, AModelOutsideTheProjectKeepsItsOwnFolder)
     {
-        // Model and AnimatedModel pass the model's own directory as the root when no project
-        // is active: the rule every model had before #1930.
-        const fs::path model = fs::path("C:/Loose/Model");
+        // An engine model (OloEditor/assets/...) opened while a project is active, and any model
+        // with no project: its own folder is still a valid root, as before #1930.
+        const fs::path base = fs::weakly_canonical(OloEngine::Tests::TempDir("paths"));
+        const fs::path project = base / "Project" / "Assets";
+        const fs::path model = base / "Engine" / "models" / "Fox";
         std::string reason;
-        EXPECT_TRUE(ModelTexturePath::Resolve(model, "Textures/a.png", model, reason).has_value());
-        EXPECT_FALSE(ModelTexturePath::Resolve(model, "../a.png", model, reason).has_value());
-        EXPECT_FALSE(ModelTexturePath::Resolve(model, "Textures/../../a.png", model, reason).has_value()) << "an escape hidden mid-path";
+        EXPECT_TRUE(ModelTexturePath::Resolve(model, "Texture.png", project, reason).has_value()) << reason;
+        EXPECT_TRUE(ModelTexturePath::Resolve(model, "Textures/a.png", fs::path(), reason).has_value()) << reason;
+        EXPECT_FALSE(ModelTexturePath::Resolve(model, "../a.png", fs::path(), reason).has_value());
+        EXPECT_FALSE(ModelTexturePath::Resolve(model, "Textures/../../a.png", project, reason).has_value()) << "an escape hidden mid-path";
     }
 } // namespace

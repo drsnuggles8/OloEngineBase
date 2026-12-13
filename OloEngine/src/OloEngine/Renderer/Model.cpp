@@ -1152,8 +1152,11 @@ namespace OloEngine
                 // down the Assimp re-import branch above: slower, but it reproduces the cold
                 // result exactly. A cache that is slow is a cost; a cache that is wrong on
                 // the second run only is a bug that reads as a flaky test.
-                if (m_TextureOverride)
+                if (m_TextureOverride || !RenderCommand::IsDeviceAvailable())
                 {
+                    // Without a device the import skipped every map (LoadMaterialTextures), so the
+                    // table has empty slots; cache the geometry only, and the next load with a
+                    // device re-imports the materials with their maps (#1930).
                     combinedMeshSource->SetImportedMaterials({});
                 }
                 else if (!ImportedMaterialCodec::CanPersistEveryTexture(combinedMeshSource->GetImportedMaterials()))
@@ -1495,12 +1498,12 @@ namespace OloEngine
 
             std::filesystem::path relativePath = str.C_Str();
 
-            // Before any load attempt: the reference must resolve inside the project's asset
-            // directory (or, with no project, the model's own), the same rule AnimatedModel uses,
-            // so a malformed model file cannot reach anywhere else (ModelTexturePath.h).
+            // Before any load attempt: the reference must resolve inside the model's folder or the
+            // project's asset directory, the same rule AnimatedModel uses, so a malformed model
+            // file cannot reach anywhere else (ModelTexturePath.h).
             std::string refusal;
             const auto resolvedPath = ModelTexturePath::Resolve(std::filesystem::path(m_Directory.ToStdString()), relativePath,
-                                                                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path(m_Directory.ToStdString()), refusal);
+                                                                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path(), refusal);
             if (!resolvedPath)
             {
                 OLO_CORE_WARN("Model::LoadMaterialTextures: Rejecting texture path '{}': {}", relativePath.string(), refusal);

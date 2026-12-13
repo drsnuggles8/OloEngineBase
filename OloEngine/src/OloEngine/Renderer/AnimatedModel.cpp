@@ -1893,11 +1893,11 @@ namespace OloEngine
                 }
             }
 
-            // Validate the reference before any load attempt: it must resolve inside the
-            // project's asset directory, or the model's own without a project (ModelTexturePath.h).
+            // Validate the reference before any load attempt: it must resolve inside the model's
+            // folder or the project's asset directory (ModelTexturePath.h).
             std::string refusal;
             const auto resolvedPath = ModelTexturePath::Resolve(std::filesystem::path(m_Directory.ToStdString()), std::filesystem::path(filename),
-                                                                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path(m_Directory.ToStdString()), refusal);
+                                                                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path(), refusal);
             if (!resolvedPath)
             {
                 OLO_CORE_WARN("AnimatedModel::LoadMaterialTextures: Rejecting texture path '{}': {}", filename, refusal);
