@@ -58,6 +58,7 @@
 #include <random>
 #include <unordered_map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -103,6 +104,17 @@ namespace OloEngine::Tests
         fs::path KestrelDir()
         {
             return fs::path{ OLO_TEST_EDITOR_ROOT } / "KestrelProject";
+        }
+
+        // A resolved frame can remain current for several ticks while the
+        // next query is pending. Count its frame and pass timings together,
+        // exactly once, and never charge a warmup frame to the sample.
+        bool AcceptFrame(const Benchmark::MeasuredFrame& frame, u64& lastFrame)
+        {
+            if (!frame.Gpu.IsValid() || frame.GpuFrameId <= lastFrame)
+                return false;
+            lastFrame = frame.GpuFrameId;
+            return true;
         }
 
         struct Stats
@@ -162,6 +174,23 @@ namespace OloEngine::Tests
             (void)::stbi_write_png((dir / (name + ".png")).string().c_str(), static_cast<int>(w), static_cast<int>(h), 4, rgba.data(), static_cast<int>(w) * 4);
         }
     } // namespace
+
+    TEST(ArtCostSampling, IgnoresWarmupRepeatedAndInvalidGpuFrames)
+    {
+        u64 lastFrame = 60;
+        Benchmark::MeasuredFrame sample{};
+        sample.Gpu = GpuTimingSample::Measured(1.0);
+        sample.GpuFrameId = 60;
+        EXPECT_FALSE(AcceptFrame(sample, lastFrame));
+        sample.GpuFrameId = 61;
+        EXPECT_TRUE(AcceptFrame(sample, lastFrame));
+        EXPECT_FALSE(AcceptFrame(sample, lastFrame));
+        sample.GpuFrameId = 62;
+        sample.Gpu = {};
+        EXPECT_FALSE(AcceptFrame(sample, lastFrame));
+        sample.Gpu = GpuTimingSample::Measured(2.0);
+        EXPECT_TRUE(AcceptFrame(sample, lastFrame));
+    }
 
     class KestrelArtCost : public RendererAttachedTest
     {
@@ -303,12 +332,20 @@ namespace OloEngine::Tests
             Aim(close ? closeTarget : target, pose.Distance, pose.PitchDegrees, close ? 35.0f : 0.0f);
             std::cout << "  warming " << pose.Id << std::endl;
             RunFrames(kWarmFrames);
+            u64 lastFrame = Benchmark::SnapshotTimingValidity().CurrentFrameId;
             std::vector<Benchmark::MeasuredFrame> frames;
-            for (u32 i = 0; i < kMeasuredFrames; ++i)
+            frames.reserve(kMeasuredFrames);
+            // A device without a working timer must fail the experiment
+            // instead of spinning indefinitely or publishing a zero median.
+            constexpr u32 maxAttempts = 3 * kMeasuredFrames;
+            for (u32 i = 0; i < maxAttempts && frames.size() < kMeasuredFrames; ++i)
             {
                 RunFrames(1);
-                frames.push_back(Benchmark::SnapshotMeasuredFrame(pose.Id, i, 0.0));
+                auto frame = Benchmark::SnapshotMeasuredFrame(pose.Id, i, 0.0);
+                if (AcceptFrame(frame, lastFrame))
+                    frames.push_back(std::move(frame));
             }
+            EXPECT_EQ(frames.size(), kMeasuredFrames) << pose.Id << " has too few distinct GPU samples";
             return Summarise(frames);
         }
 
