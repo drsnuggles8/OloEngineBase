@@ -42,7 +42,7 @@ namespace Kestrel
             CheckMenuAndAvailability();
             CheckBuiltRows();
             CheckOverlayControl();
-            Require(Marshal.SizeOf<ConstructionCommands.Placement>() == 56, "native placement payload size");
+            Require(Marshal.SizeOf<ConstructionCommands.Placement>() == 192, "native placement payload size");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.
@@ -307,11 +307,30 @@ namespace Kestrel
             BuildingDefinition hut = BuildingCatalog.Load(out string problem).Single(building => building.Id == "kestrel.building.hut");
             Require(problem == null, problem);
             var site = new Vector3(30, 0, 30);
-            Require(ConstructionCommands.PlacementRefusal(hut, site, out float centerY) == null && Math.Abs(centerY - 2) < 0.001f,
+            Require(ConstructionCommands.PlacementRefusal(hut, site, out float centerY, out ConstructionCommands.Uses uses) == null &&
+                        Math.Abs(centerY - 2) < 0.001f,
                     "the native preview quotes the valid hut site at its authoritative height");
-            string refusal = ConstructionCommands.PlacementRefusal(hut, new Vector3(-30, 0, -30), out _);
+            string refusal = ConstructionCommands.PlacementRefusal(hut, new Vector3(-30, 0, -30), out _, out _);
             Require(refusal != null && refusal.Contains("leaves the construction parcel"), "the native preview refuses a footprint outside the parcel");
-            CommandReceipt receipt = ConstructionCommands.Place(hut, site);
+            CommandReceipt receipt = ConstructionCommands.Place(hut, site, uses);
+            Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "placement was not queued");
+        }
+
+        // The module test grades the ground around (60, 30) first. The tool's quote names that
+        // grading; the placement sends it as Uses, and the module refuses the same placement
+        // without it (#1990): the dependency check runs on the game's own path.
+        public static void SubmitHutOnGrading()
+        {
+            BuildingDefinition hut = BuildingCatalog.Load(out string problem).Single(building => building.Id == "kestrel.building.hut");
+            Require(problem == null, problem);
+            var site = new Vector3(60, 0, 30);
+            string refusal = ConstructionCommands.PlacementRefusal(hut, site, out _, out ConstructionCommands.Uses uses);
+            Require(refusal == null && uses.TerrainSource != 0 && uses.ForestSource == 0 && uses.Support == 0,
+                    refusal ?? "the native quote names the grading under the footprint");
+            CommandReceipt bare = ConstructionCommands.Place(hut, site, new ConstructionCommands.Uses());
+            Require(!bare.Accepted && bare.Reason != null && bare.Reason.Contains("must name that grading"),
+                    bare.Reason ?? "a placement that leaves its grading out was accepted");
+            CommandReceipt receipt = ConstructionCommands.Place(hut, site, uses);
             Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "placement was not queued");
         }
 
@@ -329,7 +348,7 @@ namespace Kestrel
             BuildingRecord record = view.Records().Single();
             var resort = new NativeResort();
             resort.Refresh();
-            Require(record.Name == "Hut" && record.Cost == 25_000 && resort.Money == 975_000 && view.Undo == 1,
+            Require(record.Name == "Hut" && record.Cost == 25_000 && resort.Money == 975_000 && view.Undo == 1 && view.Undoable == 1,
                     "managed building view and HUD cash must reflect the applied ledger transaction");
             Require(HudFormat.Indicators(resort, HudIndicators.Money) == "Funds 9,750", "HUD funds agree with the ledger cash column");
             IBuildingView hut = resort.FindBuilding(record.Id);

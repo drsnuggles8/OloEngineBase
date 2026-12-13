@@ -72,6 +72,9 @@ month, and `RetireAsset` first charges the asset's uncharged months.
 
 - `RepayLoan` is refused for more principal than is outstanding.
 - `Capitalize` puts the asset in the book's fixed-asset register; an asset id already held is refused.
+- Asset ids come from the ledger: `AllocateAssetId` hands out an id above every id the ledger has registered, and
+  `Capitalize` keeps that true for an id given explicitly, so ids never collide across the systems that capitalize
+  assets (#1990). An id of zero or the last `u64` is refused. The next id is saved and digested with the books.
 - `ReverseCapitalization` reverses pre-opening capex in the current month. The full refund exactly
   reverses the cash and fixed-asset lines. Test expenses remain posted. A partial refund records the
   actual unrecovered cost as a loss. The asset leaves the register, so the refund cannot be repeated.

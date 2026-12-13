@@ -94,10 +94,7 @@ namespace Kestrel::Tests
 
         C::PlacementCommand Building(std::string_view id, f32 x)
         {
-            C::PlacementCommand command;
-            command.Definition = ContentRef::FromId(id);
-            command.X = x;
-            command.Z = 30.0f;
+            C::PlacementCommand command = C::BuildingAt(ContentRef::FromId(id), 0, x, 30.0f);
             const auto content = GameModuleHost::GetActiveContent();
             const auto* definition = content && content->Database ? content->Database->Find(command.Definition) : nullptr;
             EXPECT_NE(definition, nullptr) << id;

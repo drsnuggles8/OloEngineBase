@@ -2,7 +2,7 @@
 
 Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates.
 
-Implemented since adoption: the red/yellow/green lifecycle, pre-opening undo and redo, paid test runs, replacement and demolition for buildings (#1850), with the terrain pinned at world start ([D-3](#d-3)). Technical contract: [construction transactions](construction-transactions.md). Lifts, pistes, terrain editing and forest clearing are not built yet; nothing is human-playtested.
+Implemented since adoption: the red/yellow/green lifecycle, pre-opening undo and redo, paid test runs, replacement and demolition for buildings (#1850), with the terrain pinned at world start ([D-3](#d-3)); since #1990 for every construction record kind (building, lift, trail, grading and forest clearing), with footprints, terrain and forest deltas carried by the same transactions, and undo that passes over steps that can no longer be undone. Technical contract: [construction transactions](construction-transactions.md). The lift and trail tools (#1741, #1742) and drawing graded terrain and cleared forest (#1855) are not built yet; nothing is human-playtested.
 
 ## Design contract
 

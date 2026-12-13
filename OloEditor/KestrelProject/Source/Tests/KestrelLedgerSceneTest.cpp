@@ -259,17 +259,21 @@ namespace Kestrel::Tests
         }
 
         // The months count follows the header (version, account count, posting
-        // count, fiscal start month), the book count and the books.
+        // count, fiscal start month, next asset id), the book count and the books.
         constexpr sizet kBookBytes = 2 * 8 + 8 + 4 + kAccountCount * 8;
-        const sizet monthsCountAt = 4 + 4 + 8 + 4 + 4 + static_cast<sizet>(ledger.Books.Num()) * kBookBytes;
+        const sizet monthsCountAt = 4 + 4 + 8 + 4 + 8 + 4 + static_cast<sizet>(ledger.Books.Num()) * kBookBytes;
         ASSERT_LT(monthsCountAt + sizeof(u32), bytes.size());
-        const u32 previousVersion = 1;
-        auto oldVersion = bytes;
-        std::memcpy(oldVersion.data(), &previousVersion, sizeof(previousVersion));
-        FMemoryReader oldReader(oldVersion);
-        KestrelLedgerComponent incompatible;
-        info->SerializeSaveGame(oldReader, &incompatible);
-        EXPECT_TRUE(oldReader.IsError()) << "the version before fiscal years and closed months is refused";
+        // Version 1 had no fiscal years or closed months; version 3 no asset-id
+        // allocator (#1990). Both are refused (D-6).
+        for (const u32 previousVersion : { 1u, 3u })
+        {
+            auto oldVersion = bytes;
+            std::memcpy(oldVersion.data(), &previousVersion, sizeof(previousVersion));
+            FMemoryReader oldReader(oldVersion);
+            KestrelLedgerComponent incompatible;
+            info->SerializeSaveGame(oldReader, &incompatible);
+            EXPECT_TRUE(oldReader.IsError()) << "ledger save version " << previousVersion << " is refused";
+        }
 
         u32 savedMonths = 0;
         std::memcpy(&savedMonths, bytes.data() + monthsCountAt, sizeof(u32));

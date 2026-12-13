@@ -12,22 +12,26 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | **Build** in the dock | Open the build menu: choose a building by name and price ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-overlays)) |
 | **Slope**, **Runs** in the dock | Show the slope or run-difficulty overlay on the whole mountain |
 | Left click / Esc | Confirm the green preview or cancel the active tool |
-| Ctrl+Z / Ctrl+Y | Undo the selected building or last placement, or redo the last correction |
+| Ctrl+Z / Ctrl+Y | Undo the selected building, or the newest step that can still be undone; redo the last correction |
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
 | Left click a lift (no tool active) | Open its info panel |
 
 ## Building construction
 
-Select a building tool and click a site to submit `Kestrel.PlaceBuilding`. The preview reads the
-native placement validator for its pose and refusal reason. The command checks the current price,
-land rights, terrain, footprint and ledger again before committing the building. When both funds
+Select a building tool and click a site to submit `Kestrel.PlaceConstruction`. The preview reads the
+native placement validator for its pose and refusal reason, and names the grading and forest
+clearing the footprint lies on; the tool sends those as the command's `Uses`, so the module's
+dependency checks run on the game's own path. The command checks the current price, land rights,
+terrain, footprint, dependencies and ledger again before committing the building. When both funds
 and terrain would prevent a placement, the quote reports insufficient funds first. A refusal shows
 its reason on the build status line. The HUD reads cash from the resort ledger.
 
 Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test
 run, Ctrl+G opens the building after the test duration, and Ctrl+L closes it. A temporary daily,
 weather or safety closure is tracked independently. Ctrl+Z can undo a safe placement before the
-first opening. That pays back the configured share of its recorded payment. Test-run expenses
+first opening; with no building selected it undoes the newest step that can still be undone,
+passing over opened steps and steps another relies on. The status line's undo count is the number
+of such steps. That pays back the configured share of its recorded payment. Test-run expenses
 stay in the ledger. Ctrl+Y quotes the current definition and checks the site again.
 
 After the first opening, select a replacement tool and press Ctrl+M to pay for a replacement at
@@ -37,11 +41,12 @@ Each building records `BuiltAt`, the simulated second of its last build: placeme
 replacement. Undo clears it. The HUD's info panel shows it as the build date, with the lifecycle
 in words (`Closed`, `Test run`, `Open`, `Closed for now: <cause>`).
 
-The module publishes `Kestrel.Buildings` (`Id`, `DefinitionKey`, `Center`, `Size`, `Paid`,
-`Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Redo`) and
+The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Paid`,
+`Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
-block is version 4 (version 3 still carried the prototype footprints; version 2 had no
-`BuiltAt`); any other version fails the load.
+block is version 5 (version 4 held buildings only, before the generic record of #1990); any other
+version fails the load. Buildings are one kind of [construction record](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records);
+lifts, trails, grading and clearing use the same commands.
 
 The construction site is authored in the start scene (`KestrelConstructionComponent` on its own
 entity). A new world's opening book comes from the site's `OpeningCapital`, opened by the module's
@@ -68,7 +73,8 @@ follow that shape:
   {
       if (m_Request.IsPending)
           return; // one decision at a time: never submit what Track would not follow
-      m_Request.Track(ConstructionCommands.Place(hut, site), $"{hut.Name} placed");
+      ConstructionCommands.PlacementRefusal(hut, site, out _, out ConstructionCommands.Uses uses);
+      m_Request.Track(ConstructionCommands.Place(hut, site, uses), $"{hut.Name} placed");
   }
 
   void OnUpdate(float dt)
@@ -115,7 +121,7 @@ and history counts alongside the HUD checks.
 
 1. Enter Play and check the HUD funds against Cash in the `Kestrel.LedgerBalances` view for the
    book `Kestrel.ConstructionSite` names (resort 1, owner 1). The start scene contributes 10,000 whole units (1,000,000 ledger hundredths) once.
-2. Select the hut and place it on flat ground. Check for one row in `Kestrel.Buildings` and cash
+2. Select the hut and place it on flat ground. Check for one row in `Kestrel.ConstructionRecords` and cash
    of 975,000, shown as 9,750 in the HUD. Undo with Ctrl+Z and check for zero rows and HUD funds of
    10,000. Redo with Ctrl+Y and check
    for the same building ID, a new ledger payment at the current quote and a build date of now.

@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionShape.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Math/Math.h"
@@ -16,13 +17,19 @@ namespace Kestrel::Construction
 
     namespace
     {
-        constexpr u32 kSaveVersion = 4; // 3: Building::BuiltAt; 4: the prototype footprints left (#1849)
+        // 3: Record::BuiltAt; 4: the prototype footprints left (#1849);
+        // 5: generic records with kind, footprint and terrain and forest deltas,
+        //    asset ids from the ledger (#1990).
+        constexpr u32 kSaveVersion = 5;
         constexpr u32 kMaxRecords = 1u << 20;
-        // Fixed-width fields, plus the minimum FString length prefix.
-        constexpr u32 kMinBuildingBytes = 2 * 8 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 8 + 8 + 4 + 3;
+        // A delta's samples: far above any parcel's height field.
+        constexpr u32 kMaxDeltaSamples = 1u << 26;
+        // Fixed-width fields, plus the minimum length prefixes of the string
+        // and the three arrays.
+        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 * 4 + 4 + 4 + 8 + 8 + 4 + 3;
 
         template<typename T, typename Write>
-        void SerializeRows(FArchive& ar, TArray<T>& rows, u32 minimumBytes, Write write)
+        void SerializeRows(FArchive& ar, TArray<T>& rows, u32 maximum, u32 minimumBytes, Write write)
         {
             if (ar.IsError())
                 return;
@@ -31,7 +38,7 @@ namespace Kestrel::Construction
             if (ar.IsLoading())
             {
                 // An archive that does not know its size (INDEX_NONE) cannot bound the count.
-                if (ar.IsError() || count > kMaxRecords || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * minimumBytes))
+                if (ar.IsError() || count > maximum || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * minimumBytes))
                 {
                     ar.SetError();
                     return;
@@ -46,31 +53,91 @@ namespace Kestrel::Construction
             }
         }
 
-        void SerializeBuilding(FArchive& ar, Building& building)
+        void SerializeRecord(FArchive& ar, Record& record)
         {
-            auto status = static_cast<u8>(building.Status);
-            auto opened = static_cast<u8>(building.EverOpened);
-            auto present = static_cast<u8>(building.Present);
-            ar << building.Id << building.Asset << building.Definition << building.Center << building.Size << building.Paid;
-            ar << building.Parcel << building.RightHolder << building.Foundation;
-            ar << building.Uses.Support << building.Uses.TerrainSource << building.Uses.ForestSource;
-            ar << building.BuiltAt << building.TestReadyAt << building.Closures << status << opened << present;
+            auto kind = static_cast<u8>(record.Kind);
+            auto status = static_cast<u8>(record.Status);
+            auto opened = static_cast<u8>(record.EverOpened);
+            auto present = static_cast<u8>(record.Present);
+            ar << record.Id << record.Asset << kind << record.Definition;
+            SerializeRows(ar, record.Shape.Points, kMaxShapePoints, 8, [&](glm::vec2& point)
+                          { ar << point; });
+            ar << record.Shape.HalfWidth << record.TargetHeight << record.Center << record.Size << record.Paid;
+            ar << record.Parcel << record.RightHolder << record.Foundation;
+            ar << record.Uses.Support << record.Uses.TerrainSource << record.Uses.ForestSource;
+            ar << record.Terrain.X0 << record.Terrain.Z0 << record.Terrain.Width << record.Terrain.Depth;
+            SerializeRows(ar, record.Terrain.Offsets, kMaxDeltaSamples, 4, [&](f32& offset)
+                          { ar << offset; });
+            SerializeRows(ar, record.Forest.Samples, kMaxDeltaSamples, 4, [&](u32& sample)
+                          { ar << sample; });
+            ar << record.BuiltAt << record.TestReadyAt << record.Closures << status << opened << present;
             if (ar.IsLoading())
             {
-                if (status > static_cast<u8>(Lifecycle::Green) || opened > 1 || present > 1)
+                if (kind >= kKindCount || status > static_cast<u8>(Lifecycle::Green) || opened > 1 || present > 1)
                     ar.SetError();
-                building.Status = static_cast<Lifecycle>(status);
-                building.EverOpened = opened != 0;
-                building.Present = present != 0;
+                record.Kind = static_cast<Kind>(kind);
+                record.Status = static_cast<Lifecycle>(status);
+                record.EverOpened = opened != 0;
+                record.Present = present != 0;
             }
+        }
+
+        // The definition prefix each kind's records name.
+        std::string_view DefinitionPrefix(Kind kind)
+        {
+            switch (kind)
+            {
+                case Kind::Building:
+                    return "kestrel.building.";
+                case Kind::Lift:
+                    return "kestrel.lift.";
+                case Kind::Trail:
+                case Kind::Grade:
+                case Kind::Clear:
+                    return "kestrel.work.";
+            }
+            return "kestrel.";
+        }
+
+        // A record's footprint and effects are ones the commands could have made.
+        bool ValidShapeAndEffects(const Record& record)
+        {
+            Footprint shape = record.Shape;
+            if (!Shape::Normalize(shape).empty() || shape.Points.Num() != record.Shape.Points.Num())
+                return false;
+            for (i32 i = 0; i < shape.Points.Num(); ++i)
+            {
+                if (!Math::BitwiseEqual(shape.Points[i], record.Shape.Points[i]))
+                    return false; // stored in normalised order
+            }
+            const bool corridor = record.Shape.IsCorridor();
+            if ((record.Kind == Kind::Building && (corridor || record.Shape.Points.Num() != 4)) ||
+                ((record.Kind == Kind::Lift || record.Kind == Kind::Trail) && !corridor) || !std::isfinite(record.TargetHeight) ||
+                (record.Kind != Kind::Grade && !Math::BitwiseEqual(record.TargetHeight, 0.0f)))
+                return false;
+            const TerrainDelta& terrain = record.Terrain;
+            const u64 cells = static_cast<u64>(terrain.Width) * terrain.Depth;
+            if (cells != static_cast<u64>(terrain.Offsets.Num()) || (terrain.Offsets.IsEmpty() && (terrain.X0 || terrain.Z0)))
+                return false;
+            for (const f32 offset : terrain.Offsets)
+            {
+                if (!std::isfinite(offset))
+                    return false;
+            }
+            if (!std::is_sorted(record.Forest.Samples.begin(), record.Forest.Samples.end()) ||
+                std::adjacent_find(record.Forest.Samples.begin(), record.Forest.Samples.end()) != record.Forest.Samples.end())
+                return false;
+            // Only a present grade carries a terrain delta, only a present clear a forest delta.
+            const bool hasTerrain = !terrain.Offsets.IsEmpty();
+            const bool hasForest = !record.Forest.Samples.IsEmpty();
+            return hasTerrain == (record.Present && record.Kind == Kind::Grade) && hasForest == (record.Present && record.Kind == Kind::Clear);
         }
 
         bool ValidHistory(const KestrelConstructionComponent& site)
         {
-            if (!site.NextId || site.NextAsset < kFirstAsset || !site.TestDurationSeconds ||
-                site.RefundBasisPoints > 10'000 || site.RecoveryBasisPoints > 10'000)
+            if (!site.NextId || !site.TestDurationSeconds || site.RefundBasisPoints > 10'000 || site.RecoveryBasisPoints > 10'000)
                 return false;
-            if (static_cast<u32>(site.Buildings.Num()) > kMaxRecords || static_cast<u32>(site.Undo.Num()) > kMaxRecords ||
+            if (static_cast<u32>(site.Records.Num()) > kMaxRecords || static_cast<u32>(site.Undo.Num()) > kMaxRecords ||
                 static_cast<u32>(site.Redo.Num()) > kMaxRecords)
                 return false;
 
@@ -80,6 +147,12 @@ namespace Kestrel::Construction
                 return false;
             std::unordered_set<u64> active;
             std::unordered_set<u64> assets;
+            const auto kindOf = [&](u64 id) -> std::optional<Kind>
+            {
+                const auto it = std::lower_bound(site.Records.begin(), site.Records.end(), id, [](const Record& row, u64 key)
+                                                 { return row.Id < key; });
+                return it != site.Records.end() && it->Id == id ? std::optional(it->Kind) : std::nullopt;
+            };
             const auto sourcesAvailable = [&](const SiteUse& uses)
             {
                 const auto exists = [&](u64 id)
@@ -87,30 +160,34 @@ namespace Kestrel::Construction
                 return exists(uses.Support) && exists(uses.TerrainSource) && exists(uses.ForestSource);
             };
             u64 last = 0;
-            for (const Building& building : site.Buildings)
+            for (const Record& record : site.Records)
             {
-                if (building.Id <= last || building.Id >= site.NextId || building.Parcel == 0 || building.Paid < 0 ||
-                    !building.Definition.ToView().starts_with("kestrel.building.") || !Math::IsFinite(building.Center) ||
-                    !Math::IsFinite(building.Size) || glm::any(glm::lessThanEqual(building.Size, glm::vec3(0.0f))) ||
-                    (building.Closures & ~kClosureMask) || building.Status > Lifecycle::Green ||
-                    (building.Status == Lifecycle::Green && !building.EverOpened) ||
-                    (building.Status == Lifecycle::Yellow) != (building.TestReadyAt != 0))
+                if (record.Id <= last || record.Id >= site.NextId || record.Parcel == 0 || record.Paid < 0 ||
+                    !record.Definition.ToView().starts_with(DefinitionPrefix(record.Kind)) || !Math::IsFinite(record.Center) ||
+                    !Math::IsFinite(record.Size) || glm::any(glm::lessThan(record.Size, glm::vec3(0.0f))) ||
+                    (record.Kind == Kind::Building && glm::any(glm::lessThanEqual(record.Size, glm::vec3(0.0f)))) ||
+                    (record.Closures & ~kClosureMask) || record.Status > Lifecycle::Green ||
+                    (record.Status == Lifecycle::Green && !record.EverOpened) ||
+                    (record.Status == Lifecycle::Yellow) != (record.TestReadyAt != 0) || !ValidShapeAndEffects(record))
                     return false;
-                last = building.Id;
+                last = record.Id;
                 const auto older = [last](u64 id)
                 { return id < last; };
-                if (!older(building.Uses.Support) || !older(building.Uses.TerrainSource) || !older(building.Uses.ForestSource))
+                if (!older(record.Uses.Support) || !older(record.Uses.TerrainSource) || !older(record.Uses.ForestSource))
                     return false;
-                if (building.Present)
+                if ((record.Uses.TerrainSource && kindOf(record.Uses.TerrainSource) != Kind::Grade) ||
+                    (record.Uses.ForestSource && kindOf(record.Uses.ForestSource) != Kind::Clear))
+                    return false;
+                if (record.Present)
                 {
-                    if (!sourcesAvailable(building.Uses) || undo.erase(building.Id) != 1 || (building.Paid > 0) != (building.Asset != 0))
+                    if (!sourcesAvailable(record.Uses) || undo.erase(record.Id) != 1 || (record.Paid > 0) != (record.Asset != 0))
                         return false;
-                    if (building.Asset && (building.Asset < kFirstAsset || building.Asset >= site.NextAsset || !assets.insert(building.Asset).second))
+                    if (record.Asset && !assets.insert(record.Asset).second)
                         return false;
-                    active.insert(building.Id);
+                    active.insert(record.Id);
                 }
-                else if (redo.erase(building.Id) != 1 || building.Asset || building.BuiltAt || building.EverOpened || building.Closures ||
-                         building.Status != Lifecycle::Red)
+                else if (redo.erase(record.Id) != 1 || record.Asset || record.BuiltAt || record.EverOpened || record.Closures ||
+                         record.Status != Lifecycle::Red)
                     return false;
             }
             if (!undo.empty() || !redo.empty())
@@ -120,10 +197,10 @@ namespace Kestrel::Construction
             // live world or among the steps that would replay before it.
             for (auto step = site.Redo.rbegin(); step != site.Redo.rend(); ++step)
             {
-                const auto building = std::lower_bound(site.Buildings.begin(), site.Buildings.end(), *step,
-                                                       [](const Building& row, u64 id)
-                                                       { return row.Id < id; });
-                if (building == site.Buildings.end() || building->Id != *step || !sourcesAvailable(building->Uses))
+                const auto record = std::lower_bound(site.Records.begin(), site.Records.end(), *step,
+                                                     [](const Record& row, u64 id)
+                                                     { return row.Id < id; });
+                if (record == site.Records.end() || record->Id != *step || !sourcesAvailable(record->Uses))
                     return false;
                 active.insert(*step);
             }
@@ -150,12 +227,14 @@ namespace Kestrel::Construction
         ar << version;
         if (ar.IsLoading() && version != kSaveVersion)
         {
-            OLO_ERROR("[Kestrel.Construction] Unsupported save format {} (expected {}).", version, kSaveVersion);
+            OLO_ERROR("[Kestrel.Construction] Unsupported save format {} (expected {}). This build does not read older construction "
+                      "saves: load a save made by this build, or start a new game.",
+                      version, kSaveVersion);
             ar.SetError();
             return;
         }
         ar << site.Parcel << site.RightHolder << site.OpeningCapital << site.RefundBasisPoints << site.RecoveryBasisPoints;
-        ar << site.TestDurationSeconds << site.TestCost << site.DemolitionCost << site.NextId << site.NextAsset;
+        ar << site.TestDurationSeconds << site.TestCost << site.DemolitionCost << site.NextId;
         bool hasTerrain = site.TerrainFingerprint.has_value();
         u64 terrain = site.TerrainFingerprint.value_or(0);
         ar << site.GroundInitialized << hasTerrain;
@@ -167,11 +246,11 @@ namespace Kestrel::Construction
                 ar.SetError();
             site.TerrainFingerprint = hasTerrain ? std::optional(terrain) : std::nullopt;
         }
-        SerializeRows(ar, site.Buildings, kMinBuildingBytes, [&](Building& building)
-                      { SerializeBuilding(ar, building); });
-        SerializeRows(ar, site.Undo, 8, [&](u64& id)
+        SerializeRows(ar, site.Records, kMaxRecords, kMinRecordBytes, [&](Record& record)
+                      { SerializeRecord(ar, record); });
+        SerializeRows(ar, site.Undo, kMaxRecords, 8, [&](u64& id)
                       { ar << id; });
-        SerializeRows(ar, site.Redo, 8, [&](u64& id)
+        SerializeRows(ar, site.Redo, kMaxRecords, 8, [&](u64& id)
                       { ar << id; });
         if (ar.IsLoading())
         {
@@ -183,6 +262,9 @@ namespace Kestrel::Construction
             }
             site.PublishedRevision = ~0ull;
             site.ProjectedRevision = ~0ull;
+            // New records: every cache keyed on the revision or the effects rebuilds.
+            ++site.Revision;
+            site.EffectStamp = NextEffectStamp();
         }
     }
 
@@ -205,28 +287,46 @@ namespace Kestrel::Construction
         hasher.WriteU32(site->TestCost);
         hasher.WriteU32(site->DemolitionCost);
         hasher.WriteU64(site->NextId);
-        hasher.WriteU64(site->NextAsset);
-        hasher.WriteU32(static_cast<u32>(site->Buildings.Num()));
-        for (const Building& building : site->Buildings)
+        hasher.WriteU32(static_cast<u32>(site->Records.Num()));
+        for (const Record& record : site->Records)
         {
-            hasher.WriteU64(building.Id);
-            hasher.WriteU64(building.Asset);
-            hasher.WriteString(building.Definition.ToView());
-            DigestVector(hasher, building.Center);
-            DigestVector(hasher, building.Size);
-            hasher.WriteI64(building.Paid);
-            hasher.WriteU64(building.Parcel);
-            hasher.WriteU64(building.RightHolder);
-            hasher.WriteU64(building.Foundation);
-            hasher.WriteU64(building.Uses.Support);
-            hasher.WriteU64(building.Uses.TerrainSource);
-            hasher.WriteU64(building.Uses.ForestSource);
-            hasher.WriteU64(building.BuiltAt);
-            hasher.WriteU64(building.TestReadyAt);
-            hasher.WriteU32(building.Closures);
-            hasher.WriteU8(static_cast<u8>(building.Status));
-            hasher.WriteBool(building.EverOpened);
-            hasher.WriteBool(building.Present);
+            hasher.WriteU64(record.Id);
+            hasher.WriteU64(record.Asset);
+            hasher.WriteU8(static_cast<u8>(record.Kind));
+            hasher.WriteString(record.Definition.ToView());
+            hasher.WriteU32(static_cast<u32>(record.Shape.Points.Num()));
+            for (const glm::vec2 point : record.Shape.Points)
+            {
+                hasher.WriteF32(point.x);
+                hasher.WriteF32(point.y);
+            }
+            hasher.WriteF32(record.Shape.HalfWidth);
+            hasher.WriteF32(record.TargetHeight);
+            DigestVector(hasher, record.Center);
+            DigestVector(hasher, record.Size);
+            hasher.WriteI64(record.Paid);
+            hasher.WriteU64(record.Parcel);
+            hasher.WriteU64(record.RightHolder);
+            hasher.WriteU64(record.Foundation);
+            hasher.WriteU64(record.Uses.Support);
+            hasher.WriteU64(record.Uses.TerrainSource);
+            hasher.WriteU64(record.Uses.ForestSource);
+            hasher.WriteU32(record.Terrain.X0);
+            hasher.WriteU32(record.Terrain.Z0);
+            hasher.WriteU32(record.Terrain.Width);
+            hasher.WriteU32(record.Terrain.Depth);
+            hasher.WriteU32(static_cast<u32>(record.Terrain.Offsets.Num()));
+            for (const f32 offset : record.Terrain.Offsets)
+                hasher.WriteF32(offset);
+            hasher.WriteU32(static_cast<u32>(record.Forest.Samples.Num()));
+            for (const u32 sample : record.Forest.Samples)
+                hasher.WriteU32(sample);
+            hasher.WriteU64(record.BuiltAt);
+            hasher.WriteU64(record.TestReadyAt);
+            hasher.WriteU32(record.Closures);
+            hasher.WriteU8(static_cast<u8>(record.Status));
+            hasher.WriteBool(record.EverOpened);
+            hasher.WriteBool(record.Present);
         }
         for (const auto* history : { &site->Undo, &site->Redo })
         {
