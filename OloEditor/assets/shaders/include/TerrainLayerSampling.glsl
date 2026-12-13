@@ -246,8 +246,14 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, inout 
         vec4 forest = textureGrad(u_TerrainMacroMap, c.P.Top, c.TopDx, c.TopDy);
         float fade = max(u_TerrainMacroParams.w,
                          smoothstep(u_TerrainMacroParams.y, u_TerrainMacroParams.z, viewDistance));
-        albedo = albedo * (1.0 - forest.a * fade) + forest.rgb * fade;
-        roughness = mix(roughness, 0.87, forest.a * fade);
+        // Resolve the crown edge only while a texture cell covers
+        // multiple pixels. Further out preserve the filtered area.
+        float cell = max(length(c.TopDx), length(c.TopDy)) * float(textureSize(u_TerrainMacroMap, 0).x);
+        float detail = (1.0 - u_TerrainMacroParams.w) * (1.0 - smoothstep(0.25, 1.0, cell));
+        float cover = mix(forest.a, smoothstep(0.31, 0.65, forest.a), detail);
+        vec3 crowns = forest.rgb * (cover / max(forest.a, 0.0001));
+        albedo = albedo * (1.0 - cover * fade) + crowns * fade;
+        roughness = mix(roughness, 0.87, cover * fade);
     }
     else if (u_TerrainMacroParams.x > 0.5)
     {

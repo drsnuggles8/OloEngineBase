@@ -88,7 +88,12 @@ namespace OloEngine
                     auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
                     const f32 cover = 1.0f - glm::smoothstep(0.55f, 1.0f, d);
                     if (cover * 255.0f > pixel[3])
-                        Store(pixel, layer.BaseColor * (1.15f - 0.55f * d), cover);
+                    {
+                        // Crown centres see more sky than the skirt. The
+                        // varying tip brightness survives mip filtering.
+                        const f32 light = 0.55f + 1.15f * (1.0f - d) * (1.0f - d);
+                        Store(pixel, layer.BaseColor * light, cover);
+                    }
                 }
         }
         return image;
@@ -176,7 +181,7 @@ namespace OloEngine
                 }
             }
             m_End = std::max(m_End, m_Start + 1.0f);
-            if (auto map = Upload(ForestImage::FromTrees(2048, glm::vec2(dimensions), layers, trees, clearings)))
+            if (auto map = Upload(ForestImage::FromTrees(4096, glm::vec2(dimensions), layers, trees, clearings)))
                 m_Maps.emplace(&terrain, std::move(map));
             else
             {
