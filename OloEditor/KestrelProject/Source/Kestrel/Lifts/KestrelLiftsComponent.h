@@ -53,6 +53,7 @@ namespace Kestrel::Lifts
         u64 Lift = 0;
         u64 At = 0;
         HandoffKind Kind = HandoffKind::Delivered;
+        u64 ScheduledArrival = 0; // original top time when a gate unloads the line early
     };
 
     // A LiftType's machine, derived from its definition (Lifts::MachineOf).

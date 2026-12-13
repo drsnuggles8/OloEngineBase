@@ -451,15 +451,17 @@ namespace Kestrel::Tests
                 command.QuotedCost = Construction::QuotePlacement(*scene, command).Cost;
                 Submit(*scene, Construction::kPlace, command);
             }
+            Submit(*scene, Construction::kPlace, Hut(30.0f, 30.0f));
             frames(2);
             const auto* site = Construction::Find(*scene);
-            EXPECT_EQ(site->Records.Num(), 3);
-            if (site->Records.Num() != 3)
+            EXPECT_EQ(site->Records.Num(), 4);
+            if (site->Records.Num() != 4)
                 return {};
+            const u64 hut = site->Records[3].Id;
             const u64 tow = site->Records[0].Id;
             const u64 tBar = site->Records[1].Id;
             const u64 trail = site->Records[2].Id;
-            for (const u64 object : { tow, tBar, trail })
+            for (const u64 object : { tow, tBar, trail, hut })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             node(1, 0, 0, NodeKind::Access);
             node(10, 20'000, 10'000, NodeKind::LiftStation);
@@ -481,7 +483,7 @@ namespace Kestrel::Tests
             for (const PisteEdit& piste : pistes)
                 Submit(*scene, kEditPiste, piste);
             frames(6);
-            for (const u64 object : { tow, tBar, trail })
+            for (const u64 object : { tow, tBar, trail, hut })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 200, 0 });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
@@ -498,6 +500,7 @@ namespace Kestrel::Tests
             Submit(*scene, Construction::kSetClosures, Construction::ClosuresCommand{ trail, 0, 0 });
             advance(18 * 3'600);
             const auto* guests = Guests::Find(*scene);
+            EXPECT_TRUE(guests && guests->Day.Meals > 0) << "the replay exercises the lunch stop";
             EXPECT_TRUE(guests && guests->ArrivedToday > 300 && guests->RidesToday > 1'000) << "the guests skied the day";
 
             auto trace = recorder->Finish(*scene, &error);
@@ -1395,11 +1398,12 @@ namespace Kestrel::Tests
         // v3 added guests 1 (#1745).
         // v4 added snowpack 1 (#1737).
         // v5 stores sector wind and drainage in snowpack 2 (#1737).
+        // v6 adds needs, incidents and satisfaction in guests 2 (#1746).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 5 },
             { "KestrelGeoReferenceComponent", kUnversioned },
-            { "KestrelGuestsComponent", 1 },
+            { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
@@ -1409,7 +1413,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 5u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 6u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

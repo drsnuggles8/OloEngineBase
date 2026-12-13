@@ -6,7 +6,7 @@
 // lifts close, when they head home by a safe route (G-05, G-14).
 //
 // Event-driven and integer-only. A guest acts only at its decision instants:
-// when it arrives, reaches the end of a run, or is handed back by a lift. Each
+// when it arrives, finishes skiing or resting, or is handed back by a lift. Each
 // decision is a weighted draw from the Kestrel.Guests random domain over the
 // options' utilities, in whole points: 8 points halve an option's weight.
 //
@@ -29,6 +29,7 @@
 // OloEditor/KestrelProject/docs/gameplay/guests.md.
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
@@ -66,7 +67,10 @@ namespace Kestrel::Guests
     //   LeftNoTerrainToday u64, RecoveredToday u64, RunsToday u64, RidesToday u64,
     //   DivertedToday u64, ReroutedToday u64, TurnedAwayToday u64, AverageMood u32,
     //   DayPassPrice i64, RevenueToday i64, UnpostedRevenue i64 (minor units),
-    //   RecoveredLastNight u64 (guests still out at the last midnight).
+    //   RecoveredLastNight u64 (guests still out at the last midnight),
+    //   Resting u32, MealsToday u64, FoodRevenueToday i64, UnpostedFood i64,
+    //   CrashesToday u64, InjuriesRecoveredToday u64, Satisfaction u32,
+    //   <reason>Complaints u64 (distinct visitors today, departed included).
     inline constexpr std::string_view kView = "Kestrel.Guests";
 
     // The most guests a world holds, and the largest daily demand of one source.
@@ -132,6 +136,29 @@ namespace Kestrel::Guests
         inline constexpr u32 kBudgetMax = 3'000;
     } // namespace Tuning
 
+    // EXP-05/07 proposals. Meal eligibility follows elapsed time only.
+    // Exposure and exertion can lead to free shelter but never another sale.
+    namespace Tuning
+    {
+        inline constexpr i64 kMealPrice = 100;
+        inline constexpr u32 kLunch = 3 * 3'600;
+        inline constexpr u32 kHungry = 5 * 3'600;
+        inline constexpr u32 kChilled = 6 * 3'600;
+        inline constexpr u32 kBreak = 20 * 60;
+        inline constexpr u32 kWalkMetres = 80;
+        inline constexpr u32 kRiskScale = 1'000'000;
+    } // namespace Tuning
+
+    // Risk per million runs. Speed is relative to the segment's published
+    // travel time, in per mille.
+    [[nodiscard]] u32 CrashRisk(u32 skill, u32 rank, Snow::Quality surface, u32 speed);
+    [[nodiscard]] bool Crashes(u32 skill, u32 rank, Snow::Quality surface, u32 speed, u32 roll);
+    [[nodiscard]] u32 ExposureRate(f32 temperature, f32 wind, f32 precipitation);
+    [[nodiscard]] constexpr u16 ReasonBit(Reason reason)
+    {
+        return static_cast<u16>(1u << static_cast<u32>(reason));
+    }
+
     // ── Commands ────────────────────────────────────────────────────────────
 
     // The day pass's price, minor units (D-8). The seam #1751's pricing sets.
@@ -173,10 +200,12 @@ namespace Kestrel::Guests
         u32 Deciding = 0;
         u32 Skiing = 0;
         u32 WithLifts = 0;
+        u32 Resting = 0;
         u64 MoodSum = 0;
     };
     // From the counts the module keeps as guests change: no scan.
     [[nodiscard]] Census CensusOf(const KestrelGuestsComponent& guests);
+    [[nodiscard]] u32 Satisfaction(const KestrelGuestsComponent& guests);
     // The same, counted guest by guest (the fixture checks the two agree).
     [[nodiscard]] Census CountGuests(const KestrelGuestsComponent& guests);
     // Recomputes the kept counts from the records (after a load or a direct edit).

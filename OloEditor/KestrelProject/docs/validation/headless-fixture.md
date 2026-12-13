@@ -154,7 +154,7 @@ starts on 1 January 1958 and builds its lifts through the game's commands at sim
 the three lift technologies researched, a lift-kind construction record of the lift's type, as long as the lift, on a flat 4 km fixture parcel, opened for each lift (the opening capital of 10 000 000, `opening_capital_minor` 1 000 000 000, pays for the 96-lift stress run's records, research and test runs at the placeholder prices, with room for its running costs), the lift's line in
 the piste network, the registration, the test-only staffing policy and the test rider source at
 `demand_percent` of each lift's rated capacity with the configured skill mix. The lifts cycle through the
-four 1950-65 types. The [batch](../../Fixtures/cp1-lifts-batch.json) runs 1 080 steps (00:00 to 18:00,
+four 1950-65 types. The [batch](../../Fixtures/cp1-lifts-batch.json) runs 1 080 steps (00:01 to 18:01,
 one tick a step): 48 lifts at 110 %, and a 96-lift stress run at 150 %.
 
 The report's `metrics.lifts` holds riders made, boarded, delivered, queuing, on the line and turned
@@ -186,8 +186,13 @@ construction record of its type and length on the flat 4 km parcel (#1990). Day 
 three hours from the opening with the configured skill mix; everything else is the [guests](../gameplay/guests.md)
 simulation itself: passes, choices, queues, rides and the way home.
 
-The [ladder](../../Fixtures/cp1-guests-ladder.json) runs 1 080 steps (00:00 to 18:00, one tick a step)
+Both the lift and guest fixtures advance through a 60-second construction test before measurement.
+The [ladder](../../Fixtures/cp1-guests-ladder.json) runs 1 080 steps (00:01 to 18:01, one tick a step)
 at 1k, 5k, 10k and 20k concurrent guests (`min_peak`, checked) and the 50k, 100k and 200k stress rungs.
+For a second run with lunch, set `restaurant` to 1 in the rung's `data`. This places, tests and opens
+a restaurant near the first lift. Leave the key out to repeat the original load. The first-day
+`guest_meals_posted` invariant reconciles the meal count and revenue with the ledger in both runs.
+
 The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
 then runs 60 steps (one second of engine time, the clock's rate window) at each player speed under the
 editor's 8 000 µs step budget and the speeds' default rates, so every window starts at the busiest hour;
@@ -196,7 +201,7 @@ editor's 8 000 µs step budget and the speeds' default rates, so every window st
 
 The report's `metrics.guests` holds the guests present and their peak, by activity, arrivals,
 declines, departures by reason, the last night's recoveries, runs, rides, diversions, reroutes, turned-away queues, revenue against
-the ledger's `PassSales`, average mood and the network's size; `metrics.guests_by_hour` the guests out
+the ledger's `PassSales`, average mood, visitors resting, meals, food revenue, crashes, injury recoveries, daily satisfaction and the network's size; `metrics.guests_by_hour` the guests out
 at each full hour. Invariants within the first day: `guests_conserved` (every arrival is out or left
 for a counted reason), `guest_counts_consistent` (the counts the module keeps as guests change agree
 with a count of the records), `guests_with_lifts_placed` (every guest with a lift is in that lift's queue or

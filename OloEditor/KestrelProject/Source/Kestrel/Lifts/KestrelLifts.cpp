@@ -191,10 +191,10 @@ namespace Kestrel::Lifts
         }
 
         // A guest rider (kGuestRiderBit) goes back to the guests (#1745).
-        void HandBack(TArray<Handoff>& handoffs, const Lift& lift, u64 rider, u64 at, HandoffKind kind)
+        void HandBack(TArray<Handoff>& handoffs, const Lift& lift, u64 rider, u64 at, HandoffKind kind, u64 scheduledArrival = 0)
         {
             if ((rider & kGuestRiderBit) != 0)
-                handoffs.Add(Handoff{ rider, lift.Id, at, kind });
+                handoffs.Add(Handoff{ rider, lift.Id, at, kind, scheduledArrival });
         }
 
         void TurnAway(TArray<Handoff>& handoffs, Lift& lift, u64 at)
@@ -226,7 +226,10 @@ namespace Kestrel::Lifts
         void UnloadAll(TArray<Handoff>& handoffs, Lift& lift, u64 at)
         {
             for (u32 i = lift.LineHead; i < static_cast<u32>(lift.Line.Num()); ++i)
-                HandBack(handoffs, lift, lift.Line[static_cast<i32>(i)].Id, at, HandoffKind::Delivered);
+            {
+                const auto& rider = lift.Line[static_cast<i32>(i)];
+                HandBack(handoffs, lift, rider.Id, at, HandoffKind::Delivered, rider.Since);
+            }
             lift.DeliveredToday += lift.OnLine();
             lift.Line.Reset();
             lift.LineHead = 0;

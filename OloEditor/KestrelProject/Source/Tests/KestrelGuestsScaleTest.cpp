@@ -45,6 +45,26 @@ namespace Kestrel::Tests
         }
     } // namespace
 
+    TEST(KestrelGuestsScale, AThousandVisitorsCanUseAConstructedRestaurant)
+    {
+        const Json fixture = LoadDocument("cp1-guests.json");
+        Json configuration = LoadDocument("cp1-guests-ladder.json").at("configurations").at(0);
+        configuration["data"]["restaurant"] = 1u;
+        auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+        const u32 steps = configuration.at("engine_steps").get<u32>();
+        for (u32 step = 0; step < steps; ++step)
+            scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
+        Json metrics = Json::object();
+        Json invariants = Json::object();
+        GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, fixture, configuration.at("data"), metrics, invariants);
+        SCOPED_TRACE(metrics.dump());
+        EXPECT_GT(metrics.at("guests").at("meals").get<u64>(), 500u);
+        EXPECT_GT(metrics.at("guests").at("crashes").get<u64>(), 0u);
+        EXPECT_EQ(invariants.at("guest_meals_posted"), Json(true));
+        for (const auto& [name, result] : invariants.items())
+            EXPECT_EQ(result, Json(true)) << name;
+    }
+
     TEST(KestrelGuestsScale, AThousandGuestsSkiAnOperatingDayOnARepresentativeNetwork)
     {
         const Json fixture = LoadDocument("cp1-guests.json");
@@ -65,7 +85,7 @@ namespace Kestrel::Tests
         Json invariants = Json::object();
         GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, fixture, configuration.at("data"), metrics, invariants);
         SCOPED_TRACE(metrics.dump());
-        for (const char* name : { "guests_conserved", "guest_counts_consistent", "guests_with_lifts_placed", "guest_revenue_posted", "guest_peak_reached", "lift_costs_posted",
+        for (const char* name : { "guests_conserved", "guest_counts_consistent", "guests_with_lifts_placed", "guest_revenue_posted", "guest_meals_posted", "guest_peak_reached", "lift_costs_posted",
                                   "ledger_balanced", "clock_delivery" })
         {
             ASSERT_TRUE(invariants.contains(name)) << name;
