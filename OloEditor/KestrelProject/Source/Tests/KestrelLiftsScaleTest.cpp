@@ -44,6 +44,20 @@ namespace Kestrel::Tests
         }
     } // namespace
 
+    // The 96-lift stress configuration builds every lift record: its opening
+    // capital pays for the lift-kind records at the content's prices (#1990).
+    TEST(KestrelLiftsScale, TheStressConfigurationAffordsAllItsLifts)
+    {
+        const Json fixture = LoadDocument("cp1-lifts.json");
+        const Json configuration = LoadDocument("cp1-lifts-batch.json").at("configurations").at(1);
+        ASSERT_EQ(configuration.at("id"), "lifts-96");
+        auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+        ASSERT_NE(scene, nullptr);
+        const auto* lifts = Lifts::Find(*scene);
+        ASSERT_NE(lifts, nullptr);
+        EXPECT_EQ(lifts->Operated.Num(), 96);
+    }
+
     TEST(KestrelLiftsScale, DozensOfLiftsCarryThousandsOfRidersAnHourThroughAnOperatingDay)
     {
         const Json fixture = LoadDocument("cp1-lifts.json");

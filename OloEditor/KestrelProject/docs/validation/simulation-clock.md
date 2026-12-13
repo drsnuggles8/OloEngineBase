@@ -16,7 +16,7 @@ Status: implemented by [#1842](https://github.com/drsnuggles8/OloEngineBase/issu
 
 A simulation system joins through `Clock::ListenerRegistry` (`KestrelClockSystem.h`). Each named
 listener declares its scheduler writes and RNG domains. The composite dispatches events and due ticks
-in registry order and uses the earliest next elementary tick among its listeners. The ledger consumes `MonthEnd` before weather consumes `Day`. A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
+in registry order and uses the earliest next elementary tick among its listeners. The ledger consumes `MonthEnd` before weather consumes `Day`, and the guests tick after the lifts, taking the riders a lift tick hands back in the same tick ([guests](../gameplay/guests.md#lifts)). A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
 queues for the current instant (an alert) is delivered when the tick ends. Gameplay state advances
 in simulated time. The clock jumps over every tick no listener needs.
 

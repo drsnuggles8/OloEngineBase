@@ -181,7 +181,9 @@ namespace Kestrel
             else
                 HideGhost();
 
-            string status = $"Undo {m_Construction.Undo}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
+            // The undo count is what an undo can still reverse, not the stack's depth:
+            // opened steps and steps something relies on are passed over.
+            string status = $"Undo {m_Construction.Undoable}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
             if (m_Status != null && status != m_LastStatus)
             {
                 m_Status.Text = status;
@@ -260,7 +262,8 @@ namespace Kestrel
             {
                 if (record.Id != selected)
                     continue;
-                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, selected), "Building modified", selected);
+                ConstructionCommands.PlacementRefusal(m_Catalog.SelectedBuilding, record.Center, out _, out ConstructionCommands.Uses uses);
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, uses, selected), "Building modified", selected);
                 return;
             }
             m_Hint = "Select a building to modify";
@@ -316,10 +319,13 @@ namespace Kestrel
                     HideGhost();
                     return m_Catalog.ToolList;
                 }
-                Track(ConstructionCommands.Place(definition, absoluteHit), $"{definition.Name} placed");
+                // The quote names the grading and forest clearing under the footprint; the
+                // placement sends them, and the module refuses it if they no longer match.
+                ConstructionCommands.PlacementRefusal(definition, absoluteHit, out _, out ConstructionCommands.Uses uses);
+                Track(ConstructionCommands.Place(definition, absoluteHit, uses), $"{definition.Name} placed");
             }
 
-            string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY);
+            string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
             return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {refusal ?? "Valid"}";

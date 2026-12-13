@@ -13,6 +13,7 @@ namespace Kestrel.UI
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
         private const string SiteView = "Kestrel.ConstructionSite";
+        private const string GuestsView = "Kestrel.Guests";
         private const string SetSpeedCommand = "Kestrel.SetSimulationSpeed";
         private const string AdvanceToCommand = "Kestrel.AdvanceTo";
 
@@ -74,6 +75,7 @@ namespace Kestrel.UI
         private ulong[] m_BookResort = new ulong[1], m_BookOwner = new ulong[1];
         private int[] m_SignedColumn = new int[1];
         private uint[] m_UnsignedColumn = new uint[1];
+        private uint[] m_GuestColumn = new uint[1];
         private ulong[] m_WideColumn = new ulong[1];
         private float[] m_WeatherColumn = new float[1];
         private ClockStopKind m_StopKind;
@@ -94,7 +96,7 @@ namespace Kestrel.UI
         public ResortCalendar? Calendar { get; private set; }
         public WeatherView? Weather { get; private set; }
         public long? Money { get; private set; }
-        public int? Guests => null; // #1745
+        public int? Guests { get; private set; }
         public float? Rating => null; // #1860
         public IReadOnlyList<ILiftView> Lifts => m_Lifts.Available ? m_Lifts.Rows : null;
         public IReadOnlyList<ResortNotification> Notifications => null; // #1864 supplies the first lift disruption alerts.
@@ -155,6 +157,13 @@ namespace Kestrel.UI
                 m_Pending.RemoveAt(i);
             }
 
+            int? guests = ReadGuests();
+            if (Guests != guests)
+            {
+                Guests = guests;
+                ++Revision;
+            }
+
             long? money = m_MoneyOverride != null ? m_MoneyOverride() : ReadFunds();
             if (Money != money)
             {
@@ -189,6 +198,15 @@ namespace Kestrel.UI
                 return null;
             m_Ledger.RefreshIfStale();
             return m_Ledger.Complete ? m_Ledger.Balance(book.Resort, book.Owner, LedgerAccount.Cash) : null;
+        }
+
+        // The guests on the mountain (#1745), or null when no guest view is published.
+        private int? ReadGuests()
+        {
+            if (GameState.GetVersion(GuestsView) == 0 || GameState.GetRowCount(GuestsView) != 1 ||
+                GameState.ReadColumn(GuestsView, "Present", ref m_GuestColumn) != 1)
+                return null;
+            return (int)Math.Min(m_GuestColumn[0], (uint)int.MaxValue);
         }
 
         private void SetRefusal(bool advance, string reason)

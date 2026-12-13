@@ -173,6 +173,26 @@ class MultiJobMainTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([w[:2] for w in fake.writes], [("label", "create"), ("issue", "create")])
 
+    def test_a_green_night_from_before_a_rename_ends_the_streak(self):
+        # Runs 2 and 1 predate the split into windows + linux: one job, "both".
+        fake = FakeGitHub({9: [job("windows", "failure", 200, "Run video tests"), job("linux", "success")],
+                           2: [job("both", "failure")],
+                           1: [job("both", "success")]},
+                          scheduled=[run(2), run(1, "success")])
+        code, out = main(fake, "--result", "failure", "--dry-run", "--legacy-job", "both")
+        self.assertEqual(code, 0)
+        self.assertIn("2 red scheduled run(s) in a row", out)
+        self.assertIn("last green scheduled run: 2026-11-01", out)
+
+    def test_without_the_legacy_name_the_old_green_night_does_not_count(self):
+        fake = FakeGitHub({9: [job("windows", "failure", 200, "Run video tests"), job("linux", "success")],
+                           2: [job("both", "failure")],
+                           1: [job("both", "success")]},
+                          scheduled=[run(2), run(1, "success")])
+        code, out = main(fake, "--result", "failure", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("last green scheduled run: before the oldest", out)
+
     def test_a_job_name_that_no_longer_matches_fails_the_step(self):
         fake = FakeGitHub({9: [job("windows", "success"), job("linux (renamed)", "success")]}, scheduled=[])
         code, out = main(fake, "--result", "success")
