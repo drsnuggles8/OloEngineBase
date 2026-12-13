@@ -26,6 +26,8 @@ namespace OloEngine::Catenary
             const f64 scale = std::max(std::abs(p), std::abs(q));
             if (!(scale > 0.0))
                 return 0.0;
+            if (std::isinf(scale))
+                return scale;
             const f64 a = p / scale;
             const f64 b = q / scale;
             return scale * std::sqrt(a * a + b * b);

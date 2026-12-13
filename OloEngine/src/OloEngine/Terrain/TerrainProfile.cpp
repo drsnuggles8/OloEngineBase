@@ -8,6 +8,12 @@
 
 namespace OloEngine::TerrainProfile
 {
+    namespace
+    {
+        // Two distances closer than this are one sample.
+        constexpr f64 kSameSample = 1.0e-6;
+    } // namespace
+
     std::optional<Profile> SampleLine(std::span<const glm::dvec2> points, f64 step, const HeightQuery& height, u32 maxSamples,
                                       std::span<const f64> extra)
     {
@@ -37,10 +43,8 @@ namespace OloEngine::TerrainProfile
             starts.Add(total);
             total += length;
         }
-        if (count + extra.size() > maxSamples)
-            return std::nullopt;
         TArray<Place> places;
-        places.Reserve(static_cast<i32>(count + extra.size()));
+        places.Reserve(static_cast<i32>(count));
         places.Add({ 0.0, points[0] });
         for (sizet i = 1; i < points.size(); ++i)
         {
@@ -51,13 +55,34 @@ namespace OloEngine::TerrainProfile
             for (u32 piece = 1; piece <= pieces; ++piece)
             {
                 const f64 t = static_cast<f64>(piece) / static_cast<f64>(pieces);
-                places.Add({ starts[static_cast<i32>(i - 1)] + length * t, piece == pieces ? to : from + (to - from) * t });
+                const f64 distance = starts[static_cast<i32>(i - 1)] + length * t;
+                // A zero-length segment repeats its vertex: keep one.
+                if (distance - places.Last().Distance < kSameSample)
+                    continue;
+                places.Add({ distance, piece == pieces ? to : from + (to - from) * t });
             }
         }
+        // The extra distances that fall on the line and are not already a sample
+        // (the regular samples and the vertices are never given up for them),
+        // counted against the limit only once kept.
+        TArray<f64> kept;
         for (const f64 distance : extra)
         {
-            if (!std::isfinite(distance) || distance <= 0.0 || distance >= total)
+            if (std::isfinite(distance) && distance > 0.0 && distance < total)
+                kept.Add(distance);
+        }
+        std::sort(kept.begin(), kept.end());
+        TArray<Place> extras;
+        for (const f64 distance : kept)
+        {
+            const auto next = std::lower_bound(places.begin(), places.end(), distance, [](const Place& place, f64 value)
+                                               { return place.Distance < value; });
+            const bool nearNext = next != places.end() && next->Distance - distance < kSameSample;
+            const bool nearPrevious = next != places.begin() && distance - (next - 1)->Distance < kSameSample;
+            if (nearNext || nearPrevious || (!extras.IsEmpty() && distance - extras.Last().Distance < kSameSample))
                 continue;
+            if (static_cast<u64>(places.Num()) + static_cast<u64>(extras.Num()) + 1 > maxSamples)
+                return std::nullopt;
             sizet segment = 1;
             while (segment + 1 < points.size() && distance > starts[static_cast<i32>(segment)])
                 ++segment;
@@ -65,17 +90,19 @@ namespace OloEngine::TerrainProfile
             const glm::dvec2 to = points[segment];
             const f64 length = glm::length(to - from);
             const f64 t = length > 0.0 ? (distance - starts[static_cast<i32>(segment - 1)]) / length : 0.0;
-            places.Add({ distance, from + (to - from) * t });
+            extras.Add({ distance, from + (to - from) * t });
         }
-        std::sort(places.begin(), places.end(), [](const Place& a, const Place& b)
-                  { return a.Distance < b.Distance; });
+        if (!extras.IsEmpty())
+        {
+            places.Append(extras);
+            std::sort(places.begin(), places.end(), [](const Place& a, const Place& b)
+                      { return a.Distance < b.Distance; });
+        }
 
         Profile profile;
         profile.Samples.Reserve(places.Num());
         for (const Place& place : places)
         {
-            if (!profile.Samples.IsEmpty() && place.Distance - profile.Samples.Last().Distance < 1.0e-6)
-                continue;
             const auto ground = height(place.Position);
             if (!ground || !std::isfinite(*ground))
             {

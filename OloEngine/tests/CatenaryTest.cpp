@@ -154,5 +154,9 @@ namespace
         ASSERT_TRUE(slack.has_value());
         EXPECT_TRUE(std::isfinite(Catenary::Length(*slack)));
         EXPECT_NEAR(Catenary::Length(*slack) / (2.0 * std::sinh(500.0)), 1.0, 1.0e-12);
+        // A span whose rope is longer than f64 holds: infinity, not NaN.
+        const auto endless = Catenary::Solve(1.0e308, 0.0, 2.5e307);
+        ASSERT_TRUE(endless.has_value());
+        EXPECT_TRUE(std::isinf(Catenary::Length(*endless)));
     }
 } // namespace

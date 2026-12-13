@@ -89,6 +89,26 @@ namespace
             EXPECT_GT(profile->Samples[i].Distance, profile->Samples[i - 1].Distance);
     }
 
+    TEST(TerrainProfileTest, ExtrasNeverDisplaceTheLinesOwnSamples)
+    {
+        // An extra a hair before the end is dropped, not the end: the end's
+        // missing ground is still found.
+        const auto beforeEnd = [](glm::dvec2 point) -> std::optional<f64>
+        { return point.y > 19.99999999 ? std::nullopt : Ridge(point); };
+        const std::array<glm::dvec2, 2> line{ glm::dvec2(0.0, 0.0), glm::dvec2(0.0, 20.0) };
+        const std::array<f64, 1> nearEnd{ 19.9999995 };
+        const auto profile = Profile::SampleLine(line, 5.0, beforeEnd, 1u << 20, nearEnd);
+        ASSERT_TRUE(profile.has_value());
+        EXPECT_FALSE(profile->IsComplete()) << "the end was sampled and its ground is missing";
+        EXPECT_NEAR(*profile->MissingAt, 20.0, 1.0e-12);
+        // Only the extras kept count against the limit: a duplicate and two off the
+        // line leave the five regular samples within a limit of five.
+        const std::array<f64, 3> ignored{ 10.0, -1.0, 25.0 };
+        const auto limited = Profile::SampleLine(line, 5.0, Ridge, 5, ignored);
+        ASSERT_TRUE(limited.has_value());
+        EXPECT_EQ(limited->Samples.Num(), 5);
+    }
+
     TEST(TerrainProfileTest, FindsAPairLongerThanTheFirstOverTheBaseline)
     {
         // 0.399 per metre plus 0, +2.5, 0, -2.5 cm at each 2.5 m sample: the pair
