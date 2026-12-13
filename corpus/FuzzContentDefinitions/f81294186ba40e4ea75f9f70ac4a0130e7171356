@@ -1,0 +1,5 @@
+D0
+  
+Definitions:
+  - {Type: Nod.b}
+  - {Type: Thing, Id: fuzz.thing.x,  Needs: [fuzz.jode.missing, fuzz.ns, fuzz.nsing]}

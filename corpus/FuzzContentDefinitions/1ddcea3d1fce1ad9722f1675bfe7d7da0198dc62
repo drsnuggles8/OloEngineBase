@@ -1,0 +1,9 @@
+Definitions:
+  - Tytersion: 0}
+  - Type: Thing
+    ImaVersion: 1
+    Flag: Lamp
+    Count: 3#
+    Weight: #2.5
+    Fla Size: [, 21, 3]
+    Color: [0.5de.root2]

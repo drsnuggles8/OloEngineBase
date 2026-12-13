@@ -1,0 +1,2 @@
+Definitions:
+  - {Type: Thing,0, Needs: [fuzz.node.missing, fuzz.node.missing]}
