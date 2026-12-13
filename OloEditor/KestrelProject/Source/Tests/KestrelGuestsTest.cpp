@@ -308,9 +308,9 @@ namespace Kestrel::Tests
             return book ? Ledger::Balance(*book, account) : -1;
         }
 
-        u64 PlaceFood(Scene& scene, std::string_view type)
+        u64 PlaceFood(Scene& scene, std::string_view type, f32 x = 40.0f, f32 z = 10.0f)
         {
-            auto command = C::BuildingAt(ContentRef::FromId(type), 0, 40.0f, 10.0f);
+            auto command = C::BuildingAt(ContentRef::FromId(type), 0, x, z);
             command.QuotedCost = C::QuotePlacement(scene, command).Cost;
             Apply(scene, C::kPlace, command);
             const u64 id = C::Find(scene)->Records.Last().Id;
@@ -967,6 +967,63 @@ namespace Kestrel::Tests
         EXPECT_GT(G::ExposureRate(-10, 10, 1), G::ExposureRate(0, 0, 0));
     }
 
+    TEST_F(KestrelGuests, ADeadEndHutDoesNotHideTheSafeRestaurant)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(12, 30'000, 10'000);
+        mountain.Run(210, 10, 12, 30, 1);
+        mountain.Run(211, 10, kHome, 60, 1);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 300, 100);
+        const u64 restaurant = PlaceFood(*m_Scene, "kestrel.building.restaurant");
+        RunUntil(*m_Scene, At(9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ restaurant });
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 10;
+        guest.Day.Hunger = G::Tuning::kLunch;
+        RunUntil(*m_Scene, At(9, 3));
+        ASSERT_EQ(guest.Act, G::Activity::Resting);
+        EXPECT_EQ(guest.Day.Facility, restaurant);
+        EXPECT_EQ(guest.Day.Ate, 1);
+    }
+
+    TEST_F(KestrelGuests, AnIcyDescentRecordsACrashThatPackedSnowAvoids)
+    {
+        const auto descend = [](Scene& scene, G::Surface surface)
+        {
+            StartWorld(scene);
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Run(211, 10, kHome, 60, 1);
+            RunUntil(scene, At(9));
+            auto& guest = OneVisitor(scene);
+            guest.Where = 10;
+            guest.Leaving = G::Departure::Closing;
+            // Substitute only the surface sample in the derived routing
+            // data. The real decision, RNG draw, mood and report run.
+            auto& cache = G::Ensure(scene).Routing;
+            G::RefreshRouting(scene, cache, Clock::Now(scene));
+            EXPECT_EQ(cache.Segments.Num(), 1);
+            for (auto& segment : cache.Segments)
+                segment.Condition = surface;
+            Simulation::Rng(scene, RngDomain::Guests) = KestrelRng::FromSeed(146, 1);
+            RunUntil(scene, At(9, 1));
+            const auto& report = GuestsOf(scene).Day;
+            EXPECT_EQ(report.Crashes, surface == G::Surface::Ice ? 1u : 0u);
+            EXPECT_EQ(report.Complaints[static_cast<u32>(G::Reason::Crash)], report.Crashes);
+            EXPECT_EQ(report.Complaints[static_cast<u32>(G::Reason::Run)], report.Crashes);
+            return guest.Mood;
+        };
+        auto second = Scene::Create();
+        second->SetRenderingEnabled(false);
+        second->PinGameContent();
+        const u16 packed = descend(*m_Scene, G::Surface::Packed);
+        const u16 ice = descend(*second, G::Surface::Ice);
+        EXPECT_LT(ice, packed);
+    }
+
     TEST_F(KestrelGuests, AnInjuredSkierWithNoMoneyIsRecoveredWithoutACharge)
     {
         StartWorld(*m_Scene);
@@ -1099,6 +1156,7 @@ namespace Kestrel::Tests
         ASSERT_NE(info, nullptr);
         KestrelGuestsComponent guests;
         guests.NextSerial = 3;
+        guests.ArrivedToday = 2;
         guests.Sources.Add({ kHome, 500, 30, 40, 7 });
         G::Guest skier;
         skier.Id = L::kGuestRiderBit | 1;
@@ -1162,6 +1220,12 @@ namespace Kestrel::Tests
             EXPECT_TRUE(reader.IsError()) << what;
             EXPECT_TRUE(loaded.Present.IsEmpty()) << what;
         };
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Day.DepartedMood = 1; }, "departed score without a departure");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Day.Complaints[0] = 1; }, "queue complaint without a complainant");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Day.Ate = 1; }, "a meal absent from the report");
         refused([](KestrelGuestsComponent& broken)
                 { broken.Present[0].Day.Ate = 2; }, "a meal flag other than 0 or 1");
         refused([](KestrelGuestsComponent& broken)

@@ -148,17 +148,6 @@ namespace Kestrel::Guests
         inline constexpr u32 kRiskScale = 1'000'000;
     } // namespace Tuning
 
-    enum class Surface : u8
-    {
-        Bare,
-        Powder,
-        Packed,
-        Crud,
-        Ice,
-        Slush,
-        Wet
-    };
-
     // Risk per million runs. Speed is relative to the segment's published
     // travel time, in per mille.
     [[nodiscard]] u32 CrashRisk(u32 skill, u32 rank, Surface surface, u32 speed);
@@ -215,6 +204,7 @@ namespace Kestrel::Guests
     };
     // From the counts the module keeps as guests change: no scan.
     [[nodiscard]] Census CensusOf(const KestrelGuestsComponent& guests);
+    [[nodiscard]] u32 Satisfaction(const KestrelGuestsComponent& guests);
     // The same, counted guest by guest (the fixture checks the two agree).
     [[nodiscard]] Census CountGuests(const KestrelGuestsComponent& guests);
     // Recomputes the kept counts from the records (after a load or a direct edit).

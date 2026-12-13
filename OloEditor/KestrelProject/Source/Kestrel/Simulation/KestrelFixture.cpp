@@ -684,7 +684,7 @@ namespace Kestrel
                 { "injuries_recovered", guests->LeftToday[static_cast<u32>(Guests::Departure::Injured)] },
                 { "meals", guests->Day.Meals },
                 { "food_revenue_minor", guests->Day.FoodRevenue },
-                { "satisfaction", guests->ArrivedToday ? (guests->Day.DepartedMood + census.MoodSum) / guests->ArrivedToday : 0 },
+                { "satisfaction", Guests::Satisfaction(*guests) },
                 { "arrived", guests->ArrivedToday },
                 { "declined", guests->DeclinedToday },
                 { "left_tired", guests->LeftToday[static_cast<u32>(Guests::Departure::Tired)] },

@@ -115,7 +115,8 @@ one exposure unit per second to the base rate of one. A world without weather ha
 After three outdoor hours a visitor seeks lunch. Someone cold or tired can seek shelter independently.
 An open restaurant or hut serves the nearest open node within 80 m. One reverse search from all such
 nodes per tier gives each skier the shortest safe downhill route to service. They check closing time
-and the way home, and reconsider at each node. A closed, testing or demolished building cannot sell.
+and the way home, and reconsider at each node. A guest unable to return from the nearest stop searches
+the other branches for a reachable alternative. A closed, testing or demolished building cannot sell.
 Someone unable to get food leaves after five hungry hours. Cold or exhausted guests without shelter
 also head home.
 
@@ -148,7 +149,8 @@ Guests join a lift through `Lifts::JoinAt` at their decision second, with their 
 (beginner, intermediate, expert by band), so G-07's loading disruption sees them. A guest's rider ID is
 its guest ID, `Lifts::kGuestRiderBit` set. The lift hands a guest rider back
 (`KestrelLiftsComponent::GuestHandoffs`) when it is clear of the top station (`Delivered`) or when a shut
-gate turns its queue away (`TurnedAway`) or unloads its line (`Delivered`, at once). The guests' clock
+gate turns its queue away (`TurnedAway`) or unloads its line (`Delivered`, at once). An early unload
+carries the scheduled arrival too, preserving the original queue duration. The guests' clock
 listener runs after the lifts' and takes every hand-off in the same tick, so the buffer never holds
 anything between ticks. `Fell` is reserved for #2015 ([D-19](guests-and-networks.md#d-19)): a fallen
 rider is at the bottom station and makes its own next choice there.
