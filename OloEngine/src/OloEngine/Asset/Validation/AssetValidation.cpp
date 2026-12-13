@@ -238,7 +238,10 @@ namespace OloEngine::AssetValidation
                 }
             }
 
-            [[nodiscard]] f32 Distance(const glm::vec3& p) const
+            // The distance from `p` to the nearest triangle. The search stops as soon as it finds
+            // one no farther than `enough`: a caller taking the maximum over many points passes
+            // its running maximum, which such a point cannot raise, so the maximum is exact.
+            [[nodiscard]] f32 Distance(const glm::vec3& p, f32 enough = -1.0f) const
             {
                 const glm::ivec3 centre = CellOf(p);
                 f32 best = std::numeric_limits<f32>::max();
@@ -263,6 +266,8 @@ namespace OloEngine::AssetValidation
                                     best = std::min(best, PointTriangleDistance(p, m_Positions[static_cast<i32>(m_Indices[t])],
                                                                                 m_Positions[static_cast<i32>(m_Indices[t + 1])],
                                                                                 m_Positions[static_cast<i32>(m_Indices[t + 2])]));
+                                    if (best <= enough)
+                                        return best;
                                 }
                             }
                 }
@@ -720,14 +725,14 @@ namespace OloEngine::AssetValidation
         for (const u32 index : bIndices)
         {
             if (seen.insert(index).second)
-                worst = std::max(worst, aGrid.Distance(bPositions[static_cast<i32>(index)]));
+                worst = std::max(worst, aGrid.Distance(bPositions[static_cast<i32>(index)], worst));
         }
         for (i32 t = 0; t + 2 < aIndices.Num(); t += 3)
         {
             const glm::vec3 centroid = (aPositions[static_cast<i32>(aIndices[t])] + aPositions[static_cast<i32>(aIndices[t + 1])] +
                                         aPositions[static_cast<i32>(aIndices[t + 2])]) /
                                        3.0f;
-            worst = std::max(worst, bGrid.Distance(centroid));
+            worst = std::max(worst, bGrid.Distance(centroid, worst));
         }
         return worst;
     }
