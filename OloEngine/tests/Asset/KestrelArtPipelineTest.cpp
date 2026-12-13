@@ -241,8 +241,7 @@ namespace
         stbi_write_png_to_func([](void* context, void* data, int size)
                                {
                                    auto* bytes = static_cast<std::vector<unsigned char>*>(context);
-                                   bytes->insert(bytes->end(), static_cast<unsigned char*>(data), static_cast<unsigned char*>(data) + size);
-                               },
+                                   bytes->insert(bytes->end(), static_cast<unsigned char*>(data), static_cast<unsigned char*>(data) + size); },
                                &out, width, height, 3, pixels.data(), width * 3);
         return out;
     }
@@ -687,8 +686,7 @@ namespace
         EditRoots(project / "Assets" / kPilots[2].Gltf, [](nlohmann::json& node)
                   {
                       node.erase("translation");
-                      node["matrix"] = { 0.01, 0, 0, 0, 0, 0.01, 0, 0, 0, 0, 0.01, 0, 0, 0, 0, 1 };
-                  });
+                      node["matrix"] = { 0.01, 0, 0, 0, 0, 0.01, 0, 0, 0, 0, 0.01, 0, 0, 0, 0, 1 }; });
         const Report report = ValidateFile(project / "Assets" / kPilots[2].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "scales by [0.01, 0.01, 0.01]: apply the scale before export")) << report.Describe().ToView();
