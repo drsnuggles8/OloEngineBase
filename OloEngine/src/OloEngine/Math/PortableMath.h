@@ -23,6 +23,8 @@ namespace OloEngine::PortableMath
     [[nodiscard]] f64 Log(f64 x);
     [[nodiscard]] f64 Sinh(f64 x);
     [[nodiscard]] f64 Asinh(f64 x);
-    // Sine of an angle in radians.
+    // Sine of an angle in radians, for |x| <= kMaxSinArgument (about 160,000
+    // turns, far beyond any game angle); NaN outside it rather than a wrong phase.
+    inline constexpr f64 kMaxSinArgument = 1.0e6;
     [[nodiscard]] f64 Sin(f64 x);
 } // namespace OloEngine::PortableMath

@@ -44,13 +44,12 @@ namespace
 
     TEST(CatenaryTest, TautRopeSagsLikeTheParabola)
     {
-        // a ≫ L: the cosh difference cancels catastrophically in the naive form;
-        // the helper's sinh product does not, and the sag is L² / 8a.
-        const auto span = Catenary::Solve(100.0, 0.0, 1.0e6);
+        // a ≫ L: the naive a·(cosh(L / 2a) − 1) cancels to zero at a = 1e10; the
+        // helper's sinh product keeps the sag, L² / 8a, to a relative 1e-6.
+        const auto span = Catenary::Solve(100.0, 0.0, 1.0e10);
         ASSERT_TRUE(span.has_value());
-        const f64 sag = Catenary::SagAt(*span, 50.0);
-        EXPECT_NEAR(sag, 100.0 * 100.0 / (8.0 * 1.0e6), 1.0e-9);
-        EXPECT_GT(sag, 0.0);
+        const f64 expected = 100.0 * 100.0 / (8.0 * 1.0e10);
+        EXPECT_NEAR(Catenary::SagAt(*span, 50.0) / expected, 1.0, 1.0e-6);
     }
 
     TEST(CatenaryTest, InclinedSpanMeetsBothSupportsAndSolvesTheCatenaryEquation)
@@ -120,6 +119,11 @@ namespace
             EXPECT_NEAR(Catenary::SagAt(*span, 75.0), 4.0, 1.0e-9) << "rise " << rise;
         }
         EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, 0.0).has_value());
+        // An inclined span sags more than a level one at the same parameter: the
+        // search widens its taut end until it brackets the sag asked for.
+        const auto steep = Catenary::ParameterForMidspanSag(100.0, 100'000.0, 1.0);
+        ASSERT_TRUE(steep.has_value());
+        EXPECT_NEAR(Catenary::SagAt(*Catenary::Solve(100.0, 100'000.0, *steep), 50.0), 1.0, 1.0e-6);
         EXPECT_FALSE(Catenary::ParameterForMidspanSag(0.0, 0.0, 4.0).has_value());
         EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, std::numeric_limits<f64>::quiet_NaN()).has_value());
         EXPECT_FALSE(Catenary::ParameterForMidspanSag(150.0, 0.0, std::numeric_limits<f64>::infinity()).has_value())
@@ -136,5 +140,19 @@ namespace
         EXPECT_FALSE(Catenary::Solve(10.0, 1.0, std::numeric_limits<f64>::infinity()).has_value());
         // So slack that cosh overflows f64.
         EXPECT_FALSE(Catenary::Solve(1.0e6, 0.0, 1.0).has_value());
+    }
+
+    TEST(CatenaryTest, ExtremeButRepresentableSpansStayFinite)
+    {
+        // A parameter near the f64 limit: the span is a straight line, never 2a.
+        const auto taut = Catenary::Solve(1.0, 1.0, 1.0e308);
+        ASSERT_TRUE(taut.has_value());
+        EXPECT_NEAR(Catenary::HeightAt(*taut, 1.0), 1.0, 1.0e-12);
+        EXPECT_NEAR(Catenary::Length(*taut), std::sqrt(2.0), 1.0e-12);
+        // A very slack span whose length is near 1.4e217: the norm is scaled.
+        const auto slack = Catenary::Solve(1000.0, 0.0, 1.0);
+        ASSERT_TRUE(slack.has_value());
+        EXPECT_TRUE(std::isfinite(Catenary::Length(*slack)));
+        EXPECT_NEAR(Catenary::Length(*slack) / (2.0 * std::sinh(500.0)), 1.0, 1.0e-12);
     }
 } // namespace

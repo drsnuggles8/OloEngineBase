@@ -12,18 +12,36 @@ namespace OloEngine::Catenary
     {
         // sinh overflows f64 a little above 710; keep every argument well below.
         constexpr f64 kMaxHalfSpanRatio = 700.0;
+
+        // sinh(x) / x, its limit 1 at 0: the chord 2a·sinh(L / 2a) as L·SinhOverX(L / 2a),
+        // which never forms 2a (a taut rope's parameter may be near the f64 limit).
+        f64 SinhOverX(f64 x)
+        {
+            return std::abs(x) < 1.0e-8 ? 1.0 + x * x / 6.0 : PortableMath::Sinh(x) / x;
+        }
+
+        // sqrt(p² + q²) without squaring a huge or tiny operand.
+        f64 Norm(f64 p, f64 q)
+        {
+            const f64 scale = std::max(std::abs(p), std::abs(q));
+            if (!(scale > 0.0))
+                return 0.0;
+            const f64 a = p / scale;
+            const f64 b = q / scale;
+            return scale * std::sqrt(a * a + b * b);
+        }
     } // namespace
 
     std::optional<Span> Solve(f64 horizontal, f64 rise, f64 parameter)
     {
         if (!std::isfinite(horizontal) || !std::isfinite(rise) || !std::isfinite(parameter) || horizontal <= 0.0 || parameter <= 0.0)
             return std::nullopt;
-        const f64 half = horizontal / (2.0 * parameter);
-        if (half > kMaxHalfSpanRatio)
+        const f64 half = (horizontal * 0.5) / parameter;
+        if (!std::isfinite(half) || half > kMaxHalfSpanRatio)
             return std::nullopt;
         // The supports' height difference fixes the vertex: with D = 2a·sinh(L / 2a),
         // h = D·sinh((L − 2·x0) / 2a), so x0 = L / 2 − a·asinh(h / D).
-        const f64 chord = 2.0 * parameter * PortableMath::Sinh(half);
+        const f64 chord = horizontal * SinhOverX(half);
         const f64 vertex = horizontal * 0.5 - parameter * PortableMath::Asinh(rise / chord);
         if (!std::isfinite(vertex))
             return std::nullopt;
@@ -34,8 +52,9 @@ namespace OloEngine::Catenary
     {
         // a·(cosh((x − x0) / a) − cosh(x0 / a)) as a product of sinh terms, exact
         // for a taut rope where the cosh difference would cancel.
+        // 2a·sinh(x / 2a) written as x·SinhOverX(x / 2a), so 2a is never formed.
         const f64 a = span.Parameter;
-        return 2.0 * a * PortableMath::Sinh((x - 2.0 * span.Vertex) / (2.0 * a)) * PortableMath::Sinh(x / (2.0 * a));
+        return PortableMath::Sinh((x * 0.5 - span.Vertex) / a) * x * SinhOverX((x * 0.5) / a);
     }
 
     f64 SagAt(const Span& span, f64 x)
@@ -45,8 +64,8 @@ namespace OloEngine::Catenary
 
     f64 Length(const Span& span)
     {
-        const f64 chord = 2.0 * span.Parameter * PortableMath::Sinh(span.Horizontal / (2.0 * span.Parameter));
-        return std::sqrt(span.Rise * span.Rise + chord * chord);
+        const f64 chord = span.Horizontal * SinhOverX((span.Horizontal * 0.5) / span.Parameter);
+        return Norm(span.Rise, chord);
     }
 
     LowPoint Lowest(const Span& span)
@@ -73,11 +92,20 @@ namespace OloEngine::Catenary
             return span ? std::optional(SagAt(*span, horizontal * 0.5)) : std::nullopt;
         };
         // The sag falls as the parameter grows: bracket it, then bisect in log space.
-        f64 slack = horizontal / (2.0 * kMaxHalfSpanRatio) * 1.0001;
+        f64 slack = (horizontal * 0.5) / kMaxHalfSpanRatio * 1.0001;
         f64 taut = std::max(horizontal, horizontal * horizontal / sag) * 16.0;
         const auto most = sagFor(slack);
-        const auto least = sagFor(taut);
-        if (!most || !least || *most < sag || *least > sag)
+        if (!most || *most < sag)
+            return std::nullopt;
+        // An inclined span sags more than a level one at the same parameter:
+        // widen the taut end until it sags less than asked.
+        auto least = sagFor(taut);
+        while (least && *least > sag && taut < 1.0e300)
+        {
+            taut *= 16.0;
+            least = sagFor(taut);
+        }
+        if (!least || *least > sag)
             return std::nullopt;
         for (int i = 0; i < 200 && taut / slack > 1.0 + 1.0e-15; ++i)
         {

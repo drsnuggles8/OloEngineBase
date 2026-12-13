@@ -18,6 +18,11 @@ namespace OloEngine::PortableMath
         constexpr f64 kMinExp = -745.1332191019411;
         constexpr f64 kNaN = std::numeric_limits<f64>::quiet_NaN();
         constexpr f64 kInfinity = std::numeric_limits<f64>::infinity();
+        // pi/2 in three parts of 33, 33 and more bits (fdlibm), and 2/pi.
+        constexpr f64 kHalfPi1 = 1.57079632673412561417e+00;
+        constexpr f64 kHalfPi2 = 6.07710050630396597660e-11;
+        constexpr f64 kHalfPi3 = 2.02226624871116645580e-21;
+        constexpr f64 kTwoOverPi = 6.36619772367581382433e-01;
     } // namespace
 
     f64 Exp(f64 x)
@@ -80,10 +85,17 @@ namespace OloEngine::PortableMath
                 sum = 1.0 + sum * a2 / static_cast<f64>(n * (n - 1));
             result = a * sum;
         }
-        else
+        else if (a < 700.0)
         {
             const f64 e = Exp(a);
             result = 0.5 * (e - 1.0 / e);
+        }
+        else
+        {
+            // e^a overflows a little above 709.78 while sinh(a) fits to about
+            // 710.47: build it from two half exponentials.
+            const f64 half = Exp(a * 0.5);
+            result = (0.5 * half) * half;
         }
         return x < 0.0 ? -result : result;
     }
@@ -119,14 +131,15 @@ namespace OloEngine::PortableMath
 
     f64 Sin(f64 x)
     {
-        if (!std::isfinite(x))
+        if (!std::isfinite(x) || std::abs(x) > kMaxSinArgument)
             return kNaN;
-        // One turn by the exact IEEE remainder, then the nearest quarter turn, so
-        // the series runs on [-pi/4, pi/4].
-        constexpr f64 kHalfPi = std::numbers::pi_v<f64> / 2.0;
-        const f64 wrapped = std::remainder(x, 4.0 * kHalfPi);
-        const auto quadrant = static_cast<int>(std::floor(wrapped / kHalfPi + 0.5));
-        const f64 r = wrapped - static_cast<f64>(quadrant) * kHalfPi;
+        // The nearest quarter turn k, and r = x - k·pi/2 with pi/2 split in three
+        // (Cody and Waite, fdlibm's pio2_1..3): k × each part is exact for
+        // |k| < 2^20, so r carries the error of the third part only and the series
+        // runs on [-pi/4, pi/4].
+        const f64 k = std::floor(x * kTwoOverPi + 0.5);
+        const f64 r = ((x - k * kHalfPi1) - k * kHalfPi2) - k * kHalfPi3;
+        const auto quadrant = static_cast<long long>(k) % 4;
         const f64 r2 = r * r;
         f64 sine = 1.0;
         for (int n = 17; n >= 3; n -= 2)
@@ -135,7 +148,7 @@ namespace OloEngine::PortableMath
         f64 cosine = 1.0;
         for (int n = 18; n >= 2; n -= 2)
             cosine = 1.0 - cosine * r2 / static_cast<f64>(n * (n - 1));
-        switch ((quadrant % 4 + 4) % 4)
+        switch ((quadrant + 4) % 4)
         {
             case 1:
                 return cosine;

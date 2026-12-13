@@ -50,8 +50,9 @@ namespace
             { &Portable::Asinh, 1000000.0, 0x402d046ec97fa3ccull },
             { &Portable::Sin, 0.2, 0x3fc96dff233dd2bcull },
             { &Portable::Sin, 1.3, 0x3feed577f9c51e4bull },
-            { &Portable::Sin, -2.9, 0xbfce9fb8d64830deull },
-            { &Portable::Sin, 100.0, 0xbfe03425b78c4d99ull },
+            { &Portable::Sin, -2.9, 0xbfce9fb8d64830e2ull },
+            { &Portable::Sin, 100.0, 0xbfe03425b78c4db8ull },
+            { &Portable::Sin, 12345.678, 0xbfe687d5890974a5ull },
         };
         for (const Pinned& entry : pinned)
             EXPECT_EQ(std::bit_cast<u64>(entry.Function(entry.Input)), entry.Bits) << "input " << entry.Input;
@@ -72,8 +73,12 @@ namespace
             if (x > 0.0)
                 EXPECT_TRUE(close(Portable::Log(x), std::log(x), 8.0)) << "log " << x;
         }
+        // Sine over its whole supported domain: the three-part pi/2 keeps the phase,
+        // so the error stays a few ULP of the result's scale even a million radians out.
+        for (f64 x = -Portable::kMaxSinArgument; x <= Portable::kMaxSinArgument; x += 37.123)
+            EXPECT_NEAR(Portable::Sin(x), std::sin(x), 4.0 * std::numeric_limits<f64>::epsilon()) << "sin " << x;
         for (f64 x = -10.0; x <= 10.0; x += 0.0137)
-            EXPECT_NEAR(Portable::Sin(x), std::sin(x), 1.0e-15) << "sin " << x;
+            EXPECT_NEAR(Portable::Sin(x), std::sin(x), 4.0 * std::numeric_limits<f64>::epsilon()) << "sin " << x;
     }
 
     TEST(PortableMathTest, HandlesTheEdges)
@@ -91,5 +96,10 @@ namespace
         EXPECT_EQ(std::bit_cast<u64>(Portable::Sinh(0.0)), 0ull);
         EXPECT_NEAR(Portable::Asinh(1.0e200), std::asinh(1.0e200), 1.0e-12);
         EXPECT_TRUE(std::isnan(Portable::Sin(kInf)));
+        EXPECT_TRUE(std::isnan(Portable::Sin(2.0 * Portable::kMaxSinArgument))) << "outside its domain, not a wrong phase";
+        // sinh past e^x's overflow, up to its own limit near 710.47.
+        EXPECT_TRUE(std::isfinite(Portable::Sinh(710.0)));
+        EXPECT_NEAR(Portable::Sinh(710.0) / std::sinh(710.0), 1.0, 1.0e-14);
+        EXPECT_TRUE(std::isinf(Portable::Sinh(711.0)));
     }
 } // namespace

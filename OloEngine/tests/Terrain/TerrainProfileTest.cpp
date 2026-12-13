@@ -75,6 +75,46 @@ namespace
         EXPECT_LE(Profile::SteepestGradient(samples, 100.0).Gradient, 0.6 + 1.0e-12);
     }
 
+    TEST(TerrainProfileTest, AddsTheExtraDistancesAsSamples)
+    {
+        const std::array<glm::dvec2, 2> line{ glm::dvec2(0.0, 0.0), glm::dvec2(0.0, 20.0) };
+        const std::array<f64, 5> extra{ 3.0, 7.25, 10.0, -1.0, 25.0 }; // 10 is a regular sample; -1 and 25 lie off the line
+        const auto profile = Profile::SampleLine(line, 5.0, Ridge, 1u << 20, extra);
+        ASSERT_TRUE(profile.has_value());
+        ASSERT_EQ(profile->Samples.Num(), 7) << "0, 3, 5, 7.25, 10, 15, 20";
+        EXPECT_NEAR(profile->Samples[1].Distance, 3.0, 1.0e-12);
+        EXPECT_NEAR(profile->Samples[1].Position.y, 3.0, 1.0e-12);
+        EXPECT_NEAR(profile->Samples[3].Distance, 7.25, 1.0e-12);
+        for (i32 i = 1; i < profile->Samples.Num(); ++i)
+            EXPECT_GT(profile->Samples[i].Distance, profile->Samples[i - 1].Distance);
+    }
+
+    TEST(TerrainProfileTest, FindsAPairLongerThanTheFirstOverTheBaseline)
+    {
+        // 0.399 per metre plus 0, +2.5, 0, -2.5 cm at each 2.5 m sample: the pair
+        // 0 m to 12.5 m climbs 40.1 %, steeper than any pair just over 10 m.
+        Profile::Profile profile;
+        constexpr std::array<f64, 4> kOffsets{ 0.0, 0.025, 0.0, -0.025 };
+        for (i32 i = 0; i <= 8; ++i)
+        {
+            const f64 distance = 2.5 * i;
+            profile.Samples.Add({ distance, glm::dvec2(0.0, distance), 0.399 * distance + kOffsets[static_cast<sizet>(i % 4)] });
+        }
+        const std::span samples(profile.Samples.GetData(), static_cast<sizet>(profile.Samples.Num()));
+        EXPECT_NEAR(Profile::SteepestGradient(samples, 10.0).Gradient, (0.399 * 12.5 + 0.025) / 12.5, 1.0e-12);
+    }
+
+    TEST(TerrainProfileTest, InterpolatesSafely)
+    {
+        Profile::Profile profile;
+        profile.Samples.Add({ 0.0, glm::dvec2(0.0), -1.0e308 });
+        profile.Samples.Add({ 2.0, glm::dvec2(0.0, 2.0), 1.0e308 });
+        const std::span samples(profile.Samples.GetData(), 2);
+        EXPECT_NEAR(Profile::HeightAt(samples, 1.0), 0.0, 1.0e292) << "finite at the midpoint of two huge heights";
+        EXPECT_TRUE(std::isfinite(Profile::HeightAt(samples, 1.0)));
+        EXPECT_TRUE(std::isnan(Profile::HeightAt(samples, std::numeric_limits<f64>::quiet_NaN())));
+    }
+
     TEST(TerrainProfileTest, ReportsWhereTheGroundRunsOut)
     {
         const auto edge = [](glm::dvec2 point) -> std::optional<f64>
