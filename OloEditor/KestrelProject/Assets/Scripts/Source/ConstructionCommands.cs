@@ -102,6 +102,7 @@ namespace Kestrel
         private uint[] m_Undo, m_Undoable, m_Redo;
         private ulong m_HistoryVersion;
         private readonly Dictionary<ulong, string> m_Names = new Dictionary<ulong, string>();
+        private string[] m_TrailNames;
         private ulong m_CatalogGeneration;
         private int m_Count;
 
@@ -128,6 +129,7 @@ namespace Kestrel
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Lifecycle", ref m_Lifecycle));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Closures", ref m_Closures));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "BuiltAt", ref m_BuiltAt));
+                m_TrailNames = InternalCalls.Trail_GetNames();
                 ++Version;
             }
             ulong history = GameState.GetVersion(History);
@@ -168,9 +170,9 @@ namespace Kestrel
         {
             for (int i = 0; i < m_Count; ++i)
             {
-                // Buildings are named from the catalog; the other kinds have no tool or
-                // catalog yet (#1741, #1742) and are named by their kind.
                 string name = m_Names.TryGetValue(m_Definitions[i], out string label) ? label : KindName(m_Kinds[i]);
+                if (m_TrailNames != null && i < m_TrailNames.Length && m_TrailNames[i] != null)
+                    name = m_TrailNames[i];
                 yield return new BuildingRecord(m_Ids[i], name, m_Paid[i], m_Centers[i], m_Sizes[i], m_Lifecycle[i], m_Closures[i], m_BuiltAt[i]);
             }
         }

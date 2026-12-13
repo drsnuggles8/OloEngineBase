@@ -36,6 +36,7 @@ namespace Kestrel
         private readonly ConstructionView m_Construction = new ConstructionView();
         // The construction command in flight; its outcome is the status line's message.
         private readonly BuildRequest m_Request = new BuildRequest();
+        private readonly TrailTool m_Trail = new TrailTool();
         // A hint from the build mode itself ("Select a building ..."), shown instead of the outcome.
         private string m_Hint;
         // The placed building the request in flight concerns, or 0.
@@ -50,7 +51,21 @@ namespace Kestrel
         private KestrelHud m_Hud;
 
         /// <summary>True while a building tool is selected: a click places, not selects.</summary>
-        public bool IsToolActive => m_Catalog.Selected >= 0;
+        public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active;
+        internal bool NamingTrail => m_Trail.Naming;
+        internal ulong TrailRating => m_Trail.Rating;
+        internal bool DrawingTrail => m_Trail.Active;
+
+        internal void SelectTrail()
+        {
+            if (m_Request.IsPending)
+                return;
+            m_Catalog.Cancel();
+            HideGhost();
+            m_Trail.Start();
+            m_Hint = null;
+            m_RequestSubject = 0;
+        }
 
         // What the build menu (KestrelBuildDock) reads: the offered buildings, the
         // availability they were filtered by, the construction register, and the outcome
@@ -76,6 +91,7 @@ namespace Kestrel
             RefreshBuildingsIfStale();
             if (!m_Catalog.Select(definitionId))
                 return false;
+            m_Trail.Cancel();
             // A hint about choosing a tool no longer applies once one is chosen.
             m_Hint = null;
             return true;
@@ -153,12 +169,13 @@ namespace Kestrel
             ++UpdateCount;
             if (m_Request.Poll())
             {
+                m_Trail.Outcome(m_Request);
                 m_Hint = null;
                 NoteOutcome();
             }
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
-            ToolActiveBeforeInput = m_Catalog.Selected >= 0;
+            ToolActiveBeforeInput = IsToolActive;
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
             if (viewport.X <= 0 || viewport.Y <= 0)
@@ -173,24 +190,37 @@ namespace Kestrel
             bool confirm = overWorld && left && !m_LeftWasDown &&
                            !Input.IsMouseButtonDown(1) && !Input.IsMouseButtonDown(2);
             m_LeftWasDown = left;
-            UpdateToolAndHistory(overViewport);
+            bool naming = NamingTrail;
+            if (!naming)
+                UpdateToolAndHistory(overViewport);
 
             string detail = m_Catalog.ToolList;
-            if (m_Catalog.Selected >= 0)
+            if (m_Trail.Active)
+            {
+                Vector3? hitPoint = null;
+                var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
+                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
+                    TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+                    hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
+            }
+            else if (m_Catalog.Selected >= 0)
                 detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
                 HideGhost();
 
             // The undo count is what an undo can still reverse, not the stack's depth:
             // opened steps and steps something relies on are passed over.
-            string status = $"Undo {m_Construction.Undoable}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
+            string status = m_Trail.Active ? detail :
+                $"Undo {m_Construction.Undoable}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
             if (m_Status != null && status != m_LastStatus)
             {
                 m_Status.Text = status;
                 m_LastStatus = status;
             }
 
-            m_Camera.StepFromInput(this, dt, cursor, viewport);
+            if (!naming && !NamingTrail)
+                m_Camera.StepFromInput(this, dt, cursor, viewport);
         }
 
         private void UpdateToolAndHistory(bool active)
@@ -202,6 +232,8 @@ namespace Kestrel
                     controls |= 1 << i;
             }
             bool control = Input.IsKeyDown(KeyCode.LeftControl) || Input.IsKeyDown(KeyCode.RightControl);
+            if (active && !control && !m_Trail.Active && Input.IsKeyJustPressed(KeyCode.T))
+                SelectTrail();
             if (Input.IsKeyDown(KeyCode.Escape))
                 controls |= EscapeBit;
             if (control && Input.IsKeyDown(KeyCode.Z))
@@ -227,10 +259,16 @@ namespace Kestrel
             for (int key = 0; key < BuildToolCatalog.ToolKeys; ++key)
             {
                 if ((pressed & (1 << key)) != 0)
+                {
+                    m_Trail.Cancel();
                     m_Catalog.PressKey(key);
+                }
             }
             if ((pressed & EscapeBit) != 0)
+            {
+                m_Trail.Cancel();
                 m_Catalog.Cancel();
+            }
             if (m_Request.IsPending)
                 return;
             ulong selected = m_Hud?.SelectedBuildingId ?? 0;

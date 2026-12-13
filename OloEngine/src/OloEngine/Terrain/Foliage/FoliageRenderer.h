@@ -590,6 +590,8 @@ namespace OloEngine
         // use the synchronous path to keep roots coherent with the terrain.
         void RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                             const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+        // Per-scene, derived exclusion. Empty weights restore the painted mask.
+        void SetExclusion(u32 channel, TArray<u8> weights);
         void AdvanceRebuild();
         [[nodiscard]] bool HasTerrainSourceChanges(const TerrainData& terrainData, const TerrainMaterial* material,
                                                    f32 worldSizeX, f32 worldSizeZ, f32 heightScale) const;
@@ -1117,6 +1119,8 @@ namespace OloEngine
         // Non-owning identity tokens, never dereferenced. Compare the last
         // requested snapshot, so unchanged input does not cancel a running task.
         const TerrainData* m_RequestedTerrain = nullptr;
+        u32 m_ExclusionChannel = 0;
+        TArray<u8> m_ExclusionWeights;
         const TerrainMaterial* m_RequestedMaterial = nullptr;
         u64 m_RequestedHeightRevision = 0;
         u64 m_RequestedSplatmapRevision = 0;

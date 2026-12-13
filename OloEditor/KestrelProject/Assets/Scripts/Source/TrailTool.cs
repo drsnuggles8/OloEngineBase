@@ -1,0 +1,339 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Kestrel.UI;
+using OloEngine;
+
+namespace Kestrel
+{
+    internal static partial class InternalCalls
+    {
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Trail_GetPreview(byte[] command, out long cost, out ulong terrain, out ulong forest, out string assessed);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ulong Trail_GetSnap(ref Vector3 hit);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string[] Trail_GetNames();
+    }
+
+    // One free sketch. The only write to simulation state is BuildTrail.
+    internal sealed class TrailTool
+    {
+        private const int Limit = ConstructionCommands.MaxShapePoints;
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct Command
+        {
+            public ulong Work, Advertised, From, To, TerrainSource, ForestSource;
+            public long Cost;
+            public uint Count;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = Limit * 2)]
+            public int[] Points;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = Limit)]
+            public uint[] Widths;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)]
+            public byte[] Name;
+            public uint Reserved;
+        }
+
+        private sealed class Point
+        {
+            public Vector3 Position;
+            public ulong Join;
+            public int Width;
+        }
+
+        private readonly List<Point> m_Line = new List<Point>();
+        private readonly List<(Entity Box, TransformComponent Pose, MaterialComponent Material)> m_Ghosts =
+            new List<(Entity, TransformComponent, MaterialComponent)>();
+        private int m_Selected = -1;
+        private string m_Name = "New piste";
+        private string m_Input;
+        private string[] m_Ratings = Array.Empty<string>();
+        private int m_Rating;
+        private string m_Label, m_Region;
+        private string m_Title;
+        private (int Selection, int Count, int Width, ulong Snap, ulong Rule, string Name) m_TitleKey;
+        private int m_DefaultWidth = 24;
+        private bool m_Waiting;
+        private string m_Problem, m_Refusal, m_Assessed;
+        private Command m_Quote;
+        private int m_Age;
+        private const int RefreshTicks = 15;
+        public ulong Rating { get; private set; }
+        public bool Active { get; private set; }
+        public bool Naming => m_Input != null;
+        private Point Selected => m_Selected >= 0 ? m_Line[m_Selected] : null;
+
+        public void Start()
+        {
+            Cancel();
+            Active = true;
+            m_Name = "New piste";
+            m_Age = RefreshTicks;
+            m_Problem = GameContent.UnavailableReason;
+            if (m_Problem != null)
+                return;
+            m_Ratings = GameContent.GetIds("PisteRule");
+            Array.Sort(m_Ratings, (a, b) =>
+            {
+                int region = string.CompareOrdinal(GameContent.GetString(a, "Convention"), GameContent.GetString(b, "Convention"));
+                if (region != 0)
+                    return region;
+                int rank = GameContent.GetInteger(a, "Rank").CompareTo(GameContent.GetInteger(b, "Rank"));
+                return rank != 0 ? rank : string.CompareOrdinal(a, b);
+            });
+            if (m_Ratings.Length > 0)
+                SelectRating(0);
+        }
+
+        private void SelectRating(int index)
+        {
+            m_Rating = index;
+            string id = m_Ratings[index];
+            Rating = GameContent.GetReference(id);
+            m_Label = GameContent.GetString(id, "Name");
+            m_Region = GameContent.GetString(id, "Convention");
+            m_Age = RefreshTicks;
+        }
+
+        public void Cancel()
+        {
+            Active = false;
+            m_Input = null;
+            m_Waiting = false;
+            m_Line.Clear();
+            m_Selected = -1;
+            TrimGhosts(0);
+        }
+
+        public void Outcome(BuildRequest request)
+        {
+            if (m_Waiting && request.State == BuildRequestState.Applied)
+                Cancel();
+            if (m_Waiting && request.State == BuildRequestState.Refused)
+                m_Refusal = request.Message;
+            m_Waiting = false;
+        }
+
+        internal void Place(Vector3 hit, ulong join, bool move)
+        {
+            m_Age = RefreshTicks;
+            if (move && Selected != null)
+            {
+                Selected.Position = hit;
+                Selected.Join = join;
+            }
+            else if (m_Line.Count < Limit)
+            {
+                m_Line.Add(new Point { Position = hit, Join = join, Width = Selected?.Width ?? m_DefaultWidth });
+                m_Selected = m_Line.Count - 1;
+            }
+        }
+
+        internal void Resize(int delta)
+        {
+            m_Age = RefreshTicks;
+            int width = Math.Max(1, Math.Min(200, (Selected?.Width ?? m_DefaultWidth) + delta));
+            if (Selected == null)
+                m_DefaultWidth = width;
+            else
+                Selected.Width = width;
+        }
+
+        internal void Delete()
+        {
+            m_Age = RefreshTicks;
+            if (Selected == null)
+                return;
+            m_Line.RemoveAt(m_Selected);
+            m_Selected = Math.Min(m_Selected, m_Line.Count - 1);
+        }
+
+        internal Command Payload(ulong work, ulong advertised)
+        {
+            var command = new Command
+            {
+                Work = work, Advertised = advertised, Count = (uint)m_Line.Count,
+                Points = new int[Limit * 2], Widths = new uint[Limit], Name = new byte[128]
+            };
+            Encoding.UTF8.GetBytes(m_Name, 0, m_Name.Length, command.Name, 0);
+            for (int i = 0; i < m_Line.Count; ++i)
+            {
+                Point point = m_Line[i];
+                command.Points[2 * i] = checked((int)Math.Round(point.Position.X * 100.0));
+                command.Points[2 * i + 1] = checked((int)Math.Round(point.Position.Z * 100.0));
+                command.Widths[i] = (uint)point.Width * 100;
+            }
+            if (m_Line.Count > 0)
+            {
+                command.From = m_Line[0].Join;
+                command.To = m_Line[m_Line.Count - 1].Join;
+            }
+            return command;
+        }
+
+        internal static string Quote(ref Command command, out string assessed)
+        {
+            var buffer = new byte[Marshal.SizeOf<Command>()];
+            GCHandle pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+            try { Marshal.StructureToPtr(command, pin.AddrOfPinnedObject(), false); }
+            finally { pin.Free(); }
+            return InternalCalls.Trail_GetPreview(buffer, out command.Cost, out command.TerrainSource,
+                                                  out command.ForestSource, out assessed);
+        }
+
+        private static bool Press(KeyCode key) => Input.IsKeyJustPressed(key);
+
+        private void EditName()
+        {
+            if (Press(KeyCode.Escape))
+                m_Input = null;
+            else if (Press(KeyCode.Enter))
+            {
+                if (!string.IsNullOrWhiteSpace(m_Input))
+                    m_Name = m_Input.Trim();
+                m_Age = RefreshTicks;
+                m_Input = null;
+            }
+            else if (Press(KeyCode.Backspace) && m_Input.Length > 0)
+                m_Input = m_Input.Substring(0, m_Input.Length - 1);
+            else
+            {
+                bool upper = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
+                const string keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -";
+                foreach (char c in keys)
+                    if (m_Input.Length < 32 && Press((KeyCode)c))
+                        m_Input += upper ? c : char.ToLowerInvariant(c);
+            }
+        }
+
+        public string Update(Vector3? cursor, bool click, bool active, BuildRequest request)
+        {
+            if (m_Waiting)
+                return $"Building {m_Name}…";
+            if (Naming)
+            {
+                if (active)
+                    EditName();
+                return Naming ? $"Piste name   {m_Input}_     Enter to save   Esc to keep {m_Name}" : m_Name;
+            }
+            if (m_Problem != null)
+                return m_Problem;
+            if (m_Ratings.Length == 0)
+                return "No piste ratings are loaded.";
+            ulong snap = 0;
+            Vector3 hit = cursor ?? Vector3.Zero;
+            if (cursor.HasValue)
+                snap = InternalCalls.Trail_GetSnap(ref hit);
+            if (active)
+            {
+                if (Press(KeyCode.F2))
+                    m_Input = "";
+                if (Press(KeyCode.R))
+                    SelectRating((m_Rating + 1) % m_Ratings.Length);
+                if (Press(KeyCode.Tab) && m_Line.Count > 0)
+                    m_Selected = (m_Selected + 1) % m_Line.Count;
+                if (Press(KeyCode.LeftBracket))
+                    Resize(-2);
+                if (Press(KeyCode.RightBracket))
+                    Resize(2);
+                if (Press(KeyCode.Delete) && !Input.IsKeyDown(KeyCode.LeftControl) && !Input.IsKeyDown(KeyCode.RightControl))
+                    Delete();
+                if (click && cursor.HasValue)
+                    Place(hit, snap, Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift));
+            }
+            var titleKey = (m_Selected, m_Line.Count, Selected?.Width ?? m_DefaultWidth, snap, Rating, m_Name);
+            if (!m_TitleKey.Equals(titleKey))
+            {
+                m_TitleKey = titleKey;
+                string point = $"Point {m_Selected + 1}/{m_Line.Count}   {m_TitleKey.Width} m";
+                if (snap != 0)
+                    point += $"   Snap #{snap}";
+                m_Title = $"{m_Name}   {point}   Advertise {m_Region} {m_Label}";
+            }
+            if (m_Line.Count < 2)
+            {
+                Draw(cursor.HasValue ? hit : (Vector3?)null, true);
+                return $"{m_Title}\nClick the mountain to {(m_Line.Count == 0 ? "start" : "extend")}   F2 name   R rating   [ ] width   Esc cancel";
+            }
+
+            bool build = active && !Naming && Press(KeyCode.Enter) && !request.IsPending;
+            if (build || ++m_Age >= RefreshTicks)
+            {
+                m_Age = 0;
+                m_Quote = Payload(GameContent.GetReference("kestrel.work.trail"), Rating);
+                m_Refusal = Quote(ref m_Quote, out m_Assessed);
+            }
+            Draw(cursor.HasValue ? hit : (Vector3?)null, m_Refusal == null);
+            if (build && m_Refusal == null)
+            {
+                request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Quote), $"{m_Name} built   Assessed {m_Assessed}   Advertised {m_Label}");
+                m_Waiting = request.IsPending;
+                if (!m_Waiting)
+                    m_Refusal = request.Message;
+            }
+            string verdict = m_Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   Tab select   Shift-click move   Del remove";
+            return $"{m_Title}   Assessed {m_Assessed ?? "—"}\n{verdict}";
+        }
+
+        private void Draw(Vector3? cursor, bool valid)
+        {
+            int used = 0;
+            var localOffset = ConstructionCommands.WorldOrigin * -1 + new Vector3(0, 1, 0);
+            var color = valid ? new Vector4(0.06f, 0.72f, 0.62f, 1) : new Vector4(0.96f, 0.15f, 0.04f, 1);
+            var active = new Vector4(1, 0.76f, 0.06f, 1);
+            for (int i = 0; i < m_Line.Count; ++i)
+            {
+                Point p = m_Line[i];
+                var center = p.Position + localOffset;
+                Box(used++, center, new Vector3(3, 5, 3), Vector3.Zero, i == m_Selected ? active : color);
+                if (i == 0)
+                    continue;
+                Point prev = m_Line[i - 1];
+                var along = p.Position + prev.Position * -1;
+                float run = (float)Math.Sqrt(along.X * along.X + along.Z * along.Z);
+                if (run < 0.01f)
+                    continue;
+                var normal = new Vector3(-along.Z / run, 0, along.X / run);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var end = center + normal * (side * p.Width * 0.5f);
+                    var span = along + normal * (side * (p.Width - prev.Width) * 0.5f);
+                    float horizontal = (float)Math.Sqrt(span.X * span.X + span.Z * span.Z);
+                    float length = (float)Math.Sqrt(horizontal * horizontal + span.Y * span.Y);
+                    var rotation = new Vector3(-(float)Math.Atan2(span.Y, horizontal), (float)Math.Atan2(span.X, span.Z), 0);
+                    Box(used++, end + span * -0.5f, new Vector3(0.9f, 1.4f, length), rotation, color);
+                }
+            }
+            if (cursor.HasValue)
+                Box(used++, cursor.Value + localOffset, new Vector3(2, 4, 2), Vector3.Zero, active);
+            TrimGhosts(used);
+        }
+
+        private void Box(int index, Vector3 position, Vector3 size, Vector3 rotation, Vector4 color)
+        {
+            if (index == m_Ghosts.Count)
+            {
+                var box = Scene.CreateBuildBox("Trail preview", position, size, color, runtimeOwned: true);
+                m_Ghosts.Add((box, box.GetComponent<TransformComponent>(), box.GetComponent<MaterialComponent>()));
+            }
+            var ghost = m_Ghosts[index];
+            ghost.Box.Translation = position;
+            ghost.Pose.Scale = size;
+            ghost.Pose.Rotation = rotation;
+            ghost.Material.AlbedoColor = color;
+        }
+
+        private void TrimGhosts(int keep)
+        {
+            while (m_Ghosts.Count > keep)
+            {
+                int last = m_Ghosts.Count - 1;
+                Entity.Destroy(m_Ghosts[last].Box);
+                m_Ghosts.RemoveAt(last);
+            }
+        }
+    }
+}

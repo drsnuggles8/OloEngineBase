@@ -69,7 +69,7 @@ namespace Kestrel.UI
         private (BuildMenuTab, int, ulong, int, int, long?, long, ulong, ulong, string, int) MenuState()
         {
             BuildToolCatalog catalog = m_BuildMode?.Catalog;
-            return (m_Tab, m_Page, catalog?.Revision ?? 0, catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
+            return (m_Tab, m_Page, catalog?.Revision ?? 0, m_BuildMode?.DrawingTrail == true ? -2 : catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
                     m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
                     m_BuildMode?.LastCommandMessage, m_BuildMode?.RefusalsVersion ?? 0);
         }
@@ -165,8 +165,17 @@ namespace Kestrel.UI
             {
                 int row = m_Page * MenuRows + i;
                 if (m_RowClicks[i].Poll() && row < m_Shown.Length && m_Shown[row].Enabled && m_Tab == BuildMenuTab.Buildings)
-                    m_BuildMode?.SelectBuilding(m_Shown[row].Id);
+                {
+                    if (m_Shown[row].Id == "kestrel.work.trail")
+                    {
+                        m_BuildMode?.SelectTrail();
+                        SetMenuOpen(false);
+                    }
+                    else
+                        m_BuildMode?.SelectBuilding(m_Shown[row].Id);
+                }
             }
+            m_Overlays.SelectRating(m_BuildMode?.TrailRating ?? 0);
             m_Overlays.Update(dt);
             if (m_NotesMoreClick.Poll())
             {
@@ -225,8 +234,12 @@ namespace Kestrel.UI
             switch (m_Tab)
             {
                 case BuildMenuTab.Buildings:
-                    return m_BuildMode?.Catalog is BuildToolCatalog catalog ? BuildMenuModel.Buildings(catalog, m_Resort.Money)
-                                                                             : Array.Empty<BuildMenuRow>();
+                    if (!(m_BuildMode?.Catalog is BuildToolCatalog catalog))
+                        return Array.Empty<BuildMenuRow>();
+                    var tools = new List<BuildMenuRow>(BuildMenuModel.Buildings(catalog, m_Resort.Money));
+                    tools.Add(new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", true, m_BuildMode.DrawingTrail,
+                                              "Click to place points. Snap to branch or rejoin."));
+                    return tools.ToArray();
                 case BuildMenuTab.Lifts:
                     if (m_LiftRevision != GameContent.Revision)
                     {

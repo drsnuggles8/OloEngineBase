@@ -1283,6 +1283,7 @@ add_executable(OloEngine-Tests
 		# Procedural Terrain Generation Tests
 		Terrain/DriftIslandSplatCoverageTest.cpp
 		Terrain/TerrainGeneratorTest.cpp
+		Terrain/CorridorMaskTest.cpp
 		Terrain/TerrainLayerTextureContractTest.cpp
 		Terrain/TerrainLodMetricTest.cpp
 		Terrain/TerrainShadowLodTest.cpp

@@ -9,10 +9,10 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Overlay_GetDescription(uint overlay);
+        internal static extern string Overlay_GetDescription(uint overlay, ulong rating);
         // Null when built, the reason otherwise.
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Overlay_GetField(uint overlay, out byte[] classes, out uint width, out uint height, out ulong terrain);
+        internal static extern string Overlay_GetField(uint overlay, ulong rating, out byte[] classes, out uint width, out uint height, out ulong terrain);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Overlay_GetRevision(uint overlay);
     }
@@ -210,11 +210,12 @@ namespace Kestrel.UI
 
     internal sealed class NativeOverlaySource : IMapOverlaySource
     {
-        public string Describe(MapOverlay overlay) => InternalCalls.Overlay_GetDescription((uint)overlay);
+        internal ulong Rating { get; set; }
+        public string Describe(MapOverlay overlay) => InternalCalls.Overlay_GetDescription((uint)overlay, Rating);
 
         public string GetField(MapOverlay overlay, out byte[] classes, out int width, out int height, out ulong terrain)
         {
-            string reason = InternalCalls.Overlay_GetField((uint)overlay, out classes, out uint w, out uint h, out terrain);
+            string reason = InternalCalls.Overlay_GetField((uint)overlay, Rating, out classes, out uint w, out uint h, out terrain);
             width = (int)w;
             height = (int)h;
             return reason;
@@ -274,6 +275,16 @@ namespace Kestrel.UI
         /// <summary>Show <paramref name="overlay"/>, or hide it if it is the one asked for: pressing
         /// the button again also dismisses the reason it could not be shown.</summary>
         public void Toggle(MapOverlay overlay) => Set(Requested == overlay ? MapOverlay.None : overlay);
+
+        internal void SelectRating(ulong rating)
+        {
+            if (m_Source is NativeOverlaySource source && source.Rating != rating)
+            {
+                source.Rating = rating;
+                if (Active == MapOverlay.Slope)
+                    Set(Active);
+            }
+        }
 
         public void Set(MapOverlay overlay)
         {

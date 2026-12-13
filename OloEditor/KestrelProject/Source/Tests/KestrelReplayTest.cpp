@@ -20,6 +20,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/KestrelModule.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
@@ -948,7 +949,7 @@ namespace Kestrel::Tests
         scene->OnRuntimeStop();
     }
 
-    // ── The foundation invariance suite ─────────────────────────────────────
+    // â”€â”€ The foundation invariance suite â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     namespace
     {
@@ -1009,6 +1010,51 @@ namespace Kestrel::Tests
             return s_Trace;
         }
 
+        GameTrace RecordTrailTrace()
+        {
+            const auto fixture = FoundationFixture();
+            const auto config = FoundationConfiguration();
+            auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
+            scene->OnRuntimeStart();
+            GameTraceRecorder::Options options;
+            options.Initial = GameFixtureTraceInitial(fixture, config, kSeed);
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+            PisteNetwork::TrailCommand trail;
+            trail.Work = ContentRef::FromId("kestrel.work.trail");
+            trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+            trail.Count = 3;
+            trail.Points = { PisteNetwork::Point{ 3000, 4000 }, { 3000, 9000 }, { 3000, 14000 } };
+            trail.WidthsCm = { 600, 900, 1200 };
+            trail.Name[0] = 'A';
+            trail.QuotedCost = Construction::GetTrailPreview(*scene, trail).Cost;
+            Submit(*scene, PisteNetwork::kBuildTrail, trail);
+            for (u32 frame = 0; frame < 10; ++frame)
+                EditorFrame(*scene, frame);
+            EXPECT_TRUE(PisteNetwork::Find(*scene) && PisteNetwork::Find(*scene)->GetPistes().size() == 1);
+            Submit(*scene, Construction::kUndo, Construction::ObjectCommand{});
+            for (u32 frame = 10; frame < 20; ++frame)
+                EditorFrame(*scene, frame);
+            Submit(*scene, Construction::kRedo, Construction::ObjectCommand{});
+            Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*scene) + 7200, 0, 0 });
+            for (u32 frame = 20; frame < 5000 && (frame < 30 || Clock::Find(*scene)->Pacing.Advancing); ++frame)
+                EditorFrame(*scene, frame);
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& TrailTrace()
+        {
+            static const GameTrace s_Trace = RecordTrailTrace();
+            return s_Trace;
+        }
+
         struct InvarianceScenario
         {
             const char* Name;
@@ -1022,6 +1068,7 @@ namespace Kestrel::Tests
             { "Lifts", &LiftsTrace },
             { "Guests", &GuestsTrace },
             { "Snowpack", &SnowTrace },
+            { "Trail", &TrailTrace },
         };
 
         struct InvarianceVariant
@@ -1148,7 +1195,7 @@ namespace Kestrel::Tests
                              [](const ::testing::TestParamInfo<std::tuple<sizet, sizet>>& info)
                              { return std::string(kScenarios[std::get<0>(info.param)].Name) + "_" + kVariants[std::get<1>(info.param)].Name; });
 
-    // ── One world-setup path ────────────────────────────────────────────────
+    // â”€â”€ One world-setup path â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     // The editor's Play and a new game open the start scene and start its
     // runtime; a fixture names the same scene. Both build the starting state
@@ -1187,7 +1234,7 @@ namespace Kestrel::Tests
         prepared->OnRuntimeStop();
     }
 
-    // ── Save and resume through the save file (#1755) ─────────────────────────
+    // â”€â”€ Save and resume through the save file (#1755) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     namespace
     {
@@ -1397,7 +1444,7 @@ namespace Kestrel::Tests
         // v5 stores sector wind and drainage in snowpack 2 (#1737).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 5 },
+            { "KestrelConstructionComponent", 7 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 1 },
             { "KestrelLedgerComponent", 4 },
@@ -1409,7 +1456,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 5u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 8u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

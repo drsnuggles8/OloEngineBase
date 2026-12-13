@@ -99,7 +99,7 @@ namespace Kestrel.UI
 
         public static string TabName(BuildMenuTab tab) => tab switch
         {
-            BuildMenuTab.Buildings => "Buildings",
+            BuildMenuTab.Buildings => "Build",
             BuildMenuTab.Lifts => "Lifts",
             BuildMenuTab.Built => "Built",
             _ => ""

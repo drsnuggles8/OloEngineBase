@@ -93,6 +93,13 @@ namespace Kestrel::PisteNetwork
         return component ? component->Revision : 0;
     }
 
+    void CommitTrail(Scene& scene, Network&& network)
+    {
+        auto& component = Ensure(scene);
+        component.State = std::move(network);
+        ++component.Revision;
+    }
+
     Graph Network::BuildGraph() const
     {
         Graph result;
@@ -346,12 +353,56 @@ namespace Kestrel::PisteNetwork
             return {};
         }
 
+        // The general network editor is also used for unbound lab networks.
+        // It must not change a tool-owned design behind construction's back.
+        bool TrailOwns(const Scene& scene, ElementKind kind, Id id)
+        {
+            const auto* site = Construction::Find(scene);
+            if (!site || !id)
+                return false;
+            for (const auto& record : site->Records)
+            {
+                const auto& trail = record.Trail;
+                if (!record.Present || !trail.Piste)
+                    continue;
+                const auto last = static_cast<Id>(record.Shape.Points.Num() - 1);
+                if (kind == ElementKind::Piste && id == trail.Piste)
+                    return true;
+                if (kind == ElementKind::Segment && id >= trail.FirstSegment && id - trail.FirstSegment < last)
+                    return true;
+                if (kind == ElementKind::Node && (id == trail.From || id == trail.To))
+                    return true; // do not rebind a live trail's shared endpoint
+                if (kind == ElementKind::Node && id >= trail.FirstNode && id - trail.FirstNode <= last &&
+                    (id != trail.FirstNode || !trail.From) && (id - trail.FirstNode != last || !trail.To))
+                    return true;
+            }
+            return false;
+        }
+
+        constexpr std::string_view kTrailOwned = "Use construction undo or demolition to change a built piste.";
+
+        bool IsNamedTrail(const Scene& scene, Id object)
+        {
+            const auto* site = object ? Construction::Find(scene) : nullptr;
+            return site && std::ranges::any_of(site->Records, [object](const auto& record)
+                                               { return record.Id == object && record.Present && record.Trail.Piste; });
+        }
+
+        std::string_view BindingReason(const Scene& scene, const Removal& removal)
+        {
+            return TrailOwns(scene, removal.Kind, removal.Key) ? kTrailOwned : std::string_view{};
+        }
+
         std::string_view BindingReason(const Scene& scene, const Node& node)
         {
+            if (TrailOwns(scene, ElementKind::Node, node.Key) || IsNamedTrail(scene, node.ConstructionObject))
+                return kTrailOwned;
             return CheckBinding(scene, node.ConstructionObject, std::nullopt);
         }
         std::string_view BindingReason(const Scene& scene, const CorridorEdit& corridor)
         {
+            if (TrailOwns(scene, ElementKind::Segment, corridor.Edge.Key) || IsNamedTrail(scene, corridor.Edge.ConstructionObject))
+                return kTrailOwned;
             return CheckBinding(scene, corridor.Edge.ConstructionObject, Construction::Kind::Trail);
         }
         std::string_view BindingReason(const Scene& scene, const Link& lift)
@@ -397,10 +448,15 @@ namespace Kestrel::PisteNetwork
         add.operator()<TrafficEdit>(kSetTraffic, check, apply);
         registry.AddCommand<PisteEdit>(std::string(kEditPiste), [](const Scene& scene, const PisteEdit& edit)
                                        {
+                                           if (TrailOwns(scene, ElementKind::Piste, edit.Key))
+                                               return GameCommandVerdict::Refuse(std::string(kTrailOwned));
                                            const auto* existing = Find(scene);
                                            const Network empty;
                                            if (const auto reason = (existing ? *existing : empty).Check(edit); !reason.empty())
                                                return GameCommandVerdict::Refuse(std::string(reason));
+                                           for (const auto id : std::span(edit.Segments.data(), edit.SegmentCount))
+                                               if (TrailOwns(scene, ElementKind::Segment, id))
+                                                   return GameCommandVerdict::Refuse(std::string(kTrailOwned));
                                            const auto content = Content::ForScene(scene);
                                            return content && ValidRatings(edit, *content)
                                                       ? GameCommandVerdict::Accept()

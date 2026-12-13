@@ -114,6 +114,30 @@ namespace Kestrel::Construction
         OloEngine::TArray<u32> Samples;
     };
 
+    // A named trail keeps its design on undo. The graph holds the assessed
+    // profile while the trail is present. Zero joins create new access points.
+    struct TrailDesign
+    {
+        OloEngine::FString Name;
+        OloEngine::FString Advertised;
+        OloEngine::TArray<u32> WidthsCm;
+        u64 From = 0;
+        u64 To = 0;
+        u64 FromOwner = 0;
+        u64 ToOwner = 0;
+        u64 FirstNode = 0;
+        u64 FirstSegment = 0;
+        u64 Piste = 0;
+    };
+
+    struct TrailProjection
+    {
+        u64 Stamp = 0;
+        u64 Renderer = 0;
+        u32 Resolution = 0;
+        auto operator==(const TrailProjection&) const -> bool = default;
+    };
+
     struct Record
     {
         u64 Id = 0;
@@ -136,6 +160,7 @@ namespace Kestrel::Construction
         SiteUse Uses;
         TerrainDelta Terrain;
         ForestDelta Forest;
+        TrailDesign Trail;
         // Simulated second the record was last built: placed, redone or
         // replaced by a paid modification. Zero while it is undone.
         u64 BuiltAt = 0;
@@ -172,6 +197,19 @@ namespace OloEngine
     };
 
     template<>
+    struct TIsTriviallyRelocatable<Kestrel::Construction::TrailDesign>
+    {
+        using Design = Kestrel::Construction::TrailDesign;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Design::Name)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Design::Advertised)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Design::WidthsCm)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Design::From)> && TIsTriviallyRelocatable_V<decltype(Design::To)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Design::FromOwner)> && TIsTriviallyRelocatable_V<decltype(Design::ToOwner)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Design::FirstNode)> && TIsTriviallyRelocatable_V<decltype(Design::FirstSegment)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Design::Piste)>;
+    };
+
+    template<>
     struct TIsTriviallyRelocatable<Kestrel::Construction::Record>
     {
         using Row = Kestrel::Construction::Record;
@@ -183,7 +221,8 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(Row::Paid)> && TIsTriviallyRelocatable_V<decltype(Row::Parcel)> &&
             TIsTriviallyRelocatable_V<decltype(Row::RightHolder)> && TIsTriviallyRelocatable_V<decltype(Row::Foundation)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Uses)> && TIsTriviallyRelocatable_V<decltype(Row::Terrain)> &&
-            TIsTriviallyRelocatable_V<decltype(Row::Forest)> && TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::Forest)> && TIsTriviallyRelocatable_V<decltype(Row::Trail)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
             TIsTriviallyRelocatable_V<decltype(Row::TestReadyAt)> && TIsTriviallyRelocatable_V<decltype(Row::Closures)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Status)> && TIsTriviallyRelocatable_V<decltype(Row::EverOpened)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Present)>;
@@ -224,6 +263,8 @@ namespace Kestrel
         u64 PublishedRevision = ~0ull;
         OLO_SERIALIZE(Skip)
         u64 ProjectedRevision = ~0ull;
+        OLO_SERIALIZE(Skip)
+        Construction::TrailProjection ProjectedTrails;
         // The authorized terrain identity survives checkpoints. The decoded
         // heightfield cache comes from the current authored terrain source.
         OLO_SERIALIZE(Skip)

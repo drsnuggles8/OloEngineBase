@@ -8,13 +8,26 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Middle drag | Pan by the pointer displacement |
 | Right drag or Q/E | Orbit. Right drag also changes pitch |
 | Wheel or Page Up/Down | Zoom between 20 m and the full mountain view |
-| 1–5 | Select ticket office, ski school, restaurant, parking, or hut |
+| 1â€“5 | Select ticket office, ski school, restaurant, parking, or hut |
+| T | Start drawing a piste |
 | **Build** in the dock | Open the build menu: choose a building by name and price ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-overlays)) |
 | **Slope**, **Runs** in the dock | Show the slope or run-difficulty overlay on the whole mountain |
 | Left click / Esc | Confirm the green preview or cancel the active tool |
 | Ctrl+Z / Ctrl+Y | Undo the selected building, or the newest step that can still be undone; redo the last correction |
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
 | Left click a lift (no tool active) | Open its info panel |
+
+## Trail construction
+
+Choose **Build â†’ Draw a piste** or press **T**. Use **Slope** to plan a descent. Click the mountain from start to finish. The two rails mark the corridor edges and the yellow post marks the selected point. Use **Tab** to cycle through points, **Shift-click** to move one, **[** and **]** to adjust its width and **Delete** to remove it. New points inherit the selected width.
+
+Press **F2**, type a name and press **Enter** to keep it. **R** cycles the loaded rating choices. Check the advertised and assessed ratings, steepest gradient, cost and any refusal on the status line. Press **Enter** to build when the line is valid. **Esc** cancels the sketch. Editing a sketch is free.
+
+Open **Runs** to inspect the named piste. To branch, press **T** again and move close to an existing control point or station. **Snap** shows the node number. Start there and snap the other end to a downstream point to rejoin. A crossing without a join is refused. **Ctrl+Z** refunds an eligible placement, **Ctrl+Y** rebuilds it. Undo a dependent branch first.
+
+On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` and supply a CPU splatmap. The trail mask is combined with the painted weights in the scene's foliage snapshot. Undo regenerates the trees from the remaining designs. The full mountain forest and earthworks are separate tasks (#1734, #1855).
+
+To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/make_trail_lab.py` from the repository root. Open the printed scene path in the KESTREL editor and enter Play. This 768 m test parcel uses the sandbox pines and a synthetic 30% descent. Draw down the fall line with Blue selected, read the refusal, choose Red and build. Branch between two interior points, then undo twice to restore the forest. The generator writes only into `build-cached/`.
 
 ## Building construction
 
@@ -44,7 +57,7 @@ in words (`Closed`, `Test run`, `Open`, `Closed for now: <cause>`).
 The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Paid`,
 `Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
-block is version 5 (version 4 held buildings only, before the generic record of #1990); any other
+block is version 7 (version 5 introduced generic records); any other
 version fails the load. Buildings are one kind of [construction record](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records);
 lifts, trails, grading and clearing use the same commands.
 
@@ -111,7 +124,7 @@ The KESTREL controller queries `Camera.RenderedScreenToWorldRay` against the dis
 camera, including its interpolated pose. It converts the top-left viewport input Y to the ray API's bottom-left
 coordinate. The ray origin follows a rebase between render and click, and the controller accepts
 placement ray hits only from the prototype terrain. The preview rejects
-occupied footprints and slopes over 18° across the terrain cells that intersect a footprint. The engine's async GPU editor picker remains available
+occupied footprints and slopes over 18Â° across the terrain cells that intersect a footprint. The engine's async GPU editor picker remains available
 for authoring tools.
 
 ## Verify placement and refund

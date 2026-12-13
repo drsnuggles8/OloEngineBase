@@ -3,8 +3,8 @@
 #
 # PLACEHOLDER VALUES. A trail, grading or clearing record is priced BaseCost plus
 # UnitCost per whole unit of its size: a metre of trail centre line, a cubic metre
-# of ground moved (cut plus fill), a square metre of forest cleared. No tool places
-# them yet (#1741, #1742); every number here is an unselected tunable (EXP-03, and
+# of ground moved (cut plus fill), a square metre of forest cleared. The trail tool
+# uses the first definition (#1742). Every number here is experimental (EXP-03, and
 # C-04 for grading: volume pricing is approved, its coefficients and the substrate
 # factor are open). They exist so construction commands and tests run on real data.
 Definitions:

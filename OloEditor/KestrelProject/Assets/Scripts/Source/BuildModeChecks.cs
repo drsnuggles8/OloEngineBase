@@ -38,11 +38,27 @@ namespace Kestrel
             Require(catalog.SelectedBuilding == null && catalog.Problem == "refused content", "refused content clears the tools");
 
             CheckBuildRequest();
+            CheckTrail();
             CheckFootprintFit();
             CheckMenuAndAvailability();
             CheckBuiltRows();
             CheckOverlayControl();
             Require(Marshal.SizeOf<ConstructionCommands.Placement>() == 192, "native placement payload size");
+        }
+
+        private static void CheckTrail()
+        {
+            Require(Marshal.SizeOf<TrailTool.Command>() == 384, "native trail payload size");
+            var sketch = new TrailTool();
+            sketch.Place(new Vector3(1, 0, 3), 9, false);
+            sketch.Place(new Vector3(2, 0, 4), 0, false);
+            sketch.Resize(2);
+            sketch.Place(new Vector3(5, 0, 7), 12, true);
+            var command = sketch.Payload(1, 2);
+            Require(command.Count == 2 && command.From == 9 && command.To == 12 && command.Points[2] == 500 &&
+                    command.Points[3] == 700 && command.Widths[1] == command.Widths[0] + 200, "move, snap and resize just the selected point");
+            sketch.Delete();
+            Require(sketch.Payload(1, 2).Count == 1, "delete a point without committing a trail");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.
@@ -302,6 +318,27 @@ namespace Kestrel
         }
 
         // The module test calls these with an active scene and the real content.
+        public static void SubmitTrail()
+        {
+            var sketch = new TrailTool();
+            sketch.Place(new Vector3(30, 0, 100), 0, false);
+            sketch.Place(new Vector3(130, 0, 100), 0, false);
+            sketch.Resize(2);
+            var command = sketch.Payload(GameContent.GetReference("kestrel.work.trail"), GameContent.GetReference("kestrel.piste_rule.eu_red"));
+            string refusal = TrailTool.Quote(ref command, out string assessed);
+            Require(refusal == null && command.Cost == 30000 && assessed.StartsWith("Blue"), refusal ?? "unexpected trail price or rating");
+            var receipt = GameCommands.Submit("Kestrel.BuildTrail", command);
+            Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "trail was not queued");
+        }
+
+        public static void CheckTrailView()
+        {
+            var point = new Vector3(132, 0, 103);
+            Require(InternalCalls.Trail_GetSnap(ref point) != 0 && Math.Abs(point.X - 130) < 0.001f && Math.Abs(point.Z - 100) < 0.001f,
+                    "the endpoint is available to the next sketch");
+            Require(InternalCalls.Trail_GetNames().Last() == "New piste", "the menu shows the name chosen by the author");
+        }
+
         public static void SubmitHut()
         {
             BuildingDefinition hut = BuildingCatalog.Load(out string problem).Single(building => building.Id == "kestrel.building.hut");

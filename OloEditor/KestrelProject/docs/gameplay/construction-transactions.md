@@ -40,10 +40,10 @@ replacement and demolition are the same for every kind.
 | kind | definition | footprint | price | effect |
 |---|---|---|---|---|
 | building | `Building` | the definition's `Size` as a rectangle around one anchor point | `Cost` | none |
-| lift | `LiftType` | a corridor along a line of 2 to 16 points | `BaseCost` + `CostPerMetre` × metres of line | none |
-| trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` × metres of centre line | none |
-| grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` × cubic metres moved (cut plus fill) | a terrain delta |
-| clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` × square metres cleared | a forest delta |
+| lift | `LiftType` | a corridor along a line of 2 to 16 points | `BaseCost` + `CostPerMetre` Ã— metres of line | none |
+| trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` Ã— metres of centre line | named designs add a network route and mask trees |
+| grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` Ã— cubic metres moved (cut plus fill) | a terrain delta |
+| clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` Ã— square metres cleared | a forest delta |
 
 Sizes are rounded to the nearest whole unit before they are priced. A **corridor** is the area within its half
 width (at most 100 m) of a polyline; an **area** is a convex polygon of 3 to 16 points. Footprints are absolute
@@ -77,8 +77,11 @@ stand along that line, so the conservative rule is to remove the lift before gra
 
 ## Commands
 
+The [trail tool](piste-network.md#building-a-named-trail) stages its network edit alongside the placement or refund. It reserves a conservative envelope at the widest point for land, buildings, ground effects and foundations. The network and [foliage mask](../../../../docs/guides/corridor-mask.md) use the local widths. Joins depend on the older constructions at both ends. Undo removes just the owned part of the graph and keeps the design and IDs for redo. A paid demolition removes the design. To replace an opened named run, demolish it before drawing another.
+
 | command | payload | what it does |
 |---|---|---|
+| `Kestrel.BuildTrail` | `TrailCommand` (384 bytes) | places a red trail, publishes its named piste and reserves the join dependencies in one transaction |
 | `Kestrel.PlaceConstruction` | `PlacementCommand` (192 bytes): stable definition handle, kind, up to 16 points, half width, target height (grade), the quoted cost, and the support, terrain and forest sources it relies on | quotes against the definition and the current ground, reserves rights, land and footprint, writes its terrain or forest delta, capitalizes the cost and adds a red record |
 | `Kestrel.ModifyConstruction` | `PlacementCommand` with `Object` set | a paid replacement of an opened record of the same kind: retires the old asset at the recovery rate and places the new design as a new asset |
 | `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening only: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack |
@@ -181,16 +184,15 @@ Anything that runs on a construction binds to its record ID and reads `QueryAvai
 
 C# reads a building's placement preview through `Construction_GetPlacementQuote`, which runs the same validation as
 the command with a preview terrain read and returns the grading and clearing the footprint lies on; C++ callers use
-`QuotePlacement` for any kind. Only buildings are drawn yet: lifts, trails, grading and clearing get theirs with
-#1741, #1742 and #1855.
+`QuotePlacement` for any kind. The trail preview shows corridor edges. The Runs overlay shows named pistes and the foliage exclusion channel masks their trees on forested test parcels.
 
 ## State, saves and the digest
 
-The site, its records with their footprints and deltas, the undo and redo stacks and the pinned terrain
-fingerprint are authoritative state: saved in the module's save block (version 5; any other version is refused,
-[D-6](time-and-history.md#d-6)) and digested as the `Kestrel.Construction` section of the
-[state digest](../validation/deterministic-core.md#the-state-digest). The ledger saves and digests the asset-id
-allocator. Published views and the building meshes are derived and excluded.
+Construction block 7 saves the site, records, footprints, deltas, trail designs, undo and redo stacks and
+pinned terrain fingerprint. It refuses other versions under [D-6](time-and-history.md#d-6).
+The `Kestrel.Construction` section of the [state digest](../validation/deterministic-core.md#the-state-digest)
+covers these fields. The ledger saves and digests the asset ID allocator. Published views, building meshes
+and foliage masks are derived and excluded.
 
 ## Verification
 

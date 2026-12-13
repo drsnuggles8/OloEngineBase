@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -81,9 +82,28 @@ namespace Kestrel::Construction
     [[nodiscard]] std::optional<f32> ReadGroundHeight(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point,
                                                       TerrainRead read = TerrainRead::Preview);
 
-    // Whether a present clear-kind record clears the forest at the height-field
-    // sample nearest to the point.
+    // Many ground heights under one read of the parcel: `body` gets a height query
+    // (empty outside the parcel) valid only during the call, which holds the
+    // ground cache, so it must not read the ground any other way. A command's
+    // read verifies the terrain source once, not once a point: the lift
+    // engineering's profile (#1741). Refused when the parcel cannot be read.
+    // `cells` adds the distances from `from` along the straight line to `to` where
+    // it crosses a cell line of the parcel's height field: between two of them
+    // the ground is one bilinear patch.
+    using GroundHeightQuery = std::function<std::optional<f32>(glm::vec2)>;
+    using GroundCellCrossings = std::function<void(glm::dvec2 from, glm::dvec2 to, OloEngine::TArray<f64>& distances)>;
+    [[nodiscard]] OloEngine::GameCommandVerdict WithGroundHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                  TerrainRead read,
+                                                                  const std::function<void(const GroundHeightQuery&, const GroundCellCrossings&)>& body);
+
+    // Whether a named trail covers the point or a clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
+
+    // Project the present designs onto the foliage exclusion splat channel.
+    void ProjectTrails(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
+    inline constexpr u32 kTrailExclusionChannel = 7;
+    [[nodiscard]] bool BuildTrailExclusion(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, u32 resolution,
+                                           OloEngine::TArray<u8>& weights);
 
     void InitializeParcel(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
 

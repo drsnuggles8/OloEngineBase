@@ -20,13 +20,14 @@ namespace Kestrel::Construction
         // 3: Record::BuiltAt; 4: the prototype footprints left (#1849);
         // 5: generic records with kind, footprint and terrain and forest deltas,
         //    asset ids from the ledger (#1990).
-        constexpr u32 kSaveVersion = 5;
+        // 7: trail design and join identities, including undone trails.
+        constexpr u32 kSaveVersion = 7;
         constexpr u32 kMaxRecords = 1u << 20;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
-        // Fixed-width fields, plus the minimum length prefixes of the string
-        // and the three arrays.
-        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 * 4 + 4 + 4 + 8 + 8 + 4 + 3;
+        // Fixed fields (including the piste ID) and length prefixes. A named
+        // design has additional fields, bounded separately when read.
+        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 * 4 + 4 + 4 + 8 + 8 + 8 + 4 + 3;
 
         template<typename T, typename Write>
         void SerializeRows(FArchive& ar, TArray<T>& rows, u32 maximum, u32 minimumBytes, Write write)
@@ -70,6 +71,15 @@ namespace Kestrel::Construction
                           { ar << offset; });
             SerializeRows(ar, record.Forest.Samples, kMaxDeltaSamples, 4, [&](u32& sample)
                           { ar << sample; });
+            auto& trail = record.Trail;
+            ar << trail.Piste;
+            if (trail.Piste)
+            {
+                ar << trail.Name << trail.Advertised << trail.From << trail.To << trail.FromOwner << trail.ToOwner
+                   << trail.FirstNode << trail.FirstSegment;
+                SerializeRows(ar, trail.WidthsCm, kMaxShapePoints, 4, [&](u32& width)
+                              { ar << width; });
+            }
             ar << record.BuiltAt << record.TestReadyAt << record.Closures << status << opened << present;
             if (ar.IsLoading())
             {
@@ -99,11 +109,32 @@ namespace Kestrel::Construction
             return "kestrel.";
         }
 
+        bool ValidTrail(const Record& record)
+        {
+            const auto& trail = record.Trail;
+            if (!trail.Piste)
+                return trail.WidthsCm.IsEmpty() && trail.Name.IsEmpty() && trail.Advertised.IsEmpty() &&
+                       !trail.From && !trail.To && !trail.FromOwner && !trail.ToOwner && !trail.FirstNode && !trail.FirstSegment;
+            if (record.Kind != Kind::Trail || trail.WidthsCm.Num() != record.Shape.Points.Num() || trail.WidthsCm.Num() < 2 ||
+                !trail.FirstNode || !trail.FirstSegment || (!trail.From && trail.FromOwner) || (!trail.To && trail.ToOwner) ||
+                trail.FromOwner >= record.Id || trail.ToOwner >= record.Id || trail.Name.IsEmpty() || trail.Name.ToView().size() >= 128 ||
+                trail.Advertised.IsEmpty() || trail.Advertised.ToView().size() > 128)
+                return false;
+            u32 widest = 0;
+            for (const u32 width : trail.WidthsCm)
+            {
+                if (!width || width > 20'000)
+                    return false;
+                widest = std::max(widest, width);
+            }
+            return Math::BitwiseEqual(record.Shape.HalfWidth, static_cast<f32>(widest) / 200.0f);
+        }
+
         // A record's footprint and effects are ones the commands could have made.
         bool ValidShapeAndEffects(const Record& record)
         {
             Footprint shape = record.Shape;
-            if (!Shape::Normalize(shape).empty() || shape.Points.Num() != record.Shape.Points.Num())
+            if (!Shape::Normalize(shape).empty() || shape.Points.Num() != record.Shape.Points.Num() || !ValidTrail(record))
                 return false;
             for (i32 i = 0; i < shape.Points.Num(); ++i)
             {
@@ -153,11 +184,13 @@ namespace Kestrel::Construction
                                                  { return row.Id < key; });
                 return it != site.Records.end() && it->Id == id ? std::optional(it->Kind) : std::nullopt;
             };
-            const auto sourcesAvailable = [&](const SiteUse& uses)
+            const auto sourcesAvailable = [&](const Record& row)
             {
+                const auto& uses = row.Uses;
                 const auto exists = [&](u64 id)
                 { return id == 0 || active.contains(id); };
-                return exists(uses.Support) && exists(uses.TerrainSource) && exists(uses.ForestSource);
+                return exists(uses.Support) && exists(uses.TerrainSource) && exists(uses.ForestSource) &&
+                       exists(row.Trail.FromOwner) && exists(row.Trail.ToOwner);
             };
             u64 last = 0;
             for (const Record& record : site.Records)
@@ -180,7 +213,7 @@ namespace Kestrel::Construction
                     return false;
                 if (record.Present)
                 {
-                    if (!sourcesAvailable(record.Uses) || undo.erase(record.Id) != 1 || (record.Paid > 0) != (record.Asset != 0))
+                    if (!sourcesAvailable(record) || undo.erase(record.Id) != 1 || (record.Paid > 0) != (record.Asset != 0))
                         return false;
                     if (record.Asset && !assets.insert(record.Asset).second)
                         return false;
@@ -200,7 +233,7 @@ namespace Kestrel::Construction
                 const auto record = std::lower_bound(site.Records.begin(), site.Records.end(), *step,
                                                      [](const Record& row, u64 id)
                                                      { return row.Id < id; });
-                if (record == site.Records.end() || record->Id != *step || !sourcesAvailable(record->Uses))
+                if (record == site.Records.end() || record->Id != *step || !sourcesAvailable(*record))
                     return false;
                 active.insert(*step);
             }
@@ -321,6 +354,22 @@ namespace Kestrel::Construction
             hasher.WriteU32(static_cast<u32>(record.Forest.Samples.Num()));
             for (const u32 sample : record.Forest.Samples)
                 hasher.WriteU32(sample);
+            const auto& trail = record.Trail;
+            hasher.WriteU64(trail.Piste);
+            if (trail.Piste)
+            {
+                hasher.WriteString(trail.Name.ToView());
+                hasher.WriteString(trail.Advertised.ToView());
+                hasher.WriteU64(trail.From);
+                hasher.WriteU64(trail.To);
+                hasher.WriteU64(trail.FromOwner);
+                hasher.WriteU64(trail.ToOwner);
+                hasher.WriteU64(trail.FirstNode);
+                hasher.WriteU64(trail.FirstSegment);
+                hasher.WriteU32(static_cast<u32>(trail.WidthsCm.Num()));
+                for (u32 width : trail.WidthsCm)
+                    hasher.WriteU32(width);
+            }
             hasher.WriteU64(record.BuiltAt);
             hasher.WriteU64(record.TestReadyAt);
             hasher.WriteU32(record.Closures);

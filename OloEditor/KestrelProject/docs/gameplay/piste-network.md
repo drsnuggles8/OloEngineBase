@@ -14,6 +14,16 @@ Assign IDs in the authoring or construction owner and keep them stable across ed
 
 Capacity and occupancy are stored once per segment. The totals for a selection of named pistes count the union of their segments. A lift that carries guests in both directions registers one directed link per direction with distinct IDs. Both ends must have been registered as lift stations. Access nodes and lift stations may terminate a corridor without a dangling-end warning.
 
+## Building a named trail
+
+Use the [build tool](../../../../docs/guides/strategy-build-tools.md#trail-construction) or submit `Kestrel.BuildTrail` (#1742). `TrailCommand` in `Source/Kestrel/Network/KestrelTrailTool.h` carries a stable work handle, a stable advertised rating handle, name, two optional join IDs, X/Z and full width in centimetres for 2–16 points, quoted price, and the grade and clear the footprint relies on. Preview with `Construction::GetTrailPreview`. A refusal explains the change needed. The command checks the site, price and graph again at application.
+
+Each span of this linear spline becomes a directed segment. Interior points are junctions. A free outer point is an access node. Snap either end to an existing point to reuse its ID, including a lift station. Split off at an interior junction and return to another to give a shortcut its own name, classification and price. No shared section is charged or counted twice. The construction owns its new nodes, segments and name. The network editor cannot overwrite them. Traffic and dependent routes must be removed before the corresponding construction can be undone.
+
+The tool samples the pinned ground at most five metres apart, within the 128-sample limit per span. It selects the lowest rank whose gradient limit covers the steepest sampled interval in the advertised convention. The first current rating equals the assessment. The player can advertise a harder rating. An easier rating whose limit the profile exceeds gets a refusal with the assessment and measured gradient. The network checks widths, intersections and dangling junctions on the proposed graph before publication.
+
+These are EXP-05 proposals. The preview uses a 12 m snapping radius, a 24 m initial width, a 4 m minimum or the rule's minimum if larger, 6 m/s travel and 50 square metres per skier at the narrower end. The sampling interval, override policy and regional thresholds are experimental too. Visibility, conditions, incidents and grooming are separate work. The sample project uses the European set. `KestrelTrails.RegionalRulesAssessTheSameThirtyPercentDescentDifferently` loads a second convention alongside it.
+
 ## Commands and queries
 
 Read the scene's network through `Kestrel::PisteNetwork::Find`. The result is a game-thread read view. Submit edits through the scene's native game command queue. The declarations and payloads are in `Source/Kestrel/Network/KestrelPisteNetwork.h`.

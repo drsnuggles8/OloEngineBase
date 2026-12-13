@@ -14,20 +14,20 @@ Each system saves its component in its own block, and each block also refuses a 
 | RNG domains and reseed lineage | `KestrelSimulationComponent` | 2 | [deterministic core](deterministic-core.md#saving-loading-and-reseeding) |
 | Probes (CP0 workload) | `KestrelProbeComponent` | 2 | [deterministic core](deterministic-core.md) |
 | Ledger | `KestrelLedgerComponent` | 4 | [ledger](../gameplay/ledger.md) |
-| Construction records | `KestrelConstructionComponent` | 5 | [construction transactions](../gameplay/construction-transactions.md#state-saves-and-the-digest) |
+| Construction records | `KestrelConstructionComponent` | 7 | [construction transactions](../gameplay/construction-transactions.md#state-saves-and-the-digest) |
 | Research and unlocks | `KestrelResearchComponent` | 1 | [research](../gameplay/research.md) |
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
 | Lifts | `KestrelLiftsComponent` | 1 | [lifts](../gameplay/lifts.md) |
 | Guests | `KestrelGuestsComponent` | 1 | [guests](../gameplay/guests.md) |
 | Snow, refinement, wind and drainage | `KestrelSnowpackComponent` | 2 | [snowpack](../gameplay/snowpack.md) |
 | Weather | `KestrelWeatherComponent` | 2 | [weather](climate-weather.md) |
-| Geographic reference | `KestrelGeoReferenceComponent` | none of its own | — |
+| Geographic reference | `KestrelGeoReferenceComponent` | none of its own | â€” |
 
 The world's content IDs and fingerprint travel in the engine's `GameContent` block: a save whose content is not available is refused ([content definitions](content-definitions.md)). The integrated CP3 save is verified in [#1867](https://github.com/drsnuggles8/OloEngineBase/issues/1867).
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 5) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 8) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 | KESTREL save version | Change |
 |---|---|
@@ -36,6 +36,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 3 | Guest block 1 (#1745) |
 | 4 | Snowpack block 1 (#1737 prototype) |
 | 5 | Snowpack block 2 adds sector wind history and drainage (#1737) |
+| 8 | Construction block 7 keeps named trail designs, widths, joins and network identities through undo and redo (#1742) |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;
@@ -46,7 +47,7 @@ The save records the module's name and save version twice:
 1. **Another module, another KESTREL save version or another engine save format is refused** before anything is restored. The world in play is left exactly as it was.
 2. **The restored state must reproduce the saved digest.** It is checked on the staged world, before it replaces the one in play. A mismatch is refused, and the log shows both digests.
 3. **A refused save is copied** to `Saves/Incompatible/<slot>-<checksum>.olosave`. The copy is made once per distinct file, and before any later save could overwrite the slot. A save into a slot whose file this build cannot load copies that file first.
-4. **The player sees why**, for example: *This save was made by another version of Kestrel (save version 4. This build loads 5). It was not loaded. A copy is kept at Saves/Incompatible/quicksave_0-1a2b3c4d.olosave.* The playtest launcher's save list shows the same reason beside each save it cannot load.
+4. **The player sees why**, for example: *This save was made by another version of Kestrel (save version 5. This build loads 8). It was not loaded. A copy is kept at Saves/Incompatible/quicksave_0-1a2b3c4d.olosave.* The playtest launcher's save list shows the same reason beside each save it cannot load.
 5. **A load asked for from a script, a dialogue action or a physics callback** is checked in full at once (a refusal reaches the script with its message) and restored at the end of the tick ([runtime-scene-switching.md](../../../../docs/agent-rules/runtime-scene-switching.md), #2001).
 
 ## Tests

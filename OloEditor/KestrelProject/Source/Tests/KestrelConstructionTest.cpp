@@ -1063,6 +1063,14 @@ namespace Kestrel::Tests
         EXPECT_EQ(hut.Kind, C::Kind::Building);
         EXPECT_EQ(hut.Uses.TerrainSource, grading);
         EXPECT_FLOAT_EQ(hut.Center.y, 3.0f) << "a 4 m hut on 1 m of grading";
+
+        const auto cash = Cash(*m_Scene);
+        run("SubmitTrail");
+        ASSERT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
+        RunFrames(1, 0.0f);
+        ASSERT_EQ(C::Find(*m_Scene)->Records.Last().Kind, C::Kind::Trail);
+        EXPECT_EQ(Cash(*m_Scene), cash - 30'000);
+        run("CheckTrailView");
     }
 #endif
 } // namespace Kestrel::Tests

@@ -1525,6 +1525,8 @@
 
 		"OloEngine/Terrain/TerrainVertex.h"
 		"OloEngine/Terrain/TerrainData.h"
+		"OloEngine/Terrain/CorridorMask.h"
+		"OloEngine/Terrain/CorridorMask.cpp"
 		"OloEngine/Terrain/TerrainData.cpp"
 		"OloEngine/Terrain/TerrainDataOverlay.h"
 		"OloEngine/Terrain/TerrainDataOverlay.cpp"

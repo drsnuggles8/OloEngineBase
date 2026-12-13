@@ -194,7 +194,8 @@ namespace Kestrel.UI
                 }
                 m_MenuWasOpen = m_Dock.IsMenuOpen;
             }
-            HandleSpeedInput();
+            if (!(m_BuildMode?.NamingTrail ?? false))
+                HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
             HandlePanelInput();
 
@@ -328,7 +329,7 @@ namespace Kestrel.UI
                 m_ShowDetail = !m_ShowDetail;
 
             // N opens what the newest notification is about, without the mouse.
-            int keyed = Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
+            int keyed = !(m_BuildMode?.NamingTrail ?? false) && Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
             for (int i = 0; i < FeedRows; ++i)
             {
                 if ((!m_FeedClicks[i].Poll() && i != keyed) || i >= m_Feed.Visible.Count)
