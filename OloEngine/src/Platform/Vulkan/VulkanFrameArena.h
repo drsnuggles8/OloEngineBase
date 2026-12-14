@@ -6,8 +6,8 @@
 // WHAT THIS IS FOR. Every draw/dispatch packs its per-object data (transforms,
 // material scalars, texture-heap indices, buffer device addresses) into one
 // POD struct allocated HERE, and reaches the shader as a single 8-byte GPU
-// pointer. The arena hands out byte ranges *within* one persistently-mapped
-// buffer — the CPU writes root structs (and per-draw block payloads) straight
+// pointer. The arena hands out ranges in persistently mapped buffers.
+// The CPU writes root structs (and per-draw block payloads) straight
 // into GPU-visible memory, no staging buffer, no copy command.
 //
 // WHAT THIS IS NOT. Not a TransientPool reuse (ADR 0011 §4 is explicit):
@@ -26,22 +26,16 @@
 // written into slot N stays valid until BeginFrame(N) comes around again —
 // two full frames, the §4 contract.
 //
-// OVERFLOW. Allocate returns a null allocation (Cpu == nullptr) once a slot's
-// capacity is exhausted, warn-once per run, counted in the stats — the
-// FrameDataBuffer sentinel discipline. A dropped draw beats writing past a
-// mapped range.
+// LARGE UPLOADS (#2040). A request that cannot fit goes to an additional
+// mapped buffer owned by this frame slot. A transfer uses the allocation's
+// Buffer and Offset together. Only the slot fence permits releasing it.
 //
 // THREAD-SAFETY (issue #806, ADR 0011 amendment (92) rule 8):
-//   - BeginFrame, ReleaseBuffers and the CREATION of the slot buffers and the
-//     null block run on the render thread, outside a parallel region.
-//     BeginFrame creates both up front so that no draw, on any thread, takes
-//     a creation path; the lazy fallbacks left in Allocate and
-//     GetNullBlockAddress serve callers that never begin a frame (tests) and
-//     assert that no worker context is current.
-//   - Allocate, Push and FlushWrite run from any thread, concurrently: a
-//     claim is one compare-exchange over the current slot's cursor, so two
-//     threads never receive overlapping ranges, and each thread writes only
-//     the range it claimed. The counters are relaxed atomics.
+//   - BeginFrame and ReleaseBuffers run outside all recording regions.
+//   - Ordinary claims use an atomic cursor or the worker's own block.
+//     Only the slow path serializes adding backing memory. It creates no
+//     RHI object or descriptor, and never modifies a published range.
+//     FlushWrite uses the allocation's own immutable backing information.
 //   - Reads of the slot index, the generation and the used-bytes stat are
 //     valid only OUTSIDE BeginFrame: BeginFrame rewrites them with plain
 //     stores. A region forks after BeginFrame and joins before the next one,
@@ -56,8 +50,11 @@
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 
+#include "OloEngine/Containers/Array.h"
+
 #include <array>
 #include <atomic>
+#include <mutex>
 
 namespace OloEngine
 {
@@ -75,9 +72,11 @@ namespace OloEngine
 
     struct VulkanFrameArenaAllocation
     {
-        void* Cpu = nullptr;     ///< Write-through mapped pointer (null on overflow).
-        VkDeviceAddress Gpu = 0; ///< The address shaders dereference (0 on overflow).
-        u64 Offset = 0;          ///< Byte offset within the slot's buffer.
+        void* Cpu = nullptr;
+        VkDeviceAddress Gpu = 0;
+        u64 Offset = 0;
+        VkBuffer Buffer = VK_NULL_HANDLE;
+        VmaAllocation FlushAllocation = VK_NULL_HANDLE; // Null on coherent memory.
 
         [[nodiscard]] bool IsValid() const
         {
@@ -96,17 +95,13 @@ namespace OloEngine
         // a leaked singleton never needed to be.
         [[nodiscard]] static VulkanFrameArena& Get();
 
-        // Reset a slot's cursor, after making sure the slot buffers and the
-        // null block exist (so no draw, on any thread, takes a creation path
-        // afterwards). Caller guarantees the GPU is done with that slot (the
-        // frame loop's fence wait, or device idle in tests). Render thread
-        // only.
+        // Reset the cursor and retire this slot's additional buffers. Render
+        // thread only, after the frame fence (or device idle in tests).
         void BeginFrame(u32 frameSlot);
 
         // Bump-allocate from the current slot. Alignment must be a power of
         // two; 16 is std430-safe for any root struct the model produces.
-        // Callable from any thread concurrently — the claim is atomic (see
-        // the thread-safety block above).
+        // A nonempty request returns a usable range or throws. Thread-safe.
         [[nodiscard]] VulkanFrameArenaAllocation Allocate(u64 sizeBytes, u64 alignment = 16,
                                                           VulkanFrameArenaConsumer consumer = VulkanFrameArenaConsumer::RootData);
 
@@ -184,13 +179,13 @@ namespace OloEngine
         {
             return m_FrameGeneration;
         }
-        // The slot's backing buffer — for transfer commands that stage
-        // through the arena (vkCmdCopyBufferToImage of a Push()ed payload).
+        // Fixed buffer for diagnostics. Transfer commands use the actual
+        // allocation's Buffer, which can differ even within one frame.
         [[nodiscard]] VkBuffer GetSlotBuffer(u32 frameSlot) const
         {
             return m_Slots[frameSlot % kFramesInFlight].Buffer;
         }
-        // The slot buffer and byte offset an arena address lies in, for a
+        // The buffer and byte offset an arena address lies in, for a
         // test that copies a bound range out (diagnostic affordance). False
         // for an address outside every slot.
         [[nodiscard]] bool ResolveAddress(VkDeviceAddress address, VkBuffer& buffer, u64& offset) const;
@@ -210,10 +205,7 @@ namespace OloEngine
 
         // Matches VulkanContextData::kFramesInFlight / VulkanDeferredReclaim.
         static constexpr u32 kFramesInFlight = 2;
-        // Root structs are tens of bytes and per-draw block payloads hundreds;
-        // 16 MiB per slot is far past any current frame's total (10k instanced
-        // draws x 224 B InstanceData ~= 2.2 MiB) while costing 32 MiB of BAR —
-        // generous beats a mid-frame cliff. Revisit with real numbers.
+        // Fixed cost for ordinary draws. Larger frames pay only while live.
         static constexpr u64 kSlotCapacityBytes = 16ull * 1024 * 1024;
         // Null-block size: covers any UBO block (the 16 KiB
         // maxUniformBufferRange floor, ×4 for headroom) so an unfed uniform
@@ -231,26 +223,41 @@ namespace OloEngine
         // failed (logged). No-op once created.
         [[nodiscard]] bool EnsureNullBlock();
 
-        struct Slot
+        struct Backing
         {
             VkBuffer Buffer = VK_NULL_HANDLE;
             VmaAllocation Allocation = VK_NULL_HANDLE;
             void* Mapped = nullptr;
             VkDeviceAddress BaseAddress = 0;
-            std::atomic<u64> Cursor{ 0 }; ///< Claimed by compare-exchange (Allocate); rewound by BeginFrame.
-            bool NeedsFlush = false;      ///< Placement lacks HOST_COHERENT.
+            bool NeedsFlush = false;
 
-            // The atomic makes the struct non-assignable, so ReleaseBuffers
-            // clears it field by field through this.
-            void Reset();
+            [[nodiscard]] bool Create(VulkanDevice& device, u64 size, u64 alignment);
+            [[nodiscard]] VulkanFrameArenaAllocation Range(u64 offset) const;
         };
 
+        struct ExtraBuffer : Backing
+        {
+            u64 Capacity = 0;
+            u64 Used = 0;
+        };
+
+        struct Slot : Backing
+        {
+            std::atomic<u64> Cursor{ 0 };
+            TArray<ExtraBuffer> Extra;
+        };
+
+        [[nodiscard]] VulkanFrameArenaAllocation AllocateExtra(u64 sizeBytes, u64 alignment,
+                                                               VulkanFrameArenaConsumer consumer);
+        [[noreturn]] void AllocationFailed(u64 sizeBytes);
         std::array<Slot, kFramesInFlight> m_Slots{};
+        mutable std::mutex m_ExtraMutex;
         // The zero-filled fallback block (see GetNullBlockAddress). Created by
         // BeginFrame (lazily on first ask otherwise), released with the slots.
         VkBuffer m_NullBlockBuffer = VK_NULL_HANDLE;
         VmaAllocation m_NullBlockAllocation = VK_NULL_HANDLE;
         VkDeviceAddress m_NullBlockAddress = 0;
+        u64 m_MaxBufferSize = 0;
         u32 m_CurrentSlot = 0;
         u64 m_FrameGeneration = 0;
         // The largest per-frame high-water mark reported so far. The pressure
@@ -258,7 +265,6 @@ namespace OloEngine
         u64 m_ReportedPeakBytes = 0;
         std::atomic<u64> m_AllocationsThisFrame{ 0 };
         std::atomic<u64> m_OverflowCount{ 0 };
-        std::atomic<bool> m_OverflowWarned{ false };
         std::array<std::atomic<u64>, static_cast<sizet>(VulkanFrameArenaConsumer::Count)> m_ConsumerBytes{};
         // Capacity versus demand in the memory report (#1342), registered while the slot
         // buffers exist.

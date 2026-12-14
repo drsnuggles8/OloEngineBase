@@ -595,11 +595,6 @@ namespace OloEngine
         // 256 is the spec's maximum minUniformBufferOffsetAlignment — always a
         // legal uniform-block address on every device.
         const auto allocation = arena.Push(m_LocalData, m_Size, 256, VulkanFrameArenaConsumer::UniformSnapshot);
-        if (!allocation.IsValid())
-        {
-            return 0; // arena overflow — caller drops the draw (arena contract)
-        }
-
         m_CurrentAddress = allocation.Gpu;
         m_PushedVersion = m_DataVersion;
         m_PushedFrameGeneration = generation;
@@ -928,27 +923,6 @@ namespace OloEngine
         // is a legal storage-block address on every device — the pull block is
         // an SSBO (binding 57 / 63), not a vertex binding.
         const auto allocation = arena.Push(m_Shadow.data(), m_ShadowSize, 256, VulkanFrameArenaConsumer::VertexSnapshot);
-        if (!allocation.IsValid())
-        {
-            // Arena overflow. The root writer drops a draw whose present pull
-            // stream returns zero; name the resource that could not fit.
-            //
-            // Deliberately NOT falling back to m_DeviceAddress: that would
-            // silently serve one frame's last batch to every draw, which is
-            // exactly the bug this seam exists to remove.
-            static std::atomic<bool> s_WarnedOverflow{ false };
-            if (!s_WarnedOverflow.exchange(true, std::memory_order_relaxed))
-            {
-                OLO_CORE_ERROR("[RHI/Vulkan] streamed vertex stream {:#x} ({} bytes) did not fit the {} MiB frame "
-                               "arena — dropping the draw. Shrink the batch or "
-                               "raise kSlotCapacityBytes (further overflows not logged)",
-                               m_DeviceAddress, m_ShadowSize,
-                               VulkanFrameArena::Get().GetSlotCapacityBytes() / (1024ull * 1024ull));
-            }
-            m_CurrentAddress = 0;
-            return 0;
-        }
-
         m_CurrentAddress = allocation.Gpu;
         m_PushedVersion = m_DataVersion;
         m_PushedFrameGeneration = generation;

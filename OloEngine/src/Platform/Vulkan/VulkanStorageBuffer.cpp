@@ -390,7 +390,7 @@ namespace OloEngine
 
         auto& arena = VulkanFrameArena::Get();
         const u64 generation = arena.GetFrameGeneration();
-        const bool liveSnapshot = m_SnapshotAddress != 0 && m_SnapshotFrameGeneration == generation;
+        const bool liveSnapshot = m_Snapshot.Gpu != 0 && m_SnapshotFrameGeneration == generation;
         const bool exactUploadUsage = m_Usage == StorageBufferUsage::DynamicDrawExactUpload;
         // InstanceBuffer::Upload writes the prefix from element zero, which
         // can safely use its draw-bounded byte count. UploadRange remains a
@@ -409,21 +409,14 @@ namespace OloEngine
         // between "overwritten" and "never staged" — and command ordering is
         // defined against recorded draws, not against SetData calls.
         //
-        // This is what keeps whole-buffer snapshots affordable. GPUScene::Upload
-        // issues one SetData per NON-ADJACENT dirty range (CoalesceDirtyRanges
-        // merges only strictly adjacent indices), so a frame that dirties N
-        // scattered records would otherwise claim N whole-buffer arena ranges —
-        // and the frame arena is where every draw's root data lives, so
-        // exhausting it drops root data for the WHOLE frame, not just for this
-        // buffer. With reuse, that batch costs one whole-buffer fill plus N
-        // small memcpys.
+        // A series of unconsumed edits costs one snapshot and small
+        // rewrites. Keep its actual backing for non-coherent flushes.
         const bool liveWholeSnapshot = liveSnapshot && m_SnapshotBytes == m_Size;
         if (liveSnapshot && !m_SnapshotConsumed.load(std::memory_order_relaxed) &&
             (liveWholeSnapshot || (exactUpload && m_SnapshotBytes >= size)))
         {
-            std::memcpy(static_cast<u8*>(m_SnapshotCpu) + offset, data, size);
-            arena.FlushWrite(VulkanFrameArenaAllocation{ m_SnapshotCpu, m_SnapshotAddress, m_SnapshotArenaOffset },
-                             m_SnapshotBytes);
+            std::memcpy(static_cast<u8*>(m_Snapshot.Cpu) + offset, data, size);
+            arena.FlushWrite(m_Snapshot, m_SnapshotBytes);
             return;
         }
 
@@ -453,7 +446,7 @@ namespace OloEngine
         // touches the host mapping, so filling from it would resurrect the very
         // bytes that write was issued to replace — a cleared range reappearing
         // for every draw recorded after the next partial SetData.
-        const void* fillSource = liveWholeSnapshot ? m_SnapshotCpu : (GpuWroteThisFrame() ? nullptr : m_Mapped);
+        const void* fillSource = liveWholeSnapshot ? m_Snapshot.Cpu : (GpuWroteThisFrame() ? nullptr : m_Mapped);
         const bool coversWholeBuffer = exactUpload || (offset == 0 && size == m_Size);
         if (!coversWholeBuffer && fillSource == nullptr)
         {
@@ -472,21 +465,6 @@ namespace OloEngine
 
         // std430 block alignment: 16 covers any scalar/vector/matrix start.
         const auto allocation = arena.Allocate(newBytes, 16, VulkanFrameArenaConsumer::StorageSnapshot);
-        if (!allocation.IsValid())
-        {
-            static std::atomic<bool> s_WarnedOverflow{ false };
-            if (!s_WarnedOverflow.exchange(true, std::memory_order_relaxed))
-            {
-                OLO_CORE_WARN("[RHI/Vulkan] VulkanStorageBuffer snapshot dropped — frame arena overflow "
-                              "({} bytes, binding {}, usage {}, {}) ; draw reads fall back to last-write-wins "
-                              "ordering (warn-once)",
-                              newBytes, m_Binding, static_cast<u32>(m_Usage), m_DebugAllocationName);
-            }
-            s_SnapshotRefusedCount.fetch_add(1, std::memory_order_relaxed);
-            InvalidateSnapshot();
-            return;
-        }
-
         auto* dst = static_cast<u8*>(allocation.Cpu);
         if (offset > 0)
         {
@@ -520,9 +498,7 @@ namespace OloEngine
         arena.FlushWrite(allocation, newBytes);
 
         m_SnapshotFrameGeneration = generation;
-        m_SnapshotAddress = allocation.Gpu;
-        m_SnapshotCpu = allocation.Cpu;
-        m_SnapshotArenaOffset = allocation.Offset;
+        m_Snapshot = allocation;
         m_SnapshotConsumed.store(false, std::memory_order_relaxed);
         m_SnapshotBytes = newBytes;
     }
@@ -538,12 +514,12 @@ namespace OloEngine
         // must stage a NEW range rather than rewrite this one (see
         // m_SnapshotConsumed).
         m_SnapshotConsumed.store(true, std::memory_order_relaxed);
-        return m_SnapshotAddress;
+        return m_Snapshot.Gpu;
     }
 
     bool VulkanStorageBuffer::HasLiveSnapshot() const
     {
-        return m_SnapshotAddress != 0 && m_SnapshotFrameGeneration == VulkanFrameArena::Get().GetFrameGeneration();
+        return m_Snapshot.Gpu != 0 && m_SnapshotFrameGeneration == VulkanFrameArena::Get().GetFrameGeneration();
     }
 
     void VulkanStorageBuffer::NoteGpuWriteThisFrame()
@@ -563,7 +539,7 @@ namespace OloEngine
 
     const void* VulkanStorageBuffer::GetLiveSnapshotCpuData() const
     {
-        return HasLiveSnapshot() ? m_SnapshotCpu : nullptr;
+        return HasLiveSnapshot() ? m_Snapshot.Cpu : nullptr;
     }
 
     bool VulkanStorageBuffer::GetData(void* outData, u32 size, u32 offset) const

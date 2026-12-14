@@ -655,8 +655,7 @@ TEST_F(VulkanShaderPipeline, FxaaGoldenPassRendersCorrectlyOnVulkan)
         region.bufferOffset = staging.Offset;
         region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         region.imageExtent = { kSize, kSize, 1 };
-        // The arena's slot-0 buffer backs the staging allocation.
-        vkCmdCopyBufferToImage(cmd, VulkanFrameArena::Get().GetSlotBuffer(0), input.Image,
+        vkCmdCopyBufferToImage(cmd, staging.Buffer, input.Image,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
         CmdImageBarrier(cmd, input.Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,

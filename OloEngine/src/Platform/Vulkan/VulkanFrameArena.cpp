@@ -10,7 +10,9 @@
 #include "Platform/Vulkan/VulkanTransientResources.h"
 #include "OloEngine/Memory/AlignmentTemplates.h"
 
+#include <algorithm>
 #include <atomic>
+#include <stdexcept>
 #include <cstring>
 
 namespace OloEngine
@@ -21,14 +23,82 @@ namespace OloEngine
         return *s_Instance;
     }
 
-    void VulkanFrameArena::Slot::Reset()
+    bool VulkanFrameArena::Backing::Create(VulkanDevice& device, u64 size, u64 alignment)
     {
-        Buffer = VK_NULL_HANDLE;
-        Allocation = VK_NULL_HANDLE;
-        Mapped = nullptr;
-        BaseAddress = 0;
-        Cursor.store(0, std::memory_order_relaxed);
-        NeedsFlush = false;
+        VkBufferCreateInfo bufferInfo{};
+        bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bufferInfo.size = size;
+        // The one buffer serves every root-data consumer: UBO-shaped and
+        // SSBO-shaped block mappings (INDIRECT_ADDRESS reads), GPU-written
+        // indirect args (§4.2), and plain device-address dereferences.
+        bufferInfo.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                           VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                           VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        // #808: a buffer both queues can reach must be CONCURRENT — the set a
+        // compute dispatch touches is not statically known on a bindless
+        // backend, so no ownership transfer can cover it. No-op without an
+        // async compute queue. See VulkanQueueSelection.h.
+        const VulkanQueueSelection::CrossQueueBufferSharing crossQueueSharing;
+        crossQueueSharing.ApplyTo(bufferInfo);
+
+        VmaAllocationCreateInfo allocInfo{};
+        allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
+        // Persistently mapped, sequential-write: the CPU writes root
+        // structs directly into GPU-visible memory. DEVICE_LOCAL is
+        // preferred (ReBAR/UMA — the ADR 0010 driver floor makes this the
+        // expected placement); VMA falls back to plain host-visible when
+        // the BAR window can't take it, which is slower but correct.
+        allocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
+                          VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+        allocInfo.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+
+        VmaAllocationInfo resultInfo{};
+        const VkResult result = TrackedVmaCreateBufferWithAlignment(device.GetAllocator(), &bufferInfo, &allocInfo, alignment,
+                                                                    &Buffer, &Allocation, &resultInfo);
+        if (result != VK_SUCCESS)
+        {
+            OLO_CORE_ERROR("VulkanFrameArena: vmaCreateBuffer failed (VkResult {})",
+                           static_cast<int>(result));
+            return false;
+        }
+        Mapped = resultInfo.pMappedData;
+
+        VkBufferDeviceAddressInfo addressInfo{};
+        addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+        addressInfo.buffer = Buffer;
+        BaseAddress = vkGetBufferDeviceAddress(device.GetDevice(), &addressInfo);
+
+        // Real failure checks, not assert-only: a null mapping or a zero
+        // device address in a release build would otherwise flow into
+        // pointer arithmetic and root structs (asserts compile out).
+        if (Mapped == nullptr || BaseAddress == 0 || !IsAligned(BaseAddress, alignment))
+        {
+            OLO_CORE_ERROR("VulkanFrameArena: slot came up unusable (mapped={}, address={:#x}) — releasing",
+                           Mapped != nullptr, BaseAddress);
+            TrackedVmaDestroyBuffer(device.GetAllocator(), Buffer, Allocation);
+            *this = {};
+            return false;
+        }
+
+        // AUTO + SEQUENTIAL_WRITE may land on non-coherent host-visible
+        // memory (not on the desktop ReBAR floor, but correctness must not
+        // depend on that): record whether writes need an explicit flush.
+        VkMemoryPropertyFlags memoryFlags = 0;
+        vmaGetAllocationMemoryProperties(device.GetAllocator(), Allocation, &memoryFlags);
+        NeedsFlush = (memoryFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0;
+        return true;
+    }
+
+    VulkanFrameArenaAllocation VulkanFrameArena::Backing::Range(u64 offset) const
+    {
+        return {
+            .Cpu = static_cast<u8*>(Mapped) + offset,
+            .Gpu = BaseAddress + offset,
+            .Offset = offset,
+            .Buffer = Buffer,
+            .FlushAllocation = NeedsFlush ? Allocation : VK_NULL_HANDLE,
+        };
     }
 
     bool VulkanFrameArena::EnsureBuffers()
@@ -52,71 +122,20 @@ namespace OloEngine
         }
 
         const RendererMemoryOwnerScope memoryOwner("VulkanFrameArena", MemoryLifetime::PerFrame); // #1342
+        VkPhysicalDeviceMaintenance4Properties limits{};
+        limits.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES;
+        VkPhysicalDeviceProperties2 properties{};
+        properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+        properties.pNext = &limits;
+        vkGetPhysicalDeviceProperties2(device->GetPhysicalDevice(), &properties);
+        m_MaxBufferSize = limits.maxBufferSize;
         for (Slot& slot : m_Slots)
         {
-            VkBufferCreateInfo bufferInfo{};
-            bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-            bufferInfo.size = kSlotCapacityBytes;
-            // The one buffer serves every root-data consumer: UBO-shaped and
-            // SSBO-shaped block mappings (INDIRECT_ADDRESS reads), GPU-written
-            // indirect args (§4.2), and plain device-address dereferences.
-            bufferInfo.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                               VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                               VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-            bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-            // #808: a buffer both queues can reach must be CONCURRENT — the set a
-            // compute dispatch touches is not statically known on a bindless
-            // backend, so no ownership transfer can cover it. No-op without an
-            // async compute queue. See VulkanQueueSelection.h.
-            const VulkanQueueSelection::CrossQueueBufferSharing crossQueueSharing;
-            crossQueueSharing.ApplyTo(bufferInfo);
-
-            VmaAllocationCreateInfo allocInfo{};
-            allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
-            // Persistently mapped, sequential-write: the CPU writes root
-            // structs directly into GPU-visible memory. DEVICE_LOCAL is
-            // preferred (ReBAR/UMA — the ADR 0010 driver floor makes this the
-            // expected placement); VMA falls back to plain host-visible when
-            // the BAR window can't take it, which is slower but correct.
-            allocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
-                              VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
-            allocInfo.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-
-            VmaAllocationInfo resultInfo{};
-            const VkResult result = TrackedVmaCreateBuffer(device->GetAllocator(), &bufferInfo, &allocInfo,
-                                                           &slot.Buffer, &slot.Allocation, &resultInfo);
-            if (result != VK_SUCCESS)
+            if (!slot.Create(*device, kSlotCapacityBytes, 256))
             {
-                OLO_CORE_ERROR("VulkanFrameArena: vmaCreateBuffer failed (VkResult {}) — releasing partial slots",
-                               static_cast<int>(result));
                 ReleaseBuffers();
                 return false;
             }
-            slot.Mapped = resultInfo.pMappedData;
-
-            VkBufferDeviceAddressInfo addressInfo{};
-            addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-            addressInfo.buffer = slot.Buffer;
-            slot.BaseAddress = vkGetBufferDeviceAddress(device->GetDevice(), &addressInfo);
-            slot.Cursor.store(0, std::memory_order_relaxed);
-
-            // Real failure checks, not assert-only: a null mapping or a zero
-            // device address in a release build would otherwise flow into
-            // pointer arithmetic and root structs (asserts compile out).
-            if (slot.Mapped == nullptr || slot.BaseAddress == 0)
-            {
-                OLO_CORE_ERROR("VulkanFrameArena: slot came up unusable (mapped={}, address={:#x}) — releasing",
-                               slot.Mapped != nullptr, slot.BaseAddress);
-                ReleaseBuffers();
-                return false;
-            }
-
-            // AUTO + SEQUENTIAL_WRITE may land on non-coherent host-visible
-            // memory (not on the desktop ReBAR floor, but correctness must not
-            // depend on that): record whether writes need an explicit flush.
-            VkMemoryPropertyFlags memoryFlags = 0;
-            vmaGetAllocationMemoryProperties(device->GetAllocator(), slot.Allocation, &memoryFlags);
-            slot.NeedsFlush = (memoryFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0;
         }
         // Capacity: every slot (one per frame in flight). Demand: what the current slot
         // has claimed — between frames, the last frame's high-water mark.
@@ -203,20 +222,11 @@ namespace OloEngine
         OLO_CORE_ASSERT(frameSlot < kFramesInFlight, "VulkanFrameArena: frame slot out of range");
         OLO_CORE_ASSERT(CurrentVulkanWorkerContext() == nullptr,
                         "VulkanFrameArena: BeginFrame from a worker context — render thread only");
-        // Creation happens HERE, not on the first draw: a parallel region's
-        // workers allocate concurrently, and creating the buffers under one
-        // of them would race every other (#806). Both helpers are no-ops
-        // once created and log their own failures; a later Allocate /
-        // GetNullBlockAddress then degrades exactly as before (a null
-        // allocation / address 0).
-        (void)EnsureBuffers();
-        (void)EnsureNullBlock();
+        if (!EnsureBuffers() || !EnsureNullBlock())
+            AllocationFailed(0);
         const u64 priorUsed = m_Slots[m_CurrentSlot].Cursor.load(std::memory_order_relaxed);
-        // ON A NEW PEAK ONLY, at least an eighth above the last one reported. It
-        // was written every frame, which buried the log; a steady frame says
-        // nothing new, and running out has its own per-frame warning in the
-        // overflow reporter. What stays is the sizing evidence: how high the
-        // arena has climbed, and which consumer took it there.
+        // Report only a new fixed-slot peak. The consumer totals include
+        // writes to additional buffers, booked separately by the tracker.
         if (priorUsed != 0 && priorUsed > m_ReportedPeakBytes + m_ReportedPeakBytes / 8u)
         {
             m_ReportedPeakBytes = priorUsed;
@@ -232,11 +242,55 @@ namespace OloEngine
         for (auto& bytes : m_ConsumerBytes)
             bytes.store(0, std::memory_order_relaxed);
         m_CurrentSlot = frameSlot % kFramesInFlight;
-        m_Slots[m_CurrentSlot].Cursor.store(0, std::memory_order_relaxed);
+        auto& slot = m_Slots[m_CurrentSlot];
+        slot.Cursor.store(0, std::memory_order_relaxed);
+        // The fence covers the additional buffers too. Free them here so a
+        // single large frame does not permanently resize every slot.
+        for (const auto& extra : slot.Extra)
+            TrackedVmaDestroyBuffer(VulkanDevice::Get()->GetAllocator(), extra.Buffer, extra.Allocation);
+        slot.Extra.Reset();
         ++m_FrameGeneration;
         m_AllocationsThisFrame.store(0, std::memory_order_relaxed);
-        // One line per affected frame — see the overflow reporter.
-        m_OverflowWarned.store(false, std::memory_order_relaxed);
+    }
+
+    [[noreturn]] void VulkanFrameArena::AllocationFailed(u64 sizeBytes)
+    {
+        m_OverflowCount.fetch_add(1, std::memory_order_relaxed);
+        OLO_CORE_ERROR("VulkanFrameArena: could not back {} bytes in slot {}. Aborting recording to avoid unbound root data.",
+                       sizeBytes, m_CurrentSlot);
+        throw std::runtime_error("VulkanFrameArena allocation failed");
+    }
+
+    VulkanFrameArenaAllocation VulkanFrameArena::AllocateExtra(u64 sizeBytes, u64 alignment, VulkanFrameArenaConsumer consumer)
+    {
+        // A whole upload needs one contiguous GPU address. Amortise small
+        // claims after the fixed cursor fills, including worker refills, so
+        // a long draw list never allocates one VkBuffer per draw. No worker
+        // publishes an RHI object or touches the reclaim queue here.
+        constexpr u64 pageBytes = 1024u * 1024u;
+        if (sizeBytes > m_MaxBufferSize || alignment > m_MaxBufferSize)
+            AllocationFailed(sizeBytes);
+
+        const std::scoped_lock lock(m_ExtraMutex);
+        auto& buffers = m_Slots[m_CurrentSlot].Extra;
+        u64 offset = buffers.IsEmpty() ? 0u : Align(buffers.Last().Used, alignment);
+        if (buffers.IsEmpty() || offset < buffers.Last().Used || offset > buffers.Last().Capacity ||
+            sizeBytes > buffers.Last().Capacity - offset || !IsAligned(buffers.Last().BaseAddress, alignment))
+        {
+            const RendererMemoryOwnerScope memoryOwner("VulkanFrameArena", MemoryLifetime::PerFrame);
+            auto& extra = buffers.Emplace_GetRef();
+            extra.Capacity = std::max(pageBytes, sizeBytes);
+            if (!extra.Create(*VulkanDevice::Get(), extra.Capacity, std::max<u64>(alignment, 256u)))
+            {
+                buffers.Pop();
+                AllocationFailed(sizeBytes);
+            }
+            offset = 0;
+        }
+        buffers.Last().Used = offset + sizeBytes;
+        m_AllocationsThisFrame.fetch_add(1, std::memory_order_relaxed);
+        m_ConsumerBytes[static_cast<sizet>(consumer)].fetch_add(sizeBytes, std::memory_order_relaxed);
+        return buffers.Last().Range(offset);
     }
 
     VulkanFrameArenaAllocation VulkanFrameArena::Allocate(u64 sizeBytes, u64 alignment, VulkanFrameArenaConsumer consumer)
@@ -247,9 +301,7 @@ namespace OloEngine
         // cannot wrap aligned + sizeBytes past the capacity.
         OLO_CORE_ASSERT(alignment != 0 && IsPowerOfTwo(alignment), "VulkanFrameArena: alignment must be a power of two");
         if (alignment == 0 || !IsPowerOfTwo(alignment))
-        {
-            return {};
-        }
+            AllocationFailed(sizeBytes);
         if (m_Slots[0].Buffer == VK_NULL_HANDLE)
         {
             // Lazy fallback for callers that never BeginFrame (tests). Never
@@ -259,10 +311,8 @@ namespace OloEngine
             // frame began.
             OLO_CORE_ASSERT(CurrentVulkanWorkerContext() == nullptr,
                             "VulkanFrameArena: lazy buffer creation from a worker context — BeginFrame must run first");
-            if (!EnsureBuffers())
-            {
-                return {};
-            }
+            if (CurrentVulkanWorkerContext() != nullptr || !EnsureBuffers())
+                AllocationFailed(sizeBytes);
         }
         if (sizeBytes == 0)
         {
@@ -270,6 +320,9 @@ namespace OloEngine
         }
 
         Slot& slot = m_Slots[m_CurrentSlot];
+
+        if (sizeBytes > kSlotCapacityBytes || !IsAligned(slot.BaseAddress, alignment))
+            return AllocateExtra(sizeBytes, alignment, consumer);
 
         // The shared claim (#806): one compare-exchange over the slot's
         // cursor. Two threads that read the same cursor compute the same
@@ -298,26 +351,6 @@ namespace OloEngine
                 // thread advanced it to; recompute against that.
             }
         };
-        const auto overflow = [&]()
-        {
-            const u64 total = m_OverflowCount.fetch_add(1, std::memory_order_relaxed) + 1u;
-            // Re-armed by BeginFrame, not latched for the process: an overflow
-            // that repeats every frame is a permanently wrong image, and a
-            // one-shot line made that look like a single transient hiccup
-            // (issue #1185). The cursor is READ here rather than passed in —
-            // the claim helper leaves its out-parameter untouched on failure,
-            // so the old call site reported a cursor of 0 next to a 16 MiB
-            // capacity and read as impossible.
-            if (!m_OverflowWarned.exchange(true, std::memory_order_relaxed))
-            {
-                OLO_CORE_ERROR("VulkanFrameArena: slot {} overflow ({} B requested, cursor at {} of {} B; {} dropped "
-                               "since start) — root-data allocations are being DROPPED this frame, so draws will "
-                               "sample unbound buffers",
-                               m_CurrentSlot, sizeBytes, slot.Cursor.load(std::memory_order_relaxed),
-                               kSlotCapacityBytes, total);
-            }
-            return VulkanFrameArenaAllocation{};
-        };
 
         // A RecordParallel item bumps inside its own block and refills it from
         // the shared cursor one block at a time, so the per-draw push touches
@@ -336,12 +369,12 @@ namespace OloEngine
                 worker->ArenaFrameGeneration = m_FrameGeneration;
             }
             u64 aligned = Align(block.Cursor, alignment);
-            if (block.End == 0u || aligned + sizeBytes > block.End)
+            if (aligned > block.End || sizeBytes > block.End - aligned)
             {
                 u64 blockOffset = 0;
                 if (!claimShared(kWorkerBlockBytes, std::max<u64>(alignment, 256u), blockOffset))
                 {
-                    return overflow();
+                    return AllocateExtra(sizeBytes, alignment, consumer);
                 }
                 block.Cursor = blockOffset;
                 block.End = blockOffset + kWorkerBlockBytes;
@@ -350,25 +383,17 @@ namespace OloEngine
             block.Cursor = aligned + sizeBytes;
             ++worker->ArenaAllocations;
             m_ConsumerBytes[static_cast<sizet>(consumer)].fetch_add(sizeBytes, std::memory_order_relaxed);
-            return {
-                .Cpu = static_cast<u8*>(slot.Mapped) + aligned,
-                .Gpu = slot.BaseAddress + aligned,
-                .Offset = aligned,
-            };
+            return slot.Range(aligned);
         }
 
         u64 aligned = 0;
         if (!claimShared(sizeBytes, alignment, aligned))
         {
-            return overflow();
+            return AllocateExtra(sizeBytes, alignment, consumer);
         }
         m_AllocationsThisFrame.fetch_add(1, std::memory_order_relaxed);
         m_ConsumerBytes[static_cast<sizet>(consumer)].fetch_add(sizeBytes, std::memory_order_relaxed);
-        return {
-            .Cpu = static_cast<u8*>(slot.Mapped) + aligned,
-            .Gpu = slot.BaseAddress + aligned,
-            .Offset = aligned,
-        };
+        return slot.Range(aligned);
     }
 
     void VulkanFrameArena::AddWorkerAllocations(const u64 count)
@@ -396,16 +421,10 @@ namespace OloEngine
         // Allocate() own the call. Safe to call concurrently: every caller
         // flushes only the range it claimed, and the slot fields read here
         // are creation-time constants.
-        const Slot& slot = m_Slots[m_CurrentSlot];
-        if (!slot.NeedsFlush || !allocation.IsValid())
-        {
-            return;
-        }
-        auto* device = VulkanDevice::Get();
-        if (device != nullptr)
-        {
-            vmaFlushAllocation(device->GetAllocator(), slot.Allocation, allocation.Offset, sizeBytes);
-        }
+        if (allocation.FlushAllocation != VK_NULL_HANDLE &&
+            vmaFlushAllocation(VulkanDevice::Get()->GetAllocator(), allocation.FlushAllocation,
+                               allocation.Offset, sizeBytes) != VK_SUCCESS)
+            AllocationFailed(sizeBytes);
     }
 
     VkDeviceAddress VulkanFrameArena::GetNullBlockAddress()
@@ -432,7 +451,11 @@ namespace OloEngine
             {
                 VulkanDeferredReclaim::Get().Enqueue(slot.Buffer, slot.Allocation);
             }
-            slot.Reset();
+            for (const auto& extra : slot.Extra)
+                VulkanDeferredReclaim::Get().Enqueue(extra.Buffer, extra.Allocation);
+            slot.Extra.Reset();
+            static_cast<Backing&>(slot) = {};
+            slot.Cursor.store(0, std::memory_order_relaxed);
         }
         if (m_NullBlockBuffer != VK_NULL_HANDLE || m_NullBlockAllocation != VK_NULL_HANDLE)
         {
@@ -452,15 +475,22 @@ namespace OloEngine
 
     bool VulkanFrameArena::ResolveAddress(VkDeviceAddress address, VkBuffer& buffer, u64& offset) const
     {
+        const auto resolve = [&](const Backing& backing, u64 bytes)
+        {
+            if (backing.Buffer == VK_NULL_HANDLE || address < backing.BaseAddress || address - backing.BaseAddress >= bytes)
+                return false;
+            buffer = backing.Buffer;
+            offset = address - backing.BaseAddress;
+            return true;
+        };
+        const std::scoped_lock lock(m_ExtraMutex);
         for (const Slot& slot : m_Slots)
         {
-            if (slot.Buffer != VK_NULL_HANDLE && address >= slot.BaseAddress &&
-                address < slot.BaseAddress + kSlotCapacityBytes)
-            {
-                buffer = slot.Buffer;
-                offset = address - slot.BaseAddress;
+            if (resolve(slot, kSlotCapacityBytes))
                 return true;
-            }
+            for (const auto& extra : slot.Extra)
+                if (resolve(extra, extra.Used))
+                    return true;
         }
         return false;
     }

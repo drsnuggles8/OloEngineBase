@@ -3112,7 +3112,7 @@ namespace OloEngine
             ctx.RootScratch.data(), ctx.RootScratch.size(), 16, VulkanFrameArenaConsumer::RootData);
         if (!rootAllocation.IsValid())
         {
-            return false; // arena overflow — dropped work, counted by the arena
+            return false; // No root data was supplied.
         }
 
         return PushRootDataAddress(rootAllocation.Gpu);
@@ -3840,8 +3840,7 @@ namespace OloEngine
         if (!AssembleAndPushRootData(layout, shader->GetName().c_str(), nullptr,
                                      /*commandOrderedBufferReads=*/false))
         {
-            // Arena overflow drops the dispatch. Counted by the arena, but it
-            // was invisible per-shader until now (#1171).
+            // Count root assembly failures per shader (#1171).
             census(&ComputeDispatchCensusEntry::Dropped);
             return;
         }
@@ -4967,7 +4966,7 @@ namespace OloEngine
         const auto allocation =
             VulkanFrameArena::Get().Push(data, size, 16, VulkanFrameArenaConsumer::DispatchStaging);
         if (!allocation.IsValid())
-            return false; // the arena's overflow reporter says so once per frame; the caller names itself
+            return false;
         auto& bindingState = VulkanBindingState::Get();
         // An object occupant wins over a raw address (see the root-data
         // writer), so the point's object is cleared first.
