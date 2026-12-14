@@ -46,7 +46,7 @@ namespace OloEngine
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Scene_CreateBuildBox(ulong id, string name, ref Vector3 position,
-            ref Vector3 size, ref Vector4 color, bool runtimeOwned);
+            ref Vector3 size, ref Vector4 color, bool runtimeOwned, ref Vector3 rotation);
 
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern ulong Scene_InstantiatePrefab(ulong prefabHandle, ref Vector3 translation, ref Vector3 rotation, ref Vector3 scale);

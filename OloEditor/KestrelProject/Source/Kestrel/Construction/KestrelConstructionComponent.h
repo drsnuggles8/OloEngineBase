@@ -280,6 +280,10 @@ namespace Kestrel
         u64 Revision = 0;
         OLO_SERIALIZE(Skip)
         u64 PublishedRevision = ~0ull;
+        // The piste network revision the history view was published at: a
+        // network edit can change which trail undo is possible.
+        OLO_SERIALIZE(Skip)
+        u64 PublishedNetworkRevision = ~0ull;
         OLO_SERIALIZE(Skip)
         u64 ProjectedRevision = ~0ull;
         OLO_SERIALIZE(Skip)

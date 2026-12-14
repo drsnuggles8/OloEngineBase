@@ -897,10 +897,15 @@ namespace Kestrel::Construction
             return ids;
         }
 
-        bool Undoable(const Site& site, const std::unordered_set<u64>& reliedOn, u64 id)
+        // An undo the network would refuse (a trail that is the last way out of
+        // an unbound junction) is neither picked automatically nor counted.
+        bool Undoable(const Scene& scene, const Site& site, const std::unordered_set<u64>& reliedOn, u64 id)
         {
             const Record* record = FindPresent(site, id);
-            return record && !record->EverOpened && !reliedOn.contains(id);
+            if (!record || record->EverOpened || reliedOn.contains(id))
+                return false;
+            PisteNetwork::TrailDraft network;
+            return !record->Trail.Piste || network.Remove(scene, *record).Accepted;
         }
 
         Verdict Modify(Scene& scene, const PlacementCommand& command)
@@ -921,8 +926,9 @@ namespace Kestrel::Construction
         }
 
         // Undo without a target undoes the newest entry that can still be undone:
-        // an opened record, or one another record relies on, is passed over.
-        u64 ActionTarget(const Site& site, Action action, u64 requested)
+        // an opened record, one another record relies on, or a trail the network
+        // still needs is passed over.
+        u64 ActionTarget(const Scene& scene, const Site& site, Action action, u64 requested)
         {
             if (requested)
                 return requested;
@@ -931,7 +937,7 @@ namespace Kestrel::Construction
                 const auto reliedOn = ReliedOn(site);
                 for (i32 i = site.Undo.Num() - 1; i >= 0; --i)
                 {
-                    if (Undoable(site, reliedOn, site.Undo[i]))
+                    if (Undoable(scene, site, reliedOn, site.Undo[i]))
                         return site.Undo[i];
                 }
                 return 0;
@@ -948,7 +954,7 @@ namespace Kestrel::Construction
                 return verdict;
             if (action != Action::Close && MonthClosePending(scene))
                 return Verdict::Refuse(std::string(kMonthClosePending));
-            const u64 id = ActionTarget(*site, action, command.Id);
+            const u64 id = ActionTarget(scene, *site, action, command.Id);
             if (action == Action::Redo)
             {
                 const Record* record = FindRecord(*site, id);
@@ -958,7 +964,7 @@ namespace Kestrel::Construction
             }
             if (action == Action::Undo && command.Id == 0 && id == 0)
                 return Verdict::Refuse(site->Undo.IsEmpty() ? "There is no matching construction undo step."
-                                                            : "No construction step can be undone: each has opened or another relies on it.");
+                                                            : "No construction step can be undone: each has opened, another relies on it, or the piste network still needs it.");
             const Record* record = FindPresent(*site, id);
             if (!record)
                 return Verdict::Refuse(action == Action::Undo ? "There is no matching construction undo step." : "This construction is unavailable.");
@@ -1077,7 +1083,7 @@ namespace Kestrel::Construction
             if (const auto verdict = ValidateAction(scene, command, action, quote); !verdict.Accepted)
                 return verdict;
             Site& site = *FindWritable(scene);
-            const u64 id = ActionTarget(site, action, command.Id);
+            const u64 id = ActionTarget(scene, site, action, command.Id);
             if (action != Action::Open && action != Action::Close)
                 return ApplyFinancialAction(scene, site, id, action, quote);
             Record& record = *FindRecord(site, id);
@@ -1385,14 +1391,14 @@ namespace Kestrel::Construction
             ProjectTrails(scene, *site);
         }
 
-        u32 CountUndoable(const Site& site)
+        u32 CountUndoable(const Scene& scene, const Site& site)
         {
             const auto reliedOn = ReliedOn(site);
             return static_cast<u32>(std::ranges::count_if(site.Undo, [&](u64 id)
-                                                          { return Undoable(site, reliedOn, id); }));
+                                                          { return Undoable(scene, site, reliedOn, id); }));
         }
 
-        void TracePublish(const GameStateViewStore& views, u32 records, const Site& site)
+        void TracePublish(const Scene& scene, const GameStateViewStore& views, u32 records, const Site& site)
         {
             // Opt-in evidence for the same loose and packaged gameplay paths.
             static const bool trace = Env::Get("OLO_KESTREL_CONSTRUCTION_TRACE").value_or("0") == "1";
@@ -1408,7 +1414,7 @@ namespace Kestrel::Construction
                 if (resorts[row] == kBook.Resort && owners[row] == kBook.Owner && accounts[row] == static_cast<u32>(Ledger::Account::Cash))
                 {
                     OLO_INFO("[Kestrel.Construction] LedgerBalances cash={} records={} undo={} undoable={} redo={}", balances[row], records,
-                             site.Undo.Num(), CountUndoable(site), site.Redo.Num());
+                             site.Undo.Num(), CountUndoable(scene, site), site.Redo.Num());
                     return;
                 }
             }
@@ -1420,7 +1426,10 @@ namespace Kestrel::Construction
             if (!site)
                 return;
             auto& views = scene.GetGameState().Views;
-            if (site->Revision == site->PublishedRevision && views.GetVersion(kHistoryView) != 0)
+            // A network edit alone can change which trail undo is possible.
+            const u64 network = PisteNetwork::RevisionOf(scene);
+            if (site->Revision == site->PublishedRevision && network == site->PublishedNetworkRevision &&
+                views.GetVersion(kHistoryView) != 0)
                 return;
             const auto count = static_cast<u32>(std::ranges::count_if(site->Records, &Record::Present));
             auto records = views.BeginPublish(kRecordsView, count);
@@ -1454,13 +1463,14 @@ namespace Kestrel::Construction
                 ++row;
             }
             history.Column<u32>("Undo")[0] = static_cast<u32>(site->Undo.Num());
-            history.Column<u32>("Undoable")[0] = CountUndoable(*site);
+            history.Column<u32>("Undoable")[0] = CountUndoable(scene, *site);
             history.Column<u32>("Redo")[0] = static_cast<u32>(site->Redo.Num());
             // The book this site's construction pays from and posts to.
             book.Column<u64>(Ledger::kColumnResort)[0] = kBook.Resort;
             book.Column<u64>(Ledger::kColumnOwner)[0] = kBook.Owner;
-            TracePublish(views, count, *site);
+            TracePublish(scene, views, count, *site);
             site->PublishedRevision = site->Revision;
+            site->PublishedNetworkRevision = network;
         }
 
         void AddAction(GameModuleRegistry& registry, std::string_view name, Action action)

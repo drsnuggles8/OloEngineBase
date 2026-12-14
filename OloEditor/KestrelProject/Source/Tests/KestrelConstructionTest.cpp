@@ -36,6 +36,7 @@
 #include <optional>
 #include <initializer_list>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1079,6 +1080,22 @@ namespace Kestrel::Tests
         Input::OnKeyAction(Key::Enter, true);
         Input::OnKeyAction(Key::Enter, false);
         run("CheckTrailText");
+        Input::EndScriptTick();
+        Input::Update();
+        Input::Update();
+
+        // PR #2034 review: an open name field keeps its text when the pointer
+        // leaves the viewport between ticks.
+        Input::OnKeyAction(Key::F2, true);
+        Input::OnKeyAction(Key::F2, false);
+        run("OpenTrailName");
+        Input::EndScriptTick();
+        Input::Update();
+        for (const char c : std::string_view("Ridge"))
+            Input::OnCharTyped(static_cast<u32>(c));
+        Input::OnKeyAction(Key::Enter, true);
+        Input::OnKeyAction(Key::Enter, false);
+        run("FinishTrailNameOffViewport");
         Input::EndScriptTick();
         Input::Update();
         Input::Update();

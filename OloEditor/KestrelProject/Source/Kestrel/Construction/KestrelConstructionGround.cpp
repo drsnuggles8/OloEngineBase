@@ -971,6 +971,12 @@ namespace Kestrel::Construction
             const glm::vec2 stepX = parcel.StepX * scale;
             const glm::vec2 stepZ = parcel.StepZ * scale;
             const CorridorMask::Grid grid{ parcel.Origin + 0.5f * (stepX + stepZ), stepX, stepZ, resolution, resolution };
+            // Foliage reads one texel for every root inside it (SampleSplat), so
+            // a texel the corridor touches anywhere must be excluded, not only
+            // one whose centre it covers. Widen by the centre-to-corner reach of
+            // the texel parallelogram. DistanceToEdge grows by at most
+            // 1 + |taper| per metre along a tapered edge, hence the factor.
+            const f64 corner = 0.5 * std::max(glm::length(glm::dvec2(stepX + stepZ)), glm::length(glm::dvec2(stepX - stepZ)));
             for (const Record& row : site.Records)
             {
                 if (!row.Present || !row.Trail.Piste)
@@ -979,8 +985,17 @@ namespace Kestrel::Construction
                     field.Init(0.0f, count);
                 std::array<CorridorMask::Knot, kMaxShapePoints> knots{};
                 const i32 n = row.Shape.Points.Num();
+                f64 taper = 0.0;
                 for (i32 i = 0; i < n; ++i)
+                {
                     knots[i] = { row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f };
+                    const f64 run = i ? glm::length(glm::dvec2(knots[i].Position) - glm::dvec2(knots[i - 1].Position)) : 0.0;
+                    if (run > 0.0)
+                        taper = std::max(taper, std::abs(static_cast<f64>(knots[i].HalfWidth) - knots[i - 1].HalfWidth) / run);
+                }
+                const auto pad = static_cast<f32>(corner * (1.0 + taper));
+                for (i32 i = 0; i < n; ++i)
+                    knots[i].HalfWidth += pad;
                 if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.data(), static_cast<sizet>(n) }))
                     return Verdict::Refuse("Invalid trail projection.");
             }

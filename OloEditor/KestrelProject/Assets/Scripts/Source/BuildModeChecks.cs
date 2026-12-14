@@ -371,6 +371,29 @@ namespace Kestrel
             Require(sketch.Refusal == null, "an edited sketch gets its own fresh verdict");
         }
 
+        private static TrailTool s_NamingSketch;
+
+        // Two ticks: F2 opens the field over the viewport, then the pointer
+        // leaves it while the name is typed and confirmed.
+        public static void OpenTrailName()
+        {
+            s_NamingSketch = new TrailTool();
+            s_NamingSketch.Start();
+            var request = new BuildRequest(id => CommandStatus.Queued, id => null);
+            s_NamingSketch.Update(null, false, true, request);
+            Require(s_NamingSketch.Naming, "F2 over the viewport opens the name field");
+        }
+
+        public static void FinishTrailNameOffViewport()
+        {
+            var request = new BuildRequest(id => CommandStatus.Queued, id => null);
+            string status = s_NamingSketch.Update(null, false, false, request);
+            Require(!s_NamingSketch.Naming && status == "Ridge",
+                    $"an open name field consumes text and Enter off the viewport, got '{status}'");
+            s_NamingSketch.Cancel();
+            s_NamingSketch = null;
+        }
+
         public static void SubmitTrail()
         {
             var sketch = new TrailTool();

@@ -217,7 +217,45 @@ namespace Kestrel::Tests
         EXPECT_TRUE(C::IsForestCleared(*m_Scene, world(100.5f, 104.5f)));
         EXPECT_EQ(weights[104 * 256 + 100], 255);
         EXPECT_FALSE(C::IsForestCleared(*m_Scene, world(100.5f, 105.5f)));
-        EXPECT_EQ(weights[105 * 256 + 100], 0);
+        // The mask covers texel footprints: half width 5.3 m plus the 1.38 m
+        // centre-to-corner reach of this sheared texel. Row 105's centre is
+        // 6.10 m out (7.27 m with orthogonal axes), row 106's 7.21 m.
+        EXPECT_EQ(weights[105 * 256 + 100], 255);
+        EXPECT_EQ(weights[106 * 256 + 100], 0);
+    }
+
+    // PR #2034 review: foliage applies one texel to every root inside it, so a
+    // root the corridor covers must never read a texel whose centre it misses.
+    TEST_F(KestrelTrails, EveryClearedRootReadsAFullyExcludedTexel)
+    {
+        const auto& site = SetupConstructionSite(*m_Scene);
+        auto run = DrawRun(*m_Scene);
+        run.Count = 3;
+        run.Points = { Trails::Point{ 4000, 10020 }, { 12000, 10020 }, { 18000, 12000 } };
+        run.WidthsCm = { 600, 600, 1400 };
+        run.QuotedCost = C::GetTrailPreview(*m_Scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        TArray<u8> weights;
+        ASSERT_TRUE(C::BuildTrailExclusion(*m_Scene, site, 256, weights));
+        ASSERT_EQ(weights.Num(), 256 * 256);
+        // A 3 m half width around z = 100.2 covers z = 103.1; the texel row
+        // holding it has its centre at 103.5, outside the corridor.
+        ASSERT_TRUE(C::IsForestCleared(*m_Scene, { 100.5f, 103.1f }));
+        EXPECT_EQ(weights[103 * 256 + 100], 255);
+        i32 checked = 0;
+        for (f32 x = 30.05f; x < 200.0f; x += 2.3f)
+        {
+            for (f32 z = 94.05f; z < 130.0f; z += 0.1f)
+            {
+                if (!C::IsForestCleared(*m_Scene, { x, z }))
+                    continue;
+                ++checked;
+                const auto texel = static_cast<i32>(z) * 256 + static_cast<i32>(x);
+                ASSERT_EQ(weights[texel], 255) << "root (" << x << ", " << z << ") is cleared but its texel is not";
+            }
+        }
+        EXPECT_GT(checked, 1000);
+        EXPECT_EQ(weights[110 * 256 + 60], 0) << "the padding stays within a texel of the corridor";
     }
 
     TEST_F(KestrelTrails, SupportingAnExistingPisteCannotInvalidateItsProfile)
@@ -347,8 +385,21 @@ namespace Kestrel::Tests
         feeder.Name[0] = 'B';
         feeder.QuotedCost = C::GetTrailPreview(*m_Scene, feeder).Cost;
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, feeder));
+        const auto undoable = [&]
+        {
+            const auto values = m_Scene->GetGameState().Views.GetColumn<u32>(C::kHistoryView, "Undoable");
+            return values.empty() ? ~0u : values[0];
+        };
+        EXPECT_EQ(undoable(), 1u) << "the feeder can go while the free corridor still feeds the junction";
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Segment }));
         ExpectRefusal(*m_Scene, C::kUndo, 2, "last way");
+
+        // PR #2034 review: a network-only edit refreshes the count, and an
+        // automatic undo passes over the feeder the network still needs.
+        EXPECT_EQ(undoable(), 0u);
+        const auto automatic = Submit(*m_Scene, C::kUndo, C::ObjectCommand{});
+        EXPECT_FALSE(automatic.Accepted);
+        EXPECT_NE(automatic.Reason.find("piste network still needs it"), std::string::npos) << automatic.Reason;
     }
 
     TEST_F(KestrelTrails, RegionalRulesAssessTheSameThirtyPercentDescentDifferently)

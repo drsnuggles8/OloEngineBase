@@ -304,12 +304,13 @@ namespace OloEngine
     }
 
     static u64 Scene_CreateBuildBox(u64 id, MonoString* name, const glm::vec3* position,
-                                    const glm::vec3* size, const glm::vec4* color, bool runtimeOwned)
+                                    const glm::vec3* size, const glm::vec4* color, bool runtimeOwned,
+                                    const glm::vec3* rotation)
     {
         if (auto* scene = ScriptEngine::GetSceneContext())
         {
             const auto label = name ? Utils::MonoStringToString(name) : std::string{};
-            return scene->ScriptCreateBuildBox(UUID(id), label, *position, *size, *color, runtimeOwned);
+            return scene->ScriptCreateBuildBox(UUID(id), label, *position, *size, *color, runtimeOwned, *rotation);
         }
         return 0;
     }

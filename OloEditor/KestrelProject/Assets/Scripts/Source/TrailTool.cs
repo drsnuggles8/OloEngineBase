@@ -309,8 +309,10 @@ namespace Kestrel
                 m_Input = "";
             if (Naming)
             {
-                if (active)
-                    EditName();
+                // The viewport only gates starting an edit. Once the field is
+                // open it owns typed text wherever the pointer is, or the
+                // tick drops characters, Enter and Escape.
+                EditName();
                 return Naming ? $"Piste name   {m_Input}_     Enter to save   Esc to keep {m_Name}" : m_Name;
             }
             if (m_Problem != null)
@@ -409,9 +411,10 @@ namespace Kestrel
                 return; // a previous request could not be queued
             if (index == m_Ghosts.Count || !m_Ghosts[index].Box.IsValid)
             {
-                // CreateBuildBox queues the spawn. The returned ID is live to
-                // scripts immediately, but has no transform until the drain.
-                var box = Scene.CreateBuildBox("Trail preview", position, size, color, runtimeOwned: true);
+                // CreateBuildBox queues the spawn with its full pose. The
+                // returned ID is live to scripts immediately, but has no
+                // transform until the drain.
+                var box = Scene.CreateBuildBox("Trail preview", position, size, color, runtimeOwned: true, rotation: rotation);
                 if (box != null)
                 {
                     if (index == m_Ghosts.Count)
