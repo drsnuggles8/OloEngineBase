@@ -55,68 +55,92 @@ export const register: Register = on => {
   // Record runs and visual checks; gate PR creation on the record.
   on('tool.call', async ($, e, next) => {
     const command = e.tool === 'Bash' || e.tool === 'PowerShell' ? e.command : ''
-
-    if (command.length > 0) {
-      const refusal = await prGate($, command)
-      if (refusal !== undefined) {
-        $.ui.toast('olo-evidence: the PR is not backed by the record yet', { timeoutMs: 8000 })
-        return { deny: refusal }
-      }
-    }
-
-    const invocations = command.length > 0 ? parseInvocations(command) : []
-    const redirect = invocations.length > 0 ? redirectTarget(command) : null
-    if (redirect !== null) {
-      // The new run is about to overwrite this log: earlier runs judged from it keep the
-      // outcome it holds NOW, or they would be judged by the new run's output.
-      await settle($, () => freezeRunsOn($, redirect))
+    const refusal = await beforeCall($, command)
+    if (refusal !== undefined) {
+      return { deny: refusal }
     }
 
     const ran = await next(e)
     if (ran.deny !== undefined) {
       return ran
     }
-
-    // Recording is best effort and must never fail the call it records: the tool has run.
-    await settle($, async () => {
-      if (MOVES_HEAD.test(command)) {
-        identityCache = undefined
-      }
-      const visual = visualFrom(e.tool, { file_path: e.tool === 'Read' ? e.file_path : undefined, command })
-      if (visual !== null && ran.isError !== true) {
-        await record($, ledger => ({
-          ...ledger,
-          visuals: [...ledger.visuals, { at: 0, kind: visual, what: e.tool === 'Read' ? e.file_path : command.slice(0, 200) }].slice(-KEEP_VISUALS),
-        }))
-      }
-      if (invocations.length > 0) {
-        const text = typeof ran.text === 'string' ? ran.text : ''
-        const logPath = backgroundOutputPath(text) ?? redirect
-        await record($, ledger => ({
-          ...ledger,
-          runs: [
-            ...ledger.runs,
-            ...invocations.map(
-              (inv, i): EvidenceRun => ({
-                id: `${e.tool_use_id}-${i}`,
-                at: 0,
-                kind: inv.kind,
-                command: command.slice(0, 300),
-                config: inv.config,
-                scope: inv.scope,
-                logPath,
-                captured: carriesResult(inv.kind, text) ? outcomeOf(inv.kind, text) : null,
-              }),
-            ),
-          ].slice(-KEEP_RUNS),
-        }))
-      }
-    })
+    const call: RecordedCall = { tool: e.tool, command, filePath: e.tool === 'Read' ? e.file_path : undefined, toolUseId: e.tool_use_id }
+    await afterCall($, call, { text: typeof ran.text === 'string' ? ran.text : '', isError: ran.isError === true })
     return ran
   })
     // Only the gate runs before next(e); if it throws, the call goes ahead (fail open), and
     // where next was already called, next(e) replays its result without running anything twice.
     .catch(($, e, next) => next(e))
+}
+
+/** One tool call as the ledger records it. The Codex adapter (`../../codex/`) builds the same shape from Codex's hook input. */
+export type RecordedCall = { tool: string; command: string; filePath?: string; toolUseId: string }
+
+/**
+ * Before a tool call runs: the PR gate's refusal, if any; otherwise freezes earlier runs whose
+ * log this command is about to overwrite. Claude Code's hook above and the Codex adapter's
+ * PreToolUse both call it.
+ */
+export async function beforeCall($: EngineInterface, command: string): Promise<string | undefined> {
+  if (command.length > 0) {
+    const refusal = await prGate($, command)
+    if (refusal !== undefined) {
+      $.ui.toast('olo-evidence: the PR is not backed by the record yet', { timeoutMs: 8000 })
+      return refusal
+    }
+  }
+
+  const redirect = command.length > 0 && parseInvocations(command).length > 0 ? redirectTarget(command) : null
+  if (redirect !== null) {
+    // The new run is about to overwrite this log: earlier runs judged from it keep the
+    // outcome it holds NOW, or they would be judged by the new run's output.
+    await settle($, () => freezeRunsOn($, redirect))
+  }
+  return undefined
+}
+
+/**
+ * After a tool call ran (and was not refused): records its builds, test runs and visual checks.
+ * Claude Code's hook above and the Codex adapter's PostToolUse both call it. Best effort: it
+ * never throws, because the tool has already run.
+ */
+export async function afterCall($: EngineInterface, call: RecordedCall, ran: { text: string; isError: boolean }): Promise<void> {
+  const { command } = call
+  const invocations = command.length > 0 ? parseInvocations(command) : []
+  const redirect = invocations.length > 0 ? redirectTarget(command) : null
+  await settle($, async () => {
+    if (MOVES_HEAD.test(command)) {
+      identityCache = undefined
+    }
+    const visual = visualFrom(call.tool, { file_path: call.filePath, command })
+    if (visual !== null && !ran.isError) {
+      await record($, ledger => ({
+        ...ledger,
+        visuals: [...ledger.visuals, { at: 0, kind: visual, what: call.tool === 'Read' ? (call.filePath ?? '') : command.slice(0, 200) }].slice(-KEEP_VISUALS),
+      }))
+    }
+    if (invocations.length > 0) {
+      const logPath = backgroundOutputPath(ran.text) ?? redirect
+      await record($, ledger => ({
+        ...ledger,
+        runs: [
+          ...ledger.runs,
+          ...invocations.map(
+            (inv, i): EvidenceRun => ({
+              id: `${call.toolUseId}-${i}`,
+              at: 0,
+              kind: inv.kind,
+              command: command.slice(0, 300),
+              config: inv.config,
+              scope: inv.scope,
+              logPath,
+              captured: carriesResult(inv.kind, ran.text) ? outcomeOf(inv.kind, ran.text) : null,
+            }),
+          ),
+        ].slice(-KEEP_RUNS),
+      }))
+    }
+  })
 }
 
 /** Runs best-effort work; a failure is swallowed so the tool call it rides on is unaffected. */
