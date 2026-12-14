@@ -98,7 +98,8 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   (`OLO_CODEX_STATE_DIR` overrides it). Each sits behind a directory lock that names its owner
   process, because parallel tool calls run parallel hook processes. A mod takes the lock only when
   it uses its store. A lock held for 20 s makes the step that needed it fail, and the context says
-  so. A lock whose owner process has exited (a hook Codex killed) is taken over at once.
+  so. A lock whose owner process has exited (a hook Codex killed), or whose pid now belongs to a
+  process that started at another time, is taken over at once; a live owner's never is.
 
 ## Changing it
 

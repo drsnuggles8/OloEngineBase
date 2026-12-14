@@ -5,7 +5,7 @@
 // between calls here; what must survive (the evidence ledger, the audit log, the throttles)
 // lives in `$.store`, which this shim keeps in a JSON file per mod.
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -113,11 +113,9 @@ function killTree(pid: number | undefined): void {
 const LOCK_WAIT_MS = 20_000
 const LOCK_STALE_MS = 15 * 60_000
 // A takeover marker with no readable owner yet (none, or an empty file), older than 5 s, belongs
-// to a taker killed before its owner write finished. One with an owner is stale when that process
-// is gone, and in any case after 10 s, because a killed taker's pid can be reused at once on
-// Windows; a takeover takes milliseconds, and both stay well inside the 20 s wait.
+// to a taker killed before its owner write finished. One with an owner is stale exactly when that
+// owner is gone, a reused pid included (see ownerState).
 const TAKEOVER_STALE_MS = 5_000
-const TAKEOVER_MAX_MS = 10_000
 
 /** The lock's owner token, or undefined while the lock is being taken (no owner file yet). */
 function ownerOf(lockDir: string): string | undefined {
@@ -137,19 +135,22 @@ function ownerOf(lockDir: string): string | undefined {
  */
 export function takeOver(lockDir: string, staleOwner: string | undefined): boolean {
   const marker = `${lockDir}.takeover`
-  const mine = `${process.pid}-${Math.random().toString(36).slice(2)}`
+  const mine = newToken()
   try {
     mkdirSync(marker)
     writeFileSync(join(marker, 'owner'), mine, 'utf8')
   } catch {
-    // Another process holds the marker. It is stale when that process is gone, or with no readable
-    // owner after 5 s, and in any case after 10 s. A live taker acts only after re-checking that
-    // the marker is still its own.
+    // Another process holds the marker; see below for when it is stale. A live taker still acts
+    // only after re-checking that the marker is its own.
     try {
       const holder = ownerOf(marker)
       const age = Date.now() - statSync(marker).mtimeMs
+      // Gone (or a reused pid): stale at once. Alive: never, however slow, so a taker cannot
+      // lose its marker mid-takeover. Unknown (no readable owner yet, or no start time to
+      // check): by age, 5 s without an owner, otherwise the lock's own 15 min.
+      const state = ownerState(holder)
       const readable = holder !== undefined && /^\d+-/.test(holder)
-      if (readable ? ownerGone(holder) || age > TAKEOVER_MAX_MS : age > TAKEOVER_STALE_MS) {
+      if (state === 'gone' || (state === 'unknown' && age > (readable ? LOCK_STALE_MS : TAKEOVER_STALE_MS))) {
         rmSync(marker, { recursive: true, force: true })
       }
     } catch {
@@ -180,21 +181,75 @@ export function takeOver(lockDir: string, staleOwner: string | undefined): boole
   }
 }
 
-/** The owner process (from its token `<pid>-<random>`) no longer runs. */
-function ownerGone(owner: string | undefined): boolean {
-  if (owner === undefined) {
-    return false // No owner file yet: it is being taken right now.
+/**
+ * A lock or marker owner token: `<pid>-<process start, ms since the epoch>-<random>`. The start
+ * time tells a reused pid (Windows hands a killed process's pid out again at once) from the
+ * owner itself.
+ */
+export function newToken(): string {
+  return `${process.pid}-${Math.round(Date.now() - process.uptime() * 1000)}-${Math.random().toString(36).slice(2)}`
+}
+
+/** When process `pid` started (ms since the epoch), or undefined when it cannot be told. */
+export function processStartMs(pid: number): number | undefined {
+  try {
+    if (process.platform === 'win32') {
+      const r = spawnSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`],
+        { encoding: 'utf8', timeout: 15_000, windowsHide: true },
+      )
+      const at = Date.parse(r.stdout.trim())
+      return r.status === 0 && Number.isFinite(at) ? at : undefined
+    }
+    // Linux: field 22 of /proc/<pid>/stat is the start in clock ticks after boot (100 a second).
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    const ticks = Number(fields[19])
+    const boot = Number(/^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'))?.[1])
+    return Number.isFinite(ticks) && Number.isFinite(boot) ? boot * 1000 + ticks * 10 : undefined
+  } catch {
+    return undefined
   }
-  const pid = Number.parseInt(owner.split('-')[0] ?? '', 10)
+}
+
+const START_TOLERANCE_MS = 5_000
+// Whether a token's recorded start matches its pid's process. It cannot change while that process
+// lives, and reading it can spawn PowerShell, so it is read once per token, not on every poll.
+const startMatches = new Map<string, boolean | undefined>()
+
+/**
+ * Whether the owner a token names is gone: its pid runs no process, or a process that started at
+ * another time (the pid was reused). 'unknown' when the token is unreadable, or the start time
+ * cannot be read; the caller then falls back to age.
+ */
+export function ownerState(owner: string | undefined): 'alive' | 'gone' | 'unknown' {
+  const [pidText, startText] = (owner ?? '').split('-')
+  const pid = Number.parseInt(pidText ?? '', 10)
   if (!Number.isInteger(pid) || pid <= 0) {
-    return false
+    return 'unknown'
   }
   try {
     process.kill(pid, 0)
-    return false
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH'
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? 'gone' : 'unknown'
   }
+  const recorded = Number(startText)
+  if (!Number.isFinite(recorded) || recorded <= 1e12) {
+    return 'unknown' // A token without a start time: cannot tell a reused pid.
+  }
+  const key = owner ?? ''
+  if (!startMatches.has(key)) {
+    const actual = processStartMs(pid)
+    startMatches.set(key, actual === undefined ? undefined : Math.abs(actual - recorded) <= START_TOLERANCE_MS)
+  }
+  const matches = startMatches.get(key)
+  return matches === undefined ? 'unknown' : matches ? 'alive' : 'gone'
+}
+
+/** The owner process no longer runs (or its pid now belongs to another process). */
+function ownerGone(owner: string | undefined): boolean {
+  return ownerState(owner) === 'gone'
 }
 
 /**
@@ -242,7 +297,7 @@ export class FileStore {
     }
     const lockDir = `${this.file}.lock`
     mkdirSync(dirname(this.file), { recursive: true })
-    const token = `${process.pid}-${Math.random().toString(36).slice(2)}`
+    const token = newToken()
     const deadline = Date.now() + this.waitMs
     for (;;) {
       let created = false

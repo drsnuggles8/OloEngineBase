@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
 import { buildLockFallback, commandOf, type Deps, appendsToLog, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
-import { FileStore, type RunOptions, type RunResult, takeOver } from '../engine.ts'
+import { FileStore, newToken, ownerState, type RunOptions, type RunResult, takeOver } from '../engine.ts'
 import { adapterEntries, type HooksFile, mergeHooks, unsafePath } from '../install.mts'
 import { parsePatch } from '../patch.ts'
 
@@ -371,23 +371,22 @@ test('a takeover held by a killed taker makes acquire wait and give up, not spin
   store.release()
 })
 
-test('a takeover marker is stale when its taker is gone, has no readable owner after 5 s, or is 10 s old', () => {
+test('a takeover marker is stale when its taker is gone or its pid reused, never while it lives', () => {
   const { base } = setup()
   const lockDir = join(base, 'state', 'm.json.lock')
   mkdirSync(lockDir, { recursive: true })
   writeFileSync(join(lockDir, 'owner'), '999999-stale')
   const marker = `${lockDir}.takeover`
-  // A live taker (this process) that has held the marker for 3 s keeps it.
+  // A live taker (this process, its real start time) keeps the marker however long it takes.
   mkdirSync(marker)
-  writeFileSync(join(marker, 'owner'), `${process.pid}-slow`)
-  const three = new Date(Date.now() - 3_000)
-  utimesSync(marker, three, three)
+  writeFileSync(join(marker, 'owner'), newToken())
+  const minute = new Date(Date.now() - 60_000)
+  utimesSync(marker, minute, minute)
   assert.equal(takeOver(lockDir, '999999-stale'), false)
   assert.equal(existsSync(marker), true)
   assert.equal(existsSync(lockDir), true)
-  // But not past 10 s: its pid may already belong to another process.
-  const eleven = new Date(Date.now() - 11_000)
-  utimesSync(marker, eleven, eleven)
+  // The same pid with another start time is a reused pid: the taker is gone, the marker stale.
+  writeFileSync(join(marker, 'owner'), `${process.pid}-${Math.round(Date.now() - process.uptime() * 1000) - 3_600_000}-reused`)
   assert.equal(takeOver(lockDir, '999999-stale'), false)
   assert.equal(existsSync(marker), false)
   // An empty owner file (killed between open and write) counts as none: stale after 5 s.
@@ -404,6 +403,13 @@ test('a takeover marker is stale when its taker is gone, has no readable owner a
   assert.equal(existsSync(marker), false)
   assert.equal(takeOver(lockDir, '999999-stale'), true)
   assert.equal(existsSync(lockDir), false)
+})
+
+test("a token names its process: this one is alive, a reused pid is gone", () => {
+  assert.equal(ownerState(newToken()), 'alive')
+  assert.equal(ownerState(`${process.pid}-${Math.round(Date.now() - process.uptime() * 1000) - 3_600_000}-x`), 'gone')
+  assert.equal(ownerState(`${spawnSync(process.execPath, ['-e', '']).pid}-1700000000000-x`), 'gone')
+  assert.equal(ownerState(''), 'unknown')
 })
 
 test('a lock is released only by its owner', async () => {
