@@ -244,7 +244,7 @@ namespace Kestrel.UI
 
         private void HandleSpeedInput()
         {
-            bool enabled = m_View.ClockAvailable && !(m_BuildMode?.NamingTrail ?? false);
+            bool enabled = m_View.ClockAvailable && !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false);
             // "Just pressed" is relative to this script's previous tick, so a tap
             // that starts and ends between two simulation steps still counts once.
             if (enabled && Input.IsKeyJustPressed(KeyCode.Space))
@@ -327,7 +327,7 @@ namespace Kestrel.UI
                 m_ShowDetail = !m_ShowDetail;
 
             // N opens what the newest notification is about, without the mouse.
-            int keyed = !(m_BuildMode?.NamingTrail ?? false) && Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
+            int keyed = !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
             for (int i = 0; i < FeedRows; ++i)
             {
                 if ((!m_FeedClicks[i].Poll() && i != keyed) || i >= m_Feed.Visible.Count)

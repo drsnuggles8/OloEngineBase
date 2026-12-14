@@ -356,8 +356,10 @@ namespace Kestrel
             sketch.Place(new Vector3(30, 0, 100), 0, false);
             sketch.Place(new Vector3(130, 0, 100), 0, false);
             var request = new BuildRequest(id => CommandStatus.Refused, id => "Payment failed");
+            Require(sketch.WantsKeyboard, "F2 owns the tick before the HUD can process shortcuts");
             Require(sketch.Update(null, false, true, request) == "baaB" && !sketch.Naming && !request.IsPending,
                     "F2 consumes the first batch and Enter confirms only the name");
+            Require(sketch.WantsKeyboard, "the F2 batch still owns the tick after Enter closes the field");
             request.Track(new CommandReceipt(7, null), "Bought");
             sketch.TrackSubmission(request);
             Require(request.Poll(), "the submitted request finished");

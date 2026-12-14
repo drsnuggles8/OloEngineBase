@@ -67,6 +67,7 @@ namespace Kestrel
         internal string EditRefusal { get; private set; }
         public bool Active { get; private set; }
         public bool Naming => m_Input != null;
+        internal bool WantsKeyboard => Naming || (Active && Input.IsKeyJustPressed(KeyCode.F2));
         private Point Selected => m_Selected >= 0 ? m_Line[m_Selected] : null;
 
         public void Start()

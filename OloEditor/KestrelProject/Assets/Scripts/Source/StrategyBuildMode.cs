@@ -62,7 +62,10 @@ namespace Kestrel
 
         /// <summary>True when a map click places a building, lift or trail point.</summary>
         public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Lifts.IsActive;
-        internal bool NamingTrail => m_Trail.Naming;
+        private bool m_NameInputAtStart;
+        // The HUD may poll either side of our update. Keep ownership on
+        // the closing tick even after Enter or Escape clears the field.
+        internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard;
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
 
@@ -218,6 +221,7 @@ namespace Kestrel
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = IsToolActive;
+            m_NameInputAtStart = m_Trail.WantsKeyboard;
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
             if (viewport.X <= 0 || viewport.Y <= 0)
@@ -232,7 +236,7 @@ namespace Kestrel
             bool confirm = overWorld && left && !m_LeftWasDown &&
                            !Input.IsMouseButtonDown(1) && !Input.IsMouseButtonDown(2);
             m_LeftWasDown = left;
-            bool naming = NamingTrail || (overViewport && m_Trail.Active && Input.IsKeyJustPressed(KeyCode.F2));
+            bool naming = m_NameInputAtStart;
             // Still sample the controls while renaming. Holding Escape into
             // the next tick should cancel the rename only, not the sketch.
             UpdateToolAndHistory(overViewport && !naming);
@@ -276,7 +280,7 @@ namespace Kestrel
                     : m_OrdinaryControls;
             }
 
-            if (!naming && !NamingTrail)
+            if (!naming && !m_Trail.Naming)
                 m_Camera.StepFromInput(this, dt, cursor, viewport);
         }
 
