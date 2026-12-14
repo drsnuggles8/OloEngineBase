@@ -15481,12 +15481,12 @@ namespace OloEngine
                         Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::FoliageWorld);
                         if (foliage.m_NeedsRebuild && terrain.m_TerrainData)
                         {
-                            foliage.m_Renderer->RequestRebuild(
+                            foliage.m_NeedsRebuild = !foliage.m_Renderer->RequestRebuild(
                                 foliage.m_Layers,
                                 *terrain.m_TerrainData,
                                 terrain.m_Material.get(),
-                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
-                            foliage.m_NeedsRebuild = false;
+                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
                         }
 
                         foliage.m_Renderer->AdvanceRebuild();
@@ -15667,8 +15667,6 @@ namespace OloEngine
                     if (auto* plants = m_Registry.try_get<FoliageComponent>(entity);
                         plants && plants->m_Enabled && !plants->m_Layers.IsEmpty() && plants->m_Renderer && !terrain.m_StreamingEnabled && terrain.m_TerrainData)
                     {
-                        if (Renderer3D::IsPrimaryViewFrame())
-                            plants->m_Renderer->PrepareCanopy(*terrain.m_TerrainData, readyTiles);
                         canopy = &plants->m_Renderer->GetCanopy();
                     }
 

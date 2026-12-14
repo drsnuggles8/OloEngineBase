@@ -256,8 +256,18 @@ namespace OloEngine::Tests
         std::vector<u8> before;
         ASSERT_NO_FATAL_FAILURE(Save("ValleyBefore", before));
         const auto neighbour = renderer.GetCanopy().Find(tiles[0]->GetTerrainData().get());
+        const auto published = renderer.GetPublishedRebuildSerial();
+        const auto oldCanopy = renderer.GetCanopy().Find(surface.m_TerrainData.get());
         ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(cuts));
+        renderer.RefuseNextCanopyUploadForTesting();
         Look(overhead, 1);
+        EXPECT_EQ(renderer.GetPublishedRebuildSerial(), published);
+        EXPECT_EQ(renderer.GetTotalInstanceCount(), initial);
+        EXPECT_EQ(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy);
+        ASSERT_TRUE(foliage.m_NeedsRebuild);
+        Look(overhead, 1);
+        EXPECT_GT(renderer.GetPublishedRebuildSerial(), published);
+        EXPECT_NE(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy);
         EXPECT_LT(renderer.GetTotalInstanceCount(), initial);
         for (const auto& tree : renderer.GetInstanceRegistry().GetRecords())
             ASSERT_FALSE(cuts[0].Contains({ tree.m_Position.x, tree.m_Position.z }));

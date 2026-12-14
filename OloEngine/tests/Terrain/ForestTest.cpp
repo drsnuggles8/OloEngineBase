@@ -36,22 +36,14 @@ namespace OloEngine::Tests
             return layer;
         }
 
-        TArray<FoliageInstanceRecord> Place(const TerrainData& field, const FoliageLayer& layer, const ForestMask& mask)
+        TArray<FoliagePlacement::Placement> Place(const TerrainData& field, const FoliageLayer& layer, const ForestMask& mask)
         {
             auto snapshot = FoliagePlacement::SnapshotMasks(nullptr, &field);
             snapshot.Forest = mask;
             TArray<FoliagePlacement::Placement> plants;
             FoliagePlacement::GenerateLayer(layer, 0, field.GetHeightData(), field.GetResolution(),
                                             snapshot, kExtent, kExtent, 1500.0f, plants);
-            TArray<FoliageInstanceRecord> trees;
-            for (const auto& plant : plants)
-            {
-                auto& tree = trees.Emplace_GetRef();
-                tree.m_Position = glm::vec3(plant.m_Row.PositionScale);
-                tree.m_Scale = plant.m_Row.PositionScale.w;
-                tree.m_Height = plant.m_Row.RotationHeight.y;
-            }
-            return trees;
+            return plants;
         }
 
         u8 Cover(const ForestImage& image, u32 x, u32 z)
@@ -75,7 +67,7 @@ namespace OloEngine::Tests
             EXPECT_EQ(Cover(horizon, 30, 30) > 0, viable);
             EXPECT_EQ(trees.Num() > 0, viable);
             for (const auto& tree : trees)
-                EXPECT_GE(glm::distance(glm::vec2(tree.m_Position.x, tree.m_Position.z), glm::vec2(64)), 16.0f);
+                EXPECT_GE(glm::distance(glm::vec2(tree.m_Row.PositionScale.x, tree.m_Row.PositionScale.z), glm::vec2(64)), 16.0f);
         };
         check(*Field(0.5f), true);
         check(*Field(0.9f), false);
@@ -93,7 +85,8 @@ namespace OloEngine::Tests
         layers.Add(Species());
         const auto bake = [&]()
         {
-            auto trees = Place(*field, layers[0], {});
+            ForestPlacements trees;
+            trees.Add(Place(*field, layers[0], {}));
             return ForestImage::FromTrees(kSize, glm::vec2(kExtent), layers, trees, field->GetForestClearings());
         };
         const auto before = bake();
@@ -109,7 +102,7 @@ namespace OloEngine::Tests
         const auto trees = Place(*field, layers[0], {});
         ASSERT_GT(trees.Num(), 500);
         for (const auto& tree : trees)
-            EXPECT_GT(std::abs(tree.m_Position.x - 64.0f), 15.0f);
+            EXPECT_GT(std::abs(tree.m_Row.PositionScale.x - 64.0f), 15.0f);
         const auto after = bake();
         const auto distant = ForestImage::FromHabitat(kSize, *field, {}, { kExtent, kExtent, 1500 }, layers, {}, field->GetForestClearings());
         u32 removed = 0;

@@ -35,6 +35,7 @@ namespace OloEngine
     class IndexBuffer;
     class Shader;
     class TerrainData;
+    class TerrainStreamer;
     class TerrainMaterial;
     class Frustum;
 
@@ -589,8 +590,9 @@ namespace OloEngine
         // Warm authored edits retain the complete published generation until
         // CPU preparation and staged uploads finish. Cold/source-height changes
         // use the synchronous path to keep roots coherent with the terrain.
-        void RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
-                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+        bool RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                            const TerrainStreamer* streamer = nullptr, bool synchronous = false);
         void AdvanceRebuild();
         [[nodiscard]] bool HasTerrainSourceChanges(const TerrainData& terrainData, const TerrainMaterial* material,
                                                    f32 worldSizeX, f32 worldSizeZ, f32 heightScale) const;
@@ -599,7 +601,11 @@ namespace OloEngine
         {
             return m_Rebuild.has_value();
         }
-        void PrepareCanopy(const TerrainData& terrain, const TArray<Ref<TerrainTile>>& tiles);
+        // One-shot negative control for publication tests.
+        void RefuseNextCanopyUploadForTesting()
+        {
+            m_RefuseCanopyUpload = true;
+        }
         [[nodiscard]] const ForestCanopy& GetCanopy() const
         {
             return m_Canopy;
@@ -1125,7 +1131,12 @@ namespace OloEngine
         // requested snapshot, so unchanged input does not cancel a running task.
         const TerrainData* m_RequestedTerrain = nullptr;
         const TerrainMaterial* m_RequestedMaterial = nullptr;
+        void GeneratePreparedInstances(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                                       const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                                       const ForestPlacements& forestRows, const FoliagePlacement::MaskSnapshot& masks);
         ForestCanopy m_Canopy;
+        bool m_RefuseCanopyUpload = false;
+        u32 m_CanopyRetryFrames = 0;
         u64 m_RequestedClearingRevision = 0;
         f32 m_CasterDistance = 0.0f;
         u64 m_RequestedHeightRevision = 0;

@@ -168,7 +168,12 @@ namespace OloEngine
         const auto prepared = PrepareLayer(registry, layerIndex, instanceCount, profile);
         if (!BeginLayerUpload(out, prepared))
             return refuse();
-        out.LayerBuffer->SetData(prepared.Words.GetData(), static_cast<u32>(prepared.Words.Num() * sizeof(u32)), 0);
+        if (!RenderCommand::TryUploadBufferSubData(out.LayerBuffer->GetRHIHandle(), 0,
+                                                   static_cast<u64>(prepared.Words.Num()) * sizeof(u32), prepared.Words.GetData()))
+        {
+            OLO_CORE_ERROR("FoliageGPUCuller: failed to upload layer {}. Using uncompacted draws for this generation.", layerIndex);
+            return refuse();
+        }
         return true;
     }
 
@@ -722,8 +727,21 @@ namespace OloEngine
         // A whole-layer rejection writes new indirect counts and leaves the
         // header from the previous dispatch. Read the commands in both cases.
         FoliageCullStateHeader header{};
-        if (view.Dispatched && !ReadStaged(view.State->GetRHIHandle(), 0, static_cast<u32>(sizeof(header)), &header))
-            return false;
+        if (view.Dispatched)
+        {
+            if (!ReadStaged(view.State->GetRHIHandle(), 0, static_cast<u32>(sizeof(header)), &header))
+                return false;
+        }
+        else
+        {
+            // The counters describe an older view, but the demand pair is
+            // cumulative until this slot grows, even across a rejected layer.
+            FoliageCullDemand demand{};
+            if (!ReadStaged(view.State->GetRHIHandle(), kFoliageCullSeededHeaderBytes, sizeof(demand), &demand))
+                return false;
+            header.ListDemand = demand.List;
+            header.MeshDemand = demand.Mesh;
+        }
 
         // The all-survivor list's count is on any part that does NOT draw the
         // mesh region (#1533); a mesh part's count is the region's.
