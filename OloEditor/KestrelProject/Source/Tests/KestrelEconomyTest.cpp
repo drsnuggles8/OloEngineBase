@@ -507,7 +507,7 @@ namespace Kestrel::Tests
             saturday->SetRenderingEnabled(false);
             july->SetRenderingEnabled(false);
 
-            StartEconomyWorld(*monday, { .StartYear = 1958, .StartMonth = 1, .StartDay = 6 });   // Monday
+            StartEconomyWorld(*monday, { .StartYear = 1958, .StartMonth = 1, .StartDay = 6 });    // Monday
             StartEconomyWorld(*saturday, { .StartYear = 1958, .StartMonth = 1, .StartDay = 11 }); // Saturday
             StartEconomyWorld(*july, { .StartYear = 1958, .StartMonth = 7, .StartDay = 12 });     // Off-season Saturday
             BuildThreeTierResort(*monday);
@@ -767,11 +767,11 @@ namespace Kestrel::Tests
 
         // Corrupt pass count at its exact byte offset -> refused before reading records.
         constexpr sizet kPassCountOffset =
-            4 + // version
+            4 +                             // version
             4 + 8 + 8 + 8 + 8 + 8 + 8 + 4 + // DistressSetting..DailyNoise
-            6 * 3 * 8 + // 6 credit arrays x 3 u64
-            8 * 5 + 4 + 4 + 4 + 4 + // CandidatesToday..SeasonBasisPoints
-            1 + 4 + 8; // Stage, ConsecutiveDistressMonths, DistressAssistanceUsed
+            6 * 3 * 8 +                     // 6 credit arrays x 3 u64
+            8 * 5 + 4 + 4 + 4 + 4 +         // CandidatesToday..SeasonBasisPoints
+            1 + 4 + 8;                      // Stage, ConsecutiveDistressMonths, DistressAssistanceUsed
         ASSERT_LT(kPassCountOffset + sizeof(u32), blockBytes.size());
         u32 recordedPasses = 0;
         std::memcpy(&recordedPasses, blockBytes.data() + kPassCountOffset, sizeof(u32));
@@ -820,43 +820,80 @@ namespace Kestrel::Tests
             EXPECT_EQ(StateDigest::Compute(*m_Scene), base);
         };
 
-        expectChanges([](KestrelEconomyComponent& c) { c.DistressSetting ^= 1u; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.NextLoanId; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.ActiveSeasonPassHolders; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.ReturningPool; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.ReturningCandidatesToday; });
-        expectChanges([](KestrelEconomyComponent& c) { c.UnpostedSeasonRevenue += 100; });
-        expectChanges([](KestrelEconomyComponent& c) { c.EvaluatedDayStart += 60; });
-        expectChanges([](KestrelEconomyComponent& c) { c.DailyNoise += 1; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.CandidateCredit[0]; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.VisitCredit[1]; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.ReturningCandidateCredit[0]; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.ReturningVisitCredit[1]; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.SeasonHolderCredit[2]; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.SeasonVisitCredit[0]; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.CandidatesToday; ++c.ChoseNotToVisitToday; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.CandidatesToday; ++c.VisitingToday; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.ReturningVisitorsToday; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.SeasonPassVisitorsToday; });
-        expectChanges([](KestrelEconomyComponent& c) { c.SnowModifierPoints += 1; });
-        expectChanges([](KestrelEconomyComponent& c) { c.WeatherModifierPoints -= 1; });
-        expectChanges([](KestrelEconomyComponent& c) { c.WeekdayBasisPoints += 100; });
-        expectChanges([](KestrelEconomyComponent& c) { c.SeasonBasisPoints += 100; });
-        expectChanges([](KestrelEconomyComponent& c) { c.Stage = E::DistressStage::Illiquid; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.ConsecutiveDistressMonths; });
-        expectChanges([](KestrelEconomyComponent& c) { c.DistressAssistanceUsed += 500; });
-        expectChanges([](KestrelEconomyComponent& c) { c.Passes[0].Price += 100; });
-        expectChanges([](KestrelEconomyComponent& c) { c.Passes[0].HasCustomPrice = !c.Passes[0].HasCustomPrice; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.Passes[0].SoldToday; });
-        expectChanges([](KestrelEconomyComponent& c) { c.Passes[0].RevenueToday += 100; });
-        expectChanges([](KestrelEconomyComponent& c) { c.Loans[0].Principal += 100; });
-        expectChanges([](KestrelEconomyComponent& c) { c.Loans[0].OriginalPrincipal += 100; });
-        expectChanges([](KestrelEconomyComponent& c) { c.Loans[0].AnnualInterestBasisPoints += 25; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.Loans[0].TermMonths; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.Loans[0].MonthsElapsed; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.Loans[0].OriginatedMonthIndex; });
-        expectChanges([](KestrelEconomyComponent& c) { ++c.Loans[0].InterestRemainder; });
-        expectChanges([](KestrelEconomyComponent& c) { c.Loans[0].DistressFacility = !c.Loans[0].DistressFacility; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.DistressSetting ^= 1u; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.NextLoanId; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.ActiveSeasonPassHolders; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.ReturningPool; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.ReturningCandidatesToday; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.UnpostedSeasonRevenue += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.EvaluatedDayStart += 60; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.DailyNoise += 1; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.CandidateCredit[0]; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.VisitCredit[1]; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.ReturningCandidateCredit[0]; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.ReturningVisitCredit[1]; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.SeasonHolderCredit[2]; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.SeasonVisitCredit[0]; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.CandidatesToday; ++c.ChoseNotToVisitToday; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.CandidatesToday; ++c.VisitingToday; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.ReturningVisitorsToday; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.SeasonPassVisitorsToday; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.SnowModifierPoints += 1; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.WeatherModifierPoints -= 1; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.WeekdayBasisPoints += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.SeasonBasisPoints += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Stage = E::DistressStage::Illiquid; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.ConsecutiveDistressMonths; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.DistressAssistanceUsed += 500; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Passes[0].Price += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Passes[0].HasCustomPrice = !c.Passes[0].HasCustomPrice; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Passes[0].SoldToday; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Passes[0].RevenueToday += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Loans[0].Principal += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Loans[0].OriginalPrincipal += 100; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Loans[0].AnnualInterestBasisPoints += 25; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Loans[0].TermMonths; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Loans[0].MonthsElapsed; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Loans[0].OriginatedMonthIndex; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.Loans[0].InterestRemainder; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { c.Loans[0].DistressFacility = !c.Loans[0].DistressFacility; });
 
         // Negative control: publisher bookkeeping and routing cache never enter the state digest.
         econ.Revision += 77;
