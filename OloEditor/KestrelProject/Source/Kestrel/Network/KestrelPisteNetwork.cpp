@@ -16,6 +16,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace Kestrel::PisteNetwork
@@ -388,9 +389,38 @@ namespace Kestrel::PisteNetwork
                                                { return record.Id == object && record.Present && record.Trail.Piste; });
         }
 
+        // A free corridor may be the only way into a built piste's start
+        // or out of its finish. Rerouting an existing edge also removes it
+        // from the old endpoints.
+        std::string_view DisconnectsTrail(const Scene& scene, Id segment)
+        {
+            const auto* network = Find(scene);
+            if (!network)
+                return {};
+            const auto& graph = network->GetGraph();
+            const auto it = graph.Segments.find(segment);
+            if (it == graph.Segments.end())
+                return {};
+            const auto attached = [&](Id node, bool incoming)
+            {
+                if (network->GetNodes().at(node).Kind != NodeKind::Junction)
+                    return false;
+                const auto& links = graph.Nodes.at(node);
+                if ((incoming ? links.Incoming : links.Outgoing).size() != 1)
+                    return false;
+                return std::ranges::any_of(incoming ? links.Outgoing : links.Incoming, [&](Id id)
+                                           { return TrailOwns(scene, ElementKind::Segment, id); });
+            };
+            if (attached(it->second.To, true) || attached(it->second.From, false))
+                return "This connection is the last way into or out of a built piste at a junction.";
+            return {};
+        }
+
         std::string_view BindingReason(const Scene& scene, const Removal& removal)
         {
-            return TrailOwns(scene, removal.Kind, removal.Key) ? kTrailOwned : std::string_view{};
+            if (TrailOwns(scene, removal.Kind, removal.Key))
+                return kTrailOwned;
+            return removal.Kind == ElementKind::Segment ? DisconnectsTrail(scene, removal.Key) : std::string_view{};
         }
 
         std::string_view BindingReason(const Scene& scene, const Node& node)
@@ -404,6 +434,8 @@ namespace Kestrel::PisteNetwork
             if (TrailOwns(scene, ElementKind::Segment, corridor.Edge.Key) || IsNamedTrail(scene, corridor.Edge.ConstructionObject) ||
                 TrailOwns(scene, ElementKind::Node, corridor.Edge.From) || TrailOwns(scene, ElementKind::Node, corridor.Edge.To))
                 return kTrailOwned;
+            if (const auto reason = DisconnectsTrail(scene, corridor.Edge.Key); !reason.empty())
+                return reason;
             return CheckBinding(scene, corridor.Edge.ConstructionObject, Construction::Kind::Trail);
         }
         std::string_view BindingReason(const Scene& scene, const Link& lift)
@@ -496,6 +528,20 @@ namespace Kestrel::PisteNetwork
                                        auto reason = std::invoke(check, existing ? *existing : empty, edit);
                                        if (reason.empty())
                                            reason = BindingReason(scene, edit);
+                                       if constexpr (std::is_same_v<T, CorridorEdit>)
+                                       {
+                                           if (reason.empty() && existing && Construction::Find(scene))
+                                           {
+                                               TArray<GeometryIssue> issues;
+                                               existing->ValidateGeometry({ edit.Edge, TArray<Sample>(edit.Samples.data(), static_cast<i32>(edit.SampleCount)) },
+                                                                          1, std::nullopt, issues);
+                                               for (const auto& issue : issues)
+                                               {
+                                                   if (issue.Reason == GeometryReason::UnjoinedIntersection && TrailOwns(scene, ElementKind::Segment, issue.Other))
+                                                       return GameCommandVerdict::Refuse("This corridor crosses a built piste without a junction.");
+                                               }
+                                           }
+                                       }
                                        return reason.empty() ? GameCommandVerdict::Accept() : GameCommandVerdict::Refuse(std::string(reason)); }, [apply](Scene& scene, const T& edit)
                                    {
                                        auto& network = Ensure(scene);

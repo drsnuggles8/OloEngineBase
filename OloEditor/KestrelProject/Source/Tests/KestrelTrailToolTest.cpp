@@ -294,6 +294,50 @@ namespace Kestrel::Tests
         EXPECT_EQ(Trails::Find(*m_Scene)->GetNodes().at(81).Kind, Trails::NodeKind::LiftStation);
     }
 
+    TEST_F(KestrelTrails, GenericEditsCannotDisconnectOrCrossAnAuthoredRoute)
+    {
+        SetupConstructionSite(*m_Scene);
+        const auto addNode = [&](Trails::Id id, i32 x, i32 z, Trails::NodeKind kind = Trails::NodeKind::Access)
+        { Apply(*m_Scene, Trails::kEditNode, Trails::Node{ id, { x, z }, kind }); };
+        const auto corridor = [&](Trails::Id id, Trails::Id from, Trails::Id to)
+        {
+            const auto& nodes = Trails::Find(*m_Scene)->GetNodes();
+            Trails::CorridorEdit edit;
+            edit.Edge = { id, from, to, 10, 60 };
+            edit.SampleCount = 2;
+            edit.Samples[0] = { nodes.at(from).Position, 0, 400 };
+            edit.Samples[1] = { nodes.at(to).Position, 0, 400 };
+            return edit;
+        };
+        addNode(10, 4000, 10000, Trails::NodeKind::Junction);
+        addNode(11, 500, 10000);
+        addNode(12, 4000, 6000);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kEditCorridor, corridor(1, 11, 10)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kEditCorridor, corridor(2, 12, 10)));
+        auto run = DrawRun(*m_Scene);
+        run.From = 10;
+        run.QuotedCost = C::GetTrailPreview(*m_Scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kRemove, Trails::Removal{ 2, Trails::ElementKind::Segment }));
+
+        addNode(40, 13000, 7000);
+        addNode(41, 13000, 13000);
+        addNode(42, 17000, 7000);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kEditCorridor, corridor(50, 40, 42)));
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto last = Submit(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Segment });
+        EXPECT_FALSE(last.Accepted);
+        EXPECT_NE(last.Reason.find("last way"), std::string::npos) << last.Reason;
+        EXPECT_FALSE(Submit(*m_Scene, Trails::kEditCorridor, corridor(1, 40, 42)).Accepted);
+        for (const auto id : { 50u, 51u })
+        {
+            const auto crossing = Submit(*m_Scene, Trails::kEditCorridor, corridor(id, 40, 41));
+            EXPECT_FALSE(crossing.Accepted);
+            EXPECT_NE(crossing.Reason.find("without a junction"), std::string::npos) << crossing.Reason;
+        }
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+    }
+
     TEST_F(KestrelTrails, RegionalRulesAssessTheSameThirtyPercentDescentDifferently)
     {
         namespace fs = std::filesystem;
