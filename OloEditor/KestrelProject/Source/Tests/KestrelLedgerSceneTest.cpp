@@ -9,6 +9,8 @@
 #include "KestrelLedgerTestSupport.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -193,6 +195,74 @@ namespace Kestrel::Tests
         EXPECT_EQ(Weather::Find(*resumed)->DayStart, command.Target);
         EXPECT_EQ(FindBook(*Find(*resumed), kValley)->ClosedThrough, january.ToIndex());
         EXPECT_EQ(CheckInvariants(*Find(*resumed)), "");
+    }
+
+    TEST_F(KestrelLedgerScene, AFailedMonthCloseRollsBackEconomyRestructuringAlertAndEmitsOnceOnRecovery)
+    {
+        constexpr LedgerMonth november{ 1949, 11 };
+        constexpr LedgerMonth december{ 1949, 12 };
+        constexpr LedgerMonth january{ 1950, 1 };
+        constexpr u64 february = 31 * kSecondsPerDay;
+        constexpr Money largeCost = 5'000'000'000'000'000'000;
+        constexpr DepreciationPolicy oneMonth{ DepreciationMethod::StraightLine, 0, 1, 0, 0 };
+
+        auto& ledger = Ensure(*m_Scene);
+        // Distressed resort book (Cash = -400 000, TotalEquity < 0) so Economy::SettleMonthClose enters Restructuring.
+        ASSERT_TRUE(Posted(OpenBook(ledger, Construction::kBook, november, 100'000)));
+        ASSERT_TRUE(Posted(RecordExpense(ledger, Construction::kBook, january, ExpenseCategory::Maintenance, 500'000)));
+        // Second book with an overflowing depreciation asset so CloseThrough fails after SettleMonthClose.
+        ASSERT_TRUE(Posted(OpenBook(ledger, kValley, november, 1'000'000)));
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, november, 1, largeCost, oneMonth)));
+        ASSERT_TRUE(Posted(RetireAsset(ledger, kValley, december, 1, 0)));
+        ASSERT_TRUE(Posted(ContributeCapital(ledger, kValley, december, largeCost)));
+        const auto repaired = ledger;
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, december, 2, largeCost, oneMonth)));
+
+        auto& economy = Economy::Ensure(*m_Scene);
+        economy.DistressSetting = 1; // Soft
+        auto& clock = Kestrel::Clock::Ensure(*m_Scene);
+        clock.DriveTimeOfDay = false;
+        clock.StepBudgetMicroseconds = 0;
+
+        auto countQueuedAlerts = [](const ClockState& state)
+        {
+            u32 count = 0;
+            for (const ClockEvent& ev : state.Queue.Events())
+            {
+                if (ev.Class == ClockEventClass::Alert)
+                    ++count;
+            }
+            return count;
+        };
+
+        const AdvanceToCommand command{ february + kSecondsPerDay, 0, 0 };
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
+        RunFrames(1, 0.0f);
+        for (int i = 0; i < 64 && clock.Pacing.Advancing; ++i)
+            RunFrames(1, 0.0f);
+
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+        EXPECT_EQ(Economy::Find(*m_Scene)->Stage, Economy::DistressStage::Healthy);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)], 0u);
+        EXPECT_EQ(countQueuedAlerts(clock.State), 0u) << "Failed month close must not leave a restructuring alert queued";
+
+        // A second failed retry must not queue an alert either.
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Kestrel::Clock::kSetSpeedCommand, SetSimulationSpeedCommand{}).Accepted);
+        RunFrames(1, 1.0f);
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+        EXPECT_EQ(countQueuedAlerts(clock.State), 0u);
+
+        // Repair the overflowing asset and advance: close succeeds and emits exactly one alert.
+        *Find(*m_Scene) = repaired;
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
+        RunFrames(1, 0.0f);
+        for (int i = 0; i < 64 && clock.Pacing.Advancing; ++i)
+            RunFrames(1, 0.0f);
+
+        EXPECT_EQ(clock.State.Now, command.Target);
+        EXPECT_EQ(Economy::Find(*m_Scene)->Stage, Economy::DistressStage::Restructuring);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)], 1u);
+        EXPECT_EQ(countQueuedAlerts(clock.State), 0u);
     }
 
     // An undepreciated asset whose policy also names a useful life saves and loads.

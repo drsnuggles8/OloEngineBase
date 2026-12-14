@@ -4,6 +4,7 @@
 
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Log.h"
@@ -1487,11 +1488,12 @@ namespace Kestrel::Ledger
                     KestrelEconomyComponent* economy = Economy::Find(scene);
                     std::optional<KestrelLedgerComponent> ledgerBefore;
                     std::optional<KestrelEconomyComponent> economyBefore;
+                    bool enteredRestructuring = false;
                     if (economy)
                     {
                         ledgerBefore = *ledger;
                         economyBefore = *economy;
-                        if (const PostingError error = Economy::SettleMonthClose(scene, month); error != PostingError::None)
+                        if (const PostingError error = Economy::SettleMonthClose(scene, month, &enteredRestructuring); error != PostingError::None)
                         {
                             *ledger = std::move(*ledgerBefore);
                             *economy = std::move(*economyBefore);
@@ -1507,6 +1509,11 @@ namespace Kestrel::Ledger
                             *economy = std::move(*economyBefore);
                         OLO_ERROR("[Kestrel.Ledger] Could not close {:04}-{:02}: {}.", month.Year, month.Month, Describe(error));
                         return false;
+                    }
+                    if (enteredRestructuring)
+                    {
+                        if (auto* clock = Clock::Find(scene))
+                            (void)Clock::RaiseAlert(clock->State, Economy::kDistressRestructuringAlertCode, static_cast<u64>(month.ToIndex()));
                     }
                 }
                 return true;

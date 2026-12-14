@@ -135,7 +135,13 @@ namespace Kestrel
         Ledger::Money UnpostedSeasonRevenue = 0;
 
         OLO_SERIALIZE(Skip)
+        i32 UnpostedSeasonRevenueMonthIndex = -1;
+
+        OLO_SERIALIZE(Skip)
         u64 EvaluatedDayStart = ~0ull;
+
+        OLO_SERIALIZE(Skip)
+        u64 SeasonPassEvaluatedDayStart = ~0ull;
 
         OLO_SERIALIZE(Skip)
         i32 DailyNoise = 0;

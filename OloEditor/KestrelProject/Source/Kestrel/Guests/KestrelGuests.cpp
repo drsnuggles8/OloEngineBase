@@ -3,6 +3,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -1110,8 +1111,12 @@ namespace Kestrel::Guests
 
         // ── Commands ────────────────────────────────────────────────────────
 
-        Verdict ValidatePrice(const Scene&, const SetDayPassPriceCommand& command)
+        Verdict ValidatePrice(const Scene& scene, const SetDayPassPriceCommand& command)
         {
+            static_assert(kMaxDayPassPrice == Economy::kMaxPassPrice, "day pass price limits stay aligned");
+            const Component* existing = Find(scene);
+            if (Economy::Find(scene) && (!existing || existing->Sources.IsEmpty()))
+                return Economy::ValidateLegacyDayPassPrice(scene, command.Price);
             return command.Price >= 0 && command.Price <= kMaxDayPassPrice
                        ? Verdict::Accept()
                        : Verdict::Refuse(std::format("A day pass costs 0 to {} minor units.", kMaxDayPassPrice));
@@ -1738,6 +1743,12 @@ namespace Kestrel::Guests
                                                     {
                                                         if (!ValidatePrice(scene, command).Accepted)
                                                             return;
+                                                        const Component* existing = Find(scene);
+                                                        if (Economy::Find(scene) && (!existing || existing->Sources.IsEmpty()))
+                                                        {
+                                                            (void)Economy::ApplyLegacyDayPassPrice(scene, command.Price);
+                                                            return;
+                                                        }
                                                         Component& guests = Ensure(scene);
                                                         guests.DayPassPrice = command.Price;
                                                         ++guests.Revision; });

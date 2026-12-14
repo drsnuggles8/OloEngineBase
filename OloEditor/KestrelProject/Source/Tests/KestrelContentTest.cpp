@@ -487,4 +487,34 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*next), nextDigest);
         EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*next), reloaded);
     }
+
+    TEST(KestrelContent, PassProductDefaultPriceMustStayWithinSaveRange)
+    {
+        auto makePassSource = [](i64 defaultPriceWhole, i64 referencePriceWhole)
+        {
+            std::vector<ContentSource> sources = ProjectSources();
+            sources.push_back({ FString("Assets/Content/ExtraPass.olocontent"),
+                                FString(std::format(
+                                    "Definitions:\n"
+                                    "  - Type: PassProduct\n"
+                                    "    Id: kestrel.pass.test_cap\n"
+                                    "    SchemaVersion: 1\n"
+                                    "    Name: Cap test pass\n"
+                                    "    Kind: Season\n"
+                                    "    DefaultPrice: {}\n"
+                                    "    ReferencePrice: {}\n"
+                                    "    ExpectedVisitsPerSeason: 10\n"
+                                    "    ElasticityBasisPoints: 1600\n",
+                                    defaultPriceWhole, referencePriceWhole)) });
+            return sources;
+        };
+
+        // Zero and the maximum command/save price (1,000,000 whole = 100,000,000 minor) remain valid.
+        EXPECT_TRUE(BuildWithModuleSchemas(makePassSource(0, 5)).Succeeded());
+        EXPECT_TRUE(BuildWithModuleSchemas(makePassSource(1'000'000, 1'000'000)).Succeeded());
+
+        // Above the save limit must be refused at content validation so saves cannot be written and rejected on load.
+        const auto overLimit = BuildWithModuleSchemas(makePassSource(1'000'001, 1'000'001));
+        EXPECT_FALSE(overLimit.Succeeded()) << "DefaultPrice 1,000,001 whole exceeds kMaxPassPrice and must fail content validation";
+    }
 } // namespace Kestrel::Tests

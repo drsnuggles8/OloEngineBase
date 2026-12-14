@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedgerTypes.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -187,7 +188,7 @@ namespace Kestrel::Content
             schema.IdPrefix = "kestrel.pass.";
             schema.Fields.Add(F::String("Name").Presentation());
             schema.Fields.Add(F::Enum("Kind", { "Day", "Season" }));
-            schema.Fields.Add(Price("DefaultPrice"));
+            schema.Fields.Add(F::Integer("DefaultPrice").Range(i64{ 0 }, Economy::kMaxPassPriceWhole).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole));
             schema.Fields.Add(F::Integer("ReferencePrice").Range(i64{ 1 }, kMaxPrice).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole));
             schema.Fields.Add(F::Integer("ExpectedVisitsPerSeason").Range(i64{ 1 }, i64{ 366 }));
             schema.Fields.Add(F::Integer("ElasticityBasisPoints").Range(i64{ 1 }, i64{ 100'000 }));

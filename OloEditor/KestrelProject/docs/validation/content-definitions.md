@@ -113,7 +113,7 @@ File: `Economy.olocontent`. Schema version 1 (#1751, [economy](../gameplay/econo
 |---|---|---|
 | `Name` | string | presentation |
 | `Kind` | enum `Day`, `Season` | single-day admission or ski-season holder pass |
-| `DefaultPrice` | integer ≥ 0 | whole currency units before player price overrides |
+| `DefaultPrice` | integer 0–1 000 000 | whole currency units before player price overrides (matches `kMaxPassPrice` ×100 in minor units) |
 | `ReferencePrice` | integer ≥ 1 | whole currency units where price utility delta is zero |
 | `ExpectedVisitsPerSeason` | integer 1–366 | expected visits represented by the product |
 | `ElasticityBasisPoints` | integer 1–100 000 | utility points ×100 lost per 100 % price increase over `ReferencePrice` |

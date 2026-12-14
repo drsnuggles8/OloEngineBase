@@ -57,8 +57,11 @@ namespace Kestrel::Economy
     inline constexpr std::string_view kLoansView = "Kestrel.Loans";
 
     inline constexpr Ledger::Money kMaxPassPrice = 100'000'000;
+    inline constexpr Ledger::Money kMaxPassPriceWhole = kMaxPassPrice / Ledger::kMinorUnitsPerWhole;
+    static_assert(kMaxPassPriceWhole * Ledger::kMinorUnitsPerWhole == kMaxPassPrice);
     inline constexpr u32 kMaxActiveLoans = 1'024;
     inline constexpr u32 kMaxPassOverrides = 256;
+    inline constexpr u64 kMaxSeasonHolders = 1'000'000;
 
     // ── Command payloads ────────────────────────────────────────────────────
 
@@ -107,6 +110,11 @@ namespace Kestrel::Economy
     [[nodiscard]] OloEngine::GameCommandVerdict ValidateSetPassPrice(const OloEngine::Scene& scene, const SetPassPriceCommand& command);
     [[nodiscard]] OloEngine::GameCommandVerdict ApplySetPassPrice(OloEngine::Scene& scene, const SetPassPriceCommand& command);
 
+    // Bridges the legacy Kestrel.SetDayPassPrice command to the primary Day pass
+    // in economy-enabled worlds without manual guest arrival overrides.
+    [[nodiscard]] OloEngine::GameCommandVerdict ValidateLegacyDayPassPrice(const OloEngine::Scene& scene, Ledger::Money price);
+    [[nodiscard]] OloEngine::GameCommandVerdict ApplyLegacyDayPassPrice(OloEngine::Scene& scene, Ledger::Money price);
+
     [[nodiscard]] OloEngine::GameCommandVerdict ValidateDrawLoan(const OloEngine::Scene& scene, const DrawLoanCommand& command);
     [[nodiscard]] OloEngine::GameCommandVerdict ApplyDrawLoan(OloEngine::Scene& scene, const DrawLoanCommand& command);
 
@@ -117,10 +125,12 @@ namespace Kestrel::Economy
     void ApplySetDistressMode(OloEngine::Scene& scene, const SetDistressModeCommand& command);
 
     // Called inside Ledger's atomic month-close gate before CloseThrough seals
-    // `closingMonth`: posts monthly loan interest, matures due loans against
-    // available cash, and updates distress stage. Returns PostingError::None or
-    // the ledger error that stopped the close.
-    [[nodiscard]] Ledger::PostingError SettleMonthClose(OloEngine::Scene& scene, Ledger::LedgerMonth closingMonth);
+    // `closingMonth`: settles queued season-pass revenue for that month, posts
+    // monthly loan interest, matures due loans against available cash, and updates
+    // distress stage. When `outEnteredRestructuring` is provided, raising the
+    // restructuring alert is deferred to the caller until CloseThrough succeeds.
+    [[nodiscard]] Ledger::PostingError SettleMonthClose(OloEngine::Scene& scene, Ledger::LedgerMonth closingMonth,
+                                                        bool* outEnteredRestructuring = nullptr);
 
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     [[nodiscard]] Clock::SceneListener ClockListener();
