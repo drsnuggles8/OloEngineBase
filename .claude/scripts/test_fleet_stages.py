@@ -128,7 +128,7 @@ class ProviderTest(unittest.TestCase):
                                                                       {"claude", "codex", "agy"})), "agy")
 
     def test_engine_work_is_engine_or_shader_paths(self):
-        self.assertTrue(st.engine_work(["docs/x.md", "OloEngine/src/OloEngine/Renderer/A.cpp"]))
+        self.assertTrue(st.engine_work(["notes/x.md", "OloEngine/src/OloEngine/Renderer/A.cpp"]))
         self.assertTrue(st.engine_work(["OloEditor/assets/shaders/X.glsl"]))
         self.assertFalse(st.engine_work([".github/workflows/video-ffmpeg.yml", "OloEditor/src/Panels/P.cpp"]))
 
