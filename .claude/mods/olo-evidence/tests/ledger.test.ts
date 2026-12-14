@@ -117,6 +117,10 @@ test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {
   expect(redirectTarget('x 2>&1 | tee -a C:/t/run.log')).toBe('C:/t/run.log')
   expect(redirectTarget('x | Tee-Object -FilePath out.txt')).toBe('out.txt')
   expect(redirectTarget('x > /dev/null 2>&1')).toBeNull()
+  // A single-quoted path is the path, not the quotes (a PowerShell or argv-quoted log).
+  expect(redirectTarget("x > 'C:/t/run.log' 2>&1")).toBe('C:/t/run.log')
+  expect(redirectTarget("bash -lc 'x > C:/t/run.log'")).toBe('C:/t/run.log')
+  expect(redirectTarget("x | Tee-Object -FilePath 'out.txt'")).toBe('out.txt')
   expect(redirectTarget('x')).toBeNull()
   expect(backgroundOutputPath('Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output')).toBe('C:\\T\\tasks\\b1.output')
 })

@@ -78,10 +78,10 @@ export function parseInvocations(command: string): Invocation[] {
 /** Where a command sends its output: the last file redirect or tee target. */
 export function redirectTarget(command: string): string | null {
   const targets: string[] = []
-  for (const m of command.matchAll(/(?:^|[^0-9&>])(?:\*|[12])?>>?\s*("?)([^\s"|;&<>]+)\1/g)) {
+  for (const m of command.matchAll(/(?:^|[^0-9&>])(?:\*|[12])?>>?\s*(["']?)([^\s"'|;&<>]+)\1/g)) {
     targets.push(m[2] ?? '')
   }
-  for (const m of command.matchAll(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+("?)([^\s"|;&<>]+)\1/gi)) {
+  for (const m of command.matchAll(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+(["']?)([^\s"'|;&<>]+)\1/gi)) {
     targets.push(m[2] ?? '')
   }
   const real = targets.filter(t => t.length > 0 && !/^(?:&\d|\/dev\/null|\$null|nul)$/i.test(t))
