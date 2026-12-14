@@ -1,4 +1,4 @@
-# KESTREL lift type definitions (issues #1843, #1743). Schema: LiftType version 3,
+# KESTREL lift type definitions (issues #1843, #1743, #1741). Schema: LiftType version 4,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#lifttype.
 #
 # The machine (#1743, OloEditor/KestrelProject/docs/gameplay/lifts.md): a carrier passes the loading point
@@ -10,6 +10,18 @@
 # rider of that skill takes. UnloadSeconds is added to the ride; PowerKilowatts is
 # the drive's power, shown with the lift (the energy cost is its own figure).
 #
+# The line (#1741, OloEditor/KestrelProject/docs/gameplay/lift-tool.md): the build
+# tool places towers so the loaded rope (a catenary of CatenaryMetres) keeps
+# MinRopeClearanceMetres above the ground and the empty rope stays within
+# MaxRopeClearanceMetres, with spans between MinSpanMetres and MaxSpanMetres and
+# towers of MinTowerHeightMetres to MaxTowerHeightMetres on ground no steeper than
+# MaxTowerSlopePercent. A surface lift refuses ground steeper than
+# MaxGradientPercent, an aerial one a rope span that climbs more steeply. A
+# crossing needs CrossingClearanceMetres between the upper line's lowest carrier
+# (CarrierDropMetres below its rope, swinging SwingDegrees) and the lower line's
+# rope or riders (a surface lift's riders reach CarrierDropMetres above the
+# ground). The price is BaseCost + CostPerMetre per metre of line + CostPerTower.
+#
 # PLACEHOLDER VALUES. Research reads RequiresTech (the Kestrel.Unlocks view,
 # #1752). Every number here is an unselected tunable (OPEN_QUESTIONS.md: prices
 # and technology dates remain tunable; G-07: the disruption rate is experimental).
@@ -18,7 +30,7 @@
 Definitions:
   - Type: LiftType
     Id: kestrel.lift.rope_tow
-    SchemaVersion: 3
+    SchemaVersion: 4
     Name: Rope tow
     Kind: Surface
     CarrierCapacity: 1
@@ -34,11 +46,26 @@ Definitions:
     MaintenanceCostPerHour: 2
     BaseCost: 2000
     CostPerMetre: 5
+    MaxGradientPercent: 40
+    MinSpanMetres: 10
+    MaxSpanMetres: 40
+    StationRopeHeightMetres: 1.0
+    MinTowerHeightMetres: 1.0
+    MaxTowerHeightMetres: 2.5
+    MinRopeClearanceMetres: 0.7
+    MaxRopeClearanceMetres: 2.0
+    CatenaryMetres: 300
+    CarrierDropMetres: 1.9
+    SwingDegrees: 0
+    CrossingClearanceMetres: 3.0
+    MaxTowerSlopePercent: 100
+    CorridorHalfWidthMetres: 2.0
+    CostPerTower: 50
     RequiresTech: [kestrel.tech.rope_tow]
 
   - Type: LiftType
     Id: kestrel.lift.t_bar
-    SchemaVersion: 3
+    SchemaVersion: 4
     Name: T-bar
     Kind: Surface
     CarrierCapacity: 2
@@ -54,11 +81,26 @@ Definitions:
     MaintenanceCostPerHour: 5
     BaseCost: 8000
     CostPerMetre: 20
+    MaxGradientPercent: 60
+    MinSpanMetres: 15
+    MaxSpanMetres: 80
+    StationRopeHeightMetres: 5.0
+    MinTowerHeightMetres: 5.0
+    MaxTowerHeightMetres: 9.0
+    MinRopeClearanceMetres: 4.0
+    MaxRopeClearanceMetres: 8.0
+    CatenaryMetres: 600
+    CarrierDropMetres: 1.9
+    SwingDegrees: 0
+    CrossingClearanceMetres: 3.0
+    MaxTowerSlopePercent: 80
+    CorridorHalfWidthMetres: 3.0
+    CostPerTower: 600
     RequiresTech: [kestrel.tech.t_bar]
 
   - Type: LiftType
     Id: kestrel.lift.single_chair
-    SchemaVersion: 3
+    SchemaVersion: 4
     Name: Single chairlift
     Kind: Aerial
     CarrierCapacity: 1
@@ -74,11 +116,26 @@ Definitions:
     MaintenanceCostPerHour: 8
     BaseCost: 20000
     CostPerMetre: 60
+    MaxGradientPercent: 90
+    MinSpanMetres: 20
+    MaxSpanMetres: 200
+    StationRopeHeightMetres: 5.0
+    MinTowerHeightMetres: 6.0
+    MaxTowerHeightMetres: 18.0
+    MinRopeClearanceMetres: 4.5
+    MaxRopeClearanceMetres: 30.0
+    CatenaryMetres: 900
+    CarrierDropMetres: 2.5
+    SwingDegrees: 12
+    CrossingClearanceMetres: 3.0
+    MaxTowerSlopePercent: 70
+    CorridorHalfWidthMetres: 3.0
+    CostPerTower: 1500
     RequiresTech: [kestrel.tech.chairlift]
 
   - Type: LiftType
     Id: kestrel.lift.double_chair
-    SchemaVersion: 3
+    SchemaVersion: 4
     Name: Double chairlift
     Kind: Aerial
     CarrierCapacity: 2
@@ -94,4 +151,19 @@ Definitions:
     MaintenanceCostPerHour: 10
     BaseCost: 32000
     CostPerMetre: 85
+    MaxGradientPercent: 90
+    MinSpanMetres: 20
+    MaxSpanMetres: 220
+    StationRopeHeightMetres: 5.5
+    MinTowerHeightMetres: 7.0
+    MaxTowerHeightMetres: 20.0
+    MinRopeClearanceMetres: 5.0
+    MaxRopeClearanceMetres: 30.0
+    CatenaryMetres: 1000
+    CarrierDropMetres: 2.6
+    SwingDegrees: 12
+    CrossingClearanceMetres: 3.0
+    MaxTowerSlopePercent: 70
+    CorridorHalfWidthMetres: 3.5
+    CostPerTower: 2000
     RequiresTech: [kestrel.tech.double_chairlift]

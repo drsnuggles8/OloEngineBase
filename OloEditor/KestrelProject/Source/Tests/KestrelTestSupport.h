@@ -41,6 +41,10 @@ namespace Kestrel::Tests
     // Removes every FreshTempDir of this process (KestrelTestMain, after the run).
     void RemoveProcessTempRoot();
 
+    // A lift-kind record's corridor half width wide enough for every shipped lift
+    // type's (CorridorHalfWidthMetres, at most 3.5 m; #1741).
+    inline constexpr f32 kLiftCorridor = 3.5f;
+
     // The advance the HUD test plays (#1995): from 00:00 on 1 January 1950 the
     // player chooses "In a week" and ticks only "Lifts close". The HUD sends this
     // Kestrel.AdvanceTo; the fixture replays its bytes in OloServer. Both stop when
