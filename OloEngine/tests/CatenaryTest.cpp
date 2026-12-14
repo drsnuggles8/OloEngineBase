@@ -170,9 +170,9 @@ namespace
         // Its mirror falling 1e287: the height product is ordered so it stays finite.
         const auto drop = Catenary::Solve(1.0e-20, -1.0e287, 1.0e-22);
         ASSERT_TRUE(drop.has_value());
-        const f64 near = Catenary::HeightAt(*drop, 4.0e-22);
-        EXPECT_TRUE(std::isfinite(near)) << near;
-        EXPECT_LT(near, 0.0);
+        const f64 closeToStart = Catenary::HeightAt(*drop, 4.0e-22);
+        EXPECT_TRUE(std::isfinite(closeToStart)) << closeToStart;
+        EXPECT_LT(closeToStart, 0.0);
     }
 
     // A sag far smaller than the rise round-trips: the inverse reads the closed

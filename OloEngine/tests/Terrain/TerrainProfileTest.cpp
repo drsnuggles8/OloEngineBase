@@ -132,8 +132,8 @@ namespace
     // refuses the line rather than being dropped.
     TEST(TerrainProfileTest, RefusesAPointItCannotPlace)
     {
-        const std::array<glm::dvec2, 3> far{ glm::dvec2(0.0, 0.0), glm::dvec2(1.0e16, 0.0), glm::dvec2(1.0e16, 1.0) };
-        EXPECT_FALSE(Profile::SampleLine(far, 1.0e16, Ridge).has_value());
+        const std::array<glm::dvec2, 3> distant{ glm::dvec2(0.0, 0.0), glm::dvec2(1.0e16, 0.0), glm::dvec2(1.0e16, 1.0) };
+        EXPECT_FALSE(Profile::SampleLine(distant, 1.0e16, Ridge).has_value());
     }
 
     // Extras within a micrometre band are one sample whatever their order: the
