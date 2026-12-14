@@ -401,19 +401,7 @@ namespace Kestrel::PisteNetwork
             const auto it = graph.Segments.find(segment);
             if (it == graph.Segments.end())
                 return {};
-            const auto attached = [&](Id node, bool incoming)
-            {
-                if (network->GetNodes().at(node).Kind != NodeKind::Junction)
-                    return false;
-                const auto& links = graph.Nodes.at(node);
-                if ((incoming ? links.Incoming : links.Outgoing).size() != 1)
-                    return false;
-                return std::ranges::any_of(incoming ? links.Outgoing : links.Incoming, [&](Id id)
-                                           { return TrailOwns(scene, ElementKind::Segment, id); });
-            };
-            if (attached(it->second.To, true) || attached(it->second.From, false))
-                return "This connection is the last way into or out of a built piste at a junction.";
-            return {};
+            return CheckTrailJunctions(scene, *network, it->second.From, it->second.To, segment);
         }
 
         std::string_view BindingReason(const Scene& scene, const Removal& removal)
@@ -448,6 +436,24 @@ namespace Kestrel::PisteNetwork
             return {};
         }
     } // namespace
+
+    std::string_view CheckTrailJunctions(const Scene& scene, const Network& network, Id from, Id to, Id removing)
+    {
+        const auto dangling = [&](Id node, bool incoming)
+        {
+            if (!node || network.GetNodes().at(node).Kind != NodeKind::Junction)
+                return false;
+            const auto& links = network.GetGraph().Nodes.at(node);
+            if (std::ranges::any_of(incoming ? links.Incoming : links.Outgoing, [removing](Id id)
+                                    { return id != removing; }))
+                return false;
+            return std::ranges::any_of(incoming ? links.Outgoing : links.Incoming, [&](Id id)
+                                       { return id != removing && TrailOwns(scene, ElementKind::Segment, id); });
+        };
+        if (dangling(to, true) || dangling(from, false))
+            return "This connection is the last way into or out of a built piste at a junction.";
+        return {};
+    }
 
     void AssignLiftLineIds(const Network* network, LiftLineEdit& edit)
     {

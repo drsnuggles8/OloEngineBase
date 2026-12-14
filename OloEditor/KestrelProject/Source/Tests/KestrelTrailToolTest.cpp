@@ -336,6 +336,19 @@ namespace Kestrel::Tests
             EXPECT_NE(crossing.Reason.find("without a junction"), std::string::npos) << crossing.Reason;
         }
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+
+        // A second constructed feeder lets the original free one go, but
+        // then removing that construction would disconnect the first run.
+        auto feeder = DrawRun(*m_Scene);
+        feeder.Count = 2;
+        feeder.To = 10;
+        feeder.Points = { Trails::Point{ 4000, 2000 }, { 4000, 10000 } };
+        feeder.Name = {};
+        feeder.Name[0] = 'B';
+        feeder.QuotedCost = C::GetTrailPreview(*m_Scene, feeder).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, feeder));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Segment }));
+        ExpectRefusal(*m_Scene, C::kUndo, 2, "last way");
     }
 
     TEST_F(KestrelTrails, RegionalRulesAssessTheSameThirtyPercentDescentDifferently)

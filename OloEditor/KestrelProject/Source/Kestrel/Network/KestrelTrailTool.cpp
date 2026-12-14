@@ -334,6 +334,10 @@ namespace Kestrel::PisteNetwork
                 return Verdict::Refuse(std::string(reason));
             State.Apply(remove);
         }
+        // An unowned junction can lose its original feeder while this
+        // trail is present. Check the surviving graph before publishing.
+        if (const auto reason = CheckTrailJunctions(scene, State, design.From, design.To); !reason.empty())
+            return Verdict::Refuse(std::string(reason));
         return Verdict::Accept();
     }
 
