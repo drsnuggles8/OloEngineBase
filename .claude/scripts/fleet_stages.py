@@ -37,9 +37,19 @@ GOALS_FILE = Path("docs/process/stage-goals.md")
 PROVIDER_DEFAULTS = {
     "claude": {"model": "claude-opus-5-5", "effort": "high"},  # when HANDOVER names another provider
     "codex": {"model": "gpt-6.3-astra", "effort": "high"},
-    "agy": {"model": "gemini-4-carbon-high", "effort": None},
 }
 AGY_FIX_MODEL = "claude-opus-5-5-medium"  # agy's own Claude pool, separate from the owner's plan
+AGY_ENGINE_REVIEW_MODEL = "claude-opus-5-5-high"  # a review of engine or renderer work, agy's Claude pool
+AGY_REVIEW_MODEL = "gemini-4-neon-high"  # a review of anything else
+# A review (stage B) goes to the Claude plan only while its weekly use is under this: the plan also
+# carries the orchestrator and every Claude stage until the weekly reset (owner, 2026-12-14).
+REVIEW_CLAUDE_WEEKLY_MAX = 70.0
+ENGINE_PATH = re.compile(r"^(OloEngine/|OloEditor/assets/shaders/)")
+
+
+def engine_work(paths: list[str]) -> bool:
+    """The branch touches the engine (renderer included) or its shaders."""
+    return any(ENGINE_PATH.match(p.replace("\\", "/")) for p in paths)
 
 # A provider whose meter reads at or over these is not launched into (dispatch defers it).
 QUOTA_LIMITS = {"five_hour": 90.0, "weekly": 95.0}
@@ -142,6 +152,10 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
 LOOP_DOC = "docs/process/task-loop.md"
 
 
+def run_findings(run_base: str) -> str:
+    return run_base + ".findings.md"
+
+
 def loop_doc_for(goal: str, worktree_doc: str | None, script_doc: str) -> str:
     """A worktree based on a master older than the staged loop has a task-loop.md without
     `## The stages`: point its goal at the loop document that goes with these goals (the running
@@ -153,11 +167,26 @@ def loop_doc_for(goal: str, worktree_doc: str | None, script_doc: str) -> str:
 
 # --- providers ----------------------------------------------------------------------------------
 
-def review_provider(a_provider: str, usable: dict[str, bool]) -> str | None:
-    """Stage B runs on another provider than stage A: Claude work -> Codex, else agy (Gemini);
-    Codex or agy work -> Claude, else the third one. None when no other provider is usable."""
+def review_provider(a_provider: str, usable: dict[str, bool], preferred: str | None = None) -> str | None:
+    """Stage B runs on another provider than stage A: the watcher's `--b-provider` when it is usable
+    and not A's; else Claude work -> Codex, else agy; Codex or agy work -> Claude, else the third
+    one. None when no other provider is usable."""
+    if preferred and preferred != a_provider and usable.get(preferred, True):
+        return preferred
     order = {"claude": ("codex", "agy"), "codex": ("claude", "agy"), "agy": ("claude", "codex")}[a_provider]
     return next((p for p in order if usable.get(p, True)), None)
+
+
+def review_usable(meters: dict[str, "Meter"], installed: set[str], agy_model: str | None = None) -> dict[str, bool]:
+    """Which providers may take a review: installed, under their quota lines (agy: the pool of the
+    model it would review with), and Claude only while its weekly use is under
+    REVIEW_CLAUDE_WEEKLY_MAX. An unread meter does not block."""
+    def ok(provider: str) -> bool:
+        meter = meters.get(meter_for(provider, agy_model if provider == "agy" else None))
+        if provider not in installed or (meter and meter.over()):
+            return False
+        return not (provider == "claude" and meter and (meter.used("weekly") or 0) >= REVIEW_CLAUDE_WEEKLY_MAX)
+    return {p: ok(p) for p in PROVIDERS}
 
 
 def handover_worker(text: str) -> tuple[str, str, str | None] | None:
@@ -184,11 +213,11 @@ def handover_worker(text: str) -> tuple[str, str, str | None] | None:
 
 def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None] | None,
                 model: str | None = None, effort: str | None = None,
-                a_run: dict | None = None) -> tuple[str, str | None]:
+                a_run: dict | None = None, engine: bool = False) -> tuple[str, str | None]:
     """(model, effort) for a stage launch: explicit arguments win, then stage A's recorded run on
     the same provider (a fixing stage keeps A's model and effort), then HANDOVER.md's line when it
-    names this provider; otherwise Codex runs Astra and agy runs Carbon for a review and its own
-    Claude pool for a fixing stage. Claude without a HANDOVER line is refused, as `launch` does."""
+    names this provider; otherwise Codex runs Astra, and agy reviews with its Claude pool's Opus
+    (engine or renderer work) or Neon (anything else) and fixes with its Claude pool. Claude without a HANDOVER line is refused, as `launch` does."""
     if model:
         return model, effort
     if a_run and stage != "B" and a_run.get("provider") == provider and a_run.get("model"):
@@ -200,7 +229,9 @@ def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None]
             raise ValueError("no `**<Model> <ver>, effort <level>**` line in HANDOVER.md: pass --model")
         return PROVIDER_DEFAULTS["claude"]["model"], effort or PROVIDER_DEFAULTS["claude"]["effort"]
     if provider == "agy":
-        return (PROVIDER_DEFAULTS["agy"]["model"] if stage == "B" else AGY_FIX_MODEL), None
+        if stage == "B":
+            return (AGY_ENGINE_REVIEW_MODEL if engine else AGY_REVIEW_MODEL), None
+        return AGY_FIX_MODEL, None
     return PROVIDER_DEFAULTS["codex"]["model"], effort or PROVIDER_DEFAULTS["codex"]["effort"]
 
 
@@ -219,9 +250,10 @@ def launch_command(provider: str, stage: str, slug: str, worktree: str, model: s
                    goal: str, run_base: str, exes: dict[str, str], session_uuid: str | None = None) -> LaunchCommand:
     """The process one stage session runs as. `run_base` is `<fleet dir>/runs/<slug>-<stage>-<n>`:
     the goal, the log and the error log sit beside it. Stage B never writes the worktree: Codex runs
-    read-only and writes its last message to FINDINGS.md, agy runs in plan mode and Claude in plan
-    mode, both with stdout redirected to FINDINGS.md."""
-    findings = str(Path(worktree) / FINDINGS_FILE)
+    read-only and writes its last message to `<run_base>.findings.md`, agy and Claude run in plan
+    mode with stdout redirected there. The dispatcher copies a non-empty one to the worktree's
+    FINDINGS.md when the run ends, so a review that failed to start leaves no empty findings."""
+    findings = run_findings(run_base)
     goal_file = run_base + ".goal.txt"
     if provider == "claude":
         if stage != "B":
@@ -263,7 +295,17 @@ class Decision:
     text: str = ""                # the event prose a stage D goal carries, or the report line
 
 
-def pr_events(pr: dict, newest_review: str | None, gpu_holder: bool, holds_gpu: bool, handled: set[str]) -> list[tuple[str, str]]:
+def failed_attempt(pr: dict) -> str:
+    """The newest start time among the failed checks: a re-run of a failed job (fleet.py ci
+    rerun-infra, `gh run rerun`) starts a new check, so a second failure at the same head is a new
+    red-CI event and not one already handled."""
+    failed = set((pr.get("checks") or {}).get("failed") or [])
+    starts = [item.get("startedAt") or "" for item in pr.get("rollup") or []
+              if (item.get("name") or item.get("context")) in failed]
+    return max(starts, default="")
+
+
+def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str]) -> list[tuple[str, str]]:
     """The not-yet-handled events on a PR, as (key, prose). A red-CI event waits for every check to
     be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round and a conflict go at
     once (a push of review fixes does not wait for running CI)."""
@@ -278,17 +320,17 @@ def pr_events(pr: dict, newest_review: str | None, gpu_holder: bool, holds_gpu: 
                                                "thread(s): fix or rebut each (task-loop 5e), push once"))
     checks = pr.get("checks") or {}
     if checks.get("failed") and not checks.get("pending"):
-        out.append((f"ci:{head}", f"every check is terminal at {head} and these failed: {', '.join(checks['failed'])}. "
+        out.append((f"ci:{head}:{failed_attempt(pr)}", f"every check is terminal at {head} and these failed: {', '.join(checks['failed'])}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
-    if gpu_holder and holds_gpu:
-        out.append((f"gpu:{head}", "your GPU claim on the owner's PC is granted: run the GPU cells STATE.md owes, "
+    if gpu_grant and holds_gpu:
+        out.append((f"gpu:{gpu_grant}", "your GPU claim on the owner's PC is granted: run the GPU cells STATE.md owes, "
                                    "then `fleet.py gpu release` at once"))
     return [(k, t) for k, t in out if k not in handled]
 
 
-def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_ready: bool,
-           pr: dict | None, newest_review: str | None, gpu_holder: bool, handled: set[str],
+def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_ready: bool = False,
+           pr: dict | None, newest_review: str | None, gpu_grant: str | None, handled: set[str],
            quota_ok: bool = True) -> Decision:
     """What the dispatcher does for one worktree on the staged loop. Stage A is launched by the
     orchestrator (`launch --stage A`, under its capacity rule); this picks B, C and D. It never
@@ -313,14 +355,14 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
     head = state["head"][:12]
     nxt = state["next"]
     if nxt == "B":
-        if findings_ready:
+        if findings_ready and f"stage:B:{head}" in handled:  # this head's review wrote them
             return Decision(slug, "advance", "C", text="FINDINGS.md written: stage B done")
         return _gated(Decision(slug, "launch", "B", [f"stage:B:{head}"], "stage A done"), quota_ok, handled)
     if nxt == "C":
         return _gated(Decision(slug, "launch", "C", [f"stage:C:{head}"], "review findings ready"), quota_ok, handled)
     if not pr:
         return Decision(slug, "report", text=f"next {nxt} but no open PR for the branch")
-    events = pr_events(pr, newest_review, gpu_holder, "gpu" in (state.get("holds") or ""), handled)
+    events = pr_events(pr, newest_review, gpu_grant, "gpu" in (state.get("holds") or ""), handled)
     if not events:
         return Decision(slug, "wait", text="no new event")
     return _gated(Decision(slug, "launch", "D", [k for k, _ in events], "; ".join(t for _, t in events)), quota_ok)
@@ -346,9 +388,20 @@ class Meter:
     weekly_reset: str | None = None
     as_of: str | None = None
     error: str | None = None
+    five_hour_reset_at: float | None = None  # epoch seconds: a reading taken before it is stale after it
+    weekly_reset_at: float | None = None
 
-    def over(self) -> bool:
-        return ((self.five_hour or 0) >= QUOTA_LIMITS["five_hour"]) or ((self.weekly or 0) >= QUOTA_LIMITS["weekly"])
+    def used(self, window: str, now: float | None = None) -> float | None:
+        """Percent used in `five_hour` or `weekly`, 0 once that window's reset has passed: a meter is
+        only refreshed by a session on that provider, and a stale reading over the line would keep
+        the dispatcher from ever starting one."""
+        reset = getattr(self, f"{window}_reset_at")
+        if reset and (now if now is not None else datetime.now(timezone.utc).timestamp()) >= reset:
+            return 0.0
+        return getattr(self, window)
+
+    def over(self, now: float | None = None) -> bool:
+        return any((self.used(w, now) or 0) >= limit for w, limit in QUOTA_LIMITS.items())
 
 
 def _epoch(value) -> str | None:
@@ -365,7 +418,8 @@ def claude_meter(data: dict | None) -> Meter:
     limits = data.get("rate_limits") or {}
     five, week = limits.get("five_hour") or {}, limits.get("seven_day") or {}
     return Meter("claude", five.get("used_percentage"), _epoch(five.get("resets_at")),
-                 week.get("used_percentage"), _epoch(week.get("resets_at")), _epoch(data.get("saved_at")))
+                 week.get("used_percentage"), _epoch(week.get("resets_at")), _epoch(data.get("saved_at")),
+                 five_hour_reset_at=five.get("resets_at"), weekly_reset_at=week.get("resets_at"))
 
 
 RATE_LIMITS = re.compile(r'"rate_limits"\s*:\s*\{')  # a non-null object; Codex writes it compact
@@ -386,12 +440,19 @@ def codex_meter(lines: list[str]) -> Meter:
         for window in (limits.get("primary"), limits.get("secondary")):
             if not window:
                 continue
-            if window.get("window_minutes", 0) >= 7 * 24 * 60:
-                meter.weekly, meter.weekly_reset = window.get("used_percent"), _epoch(window.get("resets_at"))
-            else:
-                meter.five_hour, meter.five_hour_reset = window.get("used_percent"), _epoch(window.get("resets_at"))
+            key = "weekly" if window.get("window_minutes", 0) >= 7 * 24 * 60 else "five_hour"
+            setattr(meter, key, window.get("used_percent"))
+            setattr(meter, f"{key}_reset", _epoch(window.get("resets_at")))
+            setattr(meter, f"{key}_reset_at", window.get("resets_at"))
         return meter
     return Meter("codex", error="no rate_limits in the newest Codex session logs")
+
+
+def _iso_epoch(value: str | None) -> float | None:
+    try:
+        return datetime.fromisoformat((value or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 def _iso_local(value: str | None) -> str | None:
@@ -419,11 +480,12 @@ def agy_meters(text: str) -> list[Meter]:
             continue
         seen = True
         meter = meters[AGY_POOLS[parts[0]]]
-        reset = _iso_local(parts[3]) if len(parts) > 3 and parts[3] else None
-        if parts[1].startswith("Weekly"):
-            meter.weekly, meter.weekly_reset = used, reset
-        elif parts[1].startswith("Five Hour"):
-            meter.five_hour, meter.five_hour_reset = used, reset
+        reset = parts[3] if len(parts) > 3 and parts[3] else None
+        key = "weekly" if parts[1].startswith("Weekly") else "five_hour" if parts[1].startswith("Five Hour") else None
+        if key:
+            setattr(meter, key, used)
+            setattr(meter, f"{key}_reset", _iso_local(reset))
+            setattr(meter, f"{key}_reset_at", _iso_epoch(reset))
     if not seen:
         return [Meter(name, error="`agy usage` printed no pool lines") for name in AGY_POOLS.values()]
     return list(meters.values())
@@ -444,6 +506,8 @@ def usage_table(meters: list[Meter]) -> str:
             rows.append(f"{m.name:12}{'?':>9}  {'':10}{'?':>10}  {'':12}{m.error}")
             continue
         flag = "  OVER" if m.over() else ""
+        if any(getattr(m, w) != m.used(w) for w in QUOTA_LIMITS):
+            flag += "  (a window reset since this reading: counted as 0)"
         rows.append(f"{m.name:12}{pct(m.five_hour):>9}  {m.five_hour_reset or '-':10}{pct(m.weekly):>10}  "
                     f"{m.weekly_reset or '-':12}{m.as_of or '?'}{flag}")
     return "\n".join(rows)

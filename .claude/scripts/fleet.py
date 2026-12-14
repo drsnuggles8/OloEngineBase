@@ -2495,8 +2495,16 @@ def newest_codex_lines(root: Path, files: int = 20) -> list[str]:
     files by mtime are read: a session that only started has none yet)."""
     if not root.is_dir():
         return []
-    for path in sorted(root.rglob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)[:files]:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    def mtime(path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:  # rotated away between the listing and the stat
+            return 0.0
+    for path in sorted(root.rglob("*.jsonl"), key=mtime, reverse=True)[:files]:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
         if any(st.RATE_LIMITS.search(line) for line in lines):
             return lines
     return []
@@ -2510,8 +2518,11 @@ def gather_usage(fdir: Path, max_age: int = USAGE_MAX_AGE, refresh: bool = False
             return [st.Meter(**m) for m in json.loads(cache.read_text(encoding="utf-8"))["meters"]]
         except (ValueError, KeyError, TypeError):
             pass
-    meters = [st.claude_meter(json.loads(CLAUDE_USAGE.read_text(encoding="utf-8")) if CLAUDE_USAGE.is_file() else None),
-              st.codex_meter(newest_codex_lines(CODEX_SESSIONS))]
+    try:
+        claude = st.claude_meter(json.loads(CLAUDE_USAGE.read_text(encoding="utf-8")) if CLAUDE_USAGE.is_file() else None)
+    except (ValueError, OSError) as err:  # the status line rewrites it constantly: a read can catch it half-written
+        claude = st.Meter("claude", error=f"{CLAUDE_USAGE.name} unreadable: {type(err).__name__}")
+    meters = [claude, st.codex_meter(newest_codex_lines(CODEX_SESSIONS))]
     agy = stage_exes().get("agy")
     if not agy:
         meters += [st.Meter(name, error="agy is not installed") for name in st.AGY_POOLS.values()]
@@ -2529,12 +2540,20 @@ def weekly_snapshot(meters: list[st.Meter]) -> dict:
     return {m.name: m.weekly for m in meters if not m.error}
 
 
-def run_alive(run: dict, live: list[dict]) -> bool:
-    """A Claude `--bg` stage is alive while its session is busy or blocked (an idle one has met its
-    goal); every other stage is a process, alive while its pid runs with the same start time."""
+def run_alive(run: dict, live: list[dict], worktree: str | None = None) -> bool:
+    """A Claude `--bg` stage is alive while its session is busy or blocked, and also while it is idle
+    but has not written STATE.md since its launch: a session waiting on a background build sits
+    idle (next_quiet_ticks). It is finished once it is gone, or idle with STATE.md newer than its
+    start. Every other stage is a process, alive while its pid runs with the same start time."""
     if run.get("session_id") and run.get("background"):
         mine = [s for s in live if (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
-        return any(session_status(s) in ("busy", "blocked") for s in mine)
+        if any(session_status(s) in ("busy", "blocked") for s in mine):
+            return True
+        if not mine:
+            return False
+        state = Path(worktree) / st.STATE_FILE if worktree else None
+        started = datetime.fromisoformat(run["started"]).timestamp()
+        return not (state and state.is_file() and state.stat().st_mtime >= started)
     return bool(run.get("pid")) and process_alive(run["pid"], run.get("pid_start"))
 
 
@@ -2564,9 +2583,13 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
     lines = []
     for slug, runs in ledger.get("stages", {}).items():
         for run in runs:
-            if run.get("ended") or run_alive(run, live):
+            if run.get("ended") or run_alive(run, live, paths.get(slug)):
                 continue
             run["ended"] = now_iso()
+            found = Path(st.run_findings(run["log"])) if run.get("stage") == "B" and run.get("log") else None
+            if found and slug in paths and found.is_file() and found.stat().st_size:
+                shutil.copyfile(found, Path(paths[slug]) / st.FINDINGS_FILE)  # B is read-only: hand its answer over
+                lines.append(f"findings {slug}: {found.name} -> {st.FINDINGS_FILE}")
             run["usage_after"] = weekly_snapshot(meters)
             run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
             lines.append(f"stage-ended {slug}: {run['stage']} on {run['provider']} ({run.get('model')})")
@@ -2603,7 +2626,7 @@ def handover_worker(worktree: str) -> tuple[str, str, str | None] | None:
 
 
 def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
-                   worktree: str = "") -> str | None:
+                   worktree: str = "", b_provider: str | None = None) -> str | None:
     """The provider a stage runs on: the caller's choice; for B another provider than A's (by
     quota and installed CLI); otherwise A's provider: the recorded A run's, else HANDOVER.md's line,
     else Claude."""
@@ -2613,9 +2636,12 @@ def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: d
     a_provider = next((r["provider"] for r in reversed(runs) if r["stage"] == "A"), worker[0] if worker else "claude")
     if stage != "B":
         return a_provider
-    by_name = {m.name: m for m in meters}
-    usable = {p: p in exes and not (by_name.get(st.meter_for(p, None)) or st.Meter(p)).over() for p in st.PROVIDERS}
-    return st.review_provider(a_provider, usable)
+    agy_model = None
+    if worktree:
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
+        agy_model = st.AGY_ENGINE_REVIEW_MODEL if st.engine_work(changed) else st.AGY_REVIEW_MODEL
+    usable = st.review_usable({m.name: m for m in meters if not m.error}, set(exes), agy_model)
+    return st.review_provider(a_provider, usable, b_provider)
 
 
 def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, provider: str, model: str | None,
@@ -2630,7 +2656,9 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     try:
         a_run = next((r for r in reversed(load(fdir / "ledger.json", {}).get("stages", {}).get(slug, []))
                       if r.get("stage") == "A"), None)
-        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run)
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
+        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
+                                       engine=st.engine_work(changed))
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         goal = st.goal_text(goals, stage, provider, slug, event_text)
         doc = Path(worktree) / st.LOOP_DOC
@@ -2663,14 +2691,24 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         if code:
             return code
         run.update(background=True, session_id=session_id, session_uuid=uuid)
+        launch = {"session_id": session_id, "launched_at": run["started"], "model": model, "effort": effort,
+                  "stage": stage}  # status, capacity, resume and pause read the session's model here
+        if uuid:
+            launch["session_uuid"] = uuid
     else:
-        pid = spawn_detached(cmd, worktree)
+        try:
+            pid = spawn_detached(cmd, worktree)
+        except OSError as err:
+            print(f"launch failed: {cmd.argv[0]}: {err}", file=sys.stderr)
+            return 1
         run.update(pid=pid, pid_start=process_start(pid), session_uuid=uuid)
         state = "started"
         print(f"pid {pid}; log {run_base}.*")
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         ledger.setdefault("stages", {}).setdefault(slug, []).append(run)
+        if cmd.background:
+            ledger.setdefault("launches", {})[slug] = launch
         save(fdir / "ledger.json", ledger)
     return report_bg_state(run["session_id"], run.get("session_uuid"), state) if cmd.background else 0
 
@@ -2733,8 +2771,49 @@ def findings_ready(worktree: str, runs: list[dict]) -> bool:
     return path.stat().st_mtime >= started
 
 
-def dispatch(base: str, repo: str, apply: bool, max_age: int | None) -> tuple[list[st.Decision], list[str]]:
-    """One pass of the event dispatcher over every worktree on the staged loop."""
+@contextmanager
+def dispatch_lock(fdir: Path, wait: float = 120.0):
+    """One dispatch pass at a time across the machine: the watcher and a hand-run `dispatch --apply`
+    each read the ledger's handled events at their start, and a Claude launch takes up to a minute
+    to be recorded, so two overlapping passes could start the same stage twice."""
+    deadline = time.monotonic() + wait
+    with open(fdir / "dispatch.lock", "a+b") as handle:
+        while not _try_lock(handle):
+            if time.monotonic() > deadline:
+                raise RuntimeError("another dispatch pass has held dispatch.lock for over "
+                                   f"{wait:.0f} s; not dispatching beside it")
+            time.sleep(1.0)
+        try:
+            yield
+        finally:
+            _unlock(handle)
+
+
+def dispatch(base: str, repo: str, apply: bool, max_age: int | None,
+             b_provider: str | None = None) -> tuple[list[st.Decision], list[str]]:
+    """One pass of the event dispatcher over every worktree on the staged loop (under dispatch.lock
+    when it may launch)."""
+    if not apply:
+        return dispatch_pass(base, repo, False, max_age, b_provider)
+    with dispatch_lock(fleet_dir(base)):
+        return dispatch_pass(base, repo, True, max_age, b_provider)
+
+
+def stage_meter(stage: str, provider: str, runs: list[dict], worktree: str) -> str:
+    """The meter a stage draws on: agy's pool follows the model the stage would run."""
+    if provider != "agy":
+        return provider
+    a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
+    try:
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
+        model, _ = st.stage_model(stage, provider, handover_worker(worktree), None, None, a_run, engine=st.engine_work(changed))
+    except ValueError:
+        model = None
+    return st.meter_for(provider, model)
+
+
+def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
+                  b_provider: str | None) -> tuple[list[st.Decision], list[str]]:
     fdir = fleet_dir(base)
     ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
     remote = gather_view(fdir, base, repo, ledger, None, max_age, deep=False)
@@ -2750,50 +2829,80 @@ def dispatch(base: str, repo: str, apply: bool, max_age: int | None) -> tuple[li
     by_name = {m.name: m for m in meters}
     exes = stage_exes()
     decisions = []
+    load_now = capacity(cur)["load"]
+    for runs in ledger.get("stages", {}).values():  # a stage-B `claude -p` is no listed session: count it too
+        load_now += sum(MODEL_WEIGHTS.get(model_family(r.get("model")) or "", 1.0) for r in runs
+                        if not r.get("ended") and r.get("provider") == "claude" and not r.get("background"))
     for slug, rec in sorted(cur["worktrees"].items()):
-        if rec.get("kind") != "feature":
-            continue
-        state = read_state(rec["path"])
-        runs = ledger.get("stages", {}).get(slug, [])
-        if not state and not runs:
-            continue  # not on the staged loop (no STATE.md, or a free-form one with no header)
-        pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
-        newest = None
-        if pr and state and state.get("next") in ("D", "done"):
-            try:
-                newest = newest_coderabbit_review(repo, rec["open_pr"])
-            except RuntimeError as err:
-                log.append(f"warning: CodeRabbit reviews of #{rec['open_pr']} unknown: {err}")
-        busy = (rec.get("session") or {}).get("status") in ("busy", "blocked")
-        held = slug in ledger.get("holds", {}) and slug not in cur.get("ready_to_launch", [])
-        gpu_holder = any(fleet_gpu_owner(h) == slug for h in holders(ledger.get("gpu") or empty_gpu()))
-        handled = {k for r in runs for k in r.get("events", [])}
-        decision = st.decide(slug, state, held=held, live=busy or any(not r.get("ended") for r in runs),
-                             findings_ready=findings_ready(rec["path"], runs), pr=pr, newest_review=newest,
-                             gpu_holder=gpu_holder, handled=handled)
-        if decision.action == "advance":
-            if apply:
-                path = Path(rec["path"]) / st.STATE_FILE
-                path.write_text(st.set_state(path.read_text(encoding="utf-8"), {"stage": "B", "status": "done", "next": "C"}),
-                                encoding="utf-8")
-            state = {**state, "stage": "B", "status": "done", "next": "C"}
-            decision = st.decide(slug, state, held=False, live=False, findings_ready=False, pr=pr, newest_review=newest,
-                                 gpu_holder=gpu_holder, handled=handled)
-        if decision.action == "launch":
-            provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"])
-            meter = by_name.get(st.meter_for(provider or "", None))
-            if not provider or (meter and meter.over()):
-                decision = st.Decision(slug, "wait", decision.stage, decision.events,
-                                       f"deferred: {provider or 'no other provider'} is over its quota line or not installed")
-            elif provider == "claude" and capacity(cur)["load"] + 1 > CAPACITY_CAP:
-                decision = st.Decision(slug, "wait", decision.stage, decision.events, "deferred: Claude capacity is full")
-            elif apply:
-                code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
-                                    decision.text if decision.stage == "D" else None, meters, dry_run=False)
-                if code not in (0, 2):
-                    decision = st.Decision(slug, "report", decision.stage, decision.events, f"launch failed (exit {code})")
-        decisions.append(decision)
+        try:
+            decision, launched_weight = dispatch_one(base, repo, fdir, slug, rec, ledger, meters, by_name, exes,
+                                                     apply, b_provider, load_now, log, cur)
+        except Exception as err:  # noqa: BLE001  (one worktree's failure must not starve the rest)
+            decision, launched_weight = st.Decision(slug, "report", text=f"dispatch failed: {type(err).__name__}: {err}"), 0.0
+        if decision is not None:
+            decisions.append(decision)
+        load_now += launched_weight
     return decisions, log
+
+
+def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger: dict, meters: list[st.Meter],
+                 by_name: dict, exes: dict, apply: bool, b_provider: str | None, load_now: float, log: list[str],
+                 cur: dict) -> tuple[st.Decision | None, float]:
+    """One worktree's decision, and the capacity weight it added by launching a Claude stage."""
+    if rec.get("kind") != "feature":
+        return None, 0.0
+    state = read_state(rec["path"])
+    runs = ledger.get("stages", {}).get(slug, [])
+    if not state and not runs:
+        return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
+    pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
+    newest = None
+    if pr and state and state.get("next") in ("D", "done"):
+        try:
+            newest = newest_coderabbit_review(repo, rec["open_pr"])
+        except RuntimeError as err:
+            log.append(f"warning: CodeRabbit reviews of #{rec['open_pr']} unknown: {err}")
+    busy = (rec.get("session") or {}).get("status") in ("busy", "blocked")
+    held = slug in ledger.get("holds", {}) and slug not in cur.get("ready_to_launch", [])
+    grant = next((h.get("since") or h.get("promoted_at") or "held" for h in holders(ledger.get("gpu") or empty_gpu())
+                  if fleet_gpu_owner(h) == slug), None)
+    handled = {k for r in runs for k in r.get("events", [])}
+    decision = st.decide(slug, state, held=held, live=busy or any(not r.get("ended") for r in runs),
+                         findings_ready=findings_ready(rec["path"], runs), pr=pr, newest_review=newest,
+                         gpu_grant=grant, handled=handled)
+    if decision.action == "advance":
+        if apply:
+            path = Path(rec["path"]) / st.STATE_FILE
+            path.write_text(st.set_state(path.read_text(encoding="utf-8"), {"stage": "B", "status": "done", "next": "C"}),
+                            encoding="utf-8", newline="\n")
+        state = {**state, "stage": "B", "status": "done", "next": "C"}
+        decision = st.decide(slug, state, held=False, live=False, pr=pr, newest_review=newest, gpu_grant=grant,
+                             handled=handled)
+    if decision.action != "launch":
+        return decision, 0.0
+    provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"], b_provider)
+    meter = by_name.get(stage_meter(decision.stage, provider, runs, rec["path"])) if provider else None
+    if not provider or (meter and meter.over()):
+        return st.Decision(slug, "wait", decision.stage, decision.events,
+                           f"deferred: {provider or 'no other provider'} is over its quota line or not installed"), 0.0
+    weight = 0.0
+    if provider == "claude":
+        a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
+        try:
+            model, _ = st.stage_model(decision.stage, provider, handover_worker(rec["path"]), None, None, a_run)
+        except ValueError:
+            model = None
+        weight = MODEL_WEIGHTS.get(model_family(model) or "", 1.0)
+        if load_now + weight > CAPACITY_CAP:
+            return st.Decision(slug, "wait", decision.stage, decision.events,
+                               f"deferred: Claude capacity is full (load {load_now:g} + {weight:g} > {CAPACITY_CAP:g})"), 0.0
+    if not apply:
+        return decision, 0.0
+    code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
+                        decision.text if decision.stage == "D" else None, meters, dry_run=False)
+    if code not in (0, 2):
+        return st.Decision(slug, "report", decision.stage, decision.events, f"launch failed (exit {code})"), 0.0
+    return decision, weight
 
 
 def fleet_gpu_owner(entry: dict) -> str:
@@ -2806,7 +2915,7 @@ def decision_line(d: st.Decision) -> str:
 
 
 def cmd_dispatch(args, base: str, repo: str) -> int:
-    decisions, log = dispatch(base, repo, args.apply, args.max_age)
+    decisions, log = dispatch(base, repo, args.apply, args.max_age, args.b_provider)
     for line in log:
         print(line)
     for d in decisions:
@@ -2822,7 +2931,7 @@ def cmd_watch(args, base: str, repo: str) -> int:
     while True:
         print(f"--- {datetime.now().astimezone().strftime('%a %H:%M:%S')}", flush=True)
         try:
-            decisions, log = dispatch(base, repo, apply=True, max_age=args.max_age)
+            decisions, log = dispatch(base, repo, apply=True, max_age=args.max_age, b_provider=args.b_provider)
             for line in log + [decision_line(d) for d in decisions if d.action != "wait" or d.text.startswith("deferred")]:
                 print(line, flush=True)
         except Exception as err:  # noqa: BLE001  (one bad pass must not end the watcher)
@@ -2959,8 +3068,11 @@ def main() -> int:
     p = sub.add_parser("dispatch", help="the staged loop's event dispatcher: which stage each worktree needs next")
     p.add_argument("--apply", action="store_true", help="launch them (the watcher's call); without it, only print")
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
+    p.add_argument("--b-provider", choices=st.PROVIDERS, help="stage B's provider when usable and not A's")
     p = sub.add_parser("watch", help="dispatch --apply every --interval seconds: the script that waits instead of a model")
     p.add_argument("--interval", type=int, default=300, metavar="SECONDS")
+    p.add_argument("--b-provider", choices=st.PROVIDERS, help="stage B's provider when usable and not A's "
+                   f"(default: Claude only under {st.REVIEW_CLAUDE_WEEKLY_MAX:g} %% weekly, else Codex/agy)")
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
     p.add_argument("--once", action="store_true")
     p = sub.add_parser("usage", help="the Claude, Codex and Antigravity quota meters in one table")

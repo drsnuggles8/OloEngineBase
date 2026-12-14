@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fleet  # noqa: E402
 import fleet_stages as st  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -30,7 +31,7 @@ stage: Z is prose here, never parsed
 
 
 def decide(state, **kw):
-    args = dict(held=False, live=False, findings_ready=False, pr=None, newest_review=None, gpu_holder=False,
+    args = dict(held=False, live=False, findings_ready=False, pr=None, newest_review=None, gpu_grant=None,
                 handled=set())
     args.update(kw)
     return st.decide("x", state, **args)
@@ -114,6 +115,22 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.review_provider("codex", {}), "claude")
         self.assertEqual(st.review_provider("agy", {"claude": False}), "codex")
         self.assertIsNone(st.review_provider("claude", {"codex": False, "agy": False}))
+        self.assertEqual(st.review_provider("codex", {}, preferred="agy"), "agy")
+        self.assertEqual(st.review_provider("codex", {}, preferred="codex"), "claude")  # never A's own
+        self.assertEqual(st.review_provider("codex", {"agy": False}, preferred="agy"), "claude")
+
+    def test_claude_reviews_only_under_its_weekly_line(self):
+        meters = {"claude": st.Meter("claude", 5, None, 81, None)}
+        self.assertEqual(st.review_usable(meters, {"claude", "agy"}), {"claude": False, "codex": False, "agy": True})
+        meters["claude"].weekly = 60
+        self.assertTrue(st.review_usable(meters, {"claude"})["claude"])
+        self.assertEqual(st.review_provider("codex", st.review_usable({"claude": st.Meter("claude", 5, None, 81, None)},
+                                                                      {"claude", "codex", "agy"})), "agy")
+
+    def test_engine_work_is_engine_or_shader_paths(self):
+        self.assertTrue(st.engine_work(["docs/x.md", "OloEngine/src/OloEngine/Renderer/A.cpp"]))
+        self.assertTrue(st.engine_work(["OloEditor/assets/shaders/X.glsl"]))
+        self.assertFalse(st.engine_work([".github/workflows/video-ffmpeg.yml", "OloEditor/src/Panels/P.cpp"]))
 
     def test_handover_line_names_the_provider(self):
         self.assertEqual(st.handover_worker("**Opus 5.5, effort high**"), ("claude", "claude-opus-5-5", "high"))
@@ -129,7 +146,8 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.stage_model("C", "claude", opus), ("claude-opus-5-5", "high"))
         self.assertEqual(st.stage_model("D", "claude", opus, effort="medium"), ("claude-opus-5-5", "medium"))
         self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-6.3-astra", "high"))
-        self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-carbon-high", None))
+        self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-high", None))
+        self.assertEqual(st.stage_model("B", "agy", opus, engine=True), ("claude-opus-5-5-high", None))
         self.assertEqual(st.stage_model("C", "agy", opus), (st.AGY_FIX_MODEL, None))
         self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
         with self.assertRaises(ValueError):
@@ -154,11 +172,12 @@ class LaunchCommandTest(unittest.TestCase):
         claude, codex, agy = (self.cmd(p, "B") for p in ("claude", "codex", "agy"))
         self.assertIn("plan", claude.argv)
         self.assertIn("--session-id", claude.argv)
-        self.assertEqual(Path(claude.stdout).name, st.FINDINGS_FILE)
+        # Into the run folder, never the worktree: a review that fails to start leaves no empty FINDINGS.md.
+        self.assertEqual(claude.stdout, "R/s-X-1.findings.md")
         self.assertEqual(codex.argv[codex.argv.index("-s") + 1], "read-only")
-        self.assertEqual(Path(codex.argv[codex.argv.index("--output-last-message") + 1]).name, st.FINDINGS_FILE)
+        self.assertEqual(codex.argv[codex.argv.index("--output-last-message") + 1], "R/s-X-1.findings.md")
         self.assertEqual(agy.argv[agy.argv.index("--mode") + 1], "plan")
-        self.assertEqual(Path(agy.stdout).name, st.FINDINGS_FILE)
+        self.assertEqual(agy.stdout, "R/s-X-1.findings.md")
         for cmd in (claude, codex, agy):
             self.assertEqual(cmd.stdin, "R/s-X-1.goal.txt")
 
@@ -190,7 +209,11 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(decide(self.a_done, handled={"stage:B:0123456789ab"}).action, "report")
 
     def test_findings_advance_to_the_fix_stage(self):
-        self.assertEqual(decide(self.a_done, findings_ready=True).action, "advance")
+        reviewed = {"stage:B:0123456789ab"}
+        self.assertEqual(decide(self.a_done, findings_ready=True, handled=reviewed).action, "advance")
+        # Findings from a review of another head (`state --set next=B head=HEAD` after new commits) do not count.
+        d = decide(self.a_done, findings_ready=True, handled={"stage:B:fedcba987654"})
+        self.assertEqual((d.action, d.stage), ("launch", "B"))
         d = decide({**self.a_done, "stage": "B", "next": "C"})
         self.assertEqual((d.action, d.stage), ("launch", "C"))
 
@@ -205,9 +228,16 @@ class DispatchTest(unittest.TestCase):
     def test_red_ci_waits_for_a_complete_picture(self):
         running = pr(checks={"failed": ["Windows"], "pending": ["Linux"]})
         self.assertEqual(decide(self.c_done, pr=running).action, "wait")
-        d = decide(self.c_done, pr=pr(checks={"failed": ["Windows"], "pending": []}))
-        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["ci:0123456789ab"]))
+        red = pr(checks={"failed": ["Windows"], "pending": []},
+                 rollup=[{"name": "Windows", "startedAt": "2026-12-14T20:00:00Z"}, {"name": "Linux", "startedAt": "2026-12-14T21:00:00Z"}])
+        d = decide(self.c_done, pr=red)
+        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["ci:0123456789ab:2026-12-14T20:00:00Z"]))
         self.assertIn("Windows", d.text)
+
+    def test_a_failed_rerun_at_the_same_head_is_a_new_event(self):
+        rerun = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[{"name": "Windows", "startedAt": "2026-12-14T23:00:00Z"}])
+        d = decide(self.c_done, pr=rerun, handled={"ci:0123456789ab:2026-12-14T20:00:00Z"})
+        self.assertEqual(d.events, ["ci:0123456789ab:2026-12-14T23:00:00Z"])
 
     def test_review_and_conflict_go_at_once_in_one_session(self):
         d = decide(self.c_done, pr=pr(mergeable="CONFLICTING", threads=3,
@@ -224,9 +254,13 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(decide(self.c_done, pr=pr(), newest_review="2026-12-14T20:00:00Z").action, "wait")
 
     def test_gpu_grant_only_for_a_stage_that_holds_for_it(self):
-        self.assertEqual(decide(self.c_done, pr=pr(), gpu_holder=True).action, "wait")
-        d = decide({**self.c_done, "holds": "gpu pc correctness"}, pr=pr(), gpu_holder=True)
-        self.assertEqual((d.action, d.events), ("launch", ["gpu:0123456789ab"]))
+        grant = "2026-12-14T23:05:00+01:00"
+        self.assertEqual(decide(self.c_done, pr=pr(), gpu_grant=grant).action, "wait")
+        d = decide({**self.c_done, "holds": "gpu pc correctness"}, pr=pr(), gpu_grant=grant)
+        self.assertEqual((d.action, d.events), ("launch", [f"gpu:{grant}"]))
+        later = decide({**self.c_done, "holds": "gpu pc timing"}, pr=pr(), gpu_grant="2026-12-15T23:00:00+01:00",
+                       handled={f"gpu:{grant}"})
+        self.assertEqual(later.action, "launch")  # a second grant at the same head
 
     def test_no_pr_for_stage_d_needs_a_look(self):
         self.assertEqual(decide(self.c_done).action, "report")
@@ -269,6 +303,17 @@ class UsageTest(unittest.TestCase):
         self.assertTrue(claude.over())
         self.assertTrue(all(m.error for m in st.agy_meters("error: not signed in")))
 
+    def test_a_passed_reset_reads_zero_so_a_stale_meter_cannot_lock_a_provider_out(self):
+        m = st.Meter("codex", weekly=96.0, weekly_reset_at=1000.0)
+        self.assertTrue(m.over(now=999.0))
+        self.assertFalse(m.over(now=1001.0))
+        self.assertEqual(m.used("weekly", now=1001.0), 0.0)
+
+    def test_agy_review_reads_the_pool_of_its_model(self):
+        meters = {"agy-claude": st.Meter("agy-claude", 97, None, 40, None), "agy-gemini": st.Meter("agy-gemini", 10, None, 20, None)}
+        self.assertFalse(st.review_usable(meters, {"agy"}, "claude-opus-5-5-high")["agy"])
+        self.assertTrue(st.review_usable(meters, {"agy"}, "gemini-4-neon-high")["agy"])
+
     def test_meter_for_agy_follows_the_model_pool(self):
         self.assertEqual(st.meter_for("agy", "claude-opus-5-5-medium"), "agy-claude")
         self.assertEqual(st.meter_for("agy", "gemini-4-neon-high"), "agy-gemini")
@@ -303,6 +348,43 @@ class LedgerTest(unittest.TestCase):
         self.assertIn("running", rows[2])
         self.assertEqual(st.review_density(12, 4000), "3.0")
         self.assertEqual(st.review_density(1, 0), "?")
+
+
+class RunLifecycleTest(unittest.TestCase):
+    """fleet.py's side: when a stage run counts as finished, and B's findings hand-off."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.run = {"stage": "D", "provider": "claude", "background": True, "session_id": "abc12345",
+                    "started": "2026-12-14T22:00:00+00:00"}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_an_idle_claude_stage_is_alive_until_it_writes_state(self):
+        idle = [{"id": "abc12345", "status": "idle", "state": "idle"}]
+        self.assertTrue(fleet.run_alive(self.run, idle, str(self.root)))  # waiting on a background build
+        (self.root / st.STATE_FILE).write_text("stage: D\n", encoding="utf-8")  # written now, after the start
+        self.assertFalse(fleet.run_alive(self.run, idle, str(self.root)))
+        self.assertTrue(fleet.run_alive(self.run, [{"id": "abc12345", "status": "busy"}], str(self.root)))
+        self.assertFalse(fleet.run_alive(self.run, [], str(self.root)))  # gone
+
+    def test_a_finished_review_hands_its_findings_to_the_worktree(self):
+        base = str(self.root / "runs-s-B-1")
+        Path(st.run_findings(base)).write_text("### a.py:1 - bug\n", encoding="utf-8")
+        empty_base = str(self.root / "runs-t-B-1")
+        Path(st.run_findings(empty_base)).write_text("", encoding="utf-8")
+        (self.root / "s").mkdir()
+        (self.root / "t").mkdir()
+        ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base, "started": "2026-12-14T22:00:00+00:00"}],
+                             "t": [{"stage": "B", "provider": "codex", "pid": 0, "log": empty_base, "started": "2026-12-14T22:00:00+00:00"}]}}
+        lines = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s"), "t": str(self.root / "t")})
+        self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"), "### a.py:1 - bug\n")
+        self.assertFalse((self.root / "t" / st.FINDINGS_FILE).exists())  # a review that wrote nothing hands over nothing
+        self.assertTrue(all(r[0].get("ended") for r in ledger["stages"].values()))
+        self.assertTrue(any(line.startswith("findings s:") for line in lines))
 
 
 if __name__ == "__main__":
