@@ -28,6 +28,7 @@ namespace Kestrel
     // 3: guests 1 (#1745).
     // 4: snowpack 1 (#1737).
     // 5: snowpack 2 (sector flux history for #1738 and #1739).
-    // 7: construction 6 (a lift's engineered supports, #1741); 6 is #2033's.
+    // 6: guest needs, incidents and satisfaction (#1746).
+    // 7: construction 6 (a lift's engineered supports, #1741).
     inline constexpr u32 kSaveVersion = 7;
 } // namespace Kestrel

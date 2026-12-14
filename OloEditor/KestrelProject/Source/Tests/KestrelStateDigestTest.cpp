@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(19); // 16, 17: snowpack (#1737); 18: #2033; 19: a lift's supports (#1741)
+            hasher.WriteU32(19); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -95,18 +95,25 @@ namespace Kestrel::Tests
             }
             hasher.BeginSection("Kestrel.Construction");
             hasher.WriteBool(false); // The reference scenes have no construction site.
-            // Version 14: the guests (#1745), the default record in these scenes:
+            // Version 15: the guests (#1745), the default record in these scenes:
             // the placeholder day-pass price, the first serial, nothing today, no
             // arrival source and no guest.
             hasher.BeginSection("Kestrel.Guests");
             hasher.WriteI64(500);
             hasher.WriteU64(1);
             hasher.WriteI64(0);
-            for (int count = 0; count < 2 + 6 + 5; ++count)
+            for (int count = 0; count < 2 + 7 + 5; ++count)
                 hasher.WriteU64(0);
             hasher.WriteI64(0);
             hasher.WriteU32(0);
             hasher.WriteU64(0); // recovered overnight
+            hasher.WriteI64(0); // unposted food
+            hasher.WriteU64(0); // departed mood
+            hasher.WriteU64(0); // crashes
+            hasher.WriteU64(0); // meals
+            hasher.WriteI64(0); // food revenue
+            for (int reason = 0; reason < 9; ++reason)
+                hasher.WriteU64(0);
             hasher.WriteU64(0);
             hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Ledger");
@@ -292,7 +299,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v19@8433611b8314d0d7:fc9e40a7954ca3d3");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v19@ef72e37f710e9f76:2fb789bc5d6ef6e7");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

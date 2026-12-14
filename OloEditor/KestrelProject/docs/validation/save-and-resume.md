@@ -18,7 +18,7 @@ Each system saves its component in its own block, and each block also refuses a 
 | Research and unlocks | `KestrelResearchComponent` | 1 | [research](../gameplay/research.md) |
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
 | Lifts | `KestrelLiftsComponent` | 1 | [lifts](../gameplay/lifts.md) |
-| Guests | `KestrelGuestsComponent` | 1 | [guests](../gameplay/guests.md) |
+| Guests | `KestrelGuestsComponent` | 2 | [guests](../gameplay/guests.md) |
 | Snow, refinement, wind and drainage | `KestrelSnowpackComponent` | 2 | [snowpack](../gameplay/snowpack.md) |
 | Weather | `KestrelWeatherComponent` | 2 | [weather](climate-weather.md) |
 | Geographic reference | `KestrelGeoReferenceComponent` | none of its own | — |
@@ -36,7 +36,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 3 | Guest block 1 (#1745) |
 | 4 | Snowpack block 1 (#1737 prototype) |
 | 5 | Snowpack block 2 adds sector wind history and drainage (#1737) |
-| 6 | Taken by #2033 (guest needs) |
+| 6 | Guest block 2 adds needs, breaks, incidents, daily satisfaction and food revenue (#1746) |
 | 7 | Construction block 6 stores a lift's engineered supports (#1741) |
 
 The save records the module's name and save version twice:

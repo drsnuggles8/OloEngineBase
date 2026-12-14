@@ -423,7 +423,7 @@ namespace Kestrel.UI
             public string SpeedRefusal => null;
             public string AdvanceRefusal => Refusal;
             public uint DefaultStopMask => ClockEvents.Bit(ClockEvent.Alert) | ClockEvents.Bit(ClockEvent.SkiSeasonOpen);
-            public IReadOnlyList<ILiftView> Lifts => null;
+            public IReadOnlyList<ILiftView> Lifts { get; set; }
             public IReadOnlyList<ResortNotification> Notifications => null;
             public ILiftView FindLift(int id) => null;
             public IReadOnlyList<IBuildingView> Buildings => Array.Empty<IBuildingView>();
@@ -529,6 +529,9 @@ namespace Kestrel.UI
 
             var resort = new PlaceholderResort(() => 0);
             ILiftView chair = resort.FindLift(PlaceholderResort.ChairId);
+            var (operations, notices) = HudFormat.ServiceAvailability(new ClockOnly { Lifts = new[] { chair } });
+            Expect(!operations.Contains("Notifications"), "notification status cannot overflow a lift report");
+            ExpectEqual("Notifications unavailable", notices, "the notice stays visible in its own row");
             Expect(HudFormat.LiftDetail(chair).Contains("Staff 5"), "the placeholder's staff still show");
             Expect(!HudFormat.LiftDetail(chair).Contains("Running cost today"), "a running cost the view does not hold is left out");
         }

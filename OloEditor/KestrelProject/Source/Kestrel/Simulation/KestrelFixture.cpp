@@ -467,7 +467,7 @@ namespace Kestrel
             for (const auto& [key, value] : config.items())
             {
                 if (key != "visitors" && key != "groups" && key != "beginner_percent" && key != "intermediate_percent" && key != "min_peak" &&
-                    key != "speed" && key != "warm_to_minute")
+                    key != "speed" && key != "warm_to_minute" && key != "restaurant")
                     throw std::invalid_argument("unexpected field in the KESTREL guest configuration: " + key);
             }
             const u32 visitors = ReadUnsigned(config, "visitors", 1, Guests::kMaxVisitorsPerDay);
@@ -503,6 +503,19 @@ namespace Kestrel
                 auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, kFixtureLiftCorridor);
                 construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
                 ApplyNetworkEdit(scene, Construction::kPlace, construction);
+                objects.Add(Construction::Find(scene)->Records.Last().Id);
+                ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
+            }
+
+            // Optional control for #1746. Keep the #1745 ladder unchanged,
+            // then repeat with lunch near the first lift, at the same load. The
+            // 20 x 16 m restaurant ends at z = 16, clear of the lifts' corridors
+            // (kFixtureLiftCorridor past their stations at z = 20).
+            if (config.contains("restaurant") && ReadUnsigned(config, "restaurant", 0, 1))
+            {
+                auto restaurant = Construction::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 40.0f, 8.0f);
+                restaurant.QuotedCost = Construction::QuotePlacement(scene, restaurant).Cost;
+                ApplyNetworkEdit(scene, Construction::kPlace, restaurant);
                 objects.Add(Construction::Find(scene)->Records.Last().Id);
                 ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
             }
@@ -636,7 +649,7 @@ namespace Kestrel
             }
             const auto counted = Guests::CountGuests(*guests);
             invariants["guest_counts_consistent"] = counted.Present == census.Present && counted.Deciding == census.Deciding &&
-                                                            counted.Skiing == census.Skiing && counted.WithLifts == census.WithLifts &&
+                                                            counted.Skiing == census.Skiing && counted.WithLifts == census.WithLifts && counted.Resting == census.Resting &&
                                                             counted.MoodSum == census.MoodSum
                                                         ? Json(true)
                                                         : Json("the kept guest counts differ from the records");
@@ -650,6 +663,14 @@ namespace Kestrel
                 invariants["guest_revenue_posted"] = guests->UnpostedRevenue == 0 && passSales == guests->RevenueToday
                                                          ? Json(true)
                                                          : Json("the day-pass revenue is not all in the ledger's PassSales");
+            if (firstDay)
+            {
+                const auto food = book ? Ledger::Balance(*book, Ledger::Account::FoodAndBeverage) : -1;
+                invariants["guest_meals_posted"] = guests->UnpostedFood == 0 && food == guests->Day.FoodRevenue &&
+                                                           guests->Day.Meals <= guests->ArrivedToday && food == static_cast<i64>(guests->Day.Meals) * Guests::Tuning::kMealPrice
+                                                       ? Json(true)
+                                                       : Json("meal count, revenue and FoodAndBeverage do not reconcile");
+            }
             const u32 minPeak = config.contains("min_peak") ? config.at("min_peak").get<u32>() : 0;
             if (minPeak > 0)
                 invariants["guest_peak_reached"] = guests->PeakToday >= minPeak
@@ -662,6 +683,12 @@ namespace Kestrel
                 { "deciding", census.Deciding },
                 { "skiing", census.Skiing },
                 { "with_lifts", census.WithLifts },
+                { "resting", census.Resting },
+                { "crashes", guests->Day.Crashes },
+                { "injuries_recovered", guests->LeftToday[static_cast<u32>(Guests::Departure::Injured)] },
+                { "meals", guests->Day.Meals },
+                { "food_revenue_minor", guests->Day.FoodRevenue },
+                { "satisfaction", Guests::Satisfaction(*guests) },
                 { "arrived", guests->ArrivedToday },
                 { "declined", guests->DeclinedToday },
                 { "left_tired", guests->LeftToday[static_cast<u32>(Guests::Departure::Tired)] },
