@@ -672,6 +672,8 @@ namespace OloEngine
         u32 m_BufferCapacity = 0;
         u32 m_FreeSlots = 0;
         u32 m_RetiredSlots = 0;
+        // CPU tombstones beyond the last shader-addressable slot (#2041).
+        u32 m_UnpublishedTailSlots = 0;
         u64 m_UploadBytes = 0;
     };
 

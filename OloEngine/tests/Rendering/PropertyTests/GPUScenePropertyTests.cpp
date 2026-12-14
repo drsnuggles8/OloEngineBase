@@ -48,6 +48,7 @@ namespace OloEngine::Tests
         EXPECT_FALSE(scene.IsInstanceHandleLive(removed));
         EXPECT_EQ(scene.GetLiveInstanceRecordBySlot(1), nullptr);
         EXPECT_EQ(scene.GetLastFrameUpdate().m_Stats.m_Instances.m_RetiredSlots, 3u);
+        EXPECT_EQ(scene.GetLastFrameUpdate().m_Stats.m_Instances.m_UnpublishedTailSlots, 1u);
         extract({});
         EXPECT_EQ(scene.GetInstanceSlotCount(), 0u);
         extract({ 5 });

@@ -399,7 +399,7 @@ namespace OloEngine
                 // Vulkan compute and ray-query consumers resolve persistent
                 // device addresses, not draw snapshots. Never write a table
                 // that an earlier submitted frame can still read. Publish a
-                // fresh allocation with the complete CPU mirror and let the
+                // fresh allocation with the complete addressable range and let the
                 // backend defer the previous allocation's destruction.
                 if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
                 {
@@ -495,6 +495,7 @@ namespace OloEngine
                     .m_BufferCapacity = m_BufferCapacity,
                     .m_FreeSlots = static_cast<u32>(m_FreeSlots.size()),
                     .m_RetiredSlots = static_cast<u32>(m_RetiredSlots.size()),
+                    .m_UnpublishedTailSlots = static_cast<u32>(m_Slots.size()) - PublishedCount(),
                 };
             }
         };
