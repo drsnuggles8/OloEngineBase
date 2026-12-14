@@ -2631,6 +2631,9 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort)
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         goal = st.goal_text(goals, stage, provider, slug, event_text)
+        doc = Path(worktree) / st.LOOP_DOC
+        goal = st.loop_doc_for(goal, doc.read_text(encoding="utf-8") if doc.is_file() else None,
+                               (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix())
     except (ValueError, OSError) as err:
         print(f"refused: {err}", file=sys.stderr)
         return 1

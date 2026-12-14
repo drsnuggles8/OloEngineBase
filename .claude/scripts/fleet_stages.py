@@ -139,6 +139,18 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
     return NON_CLAUDE_PREAMBLE.format(tool=tool, slug=slug) + body
 
 
+LOOP_DOC = "docs/process/task-loop.md"
+
+
+def loop_doc_for(goal: str, worktree_doc: str | None, script_doc: str) -> str:
+    """A worktree based on a master older than the staged loop has a task-loop.md without
+    `## The stages`: point its goal at the loop document that goes with these goals (the running
+    script's checkout) instead of one that does not describe the stage it is told to follow."""
+    if worktree_doc is not None and "\n## The stages" in worktree_doc:
+        return goal
+    return goal.replace(LOOP_DOC, script_doc)
+
+
 # --- providers ----------------------------------------------------------------------------------
 
 def review_provider(a_provider: str, usable: dict[str, bool]) -> str | None:

@@ -94,6 +94,14 @@ class GoalTest(unittest.TestCase):
         self.assertIn("The event: CodeRabbit reviewed.", text)
         self.assertNotIn("{", text)
 
+    def test_an_older_worktree_gets_the_loop_doc_that_goes_with_the_goals(self):
+        goal = st.goal_text(self.goals, "A", "claude", "s")
+        self.assertEqual(st.loop_doc_for(goal, "# loop\n\n## The stages\n", "C:/x/task-loop.md"), goal)
+        older = st.loop_doc_for(goal, "# loop\n\n## Phase 0\n", "C:/x/task-loop.md")
+        self.assertIn("follow ./HANDOVER.md and C:/x/task-loop.md, stage A", older)
+        self.assertNotIn(st.LOOP_DOC, older)
+        self.assertNotIn(st.LOOP_DOC, st.loop_doc_for(goal, None, "C:/x/task-loop.md"))
+
     def test_stage_d_without_an_event_is_refused(self):
         with self.assertRaises(ValueError):
             st.goal_text(self.goals, "D", "claude", "s")

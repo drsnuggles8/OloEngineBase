@@ -87,6 +87,18 @@ status=done next=D head=HEAD pr=2050` writes it. A stage that cannot finish writ
 unfinished stage, it reports it to the orchestrator. Stage B writes no `STATE.md`: it cannot write
 at all, so the dispatcher marks it done when `FINDINGS.md` appears and starts C.
 
+### Evidence across sessions
+
+`olo-evidence` keeps its record per branch, not per session, so stage C's `gh pr create` passes on
+stage A's build and test runs. It reads a run's outcome from its log, though, and the log of a
+`run_in_background` call lives in the session's temp folder, which is deleted later: a later stage
+is then refused with "has no known outcome (its log is gone)", and a test run with another filter
+does not clear it (measured 2026-12-14, #2048). So **stage A runs its final build and suite in the
+foreground, or redirects them to a log inside the build tree** (the Phase 2 snippet does). A stage
+refused for an earlier stage's run re-runs that same command (the refusal names it) the same way;
+only when that is impossible does it end the gh command with `# OLO_LEDGER_INCOMPLETE` and cite
+`STATE.md`'s evidence in the PR body.
+
 ### Launching and the watcher
 
     python .claude/scripts/fleet.py launch <slug> --stage A        # the orchestrator, under its capacity rule
