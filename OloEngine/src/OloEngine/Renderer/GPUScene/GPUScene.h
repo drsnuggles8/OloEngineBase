@@ -165,6 +165,9 @@ namespace OloEngine
         // tombstoned slot can keep the generation its last live handle had.
         // That is exactly the stale-record hole #978's acceptance criterion is
         // about, and answering it here means every consumer gets it right.
+        // Bound for CPU walks and shader reads. Vulkan omits trailing
+        // tombstones from each version. The registry high-water mark
+        // remains available in GPUSceneKindStats::m_SlotCount.
         [[nodiscard]] u32 GetInstanceSlotCount() const;
         // The geometry / material table sizes, for a consumer that resolves a
         // record by slot and must bounds-check first. A ray-query shader

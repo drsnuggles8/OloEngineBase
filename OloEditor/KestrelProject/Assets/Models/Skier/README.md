@@ -43,7 +43,15 @@ The shared preview samples also drive an engine test of the imported graph.
   chain's falling triangles and rising error, and the licence register. See
   [the pipeline guide](../../../../../../docs/guides/kestrel-art-pipeline.md).
   The artist check here measures authored triangle counts and checks authored
-  skin and motion. The #1863 stand-in swap follows shared pilot validation.
+  skin and motion.
+- **In the game (#1863):** these three validated bodies are the functional
+  stand-in for every simulated guest. The crowd renderer draws each LOD0 body
+  with its own generated mid and far tiers, so the authored LOD1 and LOD2 are
+  not used there. It plays the `Straight`, snowplough and parallel turn,
+  `Queue`, `Chair`, `TBar` and `Fall` clips directly, one clip per guest, not
+  through `Skier.oloanimgraph`'s blends. The mapping is in
+  [guests.md](../../../docs/gameplay/guests.md#on-screen). #1748 swaps in the
+  production character without changing it.
 
 ## Rebuild and check
 

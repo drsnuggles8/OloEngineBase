@@ -49,6 +49,7 @@
 #include "OloEngine/Asset/Interchange/MeshImporter.h"
 #include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Renderer/Material.h"
@@ -56,8 +57,13 @@
 #include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Passes/SceneRenderPass.h"
+#include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -82,6 +88,7 @@
 #include <map>
 #include <numeric>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -195,7 +202,10 @@ namespace OloEngine::Tests
                         "  AssetDirectory: \"Assets\"\n"
                         "  ScriptModulePath: \"\"\n";
             }
+            m_PreviousProject = Project::GetActive();
+            m_PreviousManager = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
             ASSERT_TRUE(Project::Load(projectFile)) << "Project::Load failed for " << m_TempDir.string();
+            m_ReplacedProject = true;
 
             m_AssetManager = Ref<EditorAssetManager>::Create();
             m_AssetManager->Initialize(/*startFileWatcher=*/false);
@@ -206,6 +216,10 @@ namespace OloEngine::Tests
         {
             RendererAttachedTest::TearDown();
             m_AssetManager.Reset();
+            // Project owns the last reference. Shutdown writes the registry,
+            // so release it while the temporary project and directory exist.
+            if (m_ReplacedProject)
+                Project::RestoreActive(m_PreviousProject, m_PreviousManager);
             std::error_code ec;
             fs::remove_all(m_TempDir, ec);
         }
@@ -311,6 +325,9 @@ namespace OloEngine::Tests
         }
 
         Ref<EditorAssetManager> m_AssetManager;
+        Ref<Project> m_PreviousProject;
+        Ref<AssetManagerBase> m_PreviousManager;
+        bool m_ReplacedProject = false;
         fs::path m_TempDir;
         Ref<MeshSource> m_SubjectMeshSource;
         LODGroup m_SharedGroup;
@@ -789,6 +806,296 @@ namespace OloEngine::Tests
         Entity m_Subject;
     };
 
+    // Distinct meshes prevent ordinary instancing. At the far cut their two
+    // materials should need two draws, still with three distinct picking IDs.
+    class FarFieldLODScene : public AutoMeshLODScene
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            SetUpAssetManager();
+            m_Camera = GetScene().CreateEntity("Camera");
+            auto& camera = m_Camera.AddComponent<CameraComponent>();
+            camera.Primary = true;
+            camera.Camera.SetProjectionType(SceneCamera::ProjectionType::Perspective);
+            camera.Camera.SetPerspectiveVerticalFOV(glm::radians(60.0f));
+            camera.Camera.SetPerspectiveFarClip(4000.0f);
+
+            Entity sun = GetScene().CreateEntity("Sun");
+            auto& light = sun.AddComponent<DirectionalLightComponent>();
+            light.m_Direction = glm::normalize(glm::vec3(0.3f, -1.0f, -0.5f));
+            light.m_Intensity = 3.0f;
+            for (i32 i = 0; i < 3; ++i)
+            {
+                Ref<MeshSource> source = MakeCappedSphere();
+                // Opaque keys distinguish texture sets. Give the roofs a
+                // distinct key so each material forms a consecutive run.
+                auto roof = source->GetImportedMaterials()[1];
+                roof->SetAlbedoMap(Renderer3D::GetWhiteTexture());
+                AssetHandle const base = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(source, 0));
+                Entity part = GetScene().CreateEntity("Section");
+                part.AddComponent<MeshComponent>(source);
+                auto& group = part.AddComponent<LODGroupComponent>().m_LODGroup;
+                group = MeshOptimization::GenerateAutoLODGroup(*source, base);
+                ASSERT_GE(group.Levels.Num(), 2);
+                auto& transform = part.GetComponent<TransformComponent>();
+                transform.Translation.x = 80.0f * static_cast<f32>(i - 1);
+                transform.Scale = { 12.0f + 2.0f * static_cast<f32>(i), 16.0f, 14.0f };
+                m_Parts[i] = part;
+            }
+            EnableRendering(768, 512);
+        }
+
+        void CheckCut(RenderingPath path, bool withAO = false)
+        {
+            SCOPED_TRACE(ToToken(path));
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+            auto* scene = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+            ASSERT_TRUE(scene);
+            auto& bucket = scene->GetCommandBucket();
+            const auto saved = bucket.GetConfig();
+            auto config = saved;
+
+            auto& camera = m_Camera.GetComponent<TransformComponent>();
+            camera.Translation.z = 440.0f;
+            RunFrames(3);
+            EXPECT_EQ(bucket.GetCommandCount(), 6u);
+            // The colour pass writes attachment 2 again. Snapshot it between
+            // the two passes and read the copy after submission on both APIs.
+            Ref<Framebuffer> snapshot;
+            bool copied = false;
+            struct RemoveHook
+            {
+                Ref<RenderGraph> Graph;
+                ~RemoveHook()
+                {
+                    if (Graph)
+                        Graph->RemovePostPassHook("FarFieldNormals");
+                }
+            } hook;
+            if (withAO)
+            {
+                FramebufferSpecification spec;
+                spec.Width = 768;
+                spec.Height = 512;
+                spec.Attachments = { FramebufferTextureFormat::RG16F };
+                snapshot = Framebuffer::Create(spec);
+                ASSERT_TRUE(snapshot);
+                hook.Graph = RenderGraphDebugRuntime::GetActiveGraph();
+                ASSERT_TRUE(hook.Graph);
+                const auto saveNormals = [&, width = spec.Width, height = spec.Height](std::string_view pass, RenderGraph&)
+                {
+                    if (pass != "ScenePrepassPass")
+                        return;
+                    const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+                    ASSERT_TRUE(target);
+                    constexpr auto texture = RendererAPI::TextureTargetType::Texture2D;
+                    RenderCommand::CopyImageSubData(target->GetColorAttachmentHandle(2), texture,
+                                                    snapshot->GetColorAttachmentHandle(0), texture, width, height);
+                    copied = true;
+                };
+                hook.Graph->AddPostPassHook("FarFieldNormals", saveNormals);
+            }
+            camera.Translation.z = 560.0f;
+            config.EnableFarFieldHLOD = false;
+            bucket.SetConfig(config);
+            RunFrames(5);
+            u32 w = 0, h = 0;
+            std::vector<u8> before, after;
+            const bool readControl = ReadbackComposite(before, w, h);
+            bucket.SetConfig(saved);
+            ASSERT_TRUE(readControl);
+            std::vector<u16> normals;
+            if (withAO)
+            {
+                ASSERT_TRUE(scene->IsForwardScreenSpaceAOProduced());
+                ASSERT_TRUE(copied);
+                ASSERT_NO_FATAL_FAILURE(ReadNormals(*snapshot, normals, w, h));
+                copied = false;
+            }
+            RunFrames(5);
+            EXPECT_EQ(bucket.GetCommandCount(), 2u);
+            ASSERT_TRUE(ReadbackComposite(after, w, h));
+            ASSERT_EQ(before.size(), after.size());
+            const auto cell = std::string(ToToken(path)) + (withAO ? "_AO" : "");
+            WriteEvidence(TestRenderBackend::EvidenceName("FarFieldLODOff") + cell, before, w, h);
+            WriteEvidence(TestRenderBackend::EvidenceName("FarFieldLOD") + cell, after, w, h);
+            EXPECT_TRUE(before == after) << "merging must preserve the rendered frame";
+            if (withAO)
+            {
+                ASSERT_TRUE(scene->IsForwardScreenSpaceAOProduced());
+                ASSERT_TRUE(copied);
+                std::vector<u16> merged;
+                ASSERT_NO_FATAL_FAILURE(ReadNormals(*snapshot, merged, w, h));
+                EXPECT_TRUE(normals == merged);
+            }
+
+            const bool deferred = path == RenderingPath::Deferred;
+            if (deferred)
+            {
+                ASSERT_TRUE(scene->GetGBuffer());
+            }
+            auto target = deferred ? scene->GetGBuffer()->GetSamplingFramebuffer()
+                                   : Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(target);
+            const f32 focal = 0.5f * static_cast<f32>(h) / std::tan(glm::radians(30.0f));
+            for (const auto& part : m_Parts)
+            {
+                const f32 x = 0.5f * static_cast<f32>(w) + focal * part.GetWorldTransform()[3].x / 560.0f;
+                const auto id = static_cast<i32>(std::to_underlying(static_cast<entt::entity>(part)));
+                EXPECT_EQ(target->ReadPixel(deferred ? std::to_underlying(GBuffer::EntityID) : 1u,
+                                            static_cast<int>(x), static_cast<int>(h / 2)),
+                          id);
+            }
+            camera.Translation.z = 440.0f;
+            RunFrames(2);
+            EXPECT_EQ(bucket.GetCommandCount(), 6u);
+        }
+
+        static void ReadNormals(const Framebuffer& target, std::vector<u16>& normals, u32 width, u32 height)
+        {
+            // RG16Float returns the two raw half-floats per pixel.
+            normals.resize(static_cast<sizet>(width) * height * 2);
+            ASSERT_TRUE(RenderCommand::ReadTextureImage(target.GetColorAttachmentHandle(0), 0, RHI::Format::RG16Float,
+                                                        normals.size() * sizeof(u16), normals.data()));
+            // The background holds -2, the prepass clear sentinel. The
+            // central sphere instead writes an octahedral normal in [-1,1].
+            constexpr u16 clear = 0xc000;
+            EXPECT_EQ(normals.front(), clear);
+            EXPECT_NE(normals[(static_cast<sizet>(height / 2) * width + width / 2) * 2], clear);
+        }
+
+        Entity m_Camera;
+        std::array<Entity, 3> m_Parts;
+    };
+
+    TEST_F(FarFieldLODScene, MergesByMaterialWithoutChangingCoverageOrPicking)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto previous = Renderer3D::GetRendererSettings().Path;
+        for (const auto path : kRenderingPaths)
+            CheckCut(path);
+        Renderer3D::GetRendererSettings().Path = previous;
+        Renderer3D::ApplyRendererSettings();
+    }
+
+    TEST_F(FarFieldLODScene, ForwardDepthNormalPassKeepsTheSameViewNormals)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto previous = Renderer3D::GetRendererSettings().Path;
+        auto& post = Renderer3D::GetPostProcessSettings();
+        const auto saved = post;
+        post.ActiveAOTechnique = AOTechnique::SSAO;
+        post.SSAOEnabled = true;
+        post.GTAOEnabled = false;
+        CheckCut(RenderingPath::Forward, true);
+        CheckCut(RenderingPath::ForwardPlus, true);
+        post = saved;
+        Renderer3D::GetRendererSettings().Path = previous;
+        Renderer3D::ApplyRendererSettings();
+    }
+
+    TEST_F(FarFieldLODScene, OpaqueDepthTiesKeepTheOrdinaryPickingOrder)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        // The three cubes coincide exactly, but have different model origins.
+        // Turning the camera around reverses their opaque sort keys without
+        // reversing submission. The centre pixel exposes which face won.
+        const auto cube = MeshPrimitives::CreateCube()->GetMeshSource();
+        for (i32 i = 0; i < 3; ++i)
+        {
+            const f32 z = 64.0f * static_cast<f32>(i - 1);
+            TArray<Vertex> vertices = cube->GetVertices();
+            for (auto& vertex : vertices)
+                vertex.Position.z -= z;
+            TArray<u32> indices = cube->GetIndices();
+            auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+            source->AddSubmesh(cube->GetSubmeshes()[0]);
+            source->Build();
+            auto& part = m_Parts[i];
+            part.GetComponent<MeshComponent>().m_MeshSource = source;
+            const AssetHandle handle = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(source, 0));
+            auto& group = part.GetComponent<LODGroupComponent>().m_LODGroup;
+            group.Levels.Empty();
+            group.Levels.Emplace(handle, 1000.0f, 12u);
+            group.Levels.Emplace(handle, 4000.0f, 12u, 1.0f);
+            auto& transform = part.GetComponent<TransformComponent>();
+            transform.Translation = { 0.0f, 0.0f, z };
+            transform.Scale = { 64.0f, 64.0f, 1.0f };
+        }
+
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+        auto* pass = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry);
+        ASSERT_TRUE(pass);
+        auto& bucket = pass->GetCommandBucket();
+        struct Restore
+        {
+            CommandBucket& Bucket;
+            CommandBucketConfig Config;
+            bool DepthPrepass;
+            ~Restore()
+            {
+                Bucket.SetConfig(Config);
+                Renderer3D::EnableDepthPrepass(DepthPrepass);
+            }
+        } restore{ bucket, bucket.GetConfig(), Renderer3D::IsDepthPrepassEnabled() };
+        Renderer3D::EnableDepthPrepass(false);
+        auto config = restore.Config;
+        i32 previous = -1;
+        for (const f32 side : { 1.0f, -1.0f })
+        {
+            auto& camera = m_Camera.GetComponent<TransformComponent>();
+            camera.Translation.z = 600.0f * side;
+            camera.SetRotation(glm::quatLookAt(glm::vec3(0, 0, -side), glm::vec3(0, 1, 0)));
+            config.EnableFarFieldHLOD = false;
+            bucket.SetConfig(config);
+            RunFrames(3);
+            ASSERT_EQ(bucket.GetCommandCount(), 3u);
+            auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(target);
+            const i32 control = target->ReadPixel(1, 384, 256);
+            ASSERT_NE(control, -1);
+            EXPECT_NE(control, previous);
+            previous = control;
+            config.EnableFarFieldHLOD = true;
+            bucket.SetConfig(config);
+            RunFrames(4);
+            EXPECT_EQ(bucket.GetCommandCount(), 1u);
+            target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(target);
+            EXPECT_EQ(target->ReadPixel(1, 384, 256), control);
+        }
+
+        // A non-candidate between the outer keys must remain between them.
+        m_Parts[1].RemoveComponent<LODGroupComponent>();
+        RunFrames(4);
+        EXPECT_EQ(bucket.GetCommandCount(), 3u);
+    }
+
+    TEST_F(FarFieldLODScene, OverlappingSectionsWithoutDepthTestingKeepTheirDrawOrder)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        m_Camera.GetComponent<TransformComponent>().Translation.z = 600.0f;
+        f32 z = -50.0f;
+        for (auto& part : m_Parts)
+        {
+            part.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, z };
+            part.AddComponent<MaterialComponent>().m_Material.SetFlag(MaterialFlag::DepthTest, false);
+            z += 50.0f;
+        }
+        RunFrames(4);
+        const auto* pass = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry);
+        ASSERT_TRUE(pass);
+        EXPECT_EQ(pass->GetCommandBucket().GetCommandCount(), 6u);
+    }
+
     // Acceptance criterion: SelectLODByPixelError switches all submeshes together.
     // Each submesh is drawn on its own and calls SelectLODMesh on its own; the
     // roof cap is a fraction of the sphere's size, so measured on its OWN bounds it
@@ -1165,10 +1472,20 @@ namespace OloEngine::Tests
         std::error_code ec;
         fs::copy_file(shipped, copy, fs::copy_options::overwrite_existing, ec);
         ASSERT_FALSE(ec) << ec.message();
+        // The glTF names an external atlas relative to the model. A lone
+        // copy still imports the geometry, but every material load fails.
+        fs::path const atlas = "Textures/colormap-car.png";
+        fs::create_directories((copy.parent_path() / atlas).parent_path(), ec);
+        ASSERT_FALSE(ec) << ec.message();
+        fs::copy_file(shipped.parent_path() / atlas, copy.parent_path() / atlas, fs::copy_options::overwrite_existing, ec);
+        ASSERT_FALSE(ec) << ec.message();
         MeshImportResult const imported = MeshImporterRegistry::Get().Import(copy);
         ASSERT_TRUE(imported.Succeeded()) << imported.Error;
         const MeshSource& source = *imported.Source;
         ASSERT_GT(source.GetSubmeshes().Num(), 1) << "the sedan is a multi-submesh model";
+        const auto materials = source.GetImportedMaterials();
+        ASSERT_TRUE(std::ranges::any_of(materials, [](const Ref<Material>& material)
+                                        { return material && material->GetAlbedoMap() && material->GetAlbedoMap()->IsLoaded(); }));
 
         // Islands of the source, keyed by exact (position, uv): a level's vertices are
         // copies of source vertices, so the key finds them again.

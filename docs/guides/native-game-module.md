@@ -174,6 +174,14 @@ declare the real reads and writes, and mark nothing `Parallelizable()` without t
 channel names are in [GameplayChannels.h](../../OloEngine/src/OloEngine/Scene/GameplayChannels.h);
 a module prefixes its own system and channel names with the module name.
 
+**Render state built from simulation state goes in the frame presentation, not a system.**
+`registry.SetFramePresentation(&Present)` runs once per displayed frame, inside `Scene::RenderRuntime`,
+with the frame's real seconds; a system runs zero or more times a frame at the fixed step, so render
+state it writes moves at the step rate and its previous-frame transforms (motion vectors) are wrong on
+frames that run no step or several. The callback reads the module's state and writes only its own
+runtime-owned render entities. KESTREL's guest crowd is the worked example
+([guests.md](../../OloEditor/KestrelProject/docs/gameplay/guests.md#on-screen)).
+
 **A game's own simulated time is the game's.** The gameplay schedule runs once per engine step, so it
 advances with engine time and no faster. The editor, the runtime and the headless server step it at the
 fixed step (`Scene::OnUpdateRuntimeFixed`: `Application::GetFixedTimeStep()` of engine time, at most 15

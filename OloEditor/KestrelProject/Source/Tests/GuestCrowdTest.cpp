@@ -1,0 +1,448 @@
+// OLO_TEST_LAYER: Functional
+
+#include "OloEnginePCH.h"
+
+// Guests on screen (issue #1863): the mapping from a guest record to a crowd
+// member. Skiers follow their run and turn across it with the clip of their
+// ability, an injured skier falls and stays down, queueing and riding guests are
+// at their lift with the queue, chair or T-bar clip, guests indoors or gone home
+// are not drawn. On the kestrel.cp1.guests fixture at its 1k rung at 12:30, every guest
+// on the snow is one member, the members keep their identity and last frame's
+// transform, and presenting changes nothing the digest covers. The proxies-on
+// and moving-camera digest cases are in KestrelReplayTest (KestrelInvariance).
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+
+#include <nlohmann/json.hpp>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <set>
+#include <tuple>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace GC = GuestCrowd;
+    namespace G = Guests;
+
+    namespace
+    {
+        constexpr f32 kFixedStep = 1.0f / 60.0f;
+
+        // A straight run 100 m down and 100 m along, 30 m wide.
+        GC::ProxyWorld OneRun(u64 run, u64 from, u64 to)
+        {
+            GC::ProxyWorld world;
+            GC::Path path;
+            for (const glm::vec3 point : { glm::vec3(0.0f, 100.0f, 0.0f), glm::vec3(0.0f, 50.0f, 50.0f), glm::vec3(0.0f, 0.0f, 100.0f) })
+            {
+                path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
+                path.Points.Add(point);
+                path.HalfWidth.Add(15.0f);
+            }
+            path.Length = path.Along.Last();
+            world.Runs.emplace(run, std::move(path));
+            world.Nodes.emplace(from, glm::vec3(0.0f, 100.0f, 0.0f));
+            world.Nodes.emplace(to, glm::vec3(0.0f, 0.0f, 100.0f));
+            return world;
+        }
+
+        G::Guest Skier(u64 serial, u16 skill, u64 run, u64 to)
+        {
+            G::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | serial;
+            guest.Act = G::Activity::Skiing;
+            guest.Where = run;
+            guest.Destination = to;
+            guest.Since = 1'000;
+            guest.WakeAt = 1'100;
+            guest.Skill = skill;
+            guest.Lateral = 40;
+            return guest;
+        }
+
+        // The XZ distance from a point to the straight run of OneRun.
+        f32 OffLine(const glm::vec3& point)
+        {
+            return std::abs(point.x);
+        }
+
+        // Bit-for-bit: a copied value, not a computed one (no float ==).
+        template<typename T>
+        bool Same(const T& a, const T& b)
+        {
+            return std::memcmp(&a, &b, sizeof(T)) == 0;
+        }
+
+        nlohmann::json LoadDocument(const char* name)
+        {
+            std::ifstream input(ProjectDirectory() / "Fixtures" / name);
+            return nlohmann::json::parse(input);
+        }
+    } // namespace
+
+    TEST(GuestCrowd, ASkierFollowsItsRunAndTurnsAcrossItWithTheClipsOfItsAbility)
+    {
+        const GC::ProxyWorld world = OneRun(7, 1, 2);
+        for (const u16 skill : { u16{ 150 }, u16{ 800 } })
+        {
+            SCOPED_TRACE(skill);
+            const G::Guest guest = Skier(11, skill, 7, 2);
+            const bool plough = skill < 420;
+            std::set<GC::Clip> seen;
+            f32 lastAlong = -1.0f;
+            for (u32 second = 1'000; second <= 1'100; ++second)
+            {
+                GC::Proxy proxy;
+                ASSERT_TRUE(GC::MapGuest(guest, world, static_cast<f64>(second), 0.0f, proxy));
+                EXPECT_LE(OffLine(proxy.Position), 0.9f * 15.0f + 1e-3f) << "inside the run's width";
+                EXPECT_GE(proxy.Position.z, lastAlong) << "always down the run";
+                lastAlong = proxy.Position.z;
+                EXPECT_NEAR(proxy.Position.y, 100.0f - proxy.Position.z, 1e-3f) << "on the snow";
+                EXPECT_TRUE(std::isfinite(proxy.Yaw));
+                EXPECT_LT(proxy.Hold, 0.0f);
+                seen.insert(proxy.Pose);
+            }
+            EXPECT_NEAR(lastAlong, 100.0f, 1e-3f) << "at the run's end when it wakes";
+            const std::set<GC::Clip> allowed = plough ? std::set{ GC::Clip::Snowplough, GC::Clip::SnowploughLeft, GC::Clip::SnowploughRight }
+                                                      : std::set{ GC::Clip::Straight, GC::Clip::ParallelLeft, GC::Clip::ParallelRight };
+            for (const GC::Clip clip : seen)
+                EXPECT_TRUE(allowed.contains(clip)) << static_cast<u32>(clip);
+            EXPECT_TRUE(seen.contains(plough ? GC::Clip::SnowploughLeft : GC::Clip::ParallelLeft)) << "it turns one way";
+            EXPECT_TRUE(seen.contains(plough ? GC::Clip::SnowploughRight : GC::Clip::ParallelRight)) << "and the other";
+        }
+    }
+
+    TEST(GuestCrowd, AnInjuredSkierFallsPartWayDownAndStaysDown)
+    {
+        const GC::ProxyWorld world = OneRun(7, 1, 2);
+        G::Guest guest = Skier(12, 500, 7, 2);
+        guest.Day.Injured = 1;
+        GC::Proxy start, down, end;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, start));
+        EXPECT_NE(start.Pose, GC::Clip::Fall) << "it sets off skiing";
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'100.0, 0.0f, end));
+        EXPECT_EQ(down.Pose, GC::Clip::Fall);
+        EXPECT_EQ(end.Pose, GC::Clip::Fall);
+        EXPECT_GE(end.Hold, 0.0f) << "a held pose, not a looping fall";
+        EXPECT_TRUE(Same(down.Position, end.Position)) << "it lies where it fell";
+        EXPECT_GT(end.Position.z, 25.0f);
+        EXPECT_LT(end.Position.z, 75.0f) << "part-way down";
+
+        guest.Day.Injured = 0;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'095.0, 0.0f, down));
+        EXPECT_NE(down.Pose, GC::Clip::Fall) << "control: uninjured, it skis on";
+    }
+
+    TEST(GuestCrowd, QueueingAndRidingGuestsAreAtTheirLift)
+    {
+        GC::ProxyWorld world;
+        GC::Line chair;
+        chair.Bottom = { 0.0f, 0.0f, 0.0f };
+        chair.Top = { 0.0f, 100.0f, 500.0f };
+        chair.RideSeconds = 500;
+        chair.Aerial = true;
+        // The ground falls 0.2 m per metre behind the bottom station.
+        for (u32 i = 0; i < 32; ++i)
+            chair.QueueGround.Add(-0.2f * GC::kQueueGroundStep * static_cast<f32>(i));
+        GC::Line tbar = chair;
+        tbar.Aerial = false;
+        world.Lifts.emplace(30, chair);
+        world.Lifts.emplace(31, tbar);
+        const u64 queueing = Lifts::kGuestRiderBit | 1;
+        const u64 seated = Lifts::kGuestRiderBit | 2;
+        const u64 towed = Lifts::kGuestRiderBit | 3;
+        world.Riders.Add({ queueing, 30, 4, 0, 0.0f, false });
+        world.Riders.Add({ seated, 30, 0, 2'250, 0.0f, true });
+        world.Riders.Add({ towed, 31, 0, 2'250, 0.45f, true });
+
+        G::Guest guest;
+        guest.Act = G::Activity::WithLift;
+        guest.Where = 30;
+        GC::Proxy proxy;
+
+        guest.Id = queueing;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_EQ(proxy.Pose, GC::Clip::Queue);
+        EXPECT_NEAR(proxy.Position.z, -3.1f, 1e-3f) << "the fifth in line stands in the second row";
+        EXPECT_NEAR(proxy.Position.x, 0.0f, 1e-3f) << "in the middle of its row";
+        EXPECT_NEAR(proxy.Position.y, -0.62f, 1e-3f) << "standing on the ground behind the station, not at its height";
+
+        // A queue longer than the sampled ground carries on along its slope.
+        world.Riders[0].Index = 600; // row 200: 2 + 1.1 x 200 = 222 m behind, past the 124 m sampled
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_NEAR(proxy.Position.y, -0.2f * 222.0f, 1e-2f) << "on the continued slope, not level with the last sample";
+        world.Riders[0].Index = 4;
+        EXPECT_NEAR(proxy.Yaw, 0.0f, 1e-3f) << "facing up the line";
+
+        guest.Id = seated;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_EQ(proxy.Pose, GC::Clip::Chair);
+        EXPECT_NEAR(proxy.Position.z, 250.0f, 1e-2f) << "half way: 250 of 500 seconds to the top";
+        EXPECT_NEAR(proxy.Position.y, 55.0f, 1e-2f) << "seated above the line";
+
+        guest.Id = towed;
+        guest.Where = 31;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_EQ(proxy.Pose, GC::Clip::TBar);
+        EXPECT_NEAR(proxy.Position.y, 50.0f, 1e-2f) << "towed along the ground";
+        EXPECT_NEAR(proxy.Position.x, 0.45f, 1e-3f) << "on its side of a shared carrier";
+
+        guest.Where = 99;
+        EXPECT_FALSE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy)) << "a lift with no line is not drawn";
+    }
+
+    TEST(GuestCrowd, GuestsIndoorsOrGoneHomeAreNotDrawnAndDecidingGuestsStandAtTheirNode)
+    {
+        const GC::ProxyWorld world = OneRun(7, 1, 2);
+        G::Guest guest = Skier(13, 500, 7, 2);
+        GC::Proxy proxy;
+        guest.Act = G::Activity::Resting;
+        guest.Where = 1;
+        EXPECT_FALSE(GC::MapGuest(guest, world, 1'000.0, 0.0f, proxy));
+        guest.Act = G::Activity::Departed;
+        EXPECT_FALSE(GC::MapGuest(guest, world, 1'000.0, 0.0f, proxy));
+        guest.Act = G::Activity::Deciding;
+        ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, proxy));
+        EXPECT_EQ(proxy.Pose, GC::Clip::Queue);
+        const f32 distance = glm::distance(proxy.Position, glm::vec3(0.0f, 100.0f, 0.0f));
+        EXPECT_GE(distance, 2.0f - 1e-3f);
+        EXPECT_LE(distance, 6.0f + 1e-3f);
+    }
+
+    TEST(GuestCrowd, AMemberCarriesItsClipPhaseIdentityAndLastTransform)
+    {
+        GC::BodyClips clips;
+        clips.Index.fill(-1);
+        clips.Duration.fill(1.0f);
+        clips.Index[static_cast<u32>(GC::Clip::Chair)] = 11;
+        clips.Duration[static_cast<u32>(GC::Clip::Chair)] = 2.0f;
+        GC::Proxy proxy;
+        proxy.Position = { 110.0f, 5.0f, 20.0f };
+        proxy.Yaw = 1.5707963f;
+        proxy.Pose = GC::Clip::Chair;
+        proxy.Seconds = 5.0f;
+        const glm::mat4 last = glm::mat4(2.0f);
+        const auto member = GC::ToMember(proxy, 42, { 100.0f, 0.0f, 0.0f }, clips, &last);
+        EXPECT_EQ(member.StableID, 42u);
+        EXPECT_EQ(member.GetCrowdClipIndex(), 11);
+        EXPECT_NEAR(member.Custom, 0.5f, 1e-5f) << "5 s into a 2 s loop";
+        EXPECT_TRUE(Same(member.PrevTransform, last));
+        EXPECT_NEAR(member.Transform[3].x, 10.0f, 1e-4f) << "rebased";
+        const glm::vec3 forward = glm::vec3(member.Transform * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
+        EXPECT_NEAR(forward.x, 1.0f, 1e-4f) << "the model's +Z turned by the yaw";
+
+        proxy.Hold = 0.95f;
+        const auto held = GC::ToMember(proxy, 42, glm::vec3(0.0f), clips, nullptr);
+        EXPECT_FLOAT_EQ(held.Custom, 0.95f);
+        EXPECT_TRUE(Same(held.PrevTransform, held.Transform)) << "a new member has no motion";
+    }
+
+    // The 1k rung of the guest fixture at 12:30, when guests ski, queue, ride and rest.
+    TEST(GuestCrowd, EveryGuestOnTheSnowIsOneMemberAndPresentingChangesNoState)
+    {
+        const auto fixture = LoadDocument("cp1-guests.json");
+        auto configuration = LoadDocument("cp1-guests-ladder.json").at("configurations").at(0);
+        configuration["data"]["restaurant"] = 1u;
+        auto scene = PrepareGameFixtureScene(fixture, configuration, 42);
+        while (Clock::Now(*scene) < 12 * 3'600 + 1'800)
+            scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
+        const auto* guests = G::Find(*scene);
+        ASSERT_NE(guests, nullptr);
+        const auto census = G::CensusOf(*guests);
+        ASSERT_GT(census.Skiing, 0u);
+        ASSERT_GT(census.WithLifts, 0u);
+        ASSERT_GT(census.Resting, 0u) << "the restaurant is open";
+
+        const auto digest = StateDigest::Compute(*scene);
+        const u64 revision = guests->Revision;
+        GC::Present(*scene, kFixedStep, false);
+        const auto first = GC::Members(*scene);
+        std::vector<std::pair<u64, glm::mat4>> before;
+        for (const auto& members : first)
+            for (const auto& member : members)
+                before.emplace_back(member.StableID, member.Transform);
+        GC::Present(*scene, kFixedStep, false);
+        EXPECT_EQ(StateDigest::Compute(*scene), digest) << "presenting changes no simulation state";
+        EXPECT_EQ(guests->Revision, revision);
+
+        // Every guest outdoors is drawn, once, with its serial as its identity.
+        const auto members = GC::Members(*scene);
+        std::set<u64> ids;
+        sizet drawn = 0;
+        for (const auto& body : members)
+        {
+            drawn += body.size();
+            for (sizet i = 0; i < body.size(); ++i)
+            {
+                EXPECT_LT(body[i].StableID, InstancedMeshComponent::AssetStableIDNamespace);
+                EXPECT_NE(body[i].StableID, 0u);
+                if (i > 0)
+                    EXPECT_LT(body[i - 1].StableID, body[i].StableID) << "sorted, so last frame's member is found by a walk";
+                EXPECT_TRUE(ids.insert(body[i].StableID).second);
+                EXPECT_GE(body[i].GetCrowdClipIndex(), -1);
+                EXPECT_GE(body[i].Custom, 0.0f);
+                EXPECT_LT(body[i].Custom, 1.0f);
+            }
+        }
+        EXPECT_EQ(drawn, census.Present - census.Resting);
+        for (const auto& [id, transform] : before)
+        {
+            for (const auto& body : members)
+            {
+                const auto it = std::lower_bound(body.begin(), body.end(), id, [](const InstanceData& m, u64 v)
+                                                 { return m.StableID < v; });
+                if (it != body.end() && it->StableID == id)
+                    EXPECT_TRUE(Same(it->PrevTransform, transform)) << "last frame's transform, for motion vectors";
+            }
+        }
+
+        // No two guests stand in one place: riders who share a carrier sit side by
+        // side, and a queue's rows are one guest each.
+        {
+            std::set<std::tuple<i64, i64, i64>> places;
+            u32 counted = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                {
+                    const glm::vec3 at(member.Transform[3]);
+                    const auto key = std::make_tuple(std::llround(at.x * 100.0f), std::llround(at.y * 100.0f), std::llround(at.z * 100.0f));
+                    EXPECT_TRUE(places.insert(key).second) << "two members at " << at.x << ", " << at.y << ", " << at.z;
+                    ++counted;
+                }
+            EXPECT_GT(counted, 0u);
+        }
+
+        // Pausing keeps the part of a tick the clock owes, so the crowd does not
+        // step back; between steps the crowd moves at the player's speed.
+        {
+            auto& pacing = Clock::Find(*scene)->Pacing;
+            const auto saved = pacing;
+            pacing.OwedMicroseconds = 30'000'000;
+            pacing.Speed = 0;
+            EXPECT_DOUBLE_EQ(GC::PresentationSeconds(*scene), static_cast<f64>(Clock::Now(*scene)) + 30.0) << "paused";
+
+            // Start the glide at the owed instant: an earlier frame carried the
+            // crowd a whole tick, and a new base ahead of the old one keeps what
+            // was shown. A base that moved back is shown as it is.
+            pacing.OwedMicroseconds = 59'000'000;
+            GC::Present(*scene, 0.0f, false);
+            pacing.OwedMicroseconds = 30'000'000;
+            pacing.Speed = 1;
+            GC::Present(*scene, 0.0f, false);
+            std::vector<glm::vec3> before;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    before.emplace_back(member.Transform[3]);
+            GC::Present(*scene, 0.25f, false); // no simulation step in between
+            u32 moved = 0;
+            sizet i = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    if (i < before.size() && glm::distance(before[i++], glm::vec3(member.Transform[3])) > 1e-3f)
+                        ++moved;
+            EXPECT_GT(moved, 0u) << "skiers glide between steps";
+
+            // Pausing on a frame with no step keeps them where they glided to.
+            std::vector<glm::vec3> glided;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    glided.emplace_back(member.Transform[3]);
+            pacing.Speed = 0;
+            GC::Present(*scene, 0.25f, false);
+            i = 0;
+            u32 jumped = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    if (i < glided.size() && glm::distance(glided[i++], glm::vec3(member.Transform[3])) > 1e-3f)
+                        ++jumped;
+            EXPECT_EQ(jumped, 0u) << "a pause freezes the crowd; it does not step back";
+
+            // A step that credits less than the frames already carried (the
+            // player slowed down between them) keeps the instant shown: the
+            // crowd does not step back to the new base.
+            pacing.Speed = 1;
+            pacing.OwedMicroseconds = 0;
+            GC::Present(*scene, 0.0f, false); // a fresh base at the tick
+            const u64 rate = Clock::RateOf(*Clock::Find(*scene), 1);
+            ASSERT_GT(rate, 0u);
+            GC::Present(*scene, static_cast<f32>(30.0 / static_cast<f64>(rate)), false); // carries 30 simulated seconds
+            std::vector<glm::vec3> carried;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    carried.emplace_back(member.Transform[3]);
+            pacing.OwedMicroseconds = 1'000'000; // the step credits one simulated second
+            GC::Present(*scene, 0.0f, false);
+            i = 0;
+            u32 back = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    if (i < carried.size() && glm::distance(carried[i++], glm::vec3(member.Transform[3])) > 1e-3f)
+                        ++back;
+            EXPECT_EQ(back, 0u) << "a slower step keeps what the crowd has shown";
+
+            // Control: a base that moves back (a load, a reset) is shown as it is.
+            pacing.OwedMicroseconds = 0;
+            GC::Present(*scene, 0.0f, false);
+            i = 0;
+            u32 reset = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    if (i < carried.size() && glm::distance(carried[i++], glm::vec3(member.Transform[3])) > 1e-3f)
+                        ++reset;
+            EXPECT_GT(reset, 0u) << "a base moved back is not held at the old instant";
+            pacing = saved;
+            GC::Present(*scene, 0.0f, false); // settle on the restored clock before the rebase check
+        }
+
+        // A world-origin rebase moves last frame's members with the world: the
+        // next frame's motion is the guests' own, not the 2 km shift.
+        // No real time passes (the fixture's clock runs at 3,600x, so one frame
+        // could carry a skier a whole tick): only the rebase can move anyone.
+        scene->RebaseOrigin({ 2'000.0f, 0.0f, -1'500.0f });
+        GC::Present(*scene, 0.0f, false);
+        for (const auto& body : GC::Members(*scene))
+            for (const auto& member : body)
+                EXPECT_LT(glm::distance(glm::vec3(member.Transform[3]), glm::vec3(member.PrevTransform[3])), 5.0f)
+                    << "guest " << member.StableID << " moved by the rebase";
+
+        // Each skier is on its run: within its corridor's half width of the centre line.
+        GC::ProxyWorld world;
+        GC::Refresh(*scene, world);
+        const f64 now = GC::PresentationSeconds(*scene);
+        u32 checked = 0;
+        for (const auto& guest : guests->Present)
+        {
+            GC::Proxy proxy;
+            if (guest.Act != G::Activity::Skiing || !GC::MapGuest(guest, world, now, 0.0f, proxy))
+                continue;
+            const auto& path = world.Runs.at(guest.Where);
+            f32 nearest = 1e9f;
+            for (i32 i = 1; i < path.Points.Num(); ++i)
+            {
+                const glm::vec2 a(path.Points[i - 1].x, path.Points[i - 1].z), b(path.Points[i].x, path.Points[i].z);
+                const glm::vec2 p(proxy.Position.x, proxy.Position.z);
+                const f32 f = std::clamp(glm::dot(p - a, b - a) / std::max(glm::dot(b - a, b - a), 1e-6f), 0.0f, 1.0f);
+                nearest = std::min(nearest, glm::distance(p, a + f * (b - a)));
+            }
+            EXPECT_LE(nearest, 15.0f + 0.5f) << "guest " << guest.Id << " on run " << guest.Where;
+            ++checked;
+        }
+        EXPECT_GT(checked, 0u);
+    }
+} // namespace Kestrel::Tests

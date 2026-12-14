@@ -265,8 +265,7 @@ namespace OloEngine
         }
 
         // Draw-record-time address of this buffer's current contents in the
-        // frame arena. 0 on arena overflow (the draw's root writer treats
-        // that as a dropped draw, mirroring the arena's own contract).
+        // frame arena. Zero if this buffer has no data.
         [[nodiscard]] VkDeviceAddress GetRootDataAddress();
         void PrepareForParallelRead() override
         {
@@ -367,9 +366,6 @@ namespace OloEngine
         // use frame-arena snapshots starting with the first rewrite, including
         // a stream updated only once per frame. Static mesh uploads remain on
         // the persistent allocation.
-        //
-        // Returns 0 on arena overflow, which the arena counts and warns
-        // about; root assembly then drops the draw.
         //
         // EXCEPT a stream whose writes outgrow the arena (#1446): see
         // IsCommandOrdered. Its draws read the persistent allocation, which

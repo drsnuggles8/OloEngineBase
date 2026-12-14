@@ -349,3 +349,63 @@ the uniform shrinkage of a coarser tessellation. The stored error is the larger 
 accumulated step error, so selection uses the level only once the lost patch is below the pixel
 threshold. Pinned by `MultiSubmeshLODScene.AnAtlasModelsLevelErrorCoversTheColourItLoses` on the
 shipped Kenney sedan: every island larger than twice a level's error keeps at least half its share.
+
+## 8. Merged far-field geometry
+
+Retain the selected geometry and merge only compatible draws. At 1 km in the #2030 village,
+OpenGL and Vulkan selected the same mixture of levels. The original OpenGL capture contained
+145 draws in each of the depth and colour passes, even though the benchmark reported 11 draws
+for both the village and its empty control. The frame profiler missed draws from already-bound
+geometry. Count calls where the backend issues them. One instanced draw counts once per replay.
+
+`FarFieldHLOD` works on a view's surviving rigid, opaque PBR mesh sections with measured LOD
+chains. From 500 m it joins different geometry groups in the same kilometre cell when their
+materials and render state match. It keeps existing instance groups whole. A group straddling
+the cut or a cell boundary remains instanced. Skinned, morphing, lightmapped and conditionally
+rendered geometry stays on its original path. A draw without a depth test stays in sort order.
+Shadow, GI and ray tracing records are unchanged.
+
+Merge only consecutive groups in the order ordinary batching would draw them. Sort the
+first packet of each group by draw key, breaking ties by submission index. Keep submission
+order inside each group. An intervening draw breaks the run. Buckets with explicit ordering
+or dependency boundaries keep ordinary batches. Even opaque faces can coincide, so changing
+which one passes the depth test first can change the picking ID when the cache warms up.
+
+The first observation records the ordered vertex array handles and index ranges. A repeat can
+build a shared vertex and index buffer. A change of level, membership or array generation
+requires a fresh match. The cache belongs to the scene pass and releases unused clusters on
+the next view after a miss. The vertex and index budget is 4 MiB per cluster and 16 MiB per
+view. A refusal leaves the original draws in the bucket. Cache the failed budget with the
+ranges so an oversized cluster cannot trigger an index scan every frame. No proxy data is serialized.
+
+Every section occupies a power-of-two vertex block in its original model space. The high bits
+of each index give the source ordinal in the ordinary instance stream. Keep that order through
+batching and skip vertex-fetch reordering on the merged buffer. One hardware instance draws
+all the blocks. `FarFieldLOD.glsl` reads the shift from record zero's unused rigid pose lane.
+Both opaque depth variants and both PBR programs use that ordinal, so transforms, previous
+poses, material links and picking IDs follow the source even while the proxy stays cached.
+
+Compare against `CommandBucketConfig::EnableFarFieldHLOD = false` with ordinary batching still
+enabled. `FarFieldLODScene.MergesByMaterialWithoutChangingCoverageOrPicking` checks the same
+pixels and three IDs on either backend. The forward normal comparison enables SSAO to select
+the depth-normal program. `VulkanPassSuite.FarFieldDepthPrepassReadsEachVertexBlockTransform`
+checks the depth shader in isolation.
+
+### Instance uploads during replay
+
+Give each GL mesh draw its own range at storage binding 15. Issue that draw before binding
+another range. The last draw on a page must precede its fence. Reuse a page only once that
+fence signals. The stream has three 1 MiB pages. When a page is busy, the upload is too large
+or mapping fails, use the existing instance buffer. Vulkan already takes an exact per-draw
+snapshot in its recording context. GPU-culled draws bind their own output on either backend.
+
+Separating the ranges while still calling `glNamedBufferSubData` per draw did little for #2030.
+In an isolated 1080p Release valley frame on the RTX 4090, the depth and colour replays made
+290 instance uploads. With ordinary batching unchanged, copying the same bytes into coherent
+mapped storage took the frame median from 2.71 to 1.72 ms. Moving only the material uploads
+gave 2.74 ms. Each control rendered the same pixels. Keep controls for the other source of
+cost too. Reducing the scene meshes to one triangle per draw removed about 0.57 ms across the
+two GL passes. A high count of sub-pixel triangles alone cannot attribute a pass's time.
+
+Use distinct resolved GPU frame IDs for both frame and pass summaries. Reading the latest
+timer result once per tick can count an old sample twice, particularly on Vulkan.
