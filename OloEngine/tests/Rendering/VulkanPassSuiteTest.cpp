@@ -11792,6 +11792,82 @@ TEST_F(VulkanPassSuite, SkinnedInstancedDrawPlacesEveryInstanceWithItsOwnTransfo
            "bone stream that never arrived on pull binding 63 (bone id 0, identity) paints exactly here";
 }
 
+// Both triangles are centred in model space. With one hardware instance the
+// right triangle only appears if vertex block 1 reads transform 1 (#2030).
+TEST_F(VulkanPassSuite, FarFieldDepthPrepassReadsEachVertexBlockTransform)
+{
+    constexpr u32 size = 64;
+    VulkanFrameArena::Get().BeginFrame(0);
+    auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+    auto shader = Shader::Create("assets/shaders/DepthPrepass.glsl");
+    ASSERT_TRUE(shader);
+    ASSERT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+    ShaderBindingLayout::CameraUBO camera{};
+    camera.ViewProjection = RHI::AdjustProjectionForBackend(glm::mat4(1.0f));
+    EXPECT_FLOAT_EQ(RHI::WindowSpaceFrontFaceSign(), -1.0f);
+    EXPECT_FLOAT_EQ(RHI::NdcToWindowDepthScaleBias().x, 1.0f);
+    EXPECT_FLOAT_EQ(RHI::NdcToWindowDepthScaleBias().y, 0.0f);
+    auto cameraBuffer = UniformBuffer::Create(sizeof(camera), ShaderBindingLayout::UBO_CAMERA);
+    cameraBuffer->SetData(&camera, sizeof(camera));
+
+    std::array<InstanceData, 2> sections{};
+    sections[0].CrowdPose.z = 2; // four vertices per block
+    sections[0].Transform[3].x = -0.5f;
+    sections[1].Transform[3].x = 0.5f;
+    auto transforms = StorageBuffer::Create(sizeof(sections), ShaderBindingLayout::SSBO_INSTANCE_DATA);
+    transforms->SetData(sections.data(), sizeof(sections));
+    transforms->Bind();
+
+    std::array<Vertex, 8> vertices{};
+    for (u32 base : { 0u, 4u })
+    {
+        vertices[base].Position = { -0.25f, -0.5f, 0.5f };
+        vertices[base + 1].Position = { 0.25f, -0.5f, 0.5f };
+        vertices[base + 2].Position = { 0.0f, 0.5f, 0.5f };
+    }
+    u32 indices[]{ 0, 1, 2, 4, 5, 6 };
+    auto vao = VertexArray::Create();
+    auto vb = VertexBuffer::Create(static_cast<const void*>(vertices.data()), sizeof(vertices));
+    vb->SetLayout(Vertex::GetLayout());
+    vao->AddVertexBuffer(vb);
+    vao->SetIndexBuffer(IndexBuffer::Create(indices, 6));
+    FramebufferSpecification spec;
+    spec.Width = spec.Height = size;
+    spec.Attachments = { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::Depth };
+    auto target = Framebuffer::Create(spec);
+    ASSERT_TRUE(target);
+    SubmitFrame([&]
+                {
+        target->Bind();
+        RenderCommand::SetViewport(0, 0, size, size);
+        RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+        RenderCommand::Clear();
+        RenderCommand::SetBlendState(false);
+        RenderCommand::DisableCulling();
+        RenderCommand::SetDepthTest(true);
+        RenderCommand::SetDepthMask(true);
+        RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
+        shader->Bind();
+        vao->Bind();
+        RenderCommand::DrawIndexedInstanced(vao, 6, 1);
+        RHI::Barrier barrier{};
+        barrier.Resource = target->GetColorAttachmentHandle(0);
+        barrier.Before = RHI::Access::ColorAttachmentWrite;
+        barrier.After = RHI::Access::ShaderSampleRead;
+        api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &barrier, 1 }); });
+    EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 1u);
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
+    TArray64<u8> rgba;
+    auto* output = static_cast<VulkanFramebuffer*>(target.Raw());
+    ASSERT_TRUE(output->GetColorAttachmentImage(0));
+    ASSERT_TRUE(output->GetColorAttachmentImage(0)->GetData(rgba, 0));
+    ASSERT_EQ(rgba.Num(), size * size * 4);
+    constexpr u32 middle = size * size / 2;
+    EXPECT_EQ(rgba[4 * (middle + size / 4)], 255u);
+    EXPECT_EQ(rgba[4 * (middle + size / 2)], 0u);
+    EXPECT_EQ(rgba[4 * (middle + 3 * size / 4)], 255u);
+}
+
 // =============================================================================
 // PLANAR REFLECTION: the mirror camera through the Y-flip seam
 // =============================================================================

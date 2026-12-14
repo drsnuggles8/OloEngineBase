@@ -40,6 +40,7 @@ gl_fluid_step_4_proxies 10500
 gl_fluid_step_no_proxies 15000
 gl_particle_emit_staging_64 1200
 gpu_frustum_cull_safe_root_bindings_1024 132700
+far_field_merge_64x128 42000
 gpu_scene_extract_1024 1535700
 groom_intersection_dimensions_4096 87800
 render_graph_fence_execute_32_edges 34926
