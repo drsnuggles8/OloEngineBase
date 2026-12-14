@@ -122,11 +122,16 @@ a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers a
 one pass.
 
 A [named trail](piste-network.md#building-a-named-trail) uses the same check in both build orders.
-Each span uses the larger of its two end widths and a provisional 2 m skier height above the snow (EXP-05).
-Both centre lines bound the terrain height over the overlap, including the ground directly under the cable.
-An aerial lift must leave its required gap above the skiers. A tower inside the trail, a surface lift
-crossing, unreadable terrain or missing cell boundaries cause a refusal. A trail can leave a joined
-station directly away from the lift or at right angles to it.
+The wider end of a span bounds the search. The final overlap uses the tapered sides and round ends
+of the trail. Over the overlapping length of the cable, the four vertex heights bound each bilinear
+terrain cell that can touch both bands, including peaks between the centre lines. An aerial lift must
+leave its required gap above a provisional 2 m skier height (EXP-05). A tower inside the trail,
+a surface lift crossing, unreadable terrain or missing cell boundaries cause a refusal.
+
+A trail can leave a joined station directly away from the lift or at right angles to it. Only the
+station approach is exempt from the vertical gap. Its proposed length (EXP-05) is half the default
+24 m piste width plus the lift's swept half width. Check every tower and the other station even there.
+Beyond the approach a wide departure must clear the cable like any other crossing.
 
 ## Price
 

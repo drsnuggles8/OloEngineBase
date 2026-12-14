@@ -74,7 +74,7 @@ namespace Kestrel::Tests
             return ramp;
         }
 
-        std::filesystem::path WriteMountain()
+        std::filesystem::path WriteMountain(f32 (*profile)(f32, f32) = MountainHeight)
         {
             const auto path = FreshTempDir("LiftToolMountain") / "height.pgm";
             std::vector<char> bytes;
@@ -83,7 +83,7 @@ namespace Kestrel::Tests
             {
                 for (i32 x = 0; x < kResolution; ++x)
                 {
-                    const f32 height = MountainHeight(static_cast<f32>(x), static_cast<f32>(z));
+                    const f32 height = profile(static_cast<f32>(x), static_cast<f32>(z));
                     const auto value = static_cast<u16>(std::lround(height / kHeightScale * 65535.0f));
                     bytes.push_back(static_cast<char>(value >> 8));
                     bytes.push_back(static_cast<char>(value & 0xFF));
@@ -115,7 +115,7 @@ namespace Kestrel::Tests
 
         // A construction site in 1960 (every 1950s lift type researched) on the test
         // mountain or the flat parcel, with `capital` whole units to spend.
-        KestrelConstructionComponent& StartSite(Scene& scene, bool mountain, u32 capital = 5'000'000, f32 flatSize = 256.0f)
+        KestrelConstructionComponent& StartSite(Scene& scene, bool mountain, u32 capital = 5'000'000, f32 flatSize = 256.0f, f32 (*profile)(f32, f32) = MountainHeight)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             auto& surface = terrain.AddComponent<TerrainComponent>();
@@ -123,7 +123,7 @@ namespace Kestrel::Tests
             surface.m_WorldSizeZ = flatSize;
             if (mountain)
             {
-                surface.m_HeightmapPath = WriteMountain().string();
+                surface.m_HeightmapPath = WriteMountain(profile).string();
                 surface.m_HeightScale = kHeightScale;
             }
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
@@ -1128,25 +1128,106 @@ namespace Kestrel::Tests
                 // boundaries needed to bound the ground between samples.
                 const auto type = GeometryFor("kestrel.lift.single_chair");
                 const LL::CrossingLine lift{ &*line, &type, kLiftCorridor };
-                const auto missing = N::CheckTrailCrossing(records[liftFirst ? 1 : 0], lift, [](glm::dvec2)
-                                                           { return 0.0; }, {});
+                const auto missing = N::CheckTrailCrossing(records[liftFirst ? 1 : 0], lift, {}, {});
                 ASSERT_TRUE(missing);
                 EXPECT_NE(missing->find("cannot be bounded"), std::string::npos) << *missing;
-
-                // A ridge under the cable, 2 m off the trail centreline.
-                // Its crest leaves only 2 m above a skier in the same band.
-                const f64 ridge = LL::EnvelopeAt(*line, type, 120.0, 0.0).Bottom - 4.0;
-                const auto ground = [ridge](glm::dvec2 at)
-                { return ridge * std::max(0.0, 1.0 - std::abs(at.x - 130.0)); };
-                const auto cells = [](glm::dvec2 from, glm::dvec2 to, TArray<f64>& distances)
-                {
-                    if (to.x > from.x)
-                        for (const f64 x : { 129.0, 130.0, 131.0 })
-                            distances.Add(x - from.x);
-                };
-                const auto ridgeRefusal = N::CheckTrailCrossing(records[liftFirst ? 1 : 0], lift, ground, cells);
-                EXPECT_TRUE(ridgeRefusal && ridgeRefusal->find("clearance") != std::string::npos);
             }
+        }
+    }
+
+    TEST_F(KestrelLiftTool, BothBuildOrdersSeeARidgeBetweenTheCrossingCentrelines)
+    {
+        for (const bool liftFirst : { false, true })
+        {
+            for (const bool ridge : { false, true })
+            {
+                auto scene = Scene::Create();
+                scene->SetRenderingEnabled(false);
+                scene->PinGameContent();
+                // One metre cells. The peak is on neither centreline and
+                // bilinear height at (129, 60.25) is already 32 metres.
+                const auto peak = [](f32 x, f32 z)
+                { return x == 129.0f && z == 61.0f ? 128.0f : 0.0f; };
+                const auto flat = [](f32, f32)
+                { return 0.0f; };
+                StartSite(*scene, true, 5'000'000, 256.0f, ridge ? +peak : +flat);
+                const auto chair = Line(*scene, "kestrel.lift.single_chair", { { 10, 60 }, { 118, 60 }, { 246, 60 } }, 8.0f);
+                ASSERT_TRUE(C::QuotePlacement(*scene, chair).Verdict.Accepted);
+                N::TrailCommand trail;
+                trail.Work = ContentRef::FromId("kestrel.work.trail");
+                trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
+                trail.Count = 2;
+                trail.Points = { N::Point{ 12800, 2000 }, { 12800, 23600 } };
+                trail.WidthsCm = { 600, 800 };
+                trail.Name[0] = 'A';
+                trail.QuotedCost = C::GetTrailPreview(*scene, trail).Cost;
+                if (liftFirst)
+                    ASSERT_TRUE(Build(*scene, chair).Record);
+                else
+                    ASSERT_NO_FATAL_FAILURE(Apply(*scene, N::kBuildTrail, trail));
+                const auto verdict = liftFirst ? C::GetTrailPreview(*scene, trail).Verdict : C::QuotePlacement(*scene, chair).Verdict;
+                EXPECT_EQ(verdict.Accepted, !ridge) << verdict.Reason;
+                if (ridge)
+                {
+                    EXPECT_NE(verdict.Reason.find("clearance"), std::string::npos) << verdict.Reason;
+                    const auto before = StateDigest::Compute(*scene);
+                    const auto rejected = liftFirst ? Submit(*scene, N::kBuildTrail, trail) : Submit(*scene, LiftTool::kBuildCommand, chair);
+                    EXPECT_FALSE(rejected.Accepted);
+                    EXPECT_EQ(rejected.Reason, verdict.Reason);
+                    EXPECT_EQ(StateDigest::Compute(*scene), before);
+                }
+            }
+        }
+    }
+
+    TEST_F(KestrelLiftTool, JoinedStationOnlyExemptsTheApproach)
+    {
+        StartSite(*m_Scene, false);
+        const auto lift = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 100, 100 }, { 140, 100 } }));
+        ASSERT_TRUE(lift.Record);
+        ASSERT_EQ(C::LiftLineOf(*m_Scene, lift.Record)->TowerCount(), 0u);
+        N::TrailCommand trail;
+        trail.Work = ContentRef::FromId("kestrel.work.trail");
+        trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
+        trail.Count = 2;
+        trail.From = lift.Bottom;
+        trail.Points = { N::Point{ 10000, 10000 }, { 10000, 21000 } };
+        trail.WidthsCm = { 4000, 4000 };
+        trail.Name[0] = 'A';
+        const auto denied = C::GetTrailPreview(*m_Scene, trail);
+        EXPECT_FALSE(denied.Verdict.Accepted);
+        EXPECT_NE(denied.Verdict.Reason.find("clearance"), std::string::npos) << denied.Verdict.Reason;
+        trail.WidthsCm = { 800, 800 };
+        const auto accepted = C::GetTrailPreview(*m_Scene, trail);
+        ASSERT_TRUE(accepted.Verdict.Accepted) << accepted.Verdict.Reason;
+        trail.QuotedCost = accepted.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, N::kBuildTrail, trail));
+    }
+
+    TEST_F(KestrelLiftTool, NarrowEndOfATaperStopsShortOfAStationInEitherOrder)
+    {
+        for (const bool liftFirst : { false, true })
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartSite(*scene, false);
+            const auto chair = Line(*scene, "kestrel.lift.single_chair", { { 160, 128 }, { 210, 128 } });
+            N::TrailCommand trail;
+            trail.Work = ContentRef::FromId("kestrel.work.trail");
+            trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
+            trail.Count = 2;
+            trail.Points = { N::Point{ 6000, 12800 }, { 15000, 12800 } };
+            trail.WidthsCm = { 10000, 400 };
+            trail.Name[0] = 'A';
+            if (liftFirst)
+                ASSERT_TRUE(Build(*scene, chair).Record);
+            const auto quote = C::GetTrailPreview(*scene, trail);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            trail.QuotedCost = quote.Cost;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, N::kBuildTrail, trail));
+            if (!liftFirst)
+                ASSERT_TRUE(Build(*scene, chair).Record);
         }
     }
 } // namespace Kestrel::Tests

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Lifts/KestrelLiftLine.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
@@ -92,9 +93,11 @@ namespace Kestrel::Construction
     // the ground is one bilinear patch.
     using GroundHeightQuery = std::function<std::optional<f32>(glm::vec2)>;
     using GroundCellCrossings = std::function<void(glm::dvec2 from, glm::dvec2 to, OloEngine::TArray<f64>& distances)>;
+    // The band ceiling also covers terrain away from either centre line.
+    using GroundVisitor = std::function<void(const GroundHeightQuery&, const GroundCellCrossings&, const LiftLine::BandCeiling&)>;
     [[nodiscard]] OloEngine::GameCommandVerdict WithGroundHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
                                                                   TerrainRead read,
-                                                                  const std::function<void(const GroundHeightQuery&, const GroundCellCrossings&)>& body);
+                                                                  const GroundVisitor& body);
 
     // Whether a named trail covers the point or a clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);

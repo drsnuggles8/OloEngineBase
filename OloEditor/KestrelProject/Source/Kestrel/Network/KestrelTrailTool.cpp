@@ -149,41 +149,28 @@ namespace Kestrel::PisteNetwork
     } // namespace
 
     std::optional<std::string> CheckTrailCrossing(const Record& trail, const LiftLine::CrossingLine& lift,
-                                                  const TerrainProfile::HeightQuery& ground, const LiftLine::Breaks& cells,
+                                                  const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling,
                                                   const Network* network, const Record* builtLift)
     {
         const auto& points = trail.Shape.Points;
         const auto& design = trail.Trail;
-        LiftLine::Geometry skiers;
-        skiers.CarrierDrop = 2.0; // EXP-05 test envelope, metres above the ski surface.
         for (i32 i = 1, n = points.Num(); i < n; ++i)
         {
-            LiftLine::Layout span;
-            span.Bottom = glm::dvec2(points[i - 1]);
-            span.Top = glm::dvec2(points[i]);
-            span.Horizontal = glm::length(span.Top - span.Bottom);
-            const f64 band = std::max(design.WidthsCm[i - 1], design.WidthsCm[i]) / 200.0;
+            LiftLine::TrailSpan span;
+            span.From = { points[i - 1], static_cast<f32>(design.WidthsCm[i - 1]) / 200.0f };
+            span.To = { points[i], static_cast<f32>(design.WidthsCm[i]) / 200.0f };
             if (builtLift && network)
             {
                 const bool starts = i == 1 && LeavesStation(*network, *builtLift, design.From, points[0], points[1]);
                 const bool ends = i + 1 == n && LeavesStation(*network, *builtLift, design.To, points[i], points[i - 1]);
                 if (starts || ends)
                 {
-                    // The lines diverge from their shared endpoint. Only that
-                    // station may stand in the departure corridor.
-                    const auto& line = *lift.Line;
-                    const auto joined = starts ? span.Bottom : span.Top;
-                    const auto opposite = glm::length(joined - line.Bottom) < 0.02 ? line.Top : line.Bottom;
-                    if (LiftLine::DistanceToLine(span, opposite) < band + LiftLine::SweptHalfWidth(*lift.Type, lift.HalfWidth))
-                        return "The trail would also cover the opposite lift station.";
-                    for (i32 j = 1; j + 1 < line.Supports.Num(); ++j)
-                        if (LiftLine::DistanceToLine(span, line.PointAt(line.Supports[j].Distance)) < band)
-                            return "A lift tower stands inside the trail leaving the station.";
-                    continue;
+                    const glm::dvec2 joined(starts ? span.From.Position : span.To.Position);
+                    using Join = LiftLine::TrailSpan::Join;
+                    span.Station = glm::length(joined - lift.Line->Bottom) < 0.02 ? Join::Bottom : Join::Top;
                 }
             }
-            const LiftLine::CrossingLine path{ &span, &skiers, band, true };
-            if (auto refusal = LiftLine::CheckCrossing(lift, path, design.Name.ToView(), ground, cells))
+            if (auto refusal = LiftLine::CheckCrossing(lift, span, cells, ceiling))
                 return refusal;
         }
         return {};
@@ -263,34 +250,33 @@ namespace Kestrel::PisteNetwork
         PisteEdit piste;
         Verdict layout;
         const auto read = mode == Mode::Preview ? Construction::TerrainRead::Preview : Construction::TerrainRead::VerifySource;
-        const auto ground = Construction::WithGroundHeights(scene, *site, read,
-                                                            [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings& cells)
-                                                            {
-                                                                layout = LayOut(scene, record, quote, mode == Mode::Redo, height, piste);
-                                                                if (!layout.Accepted)
-                                                                    return;
-                                                                const TerrainProfile::HeightQuery query = [&](glm::dvec2 point) -> std::optional<f64>
-                                                                { return height(glm::vec2(point)); };
-                                                                for (const auto& other : site->Records)
-                                                                {
-                                                                    if (!other.Present || other.Kind != Construction::Kind::Lift)
-                                                                        continue;
-                                                                    const auto line = Construction::LiftLineOf(scene, other.Id);
-                                                                    const auto* definition = content->Find(other.Definition.ToView());
-                                                                    const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
-                                                                    if (!line || !type)
-                                                                    {
-                                                                        layout = Verdict::Refuse("The lift clearance profile is missing.");
-                                                                        return;
-                                                                    }
-                                                                    const LiftLine::CrossingLine lift{ &*line, &*type, other.Shape.HalfWidth };
-                                                                    if (auto conflict = CheckTrailCrossing(record, lift, query, cells, &State, &other))
-                                                                    {
-                                                                        layout = Verdict::Refuse(std::move(*conflict));
-                                                                        return;
-                                                                    }
-                                                                }
-                                                            });
+        const auto check = [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings& cells,
+                               const LiftLine::BandCeiling& ceiling)
+        {
+            layout = LayOut(scene, record, quote, mode == Mode::Redo, height, piste);
+            if (!layout.Accepted)
+                return;
+            for (const auto& other : site->Records)
+            {
+                if (!other.Present || other.Kind != Construction::Kind::Lift)
+                    continue;
+                const auto line = Construction::LiftLineOf(scene, other.Id);
+                const auto* definition = content->Find(other.Definition.ToView());
+                const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
+                if (!line || !type)
+                {
+                    layout = Verdict::Refuse("The lift clearance profile is missing.");
+                    return;
+                }
+                const LiftLine::CrossingLine lift{ &*line, &*type, other.Shape.HalfWidth };
+                if (auto conflict = CheckTrailCrossing(record, lift, cells, ceiling, &State, &other))
+                {
+                    layout = Verdict::Refuse(std::move(*conflict));
+                    return;
+                }
+            }
+        };
+        const auto ground = Construction::WithGroundHeights(scene, *site, read, check);
         if (!ground.Accepted)
             return ground;
         if (!layout.Accepted)

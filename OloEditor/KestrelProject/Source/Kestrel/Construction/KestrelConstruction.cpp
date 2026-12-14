@@ -447,7 +447,7 @@ namespace Kestrel::Construction
             // terrain source once): the profile and every crossing read through it.
             LiftLine::Result result;
             std::optional<std::string> crossing;
-            const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height, const GroundCellCrossings& cells)
+            const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling& ceiling)
                                                 {
                 const TerrainProfile::HeightQuery ground = [&](glm::dvec2 point) -> std::optional<f64>
                 {
@@ -478,7 +478,7 @@ namespace Kestrel::Construction
                     if (crossing)
                         break;
                     if (trail.Present && trail.Trail.Piste)
-                        crossing = PisteNetwork::CheckTrailCrossing(trail, line, ground, cells);
+                        crossing = PisteNetwork::CheckTrailCrossing(trail, line, cells, ceiling);
                 } });
             if (!read.Accepted)
                 return refuse(LiftLine::Refusal::Land, read.Reason);

@@ -872,7 +872,7 @@ namespace Kestrel::Construction
     }
 
     GameCommandVerdict WithGroundHeights(const Scene& scene, const KestrelConstructionComponent& site, TerrainRead read,
-                                         const std::function<void(const GroundHeightQuery&, const GroundCellCrossings&)>& body)
+                                         const GroundVisitor& body)
     {
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                           {
@@ -908,7 +908,35 @@ namespace Kestrel::Construction
                     }
                 }
             };
-            body(query, cells);
+            const LiftLine::BandCeiling ceiling = [&](glm::dvec2 from, glm::dvec2 to, f64 radius, const LiftLine::TrailSpan& trail) -> std::optional<f64>
+            {
+                Footprint swept;
+                swept.Points.Add(glm::vec2(from));
+                swept.Points.Add(glm::vec2(to));
+                swept.HalfWidth = static_cast<f32>(radius);
+                const glm::dvec2 dx(parcel.StepX), dz(parcel.StepZ);
+                const f64 halfDiagonal = 0.5 * std::max(glm::length(dx + dz), glm::length(dx - dz));
+                f64 highest = -std::numeric_limits<f64>::infinity();
+                const auto checked = ForEachCoveredCell(parcel, swept, [&](u32 x, u32 z)
+                {
+                    // Enclose even a skewed cell in a disc. Bilinear height
+                    // inside the cell is bounded by the four vertex heights.
+                    const auto centre = glm::dvec2(parcel.SampleAt(x, z)) + 0.5 * (dx + dz);
+                    if (!trail.Overlaps(centre, centre, halfDiagonal))
+                        return Verdict::Accept();
+                    for (const u32 ix : { x, x + 1 })
+                        for (const u32 iz : { z, z + 1 })
+                        {
+                            const f64 h = parcel.SampleWorldHeight(ix, iz, parcel.Height(overlay, ix, iz));
+                            if (!std::isfinite(h))
+                                return Verdict::Refuse("The crossing has invalid ground.");
+                            highest = std::max(highest, h);
+                        }
+                    return Verdict::Accept();
+                });
+                return checked.Accepted && std::isfinite(highest) ? std::optional(highest) : std::nullopt;
+            };
+            body(query, cells, ceiling);
             return Verdict::Accept(); });
     }
 

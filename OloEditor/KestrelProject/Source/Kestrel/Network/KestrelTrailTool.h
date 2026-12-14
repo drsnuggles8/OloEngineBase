@@ -6,6 +6,7 @@
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -60,8 +61,8 @@ namespace Kestrel::PisteNetwork
     };
 
     [[nodiscard]] std::optional<std::string> CheckTrailCrossing(const Construction::Record& trail, const LiftLine::CrossingLine& lift,
-                                                                const OloEngine::TerrainProfile::HeightQuery& ground,
-                                                                const LiftLine::Breaks& cells, const Network* network = nullptr,
+                                                                const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling,
+                                                                const Network* network = nullptr,
                                                                 const Construction::Record* builtLift = nullptr);
 
     // Returns the nearest station or junction ID and updates the hit to match.
