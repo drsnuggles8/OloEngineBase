@@ -88,7 +88,9 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
 // lives that long (PreToolUse's timeout is 12 min), so its owner is gone or its pid was reused.
 const LOCK_WAIT_MS = 20_000
 const LOCK_STALE_MS = 15 * 60_000
-const TAKEOVER_STALE_MS = 30_000
+// The takeover marker is held for milliseconds; one older than 5 s (well inside the 20 s wait)
+// belongs to a taker that was killed.
+const TAKEOVER_STALE_MS = 5_000
 
 /** The lock's owner token, or undefined while the lock is being taken (no owner file yet). */
 function ownerOf(lockDir: string): string | undefined {
@@ -103,7 +105,7 @@ function ownerOf(lockDir: string): string | undefined {
  * Removes a stale lock, and never a live one. Only the process holding the takeover marker (a
  * second, exclusive directory) may remove the lock, and it re-reads the owner first. While the
  * lock exists nobody else can take it, and its stale owner cannot release it (it is gone), so the
- * lock that is removed is the stale one judged. The marker itself goes stale after 30 s (a taker
+ * lock that is removed is the stale one judged. The marker itself goes stale after 5 s (a taker
  * that was killed).
  */
 export function takeOver(lockDir: string, staleOwner: string | undefined): boolean {

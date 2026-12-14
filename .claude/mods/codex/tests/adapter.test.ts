@@ -355,6 +355,12 @@ test('a takeover held by a killed taker makes acquire wait and give up, not spin
   const started = Date.now()
   await assert.rejects(new FileStore(file, 300).acquire(), /stayed held/)
   assert.ok(Date.now() - started < 2000)
+  // Once the marker is older than its stale age, the dead owner's lock is taken within the wait.
+  const old = new Date(Date.now() - 10_000)
+  utimesSync(`${file}.lock.takeover`, old, old)
+  const store = new FileStore(file, 300)
+  await store.acquire()
+  store.release()
 })
 
 test('a lock is released only by its owner', async () => {
