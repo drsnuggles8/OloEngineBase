@@ -120,6 +120,9 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.handover_worker("**Astra 6.3, effort xhigh**"), ("codex", "gpt-6.3-astra", "xhigh"))
         self.assertEqual(st.handover_worker("**Gemini 4 Carbon, high** (`agy`)"), ("agy", "gemini-4-carbon-high", None))
         self.assertIsNone(st.handover_worker("Opus, high"))
+        pilot = ("# HANDOVER\n\nModels: Opus 5.5, effort high reviewed it.\n\n## Recommended model + effort\n\n"
+                 "Astra 6.3, effort xhigh (Codex, `gpt-6.3-astra`).\n\n## Plan\n")
+        self.assertEqual(st.handover_worker(pilot), ("codex", "gpt-6.3-astra", "xhigh"))
 
     def test_stage_model(self):
         opus = ("claude", "claude-opus-5-5", "high")
@@ -131,6 +134,9 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
         with self.assertRaises(ValueError):
             st.stage_model("A", "claude", None)
+        a_run = {"stage": "A", "provider": "codex", "model": "gpt-6.3-astra", "effort": "xhigh"}
+        self.assertEqual(st.stage_model("C", "codex", None, a_run=a_run), ("gpt-6.3-astra", "xhigh"))
+        self.assertEqual(st.stage_model("B", "codex", None, a_run=a_run), ("gpt-6.3-astra", "high"))
 
 
 class LaunchCommandTest(unittest.TestCase):

@@ -2628,7 +2628,9 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         return 1
     handover = Path(worktree) / "HANDOVER.md"
     try:
-        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort)
+        a_run = next((r for r in reversed(load(fdir / "ledger.json", {}).get("stages", {}).get(slug, []))
+                      if r.get("stage") == "A"), None)
+        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run)
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         goal = st.goal_text(goals, stage, provider, slug, event_text)
         doc = Path(worktree) / st.LOOP_DOC

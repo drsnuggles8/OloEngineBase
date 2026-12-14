@@ -161,11 +161,14 @@ def review_provider(a_provider: str, usable: dict[str, bool]) -> str | None:
 
 
 def handover_worker(text: str) -> tuple[str, str, str | None] | None:
-    """HANDOVER.md's bold model line -> (provider, model, effort): `**Opus 5.5, effort high**` is
-    Claude; `**Astra 6.3, effort xhigh**` Codex (gpt-6.3-astra); `**Gemini 4 Carbon, high**` agy
-    (gemini-4-carbon-high, the effort is part of agy's model name)."""
-    match = re.search(r"\*\*\s*(Opus|Sonnet|Haiku|Fable|Astra|Sol|Gemini\s+\d+(?:\.\d+)?\s+\w+)\s*(\d+(?:\.\d+)?)?\s*,"
-                      r"\s*(?:effort\s+)?(low|medium|high|xhigh|max)\s*\*\*", text, re.IGNORECASE)
+    """HANDOVER.md's model line -> (provider, model, effort): `**Opus 5.5, effort high**` is
+    Claude; `Astra 6.3, effort xhigh` Codex (gpt-6.3-astra); `**Gemini 4 Carbon, high**` agy
+    (gemini-4-carbon-high, the effort is part of agy's model name). The bold is optional: a
+    non-Claude HANDOVER leaves it off so the whole-loop `launch` does not read it as Claude's.
+    The line under *Recommended model + effort* wins over a model named anywhere else."""
+    section = re.search(r"^##\s*Recommended model.*?$(.*?)(?=^##\s|\Z)", text, re.IGNORECASE | re.MULTILINE | re.DOTALL)
+    match = re.search(r"(?:^|\*\*|\n)\s*(Opus|Sonnet|Haiku|Fable|Astra|Sol|Gemini\s+\d+(?:\.\d+)?\s+\w+)\s*(\d+(?:\.\d+)?)?\s*,"
+                      r"\s*(?:effort\s+)?(low|medium|high|xhigh|max)\b", section.group(1) if section else text, re.IGNORECASE)
     if not match:
         return None
     family, version, effort = match.group(1), match.group(2), match.group(3).lower()
@@ -180,12 +183,16 @@ def handover_worker(text: str) -> tuple[str, str, str | None] | None:
 
 
 def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None] | None,
-                model: str | None = None, effort: str | None = None) -> tuple[str, str | None]:
-    """(model, effort) for a stage launch: explicit arguments win, then HANDOVER.md's line when it
+                model: str | None = None, effort: str | None = None,
+                a_run: dict | None = None) -> tuple[str, str | None]:
+    """(model, effort) for a stage launch: explicit arguments win, then stage A's recorded run on
+    the same provider (a fixing stage keeps A's model and effort), then HANDOVER.md's line when it
     names this provider; otherwise Codex runs Astra and agy runs Carbon for a review and its own
     Claude pool for a fixing stage. Claude without a HANDOVER line is refused, as `launch` does."""
     if model:
         return model, effort
+    if a_run and stage != "B" and a_run.get("provider") == provider and a_run.get("model"):
+        return a_run["model"], effort or a_run.get("effort")
     if handover and handover[0] == provider:
         return handover[1], effort or handover[2]
     if provider == "claude":
