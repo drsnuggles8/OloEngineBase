@@ -19,9 +19,13 @@ node .claude/mods/codex/install.mts --check   # exit 0 when all three are in pla
 ```
 
 - **Where it writes.** It writes `<base>/.codex/hooks.json`, which is git-ignored. Codex reads a
-  trusted project's `.codex/hooks.json`, and a linked worktree takes its hooks from its root repo
-  (Codex's own test `linked_worktree_project_layers_keep_worktree_config_but_use_root_repo_hooks`).
-  So this one file covers the base checkout and every task worktree, and no other folder.
+  trusted project's `.codex/hooks.json`, and a linked worktree takes its hooks from its root repo,
+  under the root's trust. So this one file covers the base checkout and every task worktree, and
+  no other folder. This needs a `.codex/` folder **in the worktree**: without one, Codex finds no
+  project layer there and loads no project hooks. OloEngine worktrees all have one, because
+  `.codex/skills/` is tracked. Verified live with Codex 0.177.4 on 2026-12-14: in a throwaway repo,
+  a linked worktree with no `.codex/` folder ran none of the root's trusted hooks, and the same
+  worktree with one ran all of them.
   `--user` writes `$CODEX_HOME/hooks.json` instead, which covers every Codex session on the machine.
 - **The trust step.** Codex runs a hook only after the owner has trusted it, and a hook nobody
   trusted is skipped **silently**: `codex exec` cannot ask. The owner runs `codex -C <base>`

@@ -5,9 +5,10 @@
 //   node .claude/mods/codex/install.mts --dry-run  # print the merged file, write nothing
 //
 // The default target is the base checkout's own `.codex/hooks.json` (git-ignored). Codex reads a
-// trusted project's `.codex/hooks.json`, and a linked worktree's hooks come from its root repo
-// (codex-rs/config/src/loader/worktree_hooks_tests.rs), so this one file, trusted once, covers
-// the base checkout and every task worktree, and no other folder. `--user` targets
+// trusted project's `.codex/hooks.json`, and a linked worktree that has a `.codex/` folder of its
+// own (every OloEngine worktree does: `.codex/skills/` is tracked) takes its hooks from its root
+// repo, so this one file, trusted once, covers the base checkout and every task worktree, and no
+// other folder. Verified live with Codex 0.177.4 (docs/agent-rules/codex-hook-adapter.md). `--user` targets
 // `$CODEX_HOME/hooks.json` (every Codex session on the machine) instead; `--hooks-file <path>`
 // names a file outright.
 //

@@ -105,6 +105,56 @@ test("a shell call's tool_response is its output text", () => {
   assert.equal(responseText(undefined), '')
 })
 
+// Real inputs from Codex 0.177.4, recorded with OLO_CODEX_HOOK_LOG in the live check of #2043
+// (transcript path shortened). They pin the field names and shapes the adapter reads.
+const RECORDED = {
+  pre: {
+    session_id: '01a273cb-7eb4-71b2-ba67-acfc689d0738',
+    turn_id: '01a273cb-81e0-7012-b8fc-bacc36b157ce',
+    transcript_path: 'C:\\<codex home>\\sessions\\rollout.jsonl',
+    cwd: 'C:\\repos\\olo-codex-hook-test-wt',
+    hook_event_name: 'PreToolUse',
+    model: 'gpt-6.3-astra',
+    permission_mode: 'default',
+    tool_name: 'Bash',
+    tool_input: { command: 'git push --force origin feature/rig' },
+    tool_use_id: 'exec-acb37345-9a91-4a20-8c36-cf615288064c',
+  },
+  post: {
+    session_id: '01a273cb-7eb4-71b2-ba67-acfc689d0738',
+    turn_id: '01a273cb-81e0-7012-b8fc-bacc36b157ce',
+    transcript_path: 'C:\\<codex home>\\sessions\\rollout.jsonl',
+    cwd: 'C:\\repos\\olo-codex-hook-test-wt',
+    hook_event_name: 'PostToolUse',
+    model: 'gpt-6.3-astra',
+    permission_mode: 'default',
+    tool_name: 'Bash',
+    tool_input: { command: 'git status --short' },
+    tool_response: '?? .codex/\n',
+    tool_use_id: 'exec-2ad857c2-b62b-4c6a-ac4e-804e2d56eedd',
+  },
+  stop: {
+    session_id: '01a273cb-7eb4-71b2-ba67-acfc689d0738',
+    turn_id: '01a273cb-81e0-7012-b8fc-bacc36b157ce',
+    transcript_path: 'C:\\<codex home>\\sessions\\rollout.jsonl',
+    cwd: 'C:\\repos\\olo-codex-hook-test-wt',
+    hook_event_name: 'Stop',
+    model: 'gpt-6.3-astra',
+    permission_mode: 'default',
+    stop_hook_active: false,
+    last_assistant_message: '| Step | Result |',
+  },
+}
+
+test('recorded Codex inputs map as the adapter expects', async () => {
+  const { top, deps } = setup({ stopHook: true, respond: argv => (argv[0] === 'pre-commit' ? { exitCode: 1, stdout: 'Fixing main.cpp', stderr: '' } : undefined) })
+  assert.equal(commandOf(RECORDED.pre), 'git push --force origin feature/rig')
+  assert.equal(responseText(RECORDED.post.tool_response), '?? .codex/\n')
+  assert.match(denial(await preToolUse({ ...RECORDED.pre, cwd: top }, deps)) ?? '', /force push is gated/)
+  assert.equal(await postToolUse({ ...RECORDED.post, cwd: top }, deps), undefined)
+  assert.equal(((await stop({ ...RECORDED.stop, cwd: top }, deps)) as { decision?: string }).decision, 'block')
+})
+
 // ------------------------------------------------------------------ PreToolUse ---
 
 test('a bare git push is refused with the exact text Claude Code shows', async () => {
