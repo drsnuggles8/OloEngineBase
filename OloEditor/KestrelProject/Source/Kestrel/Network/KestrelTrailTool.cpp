@@ -336,7 +336,9 @@ namespace Kestrel::PisteNetwork
         {
             const auto point = glm::dvec2(node.Position.X, node.Position.Z) / 100.0;
             const f64 distance = glm::length(point - glm::dvec2(hit.x, hit.z));
-            if (distance < best)
+            // An undone lift keeps its graph IDs for redo, including when a
+            // different lift has since been built at the same coordinates.
+            if (distance < best && (!node.ConstructionObject || Construction::QueryAvailability(scene, node.ConstructionObject)))
             {
                 nearest = &node;
                 best = distance;

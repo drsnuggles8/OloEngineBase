@@ -162,7 +162,9 @@ namespace Kestrel::Tests
             const auto quote = C::QuotePlacement(scene, command);
             EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
             const auto* site = C::Find(scene);
-            const i32 before = site ? site->Records.Num() : 0;
+            // Building after undo drops the redo rows. The new ID still
+            // advances even if the total number of records stays the same.
+            const u64 expected = site ? site->NextId : 0;
             const auto receipt = Submit(scene, LiftTool::kBuildCommand, command);
             EXPECT_TRUE(receipt.Accepted) << receipt.Reason;
             if (!receipt.Accepted)
@@ -171,7 +173,7 @@ namespace Kestrel::Tests
             const auto outcome = scene.GetGameState().Commands.GetOutcome(receipt.Id);
             EXPECT_EQ(outcome.Status, GameCommandStatus::Applied) << outcome.Reason;
             site = C::Find(scene);
-            if (outcome.Status != GameCommandStatus::Applied || !site || site->Records.Num() <= before)
+            if (outcome.Status != GameCommandStatus::Applied || !site || site->Records.IsEmpty() || site->Records.Last().Id != expected)
                 return {};
             const auto built = LiftTool::FindBuilt(scene, site->Records.Last().Id);
             EXPECT_TRUE(built.has_value());
@@ -1009,6 +1011,22 @@ namespace Kestrel::Tests
         EXPECT_EQ(Lifts::Find(*m_Scene)->Operated.Num(), 1);
     }
 #endif
+
+    TEST_F(KestrelLiftTool, RebuiltStationWinsTheSnapOverAnUndoneLift)
+    {
+        StartSite(*m_Scene, false);
+        const auto command = Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 20 }, { 60, 120 } });
+        const auto old = Build(*m_Scene, command);
+        ASSERT_TRUE(old.Record);
+        glm::vec3 hit{ 61.0f, 0.0f, 120.0f };
+        ASSERT_EQ(N::SnapTrailPoint(*m_Scene, hit), old.Top);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ old.Record }));
+        EXPECT_EQ(N::SnapTrailPoint(*m_Scene, hit), 0u);
+        const auto rebuilt = Build(*m_Scene, command);
+        ASSERT_TRUE(rebuilt.Record);
+        ASSERT_NE(old.Top, rebuilt.Top);
+        EXPECT_EQ(N::SnapTrailPoint(*m_Scene, hit), rebuilt.Top);
+    }
 
     TEST_F(KestrelLiftTool, TrailAndChairClearanceIsIndependentOfBuildOrder)
     {
