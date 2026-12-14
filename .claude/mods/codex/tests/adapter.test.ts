@@ -337,9 +337,24 @@ test('taking over a stale lock removes only the stale one, and only one taker ac
   assert.equal(existsSync(lockDir), true)
   rmSync(`${lockDir}.takeover`, { recursive: true, force: true })
   // The stale lock itself is removed, and the marker with it.
-  takeOver(lockDir, '999999-stale')
+  assert.equal(takeOver(lockDir, '999999-stale'), true)
   assert.equal(existsSync(lockDir), false)
   assert.equal(existsSync(`${lockDir}.takeover`), false)
+  // A lock with no owner file yet is being taken right now unless it is old: left alone.
+  mkdirSync(lockDir)
+  assert.equal(takeOver(lockDir, undefined), false)
+  assert.equal(existsSync(lockDir), true)
+})
+
+test('a takeover held by a killed taker makes acquire wait and give up, not spin', async () => {
+  const { base } = setup()
+  const file = join(base, 'state', 'm.json')
+  mkdirSync(`${file}.lock`, { recursive: true })
+  writeFileSync(join(`${file}.lock`, 'owner'), `${spawnSync(process.execPath, ['-e', '']).pid}-dead`)
+  mkdirSync(`${file}.lock.takeover`)
+  const started = Date.now()
+  await assert.rejects(new FileStore(file, 300).acquire(), /stayed held/)
+  assert.ok(Date.now() - started < 2000)
 })
 
 test('a lock is released only by its owner', async () => {

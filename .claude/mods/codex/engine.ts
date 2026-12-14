@@ -106,7 +106,7 @@ function ownerOf(lockDir: string): string | undefined {
  * lock that is removed is the stale one judged. The marker itself goes stale after 30 s (a taker
  * that was killed).
  */
-export function takeOver(lockDir: string, staleOwner: string | undefined): void {
+export function takeOver(lockDir: string, staleOwner: string | undefined): boolean {
   const marker = `${lockDir}.takeover`
   try {
     mkdirSync(marker)
@@ -118,12 +118,21 @@ export function takeOver(lockDir: string, staleOwner: string | undefined): void 
     } catch {
       // Gone meanwhile.
     }
-    return // Another process is taking it over; the caller waits and looks again.
+    return false // Another process is taking it over; the caller waits and looks again.
   }
   try {
-    if (existsSync(lockDir) && ownerOf(lockDir) === staleOwner) {
-      rmSync(lockDir, { recursive: true, force: true })
+    if (!existsSync(lockDir) || ownerOf(lockDir) !== staleOwner) {
+      return false
     }
+    // A lock with no owner file is either an orphan or one being taken right now (between its
+    // mkdir and its owner write): remove it only while it is still older than the stale age.
+    if (staleOwner === undefined && Date.now() - statSync(lockDir).mtimeMs <= LOCK_STALE_MS) {
+      return false
+    }
+    rmSync(lockDir, { recursive: true, force: true })
+    return true
+  } catch {
+    return false
   } finally {
     rmSync(marker, { recursive: true, force: true })
   }
@@ -200,13 +209,16 @@ export class FileStore {
         this.token = token
         return
       } catch {
+        let tookOver = false
         try {
           const owner = ownerOf(lockDir)
           if (ownerGone(owner) || Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
-            takeOver(lockDir, owner)
-            continue
+            tookOver = takeOver(lockDir, owner)
           }
         } catch {
+          // The lock went away while it was looked at: just try again after the pause below.
+        }
+        if (tookOver) {
           continue
         }
         if (Date.now() > deadline) {
