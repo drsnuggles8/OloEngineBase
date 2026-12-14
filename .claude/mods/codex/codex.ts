@@ -134,6 +134,7 @@ async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine
   try {
     if (options.eager === true) {
       await store.acquire()
+      await store.keys() // and read it: an unreadable store throws here, not inside the mod's best effort
     }
     return await work(engineFor(deps, mod, cwd, store))
   } finally {
@@ -222,20 +223,40 @@ export function buildLockFallback(command: string): string | undefined {
 
 // ----------------------------------------------------------------- PreToolUse ---
 
-/** A build or test run whose output goes to a log file: recorded before it runs, judged from the log. */
-/** The command's pipelines that start a build or test run and send its output to a log file. */
-export function loggedRuns(command: string): string[] {
-  return pipelines(command).filter(p => parseInvocations(p).length > 0 && redirectTarget(p) !== null)
+/** A logged pipeline: its text with the log path made absolute, and that path. */
+export type LoggedRun = { pipeline: string; log: string }
+
+/**
+ * The command's pipelines that start a build or test run and send its output to a log file. The
+ * log is resolved against the call's directory here, once, and the recorded text names it
+ * absolutely: a later call from another directory must find the same file.
+ */
+export function loggedRuns(command: string, cwd: string): LoggedRun[] {
+  return pipelines(command).flatMap(p => {
+    const target = parseInvocations(p).length > 0 ? redirectTarget(p) : null
+    if (target === null) {
+      return []
+    }
+    const log = (/^(?:[A-Za-z]:)?[\\/]/.test(target) ? target : resolve(cwd, target)).replace(/\\/g, '/')
+    return [{ pipeline: withTarget(p, target, log), log }]
+  })
+}
+
+/** `pipeline` with its redirect target `target` replaced by `log` (quoted if it needs to be). */
+function withTarget(pipeline: string, target: string, log: string): string {
+  const at = pipeline.lastIndexOf(target)
+  const quoted = at > 0 && /["']/.test(pipeline[at - 1] ?? '')
+  const text = quoted || !/\s/.test(log) ? log : `"${log}"`
+  return `${pipeline.slice(0, at)}${text}${pipeline.slice(at + target.length)}`
 }
 
 export function isLoggedRun(command: string): boolean {
-  return loggedRuns(command).length > 0
+  return loggedRuns(command, '/').length > 0
 }
 
-/** The build and test pipelines that are not logged: PostToolUse records them from the call's output, each on its own. */
+/** The build and test pipelines that are not logged: PostToolUse records them from the call's output. */
 export function unloggedRuns(command: string): string[] {
-  const logged = new Set(loggedRuns(command))
-  return pipelines(command).filter(p => !logged.has(p) && parseInvocations(p).length > 0)
+  return pipelines(command).filter(p => parseInvocations(p).length > 0 && redirectTarget(p) === null)
 }
 
 /** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
@@ -251,67 +272,115 @@ function pipelines(command: string): string[] {
   return out
 }
 
-const MTIME_SLACK_MS = 2000
-/** The id suffix of a run recorded at PreToolUse (`afterCall` adds `-<index>`). */
+/** The id suffix of a run recorded at PreToolUse (`afterCall` appends `-<index>`). */
 const PRE_ID = '-pre'
 const PRE_RECORDED = /-pre-\d+$/
+const PENDING_MOD = 'olo-codex-pending'
+const PENDING_KEEP_MS = 7 * 24 * 60 * 60 * 1000
+
+/** What a log file looked like when its run was recorded, before the run started: null when it did not exist. */
+export type LogState = { mtimeMs: number; size: number } | null
+export type PendingRun = { log: string; before: LogState; at: number }
+
+function logState(path: string): LogState {
+  try {
+    const st = statSync(path)
+    return { mtimeMs: st.mtimeMs, size: st.size }
+  } catch {
+    return null
+  }
+}
 
 /**
- * In Codex a run with a log path was recorded at PreToolUse, before it started (see
- * `isLoggedRun`). If its log was not written after that, the run never started: a later guard,
- * the sandbox or an approval prompt stopped it. Such a run must not be judged from the older run
- * that log still holds, so it is marked unknown. Runs whose log is gone are left alone; the gate
- * already finds them unknown.
+ * A run recorded at PreToolUse whose log is exactly as it was then (same mtime and size) has not
+ * started: a later guard, the sandbox or an approval prompt stopped it, or it is still in an
+ * earlier statement of its command. It must not be judged from the older run that log still holds,
+ * so the copy the PR gate reads shows it as unknown. A log that is gone is left to the gate, which
+ * finds that run unknown anyway; a run with no pending record is left as it is.
  */
-export function forgetUnstartedRuns(ledger: EvidenceLedger, mtimeOf: (logPath: string) => number | undefined): EvidenceLedger {
+export function hideUnstartedRuns(ledger: EvidenceLedger, pending: Readonly<Record<string, PendingRun>>, stateOf: (path: string) => LogState): EvidenceLedger {
   return {
     ...ledger,
     runs: ledger.runs.map(run => {
-      if (!PRE_RECORDED.test(run.id)) {
-        return run // Recorded after it ran: its time stamp says nothing about when its log was written.
+      const p = PRE_RECORDED.test(run.id) ? pending[run.id] : undefined
+      if (p === undefined) {
+        return run
       }
-      const mtime = run.logPath === null ? undefined : mtimeOf(run.logPath)
-      if (mtime === undefined || mtime >= run.at - MTIME_SLACK_MS) {
+      const now = stateOf(p.log)
+      const unchanged = now !== null && p.before !== null && now.mtimeMs === p.before.mtimeMs && now.size === p.before.size
+      if (!unchanged) {
         return run
       }
       return {
         ...run,
         logPath: null,
-        captured: { state: 'unknown', detail: 'its log was not written after the run was recorded, so it never started', failed: [], ran: 0, skipped: 0 },
+        captured: { state: 'unknown', detail: 'its log is unchanged since the run was recorded: it has not run yet, or never ran', failed: [], ran: 0, skipped: 0 },
       }
     }),
   }
 }
 
-/** Applies `forgetUnstartedRuns` to this checkout's and branch's ledger, the one the PR gate is about to read. */
-async function forgetUnstartedRunsIn(deps: Deps, cwd: string): Promise<void> {
+/**
+ * Runs the PR gate on a copy of this branch's ledger in which unstarted runs show as unknown, then
+ * puts those runs back as they were: a run still in progress keeps its log, and a later gate judges
+ * it from what the log then says.
+ */
+async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, command: string): Promise<string | undefined> {
   const [top, branch] = await Promise.all([
     gitTop(deps, cwd),
     deps.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], { cwd, timeoutMs: 5000 }).then(r => (r.exitCode === 0 ? r.stdout.trim() : undefined)),
   ])
-  if (top === undefined || branch === undefined || branch.length === 0) {
-    return
-  }
-  const mtimeOf = (logPath: string) => {
+  const key = top !== undefined && branch !== undefined && branch.length > 0 ? ledgerKey(top, branch) : undefined
+  const original = key === undefined ? undefined : ((await $.store.get(key)) as EvidenceLedger | undefined)
+  let hidden = new Map<string, EvidenceLedger['runs'][number]>()
+  if (key !== undefined && original !== undefined && Array.isArray(original.runs)) {
+    const pendingStore = storeFor(deps, PENDING_MOD)
+    let pending: Record<string, PendingRun>
     try {
-      return statSync(isAbsolute(logPath) ? logPath : resolve(cwd, logPath)).mtimeMs
-    } catch {
-      return undefined
+      pending = ((await pendingStore.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
+    } finally {
+      pendingStore.release()
+    }
+    const shown = hideUnstartedRuns(original, pending, logState)
+    hidden = new Map(original.runs.filter((run, i) => shown.runs[i] !== run).map(run => [run.id, run]))
+    if (hidden.size > 0) {
+      await $.store.set(key, shown)
     }
   }
-  const store = storeFor(deps, 'olo-evidence')
   try {
-    const key = ledgerKey(top, branch)
-    const ledger = (await store.get(key)) as EvidenceLedger | undefined
-    if (ledger !== undefined && Array.isArray(ledger.runs)) {
-      const after = forgetUnstartedRuns(ledger, mtimeOf)
-      if (after.runs.some((run, i) => run !== ledger.runs[i])) {
-        await store.set(key, after)
-      }
-    }
+    return await beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE)
   } finally {
-    store.release()
+    if (key !== undefined && hidden.size > 0) {
+      const current = (await $.store.get(key)) as EvidenceLedger
+      await $.store.set(key, { ...current, runs: current.runs.map(run => hidden.get(run.id) ?? run) })
+    }
   }
+}
+
+/** Records each logged pipeline before it runs, with its log's state now, so the gate can tell later whether it ran. */
+async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRun[], toolUseId: string): Promise<void> {
+  const pending: Record<string, PendingRun> = {}
+  await withMod(
+    deps,
+    'olo-evidence',
+    cwd,
+    async $ => {
+      for (const [i, run] of runs.entries()) {
+        // The log this run will write: earlier runs judged from it keep what it says now.
+        await beforeCall($ as never, run.pipeline, CODEX_EVIDENCE_SCOPE)
+        const base = `${toolUseId}-${i}${PRE_ID}`
+        pending[`${base}-0`] = { log: run.log, before: logState(run.log), at: deps.now() }
+        await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: base }, { text: '', isError: true })
+      }
+    },
+    { eager: true },
+  )
+  await withMod(deps, PENDING_MOD, cwd, async $ => {
+    const now = deps.now()
+    const stored = ((await $.store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
+    const kept = Object.fromEntries(Object.entries(stored).filter(([, p]) => now - p.at < PENDING_KEEP_MS))
+    await $.store.set('runs', { ...kept, ...pending })
+  })
 }
 
 /** Codex fires no hook for its image viewer (`view_image`), so olo-evidence cannot see a PNG it looked at. */
@@ -376,10 +445,13 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
   // olo-evidence's PR gate. As in Claude Code, a command another guard refused never reaches it.
   if (denials.length === 0) {
     try {
-      if (prStatement(command) !== undefined) {
-        await forgetUnstartedRunsIn(deps, cwd)
-      }
-      const refusal = await withMod(deps, 'olo-evidence', cwd, $ => beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE), { eager: true })
+      const refusal = await withMod(
+        deps,
+        'olo-evidence',
+        cwd,
+        $ => (prStatement(command) !== undefined ? gateWithUnstartedHidden($, deps, cwd, command) : beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE)),
+        { eager: true },
+      )
       if (refusal !== undefined) {
         denials.push(refusal)
       }
@@ -396,28 +468,18 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
   // A build or test run redirected to a log outlasts exec_command's yield, and Codex sends no
   // PostToolUse for a call still running then. Record it now: olo-evidence judges it from its
   // log, as it does a Claude Code background run. PostToolUse skips it (no second entry).
-  if (denials.length === 0 && isLoggedRun(command)) {
+  const logged = denials.length === 0 ? loggedRuns(command, cwd) : []
+  if (logged.length > 0) {
     try {
-      // Each logged pipeline on its own, so its log is its own redirect, not the command's last one.
-      const id = input.tool_use_id ?? `codex-${deps.now()}`
-      await withMod(
-        deps,
-        'olo-evidence',
-        cwd,
-        async $ => {
-          for (const [i, pipeline] of loggedRuns(command).entries()) {
-            await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${id}-${i}${PRE_ID}` }, { text: '', isError: true })
-          }
-        },
-        { eager: true },
-      )
+      await recordLoggedRuns(deps, cwd, logged, input.tool_use_id ?? `codex-${deps.now()}`)
     } catch (error) {
       notes.push(`olo codex adapter: olo-evidence could not record this run (${String(error)}).`)
     }
   }
 
   if (denials.length > 0) {
-    return preDeny(denials.join('\n\n'))
+    // The notes go with a refusal too: a refusal from a degraded check must say it was degraded.
+    return preDeny([...denials, ...notes].join('\n\n'))
   }
   return notes.length > 0 ? context('PreToolUse', notes.join('\n\n')) : undefined
 }
@@ -458,10 +520,12 @@ export function guidesNamed(command: string, cwd: string): string[] {
   const out: string[] = []
   const slashed = command.replace(/\\/g, '/')
   for (const doc of Object.values(DOCS)) {
-    const token = new RegExp(`[^\\s"'\`]*${doc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi')
+    const d = doc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    // A quoted path may hold spaces; an unquoted one runs to the next space or quote.
+    const token = new RegExp(`"([^"]*${d})"|'([^']*${d})'|([^\\s"'\`]*${d})`, 'gi')
     for (const match of slashed.matchAll(token)) {
       // A Git Bash path (`/c/repos/...`) names the same file as `C:/repos/...`.
-      const raw = match[0].replace(/^\/([A-Za-z])\//, '$1:/')
+      const raw = (match[1] ?? match[2] ?? match[3] ?? '').replace(/^\/([A-Za-z])\//, '$1:/')
       const full = /^(?:[A-Za-z]:)?\//.test(raw) ? raw : resolve(cwd, raw)
       out.push(normPath(full))
     }
@@ -643,8 +707,12 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
           'olo-evidence',
           cwdOf(input),
           async $ => {
+            // One output cannot be split between several runs: a failure in one would mark them all,
+            // and a run the shell skipped would take the other's pass. Each then stays unknown and
+            // the PR gate asks for it to be re-run (or logged); a lone run keeps the whole output.
+            const own = runs.length === 1 ? text : ''
             for (const [i, pipeline] of runs.entries()) {
-              await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text, isError: true })
+              await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text: own, isError: true })
             }
           },
           { eager: true },

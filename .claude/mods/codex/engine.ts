@@ -52,6 +52,8 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
         cwd: options.cwd,
         env: options.env === undefined ? process.env : { ...process.env, ...options.env },
         windowsHide: true,
+        // Its own process group on POSIX, so a timeout can end the whole tree (see killTree).
+        detached: process.platform !== 'win32',
         stdio: ['pipe', 'pipe', 'pipe'],
       })
     } catch (error) {
@@ -69,7 +71,13 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
       }
     }
     const timer = setTimeout(() => {
-      child.kill()
+      // End the whole tree and drop the pipes: a grandchild (pre-commit's hooks) holding them
+      // would otherwise keep this hook process alive past the verdict.
+      killTree(child.pid)
+      child.stdout.destroy()
+      child.stderr.destroy()
+      child.stdin.destroy()
+      child.unref()
       finish({ exitCode: 124, stdout, stderr: `${stderr}\n[timed out after ${options.timeoutMs} ms]` })
     }, options.timeoutMs ?? 60_000)
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk))
@@ -79,6 +87,22 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
     child.stdin.on('error', () => undefined)
     child.stdin.end(options.stdin ?? '')
   })
+}
+
+/** Ends a process and everything it started. */
+function killTree(pid: number | undefined): void {
+  if (pid === undefined) {
+    return
+  }
+  try {
+    if (process.platform === 'win32') {
+      spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).unref()
+    } else {
+      process.kill(-pid, 'SIGKILL')
+    }
+  } catch {
+    // Already gone.
+  }
 }
 
 // A hook process holds a mod's lock for that mod's step: a few ms usually, seconds when
@@ -110,8 +134,10 @@ function ownerOf(lockDir: string): string | undefined {
  */
 export function takeOver(lockDir: string, staleOwner: string | undefined): boolean {
   const marker = `${lockDir}.takeover`
+  const mine = `${process.pid}-${Math.random().toString(36).slice(2)}`
   try {
     mkdirSync(marker)
+    writeFileSync(join(marker, 'owner'), mine, 'utf8')
   } catch {
     try {
       if (Date.now() - statSync(marker).mtimeMs > TAKEOVER_STALE_MS) {
@@ -136,7 +162,11 @@ export function takeOver(lockDir: string, staleOwner: string | undefined): boole
   } catch {
     return false
   } finally {
-    rmSync(marker, { recursive: true, force: true })
+    // Only our own marker: if this process stalled past the marker's stale age, another taker
+    // may hold a fresh one by now.
+    if (ownerOf(marker) === mine) {
+      rmSync(marker, { recursive: true, force: true })
+    }
   }
 }
 
@@ -205,12 +235,20 @@ export class FileStore {
     const token = `${process.pid}-${Math.random().toString(36).slice(2)}`
     const deadline = Date.now() + this.waitMs
     for (;;) {
+      let created = false
       try {
         mkdirSync(lockDir)
+        created = true
         writeFileSync(join(lockDir, 'owner'), token, 'utf8')
         this.token = token
         return
-      } catch {
+      } catch (error) {
+        if (created) {
+          // The lock is ours but its owner could not be written (EMFILE, a full disk): remove it,
+          // or it would look like a lock being taken for 15 minutes, and report the cause.
+          rmSync(lockDir, { recursive: true, force: true })
+          throw error
+        }
         let tookOver = false
         try {
           const owner = ownerOf(lockDir)
@@ -251,12 +289,21 @@ export class FileStore {
       return
     }
     await this.acquire()
+    let text: string
     try {
-      const parsed: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
-      this.data = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
-    } catch {
+      text = readFileSync(this.file, 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error // Unreadable, not absent: never write a fresh store over the records in it.
+      }
       this.data = {}
+      return
     }
+    const parsed: unknown = JSON.parse(text) // A corrupt store is reported, not replaced.
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new Error(`${this.file} holds no JSON object; it was left as it is`)
+    }
+    this.data = parsed as Record<string, unknown>
   }
 }
 

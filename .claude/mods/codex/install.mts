@@ -29,6 +29,19 @@ export type HooksFile = { hooks?: Record<string, Group[]>; [key: string]: unknow
 
 export type Entry = { event: 'PreToolUse' | 'PostToolUse' | 'Stop'; group: Group }
 
+// Characters a hook shell changes inside double quotes (PowerShell `$` and backtick, cmd `%` and
+// `!`) or that end the quoting. The command format never changes (trust is keyed on it), so a
+// checkout path holding one is refused instead of escaped.
+const SHELL_SPECIAL = /[$`%!"^]/
+
+/** Why `adapterPath` cannot go into a hook command, or undefined when it can. */
+export function unsafePath(adapterPath: string): string | undefined {
+  const bad = SHELL_SPECIAL.exec(adapterPath)
+  return bad === null
+    ? undefined
+    : `the path ${adapterPath} contains ${JSON.stringify(bad[0])}, which the hook shell would expand or end the quoting on; move the checkout to a path without it`
+}
+
 /** The adapter's three hook groups for an adapter at `adapterPath` (forward slashes). */
 export function adapterEntries(adapterPath: string): Entry[] {
   const command = (event: string) => `node "${adapterPath}" ${event}`
@@ -164,6 +177,11 @@ function run(args: readonly string[]): number {
   const dryRun = args.includes('--dry-run')
   const allowWorktree = args.includes('--allow-worktree')
   const adapter = resolve(dirname(fileURLToPath(import.meta.url)), 'adapter.mts').replace(/\\/g, '/')
+  const unsafe = unsafePath(adapter)
+  if (unsafe !== undefined) {
+    console.error(`Refusing: ${unsafe}.`)
+    return 2
+  }
   const checkout = checkoutOf(adapter)
   const explicit = valueOf(args, '--hooks-file')
   const hooksPath =
@@ -233,7 +251,8 @@ function run(args: readonly string[]): number {
       `Trust them once: ${where}.\n` +
       'Trust is keyed on the exact command line, which is why it never changes: a pull updates what the adapter does without a new approval.',
   )
-  return 0
+  // A hook left in a shared group under another matcher is not installed as it should be.
+  return result.shared.length > 0 ? 1 : 0
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

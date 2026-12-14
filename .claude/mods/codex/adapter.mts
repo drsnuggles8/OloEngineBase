@@ -52,8 +52,13 @@ try {
 if (capture !== undefined && capture.length > 0) {
   // Opt-in capture of what Codex really sends and what the adapter answered, one JSON line per
   // call: how the live check records real payloads rather than trusting a reading of Codex's source.
-  const { appendFileSync } = await import('node:fs')
-  appendFileSync(capture, `${JSON.stringify({ at: new Date().toISOString(), event, input: Buffer.concat(chunks).toString('utf8'), output: out })}\n`, 'utf8')
+  // Best effort: a capture that cannot be written never costs Codex its verdict.
+  try {
+    const { appendFileSync } = await import('node:fs')
+    appendFileSync(capture, `${JSON.stringify({ at: new Date().toISOString(), event, input: Buffer.concat(chunks).toString('utf8'), output: out })}\n`, 'utf8')
+  } catch (error) {
+    process.stderr.write(`olo codex adapter: could not append to OLO_CODEX_HOOK_LOG ${capture}: ${String(error)}\n`)
+  }
 }
 if (out.length > 0) {
   process.stdout.write(out)

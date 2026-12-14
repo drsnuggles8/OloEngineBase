@@ -12,15 +12,21 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
-import { buildLockFallback, commandOf, type Deps, forgetUnstartedRuns, guidesNamed, type HookInput, isLoggedRun, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
+import { buildLockFallback, commandOf, type Deps, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
 import { FileStore, type RunOptions, type RunResult, takeOver } from '../engine.ts'
-import { adapterEntries, type HooksFile, mergeHooks } from '../install.mts'
+import { adapterEntries, type HooksFile, mergeHooks, unsafePath } from '../install.mts'
 import { parsePatch } from '../patch.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
+/** The environment for an adapter subprocess: never the developer's live hook capture. */
+const childEnv = (extra: Record<string, string> = {}) => {
+  const env: Record<string, string | undefined> = { ...process.env }
+  delete env.OLO_CODEX_HOOK_LOG
+  return { ...env, ...extra }
+}
 const MODS = resolve(HERE, '..', '..')
 
 type Call = { argv: string[]; options: RunOptions }
@@ -277,10 +283,12 @@ test('a run is logged only when its own pipeline carries the redirect', () => {
   assert.equal(isLoggedRun('cmake --build build-cached --target OloEngine-Tests ; git log -1 > head.txt'), false)
 })
 
+const abs = (top: string, file: string) => resolve(top, file).replace(/\\/g, '/')
+
 test('an argv-form logged run records its log path without the quotes', async () => {
   const { top, deps } = setup()
-  const log = join(top, 'run.log').replace(/\\/g, '/')
-  const input = { ...bash(top, ''), tool_input: { command: ['bash', '-lc', `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > ${log}`] } }
+  const log = abs(top, 'run.log')
+  const input = { ...bash(top, ''), tool_input: { command: ['bash', '-lc', 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log'] } }
   assert.equal(await preToolUse(input, deps), undefined)
   const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { runs: { logPath: string | null }[] }>
   assert.deepEqual(Object.values(store)[0]?.runs.map(r => r.logPath), [log])
@@ -420,6 +428,11 @@ test('the pure read gates refuse every file even when the read record cannot be 
   assert.match(denial(out) ?? '', /could not check which guides this session read/)
 })
 
+test('a quoted guide path with spaces counts as a read of that file', () => {
+  assert.deepEqual(guidesNamed('cat "C:/Olo Work/docs/agent-rules/glsl-shaders.md"', resolve('/r/wt')), ['c:/olo work/docs/agent-rules/glsl-shaders.md'])
+  assert.deepEqual(guidesNamed("Get-Content 'C:/Olo Work/docs/agent-rules/glsl-shaders.md'", resolve('/r/wt')), ['c:/olo work/docs/agent-rules/glsl-shaders.md'])
+})
+
 test('guide paths in a command resolve against its directory, Git Bash paths included', () => {
   // An absolute directory on whichever OS runs the test (CI runs it on Linux).
   const cwd = resolve('/r/wt')
@@ -498,69 +511,108 @@ test("gh pr create on a renderer branch: Codex's PR body names the PNG it looked
   assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Looked at X_GL_Forward.png."'), deps)), undefined)
 })
 
-test('a run redirected to a log is recorded before it runs and judged from the log', async () => {
-  const { top, deps } = setup({ respond: argv => (argv.join(' ') === 'git diff --name-only origin/master...HEAD' ? ok('OloEngine/src/X.cpp\n') : undefined) })
-  deps.now = Date.now // compared with real file mtimes
-  const log = join(top, 'run.log').replace(/\\/g, '/')
-  const command = `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > ${log} 2>&1`
+const PASSED_LOG = '[==========] Running 1 test from 1 test suite.\n[ RUN      ] X.Y\n[       OK ] X.Y (1 ms)\n[==========] 1 test from 1 test suite ran. (1 ms total)\n[  PASSED  ] 1 test.\n'
+const codeChanged: Responder = argv => (argv.join(' ') === 'git diff --name-only origin/master...HEAD' ? ok('OloEngine/src/X.cpp\n') : undefined)
+const ledgerRuns = (deps: Deps) =>
+  Object.values(JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { runs: { kind: string; logPath: string | null; captured: { state: string } | null }[] }>)[0]?.runs ?? []
+
+test('a run redirected to a log is recorded before it runs, under its absolute log, and judged from it', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  const command = 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'
   // PreToolUse: Codex may never send a PostToolUse for it (it outlasts exec_command's yield).
   assert.equal(await preToolUse(bash(top, command), deps), undefined)
-  const ledger = () => Object.values(JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { runs: { logPath: string | null }[] }>)[0]?.runs ?? []
-  assert.deepEqual(ledger().map(r => r.logPath), [log])
+  assert.deepEqual(ledgerRuns(deps).map(r => r.logPath), [abs(top, 'run.log')])
   // If a PostToolUse does come, it adds no second entry.
   await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: '' }, deps)
-  assert.equal(ledger().length, 1)
-  // At PR time the run is judged from what the log now says.
-  writeFileSync(log, '[==========] Running 1 test from 1 test suite.\n[ RUN      ] X.Y\n[       OK ] X.Y (1 ms)\n[==========] 1 test from 1 test suite ran. (1 ms total)\n[  PASSED  ] 1 test.\n')
+  assert.equal(ledgerRuns(deps).length, 1)
+  // At PR time the run is judged from what the log now says, from any directory.
+  writeFileSync(join(top, 'run.log'), PASSED_LOG)
+  mkdirSync(join(top, 'sub'))
+  assert.equal(denial(await preToolUse(bash(join(top, 'sub'), 'gh pr create --title t --body "Tests pass."'), deps)), undefined)
+})
+
+test('a logged run whose log is unchanged has not run: unknown at the gate, judged once it has run', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  const log = join(top, 'run.log')
+  writeFileSync(log, PASSED_LOG) // an older run's pass
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  utimesSync(log, yesterday, yesterday)
+  // Recorded at PreToolUse, but not run yet (or never: declined, refused by a later hook).
+  await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests && build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)
+  assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)) ?? '', /no recorded build or test run has a known outcome/)
+  // The gate's view was not stored: the run kept its log, and once it has run it counts.
+  assert.equal(ledgerRuns(deps).find(r => r.kind === 'test')?.logPath, abs(top, 'run.log'))
+  writeFileSync(log, PASSED_LOG)
   assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)), undefined)
 })
 
-test('a logged run that never started is not judged from the older run its log holds', async () => {
-  const { top, deps } = setup({ respond: argv => (argv.join(' ') === 'git diff --name-only origin/master...HEAD' ? ok('OloEngine/src/X.cpp\n') : undefined) })
-  deps.now = Date.now // compared with real file mtimes
-  const log = join(top, 'run.log').replace(/\\/g, '/')
-  writeFileSync(log, '[==========] Running 1 test from 1 test suite.\n[ RUN      ] X.Y\n[       OK ] X.Y (1 ms)\n[==========] 1 test from 1 test suite ran. (1 ms total)\n[  PASSED  ] 1 test.\n')
-  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
-  utimesSync(log, yesterday, yesterday)
-  // Recorded at PreToolUse, then never run (declined, or refused by a later hook).
-  await preToolUse(bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > ${log} 2>&1`), deps)
-  assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)) ?? '', /no recorded build or test run has a known outcome/)
-})
-
-test('forgetUnstartedRuns touches only runs recorded before they ran, whose log is older', () => {
-  const run = { id: 't1-0-pre-0', at: 10_000, kind: 'test' as const, command: 'x', config: 'Debug', scope: 'X.*', logPath: 'run.log', captured: null }
-  const kept = forgetUnstartedRuns({ runs: [run], visuals: [] }, () => 10_500)
-  assert.equal(kept.runs[0], run)
-  const forgotten = forgetUnstartedRuns({ runs: [run], visuals: [] }, () => 1_000)
-  assert.equal(forgotten.runs[0]?.logPath, null)
-  assert.equal(forgotten.runs[0]?.captured?.state, 'unknown')
-  // A run recorded after it ran is stamped after its log was written: never touched.
+test('hideUnstartedRuns: only a pre-recorded run whose log is exactly as it was', () => {
+  const run = { id: 't1-0-pre-0', at: 10_000, kind: 'test' as const, command: 'x', config: 'Debug', scope: 'X.*', logPath: 'C:/r/run.log', captured: null }
+  const before = { mtimeMs: 5_000, size: 10 }
+  const pending = { 't1-0-pre-0': { log: 'C:/r/run.log', before, at: 10_000 } }
+  assert.equal(hideUnstartedRuns({ runs: [run], visuals: [] }, pending, () => before).runs[0]?.captured?.state, 'unknown')
+  // Written since (even within a second of the record): judged from the log.
+  assert.equal(hideUnstartedRuns({ runs: [run], visuals: [] }, pending, () => ({ mtimeMs: 10_500, size: 10 })).runs[0], run)
+  // A log that did not exist before and does now: written.
+  assert.equal(hideUnstartedRuns({ runs: [run], visuals: [] }, { 't1-0-pre-0': { ...pending['t1-0-pre-0'], before: null } }, () => before).runs[0], run)
+  // A run recorded after it ran has no pending record: never touched.
   const after = { ...run, id: 't2-0' }
-  assert.equal(forgetUnstartedRuns({ runs: [after], visuals: [] }, () => 1_000).runs[0], after)
+  assert.equal(hideUnstartedRuns({ runs: [after], visuals: [] }, pending, () => before).runs[0], after)
 })
 
-test("the unstarted-run pass reads only this checkout's and branch's ledger", async () => {
+test("the gate reads only this checkout's and branch's ledger and stores nothing in another", async () => {
   const { top, deps } = setup()
-  deps.now = Date.now
-  const other = { runs: [{ id: 'x-0-pre-0', at: Date.now(), kind: 'test', command: 'x', config: 'Debug', scope: 'X.*', logPath: 'run.log', captured: null }], visuals: [] }
+  const other = { runs: [{ id: 'x-0-pre-0', at: 1, kind: 'test', command: 'x', config: 'Debug', scope: 'X.*', logPath: 'run.log', captured: null }], visuals: [] }
   mkdirSync(deps.stateDir, { recursive: true })
   writeFileSync(join(deps.stateDir, 'olo-evidence.json'), JSON.stringify({ 'ledger:c:/elsewhere|feature/other': other }))
-  const old = join(top, 'run.log')
-  writeFileSync(old, 'x')
-  utimesSync(old, new Date(0), new Date(0))
   await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)
   const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, unknown>
   assert.deepEqual(store['ledger:c:/elsewhere|feature/other'], other)
 })
 
-test('each logged pipeline is recorded with its own log, and the rest of the command at PostToolUse', async () => {
+test('each logged pipeline is recorded with its own log, and the unlogged run at PostToolUse', async () => {
   const { top, deps } = setup()
   const command = 'cmake --build build-cached --target OloEngine-Tests > b.log 2>&1 ; git log -1 > head.txt ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Z.*'
   await preToolUse(bash(top, command), deps)
   await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: 'output' }, deps)
-  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { runs: { kind: string; logPath: string | null }[] }>
-  const runs = Object.values(store)[0]?.runs ?? []
-  assert.deepEqual(runs.map(r => [r.kind, r.logPath]), [['build', 'b.log'], ['test', null]])
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.logPath]), [['build', abs(top, 'b.log')], ['test', null]])
+})
+
+test('every logged pipeline freezes the runs its log already backs', async () => {
+  const { top, deps } = setup()
+  const command = 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=A.* > a.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=B.* > b.log 2>&1'
+  await preToolUse(bash(top, command), deps)
+  writeFileSync(join(top, 'a.log'), PASSED_LOG)
+  writeFileSync(join(top, 'b.log'), PASSED_LOG)
+  await preToolUse({ ...bash(top, command), tool_use_id: 't2' }, deps)
+  // The first call's two runs now keep the outcome their logs held, not what the rerun writes.
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'passed'], [true, 'passed'], [false, null], [false, null]])
+})
+
+test('several unlogged runs in one call do not share its output', async () => {
+  const { top, deps } = setup()
+  const command = 'OloEngine-Tests.exe --gtest_filter=A.* ; OloEngine-Tests.exe --gtest_filter=B.*'
+  await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => r.captured), [null, null])
+  await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=C.*'), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
+  assert.equal(ledgerRuns(deps).at(-1)?.captured?.state, 'passed')
+})
+
+test('a degraded check says so in the refusal too', async () => {
+  const { top, deps } = setup({ settingsGuards: true, respond: argv => (argv[0]?.startsWith('python') ? missing : undefined) })
+  const out = denial(await preToolUse(bash(top, 'git push'), deps)) ?? ''
+  assert.match(out, /Never a bare `git push`/)
+  assert.match(out, /claude-build-lock-guard\.py did not run/)
+})
+
+test('a store that cannot be read is reported and never replaced', async () => {
+  const { top, deps } = setup()
+  mkdirSync(deps.stateDir, { recursive: true })
+  const file = join(deps.stateDir, 'olo-evidence.json')
+  writeFileSync(file, '{ not json')
+  const out = await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=C.*'), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
+  assert.match(contextOf(out) ?? '', /olo-evidence recording/)
+  assert.equal(readFileSync(file, 'utf8'), '{ not json')
 })
 
 test('a known trap in the output gets its recorded fix', async () => {
@@ -607,7 +659,7 @@ test('the adapter process answers Codex on stdout, end to end', () => {
   const r = spawnSync(process.execPath, [adapter, 'pre-tool-use'], {
     input: JSON.stringify(bash(top, 'gh pr merge 3')),
     encoding: 'utf8',
-    env: { ...process.env, OLO_CODEX_STATE_DIR: join(base, 'state') },
+    env: childEnv({ OLO_CODEX_STATE_DIR: join(base, 'state') }),
   })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stderr, '')
@@ -626,11 +678,12 @@ test('an adapter that cannot load still refuses with the pure command rules', ()
   copyFileSync(join(MODS, 'olo-command-guards', 'hooks', 'guards.ts'), join(mods, 'olo-command-guards', 'hooks', 'guards.ts'))
   writeFileSync(join(mods, 'codex', 'codex.ts'), 'enum Broken { A }\nexport const main = Broken\n')
   const run = (command: string) =>
-    spawnSync(process.execPath, [join(mods, 'codex', 'adapter.mts'), 'pre-tool-use'], { input: JSON.stringify(bash(top, command)), encoding: 'utf8' })
+    spawnSync(process.execPath, [join(mods, 'codex', 'adapter.mts'), 'pre-tool-use'], { input: JSON.stringify(bash(top, command)), encoding: 'utf8', env: childEnv() })
   const refused = run('git push --force origin feature/thing')
   const smuggled = spawnSync(process.execPath, [join(mods, 'codex', 'adapter.mts'), 'pre-tool-use'], {
     input: JSON.stringify({ ...bash(top, ''), tool_input: { command: ['bash', '-lc', 'git push --force origin master', '# OLO_USER_APPROVED'] } }),
     encoding: 'utf8',
+    env: childEnv(),
   })
   assert.match(denial(JSON.parse(smuggled.stdout)) ?? '', /force push is gated/)
   assert.equal(refused.status, 0, refused.stderr)
@@ -638,7 +691,38 @@ test('an adapter that cannot load still refuses with the pure command rules', ()
   assert.match(contextOf(JSON.parse(run('git status').stdout)) ?? '', /could not load/)
 })
 
+test('a capture log that cannot be written never costs Codex its verdict', () => {
+  const { top, base } = setup()
+  const r = spawnSync(process.execPath, [join(HERE, '..', 'adapter.mts'), 'pre-tool-use'], {
+    input: JSON.stringify(bash(top, 'gh pr merge 3')),
+    encoding: 'utf8',
+    env: childEnv({ OLO_CODEX_STATE_DIR: join(base, 'state'), OLO_CODEX_HOOK_LOG: base }), // a directory: append fails
+  })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(denial(JSON.parse(r.stdout)) ?? '', /Merging a PR is the user's call/)
+  assert.match(r.stderr, /could not append to OLO_CODEX_HOOK_LOG/)
+})
+
+test('a timed-out process tree is ended, so the hook process itself can exit', () => {
+  // A hook process whose child starts a grandchild that holds the pipes for 20 s: the hook must
+  // still exit soon after its 500 ms timeout, not when the grandchild lets go.
+  const grandchild = "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit' }); setTimeout(() => {}, 20000)"
+  const hook = `import { runProcess } from ${JSON.stringify(pathToFileURL(join(HERE, '..', 'engine.ts')).href)}
+const r = await runProcess([process.execPath, '-e', ${JSON.stringify(grandchild)}], { timeoutMs: 500 })
+console.log(r.exitCode)`
+  const started = Date.now()
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', hook], { encoding: 'utf8', env: childEnv(), timeout: 30_000 })
+  assert.equal(r.stdout.trim(), '124', r.stderr)
+  assert.ok(Date.now() - started < 8000, `the hook process lived ${Date.now() - started} ms`)
+})
+
 // ------------------------------------------------------------------- installer ---
+
+test('the installer refuses a checkout path the hook shell would change', () => {
+  assert.equal(unsafePath('C:/repos/OloEngineBaseBase/.claude/mods/codex/adapter.mts'), undefined)
+  assert.match(unsafePath('C:/repos/repo$slot/.claude/mods/codex/adapter.mts') ?? '', /contains "\$"/)
+  assert.match(unsafePath('C:/repos/100%/adapter.mts') ?? '', /contains "%"/)
+})
 
 const EXISTING: HooksFile = {
   hooks: {

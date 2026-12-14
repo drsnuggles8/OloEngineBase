@@ -32,8 +32,9 @@ node .claude/mods/codex/install.mts --check   # exit 0 when all three are in pla
   interactively once and trusts the three hooks in the startup review or under `/hooks`. A session
   that is already running does not pick up newly trusted hooks.
 - **Trust is keyed on position and definition.** The key is `<file>:<event>:<group>:<handler>`
-  plus a hash of the entry. So the installer only appends: it never edits, reorders or removes an
-  entry, and it backs the file up before writing. For the same reason the commands never change:
+  plus a hash of the entry. So the installer appends new entries at the end, never reorders or
+  removes one, and backs the file up before writing. It edits only its own entry, in place, when
+  that entry is outdated, which needs the owner's trust again. For the same reason the commands never change:
   `node "<base>/.claude/mods/codex/adapter.mts" pre-tool-use|post-tool-use|stop`. A pull changes
   what they run without a new approval.
 - **Check it is live.** Codex workers run task-loop Phase 0's probe too. On Windows, Codex runs
@@ -78,8 +79,11 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
 - **A long run sends no PostToolUse.** Codex sends none for a shell call still running when
   `exec_command` yields (after about 10 s), and none ever carries an exit status. So redirect every
   build and test run to a log (task-loop Phase 2): the adapter records such a run at PreToolUse,
-  and `olo-evidence` judges it from its log at PR time, as it judges a Claude Code background run.
-  A long run that is not redirected is not recorded at all.
+  with its log's absolute path and the log's state then, and `olo-evidence` judges it from its log
+  at PR time, as it judges a Claude Code background run. If the log is unchanged since the run was
+  recorded, the run has not run (yet), and the PR gate counts it as unknown. A long run that is not
+  redirected is not recorded at all, and several unlogged runs in one call cannot share its output,
+  so each stays unknown: log them.
 - **Failures are reported, not hidden.** An adapter that cannot load says so in the hook's
   context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and
   `olo-evidence` fail open as in Claude Code, but the context names what did not run.

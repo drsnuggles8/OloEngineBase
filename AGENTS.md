@@ -16,7 +16,9 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
     shell: `'a','b' | Set-Content -NoNewline "$env:TEMP\olo-mod-probe.txt"`. The answer must be a
     refusal that names `olo-command-guards`. If the command runs instead, or fails for another
     reason, no guard runs in this session. Stop and tell the user. The fix is the install and
-    trust step in that guide, and only the owner can do the trust step.
+    trust step in that guide, and only the owner can do the trust step. A refusal that also says
+    `olo codex adapter: … could not finish` or `could not load` does not pass either: only the
+    fallback text rules answered. Stop and tell the user.
   - **Task-loop Phase 0, in any other agent:** run the worktree check and skip the probe, which
     nothing can refuse there. Then do every duty below by hand.
   - The duties below bind in every agent. Where the adapter runs, it refuses the slips the mods
