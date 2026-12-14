@@ -232,7 +232,7 @@ namespace Kestrel
             bool confirm = overWorld && left && !m_LeftWasDown &&
                            !Input.IsMouseButtonDown(1) && !Input.IsMouseButtonDown(2);
             m_LeftWasDown = left;
-            bool naming = NamingTrail;
+            bool naming = NamingTrail || (overViewport && m_Trail.Active && Input.IsKeyJustPressed(KeyCode.F2));
             // Still sample the controls while renaming. Holding Escape into
             // the next tick should cancel the rename only, not the sketch.
             UpdateToolAndHistory(overViewport && !naming);

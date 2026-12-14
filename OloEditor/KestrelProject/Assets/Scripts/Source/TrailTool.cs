@@ -57,7 +57,8 @@ namespace Kestrel
         private (int Selection, int Count, int Width, ulong Snap, ulong Join, ulong Rule, string Name) m_TitleKey;
         private int m_DefaultWidth = 24;
         private bool m_Waiting;
-        private string m_Problem, m_Refusal, m_Assessed;
+        private string m_Problem, m_PreviewRefusal, m_CommandRefusal, m_Assessed;
+        internal string Refusal => EditRefusal ?? m_CommandRefusal ?? m_PreviewRefusal;
         private Command m_Quote;
         private int m_Age;
         private readonly bool[] m_Held = new bool[(int)KeyCode.F2 + 1];
@@ -91,6 +92,12 @@ namespace Kestrel
                 SelectRating(0);
         }
 
+        private void SketchChanged()
+        {
+            m_CommandRefusal = null;
+            m_Age = RefreshTicks;
+        }
+
         private void SelectRating(int index)
         {
             m_Rating = index;
@@ -98,13 +105,13 @@ namespace Kestrel
             Rating = GameContent.GetReference(id);
             m_Label = GameContent.GetString(id, "Name");
             m_Region = GameContent.GetString(id, "Convention");
-            m_Age = RefreshTicks;
+            SketchChanged();
         }
 
         public void Cancel()
         {
             Active = false;
-            EditRefusal = null;
+            m_CommandRefusal = m_PreviewRefusal = EditRefusal = null;
             m_Input = null;
             m_Waiting = false;
             m_Line.Clear();
@@ -112,18 +119,23 @@ namespace Kestrel
             TrimGhosts(0);
         }
 
+        internal void TrackSubmission(BuildRequest request)
+        {
+            m_Waiting = request.IsPending;
+            m_CommandRefusal = request.State == BuildRequestState.Refused ? request.Message : null;
+        }
+
         public void Outcome(BuildRequest request)
         {
             if (m_Waiting && request.State == BuildRequestState.Applied)
                 Cancel();
             if (m_Waiting && request.State == BuildRequestState.Refused)
-                m_Refusal = request.Message;
+                m_CommandRefusal = request.Message;
             m_Waiting = false;
         }
 
         internal void Place(Vector3 hit, ulong join, bool move)
         {
-            m_Age = RefreshTicks;
             EditRefusal = null;
             if (move && Selected != null)
             {
@@ -136,12 +148,16 @@ namespace Kestrel
                 m_Selected = m_Line.Count - 1;
             }
             else
+            {
                 EditRefusal = $"Limit of {Limit} points. Move or delete a point, or build this run and continue from its end.";
+                return;
+            }
+            SketchChanged();
         }
 
         internal void Resize(int delta)
         {
-            m_Age = RefreshTicks;
+            SketchChanged();
             int width = Math.Max(1, Math.Min(200, (Selected?.Width ?? m_DefaultWidth) + delta));
             if (Selected == null)
                 m_DefaultWidth = width;
@@ -151,9 +167,9 @@ namespace Kestrel
 
         internal void Delete()
         {
-            m_Age = RefreshTicks;
             if (Selected == null)
                 return;
+            SketchChanged();
             EditRefusal = null;
             m_Line.RemoveAt(m_Selected);
             m_Selected = Math.Min(m_Selected, m_Line.Count - 1);
@@ -250,8 +266,10 @@ namespace Kestrel
                 // Do not also build from this Enter if it is still held.
                 m_Held[(int)KeyCode.Enter] = true;
                 if (!string.IsNullOrWhiteSpace(m_Input))
+                {
                     m_Name = m_Input.Trim();
-                m_Age = RefreshTicks;
+                    SketchChanged();
+                }
                 m_Input = null;
             }
         }
@@ -267,10 +285,27 @@ namespace Kestrel
             return status;
         }
 
+        internal bool Confirm(bool down, bool latched)
+        {
+            // Consume the edge while the sketch is short, too. Holding
+            // Enter when adding the second point must never buy a run.
+            bool pressed = Pressed(ref m_Held[(int)KeyCode.Enter], down, latched);
+            return pressed && m_Line.Count >= 2;
+        }
+
+        internal void RefreshQuote()
+        {
+            m_Age = 0;
+            m_Quote = Payload(GameContent.GetReference("kestrel.work.trail"), Rating);
+            m_PreviewRefusal = Quote(ref m_Quote, out m_Assessed);
+        }
+
         private string UpdateSketch(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
             if (m_Waiting)
                 return $"Building {m_Name}…";
+            if (active && !Naming && m_Problem == null && m_Ratings.Length != 0 && Press(KeyCode.F2))
+                m_Input = "";
             if (Naming)
             {
                 if (active)
@@ -287,8 +322,6 @@ namespace Kestrel
                 snap = InternalCalls.Trail_GetSnap(ref hit);
             if (active)
             {
-                if (Press(KeyCode.F2))
-                    m_Input = "";
                 if (Press(KeyCode.R))
                     SelectRating((m_Rating + 1) % m_Ratings.Length);
                 // Tab also gives the editor toolbar keyboard focus in Play.
@@ -314,30 +347,24 @@ namespace Kestrel
                     point += $"   Snap #{snap}";
                 m_Title = $"{m_Name}   {point}   Advertise {m_Region} {m_Label}";
             }
+            bool build = active && Confirm(Input.IsKeyDown(KeyCode.Enter), Input.IsKeyJustPressed(KeyCode.Enter)) && !request.IsPending;
             if (m_Line.Count < 2)
             {
                 Draw(cursor.HasValue ? hit : (Vector3?)null, true);
                 return $"{m_Title}\nClick the mountain to {(m_Line.Count == 0 ? "start" : "extend")}   F2 name   R rating   [ ] width   Esc cancel";
             }
 
-            bool build = active && !Naming && Press(KeyCode.Enter) && !request.IsPending;
             if (build)
-                EditRefusal = null;
+                m_CommandRefusal = EditRefusal = null;
             if (build || ++m_Age >= RefreshTicks)
-            {
-                m_Age = 0;
-                m_Quote = Payload(GameContent.GetReference("kestrel.work.trail"), Rating);
-                m_Refusal = Quote(ref m_Quote, out m_Assessed);
-            }
-            Draw(cursor.HasValue ? hit : (Vector3?)null, m_Refusal == null);
-            if (build && m_Refusal == null)
+                RefreshQuote();
+            Draw(cursor.HasValue ? hit : (Vector3?)null, Refusal == null);
+            if (build && m_PreviewRefusal == null)
             {
                 request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Quote), $"{m_Name} built   Assessed {m_Assessed}   Advertised {m_Label}");
-                m_Waiting = request.IsPending;
-                if (!m_Waiting)
-                    m_Refusal = request.Message;
+                TrackSubmission(request);
             }
-            string verdict = EditRefusal ?? m_Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   X select   Shift-click move   Del remove";
+            string verdict = Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   X select   Shift-click move   Del remove";
             return $"{m_Title}   Assessed {m_Assessed ?? "—"}\n{verdict}";
         }
 

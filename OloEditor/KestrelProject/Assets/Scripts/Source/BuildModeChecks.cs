@@ -66,7 +66,10 @@ namespace Kestrel
             Require(Marshal.SizeOf<TrailTool.Command>() == 384, "native trail payload size");
             var sketch = new TrailTool();
             sketch.Place(new Vector3(1, 0, 3), 9, false);
+            Require(!sketch.Confirm(true, true), "one point cannot be built");
             sketch.Place(new Vector3(2, 0, 4), 0, false);
+            Require(!sketch.Confirm(true, false) && !sketch.Confirm(false, false) && sketch.Confirm(true, true),
+                    "a held Enter does not buy a run when the second point appears");
             sketch.Resize(2);
             sketch.Place(new Vector3(5, 0, 7), 12, true);
             var command = sketch.Payload(1, 2);
@@ -348,6 +351,22 @@ namespace Kestrel
             Require(input == "baa\u00e9\bB\r", "ordered native character and editing events cross the managed binding once");
             Require(TrailTool.ApplyNameInput("", input, out char finish) == "baaB" && finish == '\r',
                     "the managed field consumes the events in order");
+            var sketch = new TrailTool();
+            sketch.Start();
+            sketch.Place(new Vector3(30, 0, 100), 0, false);
+            sketch.Place(new Vector3(130, 0, 100), 0, false);
+            var request = new BuildRequest(id => CommandStatus.Refused, id => "Payment failed");
+            Require(sketch.Update(null, false, true, request) == "baaB" && !sketch.Naming && !request.IsPending,
+                    "F2 consumes the first batch and Enter confirms only the name");
+            request.Track(new CommandReceipt(7, null), "Bought");
+            sketch.TrackSubmission(request);
+            Require(request.Poll(), "the submitted request finished");
+            sketch.Outcome(request);
+            sketch.RefreshQuote();
+            Require(sketch.Refusal == "Payment failed", "refreshing the price preserves a payment refusal");
+            sketch.Resize(2);
+            sketch.RefreshQuote();
+            Require(sketch.Refusal == null, "an edited sketch gets its own fresh verdict");
         }
 
         public static void SubmitTrail()

@@ -1067,6 +1067,8 @@ namespace Kestrel::Tests
 
         const auto cash = Cash(*m_Scene);
         Input::EndScriptTick();
+        Input::OnKeyAction(Key::F2, true);
+        Input::OnKeyAction(Key::F2, false);
         Input::OnCharTyped('b');
         Input::OnCharTyped('a');
         Input::OnCharTyped('a');
