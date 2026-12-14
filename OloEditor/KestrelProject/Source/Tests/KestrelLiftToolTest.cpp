@@ -1132,6 +1132,20 @@ namespace Kestrel::Tests
                                                            { return 0.0; }, {});
                 ASSERT_TRUE(missing);
                 EXPECT_NE(missing->find("cannot be bounded"), std::string::npos) << *missing;
+
+                // A ridge under the cable, 2 m off the trail centreline.
+                // Its crest leaves only 2 m above a skier in the same band.
+                const f64 ridge = LL::EnvelopeAt(*line, type, 120.0, 0.0).Bottom - 4.0;
+                const auto ground = [ridge](glm::dvec2 at)
+                { return ridge * std::max(0.0, 1.0 - std::abs(at.x - 130.0)); };
+                const auto cells = [](glm::dvec2 from, glm::dvec2 to, TArray<f64>& distances)
+                {
+                    if (to.x > from.x)
+                        for (const f64 x : { 129.0, 130.0, 131.0 })
+                            distances.Add(x - from.x);
+                };
+                const auto ridgeRefusal = N::CheckTrailCrossing(records[liftFirst ? 1 : 0], lift, ground, cells);
+                EXPECT_TRUE(ridgeRefusal && ridgeRefusal->find("clearance") != std::string::npos);
             }
         }
     }

@@ -245,6 +245,7 @@ namespace Kestrel::LiftLine
             bool Unreadable = false;
             f64 LowestBottom = std::numeric_limits<f64>::infinity();
             f64 HighestTop = -std::numeric_limits<f64>::infinity();
+            f64 HighestGround = -std::numeric_limits<f64>::infinity();
             f64 RopeSum = 0.0;
             u32 Count = 0;
         };
@@ -286,6 +287,7 @@ namespace Kestrel::LiftLine
                     return overlap;
                 }
                 const f64 crest = std::max(*groundFrom, *groundTo) + std::max(0.0, *groundMiddle - 0.5 * (*groundFrom + *groundTo));
+                overlap.HighestGround = std::max(overlap.HighestGround, crest);
                 if (line.GroundOnly)
                 {
                     overlap.Any = true;
@@ -1036,7 +1038,12 @@ namespace Kestrel::LiftLine
         const Overlap& upper = lineAbove ? overA : overB;
         const Overlap& lower = lineAbove ? overB : overA;
         const bool upperAerial = lineAbove ? line.Type->Aerial : other.Type->Aerial;
-        const f64 gap = upper.LowestBottom - lower.HighestTop;
+        // Skiers can be off centre, directly under the cable. Bound the
+        // ground along both lines over the overlap, split at every cell edge.
+        const auto& lowerLine = lineAbove ? other : line;
+        const f64 top = lowerLine.GroundOnly ? std::max(lower.HighestTop, upper.HighestGround + lowerLine.Type->CarrierDrop)
+                                             : lower.HighestTop;
+        const f64 gap = upper.LowestBottom - top;
         const f64 need = std::max(line.Type->CrossingClearance, other.Type->CrossingClearance);
         if ((line.GroundOnly || other.GroundOnly) && gap < need)
             return std::format("Insufficient clearance. The lift leaves {:.1f} m over skiers and needs {:.1f} m.", gap, need);
