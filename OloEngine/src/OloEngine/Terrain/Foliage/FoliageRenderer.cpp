@@ -2272,16 +2272,17 @@ namespace OloEngine
     }
 
     FoliageRenderer::TerrainSource::TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions)
-        : Terrain(&terrain), Material(material), Dimensions(dimensions), HeightRevision(terrain.GetHeightRevision()),
-          ClearingRevision(terrain.GetClearingRevision()), SplatmapRevision(material ? material->GetSplatmapRevision() : 0u)
+        : TerrainId(terrain.GetRuntimeId()), Material(material), Dimensions(dimensions), HeightRevision(terrain.GetHeightRevision()),
+          ClearingRevision(terrain.GetClearingRevision()), SplatmapRevision(material ? material->GetSplatmapRevision() : 0u),
+          Forest(terrain.GetRecipe() ? terrain.GetRecipe()->Forest : std::nullopt)
     {
     }
 
     bool FoliageRenderer::TerrainSource::operator==(const TerrainSource& other) const
     {
-        return Terrain == other.Terrain && Material == other.Material && Math::BitwiseEqual(Dimensions, other.Dimensions) &&
+        return TerrainId == other.TerrainId && Material == other.Material && Math::BitwiseEqual(Dimensions, other.Dimensions) &&
                HeightRevision == other.HeightRevision && ClearingRevision == other.ClearingRevision &&
-               SplatmapRevision == other.SplatmapRevision;
+               SplatmapRevision == other.SplatmapRevision && Forest == other.Forest;
     }
 
     bool FoliageRenderer::HasTerrainSourceChanges(const TerrainData& terrainData, const TerrainMaterial* material,
@@ -2363,7 +2364,7 @@ namespace OloEngine
         // physical frame, even when it supersedes an in-flight layer edit.
         const bool clearingChanged = m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision();
         const bool immediate = synchronous || LowLevelTasks::FScheduler::Get().GetNumWorkers() == 0 ||
-                               GetTotalInstanceCount() == 0 || !sameTerrain || m_RequestedSource.Terrain != &terrainData || clearingChanged;
+                               GetTotalInstanceCount() == 0 || !sameTerrain || m_RequestedSource.TerrainId != terrainData.GetRuntimeId() || clearingChanged;
         if (immediate && !masks.Forest)
         {
             GeneratePreparedInstances(layers, terrainData, material, worldSizeX, worldSizeZ, heightScale, masks);

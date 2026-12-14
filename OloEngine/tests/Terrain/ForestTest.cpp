@@ -1,13 +1,18 @@
 // OLO_TEST_LAYER: L1
 #include "OloEnginePCH.h"
+#include "../TestTempDir.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
+#include <stb_image/stb_image_write.h>
 #include <array>
+#include <cstddef>
+#include <fstream>
 #include <limits>
+#include <new>
 #include <sstream>
 
 namespace OloEngine::Tests
@@ -147,5 +152,74 @@ namespace OloEngine::Tests
             std::istringstream in(std::string(R"({"Terrain":{"Heightmap":"field.png","Forest":{"PatchMetres":20,"Seed":7,"CasterDistance":100,"Openings":[)") + brush + "]}}}");
             EXPECT_FALSE(TerrainRecipe::Parse(in, {}));
         }
+    }
+
+    TEST(Forest, RuntimeIdAndForestMaskEqualityPinIdentityAndMaskEdits)
+    {
+        alignas(TerrainData) std::byte storage[sizeof(TerrainData)];
+        auto* first = ::new (static_cast<void*>(storage)) TerrainData();
+        const void* const firstAddress = first;
+        const u64 firstId = first->GetRuntimeId();
+        first->~TerrainData();
+
+        auto* second = ::new (static_cast<void*>(storage)) TerrainData();
+        const void* const secondAddress = second;
+        const u64 secondId = second->GetRuntimeId();
+        second->~TerrainData();
+
+        EXPECT_EQ(firstAddress, secondAddress);
+        EXPECT_GT(firstId, 0u);
+        EXPECT_GT(secondId, firstId);
+
+        ForestMask base{ .Seed = 7, .PatchMetres = 24.0f, .CasterDistance = 68.0f };
+        base.Openings.Add(glm::vec3(10.0f, 20.0f, 15.0f));
+        EXPECT_EQ(base, base);
+
+        auto differentSeed = base;
+        differentSeed.Seed = 8;
+        EXPECT_FALSE(base == differentSeed);
+
+        auto differentPatch = base;
+        differentPatch.PatchMetres = 32.0f;
+        EXPECT_FALSE(base == differentPatch);
+
+        auto differentCaster = base;
+        differentCaster.CasterDistance = 80.0f;
+        EXPECT_FALSE(base == differentCaster);
+
+        auto differentOpenings = base;
+        differentOpenings.Openings[0].z = 16.0f;
+        EXPECT_FALSE(base == differentOpenings);
+
+        ForestMask plusZero{ .Seed = 1, .PatchMetres = 0.0f, .CasterDistance = 0.0f };
+        ForestMask minusZero{ .Seed = 1, .PatchMetres = -0.0f, .CasterDistance = 0.0f };
+        EXPECT_FALSE(plusZero == minusZero);
+
+        EXPECT_FALSE(Field(0.5f)->SetForestMask(base));
+
+        const auto dir = TempDir("recipe-mask");
+        TArray<u8> pixels;
+        pixels.Init(128u, 257u * 257u);
+        ASSERT_NE(stbi_write_png((dir / "centre.png").string().c_str(), 257, 257, 1, pixels.GetData(), 257), 0);
+        const auto recipePath = dir / "local.terrain.json";
+        std::ofstream(recipePath) << R"({"Terrain":{"Heightmap":"centre.png","Forest":{"PatchMetres":20,"Seed":7,"CasterDistance":68,"Openings":[]}}})";
+        auto resident = TerrainData::LoadResident(recipePath);
+        ASSERT_TRUE(resident && resident->GetRecipe() && resident->GetRecipe()->Forest);
+
+        const u64 idBefore = resident->GetRuntimeId();
+        const u64 revBefore = resident->GetHeightRevision();
+        const auto originalMask = *resident->GetRecipe()->Forest;
+
+        auto invalidMask = base;
+        invalidMask.PatchMetres = std::numeric_limits<f32>::quiet_NaN();
+        EXPECT_FALSE(resident->SetForestMask(invalidMask));
+        ASSERT_TRUE(resident->GetRecipe()->Forest.has_value());
+        EXPECT_EQ(*resident->GetRecipe()->Forest, originalMask);
+
+        ASSERT_TRUE(resident->SetForestMask(base));
+        EXPECT_EQ(resident->GetRuntimeId(), idBefore);
+        EXPECT_EQ(resident->GetHeightRevision(), revBefore);
+        ASSERT_TRUE(resident->GetRecipe()->Forest.has_value());
+        EXPECT_EQ(*resident->GetRecipe()->Forest, base);
     }
 } // namespace OloEngine::Tests

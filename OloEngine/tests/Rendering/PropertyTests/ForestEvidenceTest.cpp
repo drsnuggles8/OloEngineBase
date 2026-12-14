@@ -1,5 +1,6 @@
 // OLO_TEST_LAYER: L8
 #include "OloEnginePCH.h"
+#include "../../TestTempDir.h"
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
@@ -7,7 +8,9 @@
 #include "StrategyCameraSequence.h"
 #include "OloEngine/Renderer/Debug/GPUReadbackStats.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
+#include "OloEngine/Terrain/TerrainTile.h"
 
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -24,13 +27,17 @@
 #endif
 
 #include <gtest/gtest.h>
+#include <stb_image/stb_image_write.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <iostream>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -387,4 +394,260 @@ namespace OloEngine::Tests
                              ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
                              [](const ::testing::TestParamInfo<RenderingPath>& info)
                              { return std::string(PathName(info.param)); });
+
+    namespace
+    {
+        struct PlacedTerrainData final : TerrainData
+        {
+            static void* operator new(sizet, void* storage) noexcept
+            {
+                return storage;
+            }
+            static void operator delete(void*, void*) noexcept {}
+            static void operator delete(void*) noexcept {}
+        };
+
+        FoliageLayer MakeContractSpecies(f32 density = 0.004f)
+        {
+            FoliageLayer layer;
+            layer.Density = density;
+            layer.MinHeight = 12.0f;
+            layer.MaxHeight = 18.0f;
+            layer.UseAltitudeBand = true;
+            layer.MaxAltitude = 1200.0f;
+            layer.MaxSlopeAngle = 40.0f;
+            layer.FadeStartDistance = 40.0f;
+            layer.ViewDistance = 90.0f;
+            return layer;
+        }
+
+        Ref<TerrainData> MakeContractRecipeTerrain(const std::filesystem::path& dir, u8 greyValue = 128u)
+        {
+            TArray<u8> pixels;
+            pixels.Init(greyValue, 257u * 257u);
+            const auto heightPath = dir / "centre.png";
+            if (stbi_write_png(heightPath.string().c_str(), 257, 257, 1, pixels.GetData(), 257) == 0)
+                return nullptr;
+            const auto recipePath = dir / "forest.terrain.json";
+            std::ofstream(recipePath) << R"({"Terrain":{"Heightmap":"centre.png","Forest":{"PatchMetres":20,"Seed":7,"CasterDistance":68,"Openings":[]}}})";
+            return TerrainData::LoadResident(recipePath);
+        }
+
+        ForestPlacements PlaceContractForest(const TerrainData& terrain, const TArray<FoliageLayer>& layers,
+                                             glm::vec3 dimensions)
+        {
+            const auto masks = FoliagePlacement::SnapshotMasks(nullptr, &terrain);
+            ForestPlacements rows;
+            rows.SetNum(layers.Num());
+            for (i32 i = 0, count = layers.Num(); i < count; ++i)
+            {
+                FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), terrain.GetHeightData(),
+                                                terrain.GetResolution(), masks, dimensions.x, dimensions.y,
+                                                dimensions.z, rows[i]);
+            }
+            return rows;
+        }
+
+        u8 ReadTextureAlpha(const Ref<Texture2D>& texture, u32 x, u32 y)
+        {
+            if (!texture)
+                return 0u;
+            TArray64<u8> pixels;
+            if (!texture->GetData(pixels))
+                return 0u;
+            const u64 offset = (static_cast<u64>(y) * texture->GetWidth() + x) * 4u + 3u;
+            return offset < static_cast<u64>(pixels.Num()) ? pixels[offset] : 0u;
+        }
+    } // namespace
+
+    class ForestContract : public RendererAttachedTest
+    {
+      protected:
+        bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            EnableRendering(64, 64);
+        }
+    };
+
+    TEST_F(ForestContract, CanopyPrunesStreamedOutTiles)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("canopy-prune"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies());
+        const auto trees = PlaceContractForest(*centre, layers, dimensions);
+
+        auto tileA = Ref<TerrainTile>::Create();
+        tileA->WorldOrigin = { -128.0f, 0.0f, 0.0f };
+        tileA->CreateFlat(65u, 0.5f);
+
+        auto tileB = Ref<TerrainTile>::Create();
+        tileB->WorldOrigin = { 128.0f, 0.0f, 0.0f };
+        tileB->CreateFlat(65u, 0.5f);
+
+        ForestCanopy canopy;
+        RunInFrame([&]()
+                   {
+                       TArray<Ref<TerrainTile>> both;
+                       both.Add(tileA);
+                       both.Add(tileB);
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, both, false));
+                       EXPECT_EQ(canopy.GetCachedMapCount(), 3u);
+                       EXPECT_TRUE(canopy.Find(centre.get()));
+                       EXPECT_TRUE(canopy.Find(tileA->GetTerrainData().get()));
+                       EXPECT_TRUE(canopy.Find(tileB->GetTerrainData().get()));
+
+                       const auto unloadedData = tileB->GetTerrainData();
+                       tileB->Unload();
+                       TArray<Ref<TerrainTile>> onlyA;
+                       onlyA.Add(tileA);
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, onlyA, false));
+                       EXPECT_EQ(canopy.GetCachedMapCount(), 2u);
+                       EXPECT_FALSE(canopy.Find(unloadedData.get()));
+
+                       tileB->CreateFlat(65u, 0.5f);
+                       TArray<Ref<TerrainTile>> streamedBackIn;
+                       streamedBackIn.Add(tileA);
+                       streamedBackIn.Add(tileB);
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, streamedBackIn, false));
+                       EXPECT_EQ(canopy.GetCachedMapCount(), 3u);
+                       EXPECT_TRUE(canopy.Find(tileB->GetTerrainData().get())); });
+    }
+
+    TEST_F(ForestContract, ReusedTerrainDataAddressGetsDistinctCanopyAndSourceIdentity)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("canopy-reused-addr"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        ASSERT_TRUE(centre->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 68.0f }));
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies(0.02f));
+        const auto trees = PlaceContractForest(*centre, layers, dimensions);
+
+        RunInFrame([&]()
+                   {
+                       ForestCanopy canopy;
+                       alignas(PlacedTerrainData) std::byte tileStorage[sizeof(PlacedTerrainData)];
+
+                       Ref<TerrainData> firstTileData(::new (static_cast<void*>(tileStorage)) PlacedTerrainData());
+                       TArray<f32> viableHeights;
+                       viableHeights.Init(0.5f, 65u * 65u);
+                       firstTileData->SetHeights(65u, std::move(viableHeights));
+                       const TerrainData* const firstTileAddress = firstTileData.get();
+                       const u64 firstTileId = firstTileData->GetRuntimeId();
+
+                       auto tile1 = Ref<TerrainTile>::Create();
+                       tile1->WorldOrigin = { -128.0f, 0.0f, 0.0f };
+                       tile1->SetTerrainData(firstTileData);
+                       TArray<Ref<TerrainTile>> firstSet;
+                       firstSet.Add(tile1);
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, firstSet, false));
+                       const auto firstTexture = canopy.Find(firstTileData.get());
+                       ASSERT_TRUE(firstTexture);
+                       EXPECT_GT(ReadTextureAlpha(firstTexture, 128u, 128u), 0u);
+
+                       tile1.Reset();
+                       firstTileData.Reset();
+
+                       Ref<TerrainData> secondTileData(::new (static_cast<void*>(tileStorage)) PlacedTerrainData());
+                       ASSERT_EQ(secondTileData.get(), firstTileAddress);
+                       ASSERT_GT(secondTileData->GetRuntimeId(), firstTileId);
+                       TArray<f32> barrenHeights;
+                       barrenHeights.Init(0.95f, 65u * 65u);
+                       secondTileData->SetHeights(65u, std::move(barrenHeights));
+
+                       auto tile2 = Ref<TerrainTile>::Create();
+                       tile2->WorldOrigin = { -128.0f, 0.0f, 0.0f };
+                       tile2->SetTerrainData(secondTileData);
+                       TArray<Ref<TerrainTile>> secondSet;
+                       secondSet.Add(tile2);
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, secondSet, false));
+                       const auto secondTexture = canopy.Find(secondTileData.get());
+                       ASSERT_TRUE(secondTexture);
+                       EXPECT_NE(secondTexture, firstTexture);
+                       EXPECT_EQ(ReadTextureAlpha(secondTexture, 128u, 128u), 0u);
+
+                       tile2.Reset();
+                       secondTileData.Reset();
+
+                       alignas(PlacedTerrainData) std::byte centreStorage[sizeof(PlacedTerrainData)];
+                       auto* firstCentre = ::new (static_cast<void*>(centreStorage)) PlacedTerrainData();
+                       firstCentre->CreateFlat(17u, 0.5f);
+                       const TerrainData* const firstCentreAddress = firstCentre;
+                       const u64 firstCentreId = firstCentre->GetRuntimeId();
+                       const u64 firstCentreRev = firstCentre->GetHeightRevision();
+
+                       auto renderer = Ref<FoliageRenderer>::Create();
+                       renderer->GenerateInstances(layers, *firstCentre, nullptr, dimensions.x, dimensions.y, dimensions.z);
+                       EXPECT_GT(renderer->GetTotalInstanceCount(), 0u);
+                       EXPECT_FALSE(renderer->HasTerrainSourceChanges(*firstCentre, nullptr, dimensions.x, dimensions.y, dimensions.z));
+                       firstCentre->~PlacedTerrainData();
+
+                       auto* secondCentre = ::new (static_cast<void*>(centreStorage)) PlacedTerrainData();
+                       ASSERT_EQ(static_cast<const TerrainData*>(secondCentre), firstCentreAddress);
+                       ASSERT_GT(secondCentre->GetRuntimeId(), firstCentreId);
+                       secondCentre->CreateFlat(17u, 0.95f);
+                       ASSERT_EQ(secondCentre->GetHeightRevision(), firstCentreRev);
+
+                       EXPECT_TRUE(renderer->HasTerrainSourceChanges(*secondCentre, nullptr, dimensions.x, dimensions.y, dimensions.z));
+                       secondCentre->~PlacedTerrainData(); });
+    }
+
+    TEST_F(ForestContract, ChangedForestMaskRegeneratesHorizonCanopy)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("canopy-mask-change"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        ASSERT_TRUE(centre->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 68.0f }));
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies(0.02f));
+
+        auto tile = Ref<TerrainTile>::Create();
+        tile->WorldOrigin = { -128.0f, 0.0f, 0.0f };
+        tile->CreateFlat(65u, 0.5f);
+        TArray<Ref<TerrainTile>> tiles;
+        tiles.Add(tile);
+
+        RunInFrame([&]()
+                   {
+                       ForestCanopy canopy;
+                       const auto initialTrees = PlaceContractForest(*centre, layers, dimensions);
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, initialTrees, tiles, false));
+                       const auto horizonBefore = canopy.Find(tile->GetTerrainData().get());
+                       ASSERT_TRUE(horizonBefore);
+                       EXPECT_GT(ReadTextureAlpha(horizonBefore, 128u, 128u), 0u);
+
+                       auto renderer = Ref<FoliageRenderer>::Create();
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y, dimensions.z, nullptr, true));
+                       EXPECT_FALSE(renderer->HasTerrainSourceChanges(*centre, nullptr, dimensions.x, dimensions.y, dimensions.z));
+
+                       const u64 idBefore = centre->GetRuntimeId();
+                       const u64 revBefore = centre->GetHeightRevision();
+                       ForestMask opened{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 68.0f };
+                       opened.Openings.Add(glm::vec3(-64.0f, 64.0f, 96.0f));
+                       ASSERT_TRUE(centre->SetForestMask(opened));
+                       ASSERT_EQ(centre->GetRuntimeId(), idBefore);
+                       ASSERT_EQ(centre->GetHeightRevision(), revBefore);
+
+                       EXPECT_TRUE(renderer->HasTerrainSourceChanges(*centre, nullptr, dimensions.x, dimensions.y, dimensions.z));
+
+                       const auto updatedTrees = PlaceContractForest(*centre, layers, dimensions);
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, updatedTrees, tiles, false));
+                       const auto horizonAfter = canopy.Find(tile->GetTerrainData().get());
+                       ASSERT_TRUE(horizonAfter);
+                       EXPECT_NE(horizonAfter, horizonBefore);
+                       EXPECT_EQ(ReadTextureAlpha(horizonAfter, 128u, 128u), 0u); });
+    }
 } // namespace OloEngine::Tests

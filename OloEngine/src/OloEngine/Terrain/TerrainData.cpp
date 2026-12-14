@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <format>
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <fstream>
@@ -17,6 +18,19 @@
 
 namespace OloEngine
 {
+    u64 TerrainData::NextRuntimeId() noexcept
+    {
+        static std::atomic<u64> s_NextRuntimeId{ 1 };
+        return s_NextRuntimeId.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    bool TerrainData::SetForestMask(std::optional<ForestMask> mask)
+    {
+        if (!m_Recipe || (mask && !mask->IsValid()))
+            return false;
+        m_Recipe->Forest = std::move(mask);
+        return true;
+    }
     bool TerrainData::SetForestClearings(std::span<const ForestCorridor> corridors)
     {
         if (corridors.size() > static_cast<sizet>(std::numeric_limits<i32>::max()) ||

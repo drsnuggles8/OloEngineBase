@@ -1134,15 +1134,16 @@ namespace OloEngine
         bool m_WarnedCullBracketSkipped = false;
         glm::mat4 m_TerrainTransform{ 1.0f };
         // The retry gate must compare exactly the inputs that dirty placement.
-        // Pointers are non-owning identity tokens, never dereferenced.
+        // TerrainData is keyed by its process-unique runtime ID; Material is a non-owning identity token.
         struct TerrainSource
         {
-            const TerrainData* Terrain = nullptr;
+            u64 TerrainId = 0;
             const TerrainMaterial* Material = nullptr;
             glm::vec3 Dimensions{};
             u64 HeightRevision = 0;
             u64 ClearingRevision = 0;
             u64 SplatmapRevision = 0;
+            std::optional<ForestMask> Forest;
 
             TerrainSource() = default;
             TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions);

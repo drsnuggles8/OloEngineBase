@@ -46,10 +46,15 @@ namespace OloEngine
         // The game thread pins this same field before the first simulation
         // tick. Neither loading nor editing it requires a graphics context.
         [[nodiscard]] static Ref<TerrainData> LoadResident(const std::filesystem::path& path);
+        [[nodiscard]] u64 GetRuntimeId() const noexcept
+        {
+            return m_RuntimeId;
+        }
         [[nodiscard]] const std::optional<TerrainRecipe>& GetRecipe() const
         {
             return m_Recipe;
         }
+        [[nodiscard]] bool SetForestMask(std::optional<ForestMask> mask);
 
         // Supply all segments after a commit, undo or load. An empty set
         // restores the authored forest. No view or GPU is needed.
@@ -235,6 +240,9 @@ namespace OloEngine
         }
 
       private:
+        [[nodiscard]] static u64 NextRuntimeId() noexcept;
+
+        u64 m_RuntimeId = NextRuntimeId();
         std::optional<TerrainRecipe> m_Recipe;
         TArray<ForestCorridor> m_Clearings;
         u64 m_ClearingRevision = 0;

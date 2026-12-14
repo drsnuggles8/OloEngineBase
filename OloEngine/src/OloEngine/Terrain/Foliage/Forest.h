@@ -18,7 +18,9 @@ namespace OloEngine
         f32 CasterDistance = 0.0f;
         TArray<glm::vec3> Openings; // centre XZ, radius in metres
 
+        [[nodiscard]] bool IsValid() const;
         [[nodiscard]] f32 Weight(glm::vec2 point) const;
+        [[nodiscard]] bool operator==(const ForestMask& other) const;
     };
 
     struct ForestCorridor

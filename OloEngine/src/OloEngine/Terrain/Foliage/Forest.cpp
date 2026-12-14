@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "Forest.h"
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 
 #include <algorithm>
@@ -8,6 +9,21 @@
 
 namespace OloEngine
 {
+    bool ForestMask::IsValid() const
+    {
+        if (!std::isfinite(PatchMetres) || PatchMetres < 0.0f || (PatchMetres > 0.0f && PatchMetres < 1.0f) ||
+            !std::isfinite(CasterDistance) || CasterDistance < 0.0f || Openings.Num() > 128)
+        {
+            return false;
+        }
+        for (const auto& disk : Openings)
+        {
+            if (!Math::IsFinite(disk) || !(disk.z > 0.0f))
+                return false;
+        }
+        return true;
+    }
+
     f32 ForestMask::Weight(glm::vec2 point) const
     {
         f32 weight = 1.0f;
@@ -22,6 +38,23 @@ namespace OloEngine
             weight *= glm::smoothstep(brush.z * 0.8f, brush.z, distance);
         }
         return weight;
+    }
+
+    bool ForestMask::operator==(const ForestMask& other) const
+    {
+        if (Seed != other.Seed ||
+            !Math::BitwiseEqual(PatchMetres, other.PatchMetres) ||
+            !Math::BitwiseEqual(CasterDistance, other.CasterDistance) ||
+            Openings.Num() != other.Openings.Num())
+        {
+            return false;
+        }
+        for (i32 i = 0, count = Openings.Num(); i < count; ++i)
+        {
+            if (!Math::BitwiseEqual(Openings[i], other.Openings[i]))
+                return false;
+        }
+        return true;
     }
 
     bool ForestCorridor::IsValid() const

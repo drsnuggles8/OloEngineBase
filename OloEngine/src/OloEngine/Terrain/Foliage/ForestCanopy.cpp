@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace OloEngine
 {
@@ -154,6 +155,7 @@ namespace OloEngine
             m_Maps.clear();
             return true;
         }
+        const u64 centreId = terrain.GetRuntimeId();
         const auto clearings = terrain.GetForestClearings();
         // Interior construction changes only the central map. Keep all
         // horizon uploads unless either projection crosses the rim, the
@@ -163,11 +165,27 @@ namespace OloEngine
             const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
             const auto hi = glm::max(cut.From, cut.To) + 0.5f * cut.Width;
             return lo.x < 0 || lo.y < 0 || hi.x > dimensions.x || hi.y > dimensions.y; });
-        if (!m_Maps.contains(&terrain) || exterior || m_ClearsHorizon || m_HeightRevision != terrain.GetHeightRevision() ||
-            !Math::BitwiseEqual(m_Dimensions, dimensions) || !(layers == m_Layers))
+        if (!m_Maps.contains(centreId) || exterior || m_ClearsHorizon || m_HeightRevision != terrain.GetHeightRevision() ||
+            !Math::BitwiseEqual(m_Dimensions, dimensions) || !(layers == m_Layers) || !(*recipe->Forest == m_Mask))
+        {
             m_Maps.clear();
-        m_Maps.erase(&terrain);
+        }
+        else
+        {
+            std::unordered_set<u64> activeIds;
+            activeIds.reserve(static_cast<sizet>(tiles.Num()) + 1u);
+            activeIds.insert(centreId);
+            for (const auto& tile : tiles)
+            {
+                if (const auto data = tile ? tile->GetTerrainData() : nullptr)
+                    activeIds.insert(data->GetRuntimeId());
+            }
+            std::erase_if(m_Maps, [&activeIds](const auto& entry)
+                          { return !activeIds.contains(entry.first); });
+        }
+        m_Maps.erase(centreId);
         m_Layers = layers;
+        m_Mask = *recipe->Forest;
         m_Dimensions = dimensions;
         m_HeightRevision = terrain.GetHeightRevision();
         m_ClearsHorizon = exterior;
@@ -183,18 +201,18 @@ namespace OloEngine
         m_End = std::max(m_End, m_Start + 1.0f);
         auto image = ForestImage::FromTrees(4096, glm::vec2(dimensions), layers, trees, clearings);
         if (auto map = refuseUpload ? Ref<Texture2D>{} : Upload(std::move(image)))
-            m_Maps.emplace(&terrain, std::move(map));
+            m_Maps.emplace(centreId, std::move(map));
         else
             return false;
         for (const auto& tile : tiles)
         {
-            const auto data = tile->GetTerrainData();
-            if (data && !m_Maps.contains(data.get()))
+            const auto data = tile ? tile->GetTerrainData() : nullptr;
+            if (data && !m_Maps.contains(data->GetRuntimeId()))
             {
                 const auto origin = glm::vec2(tile->WorldOrigin.x, tile->WorldOrigin.z);
                 if (auto map = Upload(ForestImage::FromHabitat(256, *data, origin, dimensions,
                                                                layers, *recipe->Forest, clearings)))
-                    m_Maps.emplace(data.get(), std::move(map));
+                    m_Maps.emplace(data->GetRuntimeId(), std::move(map));
                 else
                     return false;
             }
@@ -204,7 +222,9 @@ namespace OloEngine
 
     Ref<Texture2D> ForestCanopy::Find(const TerrainData* tile) const
     {
-        if (const auto it = m_Maps.find(tile); it != m_Maps.end())
+        if (!tile)
+            return {};
+        if (const auto it = m_Maps.find(tile->GetRuntimeId()); it != m_Maps.end())
             return it->second;
         return {};
     }
