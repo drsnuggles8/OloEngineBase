@@ -43,7 +43,8 @@ namespace OloEngine::Catenary
     [[nodiscard]] f64 HeightAt(const Span& span, f64 x);
 
     // How far the rope hangs below the straight chord between the supports at x:
-    // zero at the supports, positive between them.
+    // zero at the supports, positive between them. A closed form, not a
+    // difference of two heights, so a sag far below the rise is kept.
     [[nodiscard]] f64 SagAt(const Span& span, f64 x);
 
     // The sag at mid-span, from the closed form 2a·sinh²(L / 4a)·sqrt(1 + (h / D)²)

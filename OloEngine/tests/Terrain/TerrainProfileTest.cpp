@@ -101,6 +101,7 @@ namespace
         const auto profile = Profile::SampleLine(line, 5.0, beforeEnd, 1u << 20, nearEnd);
         ASSERT_TRUE(profile.has_value());
         EXPECT_FALSE(profile->IsComplete()) << "the end was sampled and its ground is missing";
+        ASSERT_TRUE(profile->MissingAt.has_value());
         EXPECT_NEAR(*profile->MissingAt, 20.0, 1.0e-12);
         // Only the extras kept count against the limit: a duplicate and two off the
         // line leave the five regular samples within a limit of five.
@@ -121,6 +122,7 @@ namespace
         const auto profile = Profile::SampleLine(close, 5.0, beforeEnd);
         ASSERT_TRUE(profile.has_value());
         EXPECT_FALSE(profile->IsComplete());
+        ASSERT_TRUE(profile->MissingAt.has_value());
         EXPECT_NEAR(*profile->MissingAt, 20.0, 1.0e-12);
         const std::array<glm::dvec2, 3> repeated{ glm::dvec2(0.0, 0.0), glm::dvec2(0.0, 0.0), glm::dvec2(5.0, 0.0) };
         const auto two = Profile::SampleLine(repeated, 5.0, Ridge, 2);
@@ -211,6 +213,7 @@ namespace
         const auto profile = Profile::SampleLine(line, 4.0, edge);
         ASSERT_TRUE(profile.has_value());
         EXPECT_FALSE(profile->IsComplete());
+        ASSERT_TRUE(profile->MissingAt.has_value());
         EXPECT_NEAR(*profile->MissingAt, 304.0, 1.0e-9);
         EXPECT_EQ(profile->Samples.Num(), 76) << "the samples before it are kept";
     }

@@ -185,12 +185,43 @@ namespace
         const auto span = Catenary::Solve(100.0, 100.0, *parameter);
         ASSERT_TRUE(span.has_value());
         EXPECT_NEAR(Catenary::MidspanSag(*span) / 1.0e-16, 1.0, 1.0e-9);
+        // SagAt reads it too, and the parabola's proportions a quarter along.
+        EXPECT_NEAR(Catenary::SagAt(*span, 50.0) / 1.0e-16, 1.0, 1.0e-9);
+        EXPECT_NEAR(Catenary::SagAt(*span, 25.0) / 1.0e-16, 0.75, 1.0e-6);
         for (const auto& [horizontal, rise, parameterValue] : { std::tuple{ 200.0, 0.0, 900.0 }, std::tuple{ 200.0, 60.0, 900.0 } })
         {
             const auto ordinary = Catenary::Solve(horizontal, rise, parameterValue);
             ASSERT_TRUE(ordinary.has_value());
             EXPECT_NEAR(Catenary::MidspanSag(*ordinary), Catenary::SagAt(*ordinary, horizontal * 0.5), 1.0e-12);
+            for (const f64 x : { 0.0, 10.0, horizontal * 0.25, horizontal * 0.9, horizontal })
+                EXPECT_NEAR(Catenary::SagAt(*ordinary, x), rise * (x / horizontal) - Catenary::HeightAt(*ordinary, x), 1.0e-9) << x;
         }
+    }
+
+    // The right support is at the rise the span was solved for, even where the
+    // vertex has rounded the small correction away.
+    TEST(CatenaryTest, TheRightSupportIsAtTheRise)
+    {
+        const auto span = Catenary::Solve(100.0, 1.0, 0.1);
+        ASSERT_TRUE(span.has_value());
+        EXPECT_DOUBLE_EQ(Catenary::HeightAt(*span, 100.0), 1.0);
+        EXPECT_DOUBLE_EQ(Catenary::SagAt(*span, 100.0), 0.0);
+    }
+
+    // The design-sag inverse reaches both ends of what Solve accepts: the
+    // slackest span (half-span ratio 700) and a parameter near 1.25e302.
+    TEST(CatenaryTest, ADesignSagAtTheEndsOfTheRangeIsFound)
+    {
+        const auto slackest = Catenary::Solve(1'400.0, 0.0, 1.0);
+        ASSERT_TRUE(slackest.has_value());
+        const auto back = Catenary::ParameterForMidspanSag(1'400.0, 0.0, Catenary::MidspanSag(*slackest));
+        ASSERT_TRUE(back.has_value());
+        EXPECT_NEAR(*back, 1.0, 1.0e-9);
+        const auto taut = Catenary::ParameterForMidspanSag(1.0, 1.0e10, 1.0e-293);
+        ASSERT_TRUE(taut.has_value());
+        const auto span = Catenary::Solve(1.0, 1.0e10, *taut);
+        ASSERT_TRUE(span.has_value());
+        EXPECT_NEAR(Catenary::MidspanSag(*span) / 1.0e-293, 1.0, 1.0e-9);
     }
 
     // The design-sag inverse never squares the span or multiplies its bracket's

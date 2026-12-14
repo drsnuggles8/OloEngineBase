@@ -57,6 +57,33 @@ namespace OloEngine::Catenary
                 std::swap(a, b);
             return (a * c) * b;
         }
+
+        // SinhOverX(big) − SinhOverX(m) for |m| ≤ big, given big² − m² as `gap`
+        // (formed by the caller without cancellation): for a taut span the series
+        // Σ (big^2k − m^2k) / (2k + 1)!, each difference a multiple of `gap`, so
+        // the small result is not a difference of two values near 1.
+        f64 SinhOverXDifference(f64 big, f64 m, f64 gap)
+        {
+            if (big > 0.5)
+                return SinhOverX(big) - SinhOverX(m);
+            const f64 big2 = big * big;
+            const f64 m2 = m * m;
+            f64 inner = 1.0; // (big^2k − m^2k) / gap
+            f64 power = 1.0; // m^2(k − 1)
+            f64 factorial = 6.0;
+            f64 total = 0.0;
+            for (int k = 1; k < 40; ++k)
+            {
+                const f64 term = gap * inner / factorial;
+                total += term;
+                if (std::abs(term) <= std::abs(total) * 1.0e-18)
+                    break;
+                power *= m2;
+                inner = big2 * inner + power;
+                factorial *= static_cast<f64>((2 * k + 2) * (2 * k + 3));
+            }
+            return total;
+        }
     } // namespace
 
     std::optional<Span> Solve(f64 horizontal, f64 rise, f64 parameter)
@@ -79,13 +106,30 @@ namespace OloEngine::Catenary
         // a·(cosh((x − x0) / a) − cosh(x0 / a)) as a product of sinh terms, exact
         // for a taut rope where the cosh difference would cancel.
         // 2a·sinh(x / 2a) written as x·SinhOverX(x / 2a), so 2a is never formed.
+        // At the right support itself (not near it) the height is the rise the
+        // span was solved for, not one rebuilt from a rounded vertex.
+        if (!(x < span.Horizontal) && !(x > span.Horizontal))
+            return span.Rise;
         const f64 a = span.Parameter;
         return Product(PortableMath::Sinh((x * 0.5 - span.Vertex) / a), SinhOverX((x * 0.5) / a), x);
     }
 
     f64 SagAt(const Span& span, f64 x)
     {
-        return span.Rise * (x / span.Horizontal) - HeightAt(span, x);
+        // With s = x / 2a, S = L / 2a, m = 2s − S and sinh(w) = h / D, the sag is
+        //   cosh(w)·sinh(S − s)·2a·sinh(s) + sinh(w)·(x − L / 2)·(SinhOverX(S) − SinhOverX(m)),
+        // no difference of two nearly equal heights; S² − m² = 4s(S − s) feeds
+        // the series for the second term's difference. 2a·sinh(s) is
+        // x·SinhOverX(s), so 2a is never formed.
+        const f64 a = span.Parameter;
+        const f64 whole = (span.Horizontal * 0.5) / a;
+        const f64 before = (x * 0.5) / a;
+        const f64 after = ((span.Horizontal - x) * 0.5) / a;
+        const f64 offset = (x - span.Horizontal * 0.5) / a;
+        const f64 ratio = RiseOverChord(span.Horizontal, span.Rise, whole);
+        const f64 level = Product(Norm(1.0, ratio), PortableMath::Sinh(after), x * SinhOverX(before));
+        const f64 incline = Product(ratio, x - span.Horizontal * 0.5, SinhOverXDifference(whole, offset, 4.0 * before * after));
+        return level + incline;
     }
 
     f64 MidspanSag(const Span& span)
@@ -128,20 +172,39 @@ namespace OloEngine::Catenary
             return span ? std::optional(MidspanSag(*span)) : std::nullopt;
         };
         // The sag falls as the parameter grows: bracket it, then bisect in log space.
-        f64 slack = (horizontal * 0.5) / kMaxHalfSpanRatio * 1.0001;
+        // The slack end is the slackest span Solve accepts, nudged inward only as
+        // far as rounding needs.
+        f64 slack = (horizontal * 0.5) / kMaxHalfSpanRatio;
+        for (int i = 0; i < 64 && !Solve(horizontal, rise, slack); ++i)
+            slack = std::nextafter(slack, std::numeric_limits<f64>::infinity());
         // L² / sag formed as L · (L / sag), and kept finite: the bracket only has to
         // hold the answer.
         f64 taut = std::min(std::max(horizontal, horizontal * (horizontal / sag)) * 16.0, std::numeric_limits<f64>::max());
         const auto most = sagFor(slack);
         if (!most || *most < sag)
             return std::nullopt;
-        // An inclined span sags more than a level one at the same parameter:
-        // widen the taut end until it sags less than asked.
+        // A taut end Solve cannot use comes in toward the slack one.
         auto least = sagFor(taut);
-        while (least && *least > sag && taut < 1.0e300)
+        for (int i = 0; i < 200 && !least && taut / slack > 1.0 + 1.0e-15; ++i)
         {
-            taut *= 16.0;
+            taut = std::sqrt(slack) * std::sqrt(taut);
             least = sagFor(taut);
+        }
+        // An inclined span sags more than a level one at the same parameter:
+        // widen the taut end until it sags less than asked, by sixteenfold steps
+        // that shrink near the largest parameter Solve accepts.
+        f64 factor = 16.0;
+        while (least && *least > sag && factor > 1.0 + 1.0e-12)
+        {
+            const f64 next = taut * factor;
+            const auto nextSag = std::isfinite(next) ? sagFor(next) : std::nullopt;
+            if (!nextSag)
+            {
+                factor = std::sqrt(factor);
+                continue;
+            }
+            taut = next;
+            least = nextSag;
         }
         if (!least || *least > sag)
             return std::nullopt;
