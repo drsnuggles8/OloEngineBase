@@ -666,6 +666,14 @@ namespace Kestrel::Construction
                 return verdict;
             if (site.RightHolder != kBook.Owner || record.RightHolder != site.RightHolder || record.Parcel != site.Parcel)
                 return Verdict::Refuse("The original land and rights reservations cannot be reversed.");
+            if (record.Trail.Piste)
+            {
+                // Refuse at submission too, before accepting a receipt for
+                // an undo that would strand a built piste at a junction.
+                PisteNetwork::TrailDraft network;
+                if (auto verdict = network.Remove(scene, record); !verdict.Accepted)
+                    return verdict;
+            }
             return CheckAsset(scene, record);
         }
 
