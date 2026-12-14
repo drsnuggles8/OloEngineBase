@@ -650,4 +650,55 @@ namespace OloEngine::Tests
                        EXPECT_NE(horizonAfter, horizonBefore);
                        EXPECT_EQ(ReadTextureAlpha(horizonAfter, 128u, 128u), 0u); });
     }
+
+    TEST_F(ForestContract, FailedCanopyPrepareAfterCancellingWarmRebuildResetsRequestedSource)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("canopy-cancel-warm"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies(0.01f));
+        layers[0].SplatmapChannel = 0;
+
+        for (const bool throwException : { false, true })
+        {
+            SCOPED_TRACE(throwException ? "throwing canopy prepare" : "returning-false canopy prepare");
+            auto material = Ref<TerrainMaterial>::Create();
+            auto renderer = Ref<FoliageRenderer>::Create();
+
+            RunInFrame([&]()
+                       {
+                           material->InitializeCPUSplatmaps(16u);
+                           auto& splat = material->GetSplatmapData(0u);
+                           for (i32 i = 0, count = splat.Num(); i < count; i += 4)
+                               splat[i] = 255u;
+                           material->UploadSplatmapRegion(0u, 0u, 0u, 16u, 16u);
+
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const u64 published = renderer->GetPublishedRebuildSerial();
+                           ASSERT_GT(renderer->GetTotalInstanceCount(), 0u);
+                           ASSERT_FALSE(renderer->HasTerrainSourceChanges(*centre, material.get(), dimensions.x,
+                                                                          dimensions.y, dimensions.z));
+
+                           material->GetSplatmapData(0u)[0] = 128u;
+                           material->UploadSplatmapRegion(0u, 0u, 0u, 1u, 1u);
+                           ASSERT_TRUE(renderer->HasTerrainSourceChanges(*centre, material.get(), dimensions.x,
+                                                                         dimensions.y, dimensions.z));
+
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z));
+                           ASSERT_TRUE(renderer->IsRebuilding());
+
+                           renderer->RefuseNextCanopyUploadForTesting(throwException);
+                           renderer->GenerateInstances(layers, *centre, material.get(), dimensions.x, dimensions.y,
+                                                       dimensions.z);
+                           EXPECT_FALSE(renderer->IsRebuilding());
+                           EXPECT_EQ(renderer->GetPublishedRebuildSerial(), published);
+                           EXPECT_TRUE(renderer->HasTerrainSourceChanges(*centre, material.get(), dimensions.x,
+                                                                         dimensions.y, dimensions.z)); });
+        }
+    }
 } // namespace OloEngine::Tests

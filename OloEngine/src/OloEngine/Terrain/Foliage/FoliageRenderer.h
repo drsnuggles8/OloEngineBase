@@ -602,9 +602,10 @@ namespace OloEngine
             return m_Rebuild.has_value();
         }
         // One-shot negative control for publication tests.
-        void RefuseNextCanopyUploadForTesting()
+        void RefuseNextCanopyUploadForTesting(bool throwException = false)
         {
             m_RefuseCanopyUpload = true;
+            m_ThrowCanopyUpload = throwException;
         }
         void RefuseForestLayerForTesting(i32 layer)
         {
@@ -1157,6 +1158,7 @@ namespace OloEngine
                                        const FoliagePlacement::MaskSnapshot& masks);
         ForestCanopy m_Canopy;
         bool m_RefuseCanopyUpload = false;
+        bool m_ThrowCanopyUpload = false;
         i32 m_RefuseForestLayer = -1;
         u32 m_CanopyRetryFrames = 0;
         f32 m_CasterDistance = 0.0f;

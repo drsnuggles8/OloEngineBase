@@ -2338,10 +2338,13 @@ namespace OloEngine
             try
             {
                 const bool refused = std::exchange(m_RefuseCanopyUpload, false);
+                if (std::exchange(m_ThrowCanopyUpload, false))
+                    throw std::runtime_error("injected forest canopy upload failure");
                 if (!pending.Prepare(terrainData, dimensions, layers, forestRows, tiles, refused))
                 {
                     m_RetryLayers = layers;
                     m_CanopyRetryFrames = 60;
+                    m_RequestedSource = {};
                     return false;
                 }
             }
@@ -2349,6 +2352,7 @@ namespace OloEngine
             {
                 m_RetryLayers = layers;
                 m_CanopyRetryFrames = 60;
+                m_RequestedSource = {};
                 OLO_CORE_ERROR("Forest canopy upload failed: {}", error.what());
                 return false;
             }
