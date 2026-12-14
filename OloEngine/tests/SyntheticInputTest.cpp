@@ -365,3 +365,24 @@ TEST_F(SyntheticInputTest, EditingKeysAndTextStayInCallbackOrderBetweenTicks)
     Input::Update();
     Input::Update();
 }
+
+TEST_F(SyntheticInputTest, BackspaceRepeatsEditTextWithoutAnotherKeyEdge)
+{
+    Input::EndScriptTick();
+    Input::OnCharTyped('a');
+    Input::OnKeyRepeat(Key::Backspace);
+    Input::OnCharTyped('b');
+    Input::OnKeyRepeat(Key::Backspace);
+    Input::OnKeyRepeat(Key::B);
+    EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Backspace));
+    EXPECT_FALSE(Input::WasKeyReleasedSinceScriptTick(Key::Backspace));
+    const auto text = Input::TypedSinceScriptTick();
+    ASSERT_EQ(text.size(), 4u);
+    EXPECT_EQ(text[0], static_cast<u32>('a'));
+    EXPECT_EQ(text[1], 8u);
+    EXPECT_EQ(text[2], static_cast<u32>('b'));
+    EXPECT_EQ(text[3], 8u);
+    Input::EndScriptTick();
+    Input::Update();
+    Input::Update();
+}

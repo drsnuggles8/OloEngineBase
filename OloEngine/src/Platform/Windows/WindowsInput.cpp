@@ -214,6 +214,12 @@ namespace OloEngine
             s_ReleasedSinceScriptTick[k] = true;
     }
 
+    void Input::OnKeyRepeat(const KeyCode key)
+    {
+        if (!ScopedGameplayInputCapture::IsActive())
+            AppendEditingKey(key);
+    }
+
     void Input::EndScriptTick()
     {
         s_ScriptTextLength = 0;

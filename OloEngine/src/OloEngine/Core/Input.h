@@ -41,6 +41,8 @@ namespace OloEngine
         // edges at once, so a tap that starts and ends between two frame polls (which
         // the per-frame snapshot cannot see) still reaches the next simulation step.
         static void OnKeyAction(KeyCode key, bool pressed);
+        // Text editing repeats, without another physical press edge.
+        static void OnKeyRepeat(KeyCode key);
 
         static bool IsMouseButtonPressed(MouseCode button);
         static glm::vec2 GetMousePosition();
