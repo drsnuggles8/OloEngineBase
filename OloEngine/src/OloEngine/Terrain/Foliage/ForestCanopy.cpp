@@ -153,10 +153,16 @@ namespace OloEngine
         if (!recipe || !recipe->Forest || layers.IsEmpty())
         {
             m_Maps.clear();
+            m_CentreId = 0;
+            m_HeightRevision = 0;
+            m_ClearingRevision = 0;
+            m_ClearsHorizon = false;
+            m_Start = m_End = 0.0f;
             return true;
         }
         const u64 centreId = terrain.GetRuntimeId();
         const auto clearings = terrain.GetForestClearings();
+        const bool clearingChanged = m_ClearingRevision != terrain.GetClearingRevision();
         // Interior construction changes only the central map. Keep all
         // horizon uploads unless either projection crosses the rim, the
         // habitat changes, or a grade might have moved a shared post.
@@ -165,8 +171,9 @@ namespace OloEngine
             const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
             const auto hi = glm::max(cut.From, cut.To) + 0.5f * cut.Width;
             return lo.x < 0 || lo.y < 0 || hi.x > dimensions.x || hi.y > dimensions.y; });
-        if (!m_Maps.contains(centreId) || exterior || m_ClearsHorizon || m_HeightRevision != terrain.GetHeightRevision() ||
-            !Math::BitwiseEqual(m_Dimensions, dimensions) || !(layers == m_Layers) || !(*recipe->Forest == m_Mask))
+        if (!m_Maps.contains(centreId) || (clearingChanged && (exterior || m_ClearsHorizon)) ||
+            m_HeightRevision != terrain.GetHeightRevision() || !Math::BitwiseEqual(m_Dimensions, dimensions) ||
+            !(layers == m_Layers) || !(*recipe->Forest == m_Mask))
         {
             m_Maps.clear();
         }
@@ -184,10 +191,12 @@ namespace OloEngine
                           { return !activeIds.contains(entry.first); });
         }
         m_Maps.erase(centreId);
+        m_CentreId = centreId;
         m_Layers = layers;
         m_Mask = *recipe->Forest;
         m_Dimensions = dimensions;
         m_HeightRevision = terrain.GetHeightRevision();
+        m_ClearingRevision = terrain.GetClearingRevision();
         m_ClearsHorizon = exterior;
         m_Start = m_End = 0.0f;
         for (const auto& layer : layers)
@@ -227,5 +236,31 @@ namespace OloEngine
         if (const auto it = m_Maps.find(tile->GetRuntimeId()); it != m_Maps.end())
             return it->second;
         return {};
+    }
+
+    bool ForestCanopy::HasSameVisibleSurface(const ForestCanopy& other) const
+    {
+        if (m_Maps.empty() && other.m_Maps.empty())
+            return true;
+        if (m_Maps.size() != other.m_Maps.size() ||
+            m_CentreId != other.m_CentreId ||
+            m_HeightRevision != other.m_HeightRevision ||
+            m_ClearingRevision != other.m_ClearingRevision ||
+            !Math::BitwiseEqual(m_Dimensions, other.m_Dimensions) ||
+            !Math::BitwiseEqual(m_Start, other.m_Start) ||
+            !Math::BitwiseEqual(m_End, other.m_End) ||
+            !(m_Layers == other.m_Layers))
+        {
+            return false;
+        }
+        for (const auto& [id, texture] : m_Maps)
+        {
+            const auto it = other.m_Maps.find(id);
+            if (it == other.m_Maps.end())
+                return false;
+            if (id != m_CentreId && texture != it->second)
+                return false;
+        }
+        return true;
     }
 } // namespace OloEngine

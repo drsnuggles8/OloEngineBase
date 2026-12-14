@@ -27,6 +27,8 @@
 #endif
 
 #include <gtest/gtest.h>
+#include <gtest/gtest-spi.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <stb_image/stb_image_write.h>
 
 #include <algorithm>
@@ -38,6 +40,7 @@
 #include <fstream>
 #include <iostream>
 #include <new>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -454,15 +457,33 @@ namespace OloEngine::Tests
             return rows;
         }
 
-        u8 ReadTextureAlpha(const Ref<Texture2D>& texture, u32 x, u32 y)
+        std::optional<u8> ReadTextureAlpha(const Ref<Texture2D>& texture, u32 x, u32 y)
         {
             if (!texture)
-                return 0u;
+            {
+                ADD_FAILURE() << "Cannot read alpha from a null texture";
+                return std::nullopt;
+            }
+            if (x >= texture->GetWidth() || y >= texture->GetHeight())
+            {
+                ADD_FAILURE() << "Texel (" << x << ", " << y << ") is outside texture dimensions "
+                              << texture->GetWidth() << "x" << texture->GetHeight();
+                return std::nullopt;
+            }
             TArray64<u8> pixels;
             if (!texture->GetData(pixels))
-                return 0u;
+            {
+                ADD_FAILURE() << "Texture2D::GetData failed";
+                return std::nullopt;
+            }
+            const u64 requiredBytes = static_cast<u64>(texture->GetWidth()) * texture->GetHeight() * 4u;
             const u64 offset = (static_cast<u64>(y) * texture->GetWidth() + x) * 4u + 3u;
-            return offset < static_cast<u64>(pixels.Num()) ? pixels[offset] : 0u;
+            if (static_cast<u64>(pixels.Num()) < requiredBytes || offset >= static_cast<u64>(pixels.Num()))
+            {
+                ADD_FAILURE() << "Insufficient readback bytes: got " << pixels.Num() << ", needed " << requiredBytes;
+                return std::nullopt;
+            }
+            return pixels[offset];
         }
     } // namespace
 
@@ -560,9 +581,13 @@ namespace OloEngine::Tests
                        ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, firstSet, false));
                        const auto firstTexture = canopy.Find(firstTileData.get());
                        ASSERT_TRUE(firstTexture);
-                       EXPECT_GT(ReadTextureAlpha(firstTexture, 128u, 128u), 0u);
+                       const auto firstAlpha = ReadTextureAlpha(firstTexture, 128u, 128u);
+                       ASSERT_TRUE(firstAlpha.has_value());
+                       EXPECT_GT(*firstAlpha, 0u);
 
+                       firstSet.Reset();
                        tile1.Reset();
+                       ASSERT_EQ(firstTileData->GetRefCount(), 1u);
                        firstTileData.Reset();
 
                        Ref<TerrainData> secondTileData(::new (static_cast<void*>(tileStorage)) PlacedTerrainData());
@@ -581,9 +606,13 @@ namespace OloEngine::Tests
                        const auto secondTexture = canopy.Find(secondTileData.get());
                        ASSERT_TRUE(secondTexture);
                        EXPECT_NE(secondTexture, firstTexture);
-                       EXPECT_EQ(ReadTextureAlpha(secondTexture, 128u, 128u), 0u);
+                       const auto secondAlpha = ReadTextureAlpha(secondTexture, 128u, 128u);
+                       ASSERT_TRUE(secondAlpha.has_value());
+                       EXPECT_EQ(*secondAlpha, 0u);
 
+                       secondSet.Reset();
                        tile2.Reset();
+                       ASSERT_EQ(secondTileData->GetRefCount(), 1u);
                        secondTileData.Reset();
 
                        alignas(PlacedTerrainData) std::byte centreStorage[sizeof(PlacedTerrainData)];
@@ -633,7 +662,9 @@ namespace OloEngine::Tests
                        ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, initialTrees, tiles, false));
                        const auto horizonBefore = canopy.Find(tile->GetTerrainData().get());
                        ASSERT_TRUE(horizonBefore);
-                       EXPECT_GT(ReadTextureAlpha(horizonBefore, 128u, 128u), 0u);
+                       const auto beforeAlpha = ReadTextureAlpha(horizonBefore, 128u, 128u);
+                       ASSERT_TRUE(beforeAlpha.has_value());
+                       EXPECT_GT(*beforeAlpha, 0u);
 
                        auto renderer = Ref<FoliageRenderer>::Create();
                        ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y, dimensions.z, nullptr, true));
@@ -654,7 +685,9 @@ namespace OloEngine::Tests
                        const auto horizonAfter = canopy.Find(tile->GetTerrainData().get());
                        ASSERT_TRUE(horizonAfter);
                        EXPECT_NE(horizonAfter, horizonBefore);
-                       EXPECT_EQ(ReadTextureAlpha(horizonAfter, 128u, 128u), 0u); });
+                       const auto afterAlpha = ReadTextureAlpha(horizonAfter, 128u, 128u);
+                       ASSERT_TRUE(afterAlpha.has_value());
+                       EXPECT_EQ(*afterAlpha, 0u); });
     }
 
     TEST_F(ForestContract, FailedCanopyPrepareAfterCancellingWarmRebuildResetsRequestedSource)
@@ -825,5 +858,451 @@ namespace OloEngine::Tests
                        ASSERT_TRUE(centre->SetForestClearings({}));
                        EXPECT_TRUE(request()); });
         EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
+    }
+
+    namespace
+    {
+        class StubReadbackTexture2D final : public Texture2D
+        {
+          public:
+            StubReadbackTexture2D(u32 width, u32 height, bool succeed, u64 returnedBytes)
+                : m_Spec{ .Width = width, .Height = height, .Format = ImageFormat::RGBA8, .GenerateMips = false },
+                  m_Succeed(succeed), m_ReturnedBytes(returnedBytes)
+            {
+            }
+
+            const TextureSpecification& GetSpecification() const override
+            {
+                return m_Spec;
+            }
+            u32 GetWidth() const override
+            {
+                return m_Spec.Width;
+            }
+            u32 GetHeight() const override
+            {
+                return m_Spec.Height;
+            }
+            u32 GetRendererID() const override
+            {
+                return 0u;
+            }
+            RHI::ResourceHandle GetRHIHandle() const override
+            {
+                return {};
+            }
+            std::string_view GetPath() const override
+            {
+                return {};
+            }
+            void SetData(void*, u32) override {}
+            void Invalidate(std::string_view, u32, u32, const void*, u32) override {}
+            void Bind(u32) const override {}
+            bool IsLoaded() const override
+            {
+                return true;
+            }
+            bool HasAlphaChannel() const override
+            {
+                return true;
+            }
+            bool GetData(TArray64<u8>& outData, u32) const override
+            {
+                if (!m_Succeed)
+                    return false;
+                outData.Init(0u, static_cast<i64>(m_ReturnedBytes));
+                return true;
+            }
+            AssetType GetAssetType() const override
+            {
+                return AssetType::Texture2D;
+            }
+            void SubImage(u32, u32, u32, u32, const void*, u32) override {}
+            u32 GetMipLevelCount() const override
+            {
+                return 1u;
+            }
+            void RegenerateMips() override {}
+            void SetAlphaCoverageCutoff(f32) override {}
+            f32 GetAlphaCoverageCutoff() const override
+            {
+                return 0.0f;
+            }
+            void Resize(u32, u32) override {}
+
+          private:
+            TextureSpecification m_Spec;
+            bool m_Succeed = false;
+            u64 m_ReturnedBytes = 0u;
+        };
+
+        void PumpRebuildToCompletion(FoliageRenderer& renderer, const std::function<void(const std::function<void()>&)>& runInFrame)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            while (renderer.IsRebuilding() && std::chrono::steady_clock::now() < deadline)
+            {
+                runInFrame([&]()
+                           { renderer.AdvanceRebuild(); });
+                std::this_thread::yield();
+            }
+        }
+    } // namespace
+
+    TEST_F(ForestContract, ReadTextureAlphaDistinguishesReadbackFailureFromZeroAlpha)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        std::optional<u8> alpha;
+
+        Ref<Texture2D> missing;
+        EXPECT_NONFATAL_FAILURE(alpha = ReadTextureAlpha(missing, 0u, 0u), "null texture");
+        EXPECT_FALSE(alpha.has_value());
+
+        Ref<Texture2D> failedReadback = Ref<StubReadbackTexture2D>::Create(2u, 2u, false, 0u);
+        EXPECT_NONFATAL_FAILURE(alpha = ReadTextureAlpha(failedReadback, 0u, 0u), "GetData failed");
+        EXPECT_FALSE(alpha.has_value());
+
+        Ref<Texture2D> shortReadback = Ref<StubReadbackTexture2D>::Create(2u, 2u, true, 4u);
+        EXPECT_NONFATAL_FAILURE(alpha = ReadTextureAlpha(shortReadback, 0u, 0u), "Insufficient readback bytes");
+        EXPECT_FALSE(alpha.has_value());
+
+        Ref<Texture2D> validZeroAlpha = Ref<StubReadbackTexture2D>::Create(2u, 2u, true, 16u);
+        EXPECT_NONFATAL_FAILURE(alpha = ReadTextureAlpha(validZeroAlpha, 2u, 0u), "outside texture dimensions");
+        EXPECT_FALSE(alpha.has_value());
+
+        alpha = ReadTextureAlpha(validZeroAlpha, 1u, 1u);
+        ASSERT_TRUE(alpha.has_value());
+        EXPECT_EQ(*alpha, 0u);
+    }
+
+    TEST_F(ForestContract, CasterDistancePublishesWithGenerationAndRetainsOldRangeOnFailure)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("caster-publish"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        ASSERT_TRUE(centre->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 80.0f }));
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies(0.04f));
+        layers[0].ViewDistance = 120.0f;
+        layers[0].FadeStartDistance = 95.0f;
+        layers[0].CastShadows = true;
+
+        auto renderer = Ref<FoliageRenderer>::Create();
+        const auto countShadowSurvivors = [&]() -> u32
+        {
+            const glm::mat4 shadowVP = glm::ortho(-200.0f, 200.0f, -200.0f, 200.0f, -2000.0f, 2000.0f) *
+                                       glm::lookAt(glm::vec3(64.0f, 1500.0f, 64.0f), glm::vec3(64.0f, 750.0f, 64.0f),
+                                                   glm::vec3(0.0f, 0.0f, -1.0f));
+            const auto shadowInputs = renderer->MakeCullInputs(shadowVP, glm::vec3(64.0f, 750.0f, 64.0f));
+            bool dispatched = false;
+            RunInFrame([&]()
+                       {
+                           renderer->ResetShadowViewCulling();
+                           dispatched = renderer->DispatchShadowViewCulling(0u, shadowInputs); });
+            if (!dispatched)
+                return 0u;
+            FoliageGPUCuller::Readback readback{};
+            if (!renderer->ReadbackCull(0u, FoliageGPUCuller::ViewSlot::Shadow, readback))
+                return 0u;
+            return readback.Submitted;
+        };
+
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, nullptr, true)); });
+        const u64 published = renderer->GetPublishedRebuildSerial();
+        const u64 initialShadowRev = renderer->GetShadowRevision();
+        const u32 wideCasters = countShadowSurvivors();
+        ASSERT_GT(wideCasters, 0u);
+
+        ASSERT_TRUE(centre->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 16.0f }));
+        renderer->RefuseForestLayerForTesting(0);
+
+        const auto request = [&]()
+        {
+            return renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y, dimensions.z);
+        };
+
+        RunInFrame([&]()
+                   {
+                       ASSERT_TRUE(request());
+                       ASSERT_TRUE(renderer->IsRebuilding()); });
+        EXPECT_EQ(renderer->GetShadowRevision(), initialShadowRev);
+        EXPECT_EQ(countShadowSurvivors(), wideCasters);
+
+        PumpRebuildToCompletion(*renderer, [&](const auto& fn)
+                                { RunInFrame(fn); });
+        ASSERT_FALSE(renderer->IsRebuilding());
+        EXPECT_EQ(renderer->GetPublishedRebuildSerial(), published);
+        EXPECT_EQ(renderer->GetShadowRevision(), initialShadowRev);
+        EXPECT_EQ(countShadowSurvivors(), wideCasters);
+
+        RunInFrame([&]()
+                   {
+                       for (i32 frame = 0; frame < 60; ++frame)
+                           EXPECT_FALSE(request()) << "backoff frame " << frame;
+                       ASSERT_TRUE(request()); });
+        PumpRebuildToCompletion(*renderer, [&](const auto& fn)
+                                { RunInFrame(fn); });
+        ASSERT_FALSE(renderer->IsRebuilding());
+        EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
+        EXPECT_NE(renderer->GetShadowRevision(), initialShadowRev);
+        const u32 narrowCasters = countShadowSurvivors();
+        EXPECT_GT(narrowCasters, 0u);
+        EXPECT_LT(narrowCasters, wideCasters);
+    }
+
+    TEST_F(ForestContract, FailedWarmForestMaskRemovalInvalidatesRequestedSourceForRetry)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("mask-remove-retry"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        ForestMask masked{ .Seed = 7, .PatchMetres = 20.0f, .CasterDistance = 68.0f };
+        masked.Openings.Add(glm::vec3(64.0f, 64.0f, 48.0f));
+        ASSERT_TRUE(centre->SetForestMask(masked));
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies(0.03f));
+
+        auto renderer = Ref<FoliageRenderer>::Create();
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, nullptr, true)); });
+        const u64 published = renderer->GetPublishedRebuildSerial();
+        const u32 maskedCount = renderer->GetTotalInstanceCount();
+        ASSERT_GT(maskedCount, 0u);
+        ASSERT_TRUE(renderer->GetCanopy().Find(centre.get()));
+
+        ASSERT_TRUE(centre->SetForestMask(std::nullopt));
+        renderer->RefuseForestLayerForTesting(0);
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z)); });
+        ASSERT_TRUE(renderer->IsRebuilding());
+        EXPECT_FALSE(renderer->HasTerrainSourceChanges(*centre, nullptr, dimensions.x, dimensions.y, dimensions.z));
+
+        PumpRebuildToCompletion(*renderer, [&](const auto& fn)
+                                { RunInFrame(fn); });
+        ASSERT_FALSE(renderer->IsRebuilding());
+        EXPECT_EQ(renderer->GetPublishedRebuildSerial(), published);
+        EXPECT_EQ(renderer->GetTotalInstanceCount(), maskedCount);
+        EXPECT_TRUE(renderer->GetCanopy().Find(centre.get()));
+        EXPECT_TRUE(renderer->HasTerrainSourceChanges(*centre, nullptr, dimensions.x, dimensions.y, dimensions.z));
+
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z)); });
+        PumpRebuildToCompletion(*renderer, [&](const auto& fn)
+                                { RunInFrame(fn); });
+        ASSERT_FALSE(renderer->IsRebuilding());
+        EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
+        EXPECT_GT(renderer->GetTotalInstanceCount(), maskedCount);
+        EXPECT_FALSE(renderer->GetCanopy().Find(centre.get()));
+        EXPECT_FALSE(renderer->HasTerrainSourceChanges(*centre, nullptr, dimensions.x, dimensions.y, dimensions.z));
+    }
+
+    TEST_F(ForestContract, CanopyOnlyChangesInvalidateTemporalHistoriesWhileIdenticalSubmissionsDoNot)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct RestorePost
+        {
+            PostProcessSettings Previous = Renderer3D::GetPostProcessSettings();
+            ~RestorePost()
+            {
+                Renderer3D::GetPostProcessSettings() = Previous;
+            }
+        } restorePost;
+        Renderer3D::GetPostProcessSettings().TAAEnabled = true;
+
+        EditorCamera camera(60.0f, 1.0f, 0.5f, 5000.0f);
+        camera.SetViewportSize(64u, 64u);
+        camera.SetPose({ 64.0f, 800.0f, 64.0f }, 0.0f, glm::radians(45.0f));
+
+        const auto findTaaHistory = []() -> std::optional<Renderer3D::ViewRetainedHistory>
+        {
+            for (const auto& history : Renderer3D::GetViewRetainedState(kMainRenderView).Histories)
+            {
+                if (history.Key.Effect == TemporalHistoryEffect::TAA &&
+                    history.Key.Plane == TemporalHistoryPlane::Signal)
+                {
+                    return history;
+                }
+            }
+            return std::nullopt;
+        };
+        const auto warmTaa = [&]()
+        {
+            RunEditorFrames(camera, 4u);
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            ASSERT_TRUE(history->Valid);
+            ASSERT_GE(history->Age, 3u);
+        };
+
+        auto centre = MakeContractRecipeTerrain(TempDir("canopy-temporal-history"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        const ForestMask uniformMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 68.0f };
+        ASSERT_TRUE(centre->SetForestMask(uniformMask));
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies(0.02f));
+
+        auto renderer = Ref<FoliageRenderer>::Create();
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, nullptr, true)); });
+        const u64 initialGeneration = renderer->GetInstanceRegistry().GetGeneration();
+        ASSERT_GT(renderer->GetTotalInstanceCount(), 0u);
+        ASSERT_TRUE(renderer->GetCanopy().Find(centre.get()));
+
+        // 1. Identical warm forest submission preserves temporal history.
+        ASSERT_NO_FATAL_FAILURE(warmTaa());
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z)); });
+        PumpRebuildToCompletion(*renderer, [&](const auto& fn)
+                                { RunInFrame(fn); });
+        ASSERT_FALSE(renderer->IsRebuilding());
+        {
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            EXPECT_TRUE(history->Valid);
+        }
+
+        // 2. Warm SetForestMask(std::nullopt) with PatchMetres=0 keeps identical roots/generation
+        //    while removing canopy and invalidating temporal history.
+        ASSERT_NO_FATAL_FAILURE(warmTaa());
+        ASSERT_TRUE(centre->SetForestMask(std::nullopt));
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z)); });
+        PumpRebuildToCompletion(*renderer, [&](const auto& fn)
+                                { RunInFrame(fn); });
+        ASSERT_FALSE(renderer->IsRebuilding());
+        EXPECT_EQ(renderer->GetInstanceRegistry().GetGeneration(), initialGeneration);
+        EXPECT_FALSE(renderer->GetCanopy().Find(centre.get()));
+        {
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            EXPECT_FALSE(history->Valid);
+        }
+
+        // 3. Synchronous SetForestMask(std::nullopt) (RequestRebuild(..., true)) also invalidates
+        //    temporal history, while an identical synchronous submission preserves it.
+        ASSERT_TRUE(centre->SetForestMask(uniformMask));
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, nullptr, true)); });
+        ASSERT_TRUE(renderer->GetCanopy().Find(centre.get()));
+        ASSERT_NO_FATAL_FAILURE(warmTaa());
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, nullptr, true)); });
+        {
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            EXPECT_TRUE(history->Valid);
+        }
+
+        ASSERT_TRUE(centre->SetForestMask(std::nullopt));
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, nullptr, true)); });
+        EXPECT_EQ(renderer->GetInstanceRegistry().GetGeneration(), initialGeneration);
+        EXPECT_FALSE(renderer->GetCanopy().Find(centre.get()));
+        {
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            EXPECT_FALSE(history->Valid);
+        }
+
+        // 4. ClearInstances with zero centre roots and active canopy invalidates once, and a repeat
+        //    ClearInstances on an already-empty renderer is a no-op.
+        auto barrenCentre = MakeContractRecipeTerrain(TempDir("canopy-barren-clear"), 245u);
+        ASSERT_TRUE(barrenCentre && barrenCentre->GetRecipe() && barrenCentre->GetRecipe()->Forest);
+        auto barrenRenderer = Ref<FoliageRenderer>::Create();
+        RunInFrame([&]()
+                   { ASSERT_TRUE(barrenRenderer->RequestRebuild(layers, *barrenCentre, nullptr, dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true)); });
+        ASSERT_EQ(barrenRenderer->GetTotalInstanceCount(), 0u);
+        ASSERT_GT(barrenRenderer->GetCanopy().GetCachedMapCount(), 0u);
+
+        ASSERT_NO_FATAL_FAILURE(warmTaa());
+        RunInFrame([&]()
+                   { barrenRenderer->ClearInstances(); });
+        EXPECT_EQ(barrenRenderer->GetCanopy().GetCachedMapCount(), 0u);
+        {
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            EXPECT_FALSE(history->Valid);
+        }
+
+        ASSERT_NO_FATAL_FAILURE(warmTaa());
+        RunInFrame([&]()
+                   { barrenRenderer->ClearInstances(); });
+        {
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            EXPECT_TRUE(history->Valid);
+        }
+
+        // 5. Horizon-only ForestMask change (opening outside centre, zero root delta) invalidates
+        //    temporal history, while an identical repeat with the same streamer preserves it.
+        TerrainStreamerConfig streamerConfig;
+        streamerConfig.TileWorldSize = 128.0f;
+        streamerConfig.HeightScale = 1500.0f;
+        streamerConfig.TileResolution = 65u;
+        streamerConfig.LoadRadius = 1u;
+        streamerConfig.MaxLoadedTiles = 9u;
+        streamerConfig.TileDirectory = FString(TempDir("canopy-horizon-history").string());
+        auto streamer = Ref<TerrainStreamer>::Create();
+        streamer->Initialize(streamerConfig);
+        streamer->Update(glm::vec3(64.0f, 0.0f, 64.0f), 1u);
+        const auto streamDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (streamer->GetLoadingTileCount() > 0u && std::chrono::steady_clock::now() < streamDeadline)
+            std::this_thread::yield();
+        RunInFrame([&]()
+                   { streamer->ProcessCompletedLoads(); });
+        TArray<Ref<TerrainTile>> readyTiles;
+        streamer->GetReadyTiles(readyTiles);
+        ASSERT_FALSE(readyTiles.IsEmpty());
+
+        ASSERT_TRUE(centre->SetForestMask(uniformMask));
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, streamer.get(), true)); });
+        const u64 generationWithStreamer = renderer->GetInstanceRegistry().GetGeneration();
+
+        ASSERT_NO_FATAL_FAILURE(warmTaa());
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, streamer.get())); });
+        PumpRebuildToCompletion(*renderer, [&](const auto& fn)
+                                { RunInFrame(fn); });
+        ASSERT_FALSE(renderer->IsRebuilding());
+        {
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            EXPECT_TRUE(history->Valid);
+        }
+
+        ForestMask horizonOpening = uniformMask;
+        horizonOpening.Openings.Add(glm::vec3(-64.0f, 64.0f, 32.0f));
+        ASSERT_TRUE(centre->SetForestMask(horizonOpening));
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, streamer.get())); });
+        PumpRebuildToCompletion(*renderer, [&](const auto& fn)
+                                { RunInFrame(fn); });
+        ASSERT_FALSE(renderer->IsRebuilding());
+        EXPECT_EQ(renderer->GetInstanceRegistry().GetGeneration(), generationWithStreamer);
+        {
+            const auto history = findTaaHistory();
+            ASSERT_TRUE(history.has_value());
+            EXPECT_FALSE(history->Valid);
+        }
     }
 } // namespace OloEngine::Tests

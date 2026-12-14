@@ -2295,8 +2295,6 @@ namespace OloEngine
                                                f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
     {
         m_RequestedSource = TerrainSource(terrainData, material, { worldSizeX, worldSizeZ, heightScale });
-        const auto& recipe = terrainData.GetRecipe();
-        m_CasterDistance = recipe && recipe->Forest ? recipe->Forest->CasterDistance : 0.0f;
     }
 
     bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
@@ -2372,7 +2370,6 @@ namespace OloEngine
         if (immediate && !masks.Forest)
         {
             GeneratePreparedInstances(layers, terrainData, material, worldSizeX, worldSizeZ, heightScale, masks);
-            m_Canopy = {};
             return true;
         }
         // A forest needs fresh backing even for synchronous regeneration.
@@ -2412,6 +2409,7 @@ namespace OloEngine
         next.Staged = Ref<FoliageRenderer>::Create();
         next.Staged->m_StreamingEnabled = m_StreamingEnabled;
         next.Staged->m_Canopy = std::move(pending);
+        next.Staged->m_CasterDistance = next.Input->Masks.Forest ? next.Input->Masks.Forest->CasterDistance : 0.0f;
         next.Staged->m_ImpostorDepthShader = m_ImpostorDepthShader;
         next.Staged->m_Layers = m_Layers;
         next.BorrowedAtlasNodes.Init(AtlasAllocator::kInvalidNode, layers.Num());
@@ -2635,11 +2633,11 @@ namespace OloEngine
         catch (const std::exception& error)
         {
             OLO_CORE_ERROR("Foliage replacement failed: {}", error.what());
+            m_RequestedSource = {};
             if (m_Rebuild && m_Rebuild->Input->Masks.Forest)
             {
                 m_RetryLayers = m_Rebuild->Input->Layers;
                 m_CanopyRetryFrames = 60;
-                m_RequestedSource = {};
             }
             CancelRebuild();
         }
@@ -2699,6 +2697,8 @@ namespace OloEngine
         auto next = std::move(*m_Rebuild);
         m_Rebuild.reset();
         const bool visibleChanged = next.ClearingChanged || m_PublishedLayers != next.Input->Layers ||
+                                    !Math::BitwiseEqual(m_CasterDistance, next.Staged->m_CasterDistance) ||
+                                    !m_Canopy.HasSameVisibleSurface(next.Staged->m_Canopy) ||
                                     m_Canonical->Registry.GetGeneration() != next.Ready->Canonical->Registry.GetGeneration();
         for (i32 index = 0; index < next.Staged->m_Layers.Num(); ++index)
         {
@@ -2713,6 +2713,7 @@ namespace OloEngine
             ImpostorBaker::Free(layer.Impostor);
         m_Layers = std::move(next.Staged->m_Layers);
         m_Canopy = std::move(next.Staged->m_Canopy);
+        m_CasterDistance = next.Staged->m_CasterDistance;
         // Keep the public registry object stable for callers holding its
         // reference across frames; move only the completed backing containers.
         std::swap(m_Canonical->Registry, next.Ready->Canonical->Registry);
@@ -2905,8 +2906,11 @@ namespace OloEngine
         }
 
         m_Canonical->Registry.EndGeneration();
+        const f32 nextCasterDistance = masks.Forest ? masks.Forest->CasterDistance : 0.0f;
         const bool visibleChanged = m_PublishedLayers != layers ||
                                     m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision() ||
+                                    !m_Canopy.IsEmpty() ||
+                                    !Math::BitwiseEqual(m_CasterDistance, nextCasterDistance) ||
                                     publishedCanonical->Registry.GetGeneration() != m_Canonical->Registry.GetGeneration();
         finishStage(m_RebuildTimings.RegistryMs);
         m_RebuildTimings.TotalMs = std::chrono::duration<f64, std::milli>(
@@ -2918,6 +2922,8 @@ namespace OloEngine
         m_PublishedResolution = heightResolution;
         m_PublishedTerrainSize = glm::vec3(worldSizeX, worldSizeZ, heightScale);
         m_PublishedRebuildSerial = m_NextRebuildSerial++;
+        m_Canopy = {};
+        m_CasterDistance = nextCasterDistance;
         RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
         if (visibleChanged)
         {
@@ -2933,10 +2939,12 @@ namespace OloEngine
 
     void FoliageRenderer::ClearInstances()
     {
+        const bool hadVisibleFoliage = GetTotalInstanceCount() != 0u || !m_Canopy.IsEmpty();
         m_Canopy = {};
+        m_CasterDistance = 0.0f;
         m_CanopyRetryFrames = 0;
         m_RetryLayers.Reset();
-        if (GetTotalInstanceCount() != 0u)
+        if (hadVisibleFoliage)
             Renderer3D::InvalidateWorldTemporalHistories();
         CancelRebuild();
         FenceIdentityReaders();

@@ -44,10 +44,15 @@ namespace OloEngine
                                    const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
                                    const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload);
         [[nodiscard]] Ref<Texture2D> Find(const TerrainData* tile) const;
+        [[nodiscard]] bool IsEmpty() const noexcept
+        {
+            return m_Maps.empty();
+        }
         [[nodiscard]] sizet GetCachedMapCount() const noexcept
         {
             return m_Maps.size();
         }
+        [[nodiscard]] bool HasSameVisibleSurface(const ForestCanopy& other) const;
         [[nodiscard]] glm::vec4 Parameters(bool horizon) const
         {
             return { -1.0f, m_Start, m_End, horizon ? 1.0f : 0.0f };
@@ -58,7 +63,9 @@ namespace OloEngine
         TArray<FoliageLayer> m_Layers;
         ForestMask m_Mask;
         glm::vec3 m_Dimensions{};
+        u64 m_CentreId = 0;
         u64 m_HeightRevision = 0;
+        u64 m_ClearingRevision = 0;
         bool m_ClearsHorizon = false;
         f32 m_Start = 0.0f;
         f32 m_End = 0.0f;
