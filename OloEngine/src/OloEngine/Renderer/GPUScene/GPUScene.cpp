@@ -15,6 +15,7 @@
 #include <numeric>
 #include <set>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -140,6 +141,21 @@ namespace OloEngine
             std::set<u32> m_PendingDirtySlots;
             Ref<StorageBuffer> m_Buffer;
             u32 m_BufferCapacity = 0;
+            u32 m_LiveEnd = 0;
+
+            // Vulkan publishes a fresh instance buffer per edit. Its bounds
+            // must include holes below live indices, but never the trailing
+            // tombstones from a larger, previously extracted world (#2041).
+            // Keep the CPU slots and generations for frame-safe reuse.
+            [[nodiscard]] u32 PublishedCount() const
+            {
+                if constexpr (std::is_same_v<Record, GPUSceneInstance>)
+                {
+                    if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
+                        return m_LiveEnd;
+                }
+                return static_cast<u32>(m_Records.size());
+            }
 
             // Frame start: retired slots whose buffered frames completed return
             // to the free set, and the previous frame's staging is dropped.
@@ -261,6 +277,7 @@ namespace OloEngine
             template<typename Encode, typename Compatible>
             void CommitStaged(u64 frameNumber, const Encode& encode, const Compatible& compatible)
             {
+                m_LiveEnd = 0;
                 for (const auto& [key, input] : m_Staged)
                 {
                     u32 index = Acquire(key);
@@ -282,6 +299,8 @@ namespace OloEngine
                         }
                     }
                     Commit(index, key, input, record);
+                    if constexpr (std::is_same_v<Record, GPUSceneInstance>)
+                        m_LiveEnd = std::max(m_LiveEnd, index + 1u);
                 }
             }
 
@@ -354,13 +373,16 @@ namespace OloEngine
                 // backend defer the previous allocation's destruction.
                 if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
                 {
-                    const u32 required = static_cast<u32>(m_Records.size());
+                    const u32 required = PublishedCount();
                     if (ranges.Num() == 0 && required <= m_BufferCapacity)
                         return 0;
 
-                    const u32 newCapacity = required > m_BufferCapacity
-                                                ? GPUSceneAllocationPolicy::GrowCapacity(m_BufferCapacity, required)
-                                                : m_BufferCapacity;
+                    // Replacement storage is never grown in place. Keeping
+                    // the high-water capacity would still allocate a crowd's
+                    // worth of memory on every edit after a Quick Load.
+                    const u32 newCapacity = std::is_same_v<Record, GPUSceneInstance>
+                                                ? std::max(1u, required)
+                                                : GPUSceneAllocationPolicy::GrowCapacity(m_BufferCapacity, required);
                     auto replacement = StorageBuffer::Create(BytesForRecords<Record>(newCapacity), m_Binding,
                                                              StorageBufferUsage::DynamicDrawExactUpload);
                     if (!replacement)
@@ -372,7 +394,7 @@ namespace OloEngine
                         replacement->SetData(m_Records.data(), uploadBytes);
                     replacement->Unbind();
                     m_Buffer = std::move(replacement);
-                    if (newCapacity != m_BufferCapacity)
+                    if (newCapacity > m_BufferCapacity)
                         ++growthEvents;
                     m_BufferCapacity = newCapacity;
                     return uploadBytes;
@@ -415,6 +437,7 @@ namespace OloEngine
 
             void ResetLive(u64 frameNumber)
             {
+                m_LiveEnd = 0;
                 for (const auto& [key, handle] : m_Handles)
                 {
                     (void)key;
@@ -1045,7 +1068,7 @@ namespace OloEngine
 
     u32 GPUScene::GetInstanceSlotCount() const
     {
-        return static_cast<u32>(m_Impl->m_Instances.m_Slots.size());
+        return m_Impl->m_Instances.PublishedCount();
     }
 
     u32 GPUScene::GetGeometrySlotCount() const
