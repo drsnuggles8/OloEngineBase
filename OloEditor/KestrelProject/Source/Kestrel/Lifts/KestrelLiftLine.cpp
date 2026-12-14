@@ -680,7 +680,10 @@ namespace Kestrel::LiftLine
                     const auto end = End(current, start, j, fixed, toPin, failure);
                     if (!end)
                     {
-                        nearest = failure;
+                        // A place where no tower may stand at all says less than a
+                        // span that was checked and failed: it does not replace one.
+                        if (!failure.NoTower || nearest.Fail == Refusal::None)
+                            nearest = failure;
                         continue;
                     }
                     // The lowest workable tower first; if the line cannot go on from it,
@@ -829,7 +832,8 @@ namespace Kestrel::LiftLine
                     evaluated = true;
                     if (j != last && steps < 0)
                     {
-                        nearest = { Refusal::Clearance, false, 0.0, samples[j].Distance, true };
+                        if (nearest.Fail == Refusal::None)
+                            nearest = { Refusal::Clearance, false, 0.0, samples[j].Distance, true };
                         continue;
                     }
                     // The samples-only check: monotone in the towers' heights.
