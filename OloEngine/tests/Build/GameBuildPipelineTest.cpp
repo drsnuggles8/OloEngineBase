@@ -793,6 +793,47 @@ TEST(GameBuildPipelineTest, ModuleContentStagesWithItsDependencies)
     EXPECT_FALSE(fs::exists(bare / "Assets/Models/Skier/Body.gltf"));
 }
 
+// A module names its content explicitly, so a path with no slash or dot (an
+// extensionless file at the asset root) still ships: the scene-text heuristic
+// is for scene scalars, not for the module's list.
+TEST(GameBuildPipelineTest, ModuleContentWithoutSlashOrDotStages)
+{
+    namespace fs = std::filesystem;
+    const auto project = OloEngine::Tests::TempDir("module-content-bare-name-project");
+    const auto engine = OloEngine::Tests::TempDir("module-content-bare-name-engine");
+    const auto output = OloEngine::Tests::TempDir("module-content-bare-name-out");
+    fs::create_directories(project / "Assets/Scenes");
+    std::ofstream(project / "Assets/GuestData") << "guests";
+    const fs::path scene = project / "Assets/Scenes/Empty.olo";
+    std::ofstream(scene) << "Scene: Empty.olo\nEntities: []\n";
+
+    // "Assets/GuestData" is the control: the asset-directory spelling already ships.
+    for (const std::string value : { "GuestData", "Assets/GuestData" })
+    {
+        const auto out = output / (value == "GuestData" ? "bare" : "rooted");
+        const std::vector<std::string> moduleContent{ value };
+        sizet copiedCount = 0;
+        std::vector<std::string> unresolved;
+        std::string errorMessage;
+        ASSERT_TRUE(StageSceneReferencedContent({ scene }, project, "Assets", engine, out, copiedCount, unresolved, errorMessage,
+                                                moduleContent))
+            << errorMessage;
+        EXPECT_TRUE(fs::exists(out / "Assets/GuestData")) << value;
+        EXPECT_TRUE(unresolved.empty()) << value << ": " << (unresolved.empty() ? std::string{} : unresolved[0]);
+    }
+
+    // A scene scalar spelled the same is ordinary text, not a path.
+    const fs::path textScene = project / "Assets/Scenes/Text.olo";
+    std::ofstream(textScene) << "Scene: Text.olo\nEntities:\n  - Tag: GuestData\n";
+    const auto textOut = output / "text";
+    sizet copiedCount = 0;
+    std::vector<std::string> unresolved;
+    std::string errorMessage;
+    ASSERT_TRUE(StageSceneReferencedContent({ textScene }, project, "Assets", engine, textOut, copiedCount, unresolved, errorMessage))
+        << errorMessage;
+    EXPECT_FALSE(fs::exists(textOut / "Assets/GuestData")) << "a scene's plain words are not taken for files";
+}
+
 TEST(GameBuildPipelineTest, ShaderPackIsStagedWhenPresent)
 {
     const auto editorAssets = OloEngine::Tests::TempDir("shaderpack-src");

@@ -49,7 +49,12 @@ namespace Kestrel::GuestCrowd
         // at the player's speed on frames that run no step.
         u64 BaseNow = ~0ull;
         u64 BaseOwed = ~0ull;
+        f64 Base = -1.0;
         f64 Carried = 0.0;
+        // The instant last shown, so a new base behind it (a step that credits
+        // less than the frames already carried, e.g. after a slowdown) does not
+        // move the crowd back.
+        f64 Displayed = -1.0;
         std::chrono::steady_clock::time_point LastWall{};
         bool Created = false;
     };
@@ -827,9 +832,14 @@ namespace Kestrel::GuestCrowd
         const u64 baseOwed = clock ? clock->Pacing.OwedMicroseconds : 0;
         if (baseNow != state.BaseNow || baseOwed != state.BaseOwed)
         {
+            // A step moved the base on: keep the instant already shown when the
+            // new base is still behind it. A base that moved back (a load, a
+            // reset) or past it starts afresh.
+            const bool forward = state.Base >= 0.0 && base >= state.Base;
+            state.Carried = forward && state.Displayed > base ? state.Displayed - base : 0.0;
             state.BaseNow = baseNow;
             state.BaseOwed = baseOwed;
-            state.Carried = 0.0;
+            state.Base = base;
         }
         else if (running && !clock->Pacing.Advancing)
             state.Carried += static_cast<f64>(realSeconds) * static_cast<f64>(Clock::RateOf(*clock, clock->Pacing.Speed));
@@ -839,6 +849,7 @@ namespace Kestrel::GuestCrowd
             const f64 limit = static_cast<f64>(clock->State.Now) + static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds);
             displayed = std::min(base + state.Carried, limit);
         }
+        state.Displayed = displayed;
 
         Refresh(scene, state.World);
 

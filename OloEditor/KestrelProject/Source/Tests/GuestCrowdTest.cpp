@@ -337,6 +337,12 @@ namespace Kestrel::Tests
             pacing.Speed = 0;
             EXPECT_DOUBLE_EQ(GC::PresentationSeconds(*scene), static_cast<f64>(Clock::Now(*scene)) + 30.0) << "paused";
 
+            // Start the glide at the owed instant: an earlier frame carried the
+            // crowd a whole tick, and a new base ahead of the old one keeps what
+            // was shown. A base that moved back is shown as it is.
+            pacing.OwedMicroseconds = 59'000'000;
+            GC::Present(*scene, 0.0f, false);
+            pacing.OwedMicroseconds = 30'000'000;
             pacing.Speed = 1;
             GC::Present(*scene, 0.0f, false);
             std::vector<glm::vec3> before;
@@ -366,6 +372,40 @@ namespace Kestrel::Tests
                     if (i < glided.size() && glm::distance(glided[i++], glm::vec3(member.Transform[3])) > 1e-3f)
                         ++jumped;
             EXPECT_EQ(jumped, 0u) << "a pause freezes the crowd; it does not step back";
+
+            // A step that credits less than the frames already carried (the
+            // player slowed down between them) keeps the instant shown: the
+            // crowd does not step back to the new base.
+            pacing.Speed = 1;
+            pacing.OwedMicroseconds = 0;
+            GC::Present(*scene, 0.0f, false); // a fresh base at the tick
+            const u64 rate = Clock::RateOf(*Clock::Find(*scene), 1);
+            ASSERT_GT(rate, 0u);
+            GC::Present(*scene, static_cast<f32>(30.0 / static_cast<f64>(rate)), false); // carries 30 simulated seconds
+            std::vector<glm::vec3> carried;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    carried.emplace_back(member.Transform[3]);
+            pacing.OwedMicroseconds = 1'000'000; // the step credits one simulated second
+            GC::Present(*scene, 0.0f, false);
+            i = 0;
+            u32 back = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    if (i < carried.size() && glm::distance(carried[i++], glm::vec3(member.Transform[3])) > 1e-3f)
+                        ++back;
+            EXPECT_EQ(back, 0u) << "a slower step keeps what the crowd has shown";
+
+            // Control: a base that moves back (a load, a reset) is shown as it is.
+            pacing.OwedMicroseconds = 0;
+            GC::Present(*scene, 0.0f, false);
+            i = 0;
+            u32 reset = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    if (i < carried.size() && glm::distance(carried[i++], glm::vec3(member.Transform[3])) > 1e-3f)
+                        ++reset;
+            EXPECT_GT(reset, 0u) << "a base moved back is not held at the old instant";
             pacing = saved;
             GC::Present(*scene, 0.0f, false); // settle on the restored clock before the rebase check
         }
