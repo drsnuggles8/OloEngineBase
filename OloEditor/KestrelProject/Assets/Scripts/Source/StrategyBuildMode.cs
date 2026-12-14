@@ -18,6 +18,12 @@ namespace Kestrel
         private const int CloseBit = 1 << 21;
         private const int ModifyBit = 1 << 22;
         private const int DemolishBit = 1 << 23;
+        // The lift tool (#1741): L picks a lift type, Backspace steps back, ] and [ raise and
+        // lower every tower (Page Up and Page Down zoom the camera).
+        private const int LiftBit = 1 << 24;
+        private const int BackBit = 1 << 25;
+        private const int RaiseBit = 1 << 26;
+        private const int LowerBit = 1 << 27;
 
         // The buildings, from the content definitions, and the rules that keep what
         // the build mode charges on the content the fingerprint names. Checked about
@@ -29,6 +35,7 @@ namespace Kestrel
         // next content check.
         private readonly ResearchAvailability m_Availability = new ResearchAvailability();
         private readonly BuildToolCatalog m_Catalog;
+        private readonly LiftTool m_Lifts;
         private ulong m_SeenUnlocks;
         private float m_SinceContentCheck;
         private string m_LoggedProblem;
@@ -49,8 +56,11 @@ namespace Kestrel
         private string m_LastStatus;
         private KestrelHud m_Hud;
 
-        /// <summary>True while a building tool is selected: a click places, not selects.</summary>
-        public bool IsToolActive => m_Catalog.Selected >= 0;
+        /// <summary>True while a building or lift tool is selected: a click places, not selects.</summary>
+        public bool IsToolActive => m_Catalog.Selected >= 0 || m_Lifts.IsActive;
+
+        /// <summary>The lift tool (#1741).</summary>
+        internal LiftTool Lifts => m_Lifts;
 
         // What the build menu (KestrelBuildDock) reads: the offered buildings, the
         // availability they were filtered by, the construction register, and the outcome
@@ -76,7 +86,19 @@ namespace Kestrel
             RefreshBuildingsIfStale();
             if (!m_Catalog.Select(definitionId))
                 return false;
+            m_Lifts.Cancel();
             // A hint about choosing a tool no longer applies once one is chosen.
+            m_Hint = null;
+            return true;
+        }
+
+        /// <summary>Select the lift tool for this lift type's content ID. Clicks on the map then place
+        /// the bottom station and the top station. False when the lift type is not offered.</summary>
+        public bool SelectLift(string definitionId)
+        {
+            if (!m_Lifts.Select(definitionId))
+                return false;
+            m_Catalog.Cancel();
             m_Hint = null;
             return true;
         }
@@ -130,6 +152,7 @@ namespace Kestrel
         public StrategyBuildMode()
         {
             m_Catalog = ResearchAvailability.CreateBuildTools(m_Availability);
+            m_Lifts = new LiftTool(m_Availability);
         }
 
         private void RefreshBuildingsWhenContentChanges(float dt)
@@ -158,7 +181,7 @@ namespace Kestrel
             }
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
-            ToolActiveBeforeInput = m_Catalog.Selected >= 0;
+            ToolActiveBeforeInput = IsToolActive;
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
             if (viewport.X <= 0 || viewport.Y <= 0)
@@ -175,8 +198,13 @@ namespace Kestrel
             m_LeftWasDown = left;
             UpdateToolAndHistory(overViewport);
 
-            string detail = m_Catalog.ToolList;
-            if (m_Catalog.Selected >= 0)
+            string detail = m_Catalog.ToolList + "   L Lift";
+            if (m_Lifts.IsActive)
+            {
+                HideGhost();
+                detail = PreviewLift(cursor, viewport, overWorld, confirm);
+            }
+            else if (m_Catalog.Selected >= 0)
                 detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
                 HideGhost();
@@ -218,6 +246,14 @@ namespace Kestrel
                 controls |= ModifyBit;
             if (control && Input.IsKeyDown(KeyCode.Delete))
                 controls |= DemolishBit;
+            if (!control && Input.IsKeyDown(KeyCode.L))
+                controls |= LiftBit;
+            if (Input.IsKeyDown(KeyCode.Backspace))
+                controls |= BackBit;
+            if (Input.IsKeyDown(KeyCode.RightBracket))
+                controls |= RaiseBit;
+            if (Input.IsKeyDown(KeyCode.LeftBracket))
+                controls |= LowerBit;
 
             int pressed = controls & ~m_PreviousControls;
             m_PreviousControls = controls;
@@ -227,10 +263,27 @@ namespace Kestrel
             for (int key = 0; key < BuildToolCatalog.ToolKeys; ++key)
             {
                 if ((pressed & (1 << key)) != 0)
+                {
                     m_Catalog.PressKey(key);
+                    m_Lifts.Cancel();
+                }
             }
-            if ((pressed & EscapeBit) != 0)
+            if ((pressed & LiftBit) != 0)
+            {
                 m_Catalog.Cancel();
+                m_Hint = m_Lifts.Cycle();
+            }
+            if ((pressed & BackBit) != 0)
+                m_Lifts.StepBack();
+            if ((pressed & RaiseBit) != 0)
+                m_Lifts.RaiseClearance(1);
+            if ((pressed & LowerBit) != 0)
+                m_Lifts.RaiseClearance(-1);
+            if ((pressed & EscapeBit) != 0)
+            {
+                m_Catalog.Cancel();
+                m_Lifts.Cancel();
+            }
             if (m_Request.IsPending)
                 return;
             ulong selected = m_Hud?.SelectedBuildingId ?? 0;
@@ -329,6 +382,23 @@ namespace Kestrel
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
             return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {refusal ?? "Valid"}";
+        }
+
+        // The lift tool's frame: the cursor's terrain point (absolute), Shift for fine-tuning, and a
+        // confirmed build tracked like any construction command.
+        private string PreviewLift(Vector2 cursor, Vector2 viewport, bool overWorld, bool confirm)
+        {
+            Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
+            Vector3? hit = null;
+            var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
+            if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
+                TryTerrainRay(origin, direction, 40000, out RaycastHit terrain))
+                hit = terrain.Position + worldOrigin;
+            bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
+            string status = m_Lifts.Update(hit, worldOrigin, confirm, shift, m_Request.IsPending, out CommandReceipt? receipt, out string completion);
+            if (receipt.HasValue)
+                Track(receipt.Value, completion);
+            return status;
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)

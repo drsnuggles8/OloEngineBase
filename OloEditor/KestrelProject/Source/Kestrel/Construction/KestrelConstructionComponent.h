@@ -114,6 +114,20 @@ namespace Kestrel::Construction
         OloEngine::TArray<u32> Samples;
     };
 
+    // One support of a lift-kind record's line (#1741): a station at either end
+    // or a tower between them, as the engineering placed it. A tower model's pivot
+    // stands at (the line's point at Distance, Ground), faces up the line, and
+    // carries the rope at Ground + Height.
+    struct LiftSupport
+    {
+        // Horizontal metres from the bottom station (the line's first point).
+        f32 Distance = 0.0f;
+        // The ground's world height under it.
+        f32 Ground = 0.0f;
+        // The rope's height above the ground there.
+        f32 Height = 0.0f;
+    };
+
     struct Record
     {
         u64 Id = 0;
@@ -121,7 +135,8 @@ namespace Kestrel::Construction
         Construction::Kind Kind = Construction::Kind::Building;
         OloEngine::FString Definition;
         Footprint Shape;
-        // Grade: the absolute world height the footprint is brought to.
+        // Grade: the absolute world height the footprint is brought to. Lift: the
+        // metres the player raised every tower above its type's lowest (C-03).
         f32 TargetHeight = 0.0f;
         // Building: the box drawn and published. Other kinds: the ground under
         // the first point, and the footprint's horizontal extent.
@@ -136,6 +151,8 @@ namespace Kestrel::Construction
         SiteUse Uses;
         TerrainDelta Terrain;
         ForestDelta Forest;
+        // Lift: the line's stations and towers, bottom first, while it is present.
+        OloEngine::TArray<LiftSupport> Supports;
         // Simulated second the record was last built: placed, redone or
         // replaced by a paid modification. Zero while it is undone.
         u64 BuiltAt = 0;
@@ -183,7 +200,8 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(Row::Paid)> && TIsTriviallyRelocatable_V<decltype(Row::Parcel)> &&
             TIsTriviallyRelocatable_V<decltype(Row::RightHolder)> && TIsTriviallyRelocatable_V<decltype(Row::Foundation)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Uses)> && TIsTriviallyRelocatable_V<decltype(Row::Terrain)> &&
-            TIsTriviallyRelocatable_V<decltype(Row::Forest)> && TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::Forest)> && TIsTriviallyRelocatable_V<decltype(Row::Supports)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
             TIsTriviallyRelocatable_V<decltype(Row::TestReadyAt)> && TIsTriviallyRelocatable_V<decltype(Row::Closures)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Status)> && TIsTriviallyRelocatable_V<decltype(Row::EverOpened)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Present)>;
