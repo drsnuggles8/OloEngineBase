@@ -3,6 +3,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Lifts/KestrelLiftLine.h"
 
 #include <array>
 #include <string>
@@ -57,6 +58,14 @@ namespace Kestrel::PisteNetwork
         [[nodiscard]] OloEngine::GameCommandVerdict LayOut(const OloEngine::Scene& scene, Construction::Record& record, TrailQuote& quote,
                                                            bool redo, const Construction::GroundHeightQuery& height, PisteEdit& piste);
     };
+
+    [[nodiscard]] std::optional<std::string> CheckTrailCrossing(const Construction::Record& trail, const LiftLine::CrossingLine& lift,
+                                                                const OloEngine::TerrainProfile::HeightQuery& ground,
+                                                                const LiftLine::Breaks& cells, const Network* network = nullptr,
+                                                                const Construction::Record* builtLift = nullptr);
+
+    // Returns the nearest station or junction ID and updates the hit to match.
+    [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit);
 
     void RegisterTrailBindings(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::PisteNetwork

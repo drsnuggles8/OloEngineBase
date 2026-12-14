@@ -64,8 +64,9 @@ what the engine sees. Each check fails with the file, the measured value and the
   the top inside the footprint (a carrier's grip).
 - **Footprint.** Every part of a kind with `RequireFootprint` (towers, stations, buildings)
   declares a `Footprint`, and everything of it at or below ground level (y ≤ 0.1 m) lies inside
-  that rectangle within 5 cm. That rectangle is what the lift tool (#1741) and the build mode
-  reserve. These models carry no collider: construction refuses overlaps by footprint
+  that rectangle within 5 cm. The build mode reserves a building's; the lift tool (#1741)
+  reserves its type's corridor along the whole line instead, so a lift part's footprint is not
+  reserved beyond that corridor until the parts are placed (#1744). These models carry no collider: construction refuses overlaps by footprint
   (`KestrelConstruction`), so the footprint is the only shape to check.
 - **Triangles and LODs.** The triangle budget at LOD 0, and at least `MinLodLevels` levels whose
   triangle counts fall and errors rise at every step. Auto-LOD parts are measured with

@@ -32,7 +32,7 @@ Read the scene's network through `Kestrel::PisteNetwork::Find`. The result is a 
 |---|---|
 | `Kestrel.PisteNetwork.EditNode` | Register or change a junction, lift station or access node. Disconnect its edges before moving it or changing its kind. |
 | `Kestrel.PisteNetwork.EditCorridor` | Add or replace one sampled corridor. The first and last samples must match its nodes. |
-| `Kestrel.PisteNetwork.EditLift` | Add or replace a directed connection between two registered stations. |
+| `Kestrel.PisteNetwork.EditLift` | Add or replace a directed connection between two registered stations. The [lift tool](lift-tool.md#the-command)'s `Kestrel.BuildLift` adds a lift's two stations and its segment in one step (`AddLiftLine`), with the next free node and segment IDs, bound to its construction record. |
 | `Kestrel.PisteNetwork.EditPiste` | Add or replace a named piste, including its ratings. |
 | `Kestrel.PisteNetwork.Remove` | Remove a named piste, an unused segment or a disconnected node. |
 | `Kestrel.PisteNetwork.SetTraffic` | Record occupancy on a segment. A capacity edit or removal must preserve occupants. |

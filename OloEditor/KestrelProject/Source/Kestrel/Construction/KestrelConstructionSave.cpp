@@ -20,14 +20,17 @@ namespace Kestrel::Construction
         // 3: Record::BuiltAt; 4: the prototype footprints left (#1849);
         // 5: generic records with kind, footprint and terrain and forest deltas,
         //    asset ids from the ledger (#1990).
+        // 6: engineered supports (#1741).
         // 7: trail design and join identities, including undone trails.
         constexpr u32 kSaveVersion = 7;
         constexpr u32 kMaxRecords = 1u << 20;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
+        // A lift line's supports: one per profile sample at most.
+        constexpr u32 kMaxSupports = 1u << 14;
         // Fixed fields (including the piste ID) and length prefixes. A named
         // design has additional fields, bounded separately when read.
-        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 * 4 + 4 + 4 + 8 + 8 + 8 + 4 + 3;
+        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 * 4 + 4 + 4 + 4 + 8 + 8 + 8 + 4 + 3;
 
         template<typename T, typename Write>
         void SerializeRows(FArchive& ar, TArray<T>& rows, u32 maximum, u32 minimumBytes, Write write)
@@ -80,6 +83,8 @@ namespace Kestrel::Construction
                 SerializeRows(ar, trail.WidthsCm, kMaxShapePoints, 4, [&](u32& width)
                               { ar << width; });
             }
+            SerializeRows(ar, record.Supports, kMaxSupports, 12, [&](LiftSupport& support)
+                          { ar << support.Distance << support.Ground << support.Height; });
             ar << record.BuiltAt << record.TestReadyAt << record.Closures << status << opened << present;
             if (ar.IsLoading())
             {
@@ -144,7 +149,24 @@ namespace Kestrel::Construction
             const bool corridor = record.Shape.IsCorridor();
             if ((record.Kind == Kind::Building && (corridor || record.Shape.Points.Num() != 4)) ||
                 ((record.Kind == Kind::Lift || record.Kind == Kind::Trail) && !corridor) || !std::isfinite(record.TargetHeight) ||
-                (record.Kind != Kind::Grade && !Math::BitwiseEqual(record.TargetHeight, 0.0f)))
+                (record.Kind != Kind::Grade && record.Kind != Kind::Lift && !Math::BitwiseEqual(record.TargetHeight, 0.0f)) ||
+                (record.Kind == Kind::Lift && (record.TargetHeight < 0.0f || record.TargetHeight > LiftLine::kMaxClearanceMargin)))
+                return false;
+            // A present lift carries its stations and towers, bottom first, the
+            // first at the bottom station; nothing else carries supports.
+            if (record.Present && record.Kind == Kind::Lift)
+            {
+                if (record.Supports.Num() < 2 || !Math::BitwiseEqual(record.Supports[0].Distance, 0.0f))
+                    return false;
+                for (i32 i = 0; i < record.Supports.Num(); ++i)
+                {
+                    const LiftSupport& support = record.Supports[i];
+                    if (!std::isfinite(support.Distance) || !std::isfinite(support.Ground) || !std::isfinite(support.Height) || support.Height <= 0.0f ||
+                        (i > 0 && support.Distance <= record.Supports[i - 1].Distance))
+                        return false;
+                }
+            }
+            else if (!record.Supports.IsEmpty())
                 return false;
             const TerrainDelta& terrain = record.Terrain;
             const u64 cells = static_cast<u64>(terrain.Width) * terrain.Depth;
@@ -369,6 +391,13 @@ namespace Kestrel::Construction
                 hasher.WriteU32(static_cast<u32>(trail.WidthsCm.Num()));
                 for (u32 width : trail.WidthsCm)
                     hasher.WriteU32(width);
+            }
+            hasher.WriteU32(static_cast<u32>(record.Supports.Num()));
+            for (const LiftSupport& support : record.Supports)
+            {
+                hasher.WriteF32(support.Distance);
+                hasher.WriteF32(support.Ground);
+                hasher.WriteF32(support.Height);
             }
             hasher.WriteU64(record.BuiltAt);
             hasher.WriteU64(record.TestReadyAt);

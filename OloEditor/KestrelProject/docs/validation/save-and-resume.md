@@ -37,6 +37,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 4 | Snowpack block 1 (#1737 prototype) |
 | 5 | Snowpack block 2 adds sector wind history and drainage (#1737) |
 | 6 | Guest block 2 adds needs, breaks, incidents, daily satisfaction and food revenue (#1746) |
+| 7 | Construction block 6 stores a lift's engineered supports (#1741) |
 | 8 | Construction block 7 keeps named trail designs, widths, joins and network identities through undo and redo (#1742) |
 
 The save records the module's name and save version twice:

@@ -15,9 +15,11 @@ Each is a set of static parts; placing them along a line and running the rope an
   +Z (valley station) or -Z (top station).
 - **Carrier pivot.** The grip's contact point on the rope; the carrier hangs along -Y.
 - **Footprint.** Each tower and station spec declares `Footprint: [x0, z0, x1, z1]`, the ground
-  rectangle in its own space that everything of it at or below ground level stays inside. The
-  lift tool reserves that rectangle (and levels the ground under it); the validator holds the
-  model to it.
+  rectangle in its own space that everything of it at or below ground level stays inside; the
+  validator holds the model to it. The lift tool (#1741) does not read it yet: it reserves the
+  lift type's corridor, `CorridorHalfWidthMetres` either side of the whole line, stations
+  included, and levels no ground. A footprint wider than that corridor (the double chair's
+  stations reach 8 m to one side) is not reserved until the parts are placed (#1744).
 
 | lift | gauge | rope height on a tower | wheel height | wheel radius |
 |---|---:|---:|---:|---:|

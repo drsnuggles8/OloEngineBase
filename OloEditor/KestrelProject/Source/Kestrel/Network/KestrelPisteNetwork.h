@@ -235,6 +235,28 @@ namespace Kestrel::PisteNetwork
     [[nodiscard]] std::optional<i32> SampleHeight(const OloEngine::TerrainData& terrain, Point position,
                                                   Point origin, Point extent, f32 heightScaleMetres);
 
+    // A lift's two stations and its directed segment from the bottom station to
+    // the top, added as one edit: what the lift tool (#1741) builds with a line.
+    struct LiftLineEdit
+    {
+        Node Bottom;
+        Node Top;
+        Link Line;
+    };
+
+    class Network;
+    // The IDs a new lift line takes: the next free node IDs (bottom, then top)
+    // and the next free segment ID, after every one in the network.
+    void AssignLiftLineIds(const Network* network, LiftLineEdit& edit);
+    // Checks the edit against the scene's network (both stations new, the segment
+    // new, every binding a present record, the segment's to a lift-kind one),
+    // then adds it. Empty on success; otherwise the reason, and nothing changed.
+    [[nodiscard]] std::string_view CheckLiftLine(const OloEngine::Scene& scene, const LiftLineEdit& edit);
+    [[nodiscard]] std::string_view AddLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
+    // Takes back a lift line AddLiftLine just added, in the same command, when a
+    // later step of that command refuses: its segment, then its two stations.
+    void RemoveLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
+
     class Network
     {
       public:
@@ -277,6 +299,9 @@ namespace Kestrel::PisteNetwork
       private:
         friend void RegisterNetwork(OloEngine::GameModuleRegistry& registry);
         friend struct TrailDraft;
+        friend std::string_view CheckLiftLine(const OloEngine::Scene& scene, const LiftLineEdit& edit);
+        friend std::string_view AddLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
+        friend void RemoveLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
         void Serialize(OloEngine::FArchive& archive);
         [[nodiscard]] std::string_view Check(const Node& node) const;
         [[nodiscard]] std::string_view Check(const CorridorEdit& corridor) const;

@@ -24,6 +24,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/KestrelModule.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
@@ -124,7 +125,7 @@ namespace Kestrel::Tests
         Construction::PlacementCommand LiftLine(const Scene& scene, std::string_view type, f32 x, f32 z, f32 length)
         {
             const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + length } };
-            auto command = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(type), 0, line, 1.0f);
+            auto command = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(type), 0, line, kLiftCorridor);
             command.QuotedCost = Construction::QuotePlacement(scene, command).Cost;
             return command;
         }
@@ -282,7 +283,7 @@ namespace Kestrel::Tests
         }
 
         // Lifts (#1743): a rope tow and a T-bar built, tested, opened and registered,
-        // the test-only staffing policy, mixed-skill demand, the lifts opening at
+        // a second T-bar built by the lift tool's one command (#1741), the test-only staffing policy, mixed-skill demand, the lifts opening at
         // 08:30, a closure and reopening, the skill disruption switched off, and an
         // advance past closing time while the last queue is served. Hourly
         // checkpoints cover the queues, riders on the line and the running costs.
@@ -334,15 +335,26 @@ namespace Kestrel::Tests
             frames(2);
             Submit(*scene, kEditLift, Link{ 501, 1, 2, 180, 100, tow });
             Submit(*scene, kEditLift, Link{ 502, 3, 4, 300, 200, tBar });
+            // The lift tool's T-bar: record, stations, segment and operated lift in one
+            // command, its network IDs the next free ones after the hand-made lines.
+            Submit(*scene, LiftTool::kBuildCommand, LiftLine(*scene, "kestrel.lift.t_bar", 150.0f, 20.0f, 200.0f));
+            frames(2);
+            const u64 toolLift = Construction::Find(*scene)->Records.Last().Id;
+            const auto built = LiftTool::FindBuilt(*scene, toolLift);
+            EXPECT_TRUE(built.has_value()) << "the lift tool built its stations and segment";
+            Submit(*scene, Construction::kTest, Construction::ObjectCommand{ toolLift });
             // The test runs take the site's TestDurationSeconds.
             frames(8);
-            for (const u64 object : { tow, tBar })
+            frames(8);
+            for (const u64 object : { tow, tBar, toolLift })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 150, 0 });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
             frames(2);
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 501, 800, 40, 30 });
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 502, 1'100, 20, 50 });
+            if (built)
+                Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ built->Segment, 700, 30, 40 });
             frames(5);
 
             advance(10 * 3'600);
@@ -360,7 +372,8 @@ namespace Kestrel::Tests
             Submit(*scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 0, 0 });
             advance(17 * 3'600);
             const auto* lifts = Lifts::Find(*scene);
-            EXPECT_TRUE(lifts && lifts->Operated.Num() == 2 && lifts->Operated[1].BoardedToday > 0) << "the T-bar carried riders";
+            EXPECT_TRUE(lifts && lifts->Operated.Num() == 3 && lifts->Operated[1].BoardedToday > 0) << "the T-bar carried riders";
+            EXPECT_TRUE(lifts && lifts->Operated.Num() == 3 && lifts->Operated[2].BoardedToday > 0) << "the tool-built T-bar carried riders";
             advance(19 * 3'600);
 
             auto trace = recorder->Finish(*scene, &error);
@@ -1446,6 +1459,7 @@ namespace Kestrel::Tests
         // v4 added snowpack 1 (#1737).
         // v5 stores sector wind and drainage in snowpack 2 (#1737).
         // v6 adds needs, incidents and satisfaction in guests 2 (#1746).
+        // v7 changed construction to 6 (#1741).
         // v8 saves named trails and join ownership in construction 7 (#1742).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },

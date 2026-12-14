@@ -134,25 +134,6 @@ namespace Kestrel::PisteNetwork
             return leaves(line[0], line[1]) || leaves(line.Last(), line[line.Num() - 2]);
         }
 
-        Verdict CheckLift(const Network& network, const Record& trail, const Record& lift)
-        {
-            const auto& points = trail.Shape.Points;
-            const auto& design = trail.Trail;
-            Construction::Footprint span;
-            for (i32 i = 1, n = points.Num(); i < n; ++i)
-            {
-                span.Points = { points[i - 1], points[i] };
-                span.HalfWidth = static_cast<f32>(std::max(design.WidthsCm[i - 1], design.WidthsCm[i])) / 200.0f;
-                if (!Construction::Shape::Overlaps(span, lift.Shape))
-                    continue;
-                if ((i == 1 && LeavesStation(network, lift, design.From, points[0], points[1])) ||
-                    (i + 1 == n && LeavesStation(network, lift, design.To, points[i], points[i - 1])))
-                    continue;
-                return Verdict::Refuse("Lift clearance cannot be established here. Move the trail clear of the line.");
-            }
-            return Verdict::Accept();
-        }
-
         Verdict Attach(const Scene& scene, const Network& network, Node& node, Id join, Id& owner, bool redo)
         {
             const auto it = network.GetNodes().find(join);
@@ -166,6 +147,35 @@ namespace Kestrel::PisteNetwork
             return Verdict::Accept();
         }
     } // namespace
+
+    std::optional<std::string> CheckTrailCrossing(const Record& trail, const LiftLine::CrossingLine& lift,
+                                                  const TerrainProfile::HeightQuery& ground, const LiftLine::Breaks& cells,
+                                                  const Network* network, const Record* builtLift)
+    {
+        const auto& points = trail.Shape.Points;
+        const auto& design = trail.Trail;
+        LiftLine::Geometry skiers;
+        skiers.CarrierDrop = 2.0; // EXP-05 test envelope, metres above the ski surface.
+        for (i32 i = 1, n = points.Num(); i < n; ++i)
+        {
+            LiftLine::Layout span;
+            span.Bottom = glm::dvec2(points[i - 1]);
+            span.Top = glm::dvec2(points[i]);
+            span.Horizontal = glm::length(span.Top - span.Bottom);
+            const f64 band = std::max(design.WidthsCm[i - 1], design.WidthsCm[i]) / 200.0;
+            if (builtLift && network)
+            {
+                const bool starts = i == 1 && LeavesStation(*network, *builtLift, design.From, points[0], points[1]);
+                const bool ends = i + 1 == n && LeavesStation(*network, *builtLift, design.To, points[i], points[i - 1]);
+                if (starts || ends)
+                    continue;
+            }
+            const LiftLine::CrossingLine path{ &span, &skiers, band, true };
+            if (auto refusal = LiftLine::CheckCrossing(lift, path, design.Name.ToView(), ground, cells))
+                return refusal;
+        }
+        return {};
+    }
 
     GameCommandVerdict TrailDraft::LayOut(const Scene& scene, Record& record, TrailQuote& quote, bool redo,
                                           const Construction::GroundHeightQuery& height, PisteEdit& piste)
@@ -242,8 +252,33 @@ namespace Kestrel::PisteNetwork
         Verdict layout;
         const auto read = mode == Mode::Preview ? Construction::TerrainRead::Preview : Construction::TerrainRead::VerifySource;
         const auto ground = Construction::WithGroundHeights(scene, *site, read,
-                                                            [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings&)
-                                                            { layout = LayOut(scene, record, quote, mode == Mode::Redo, height, piste); });
+                                                            [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings& cells)
+                                                            {
+                                                                layout = LayOut(scene, record, quote, mode == Mode::Redo, height, piste);
+                                                                if (!layout.Accepted)
+                                                                    return;
+                                                                const TerrainProfile::HeightQuery query = [&](glm::dvec2 point) -> std::optional<f64>
+                                                                { return height(glm::vec2(point)); };
+                                                                for (const auto& other : site->Records)
+                                                                {
+                                                                    if (!other.Present || other.Kind != Construction::Kind::Lift)
+                                                                        continue;
+                                                                    const auto line = Construction::LiftLineOf(scene, other.Id);
+                                                                    const auto* definition = content->Find(other.Definition.ToView());
+                                                                    const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
+                                                                    if (!line || !type)
+                                                                    {
+                                                                        layout = Verdict::Refuse("The lift clearance profile is missing.");
+                                                                        return;
+                                                                    }
+                                                                    const LiftLine::CrossingLine lift{ &*line, &*type, other.Shape.HalfWidth };
+                                                                    if (auto conflict = CheckTrailCrossing(record, lift, query, cells, &State, &other))
+                                                                    {
+                                                                        layout = Verdict::Refuse(std::move(*conflict));
+                                                                        return;
+                                                                    }
+                                                                }
+                                                            });
         if (!ground.Accepted)
             return ground;
         if (!layout.Accepted)
@@ -256,14 +291,6 @@ namespace Kestrel::PisteNetwork
         const auto issues = State.ValidatePiste(piste.Key, kTrailMinimumWidthCm, *content);
         if (!issues.IsEmpty())
             return Verdict::Refuse(std::format("Section {}. {}", issues[0].Segment - design.FirstSegment + 1, Describe(issues[0].Reason)));
-        for (const auto& other : site->Records)
-        {
-            if (other.Present && other.Kind == Construction::Kind::Lift)
-            {
-                if (auto result = CheckLift(State, record, other); !result.Accepted)
-                    return result;
-            }
-        }
         return Verdict::Accept();
     }
 
@@ -298,6 +325,32 @@ namespace Kestrel::PisteNetwork
         return Verdict::Accept();
     }
 
+    Id SnapTrailPoint(const Scene& scene, glm::vec3& hit)
+    {
+        const auto* network = Find(scene);
+        if (!network)
+            return 0;
+        const Node* nearest = nullptr;
+        f64 best = 12.0; // EXP-05 snap radius in metres.
+        for (const auto& [id, node] : network->GetNodes())
+        {
+            const auto point = glm::dvec2(node.Position.X, node.Position.Z) / 100.0;
+            const f64 distance = glm::length(point - glm::dvec2(hit.x, hit.z));
+            if (distance < best)
+            {
+                nearest = &node;
+                best = distance;
+            }
+        }
+        if (!nearest)
+            return 0;
+        hit.x = static_cast<f32>(nearest->Position.X / 100.0);
+        hit.z = static_cast<f32>(nearest->Position.Z / 100.0);
+        if (const auto* site = Construction::Find(scene))
+            hit.y = Construction::ReadGroundHeight(scene, *site, { hit.x, hit.z }).value_or(hit.y);
+        return nearest->Key;
+    }
+
 #if OLO_ENABLE_CSHARP_SCRIPTING
     namespace
     {
@@ -324,28 +377,7 @@ namespace Kestrel::PisteNetwork
         u64 GetSnap(glm::vec3* hit)
         {
             const auto* scene = ScriptEngine::GetSceneContext();
-            const auto* network = scene ? Find(*scene) : nullptr;
-            if (!network)
-                return 0;
-            const Node* nearest = nullptr;
-            f64 best = 12.0; // EXP-05 snap radius in metres.
-            for (const auto& [id, node] : network->GetNodes())
-            {
-                const auto point = glm::dvec2(node.Position.X, node.Position.Z) / 100.0;
-                const f64 distance = glm::length(point - glm::dvec2(hit->x, hit->z));
-                if (distance < best)
-                {
-                    nearest = &node;
-                    best = distance;
-                }
-            }
-            if (!nearest)
-                return 0;
-            hit->x = static_cast<f32>(nearest->Position.X / 100.0);
-            hit->z = static_cast<f32>(nearest->Position.Z / 100.0);
-            if (const auto* site = Construction::Find(*scene))
-                hit->y = Construction::ReadGroundHeight(*scene, *site, { hit->x, hit->z }).value_or(hit->y);
-            return nearest->Key;
+            return scene ? SnapTrailPoint(*scene, *hit) : 0;
         }
 
         // One text column in ConstructionRecords order, read once per revision.

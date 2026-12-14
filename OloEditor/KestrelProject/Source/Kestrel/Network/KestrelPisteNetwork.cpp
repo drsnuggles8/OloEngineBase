@@ -417,6 +417,70 @@ namespace Kestrel::PisteNetwork
         }
     } // namespace
 
+    void AssignLiftLineIds(const Network* network, LiftLineEdit& edit)
+    {
+        Id node = 1;
+        Id segment = 1;
+        if (network)
+        {
+            if (!network->GetNodes().empty())
+                node = network->GetNodes().rbegin()->first + 1;
+            if (!network->GetGraph().Segments.empty())
+                segment = network->GetGraph().Segments.rbegin()->first + 1;
+        }
+        edit.Bottom.Key = node;
+        edit.Top.Key = node + 1;
+        edit.Line.Key = segment;
+        edit.Line.From = edit.Bottom.Key;
+        edit.Line.To = edit.Top.Key;
+    }
+
+    std::string_view CheckLiftLine(const Scene& scene, const LiftLineEdit& edit)
+    {
+        const auto* existing = Find(scene);
+        const Network empty;
+        const Network& network = existing ? *existing : empty;
+        if (edit.Bottom.Key == 0 || edit.Top.Key == 0 || edit.Bottom.Key == edit.Top.Key || edit.Bottom.Key + 1 == 0 ||
+            network.m_Nodes.contains(edit.Bottom.Key) || network.m_Nodes.contains(edit.Top.Key))
+            return "A lift line's stations need two new node IDs.";
+        if (edit.Bottom.Kind != NodeKind::LiftStation || edit.Top.Kind != NodeKind::LiftStation || edit.Line.From != edit.Bottom.Key ||
+            edit.Line.To != edit.Top.Key)
+            return "A lift line runs from its bottom lift station to its top lift station.";
+        if (edit.Line.Key == 0 || network.m_Graph.Segments.contains(edit.Line.Key) || edit.Line.TravelSeconds == 0 || edit.Line.Capacity == 0)
+            return "A lift line needs a new segment ID, a travel time and a capacity.";
+        for (const auto reason : { BindingReason(scene, edit.Bottom), BindingReason(scene, edit.Top), BindingReason(scene, edit.Line) })
+        {
+            if (!reason.empty())
+                return reason;
+        }
+        return {};
+    }
+
+    std::string_view AddLiftLine(Scene& scene, const LiftLineEdit& edit)
+    {
+        if (const auto reason = CheckLiftLine(scene, edit); !reason.empty())
+            return reason;
+        auto& network = Ensure(scene);
+        network.State.Apply(edit.Bottom);
+        network.State.Apply(edit.Top);
+        network.State.ApplyLift(edit.Line);
+        ++network.Revision;
+        return {};
+    }
+
+    void RemoveLiftLine(Scene& scene, const LiftLineEdit& edit)
+    {
+        auto& network = Ensure(scene);
+        network.State.EraseSegment(edit.Line.Key);
+        network.State.m_Lifts.erase(edit.Line.Key);
+        for (const Id node : { edit.Bottom.Key, edit.Top.Key })
+        {
+            network.State.m_Nodes.erase(node);
+            network.State.m_Graph.Nodes.erase(node);
+        }
+        ++network.Revision;
+    }
+
     void RegisterNetwork(GameModuleRegistry& registry)
     {
         registry.SetSaveGameSerializer<KestrelPisteNetworkComponent>([](FArchive& archive, KestrelPisteNetworkComponent& network)

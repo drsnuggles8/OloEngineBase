@@ -124,7 +124,7 @@ Behaviour worth knowing:
 - Serialising builds also reduces the per-user `mspdbsrv` contention that stalls `/Zi` compilation
   across every worktree.
 - **A timing GPU claim holds other worktrees' builds off.** While the fleet ledger
-  (`fleet.py gpu claim --kind timing`, [task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it))
+  (`fleet.py gpu claim --on pc --kind timing`, [task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it))
   says another worktree holds the box for a timing run, the lock prints `waiting — a timing GPU
   claim by <slug> holds the box until ~HH:MM`, steps out of the queue (so the holder's own build
   can run) and rejoins at its original place when the claim ends. The wait does not count against

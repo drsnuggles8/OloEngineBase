@@ -219,7 +219,7 @@ namespace Kestrel::Tests
         using namespace PisteNetwork;
         SetupConstructionSite(*m_Scene);
         // A lift-kind record (#1990): the lift segment follows its lifecycle.
-        Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 60, 40 }, { 60, 120 } }, 1.0f));
+        Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 60, 40 }, { 60, 120 } }, kLiftCorridor));
 
         constexpr u64 object = 1;
         Apply(*m_Scene, kEditNode, Node{ 1, { 0, 0 }, NodeKind::LiftStation });

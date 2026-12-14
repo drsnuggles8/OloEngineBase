@@ -161,7 +161,7 @@ namespace Kestrel::Tests
         {
             const f32 x = 20.0f + 25.0f * static_cast<f32>(slot);
             const std::array<glm::vec2, 2> line{ glm::vec2{ x, 20.0f }, glm::vec2{ x, 20.0f + static_cast<f32>(length) } };
-            auto lift = C::ShapeAt(C::Kind::Lift, ContentRef::FromId(type), 0, line, 0.5f);
+            auto lift = C::ShapeAt(C::Kind::Lift, ContentRef::FromId(type), 0, line, kLiftCorridor);
             lift.QuotedCost = C::QuotePlacement(scene, lift).Cost;
             Apply(scene, C::kPlace, lift);
             const u64 object = C::Find(scene)->Records.Last().Id;
@@ -411,8 +411,14 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
         const auto month = Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, { kStartYear, 1 });
         EXPECT_EQ(month.Flow(Ledger::Account::Energy), Balance(*m_Scene, Ledger::Account::Energy)) << "January's own expense";
-        EXPECT_EQ(month.Capex, ContentInteger("kestrel.lift.t_bar", "BaseCost") + 800 * ContentInteger("kestrel.lift.t_bar", "CostPerMetre"))
-            << "the lift record's capex, BaseCost and 800 m of line; running cost is never capex";
+        // The engineering stands a tower every 80 m (the T-bar's longest span) on
+        // the flat parcel: nine between the stations (#1741).
+        const auto line = C::LiftLineOf(*m_Scene, LiftOf(*m_Scene, 40).ConstructionObject);
+        ASSERT_TRUE(line.has_value());
+        EXPECT_EQ(line->TowerCount(), 9u);
+        EXPECT_EQ(month.Capex, ContentInteger("kestrel.lift.t_bar", "BaseCost") + 800 * ContentInteger("kestrel.lift.t_bar", "CostPerMetre") +
+                                   9 * ContentInteger("kestrel.lift.t_bar", "CostPerTower"))
+            << "the lift record's capex, BaseCost, 800 m of line and its towers; running cost is never capex";
 
         // A whole day: the lift stops at 16:30 and costs nothing after.
         RunUntil(*m_Scene, At(23));
@@ -521,7 +527,7 @@ namespace Kestrel::Tests
         AddLine(*m_Scene, 86);
         ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(86, "kestrel.lift.rope_tow", object, 300), "Another lift already runs");
         const std::array<glm::vec2, 2> longer{ glm::vec2{ 20.0f, 20.0f }, glm::vec2{ 20.0f, 520.0f } };
-        auto replacement = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, longer, 0.5f);
+        auto replacement = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, longer, kLiftCorridor);
         replacement.Object = object;
         replacement.QuotedCost = C::QuotePlacement(*m_Scene, replacement).Cost;
         ExpectRefused(*m_Scene, C::kModify, replacement, "A lift runs on this construction");

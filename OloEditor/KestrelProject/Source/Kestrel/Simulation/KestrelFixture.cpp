@@ -231,6 +231,8 @@ namespace Kestrel
         // ── The lift fixture (#1743, AUD-21 scale evidence) ─────────────────
 
         constexpr u32 kMaxFixtureLifts = 96;
+        // Every lift type's corridor fits in it (CorridorHalfWidthMetres, #1741).
+        constexpr f32 kFixtureLiftCorridor = 3.5f;
         constexpr u64 kLiftSegmentBase = 1'000;
         // Every 1950-65 lift type, in the order the fixture's lifts cycle through.
         constexpr std::array<std::string_view, 4> kFixtureLiftTypes = { "kestrel.lift.rope_tow", "kestrel.lift.t_bar",
@@ -307,7 +309,7 @@ namespace Kestrel
                 const f32 lineX = 20.0f + 12.0f * static_cast<f32>(i);
                 const std::array<glm::vec2, 2> line{ glm::vec2{ lineX, 20.0f }, glm::vec2{ lineX, 20.0f + static_cast<f32>(FixtureLiftLength(i)) } };
                 auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(kFixtureLiftTypes[i % kFixtureLiftTypes.size()]),
-                                                          0, line, 0.5f);
+                                                          0, line, kFixtureLiftCorridor);
                 construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
                 ApplyNetworkEdit(scene, Construction::kPlace, construction);
                 objects.Add(Construction::Find(scene)->Records.Last().Id);
@@ -498,7 +500,7 @@ namespace Kestrel
                 const f32 x = 20.0f + 12.0f * static_cast<f32>(i % kGuestLinesPerRow);
                 const f32 z = 20.0f + 850.0f * static_cast<f32>(i / kGuestLinesPerRow);
                 const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + static_cast<f32>(liftLength(i)) } };
-                auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, 0.5f);
+                auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, kFixtureLiftCorridor);
                 construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
                 ApplyNetworkEdit(scene, Construction::kPlace, construction);
                 objects.Add(Construction::Find(scene)->Records.Last().Id);
@@ -506,10 +508,12 @@ namespace Kestrel
             }
 
             // Optional control for #1746. Keep the #1745 ladder unchanged,
-            // then repeat with lunch near the first lift, at the same load.
+            // then repeat with lunch near the first lift, at the same load. The
+            // 20 x 16 m restaurant ends at z = 16, clear of the lifts' corridors
+            // (kFixtureLiftCorridor past their stations at z = 20).
             if (config.contains("restaurant") && ReadUnsigned(config, "restaurant", 0, 1))
             {
-                auto restaurant = Construction::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 40.0f, 10.0f);
+                auto restaurant = Construction::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 40.0f, 8.0f);
                 restaurant.QuotedCost = Construction::QuotePlacement(scene, restaurant).Cost;
                 ApplyNetworkEdit(scene, Construction::kPlace, restaurant);
                 objects.Add(Construction::Find(scene)->Records.Last().Id);

@@ -150,12 +150,15 @@ namespace Kestrel
             Require(Array.Exists(rows, r => r.Selected && r.Id == "building.4"), "the selected tool is marked in the menu");
             Require(BuildMenuModel.Buildings(catalog, null)[0].Reason == "Funds unavailable", "unknown funds are said, not guessed");
 
-            var lifts = new[] { new LiftOffer("lift.t_bar", "T-bar", 800_000, 2_000), new LiftOffer("lift.chair", "Chairlift", 2_000_000, 6_000) };
+            var lifts = new[] { new LiftOffer("lift.t_bar", "T-bar", 800_000, 2_000, 60_000), new LiftOffer("lift.chair", "Chairlift", 2_000_000, 6_000, 150_000) };
             locks.Locked = "lift.chair";
-            BuildMenuRow[] liftRows = BuildMenuModel.Lifts(lifts, locks);
-            Require(liftRows.Length == 1 && liftRows[0].Detail == "8,000 + 20/m" && !liftRows[0].Enabled &&
-                    liftRows[0].Reason == BuildMenuModel.LiftToolMissing,
-                    "lifts are listed with their price and say why they cannot be chosen yet; a locked one is hidden");
+            BuildMenuRow[] liftRows = BuildMenuModel.Lifts(lifts, locks, 1_000_000, "lift.t_bar");
+            Require(liftRows.Length == 1 && liftRows[0].Detail == "8,000 + 20/m + 600/tower" && liftRows[0].Enabled && liftRows[0].Selected &&
+                        liftRows[0].Reason == null,
+                    "a lift type is listed with its price per metre and per tower and can be chosen; a locked one is hidden");
+            liftRows = BuildMenuModel.Lifts(lifts, locks, 500_000);
+            Require(!liftRows[0].Enabled && liftRows[0].Reason == "Needs 8,000, funds 5,000" && !liftRows[0].Selected,
+                    $"a lift type the funds cannot start is greyed out with the reason: {liftRows[0].Reason}");
         }
 
         private sealed class FakeOverlaySource : IMapOverlaySource
@@ -410,6 +413,74 @@ namespace Kestrel
                     bare.Reason ?? "a placement that leaves its grading out was accepted");
             CommandReceipt receipt = ConstructionCommands.Place(hut, site, uses);
             Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "placement was not queued");
+        }
+
+        // The lift tool (#1741) on the module test's flat parcel with every 1950s lift
+        // researched: the native quote prices and engineers a T-bar line and refuses one
+        // that leaves the parcel, the preview's supports are readable for the stand-in
+        // drawing, and two clicks submit Kestrel.BuildLift. The module builds it at the
+        // next command point; the tool writes no state.
+        public static void SubmitLift()
+        {
+            var tool = new LiftTool(new ResearchAvailability());
+            Require(Array.Exists(tool.Types, type => type.Id == "kestrel.lift.rope_tow") && tool.Types[0].Id == "kestrel.lift.rope_tow",
+                    "the lift tool offers the researched lift types, cheapest first");
+            Require(tool.Select("kestrel.lift.t_bar") && tool.IsActive, "the T-bar can be selected");
+            ulong tBar = tool.Selected.Reference;
+
+            string refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 220, 0, 0, 0, 0, 0, 0, out long cost, out float halfWidth,
+                                                                     out float length, out float rise, out int capacity, out int towers,
+                                                                     out float least, out int kind, out _, out _);
+            Require(refusal == null, refusal ?? "");
+            Require(cost > 0 && Math.Abs(length - 200) < 0.01f && Math.Abs(rise) < 0.01f && towers == 2 && capacity > 0 && kind == 0 &&
+                        halfWidth >= 3 && least >= 4,
+                    $"the native quote engineers the T-bar: {length} m, {towers} towers, {capacity}/h, {least} m clearance, cost {cost}");
+            int supports = 0;
+            while (InternalCalls.Construction_GetLiftPreviewSupport(supports, out Vector3 pivot, out float height, out float heading))
+            {
+                Require(Math.Abs(pivot.X - 60) < 0.01f && height > 0 && Math.Abs(heading) < 0.001f, "a preview support stands on the line, facing up it");
+                ++supports;
+            }
+            Require(supports == towers + 2, "the preview lists both stations and every tower");
+
+            refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 400, 0, 0, 0, 0, 0, 0, out _, out _, out _, out _, out _, out _,
+                                                              out _, out _, out _, out _);
+            Require(refusal != null && refusal.Contains("leaves the construction parcel"), refusal ?? "a line off the parcel was accepted");
+
+            // Two clicks: the bottom station, then the top station, which builds. A click on a line the
+            // module refuses sends nothing and says why, with the refusal's kind.
+            Vector3 origin = ConstructionCommands.WorldOrigin;
+            tool.Update(new Vector3(60, 0, 20), origin, true, false, false, out CommandReceipt? none, out _);
+            Require(!none.HasValue, "the first click places the bottom station only");
+
+            // Fine-tuning: Shift+click fixes the top, Shift+clicks pin towers, Backspace takes back the
+            // latest pin first (not the farthest), then the fixed top.
+            tool.Update(new Vector3(60, 0, 220), origin, true, true, false, out _, out _);
+            tool.Update(new Vector3(60, 0, 140), origin, true, true, false, out _, out _); // 120 m along
+            tool.Update(new Vector3(60, 0, 70), origin, true, true, false, out _, out _);  // 50 m along
+            Require(tool.Pins.Count == 2 && Math.Abs(tool.Pins[0] - 50) < 0.01f && Math.Abs(tool.Pins[1] - 120) < 0.01f,
+                    "pins are kept in order along the line");
+            tool.StepBack();
+            Require(tool.Pins.Count == 1 && Math.Abs(tool.Pins[0] - 120) < 0.01f, "Backspace takes back the latest pin, the one at 50 m");
+            tool.StepBack();
+            tool.StepBack(); // the fixed top station
+            Require(tool.Pins.Count == 0, "both pins are taken back");
+
+            // The preview comes back after the cursor leaves the terrain and returns to the same point.
+            tool.Update(new Vector3(60, 0, 220), origin, false, false, false, out _, out _);
+            Require(tool.PreviewBoxes > 0, "the preview draws the line");
+            tool.Update(null, origin, false, false, false, out _, out _);
+            Require(tool.PreviewBoxes == 0, "off the terrain the preview is hidden");
+            tool.Update(new Vector3(60, 0, 220), origin, false, false, false, out _, out _);
+            Require(tool.PreviewBoxes > 0, "back on the same point, the preview is drawn again at once");
+            string invalid = tool.Update(new Vector3(60, 0, 400), origin, true, false, false, out CommandReceipt? refused, out _);
+            Require(!refused.HasValue && invalid.Contains("Land: The footprint leaves the construction parcel"),
+                    $"a click on an invalid line submits nothing and shows the reason: {invalid}");
+            string status = tool.Update(new Vector3(60, 0, 220), origin, true, false, false, out CommandReceipt? receipt, out string completion);
+            Require(receipt.HasValue && receipt.Value.Accepted && GameCommands.GetStatus(receipt.Value.Id) == CommandStatus.Queued,
+                    receipt.HasValue ? receipt.Value.Reason ?? status : status);
+            Require(completion != null && completion.StartsWith("T-bar built"), completion ?? "no completion message");
+            tool.Cancel();
         }
 
         public static void CheckHut()
