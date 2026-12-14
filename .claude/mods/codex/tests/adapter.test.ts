@@ -790,6 +790,30 @@ test('a run recorded on a log an earlier call may still be writing is unknown to
   assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [true, 'unknown']])
 })
 
+test('a queued run is seen by every later run on its log: missing log, and after it was cleared', async () => {
+  const { top, deps } = setup()
+  const run = (filter: string, id: string) => preToolUse({ ...bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=${filter} > run.log 2>&1`), tool_use_id: id }, deps)
+  // run.log does not exist yet: B is recorded and queued, then C and D.
+  await run('B.*', 'b')
+  await run('C.*', 'c')
+  await run('D.*', 'd')
+  // B writes later: neither C nor D may take its output.
+  writeFileSync(join(top, 'run.log'), PASSED_LOG)
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [true, 'unknown'], [true, 'unknown']])
+  // Once a run has written the log, the next run on it is recorded normally.
+  await run('E.*', 'e')
+  assert.deepEqual(ledgerRuns(deps).at(-1)?.logPath, abs(top, 'run.log'))
+})
+
+test('a run is frozen when a later run names its log by another spelling', async () => {
+  const { top, deps } = setup()
+  mkdirSync(join(top, 'sub'))
+  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=A.* > run.log 2>&1'), tool_use_id: 'a' }, deps)
+  writeFileSync(join(top, 'run.log'), PASSED_LOG) // A ran
+  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=B.* > sub/../run.log 2>&1'), tool_use_id: 'b' }, deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath, r.captured?.state ?? null]), [[null, 'passed'], [abs(top, 'run.log'), null]])
+})
+
 test('several unlogged runs in one call do not share its output', async () => {
   const { top, deps } = setup()
   const command = 'OloEngine-Tests.exe --gtest_filter=A.* ; OloEngine-Tests.exe --gtest_filter=B.*'

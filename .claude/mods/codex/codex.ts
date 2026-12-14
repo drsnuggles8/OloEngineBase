@@ -349,14 +349,16 @@ function logState(path: string): LogState {
 }
 
 /** A run recorded at PreToolUse whose log is exactly as it was then (same mtime and size): it has not run. */
+/** The pending pipeline's log is exactly as it was when it was recorded: still missing, or the same mtime and size. */
+function unchanged(p: PendingRun, stateOf: (path: string) => LogState): boolean {
+  const now = stateOf(p.log)
+  return p.before === null ? now === null : now !== null && now.mtimeMs === p.before.mtimeMs && now.size === p.before.size
+}
+
 function notStarted(runId: string, pending: Readonly<Record<string, PendingRun>>, stateOf: (path: string) => LogState): boolean {
   const base = PRE_RUN.exec(runId)?.[1]
   const p = base === undefined ? undefined : pending[base]
-  if (p === undefined || p.before === null) {
-    return false
-  }
-  const now = stateOf(p.log)
-  return now !== null && now.mtimeMs === p.before.mtimeMs && now.size === p.before.size
+  return p !== undefined && unchanged(p, stateOf)
 }
 
 const SHARED_LOG = {
@@ -475,7 +477,10 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
             // earlier pipeline of this call that this run only appends after keeps its log.
             const stale = (r: EvidenceLedger['runs'][number]) =>
               r.logPath !== null && samePath(r.logPath, run.log) && (mine(r.id) ? truncates : notStarted(r.id, pending, logState))
-            shared = ledger.runs.some(r => stale(r) && !mine(r.id))
+            // From the pending record, not the ledger: an earlier run already cleared (no log path)
+            // may be queued all the same. Any other call's pipeline on this log whose log is still
+            // exactly as it was then has not written it yet.
+            shared = Object.entries(pending).some(([base, p]) => !bases.includes(base) && samePath(p.log, run.log) && unchanged(p, logState))
             if (ledger.runs.some(stale)) {
               await $.store.set(key, { ...ledger, runs: ledger.runs.map(r => (stale(r) ? { ...r, logPath: null, captured: NOT_STARTED } : r)) })
             }
