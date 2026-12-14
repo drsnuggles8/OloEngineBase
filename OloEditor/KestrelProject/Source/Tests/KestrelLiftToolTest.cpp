@@ -1012,6 +1012,46 @@ namespace Kestrel::Tests
     }
 #endif
 
+    TEST_F(KestrelLiftTool, NamedTrailJoinsTwoBuiltStationsAndReleasesBothOnUndo)
+    {
+        StartSite(*m_Scene, false);
+        const auto first = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 20 }, { 60, 105 }, { 60, 120 } }));
+        const auto second = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 196, 120 }, { 196, 220 } }));
+        ASSERT_TRUE(first.Record && second.Record);
+        const auto before = Cash(*m_Scene);
+        N::TrailCommand trail;
+        trail.Work = ContentRef::FromId("kestrel.work.trail");
+        trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
+        trail.Count = 2;
+        trail.Points = { N::Point{ 6000, 12000 }, { 19600, 12000 } };
+        trail.WidthsCm = { 600, 800 };
+        trail.Name[0] = 'A';
+        trail.From = first.Top;
+        trail.To = second.Bottom;
+
+        // Joining a station does not license a 40 m wide piste to cover
+        // the pinned tower just 15 m away from that station.
+        auto wide = trail;
+        wide.WidthsCm[0] = 4000;
+        const auto denied = C::GetTrailPreview(*m_Scene, wide);
+        EXPECT_FALSE(denied.Verdict.Accepted);
+        EXPECT_NE(denied.Verdict.Reason.find("tower"), std::string::npos) << denied.Verdict.Reason;
+        const auto quote = C::GetTrailPreview(*m_Scene, trail);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        trail.QuotedCost = quote.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, N::kBuildTrail, trail));
+        ASSERT_EQ(N::Find(*m_Scene)->GetNodes().size(), 4u);
+        EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(first.Top).Outgoing.size(), 1u);
+        EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(second.Bottom).Incoming.size(), 1u);
+        ExpectRefusal(*m_Scene, C::kUndo, first.Record, "joined");
+        ExpectRefusal(*m_Scene, C::kUndo, second.Record, "joined");
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_EQ(Cash(*m_Scene), before);
+        EXPECT_EQ(N::Find(*m_Scene)->GetNodes().size(), 4u);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ second.Record }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ first.Record }));
+    }
+
     TEST_F(KestrelLiftTool, RebuiltStationWinsTheSnapOverAnUndoneLift)
     {
         StartSite(*m_Scene, false);

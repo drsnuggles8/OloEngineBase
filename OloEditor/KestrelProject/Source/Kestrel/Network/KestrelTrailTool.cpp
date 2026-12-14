@@ -168,7 +168,19 @@ namespace Kestrel::PisteNetwork
                 const bool starts = i == 1 && LeavesStation(*network, *builtLift, design.From, points[0], points[1]);
                 const bool ends = i + 1 == n && LeavesStation(*network, *builtLift, design.To, points[i], points[i - 1]);
                 if (starts || ends)
+                {
+                    // The lines diverge from their shared endpoint. Only that
+                    // station may stand in the departure corridor.
+                    const auto& line = *lift.Line;
+                    const auto joined = starts ? span.Bottom : span.Top;
+                    const auto opposite = glm::length(joined - line.Bottom) < 0.02 ? line.Top : line.Bottom;
+                    if (LiftLine::DistanceToLine(span, opposite) < band + LiftLine::SweptHalfWidth(*lift.Type, lift.HalfWidth))
+                        return "The trail would also cover the opposite lift station.";
+                    for (i32 j = 1; j + 1 < line.Supports.Num(); ++j)
+                        if (LiftLine::DistanceToLine(span, line.PointAt(line.Supports[j].Distance)) < band)
+                            return "A lift tower stands inside the trail leaving the station.";
                     continue;
+                }
             }
             const LiftLine::CrossingLine path{ &span, &skiers, band, true };
             if (auto refusal = LiftLine::CheckCrossing(lift, path, design.Name.ToView(), ground, cells))
