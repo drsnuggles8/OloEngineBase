@@ -31,7 +31,10 @@ try {
     try {
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { tool_name?: string; tool_input?: { command?: unknown } }
       const command = input.tool_input?.command
-      const text = typeof command === 'string' ? command : Array.isArray(command) ? command.map(String).join(' ') : ''
+      // Quoted per word as codex.ts's commandOf does (a copy: codex.ts is what failed to load), so an
+      // argv element can never read as a trailing approval comment.
+      const quote = (w: string) => (/^[\w@%+=:,./\\-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)
+      const text = typeof command === 'string' ? command : Array.isArray(command) ? command.map(w => quote(String(w))).join(' ') : ''
       if (input.tool_name === 'Bash' && text.length > 0) {
         const { formatRefusal, refusals } = await import('../olo-command-guards/hooks/guards.ts')
         const refused = refusals(text)

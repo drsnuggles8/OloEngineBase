@@ -57,14 +57,31 @@ export type MergeResult = {
   outdated: Entry[]
   /** Other olo adapter commands already in the file (an older path): left alone, reported. */
   stale: { event: string; command: string }[]
+  /** Our hook sits in a group with someone else's hooks and its matcher differs: left alone, reported. */
+  shared: Entry[]
+}
+
+/** JSON with object keys sorted, so a file another tool rewrote in a different key order still compares equal. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonical).join(',')}]`
+  }
+  if (typeof value === 'object' && value !== null) {
+    return `{${Object.keys(value)
+      .sort()
+      .map(k => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`)
+      .join(',')}}`
+  }
+  return JSON.stringify(value)
 }
 
 const ADAPTER_COMMAND = /[\\/]\.claude[\\/]mods[\\/]codex[\\/]adapter\.mts"?\s/
 
 /**
  * Appends each entry whose command is not in its event yet. An entry of ours whose command is
- * there but whose definition differs (an older matcher or timeout) is replaced where it stands,
- * so no other entry moves. Never touches anyone else's entries.
+ * there but whose definition differs (an older matcher or timeout) is updated where it stands, so
+ * no other entry moves: only our hook object, and the matcher only when the group holds nothing
+ * else. Never touches anyone else's hooks.
  */
 export function mergeHooks(existing: HooksFile, entries: readonly Entry[]): MergeResult {
   const file: HooksFile = structuredClone(existing)
@@ -72,6 +89,7 @@ export function mergeHooks(existing: HooksFile, entries: readonly Entry[]): Merg
   const added: Entry[] = []
   const present: Entry[] = []
   const outdated: Entry[] = []
+  const shared: Entry[] = []
   const stale: MergeResult['stale'] = []
   const ours = new Set(entries.flatMap(e => e.group.hooks.map(h => h.command)))
   for (const [event, groups] of Object.entries(hooks)) {
@@ -86,18 +104,30 @@ export function mergeHooks(existing: HooksFile, entries: readonly Entry[]): Merg
   for (const entry of entries) {
     const groups = (hooks[entry.event] ??= [])
     const commands = entry.group.hooks.map(h => h.command)
-    const at = groups.findIndex(g => (g.hooks ?? []).some(h => commands.includes(h.command)))
-    if (at < 0) {
+    const group = groups.find(g => (g.hooks ?? []).some(h => commands.includes(h.command)))
+    if (group === undefined) {
       groups.push(structuredClone(entry.group))
       added.push(entry)
-    } else if (JSON.stringify(groups[at]) === JSON.stringify(entry.group)) {
+      continue
+    }
+    const ours = entry.group.hooks[0]
+    const index = group.hooks.findIndex(h => commands.includes(h.command))
+    const sameHook = canonical(group.hooks[index]) === canonical(ours)
+    const sameMatcher = (group.matcher ?? '') === (entry.group.matcher ?? '')
+    const alone = group.hooks.length === 1
+    if (sameHook && sameMatcher) {
       present.push(entry)
+    } else if (!sameMatcher && !alone) {
+      shared.push(entry)
     } else {
-      groups[at] = structuredClone(entry.group)
+      group.hooks[index] = structuredClone(ours as Handler)
+      if (alone && entry.group.matcher !== undefined) {
+        group.matcher = entry.group.matcher
+      }
       outdated.push(entry)
     }
   }
-  return { file, added, present, outdated, stale }
+  return { file, added, present, outdated, stale, shared }
 }
 
 function codexHome(): string {
@@ -151,12 +181,15 @@ function run(args: readonly string[]): number {
   const entries = adapterEntries(adapter)
   const result = mergeHooks(existing, entries)
 
+  for (const e of result.shared) {
+    console.log(`Note: the olo ${e.event} hook in ${hooksPath} shares a group with other hooks under a different matcher; it was left alone. Give it its own group with matcher ${e.group.matcher}.`)
+  }
   for (const s of result.stale) {
     console.log(`Note: ${hooksPath} also has an older olo adapter hook (${s.event}): ${s.command}. It was left alone; remove it by hand if that path is gone.`)
   }
   if (check) {
     const missing = result.added.map(e => e.event)
-    const old = result.outdated.map(e => e.event)
+    const old = [...result.outdated, ...result.shared].map(e => e.event)
     if (missing.length === 0 && old.length === 0) {
       console.log(`All ${entries.length} olo adapter hooks are in ${hooksPath}.`)
       return 0

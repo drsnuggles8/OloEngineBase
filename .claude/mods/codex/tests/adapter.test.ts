@@ -8,15 +8,15 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
-import { buildLockFallback, commandOf, type Deps, guidesNamed, type HookInput, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
-import { FileStore, type RunOptions, type RunResult } from '../engine.ts'
+import { buildLockFallback, commandOf, type Deps, forgetUnstartedRuns, guidesNamed, type HookInput, isLoggedRun, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
+import { FileStore, type RunOptions, type RunResult, takeOver } from '../engine.ts'
 import { adapterEntries, type HooksFile, mergeHooks } from '../install.mts'
 import { parsePatch } from '../patch.ts'
 
@@ -263,8 +263,27 @@ test('an argv element cannot smuggle in an approval marker', async () => {
 test('an MCP result counts as a success only in its CallToolResult shape', () => {
   assert.equal(mcpFailed({ content: [{ type: 'image' }] }), false)
   assert.equal(mcpFailed({ content: [], isError: true }), true)
-  assert.equal(mcpFailed('{"content":[]}'), true)
+  assert.equal(mcpFailed({ content: [], is_error: true }), true)
+  // Tolerated spellings of the same result: JSON text, a serialised Rust Result.
+  assert.equal(mcpFailed('{"content":[{"type":"image"}]}'), false)
+  assert.equal(mcpFailed({ Ok: { content: [] } }), false)
   assert.equal(mcpFailed({ Err: 'editor not running' }), true)
+  assert.equal(mcpFailed('editor not running'), true)
+})
+
+test('a run is logged only when its own pipeline carries the redirect', () => {
+  assert.equal(isLoggedRun('OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), true)
+  assert.equal(isLoggedRun('OloEngine-Tests.exe --gtest_filter=X.* 2>&1 | tee run.log'), true)
+  assert.equal(isLoggedRun('cmake --build build-cached --target OloEngine-Tests ; git log -1 > head.txt'), false)
+})
+
+test('an argv-form logged run records its log path without the quotes', async () => {
+  const { top, deps } = setup()
+  const log = join(top, 'run.log').replace(/\\/g, '/')
+  const input = { ...bash(top, ''), tool_input: { command: ['bash', '-lc', `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > ${log}`] } }
+  assert.equal(await preToolUse(input, deps), undefined)
+  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { runs: { logPath: string | null }[] }>
+  assert.deepEqual(Object.values(store)[0]?.runs.map(r => r.logPath), [log])
 })
 
 test('an argv-array command reaches the settings guards as the string the mods saw', async () => {
@@ -301,6 +320,20 @@ test("olo-command-guards takes no lock unless it writes, so a stuck lock never d
   assert.equal(await preToolUse(bash(top, 'git status'), deps), undefined)
   // The full, branch-aware refusal, not the fallback's.
   assert.equal(denial(await preToolUse(bash(top, 'git push'), deps)), formatRefusal(refusals('git push', 'feature/thing')))
+})
+
+test('taking over a stale lock never removes a fresh one taken in between', () => {
+  const { base } = setup()
+  const lockDir = join(base, 'state', 'm.json.lock')
+  mkdirSync(lockDir, { recursive: true })
+  // Another process already replaced the stale lock with its own, live one.
+  writeFileSync(join(lockDir, 'owner'), `${process.pid}-fresh`)
+  takeOver(lockDir, '999999-stale', 'me')
+  assert.equal(readFileSync(join(lockDir, 'owner'), 'utf8'), `${process.pid}-fresh`)
+  // The stale one itself is removed.
+  writeFileSync(join(lockDir, 'owner'), '999999-stale')
+  takeOver(lockDir, '999999-stale', 'me')
+  assert.equal(existsSync(lockDir), false)
 })
 
 test('a lock is released only by its owner', async () => {
@@ -439,7 +472,8 @@ test("gh pr create on a renderer branch: Codex's PR body names the PNG it looked
 })
 
 test('a run redirected to a log is recorded before it runs and judged from the log', async () => {
-  const { top, deps } = setup()
+  const { top, deps } = setup({ respond: argv => (argv.join(' ') === 'git diff --name-only origin/master...HEAD' ? ok('OloEngine/src/X.cpp\n') : undefined) })
+  deps.now = Date.now // compared with real file mtimes
   const log = join(top, 'run.log').replace(/\\/g, '/')
   const command = `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > ${log} 2>&1`
   // PreToolUse: Codex may never send a PostToolUse for it (it outlasts exec_command's yield).
@@ -452,6 +486,27 @@ test('a run redirected to a log is recorded before it runs and judged from the l
   // At PR time the run is judged from what the log now says.
   writeFileSync(log, '[==========] Running 1 test from 1 test suite.\n[ RUN      ] X.Y\n[       OK ] X.Y (1 ms)\n[==========] 1 test from 1 test suite ran. (1 ms total)\n[  PASSED  ] 1 test.\n')
   assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)), undefined)
+})
+
+test('a logged run that never started is not judged from the older run its log holds', async () => {
+  const { top, deps } = setup({ respond: argv => (argv.join(' ') === 'git diff --name-only origin/master...HEAD' ? ok('OloEngine/src/X.cpp\n') : undefined) })
+  deps.now = Date.now // compared with real file mtimes
+  const log = join(top, 'run.log').replace(/\\/g, '/')
+  writeFileSync(log, '[==========] Running 1 test from 1 test suite.\n[ RUN      ] X.Y\n[       OK ] X.Y (1 ms)\n[==========] 1 test from 1 test suite ran. (1 ms total)\n[  PASSED  ] 1 test.\n')
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  utimesSync(log, yesterday, yesterday)
+  // Recorded at PreToolUse, then never run (declined, or refused by a later hook).
+  await preToolUse(bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > ${log} 2>&1`), deps)
+  assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)) ?? '', /no recorded build or test run has a known outcome/)
+})
+
+test('forgetUnstartedRuns keeps a run whose log was written after it was recorded', () => {
+  const run = { id: 'a', at: 10_000, kind: 'test' as const, command: 'x', config: 'Debug', scope: 'X.*', logPath: 'run.log', captured: null }
+  const kept = forgetUnstartedRuns({ runs: [run], visuals: [] }, () => 10_500)
+  assert.equal(kept.runs[0], run)
+  const forgotten = forgetUnstartedRuns({ runs: [run], visuals: [] }, () => 1_000)
+  assert.equal(forgotten.runs[0]?.logPath, null)
+  assert.equal(forgotten.runs[0]?.captured?.state, 'unknown')
 })
 
 test('a known trap in the output gets its recorded fix', async () => {
@@ -519,6 +574,11 @@ test('an adapter that cannot load still refuses with the pure command rules', ()
   const run = (command: string) =>
     spawnSync(process.execPath, [join(mods, 'codex', 'adapter.mts'), 'pre-tool-use'], { input: JSON.stringify(bash(top, command)), encoding: 'utf8' })
   const refused = run('git push --force origin feature/thing')
+  const smuggled = spawnSync(process.execPath, [join(mods, 'codex', 'adapter.mts'), 'pre-tool-use'], {
+    input: JSON.stringify({ ...bash(top, ''), tool_input: { command: ['bash', '-lc', 'git push --force origin master', '# OLO_USER_APPROVED'] } }),
+    encoding: 'utf8',
+  })
+  assert.match(denial(JSON.parse(smuggled.stdout)) ?? '', /force push is gated/)
   assert.equal(refused.status, 0, refused.stderr)
   assert.match(denial(JSON.parse(refused.stdout)) ?? '', /force push is gated[\s\S]*could not load/)
   assert.match(contextOf(JSON.parse(run('git status').stdout)) ?? '', /could not load/)
@@ -559,6 +619,20 @@ test("the installer replaces its own outdated entry where it stands, and --check
   assert.deepEqual(result.outdated.map(e => e.event), ['PostToolUse'])
   assert.equal(result.added.length, 0)
   assert.deepEqual(result.file, current)
+})
+
+test("the installer never removes someone else's hook from a group it shares, and ignores key order", () => {
+  const entries = adapterEntries('C:/repos/Base/.claude/mods/codex/adapter.mts')
+  const ours = entries[1]?.group.hooks[0]
+  assert.ok(ours)
+  const userHook = { type: 'command' as const, command: 'python mine.py' }
+  const sharedFile: HooksFile = { hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [ours, userHook] }] } }
+  const shared = mergeHooks(sharedFile, entries.slice(1, 2))
+  assert.deepEqual(shared.shared.map(e => e.event), ['PostToolUse'])
+  assert.deepEqual(shared.file.hooks?.PostToolUse?.[0]?.hooks[1], userHook)
+  // The same definition with its keys in another order is present, not outdated.
+  const reordered: HooksFile = { hooks: { PostToolUse: [{ hooks: [{ timeout: ours.timeout, command: ours.command, type: 'command' }], matcher: entries[1]?.group.matcher }] } }
+  assert.deepEqual(mergeHooks(reordered, entries.slice(1, 2)).present.length, 1)
 })
 
 test('the installer is idempotent and reports an older adapter path instead of touching it', () => {

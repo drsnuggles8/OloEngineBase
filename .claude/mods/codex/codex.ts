@@ -18,7 +18,9 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { fallbackVerdict, guardCommand } from '../olo-command-guards/hooks/register.ts'
-import { parseInvocations, redirectTarget } from '../olo-evidence/hooks/ledger.ts'
+import type { EvidenceLedger } from '../olo-evidence/types'
+import { parseInvocations, prStatement, redirectTarget } from '../olo-evidence/hooks/ledger.ts'
+import { splitStatements } from '../olo-evidence/hooks/shell.ts'
 import { afterCall, beforeCall } from '../olo-evidence/hooks/register.ts'
 import { formatTraps, matchTraps, type Trap } from '../olo-known-traps/hooks/traps.ts'
 import { REPEAT_WINDOW_MS as TRAP_WINDOW_MS } from '../olo-known-traps/hooks/register.ts'
@@ -219,7 +221,71 @@ export function buildLockFallback(command: string): string | undefined {
 
 /** A build or test run whose output goes to a log file: recorded before it runs, judged from the log. */
 export function isLoggedRun(command: string): boolean {
-  return parseInvocations(command).length > 0 && redirectTarget(command) !== null
+  return pipelines(command).some(p => parseInvocations(p).length > 0 && redirectTarget(p) !== null)
+}
+
+/** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
+function pipelines(command: string): string[] {
+  const out: string[] = []
+  for (const s of splitStatements(command)) {
+    if (s.separator === '|' && out.length > 0) {
+      out[out.length - 1] += ` | ${s.text}`
+    } else {
+      out.push(s.text)
+    }
+  }
+  return out
+}
+
+const MTIME_SLACK_MS = 2000
+
+/**
+ * In Codex a run with a log path was recorded at PreToolUse, before it started (see
+ * `isLoggedRun`). If its log was not written after that, the run never started: a later guard,
+ * the sandbox or an approval prompt stopped it. Such a run must not be judged from the older run
+ * that log still holds, so it is marked unknown. Runs whose log is gone are left alone; the gate
+ * already finds them unknown.
+ */
+export function forgetUnstartedRuns(ledger: EvidenceLedger, mtimeOf: (logPath: string) => number | undefined): EvidenceLedger {
+  return {
+    ...ledger,
+    runs: ledger.runs.map(run => {
+      const mtime = run.logPath === null ? undefined : mtimeOf(run.logPath)
+      if (mtime === undefined || mtime >= run.at - MTIME_SLACK_MS) {
+        return run
+      }
+      return {
+        ...run,
+        logPath: null,
+        captured: { state: 'unknown', detail: 'its log was not written after the run was recorded, so it never started', failed: [], ran: 0, skipped: 0 },
+      }
+    }),
+  }
+}
+
+/** Applies `forgetUnstartedRuns` to every branch ledger in olo-evidence's store, before the PR gate reads one. */
+async function forgetUnstartedRunsIn(deps: Deps, cwd: string): Promise<void> {
+  const mtimeOf = (logPath: string) => {
+    try {
+      return statSync(isAbsolute(logPath) ? logPath : resolve(cwd, logPath)).mtimeMs
+    } catch {
+      return undefined
+    }
+  }
+  const store = storeFor(deps, 'olo-evidence')
+  try {
+    for (const key of (await store.keys()).filter(k => k.startsWith('ledger:'))) {
+      const ledger = (await store.get(key)) as EvidenceLedger | undefined
+      if (ledger !== undefined && Array.isArray(ledger.runs)) {
+        const after = forgetUnstartedRuns(ledger, mtimeOf)
+        if (after.runs.some((run, i) => run !== ledger.runs[i])) {
+          await store.set(key, after)
+        }
+      }
+    }
+  } finally {
+    store.release()
+  }
 }
 
 /** Codex fires no hook for its image viewer (`view_image`), so olo-evidence cannot see a PNG it looked at. */
@@ -284,6 +350,9 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
   // olo-evidence's PR gate. As in Claude Code, a command another guard refused never reaches it.
   if (denials.length === 0) {
     try {
+      if (prStatement(command) !== undefined) {
+        await forgetUnstartedRunsIn(deps, cwd)
+      }
       const refusal = await withMod(deps, 'olo-evidence', cwd, $ => beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE), { eager: true })
       if (refusal !== undefined) {
         denials.push(refusal)
@@ -480,10 +549,23 @@ async function throttled<T extends { id: string }>(deps: Deps, mod: string, inpu
  * `{ content: [...], isError?: bool }`. Anything else is not a result, so not a success.
  */
 export function mcpFailed(response: unknown): boolean {
-  if (typeof response !== 'object' || response === null || !Array.isArray((response as { content?: unknown }).content)) {
+  let r = response
+  if (typeof r === 'string') {
+    // Tolerate a result sent as JSON text, as Codex sends a shell call's output.
+    try {
+      r = JSON.parse(r) as unknown
+    } catch {
+      return true
+    }
+  }
+  if (typeof r === 'object' && r !== null && 'Ok' in r) {
+    r = (r as { Ok: unknown }).Ok // a serialised Rust Result; `Err` falls through as a failure
+  }
+  if (typeof r !== 'object' || r === null || !Array.isArray((r as { content?: unknown }).content)) {
     return true
   }
-  return (response as { isError?: unknown }).isError === true
+  const flags = r as { isError?: unknown; is_error?: unknown }
+  return flags.isError === true || flags.is_error === true
 }
 
 export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {

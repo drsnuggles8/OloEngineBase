@@ -88,14 +88,46 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
 const LOCK_WAIT_MS = 20_000
 const LOCK_STALE_MS = 5 * 60_000
 
-/** The lock's owner process (from its token `<pid>-<random>`) no longer runs. */
-function ownerGone(lockDir: string): boolean {
-  let pid: number
+/** The lock's owner token, or undefined while the lock is being taken (no owner file yet). */
+function ownerOf(lockDir: string): string | undefined {
   try {
-    pid = Number.parseInt(readFileSync(join(lockDir, 'owner'), 'utf8').split('-')[0] ?? '', 10)
+    return readFileSync(join(lockDir, 'owner'), 'utf8')
   } catch {
+    return undefined
+  }
+}
+
+/**
+ * Removes a stale lock without removing a fresh one: the directory is first renamed to a name
+ * only this process uses (a rename is atomic, so of two processes taking it over only one moves
+ * it), and if the lock it moved is not the stale one it judged (another process took it over in
+ * between), it is put back.
+ */
+export function takeOver(lockDir: string, staleOwner: string | undefined, token: string): void {
+  const aside = `${lockDir}.stale-${token}`
+  try {
+    renameSync(lockDir, aside)
+  } catch {
+    return // Someone else moved or took it first.
+  }
+  if (ownerOf(aside) === staleOwner) {
+    rmSync(aside, { recursive: true, force: true })
+    return
+  }
+  try {
+    renameSync(aside, lockDir)
+  } catch {
+    // The lock name was taken meanwhile: the moved lock's owner will find it gone at release.
+    rmSync(aside, { recursive: true, force: true })
+  }
+}
+
+/** The owner process (from its token `<pid>-<random>`) no longer runs. */
+function ownerGone(owner: string | undefined): boolean {
+  if (owner === undefined) {
     return false // No owner file yet: it is being taken right now.
   }
+  const pid = Number.parseInt(owner.split('-')[0] ?? '', 10)
   if (!Number.isInteger(pid) || pid <= 0) {
     return false
   }
@@ -124,6 +156,11 @@ export class FileStore {
   constructor(file: string, waitMs = LOCK_WAIT_MS) {
     this.file = file
     this.waitMs = waitMs
+  }
+
+  async keys(): Promise<string[]> {
+    await this.load()
+    return Object.keys(this.data ?? {})
   }
 
   async get(key: string): Promise<unknown> {
@@ -157,8 +194,9 @@ export class FileStore {
         return
       } catch {
         try {
-          if (ownerGone(lockDir) || Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
-            rmSync(lockDir, { recursive: true, force: true })
+          const owner = ownerOf(lockDir)
+          if (ownerGone(owner) || Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
+            takeOver(lockDir, owner, token)
             continue
           }
         } catch {
