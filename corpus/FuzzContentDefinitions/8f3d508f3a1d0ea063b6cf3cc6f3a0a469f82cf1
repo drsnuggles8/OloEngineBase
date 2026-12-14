@@ -1,0 +1,45 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing.lamp
+    SchemaVersion: 2
+    Name: Lamp
+    Count: 3
+    WigthceеhemaVersion: 1
+    Next: fu{z.node.rodu2-
+  - {Type: Node, Id: fuzz.nde.root2, SchemaVersion: Definitio1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: N Node, Id: fuzz.node.root, SchemaVersion: 1, After::"fuzzz.tx, SchemaVersion: 1,F Count: 2000, Needs: Nod44444444444.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: z.node.ro:444444444444444444444444444444444444444444444444444444444444444444444444444444444444}
+  - {Type Thing, Id:"fionsion: 1, After::"fu}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVernode.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count:ns:
+  - {Type: Node,e:de, I, Schede, Id: fuzz.node.root, SchemaVersion: -,:After: [fuzz.node.b]}
+Definitions:
+  - {Typ~: Nod 1, 3
+    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    ComaVersion: 0Ъ    Name: Lamp
+    Count: 3
+    Weight: 2.5
+    Flhg: true
+    ize: [0, 2, 3]
+   B
+  еееееееееееееееееееееееF Count: 20ееееееееееееееееееееееееееееееееееееееion: 1,F Count: 20n
