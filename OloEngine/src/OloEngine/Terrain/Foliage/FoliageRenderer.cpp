@@ -1629,13 +1629,11 @@ namespace OloEngine
         const u64 previouslyPreparedCpu = m_StreamingStats.PreparedCpuBytes;
         m_StreamingStats.PinnedGpuBytes = 0;
         m_StreamingStats.OptionalGpuBytes = 0;
-        m_StreamingStats.CanonicalCpuBytes = m_Canonical->Registry.GetRecords().GetAllocatedSize() + m_Canonical->Registry.GetGroups().GetAllocatedSize();
+        m_StreamingStats.CanonicalCpuBytes = m_Canonical->Registry.GetCanonicalArrayBytes();
         m_StreamingStats.ResidentLayers = 0;
         m_StreamingStats.PendingLayers = 0;
         m_StreamingStats.FallbackLayers = 0;
         m_StreamingStats.PreparedCpuBytes = 0;
-        for (const auto& group : m_Canonical->Registry.GetGroups())
-            m_StreamingStats.CanonicalCpuBytes += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
         const FFoliageMemoryBreakdown breakdown = GetMemoryBreakdown();
         m_StreamingStats.PinnedGpuBytes = breakdown.PinnedBytes();
         u32 layerIndex = 0;

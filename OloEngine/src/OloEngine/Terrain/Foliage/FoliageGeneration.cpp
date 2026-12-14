@@ -17,12 +17,7 @@ namespace OloEngine
         for (const auto& layer : Layers)
             bytes += layer.Instances.GetAllocatedSize() + layer.CullTable.Words.GetAllocatedSize();
         if (Canonical)
-        {
-            const auto& registry = Canonical->Registry;
-            bytes += registry.GetRecords().GetAllocatedSize() + registry.GetGroups().GetAllocatedSize();
-            for (const auto& group : registry.GetGroups())
-                bytes += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
-        }
+            bytes += Canonical->Registry.GetCanonicalArrayBytes();
         return bytes;
     }
 
