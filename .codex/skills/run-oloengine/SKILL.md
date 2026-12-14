@@ -11,8 +11,9 @@ the repository root and follow its applicable guidance.
 
 Use its PowerShell scripts directly from the repository root. In particular,
 every `cmake --build`, `ninja`, or `msbuild` invocation must go through
-`.claude/skills/run-oloengine/build-lock.ps1`; the Claude-only pre-tool hook
-does not protect Codex sessions.
+`.claude/skills/run-oloengine/build-lock.ps1`. The Codex hook adapter
+(`docs/agent-rules/codex-hook-adapter.md`) refuses an unlocked build where it
+is installed and trusted; without it, nothing does.
 
 ## Codex boundary
 

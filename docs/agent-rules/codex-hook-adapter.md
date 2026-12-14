@@ -1,0 +1,96 @@
+# Codex workers get the olo guards through the hook adapter
+
+**Rule.** A Codex worker gets the guards a Claude Code worker has through one Codex command hook,
+[`.claude/mods/codex/adapter.mts`](../../.claude/mods/codex/adapter.mts). It calls the mods' own
+exported functions and the repo's `.claude/hooks/*.py` guards, so both agents refuse the same
+commands with the same text. Install it once per machine from the base checkout, and have the owner
+trust its three hooks once. Never register `.claude/mods` as a Codex plugin marketplace.
+
+**Why.** Codex workers ran none of the mods (#2043). On 2026-12-14, #2037 reached CI without its
+licence-register entries, a pre-commit failure that the pre-push guard would have caught.
+
+## Installing it
+
+From the base checkout (not a worktree):
+
+```powershell
+node .claude/mods/codex/install.mts           # merges its hooks; prints what to trust
+node .claude/mods/codex/install.mts --check   # exit 0 when all three are in place
+```
+
+- **Where it writes.** It writes `<base>/.codex/hooks.json`, which is git-ignored. Codex reads a
+  trusted project's `.codex/hooks.json`, and a linked worktree takes its hooks from its root repo
+  (Codex's own test `linked_worktree_project_layers_keep_worktree_config_but_use_root_repo_hooks`).
+  So this one file covers the base checkout and every task worktree, and no other folder.
+  `--user` writes `$CODEX_HOME/hooks.json` instead, which covers every Codex session on the machine.
+- **The trust step.** Codex runs a hook only after the owner has trusted it, and a hook nobody
+  trusted is skipped **silently**: `codex exec` cannot ask. The owner runs `codex -C <base>`
+  interactively once and trusts the three hooks in the startup review or under `/hooks`. A session
+  that is already running does not pick up newly trusted hooks.
+- **Trust is keyed on position and definition.** The key is `<file>:<event>:<group>:<handler>`
+  plus a hash of the entry. So the installer only appends: it never edits, reorders or removes an
+  entry, and it backs the file up before writing. For the same reason the commands never change:
+  `node "<base>/.claude/mods/codex/adapter.mts" pre-tool-use|post-tool-use|stop`. A pull changes
+  what they run without a new approval.
+- **Check it is live.** Codex workers run task-loop Phase 0's probe too. On Windows, Codex runs
+  shell commands in PowerShell, and the probe pipe into `Set-Content -NoNewline` must be refused.
+- **Not as a plugin.** Codex 0.177.3 removed plugin hooks (`codex features list`:
+  `plugin_hooks removed`), and the mods' `hooks/hooks.json` is Claude Code's `{"modules": [...]}`
+  format anyway. A `[marketplaces.olo-mods]` registration runs nothing, and every session prints
+  seven `failed to parse plugin hooks config` warnings. Removing an existing one from
+  `~/.codex/config.toml` is the owner's call.
+
+## What runs on which event
+
+| Codex event | Runs |
+|---|---|
+| PreToolUse `Bash` | `olo-command-guards`' `guardCommand`: every refusal, the `OLO_USER_APPROVED` audit, the "local checks still running" gate and the busy-GPU timing note. Then the build-lock and issue-create guards. Then `olo-evidence`'s PR gate. Last, the pre-push pre-commit guard, and only when nothing else refused (it rewrites files). |
+| PreToolUse `apply_patch` | `olo-read-gates`: refuses vendor, vcpkg and generated files, and wants the guide read before a shader, component-header or new-test edit. A shell command that names the guide's path counts as reading it, because Codex reads files through the shell. |
+| PostToolUse `Bash` | `olo-evidence` records builds and test runs; `olo-output-truth` and `olo-known-traps` annotate the output; guide reads are recorded. |
+| PostToolUse `apply_patch` | The new-test-source note (CMakeLists entry, `OLO_TEST_LAYER`); known traps. |
+| Stop | `pre-commit run --all-files` in a checkout that has `.claude/hooks/claude-stop-hook.ps1`, like Claude Code's Stop hook. If it is not clean, the turn continues once with its output as the prompt, so an unattended `codex exec` commits the fixes. `stop_hook_active` stops a second continuation. |
+
+The `.claude/hooks/*.py` guards run from the checkout the command runs in, as Claude Code runs
+them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their user install does.
+
+## Not ported, and why
+
+- **`olo-fleet`**: a status line, toasts and `/fleet`, and Codex hooks have no UI surface. Run
+  `python .claude/scripts/fleet.py status` instead.
+- **`olo-context-saver`**: it rewrites tool output before it is stored. A Codex PostToolUse hook
+  can only add context (`updatedMCPToolOutput` applies to MCP tools only).
+- **`olo-output-truth` on background-task notifications**: Codex sends no such notification.
+- **`/evidence`**: hooks cannot add a Codex command. The ledger is
+  `%LOCALAPPDATA%/olo-mods/codex/olo-evidence.json`, apart from Claude Code's store.
+
+## Limits
+
+- **PostToolUse sees only part of a long run.** It gets only the output printed before
+  `exec_command` yielded, and no exit status. Redirect a build or test run to a log (task-loop
+  Phase 2): `olo-evidence` then judges the run from the log, as it does in Claude Code.
+- **Failures are reported, not hidden.** An adapter that cannot load says so in the hook's
+  context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and
+  `olo-evidence` fail open as in Claude Code, but the context names what did not run.
+- **The stores are separate.** They are JSON files per mod under `%LOCALAPPDATA%/olo-mods/codex/`
+  (`OLO_CODEX_STATE_DIR` overrides it), each behind a directory lock, because parallel tool
+  calls run parallel hook processes.
+
+## Changing it
+
+- **Put a rule change in the mod.** It goes in the mod's exported function (`guardCommand`,
+  `beforeCall`, `afterCall`) or its pure module, so both agents get it. The adapter holds no rule.
+- **No TypeScript that Node cannot strip.** Node 24 runs the TypeScript itself, so no parameter
+  properties, enums or namespaces in any file the adapter loads, the mods' hooks included.
+  `codex/resolve.ts` adds the `.ts` that the mods' extensionless imports leave out.
+- **Never change the command format.** Leave `adapterEntries` in `install.mts` alone: a changed
+  command needs the owner to trust it again on every machine.
+- **Tests:** `node --import ./.claude/mods/codex/resolve.ts --test ".claude/mods/codex/tests/*.test.ts"`.
+  The `codex-adapter-tests` pre-commit hook runs them.
+- **Capture before guessing.** Set `OLO_CODEX_HOOK_LOG=<file>` in the environment Codex starts in,
+  and the adapter appends every input and answer to that file.
+- **What Codex 0.177.3 sends**, from its source (`codex-rs/hooks`, `codex-rs/core/src/tools`):
+  - A shell call is `tool_name: "Bash"` with `tool_input.command` set to the command string. An
+    edit is `apply_patch` with the patch text in `tool_input.command`.
+  - PreToolUse accepts `permissionDecision: "deny"`, a reason, and `additionalContext`. It rejects
+    `continue: false`, `stopReason` and `suppressOutput`.
+  - On Windows, the shell is `cmd /C` or PowerShell, so a hook command must parse in both.

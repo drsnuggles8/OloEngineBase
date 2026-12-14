@@ -8,17 +8,25 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
 - **Path-scoped rules.** Claude Code loads each file in [.claude/rules/](.claude/rules/) when it
   touches a file matching that rule's `paths:` frontmatter. Read every rule whose globs match the
   files you are about to change before you change them.
-- **Hooks and mods.** Claude Code's hooks and `olo-*` mods do not run in other agents, so do their
-  work by hand:
-  - **Task-loop Phase 0:** run the worktree check, but skip the `olo-command-guards` probe. Nothing
-    can refuse it outside Claude Code, so it proves nothing, and the manual steps below replace the
-    mods. Continue to Phase 1.
+- **Hooks and mods.** In **Codex**, the `olo-*` mods' guards and the repo's `.claude/hooks/`
+  guards run through the Codex hook adapter, once the machine has it installed and the owner has
+  trusted it ([codex-hook-adapter.md](docs/agent-rules/codex-hook-adapter.md)). Other agents have
+  neither.
+  - **Task-loop Phase 0, in Codex:** run the worktree check, then the probe from the PowerShell
+    shell: `'a','b' | Set-Content -NoNewline "$env:TEMP\olo-mod-probe.txt"`. The answer must be a
+    refusal that names `olo-command-guards`. If the command runs instead, or fails for another
+    reason, no guard runs in this session. Stop and tell the user. The fix is the install and
+    trust step in that guide, and only the owner can do the trust step.
+  - **Task-loop Phase 0, in any other agent:** run the worktree check and skip the probe, which
+    nothing can refuse there. Then do every duty below by hand.
+  - The duties below bind in every agent. Where the adapter runs, it refuses the slips the mods
+    refuse in Claude Code; elsewhere only you hold them.
   - **Gated actions.** Never run a gated action from `CLAUDE.md` → *Committing and publishing*
     without the user's explicit approval for that action. Never use a bare `git push`; always
-    `git push -u origin <branch>`. In Claude Code, `olo-command-guards` refuses these; here only you
-    do.
+    `git push -u origin <branch>`.
   - **pre-commit.** Run `pre-commit run --all-files` at the end of a change and before every push,
-    and re-stage what it fixes.
+    and re-stage what it fixes. In Codex the adapter also runs it before a push and at the end of
+    each turn.
   - **Builds.** Route every build through `.claude/skills/run-oloengine/build-lock.ps1`.
   - **Own binaries only.** Build and run executables only from your own worktree: its `build*/`
     trees and its `bin/` directory, where `OloEditor`, `OloRuntime` and `OloServer` land. Never
@@ -27,7 +35,9 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
   - **Issues.** Give every issue filed from a task worktree the `Not fixed in … because:` line and
     `olo-score` block from [task-loop Phase 1a](docs/process/task-loop.md#1a-bugs-you-find-on-the-way--fix-them-here).
   - **PR evidence.** Before `gh pr create`, check by hand what `olo-evidence` checks in Claude
-    Code: each test run the PR cites has its full gtest output, with the RUN lines and the summary.
+    Code, even where the adapter runs: in Codex its record only sees a run's output up to the point
+    where the shell call yields, so a long run counts only through its redirected log. Check that
+    each test run the PR cites has its full gtest output, with the RUN lines and the summary.
     No stopped sweep or red negative control may go unreported
     ([claude-code-mods.md](docs/agent-rules/claude-code-mods.md)). For a run the PR relies on from an
     earlier session or another machine, say in the PR body where its result is (log path or CI run

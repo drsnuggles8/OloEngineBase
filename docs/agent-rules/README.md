@@ -303,6 +303,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [automation-build-invocation.md](automation-build-invocation.md): a build started from inside the editor goes through `build-lock.ps1` or it does not happen.
 - [automation-event-bus.md](automation-event-bus.md): an event carries identities, never a read's content, and only a mutating command publishes its completion.
 - [claude-code-mods.md](claude-code-mods.md): an agent-process rule broken more than once is held by a Claude Code mod in `.claude/mods/`, not by another memory note.
+- [codex-hook-adapter.md](codex-hook-adapter.md): Codex workers get the mods' guards through one Codex command hook, installed from the base checkout and trusted once by the owner, never through a plugin registration.
 
 ## Concurrency and memory
 
