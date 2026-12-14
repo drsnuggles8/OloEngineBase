@@ -11,6 +11,7 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/SaveGame/SaveGameTypes.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
@@ -152,6 +153,32 @@ TEST_F(SaveGameIntegrationTest, ASpawnedPrimitiveComesBackWithItsMesh)
     EXPECT_EQ(mesh.m_Primitive, MeshPrimitive::Cube);
     ASSERT_TRUE(mesh.m_MeshSource);
     EXPECT_FALSE(mesh.m_MeshSource->GetSubmeshes().IsEmpty());
+}
+
+// An instanced batch saves its primitive but not its mesh: a spawned primitive
+// batch is rebuilt from the primitive, and an authored batch takes the loaded
+// scene's mesh. Both came back with no mesh before (#1863).
+TEST_F(SaveGameIntegrationTest, InstancedBatchesComeBackWithTheirMesh)
+{
+    auto authored = m_Scene->CreateEntity("Authored scatter");
+    const UUID authoredID = authored.GetUUID();
+    const auto rock = Ref<MeshSource>::Create();
+    authored.AddComponent<InstancedMeshComponent>().MeshSource = rock;
+    auto spawned = m_Scene->CreateEntity("Spawned scatter");
+    const UUID spawnedID = spawned.GetUUID();
+    spawned.AddComponent<InstancedMeshComponent>().Primitive = MeshPrimitive::Sphere;
+    const auto payload = SaveGameSerializer::CaptureSceneState(*m_Scene);
+
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, payload));
+    EXPECT_EQ(m_Scene->GetEntityByUUID(authoredID).GetComponent<InstancedMeshComponent>().MeshSource, rock);
+
+    Ref<Scene> elsewhere = Ref<Scene>::Create();
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*elsewhere, payload));
+    const auto& batch = elsewhere->GetEntityByUUID(spawnedID).GetComponent<InstancedMeshComponent>();
+    ASSERT_TRUE(batch.MeshSource);
+    EXPECT_FALSE(batch.MeshSource->GetSubmeshes().IsEmpty());
+    EXPECT_FALSE(elsewhere->GetEntityByUUID(authoredID).GetComponent<InstancedMeshComponent>().MeshSource)
+        << "control: no authored mesh to take and no primitive to rebuild";
 }
 
 TEST_F(SaveGameIntegrationTest, ContinuePreservesTheAuthoredMeshSourceHandle)

@@ -1312,6 +1312,27 @@ namespace OloEngine
                 mesh.m_MeshSource = SharedPrimitiveSource(mesh.m_Primitive);
         }
 
+        // An instanced batch saves its primitive but not its mesh or override
+        // material: take both from the matching authored entity, as a mesh does,
+        // or rebuild a primitive batch from its primitive. Neither happened, so
+        // every instanced batch came back with no mesh and drew nothing (#1863).
+        auto batches = staging->GetAllEntitiesWith<IDComponent, InstancedMeshComponent>();
+        for (auto [handle, id, batch] : batches.each())
+        {
+            if (const auto original = scene.TryGetEntityWithUUID(id.ID); original && original->HasComponent<InstancedMeshComponent>())
+            {
+                const auto& source = original->GetComponent<InstancedMeshComponent>();
+                if (source.MeshSource && source.Primitive == batch.Primitive)
+                {
+                    batch.MeshSource = source.MeshSource;
+                    batch.OverrideMaterial = source.OverrideMaterial;
+                    continue;
+                }
+            }
+            if (!batch.MeshSource && batch.Primitive != MeshPrimitive::None)
+                batch.MeshSource = SharedPrimitiveSource(batch.Primitive);
+        }
+
         // The component payloads carry mutable scalar state. Copy authored
         // asset bindings from the matching scene entity while both registries
         // are live. The decal mode selects which of its bindings is sampled.
