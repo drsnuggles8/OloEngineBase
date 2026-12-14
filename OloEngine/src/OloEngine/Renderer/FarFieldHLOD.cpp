@@ -9,8 +9,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <map>
-#include <tuple>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
@@ -212,12 +210,23 @@ namespace OloEngine
         if (m_Candidates.Num() < 2)
             return;
 
-        // Don't split an existing instance batch across cells or the near
-        // cut. Only join whole groups, with identical shader/material/state.
-        using Cell = std::tuple<i32, i32, u16, u16>;
-        std::map<Cell, TArray<InstanceGroupKey>> cells;
+        // Ordinary instancing retains the first packet's sort key and emits
+        // the other instances in submission order. Only that first packet
+        // participates in the subsequent sort.
+        struct Slot
+        {
+            const InstanceGroupKey* Eligible = nullptr;
+            bool Follower = false;
+        };
+        TArray64<Slot> slots;
+        slots.SetNum(static_cast<i64>(packets.size()));
+        sizet eligibleGroups = 0;
         for (const auto& [key, members] : groups)
         {
+            // Match the bucket's cap. Excess members keep their own draws.
+            const i64 batched = std::min<i64>(members.Num(), maxInstances);
+            for (i64 i = 1; i < batched; ++i)
+                slots[members[i]].Follower = true;
             if (key.blendOrderKey != 0 || key.bonePaletteID != 0 || members.IsEmpty())
                 continue;
             const i32 first = packets[members[0]]->GetCommandData<DrawMeshCommand>()->farFieldCandidate;
@@ -235,33 +244,71 @@ namespace OloEngine
                 return candidate.Cell.x == cell.x && candidate.Cell.y == cell.y &&
                        draw->lightmapScaleOffset.x <= 0.0f && packet->GetMetadata().m_GroupID == 0;
             };
-            if (std::ranges::all_of(members, compatible))
-                cells[{ cell.x, cell.y, key.materialDataIndex, key.renderStateIndex }].Add(key);
+            if (!std::ranges::all_of(members, compatible))
+                continue;
+            slots[members[0]].Eligible = &key;
+            ++eligibleGroups;
         }
 
-        for (const auto& [cell, keys] : cells)
+        if (eligibleGroups < 2)
+            return;
+
+        // Keep every other packet as a barrier. Even opaque draws can tie
+        // at the same depth and writing a different ID first changes picking.
+        TArray64<sizet> order;
+        order.Reserve(static_cast<i64>(groups.size()));
+        for (sizet index = 0, count = packets.size(); index < count; ++index)
+            if (packets[index] && !slots[index].Follower)
+                order.Add(index);
+        order.Sort([&](sizet lhs, sizet rhs)
+                   {
+                       const u64 a = packets[lhs]->GetMetadata().m_SortKey.GetKey();
+                       const u64 b = packets[rhs]->GetMetadata().m_SortKey.GetKey();
+                       return a == b ? lhs < rhs : a < b; });
+
+        const auto cellOf = [&](sizet index)
         {
-            if (keys.Num() < 2)
+            return m_Candidates[packets[index]->GetCommandData<DrawMeshCommand>()->farFieldCandidate].Cell;
+        };
+        for (i64 next = 0, count = order.Num(); next < count;)
+        {
+            const i64 begin = next++;
+            const sizet head = order[begin];
+            if (!slots[head].Eligible)
                 continue;
+            auto merged = *slots[head].Eligible;
+            const auto cell = cellOf(head);
+            while (next < count)
+            {
+                const sizet index = order[next];
+                const auto* key = slots[index].Eligible;
+                if (!key || key->materialDataIndex != merged.materialDataIndex ||
+                    key->renderStateIndex != merged.renderStateIndex || cellOf(index) != cell)
+                    break;
+                ++next;
+            }
+            if (next - begin < 2)
+                continue;
+
+            // Both the geometry and all instance streams consume this order.
+            // Sorting the individual packet indices would undo the depth sort
+            // and could interleave members of two existing instance batches.
             TArray64<sizet> members;
-            for (const auto& key : keys)
-                members.Append(groups.at(key));
+            for (i64 i = begin; i < next; ++i)
+                members.Append(groups.at(*slots[order[i]].Eligible));
             if (static_cast<u64>(members.Num()) > maxInstances)
                 continue;
 
-            // Submission order is stable, unordered_map iteration order isn't.
-            members.Sort();
             const Cluster* cluster = Resolve(packets, members);
             if (!cluster)
                 continue;
 
-            auto merged = keys[0];
             merged.vertexArrayID = cluster->Proxy->GetRHIHandle();
             merged.baseIndex = 0;
             merged.indexCount = cluster->IndexCount;
             merged.vertexShift = cluster->VertexShift;
-            for (const auto& key : keys)
-                groups.erase(key);
+            for (i64 i = begin; i < next; ++i)
+                groups.erase(*slots[order[i]].Eligible);
             groups.emplace(merged, MoveTemp(members));
         }
     }

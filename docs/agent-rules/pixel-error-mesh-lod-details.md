@@ -365,6 +365,12 @@ the cut or a cell boundary remains instanced. Skinned, morphing, lightmapped and
 rendered geometry stays on its original path. A draw without a depth test stays in sort order.
 Shadow, GI and ray tracing records are unchanged.
 
+Merge only consecutive groups in the order ordinary batching would draw them. Sort the
+first packet of each group by draw key, breaking ties by submission index. Keep submission
+order inside each group. An intervening draw breaks the run. Buckets with explicit ordering
+or dependency boundaries keep ordinary batches. Even opaque faces can coincide, so changing
+which one passes the depth test first can change the picking ID when the cache warms up.
+
 The first observation records the ordered vertex array handles and index ranges. A repeat can
 build a shared vertex and index buffer. A change of level, membership or array generation
 requires a fresh match. The cache belongs to the scene pass and releases unused clusters on

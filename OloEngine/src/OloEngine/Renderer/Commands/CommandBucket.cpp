@@ -842,8 +842,19 @@ namespace OloEngine
         }
 
         PartitionSkinnedGroups(skinnedCandidates, groups);
-        if (farField && m_Config.EnableFarFieldHLOD)
-            farField->Merge(groups, GetPackets(), m_Config.MaxMeshInstances);
+        FrameDataBuffer& frameBuffer = FrameDataBufferManager::Get();
+        // Far-field runs follow the flat stable draw-key sort below. Explicit
+        // submission order and dependency-delimited sorts keep ordinary batches.
+        if (farField && m_Config.EnableFarFieldHLOD && m_Config.EnableSorting && protectedPredecessors.empty())
+        {
+            // A refused ordinary batch leaves its followers in the sort. Do
+            // not plan past them unless even the worst case fits (current
+            // and previous transforms plus one picking ID per source draw).
+            const sizet transforms = frameBuffer.GetTransformCapacity() - frameBuffer.GetTransformCount();
+            const sizet ids = frameBuffer.GetEntityIDCapacity() - frameBuffer.GetEntityIDCount();
+            if (m_CommandCount <= transforms / 2 && m_CommandCount <= ids)
+                farField->Merge(groups, GetPackets(), m_Config.MaxMeshInstances);
+        }
 
         // The counter is cumulative for the bucket's lifetime, like
         // BatchedCommands; warn on what THIS pass found so a scene that hits it
@@ -856,7 +867,6 @@ namespace OloEngine
         }
 
         // ── Phase 2: Merge groups with count > 1 ──────────────────────
-        FrameDataBuffer& frameBuffer = FrameDataBufferManager::Get();
 
         // Once-per-BatchCommands-call throttles (this function runs once per
         // frame, so a local flag here is equivalent to the once-per-frame

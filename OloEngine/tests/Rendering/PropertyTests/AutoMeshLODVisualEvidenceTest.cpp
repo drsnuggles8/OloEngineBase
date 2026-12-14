@@ -833,6 +833,10 @@ namespace OloEngine::Tests
             for (i32 i = 0; i < 3; ++i)
             {
                 Ref<MeshSource> source = MakeCappedSphere();
+                // Opaque keys distinguish texture sets. Give the roofs a
+                // distinct key so each material forms a consecutive run.
+                auto roof = source->GetImportedMaterials()[1];
+                roof->SetAlbedoMap(Renderer3D::GetWhiteTexture());
                 AssetHandle const base = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(source, 0));
                 Entity part = GetScene().CreateEntity("Section");
                 part.AddComponent<MeshComponent>(source);
@@ -995,6 +999,84 @@ namespace OloEngine::Tests
         post = saved;
         Renderer3D::GetRendererSettings().Path = previous;
         Renderer3D::ApplyRendererSettings();
+    }
+
+    TEST_F(FarFieldLODScene, OpaqueDepthTiesKeepTheOrdinaryPickingOrder)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        // The three cubes coincide exactly, but have different model origins.
+        // Turning the camera around reverses their opaque sort keys without
+        // reversing submission. The centre pixel exposes which face won.
+        const auto cube = MeshPrimitives::CreateCube()->GetMeshSource();
+        for (i32 i = 0; i < 3; ++i)
+        {
+            const f32 z = 64.0f * static_cast<f32>(i - 1);
+            TArray<Vertex> vertices = cube->GetVertices();
+            for (auto& vertex : vertices)
+                vertex.Position.z -= z;
+            TArray<u32> indices = cube->GetIndices();
+            auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+            source->AddSubmesh(cube->GetSubmeshes()[0]);
+            source->Build();
+            auto& part = m_Parts[i];
+            part.GetComponent<MeshComponent>().m_MeshSource = source;
+            const AssetHandle handle = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(source, 0));
+            auto& group = part.GetComponent<LODGroupComponent>().m_LODGroup;
+            group.Levels.Empty();
+            group.Levels.Emplace(handle, 1000.0f, 12u);
+            group.Levels.Emplace(handle, 4000.0f, 12u, 1.0f);
+            auto& transform = part.GetComponent<TransformComponent>();
+            transform.Translation = { 0.0f, 0.0f, z };
+            transform.Scale = { 64.0f, 64.0f, 1.0f };
+        }
+
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+        auto* pass = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry);
+        ASSERT_TRUE(pass);
+        auto& bucket = pass->GetCommandBucket();
+        struct Restore
+        {
+            CommandBucket& Bucket;
+            CommandBucketConfig Config;
+            bool DepthPrepass;
+            ~Restore()
+            {
+                Bucket.SetConfig(Config);
+                Renderer3D::EnableDepthPrepass(DepthPrepass);
+            }
+        } restore{ bucket, bucket.GetConfig(), Renderer3D::IsDepthPrepassEnabled() };
+        Renderer3D::EnableDepthPrepass(false);
+        auto config = restore.Config;
+        i32 previous = -1;
+        for (const f32 side : { 1.0f, -1.0f })
+        {
+            auto& camera = m_Camera.GetComponent<TransformComponent>();
+            camera.Translation.z = 600.0f * side;
+            camera.SetRotation(glm::quatLookAt(glm::vec3(0, 0, -side), glm::vec3(0, 1, 0)));
+            config.EnableFarFieldHLOD = false;
+            bucket.SetConfig(config);
+            RunFrames(3);
+            ASSERT_EQ(bucket.GetCommandCount(), 3u);
+            auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(target);
+            const i32 control = target->ReadPixel(1, 384, 256);
+            ASSERT_NE(control, -1);
+            EXPECT_NE(control, previous);
+            previous = control;
+            config.EnableFarFieldHLOD = true;
+            bucket.SetConfig(config);
+            RunFrames(4);
+            EXPECT_EQ(bucket.GetCommandCount(), 1u);
+            target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(target);
+            EXPECT_EQ(target->ReadPixel(1, 384, 256), control);
+        }
+
+        // A non-candidate between the outer keys must remain between them.
+        m_Parts[1].RemoveComponent<LODGroupComponent>();
+        RunFrames(4);
+        EXPECT_EQ(bucket.GetCommandCount(), 3u);
     }
 
     TEST_F(FarFieldLODScene, OverlappingSectionsWithoutDepthTestingKeepTheirDrawOrder)
