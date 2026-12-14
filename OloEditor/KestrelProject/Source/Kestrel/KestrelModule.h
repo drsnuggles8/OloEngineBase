@@ -24,5 +24,10 @@ namespace Kestrel
     // layout, in the same change as that block's own version.
     // 1: clock 3, simulation 2, probe 2, ledger 3, construction 4, research 1,
     //    piste network 2, weather 2, lifts 1 (#1755, #1743).
-    inline constexpr u32 kSaveVersion = 1;
+    // 2: construction 5 (generic records with deltas), ledger 4 (NextAssetId) (#1990).
+    // 3: guests 1 (#1745).
+    // 4: snowpack 1 (#1737).
+    // 5: snowpack 2 (sector flux history for #1738 and #1739).
+    // 6: guest needs, incidents and satisfaction (#1746).
+    inline constexpr u32 kSaveVersion = 6;
 } // namespace Kestrel

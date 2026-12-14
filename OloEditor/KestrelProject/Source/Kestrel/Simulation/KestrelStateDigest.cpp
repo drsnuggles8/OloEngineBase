@@ -3,6 +3,7 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -11,6 +12,7 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -36,12 +38,14 @@ namespace Kestrel::StateDigest
     {
         constexpr std::string_view kClockSection = "Kestrel.Clock";
         constexpr std::string_view kConstructionSection = "Kestrel.Construction";
+        constexpr std::string_view kGuestsSection = "Kestrel.Guests";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kLiftsSection = "Kestrel.Lifts";
         constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kResearchSection = "Kestrel.Research";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
+        constexpr std::string_view kSnowSection = Snow::kChannel;
         constexpr std::string_view kWeatherSection = "Kestrel.Weather";
 
         // Field names, order and canonical widths. Arrays name their count and
@@ -55,11 +59,19 @@ namespace Kestrel::StateDigest
             "Delivered:u32[u64],Queue:u64[Due:u64,Sequence:u64,Payload:u64,Kind:u32,Class:u8];"
             "Kestrel.Construction:Present:bool,Parcel:u64,GroundInitialized:bool,TerrainPresent:bool,TerrainFingerprint:u64,"
             "RightHolder:u64,OpeningCapital:u32,RefundBasisPoints:u32,RecoveryBasisPoints:u32,"
-            "TestDurationSeconds:u32,TestCost:u32,DemolitionCost:u32,NextId:u64,NextAsset:u64,"
-            "Buildings:u32[Id:u64,Asset:u64,Definition:string,Center:f32[3],Size:f32[3],Paid:i64,"
-            "Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
+            "TestDurationSeconds:u32,TestCost:u32,DemolitionCost:u32,NextId:u64,"
+            "Records:u32[Id:u64,Asset:u64,Kind:u8,Definition:string,Points:u32[f32[2]],HalfWidth:f32,TargetHeight:f32,"
+            "Center:f32[3],Size:f32[3],Paid:i64,Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
+            "TerrainX0:u32,TerrainZ0:u32,TerrainWidth:u32,TerrainDepth:u32,TerrainOffsets:u32[f32],ForestSamples:u32[u32],"
             "BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
-            "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,"
+            "Kestrel.Guests:DayPassPrice:i64,NextSerial:u64,UnpostedRevenue:i64,ArrivedToday:u64,DeclinedToday:u64,LeftToday:u64[7],"
+            "RunsToday:u64,RidesToday:u64,DivertedToday:u64,ReroutedToday:u64,TurnedAwayToday:u64,RevenueToday:i64,PeakToday:u32,RecoveredOvernight:u64,"
+            "UnpostedFood:i64,DepartedMood:u64,Crashes:u64,Meals:u64,FoodRevenue:i64,Complaints:u64[9],"
+            "Sources:u64[Node:u64,VisitorsPerDay:u32,BeginnerPercent:u32,IntermediatePercent:u32,Credit:u64],"
+            "Guests:u64[Id:u64,Home:u64,Where:u64,Destination:u64,Target:u64,Since:u64,WakeAt:u64,Recent:u64[2],Budget:i64,SkiedSeconds:u32,"
+            "StaminaSeconds:u32,Skill:u16,Challenge:u16,Patience:u16,Variety:u16,Mood:u16,Runs:u16,Rides:u16,Lateral:u8,Act:u8,Leaving:u8,Committed:u8,"
+            "QueueLift:u64,PoorRun:u64,Facility:u64,Hunger:u32,Cold:u32,Fatigue:u32,Complaints:u16,Ate:u8,Injured:u8];"
+            "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,NextAssetId:u64,"
             "Books:u64[Resort:u64,Owner:u64,PostingCount:u64,ClosedThrough:i32,Balances:i64[AccountCount]],"
             "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"
             "Assets:u64[Resort:u64,Owner:u64,AssetId:u64,Cost:i64,Accumulated:i64,Method:u8,"
@@ -77,6 +89,9 @@ namespace Kestrel::StateDigest
             "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32,RateSince:u64,AccumulatedAtRateSince:f32,TicksAtRateSince:u32];"
             "Kestrel.Research:Researched:u64[Node:string,ResearchedAt:u64,Paid:i64];"
             "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"
+            "Kestrel.Snowpack:Present:u8,Splits:i32[i32],Cells[1600+15*Splits]:Fresh:i32,Old:i32,Liquid:i32,Crust:i32,"
+            "FreshDensity:i32,OldDensity:i32,Temperature:i32,DryHours:i32,Wear:i32,"
+            "Hours:u64,Drainage:u64[1600],Wind[min(Hours,72)][1600]:Incoming:u32,Outgoing:u32;"
             "Kestrel.Weather:HasGeoReference:u8,LatitudeDegrees:f32,LongitudeDegrees:f32,BaseElevationMetres:f32,"
             "NorthOffsetDegrees:f32,MirrorAzimuth:u8,HasAuthoredOrigin:u8,AuthoredOrigin:f32[3],Present:u8,DayStart:u64,TriedClimateLoad:u8,"
             "HasMicroclimate:u8,MicroclimateFingerprint:u64,HasNormals:u8,"
@@ -90,19 +105,21 @@ namespace Kestrel::StateDigest
             "Conditions[TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,"
             "WindDirection:u8,GustMetresPerSecond:f32][2];");
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kSnowSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 10> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 12> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelGeoReferenceComponent", kWeatherSection, {} },
+            { "KestrelGuestsComponent", kGuestsSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelLiftsComponent", kLiftsSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelResearchComponent", kResearchSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
+            { "KestrelSnowpackComponent", kSnowSection, {} },
             { "KestrelWeatherComponent", kWeatherSection, {} },
         } };
 
@@ -175,6 +192,7 @@ namespace Kestrel::StateDigest
 
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
             hasher.WriteU32(ledger.FinancialYearStartMonth);
+            hasher.WriteU64(ledger.NextAssetId);
             hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));
             for (const Ledger::BookRecord& book : ledger.Books)
             {
@@ -373,12 +391,14 @@ namespace Kestrel::StateDigest
         constexpr std::array kSectionWriters = {
             SectionWriter{ kClockSection, &DigestClock },
             SectionWriter{ kConstructionSection, &Construction::Digest },
+            SectionWriter{ kGuestsSection, &Guests::Digest },
             SectionWriter{ kLedgerSection, &DigestLedger },
             SectionWriter{ kLiftsSection, &Lifts::Digest },
             SectionWriter{ kPisteNetworkSection, &DigestPisteNetwork },
             SectionWriter{ kProbeSection, &DigestProbes },
             SectionWriter{ kResearchSection, &Research::Digest },
             SectionWriter{ kSimulationSection, &DigestSimulation },
+            SectionWriter{ kSnowSection, &Snow::Digest },
             SectionWriter{ kWeatherSection, &DigestWeather },
         };
         static_assert(kSectionWriters.size() == kSectionOrder.size());

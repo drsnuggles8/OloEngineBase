@@ -41,6 +41,11 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Vec3("Size").Range(0.1, 500.0));
             schema.Fields.Add(Price("Cost"));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
+            // The building's model (#1930): its MeshSource asset handle in decimal, drawn
+            // base-down and Size across (KestrelArtPipelineTest holds the model's spec to Size).
+            // "0" (the default) is no model: the tinted build box, which is how a mod adds a
+            // building before it has art. Presentation: the simulation never reads it.
+            schema.Fields.Add(F::String("Mesh").Presentation().Optional(ContentValue::MakeString("0")));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }
@@ -78,6 +83,25 @@ namespace Kestrel::Content
             schema.Fields.Add(Price("MaintenanceCostPerHour"));
             schema.Fields.Add(Price("BaseCost"));
             schema.Fields.Add(Price("CostPerMetre"));
+            schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
+            return schema;
+        }
+
+        // A construction record of a kind other than a building or a lift (#1990):
+        // its price is BaseCost plus UnitCost for each whole unit of its size.
+        // The unit follows the kind: a metre of trail centre line, a cubic metre
+        // of ground moved by grading (cut plus fill), a square metre of forest
+        // cleared.
+        ContentTypeSchema Work()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kWork);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.work.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            schema.Fields.Add(F::Enum("Kind", { "Trail", "Grade", "Clear" }));
+            schema.Fields.Add(Price("BaseCost"));
+            schema.Fields.Add(Price("UnitCost"));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }
@@ -161,6 +185,7 @@ namespace Kestrel::Content
         TArray<ContentTypeSchema> schemas;
         schemas.Add(Building());
         schemas.Add(LiftType());
+        schemas.Add(Work());
         schemas.Add(PisteRule());
         schemas.Add(TechNode());
         schemas.Add(ClimateMonth());

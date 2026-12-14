@@ -1,16 +1,14 @@
 #pragma once
 
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
 #include <glm/glm.hpp>
 
+#include <optional>
 #include <string>
-
-namespace Kestrel
-{
-    struct KestrelConstructionComponent;
-}
 
 namespace Kestrel::Construction
 {
@@ -18,10 +16,31 @@ namespace Kestrel::Construction
     // validator compares the cell normal against its cosine (kMinimumUp in the .cpp).
     inline constexpr f64 kMaximumBuildableSlopeDegrees = 18.0;
 
+    // The ground under a footprint. Ground is the parcel's authored height field
+    // plus the terrain delta of every present grade-kind record; a query may leave
+    // one record's own delta out (Exclude), so a record's foundation is the ground
+    // it was built on.
     struct GroundSample
     {
+        // World height of the ground at the query's anchor point.
         f32 Height = 0.0f;
+        // A hash of the mapping and every height the covered cells read.
         u64 Signature = 0;
+        // The present grade-kind records whose offset reaches a sample the
+        // covered cells read, and the clear-kind records that clear a sample
+        // whose nearest-sample region the footprint overlaps, ascending by Id.
+        OloEngine::TArray<u64> Grades;
+        OloEngine::TArray<u64> Clears;
+    };
+
+    struct FootprintQuery
+    {
+        const Footprint* Shape = nullptr;
+        glm::vec2 Anchor{ 0.0f };
+        // Buildings: every covered cell must be buildable (kMaximumBuildableSlopeDegrees).
+        bool CheckSlope = false;
+        // The record whose own terrain delta the ground leaves out, or 0.
+        u64 Exclude = 0;
     };
 
     enum class TerrainRead : u8
@@ -30,21 +49,54 @@ namespace Kestrel::Construction
         Preview,
     };
 
-    [[nodiscard]] OloEngine::GameCommandVerdict SampleParcel(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
-                                                             glm::vec2 point, glm::vec3 size, GroundSample& result,
-                                                             TerrainRead read = TerrainRead::VerifySource);
+    // Validates and reads the ground under a footprint: inside the parcel, finite
+    // heights, buildable when asked, on the terrain pinned at world start.
+    [[nodiscard]] OloEngine::GameCommandVerdict SampleFootprint(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                const FootprintQuery& query, GroundSample& result,
+                                                                TerrainRead read = TerrainRead::VerifySource);
+
+    // The present records (not `exclude`) whose covered cells read any of the
+    // ascending `samples`, in Id order: one verified read of the parcel for all.
+    [[nodiscard]] OloEngine::GameCommandVerdict RecordsOnSamples(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                 const OloEngine::TArray<u32>& samples, u64 exclude,
+                                                                 OloEngine::TArray<u64>& records, TerrainRead read = TerrainRead::VerifySource);
+
+    // A grade-kind record's delta: every sample strictly inside the footprint is
+    // brought to the world height `target`. `moved` is the cut plus fill in cubic
+    // metres; `changed` the samples whose height it changes, ascending. `exclude`
+    // is the record's own id (its delta is not part of the ground it grades).
+    [[nodiscard]] OloEngine::GameCommandVerdict BuildGrade(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                           const Footprint& footprint, f32 target, u64 exclude, TerrainDelta& delta,
+                                                           f64& moved, OloEngine::TArray<u32>& changed,
+                                                           TerrainRead read = TerrainRead::VerifySource);
+
+    // A clear-kind record's delta: every sample strictly inside the footprint.
+    // `area` is the cleared area in square metres (one cell per sample).
+    [[nodiscard]] OloEngine::GameCommandVerdict BuildClear(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                           const Footprint& footprint, ForestDelta& delta, f64& area,
+                                                           TerrainRead read = TerrainRead::VerifySource);
+
+    // The world height of the ground at a point, present grades applied; empty
+    // outside the parcel or without readable terrain.
+    [[nodiscard]] std::optional<f32> ReadGroundHeight(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point,
+                                                      TerrainRead read = TerrainRead::Preview);
+
+    // Whether a present clear-kind record clears the forest at the height-field
+    // sample nearest to the point.
+    [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
+
     void InitializeParcel(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
 
-    // The parcel terrain's gradient in percent (100 x rise over run) for each cell of
-    // its height field, row-major, row 0 along the terrain's local z = 0 edge: the
-    // same authored field placement validates against. `cells` is the side of the
-    // square grid (the height field's resolution minus one). False, with `reason`,
-    // when the parcel has no readable terrain.
-    // The fingerprint of the parcel terrain's height field: its source re-checked
-    // through the same throttled preview read placement uses (at most every 250 ms),
-    // so a replaced height map shows without a placement first; 0 without one.
+    // The fingerprint of the ground: the parcel terrain's height field, its source
+    // re-checked through the same throttled preview read placement uses (at most
+    // every 250 ms) so a replaced height map shows without a placement first, and
+    // the present grades; 0 without a height field.
     [[nodiscard]] u64 ReadHeightFingerprint(const OloEngine::Scene& scene, const KestrelConstructionComponent& site);
 
+    // The parcel ground's gradient in percent (100 x rise over run) for each cell of
+    // its height field, present grades applied, row-major, row 0 along the terrain's local z = 0
+    // edge. `cells` is the side of the square grid (the height field's resolution
+    // minus one). False, with `reason`, when the parcel has no readable terrain.
     [[nodiscard]] bool ReadParcelGradients(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
                                            OloEngine::TArray<f32>& percent, u32& cells, std::string& reason);
 } // namespace Kestrel::Construction

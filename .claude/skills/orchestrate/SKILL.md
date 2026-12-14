@@ -142,7 +142,12 @@ the exclusions are partial).
   be read: the count is partial, say so in the notification. Each `PROPOSE` line (a category recurring on 3+ PRs in
   one area) goes in the notification as a candidate `.coderabbit.yaml` path instruction or agent
   rule; writing it is a feature worktree's job, picked by the user.
-- **GPU window** is ledger state: `fleet.py gpu claim <slug> --kind timing|correctness --minutes MAX
+- **GPU window** is ledger state **for the owner's PC only**. A run on the olo-ci server (the
+  Radeon runners) never claims and never waits for 23:00: `gpu claim --on server` records nothing.
+  When you write a HANDOVER or read a queued claim, check **where** its run executes: a timing run
+  bound for the server goes out now, in the daytime too, and must end before the server's nightly
+  at 00:47 UTC (task-loop.md §2c). Never write "GPU timing only at night" for a server run.
+  `fleet.py gpu claim <slug> --on pc --kind timing|correctness --minutes MAX
   [--estimate N] [--pid P] [--not-before HH:MM] [--shareable] [--for SLUG] [--wait]`,
   `gpu release [--hold-for MIN]`, `gpu extend`, `gpu ack`, `gpu status`. It runs from any
   directory, a checkout or not. Workers claim for themselves
@@ -152,7 +157,7 @@ the exclusions are partial).
   - One holder at a time; two only when both are `--shareable` correctness claims (never beside a
     timing claim). A second claim joins the queue, and the next allowed claim becomes the holder on
     release. A saving `status` also promotes, and releases a `--pid` claim whose process exited.
-  - **Timing and benchmark runs go only between 23:00 and 08:00 local time** (the owner's rule,
+  - **On the PC, timing and benchmark runs go only between 23:00 and 08:00 local time** (the owner's rule,
     2026-11-29), start to finish, and at night they go ahead of queued correctness claims. A timing
     claim that starts in the daytime or would run past 08:00 is refused. On the owner's word only,
     `fleet.py gpu window --open-until 08:00 --reason "<their words>"` opens the window early for

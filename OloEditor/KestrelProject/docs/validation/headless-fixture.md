@@ -58,7 +58,7 @@ proves the HUD sends exactly those bytes and stops there with and without the HU
 
 ## Command traces
 
-The driver replays three command traces (#1849, [command-traces.md](../../../../docs/guides/command-traces.md))
+The driver replays four command traces (#1849, [command-traces.md](../../../../docs/guides/command-traces.md))
 with `OloServer --replay-trace`, each in its own process, and requires every checkpoint to match:
 
 - the foundation trace `KestrelReplay.ReplayReachesEveryRecordedCheckpoint` records the editor's way
@@ -66,9 +66,10 @@ with `OloServer --replay-trace`, each in its own process, and requires every che
   advance, a reseed, a placement and a refused command), from the probe fixture;
 - the same scenario recorded from a save-game (`KestrelReplay.ATraceStartingFromASaveGameReplays`),
   as the editor's and the console's `trace start` record it mid-play;
+- the [snowpack](../gameplay/snowpack.md) trace from a save during a storm with a refined, trafficked tile,
 - a trace OloServer records itself with `--record-traces`.
 
-The first two are the interactive-versus-headless cells of the
+The first three are the interactive-versus-headless cells of the
 [foundation invariance suite](deterministic-core.md#command-traces-and-the-foundation-invariance-suite).
 
 ## The start scene
@@ -77,6 +78,11 @@ The [start fixture](../../Fixtures/cp0-start.json) names `Scenes/KestrelStart.ol
 NewWorld builds its starting state, as it does for the editor's Play and a new game.
 `KestrelWorld.TheStartSceneAndAFixtureNamingItBuildTheSameWorld` proves the two paths give the same
 digest at the start and after 120 steps, and the driver runs the fixture in OloServer.
+
+The Snowpack row of `KestrelInvariance` starts this fixture with seed 42. A six-hour
+storm supplies the initial snow. A save after the first hour includes traffic, then
+the trace advances through hours two and three on every replay variant. See the
+[layout and station experiments](snowpack-evidence.md).
 
 ## Slice Valley weather
 
@@ -145,10 +151,10 @@ fixture step.
 
 The [lift fixture](../../Fixtures/cp1-lifts.json) (#1743, [AUD-21](../gameplay/guests-and-networks.md#aud-21))
 starts on 1 January 1958 and builds its lifts through the game's commands at simulated second 0:
-the three lift technologies researched, a hut opened as each lift's station building, the lift's line in
+the three lift technologies researched, a lift-kind construction record of the lift's type, as long as the lift, on a flat 4 km fixture parcel, opened for each lift (the opening capital of 10 000 000, `opening_capital_minor` 1 000 000 000, pays for the 96-lift stress run's records, research and test runs at the placeholder prices, with room for its running costs), the lift's line in
 the piste network, the registration, the test-only staffing policy and the test rider source at
 `demand_percent` of each lift's rated capacity with the configured skill mix. The lifts cycle through the
-four 1950-65 types. The [batch](../../Fixtures/cp1-lifts-batch.json) runs 1 080 steps (00:00 to 18:00,
+four 1950-65 types. The [batch](../../Fixtures/cp1-lifts-batch.json) runs 1 080 steps (00:01 to 18:01,
 one tick a step): 48 lifts at 110 %, and a 96-lift stress run at 150 %.
 
 The report's `metrics.lifts` holds riders made, boarded, delivered, queuing, on the line and turned
@@ -165,4 +171,52 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
 ../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
   --run-fixture KestrelProject/Fixtures/cp1-lifts.json --seeds 42 `
   --config KestrelProject/Fixtures/cp1-lifts-batch.json --report ../build-cached/cp1-lifts.json
+```
+
+<a id="guest-fixture"></a>
+
+## Guest fixture
+
+The [guest fixture](../../Fixtures/cp1-guests.json) (#1745, [AUD-21](../gameplay/guests-and-networks.md#aud-21))
+starts on 1 January 1958 and builds a representative busy region through the game's commands: one base
+area (the access node) and `groups` lift groups, each a base lift to a mid station and an upper lift to a
+summit, blue, red and black runs down to each lift, short connectors and a red run across to the next
+group (at most 640 groups). The lifts cycle through the four 1950-65 types, each on its own lift
+construction record of its type and length on the flat 4 km parcel (#1990). Day visitors arrive at the base area over the
+three hours from the opening with the configured skill mix; everything else is the [guests](../gameplay/guests.md)
+simulation itself: passes, choices, queues, rides and the way home.
+
+Both the lift and guest fixtures advance through a 60-second construction test before measurement.
+The [ladder](../../Fixtures/cp1-guests-ladder.json) runs 1 080 steps (00:01 to 18:01, one tick a step)
+at 1k, 5k, 10k and 20k concurrent guests (`min_peak`, checked) and the 50k, 100k and 200k stress rungs.
+For a second run with lunch, set `restaurant` to 1 in the rung's `data`. This places, tests and opens
+a restaurant near the first lift. Leave the key out to repeat the original load. The first-day
+`guest_meals_posted` invariant reconciles the meal count and revenue with the ledger in both runs.
+
+The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
+then runs 60 steps (one second of engine time, the clock's rate window) at each player speed under the
+editor's 8 000 µs step budget and the speeds' default rates, so every window starts at the busiest hour;
+`metrics.guests.rate` reports the rate the clock achieved and whether it saturated, or `null` with
+`rate_status` unavailable when the run ended before a complete rate window.
+
+The report's `metrics.guests` holds the guests present and their peak, by activity, arrivals,
+declines, departures by reason, the last night's recoveries, runs, rides, diversions, reroutes, turned-away queues, revenue against
+the ledger's `PassSales`, average mood, visitors resting, meals, food revenue, crashes, injury recoveries, daily satisfaction and the network's size; `metrics.guests_by_hour` the guests out
+at each full hour. Invariants within the first day: `guests_conserved` (every arrival is out or left
+for a counted reason), `guest_counts_consistent` (the counts the module keeps as guests change agree
+with a count of the records), `guests_with_lifts_placed` (every guest with a lift is in that lift's queue or
+line, and the lifts hold no other guest), `guest_revenue_posted`, `guest_peak_reached` and the lifts'
+`lift_costs_posted`. The CPU per simulated hour is `performance.cpu_seconds` over the run's simulated
+hours. `KestrelGuestsScale` runs the 1k rung inside `Kestrel-Tests`.
+
+Run each rung in its own process for isolated peak memory, from `OloEditor/` with a Release build:
+
+```powershell
+New-Item -ItemType Directory -Force ../build-cached | Out-Null
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp1-guests-ladder.json --report ../build-cached/cp1-guests-ladder.json
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp1-guests-speeds.json --report ../build-cached/cp1-guests-speeds.json
 ```

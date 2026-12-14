@@ -98,7 +98,12 @@ namespace OloEngine::Tests
         namespace fs = std::filesystem;
 
         constexpr u32 kSize = 256;
-        constexpr u32 kFramesPerCapture = 6;
+        // Frames rendered before each read back. The scene is still (no TAA, no
+        // auto exposure, a pinned clock): every one of the 45 captures across
+        // the three paths read back the same bytes after its first frame as
+        // after its sixth, on OpenGL, Vulkan and lavapipe (#1905). Two leaves a
+        // frame of margin; six cost a software rasteriser 20 minutes a run.
+        constexpr u32 kFramesPerCapture = 2;
         constexpr f32 kCaptureTime = 4.0f;
 
         // The terrain. World metres and heightmap texels coincide along X.

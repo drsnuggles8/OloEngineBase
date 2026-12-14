@@ -102,12 +102,17 @@ reason the job is worth its minutes:
    NVIDIA. Re-test on the next Mesa bump and drop the exclusion when it passes.
 
 **The scene step is not launch-bound, and it has a budget.** Suites that render real scenes on
-`vulkan_scene_filter.txt` are fill-bound on lavapipe like the GL job. When the Drift island and
+`vulkan_scene_filter.txt` are bound by lavapipe's CPU work, and much of it is geometry: it shades
+vertices and tessellation on the CPU. Before cutting a slow one, profile it and test its frames for
+convergence ([lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md](lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md)). When the Drift island and
 terrain-shadow suites joined it (#1724) they took ~65 of the step's 90 minutes (DriftEveryIslandPaths
 21, TerrainShadowFromChunks 15, DriftIslandPaths 14, TerrainShadowUntessellated 9; PR #1761's run)
 and the job hit GitHub's 6-hour limit with cases unrun. They moved to the hardware-only ctest entry
 `OloEngine-Tests_VulkanSceneHeavy`, beside `OloEngine-Tests_VulkanPipelineColdSession`. Before adding a
 scene suite to the filter, time it on lavapipe; a suite measured in minutes goes to that entry.
+The scene suite runs in two jobs (#1905): `scripts/vulkan_scene_shards.py` gives each whole suites,
+balanced by the measured seconds in `OloEngine/tests/vulkan_scene_weights.json`, and each job's gate
+checks it listed exactly its own share. A new scene suite gets a weight there.
 
 The single-view foliage stress test also runs there. It captures two six-frame sequences per
 round, with 40 rounds in each of nine arms. On

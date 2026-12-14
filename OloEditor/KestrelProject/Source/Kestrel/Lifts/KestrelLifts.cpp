@@ -190,8 +190,17 @@ namespace Kestrel::Lifts
             }
         }
 
-        void TurnAway(Lift& lift)
+        // A guest rider (kGuestRiderBit) goes back to the guests (#1745).
+        void HandBack(TArray<Handoff>& handoffs, const Lift& lift, u64 rider, u64 at, HandoffKind kind, u64 scheduledArrival = 0)
         {
+            if ((rider & kGuestRiderBit) != 0)
+                handoffs.Add(Handoff{ rider, lift.Id, at, kind, scheduledArrival });
+        }
+
+        void TurnAway(TArray<Handoff>& handoffs, Lift& lift, u64 at)
+        {
+            for (u32 i = lift.QueueHead; i < static_cast<u32>(lift.Queue.Num()); ++i)
+                HandBack(handoffs, lift, lift.Queue[static_cast<i32>(i)].Id, at, HandoffKind::TurnedAway);
             lift.TurnedAwayToday += lift.QueueLength();
             lift.Queue.Reset();
             lift.QueueHead = 0;
@@ -212,8 +221,15 @@ namespace Kestrel::Lifts
             return true;
         }
 
-        void UnloadAll(Lift& lift)
+        // Everyone on the line is put off at once (a shut gate); a guest is at the
+        // top station at `at`.
+        void UnloadAll(TArray<Handoff>& handoffs, Lift& lift, u64 at)
         {
+            for (u32 i = lift.LineHead; i < static_cast<u32>(lift.Line.Num()); ++i)
+            {
+                const auto& rider = lift.Line[static_cast<i32>(i)];
+                HandBack(handoffs, lift, rider.Id, at, HandoffKind::Delivered, rider.Since);
+            }
             lift.DeliveredToday += lift.OnLine();
             lift.Line.Reset();
             lift.LineHead = 0;
@@ -299,15 +315,17 @@ namespace Kestrel::Lifts
             return boarded;
         }
 
-        // Riders whose carrier reached the top station by `end`. The hand-off to
-        // the guest that rode is #1745's; today the lift counts them.
+        // Riders whose carrier reached the top station by `end`; a guest goes back
+        // to the guests at its arrival second (#1745).
         // Returns the second the last of them arrived, or `fallback` when none did.
-        u64 Deliver(Lift& lift, u64 end, u64 fallback)
+        u64 Deliver(TArray<Handoff>& handoffs, Lift& lift, u64 end, u64 fallback)
         {
             u64 last = fallback;
             while (lift.OnLine() > 0 && lift.Line[static_cast<i32>(lift.LineHead)].Since <= end)
             {
-                last = lift.Line[static_cast<i32>(lift.LineHead)].Since;
+                const Rider& rider = lift.Line[static_cast<i32>(lift.LineHead)];
+                last = rider.Since;
+                HandBack(handoffs, lift, rider.Id, rider.Since, HandoffKind::Delivered);
                 ++lift.LineHead;
                 ++lift.DeliveredToday;
             }
@@ -422,14 +440,14 @@ namespace Kestrel::Lifts
                     // Stopped, or a test run with no public riders: nobody waits and
                     // nobody rides. Costs are the running lifts'; a test run's is the
                     // construction test expense (#1850).
-                    TurnAway(lift);
-                    UnloadAll(lift);
+                    TurnAway(lifts.GuestHandoffs, lift, start);
+                    UnloadAll(lifts.GuestHandoffs, lift, start);
                     continue;
                 }
                 if (status.State == LiftState::Running)
                     GenerateDemand(lifts, lift, start, seconds);
                 (void)Dispatch(lifts, lift, *machine, lifts.LoadingDisruption, start, seconds);
-                const u64 lastArrival = Deliver(lift, start + seconds, start);
+                const u64 lastArrival = Deliver(lifts.GuestHandoffs, lift, start + seconds, start);
                 PruneRecent(lift, start + seconds);
                 // An open lift costs its hours whether anyone rides (D-18); a closing
                 // one stops costing when its last rider is off.
@@ -710,10 +728,10 @@ namespace Kestrel::Lifts
             lifts.BuiltAtCache.Reset();
             if (const auto* site = Construction::Find(scene))
             {
-                for (const auto& building : site->Buildings)
+                for (const auto& record : site->Records)
                 {
-                    if (building.Present)
-                        lifts.BuiltAtCache.Add(BuiltRecord{ building.Id, building.BuiltAt });
+                    if (record.Present)
+                        lifts.BuiltAtCache.Add(BuiltRecord{ record.Id, record.BuiltAt });
                 }
             }
             std::ranges::sort(lifts.BuiltAtCache, {}, &BuiltRecord::Object);
@@ -843,7 +861,7 @@ namespace Kestrel::Lifts
                 turnedAway[row] = lift.TurnedAwayToday;
                 offered[row] = lift.SeatsOfferedToday;
                 missed[row] = lift.SeatsMissedToday;
-                averageWait[row] = lift.BoardedToday > 0 ? static_cast<u32>(std::min<u64>(lift.WaitSecondsToday / lift.BoardedToday, std::numeric_limits<u32>::max())) : 0;
+                averageWait[row] = AverageWaitSecondsToday(lift);
                 costToday[row] = lift.CostToday;
                 costPerHour[row] = machine ? machine->EnergyPerHour + machine->MaintenancePerHour : 0;
                 power[row] = machine ? machine->PowerWatts : 0;
@@ -951,6 +969,13 @@ namespace Kestrel::Lifts
         return static_cast<u32>((millimetres + machine.RopeSpeedMm - 1) / machine.RopeSpeedMm) + machine.UnloadSeconds;
     }
 
+    bool RunsOn(const Scene& scene, u64 constructionObject)
+    {
+        const Component* lifts = Find(scene);
+        return lifts && std::ranges::any_of(lifts->Operated, [constructionObject](const Lift& lift)
+                                            { return lift.ConstructionObject == constructionObject; });
+    }
+
     const KestrelLiftsComponent* Find(const Scene& scene)
     {
         const Component* found = nullptr;
@@ -991,7 +1016,47 @@ namespace Kestrel::Lifts
         return Evaluate(scene, lifts ? *lifts : empty, lift, MachineFor(content.Raw(), lift).has_value(), PhaseAt(scene, Clock::Now(scene)));
     }
 
+    Status StatusAt(const Scene& scene, const Lift& lift, u64 at)
+    {
+        const Component* lifts = Find(scene);
+        const auto content = Content::ForScene(scene);
+        const Component empty;
+        return Evaluate(scene, lifts ? *lifts : empty, lift, MachineFor(content.Raw(), lift).has_value(), PhaseAt(scene, at));
+    }
+
+    bool Release(Scene& scene, u64 liftId, u64 rider)
+    {
+        Component* lifts = FindWritable(scene);
+        Lift* lift = lifts ? FindWritableLift(*lifts, liftId) : nullptr;
+        if (!lift)
+            return false;
+        // Only the live part of each FIFO: entries below the head were consumed.
+        for (u32 i = lift->QueueHead; i < static_cast<u32>(lift->Queue.Num()); ++i)
+        {
+            if (lift->Queue[static_cast<i32>(i)].Id != rider)
+                continue;
+            --lift->Queued[static_cast<u32>(lift->Queue[static_cast<i32>(i)].Level)];
+            lift->Queue.RemoveAt(static_cast<i32>(i));
+            ++lifts->Revision;
+            return true;
+        }
+        for (u32 i = lift->LineHead; i < static_cast<u32>(lift->Line.Num()); ++i)
+        {
+            if (lift->Line[static_cast<i32>(i)].Id != rider)
+                continue;
+            lift->Line.RemoveAt(static_cast<i32>(i));
+            ++lifts->Revision;
+            return true;
+        }
+        return false;
+    }
+
     bool Join(Scene& scene, u64 liftId, u64 rider, Skill skill, std::string* outReason)
+    {
+        return JoinAt(scene, liftId, rider, skill, Clock::Now(scene), outReason);
+    }
+
+    bool JoinAt(Scene& scene, u64 liftId, u64 rider, Skill skill, u64 at, std::string* outReason)
     {
         Component* lifts = FindWritable(scene);
         Lift* lift = lifts ? FindWritableLift(*lifts, liftId) : nullptr;
@@ -1001,14 +1066,15 @@ namespace Kestrel::Lifts
                 *outReason = lift ? "A rider's skill is beginner, intermediate or expert." : "There is no registered lift with that ID.";
             return false;
         }
-        const Status status = StatusOf(scene, *lift);
+        const auto content = Content::ForScene(scene);
+        const Status status = Evaluate(scene, *lifts, *lift, MachineFor(content.Raw(), *lift).has_value(), PhaseAt(scene, at));
         if (status.State != LiftState::Running)
         {
             if (outReason)
                 *outReason = std::string(Describe(status.Cause));
             return false;
         }
-        if (!Enqueue(*lift, Rider{ rider, Clock::Now(scene), skill }))
+        if (!Enqueue(*lift, Rider{ rider, at, skill }))
         {
             ++lifts->Revision;
             if (outReason)
@@ -1017,6 +1083,26 @@ namespace Kestrel::Lifts
         }
         ++lifts->Revision;
         return true;
+    }
+
+    u32 WaitEstimateSeconds(const Scene& scene, const Lift& lift)
+    {
+        const Component* lifts = Find(scene);
+        const auto content = Content::ForScene(scene);
+        const auto& machine = MachineFor(content.Raw(), lift);
+        return machine ? ExpectedWaitSeconds(lift, *machine, !lifts || lifts->LoadingDisruption) : 0;
+    }
+
+    u32 AverageWaitSecondsToday(const Lift& lift)
+    {
+        return lift.BoardedToday > 0 ? static_cast<u32>(std::min<u64>(lift.WaitSecondsToday / lift.BoardedToday, std::numeric_limits<u32>::max())) : 0;
+    }
+
+    std::optional<u32> RideSecondsOf(const Scene& scene, const Lift& lift)
+    {
+        const auto content = Content::ForScene(scene);
+        const auto& machine = MachineFor(content.Raw(), lift);
+        return machine ? std::optional<u32>(RideSeconds(*machine, lift.LengthMetres)) : std::nullopt;
     }
 
     GameCommandVerdict Validate(const Scene& scene, const RegisterLiftCommand& command)
@@ -1035,13 +1121,33 @@ namespace Kestrel::Lifts
         const u64 bound = PisteNetwork::Find(scene)->GetGraph().Segments.at(command.Segment).ConstructionObject;
         if (bound != 0 && bound != command.Construction)
             return Verdict::Refuse("The lift's line is bound to another construction object; register the lift with the object its line names.");
-        if (!Construction::QueryAvailability(scene, command.Construction))
+        // The lift follows the lifecycle of the lift-kind construction record that
+        // builds it (#1990): red stops it, yellow test-runs it, green opens it.
+        const auto construction = Construction::QueryAvailability(scene, command.Construction);
+        if (!construction)
             return Verdict::Refuse("The lift needs the construction object whose lifecycle it follows.");
+        if (construction->Kind != Construction::Kind::Lift)
+            return Verdict::Refuse("The lift follows a lift-kind construction record; this construction object is not a lift.");
         if (command.LengthMetres == 0 || command.LengthMetres > kMaxLengthMetres || command.RiseMetres > command.LengthMetres)
             return Verdict::Refuse(std::format("A lift is 1 to {} m long and rises no more than its length.", kMaxLengthMetres));
+        // The lift is the one its record paid for: the record's own lift type, and
+        // the length and rise of the record's line on the ground, to the metre.
+        const auto line = Construction::LineOf(scene, command.Construction);
+        if (!line)
+            return Verdict::Refuse("The lift's construction record has no line on readable ground.");
+        if (line->Definition.ToView() != type->Id.ToView())
+            return Verdict::Refuse("The lift type differs from the type its construction record was built and paid for.");
+        const auto metres = [](f64 value)
+        { return std::llround(std::abs(value)); };
+        if (std::abs(static_cast<i64>(command.LengthMetres) - metres(line->Length)) > 1 ||
+            std::abs(static_cast<i64>(command.RiseMetres) - metres(line->Rise)) > 1)
+            return Verdict::Refuse(std::format("The lift's length and rise must match its construction record's line: {} m long, rising {} m.",
+                                               metres(line->Length), metres(line->Rise)));
         const Component* lifts = Find(scene);
         if (lifts && FindLift(*lifts, command.Segment))
             return Verdict::Refuse("This lift segment is already registered as a lift.");
+        if (RunsOn(scene, command.Construction))
+            return Verdict::Refuse("Another lift already runs on this construction record: one record builds one lift.");
         if (lifts && lifts->Operated.Num() >= static_cast<i32>(kMaxLifts))
             return Verdict::Refuse(std::format("A world operates at most {} lifts.", kMaxLifts));
         return Verdict::Accept();

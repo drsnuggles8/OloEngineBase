@@ -2081,7 +2081,7 @@ namespace OloEngine
             f32 RestorationRate;     // 32 — deformation fill-back speed (m/s)
             f32 SnowDensity;         // 36 — 0 = powder, 1 = packed
             i32 StampCount;          // 40 — Snow_Deform only
-            i32 Pad0;                // 44
+            f32 UndisturbedDepth;    // 44 — previous uniform depth without local stamps
 
             static constexpr u32 GetSize()
             {

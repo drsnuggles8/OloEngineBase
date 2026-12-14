@@ -11,6 +11,7 @@
 
 #include "Kestrel/KestrelModule.h"
 
+#include "OloEngine/Core/Interactivity.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
@@ -152,6 +153,10 @@ namespace
 {
     int RunKestrelTests(int argc, char** argv)
     {
+        // Nobody is here to click OK: an assert logs and the run carries on
+        // instead of waiting on a dialog at ~0% CPU (issue #714). Like OloEngine-Tests.
+        OloEngine::SetNonInteractive(true);
+
         // Like the apps, the engine resolves its own resources (Resources/Scripts, the
         // Mono class libraries) relative to OloEditor/. Tests must not depend on where
         // the binary was started from.

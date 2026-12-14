@@ -20,6 +20,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/KestrelModule.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -31,6 +32,10 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -53,15 +58,18 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -109,15 +117,23 @@ namespace Kestrel::Tests
             return receipt;
         }
 
+        // A lift's construction record (#1990): a straight line of the lift's type
+        // and length on the fixture's flat parcel, priced by the quote. The lift
+        // registers with the same length and no rise.
+        Construction::PlacementCommand LiftLine(const Scene& scene, std::string_view type, f32 x, f32 z, f32 length)
+        {
+            const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + length } };
+            auto command = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(type), 0, line, 1.0f);
+            command.QuotedCost = Construction::QuotePlacement(scene, command).Cost;
+            return command;
+        }
+
         Construction::PlacementCommand Hut(f32 x, f32 z)
         {
-            Construction::PlacementCommand command;
-            command.Definition = ContentRef::FromId("kestrel.building.hut");
+            auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, x, z);
             const auto content = GameModuleHost::GetActiveContent();
             const auto* definition = content && content->Database ? content->Database->Find(command.Definition) : nullptr;
             command.QuotedCost = definition ? definition->GetInteger("Cost").value() : 0;
-            command.X = x;
-            command.Z = z;
             return command;
         }
 
@@ -300,13 +316,15 @@ namespace Kestrel::Tests
             };
             Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
             Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
-            Submit(*scene, Construction::kPlace, Hut(60.0f, 60.0f));
-            Submit(*scene, Construction::kPlace, Hut(90.0f, 60.0f));
+            // The T-bar's technology applies first: a lift record is quoted against it.
+            frames(2);
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.rope_tow", 60.0f, 20.0f, 150.0f));
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.t_bar", 90.0f, 20.0f, 220.0f));
             frames(2);
             const auto* site = Construction::Find(*scene);
-            EXPECT_EQ(site->Buildings.Num(), 2);
-            const u64 tow = site->Buildings[0].Id;
-            const u64 tBar = site->Buildings[1].Id;
+            EXPECT_EQ(site->Records.Num(), 2);
+            const u64 tow = site->Records[0].Id;
+            const u64 tBar = site->Records[1].Id;
             for (const u64 object : { tow, tBar })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             using namespace PisteNetwork;
@@ -319,8 +337,8 @@ namespace Kestrel::Tests
             frames(8);
             for (const u64 object : { tow, tBar })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
-            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 450, 120 });
-            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 900, 310 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 150, 0 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
             frames(2);
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 501, 800, 40, 30 });
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 502, 1'100, 20, 50 });
@@ -353,6 +371,147 @@ namespace Kestrel::Tests
         const GameTrace& LiftsTrace()
         {
             static const GameTrace s_Trace = RecordLiftsTrace();
+            return s_Trace;
+        }
+
+        // Guests (#1745): a base area, a rope tow and a T-bar with blue and red runs,
+        // one run bound to a trail record of its own, day visitors arriving through the
+        // morning, a price change, the run closed and reopened, and an advance past
+        // closing while the last guests go home. Hourly checkpoints cover every
+        // guest's choices, the queues and the pass revenue.
+        GameTrace RecordGuestsTrace()
+        {
+            const auto fixture = FoundationFixture();
+            const auto configuration = FoundationConfiguration();
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
+            EXPECT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+
+            u32 frame = 0;
+            auto frames = [&](u32 count)
+            {
+                for (u32 i = 0; i < count; ++i)
+                    EditorFrame(*scene, frame++);
+            };
+            auto advance = [&](u64 target)
+            {
+                Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 });
+                for (u32 i = 0; i < 20'000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
+                    frames(1);
+            };
+            using namespace PisteNetwork;
+            std::map<Id, Point> at;
+            auto node = [&](Id id, i32 x, i32 z, NodeKind kind)
+            {
+                at[id] = { x, z };
+                Submit(*scene, kEditNode, Node{ id, { x, z }, kind });
+            };
+            // A corridor now and its named piste once the corridor is applied: the
+            // queue checks a piste's segments at submission.
+            std::vector<PisteEdit> pistes;
+            auto run = [&](Id id, Id from, Id to, u32 travel, std::string_view rating, u64 object = 0)
+            {
+                CorridorEdit corridor;
+                corridor.Edge = { id, from, to, travel, 100, object };
+                corridor.SampleCount = 3;
+                corridor.Samples[0] = { at[from], 90'000, 3'000 };
+                corridor.Samples[1] = { { (at[from].X + at[to].X) / 2 + static_cast<i32>(id % 5) * 1'000, (at[from].Z + at[to].Z) / 2 }, 80'000, 3'000 };
+                corridor.Samples[2] = { at[to], 70'000, 3'000 };
+                Submit(*scene, kEditCorridor, corridor);
+                PisteEdit piste;
+                piste.Key = id;
+                piste.SegmentCount = 1;
+                piste.Segments[0] = id;
+                const std::string name = std::format("Run {}", id);
+                std::copy_n(name.data(), name.size(), piste.Name.data());
+                std::copy_n(rating.data(), rating.size(), piste.Advertised.data());
+                std::copy_n(rating.data(), rating.size(), piste.Assessed.data());
+                std::copy_n(rating.data(), rating.size(), piste.Current.data());
+                pistes.push_back(piste);
+            };
+
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+            // The T-bar's line is placed once its research has been applied.
+            frames(2);
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.rope_tow", 60.0f, 20.0f, 200.0f));
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.t_bar", 90.0f, 20.0f, 220.0f));
+            {
+                const std::array<glm::vec2, 2> line{ glm::vec2{ 120.0f, 20.0f }, glm::vec2{ 120.0f, 170.0f } };
+                auto command = Construction::ShapeAt(Construction::Kind::Trail, ContentRef::FromId("kestrel.work.trail"), 0, line, 3.0f);
+                command.QuotedCost = Construction::QuotePlacement(*scene, command).Cost;
+                Submit(*scene, Construction::kPlace, command);
+            }
+            Submit(*scene, Construction::kPlace, Hut(30.0f, 30.0f));
+            frames(2);
+            const auto* site = Construction::Find(*scene);
+            EXPECT_EQ(site->Records.Num(), 4);
+            if (site->Records.Num() != 4)
+                return {};
+            const u64 hut = site->Records[3].Id;
+            const u64 tow = site->Records[0].Id;
+            const u64 tBar = site->Records[1].Id;
+            const u64 trail = site->Records[2].Id;
+            for (const u64 object : { tow, tBar, trail, hut })
+                Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
+            node(1, 0, 0, NodeKind::Access);
+            node(10, 20'000, 10'000, NodeKind::LiftStation);
+            node(11, 20'000, 90'000, NodeKind::LiftStation);
+            node(20, 40'000, 10'000, NodeKind::LiftStation);
+            node(21, 40'000, 90'000, NodeKind::LiftStation);
+            frames(2);
+            Submit(*scene, kEditLift, Link{ 501, 10, 11, 180, 100, tow });
+            Submit(*scene, kEditLift, Link{ 502, 20, 21, 300, 200, tBar });
+            run(601, 1, 10, 60, "kestrel.piste_rule.eu_blue");
+            run(602, 10, 1, 60, "kestrel.piste_rule.eu_blue");
+            run(603, 1, 20, 90, "kestrel.piste_rule.eu_blue");
+            run(604, 20, 1, 90, "kestrel.piste_rule.eu_blue");
+            run(605, 11, 10, 240, "kestrel.piste_rule.eu_blue", trail);
+            run(606, 11, 10, 180, "kestrel.piste_rule.eu_red");
+            run(607, 21, 20, 300, "kestrel.piste_rule.eu_blue");
+            run(608, 21, 10, 200, "kestrel.piste_rule.eu_red");
+            frames(2);
+            for (const PisteEdit& piste : pistes)
+                Submit(*scene, kEditPiste, piste);
+            frames(6);
+            for (const u64 object : { tow, tBar, trail, hut })
+                Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 200, 0 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
+            Submit(*scene, Guests::kSetArrivalsCommand, Guests::SetArrivalsCommand{ 1, 700, 35, 40 });
+            frames(5);
+
+            advance(10 * 3'600);
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 3, 0 });
+            frames(2);
+            Submit(*scene, Guests::kSetDayPassPriceCommand, Guests::SetDayPassPriceCommand{ 900 });
+            Submit(*scene, Construction::kSetClosures, Construction::ClosuresCommand{ trail, 1, 0 });
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+            frames(60);
+            Submit(*scene, Construction::kSetClosures, Construction::ClosuresCommand{ trail, 0, 0 });
+            advance(18 * 3'600);
+            const auto* guests = Guests::Find(*scene);
+            EXPECT_TRUE(guests && guests->Day.Meals > 0) << "the replay exercises the lunch stop";
+            EXPECT_TRUE(guests && guests->ArrivedToday > 300 && guests->RidesToday > 1'000) << "the guests skied the day";
+
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& GuestsTrace()
+        {
+            static const GameTrace s_Trace = RecordGuestsTrace();
             return s_Trace;
         }
 
@@ -796,6 +955,63 @@ namespace Kestrel::Tests
 
     namespace
     {
+        GameTrace RecordSnowTrace()
+        {
+            const auto fixture = LoadDocument("cp0-start.json");
+            const auto configuration = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            auto* weather = Weather::Find(*scene);
+            if (!weather || !Snow::Find(*scene))
+            {
+                ADD_FAILURE() << "The Slice Valley fixture needs weather and snow";
+                scene->OnRuntimeStop();
+                return {};
+            }
+            // Record from a checkpoint inside a storm. Include a split and
+            // compacted snow in the initial state, before recording commands.
+            auto& day = weather->Today;
+            day.Station = day.Summit = { -7.0f, 60.0f, 8.0f, 0.85f, 0.95f, 2, 15.0f };
+            day.PrecipitationHours = 6;
+            day.PrecipitationStartHour = 0;
+            u32 frame = 0;
+            const auto advance = [&](u64 second)
+            {
+                Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ second, 0, 0 });
+                while (Clock::Now(*scene) < second && frame < 1000)
+                    EditorFrame(*scene, frame++);
+                EXPECT_EQ(Clock::Now(*scene), second);
+            };
+            advance(3600);
+            EXPECT_TRUE(Snow::RecordTraffic(*scene, { Snow::kResolution / 2 - 2, Snow::kResolution / 2, 120, 25, 1 }));
+            const i64 before = Snow::Find(*scene)->Grid.IntegratedMass();
+            EXPECT_GT(before, 0);
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            if (!recorder)
+            {
+                ADD_FAILURE() << error;
+                scene->OnRuntimeStop();
+                return {};
+            }
+            advance(7200);
+            advance(10800);
+            EXPECT_GT(Snow::Find(*scene)->Grid.IntegratedMass(), before);
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& SnowTrace()
+        {
+            static const GameTrace s_Trace = RecordSnowTrace();
+            return s_Trace;
+        }
+
         struct InvarianceScenario
         {
             const char* Name;
@@ -807,6 +1023,8 @@ namespace Kestrel::Tests
             { "Foundation", &FoundationTrace },
             { "Research", &ResearchTrace },
             { "Lifts", &LiftsTrace },
+            { "Guests", &GuestsTrace },
+            { "Snowpack", &SnowTrace },
         };
 
         struct InvarianceVariant
@@ -850,6 +1068,15 @@ namespace Kestrel::Tests
             }
         };
     } // namespace
+
+    TEST(KestrelReplay, EditorStormCheckpointForOloServer)
+    {
+        const auto& trace = SnowTrace();
+        ASSERT_EQ(trace.Initial.at("kind"), "save");
+        ASSERT_GE(trace.Checkpoints.size(), 3u);
+        RecordProperty("storm_trace", GameTraceToBlob(trace));
+        RecordProperty("storm_checkpoints", std::to_string(trace.Checkpoints.size()));
+    }
 
     class KestrelInvariance : public ::testing::TestWithParam<std::tuple<sizet, sizet>>
     {
@@ -1079,25 +1306,30 @@ namespace Kestrel::Tests
 
         const auto directory = FreshTempDir("KestrelSaveResume.OtherVersion");
         const auto path = directory / "other.olosave";
-        const u32 other = kSaveVersion + 1;
-        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save, other));
-        for (int attempt = 0; attempt < 2; ++attempt)
+        for (const u32 other : { kSaveVersion - 1, kSaveVersion + 1 })
         {
-            SCOPED_TRACE(attempt);
-            EXPECT_EQ(SaveGameManager::LoadFile(*scene, path), SaveLoadResult::UnsupportedVersion);
-            EXPECT_EQ(StateDigest::Compute(*scene), before) << "a refused load changed the world";
-            EXPECT_EQ(scene->GetAllEntitiesWith<IDComponent>().size(), entities);
-            const auto& failure = SaveGameManager::GetLastLoadFailure();
-            EXPECT_EQ(failure.Result, SaveLoadResult::UnsupportedVersion);
-            ASSERT_TRUE(std::filesystem::is_regular_file(failure.Backup)) << failure.Message;
-            EXPECT_EQ(failure.Backup.parent_path(), directory / "Incompatible");
-            EXPECT_EQ(FileBytes(failure.Backup), FileBytes(path)) << "the backup is not the refused file";
-            EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
-            EXPECT_NE(failure.Message.find("loads " + std::to_string(kSaveVersion)), std::string::npos) << failure.Message;
-            EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
+            SCOPED_TRACE(other);
+            const auto versionPath = directory / std::to_string(other) / "other.olosave";
+            std::filesystem::create_directories(versionPath.parent_path());
+            ASSERT_NO_FATAL_FAILURE(WriteSaveFile(versionPath, *scene, save, other));
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                SCOPED_TRACE(attempt);
+                EXPECT_EQ(SaveGameManager::LoadFile(*scene, versionPath), SaveLoadResult::UnsupportedVersion);
+                EXPECT_EQ(StateDigest::Compute(*scene), before) << "a refused load changed the world";
+                EXPECT_EQ(scene->GetAllEntitiesWith<IDComponent>().size(), entities);
+                const auto& failure = SaveGameManager::GetLastLoadFailure();
+                EXPECT_EQ(failure.Result, SaveLoadResult::UnsupportedVersion);
+                ASSERT_TRUE(std::filesystem::is_regular_file(failure.Backup)) << failure.Message;
+                EXPECT_EQ(failure.Backup.parent_path(), versionPath.parent_path() / "Incompatible");
+                EXPECT_EQ(FileBytes(failure.Backup), FileBytes(versionPath)) << "the backup is not the refused file";
+                EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
+                EXPECT_NE(failure.Message.find("loads " + std::to_string(kSaveVersion)), std::string::npos) << failure.Message;
+                EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
+            }
+            EXPECT_EQ(std::distance(std::filesystem::directory_iterator(versionPath.parent_path() / "Incompatible"), std::filesystem::directory_iterator{}), 1)
+                << "a second refusal of the same file made a second copy";
         }
-        EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory / "Incompatible"), std::filesystem::directory_iterator{}), 1)
-            << "a second refusal of the same file made a second copy";
 
         // Positive control: the same payload under this build's version loads.
         ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, *scene, save));
@@ -1161,19 +1393,27 @@ namespace Kestrel::Tests
     TEST(KestrelSaveResume, EveryBlockVersionChangeBumpsTheKestrelSaveVersion)
     {
         constexpr u32 kUnversioned = 0;
+        // v1 established the save blocks (#1755).
+        // v2 changed construction to 5 and ledger to 4 (#1990).
+        // v3 added guests 1 (#1745).
+        // v4 added snowpack 1 (#1737).
+        // v5 stores sector wind and drainage in snowpack 2 (#1737).
+        // v6 adds needs, incidents and satisfaction in guests 2 (#1746).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 4 },
+            { "KestrelConstructionComponent", 5 },
             { "KestrelGeoReferenceComponent", kUnversioned },
-            { "KestrelLedgerComponent", 3 },
+            { "KestrelGuestsComponent", 2 },
+            { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
             { "KestrelSimulationComponent", 2 },
+            { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 1u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 6u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

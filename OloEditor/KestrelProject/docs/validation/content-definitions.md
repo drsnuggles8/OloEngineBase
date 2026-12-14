@@ -22,7 +22,8 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 | `MenuOrder` | integer 1–99 | key order, lowest first, ties by ID; gameplay, since it decides which key (and how many presses) reaches each building |
 | `Size` | vec3, each 0.1–500 | width, height, depth in metres: the footprint and height placement checks |
 | `Cost` | integer ≥ 0 | whole currency units charged on placement |
-| `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]` |
+| `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]`; tints the build box of a building drawn without a model |
+| `Mesh` | string | presentation; optional, default `"0"` (no model: the tinted build box, so a mod can add a building before its art): the building's model as its decimal `MeshSource` asset handle, drawn base-down across `Size` ([art pipeline](../../../../docs/guides/kestrel-art-pipeline.md)); a handle that does not load logs an error and draws the box |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; construction refuses the building until research unlocks them ([research](../gameplay/research.md)) |
 
 The five buildings are the values the build mode carried as C# literals before #1843, unchanged, except that the ski school now needs the Ski school technology (#1752); the First-aid hut (#1752) needs Mountain first aid. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
@@ -45,8 +46,23 @@ IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 3 (#1743 adde
 | `UnloadSeconds` | integer 0–120 | seconds a rider needs to get clear of the top station; added to the ride |
 | `PowerKilowatts` | number 0.1–5000 | the drive's electrical power, shown with the lift; the energy cost is its own figure |
 | `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer ≥ 0 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense |
-| `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre |
+| `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre of line: the price of a lift-kind construction record ([construction transactions](../gameplay/construction-transactions.md#records)) |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |
+
+### Work
+
+IDs `kestrel.work.*`. File: `Works.olocontent`. Schema version 1 (#1990). A construction work priced by its size:
+a trail, a grading or a forest clearing ([construction transactions](../gameplay/construction-transactions.md#records)).
+The values in the file are placeholders under EXP-03 (and [C-04](../gameplay/construction.md#c-04) for grading:
+volume pricing is approved, its coefficients and the substrate factor are open).
+
+| field | kind | rule |
+|---|---|---|
+| `Name` | string | presentation |
+| `Kind` | enum `Trail`, `Grade`, `Clear` | the record kind it prices |
+| `BaseCost` | integer ≥ 0 | whole currency units per work |
+| `UnitCost` | integer ≥ 0 | whole currency units per metre of trail centre line, cubic metre of ground moved (cut plus fill), or square metre of forest cleared |
+| `RequiresTech` | list of `TechNode` IDs | optional, default none |
 
 ### PisteRule
 

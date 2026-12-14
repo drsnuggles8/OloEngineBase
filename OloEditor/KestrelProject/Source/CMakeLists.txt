@@ -30,8 +30,14 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstructionGround.cpp
         Kestrel/Construction/KestrelConstructionGround.h
         Kestrel/Construction/KestrelConstructionSave.cpp
+        Kestrel/Construction/KestrelConstructionShape.cpp
+        Kestrel/Construction/KestrelConstructionShape.h
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h
+        Kestrel/Guests/KestrelGuestRouting.cpp
+        Kestrel/Guests/KestrelGuests.cpp
+        Kestrel/Guests/KestrelGuests.h
+        Kestrel/Guests/KestrelGuestsComponent.h
         Kestrel/KestrelModule.cpp
         Kestrel/KestrelModule.h
         Kestrel/Ledger/KestrelLedger.cpp
@@ -68,6 +74,10 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelStateDigest.h
         Kestrel/Simulation/KestrelWorld.cpp
         Kestrel/Simulation/KestrelWorld.h
+        Kestrel/Snow/KestrelSnowpack.cpp
+        Kestrel/Snow/KestrelSnowpack.h
+        Kestrel/Snow/KestrelSnowpackComponent.h
+        Kestrel/Snow/KestrelSnowpackSave.cpp
         Kestrel/Time/KestrelCalendar.cpp
         Kestrel/Time/KestrelCalendar.h
         Kestrel/Time/KestrelClock.cpp
@@ -85,6 +95,9 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeatherComponent.h
     TEST_SOURCES
         Tests/KestrelConstructionTest.cpp
+        Tests/KestrelConstructionRecordsTest.cpp
+        Tests/KestrelConstructionTestSupport.h
+        Tests/KestrelSceneTestGuardTest.cpp
         Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
         Tests/KestrelModuleRegistrationTest.cpp
@@ -115,7 +128,11 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockSceneTest.cpp
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWeatherTest.cpp
+        Tests/KestrelSnowpackTest.cpp
+        Tests/KestrelSnowpackBenchmark.cpp
         Tests/KestrelResearchTest.cpp
+        Tests/KestrelGuestsTest.cpp
+        Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
 )

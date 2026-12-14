@@ -3,7 +3,8 @@
 # MenuOrder on keys 1 to 9. The first five are the values the build mode carried
 # as C# literals before #1843. Research (#1752) gates the ski school and the
 # first-aid hut: a building with RequiresTech is offered once its technologies
-# are unlocked (TechTree.olocontent).
+# are unlocked (TechTree.olocontent). Mesh is each building's model by asset handle
+# (#1930, docs/guides/kestrel-art-pipeline.md).
 Definitions:
   - Type: Building
     Id: kestrel.building.ticket_office
@@ -13,6 +14,7 @@ Definitions:
     Size: [10, 5, 8]
     Cost: 450
     Color: [0.44, 0.23, 0.11, 1]
+    Mesh: "1020065341715834687" # Assets/Models/Buildings/TicketOffice/TicketOffice.gltf
 
   - Type: Building
     Id: kestrel.building.ski_school
@@ -22,6 +24,7 @@ Definitions:
     Size: [15, 7, 11]
     Cost: 800
     Color: [0.17, 0.38, 0.60, 1]
+    Mesh: "17809093663546301525" # Assets/Models/Buildings/SkiSchool/SkiSchool.gltf
     RequiresTech: [kestrel.tech.ski_school]
 
   - Type: Building
@@ -32,6 +35,7 @@ Definitions:
     Size: [20, 8, 16]
     Cost: 1600
     Color: [0.60, 0.24, 0.12, 1]
+    Mesh: "4605916964219101687" # Assets/Models/Buildings/Restaurant/Restaurant.gltf
 
   - Type: Building
     Id: kestrel.building.parking
@@ -41,6 +45,7 @@ Definitions:
     Size: [32, 0.55, 24]
     Cost: 600
     Color: [0.17, 0.19, 0.21, 1]
+    Mesh: "12530518552985135040" # Assets/Models/Buildings/Parking/Parking.gltf
 
   - Type: Building
     Id: kestrel.building.hut
@@ -50,6 +55,7 @@ Definitions:
     Size: [7, 4, 7]
     Cost: 250
     Color: [0.35, 0.26, 0.15, 1]
+    Mesh: "5786083821206243762" # Assets/Models/Buildings/Hut/Hut.gltf
 
   - Type: Building
     Id: kestrel.building.first_aid_hut
@@ -59,4 +65,5 @@ Definitions:
     Size: [6, 4, 6]
     Cost: 400
     Color: [0.80, 0.78, 0.74, 1]
+    Mesh: "1725647175778676182" # Assets/Models/Buildings/FirstAidHut/FirstAidHut.gltf
     RequiresTech: [kestrel.tech.first_aid]

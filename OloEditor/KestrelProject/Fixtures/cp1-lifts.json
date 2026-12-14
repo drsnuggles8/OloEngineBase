@@ -3,7 +3,7 @@
   "id": "kestrel.cp1.lifts",
   "version": 1,
   "data": {
-    "opening_capital_minor": 50000000,
+    "opening_capital_minor": 1000000000,
     "clock_rate": 3600,
     "clock_start_year": 1958,
     "clock_start_month": 1

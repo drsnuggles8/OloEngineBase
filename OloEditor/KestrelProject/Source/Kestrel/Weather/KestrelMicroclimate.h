@@ -30,7 +30,13 @@ namespace Kestrel::Weather
     };
 
     [[nodiscard]] std::shared_ptr<const MicroclimateGrid> BakeMicroclimate(const OloEngine::Scene& scene, const GeoReference::Frame& geo);
+    // Convert an absolute ground point to the pinned terrain's [0,1] square.
+    [[nodiscard]] std::optional<glm::vec2> TerrainUV(const MicroclimateGrid& grid, glm::vec2 absoluteXZ);
     [[nodiscard]] std::optional<TerrainClimate> SampleMicroclimate(const MicroclimateGrid& grid, glm::vec2 absoluteXZ);
+    // Inside the pinned terrain, UV in [0,1]². Direction uses the same
+    // projection without the absolute position offset.
+    [[nodiscard]] TerrainClimate SampleTerrainUV(const MicroclimateGrid& grid, glm::vec2 uv);
+    [[nodiscard]] glm::vec2 DirectionToUV(const MicroclimateGrid& grid, glm::vec2 worldXZ);
     [[nodiscard]] std::optional<glm::vec3> ViewGround(const MicroclimateGrid& grid, glm::vec3 absoluteEye, glm::vec3 forward);
     [[nodiscard]] u64 MicroclimateFingerprint(const MicroclimateGrid& grid);
     void SerializeMicroclimate(OloEngine::FArchive& archive, std::shared_ptr<const MicroclimateGrid>& grid);

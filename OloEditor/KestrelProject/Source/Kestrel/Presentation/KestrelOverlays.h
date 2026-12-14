@@ -28,6 +28,8 @@ namespace Kestrel::Overlays
         Slope = 1,
         // Each run's corridor in its assessed grade, or why it is not as advertised or invalid.
         RunDifficulty = 2,
+        SnowDepth = 3,
+        SnowQuality = 4,
         Count
     };
 
@@ -49,7 +51,8 @@ namespace Kestrel::Overlays
                                   std::string& reason);
 
     // Changes whenever what `kind` shows may have changed: the piste network or
-    // the content for run difficulty, the content for slope.
+    // the content for run difficulty, the content for slope, the hourly
+    // snowpack or new traffic for snow depth and surface quality.
     [[nodiscard]] u64 Revision(const OloEngine::Scene& scene, Kind kind);
 
     // How a run's advertised grade compares with the grade it is assessed at. Only a

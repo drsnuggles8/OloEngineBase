@@ -2810,11 +2810,13 @@ Entities:
         - 173000000002002
         - 173000000002004
         - 173000000002006
+        - 173700000000001
+        - 173700000000003
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [12, 300]
-      SizeDelta: [76, 106]
+      SizeDelta: [76, 174]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.06, 0.075, 0.78]
@@ -2923,6 +2925,78 @@ Entities:
       Pivot: [0, 0]
     UITextComponent:
       Text: "Runs"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173700000000001
+    TagComponent:
+      Tag: Dock Depth
+    RelationshipComponent:
+      ParentHandle: 173000000002001
+      Children:
+        - 173700000000002
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [4, 106]
+      SizeDelta: [68, 30]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173700000000002
+    TagComponent:
+      Tag: Dock Depth Label
+    RelationshipComponent:
+      ParentHandle: 173700000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [68, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Depth"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173700000000003
+    TagComponent:
+      Tag: Dock Quality
+    RelationshipComponent:
+      ParentHandle: 173000000002001
+      Children:
+        - 173700000000004
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [4, 140]
+      SizeDelta: [68, 30]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173700000000004
+    TagComponent:
+      Tag: Dock Quality Label
+    RelationshipComponent:
+      ParentHandle: 173700000000003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [68, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Quality"
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 4
