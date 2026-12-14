@@ -606,6 +606,10 @@ namespace OloEngine
         {
             m_RefuseCanopyUpload = true;
         }
+        void RefuseForestLayerForTesting(i32 layer)
+        {
+            m_RefuseForestLayer = layer;
+        }
         [[nodiscard]] const ForestCanopy& GetCanopy() const
         {
             return m_Canopy;
@@ -1015,6 +1019,8 @@ namespace OloEngine
             u32 UploadOffset = 0;
             u32 CullUploadOffset = 0;
             bool Launched = false;
+            bool Synchronous = false;
+            bool ClearingChanged = false;
             std::chrono::steady_clock::time_point Started;
         };
         std::optional<FRebuildState> m_Rebuild;
@@ -1133,10 +1139,14 @@ namespace OloEngine
         const TerrainMaterial* m_RequestedMaterial = nullptr;
         void GeneratePreparedInstances(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                        const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                                       const ForestPlacements& forestRows, const FoliagePlacement::MaskSnapshot& masks);
+                                       const FoliagePlacement::MaskSnapshot& masks);
         ForestCanopy m_Canopy;
         bool m_RefuseCanopyUpload = false;
+        i32 m_RefuseForestLayer = -1;
         u32 m_CanopyRetryFrames = 0;
+        const TerrainData* m_RetryTerrain = nullptr;
+        u64 m_RetryClearingRevision = 0;
+        u64 m_RetryHeightRevision = 0;
         u64 m_RequestedClearingRevision = 0;
         f32 m_CasterDistance = 0.0f;
         u64 m_RequestedHeightRevision = 0;

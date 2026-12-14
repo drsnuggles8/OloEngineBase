@@ -2230,7 +2230,8 @@ namespace OloEngine
         RetireRebuildRecords(std::move(dropped));
         // Release GPU aliases and atlas claims here, on the owner thread.
         old.Staged.Reset();
-        (void)Tasks::Launch("RetireFoliageGenerationInput", [input = std::move(old.Input), ready = std::move(old.Ready)]() {}, Tasks::ETaskPriority::BackgroundNormal);
+        if (LowLevelTasks::FScheduler::Get().GetNumWorkers() > 0)
+            (void)Tasks::Launch("RetireFoliageGenerationInput", [input = std::move(old.Input), ready = std::move(old.Ready)]() {}, Tasks::ETaskPriority::BackgroundNormal);
     }
 
     void FoliageRenderer::ShutdownRebuilds()
@@ -2297,10 +2298,25 @@ namespace OloEngine
                                          const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                          const TerrainStreamer* streamer, bool synchronous)
     {
+        // Back off only the failed projection. A newer construction
+        // transaction (including undo) must be tried on its first view.
+        if (m_CanopyRetryFrames > 0 && m_RetryTerrain == &terrainData &&
+            m_RetryClearingRevision == terrainData.GetClearingRevision() &&
+            m_RetryHeightRevision == terrainData.GetHeightRevision())
+        {
+            --m_CanopyRetryFrames;
+            return false;
+        }
+        m_CanopyRetryFrames = 0;
+        m_RetryTerrain = &terrainData;
+        m_RetryClearingRevision = terrainData.GetClearingRevision();
+        m_RetryHeightRevision = terrainData.GetHeightRevision();
+        const auto started = std::chrono::steady_clock::now();
         CancelRebuild();
         const auto& heights = terrainData.GetHeightData();
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
         auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
+        const auto placementStart = std::chrono::steady_clock::now();
         ForestPlacements forestRows;
         ForestCanopy pending;
         if (masks.Forest)
@@ -2308,11 +2324,6 @@ namespace OloEngine
             // Do not touch any published resource until the exact placement
             // that will feed the registry has a complete coverage map.
             RendererMemoryOwnerScope forestMemory("Foliage pinned representations", MemoryLifetime::Asset);
-            if (m_CanopyRetryFrames > 0)
-            {
-                --m_CanopyRetryFrames;
-                return false;
-            }
             pending = m_Canopy;
             forestRows.SetNum(layers.Num());
             for (i32 i = 0, count = layers.Num(); i < count; ++i)
@@ -2326,7 +2337,7 @@ namespace OloEngine
                 const bool refused = std::exchange(m_RefuseCanopyUpload, false);
                 if (!pending.Prepare(terrainData, dimensions, layers, forestRows, tiles, refused))
                 {
-                    m_CanopyRetryFrames = refused ? 0u : 60u;
+                    m_CanopyRetryFrames = 60;
                     return false;
                 }
             }
@@ -2346,15 +2357,26 @@ namespace OloEngine
         // Cold generation has no complete previous canopy to retain.
         // Publish a committed corridor with its new roots and canopy in one
         // physical frame, even when it supersedes an in-flight layer edit.
-        if (synchronous || LowLevelTasks::FScheduler::Get().GetNumWorkers() == 0 || GetTotalInstanceCount() == 0 || !sameTerrain ||
-            m_RequestedTerrain != &terrainData || m_RequestedClearingRevision != terrainData.GetClearingRevision())
+        const bool clearingChanged = m_RequestedClearingRevision != terrainData.GetClearingRevision();
+        const bool immediate = synchronous || LowLevelTasks::FScheduler::Get().GetNumWorkers() == 0 ||
+                               GetTotalInstanceCount() == 0 || !sameTerrain || m_RequestedTerrain != &terrainData || clearingChanged;
+        if (immediate && !masks.Forest)
         {
-            GeneratePreparedInstances(layers, terrainData, material, worldSizeX, worldSizeZ, heightScale, forestRows, masks);
-            m_Canopy = std::move(pending);
+            GeneratePreparedInstances(layers, terrainData, material, worldSizeX, worldSizeZ, heightScale, masks);
+            m_Canopy = {};
             return true;
         }
+        // A forest needs fresh backing even for synchronous regeneration.
+        // Checked transfers into staging keep a failed species upload from
+        // changing an earlier species in the still-visible generation.
+        const auto placementMs = masks.Forest ? std::chrono::duration<f64, std::milli>(
+                                                    std::chrono::steady_clock::now() - placementStart)
+                                                    .count()
+                                              : 0.0;
         FRebuildState next;
-        next.Started = std::chrono::steady_clock::now();
+        next.Started = started;
+        next.Synchronous = immediate;
+        next.ClearingChanged = clearingChanged;
         next.Serial = m_NextRebuildSerial++;
         next.Input = Ref<FFoliageGenerationInput>::Create();
         next.Input->Layers = layers;
@@ -2368,8 +2390,10 @@ namespace OloEngine
         next.Input->Heights = heights;
         next.Input->Masks = std::move(masks);
         next.Input->ForestRows = std::move(forestRows);
-        // A GPU mirror synchronization may itself advance the height revision.
-        RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
+        // Warm requests remember the source while the worker runs. An
+        // immediate replacement records it only after successful publication.
+        if (!immediate)
+            RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
         next.Input->Resolution = terrainData.GetResolution();
         next.Input->WorldSizeX = worldSizeX;
         next.Input->WorldSizeZ = worldSizeZ;
@@ -2401,7 +2425,18 @@ namespace OloEngine
         next.Staged->m_RebuildTimings.TerrainSnapshotMs = std::chrono::duration<f64, std::milli>(
                                                               std::chrono::steady_clock::now() - next.Started)
                                                               .count();
+        next.Staged->m_RebuildTimings.TerrainSnapshotMs -= placementMs;
+        next.Staged->m_RebuildTimings.PlacementMs = placementMs;
+        const u64 requested = next.Serial;
         m_Rebuild.emplace(std::move(next));
+        if (!immediate)
+            return true;
+        FenceIdentityReaders();
+        while (m_Rebuild)
+            AdvanceRebuild();
+        if (m_PublishedRebuildSerial != requested)
+            return false;
+        RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
         return true;
     }
 
@@ -2470,7 +2505,14 @@ namespace OloEngine
                     data.AlphaCoverage.Reset();
                 return; // one resource layer per frame; visibility stays whole
             }
-            if (!next.Launched)
+            if (next.Synchronous && !next.Ready)
+            {
+                next.Ready = PrepareFoliageGeneration(next.Input);
+                if (!next.Ready)
+                    throw std::runtime_error("forest generation produced no replacement");
+                next.Staged->m_Canonical = next.Ready->Canonical;
+            }
+            if (!next.Synchronous && !next.Launched)
             {
                 // Coalesce rapid edits. An abandoned worker must drain before
                 // another large registry working set is allocated.
@@ -2536,6 +2578,12 @@ namespace OloEngine
             // each frame transfers at most 2 MiB, including the largest layer.
             constexpr u32 kUploadBytesPerFrame = 2u * 1024u * 1024u;
             const u32 transfer = std::min(bytes - next.UploadOffset, kUploadBytesPerFrame);
+            if (transfer > 0 && next.Synchronous && index == m_RefuseForestLayer)
+            {
+                m_RefuseForestLayer = -1;
+                CancelRebuild();
+                return;
+            }
             if (transfer > 0)
                 if (!RenderCommand::TryUploadBufferSubData(data.InstanceVBO->GetRHIHandle(), next.UploadOffset, transfer,
                                                            reinterpret_cast<const u8*>(rows.Instances.GetData()) + next.UploadOffset))
@@ -2579,6 +2627,11 @@ namespace OloEngine
         catch (const std::exception& error)
         {
             OLO_CORE_ERROR("Foliage replacement failed: {}", error.what());
+            if (m_Rebuild && m_Rebuild->Input->Masks.Forest)
+            {
+                m_CanopyRetryFrames = 60;
+                m_RequestedTerrain = nullptr;
+            }
             CancelRebuild();
         }
     }
@@ -2636,7 +2689,7 @@ namespace OloEngine
     {
         auto next = std::move(*m_Rebuild);
         m_Rebuild.reset();
-        const bool visibleChanged = m_PublishedLayers != next.Input->Layers ||
+        const bool visibleChanged = next.ClearingChanged || m_PublishedLayers != next.Input->Layers ||
                                     m_Canonical->Registry.GetGeneration() != next.Ready->Canonical->Registry.GetGeneration();
         for (i32 index = 0; index < next.Staged->m_Layers.Num(); ++index)
         {
@@ -2675,7 +2728,7 @@ namespace OloEngine
         m_ReflectionSplit.Valid = false;
         m_MainViewCulled = false;
         m_RebuildTimings = next.Staged->m_RebuildTimings;
-        m_RebuildTimings.PlacementMs = next.Ready->PlacementMs;
+        m_RebuildTimings.PlacementMs += next.Ready->PlacementMs;
         m_RebuildTimings.RegistryMs = next.Ready->RegistryMs;
         m_RebuildTimings.BoundsMs = next.Ready->BoundsMs;
         m_RebuildTimings.CullPreparationMs += next.Ready->CullPreparationMs;
@@ -2683,13 +2736,20 @@ namespace OloEngine
                                    m_RebuildTimings.AlphaCoverageMs + m_RebuildTimings.InstanceUploadMs +
                                    m_RebuildTimings.PlacementMs + m_RebuildTimings.RegistryMs + m_RebuildTimings.BoundsMs +
                                    m_RebuildTimings.CullPreparationMs;
+        if (next.Synchronous)
+        {
+            m_PublishedHeights = std::move(next.Input->Heights);
+            m_PublishedResolution = next.Input->Resolution;
+            m_PublishedTerrainSize = { next.Input->WorldSizeX, next.Input->WorldSizeZ, next.Input->HeightScale };
+        }
         m_PublishedLayers = next.Input->Layers;
         m_PublishedRebuildSerial = next.Serial;
         m_RebuildLatencyMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - next.Started).count();
         // Drop the child's alias before scheduling retirement: otherwise a
         // fast retirement task could leave the child as the last CPU owner.
         next.Staged->m_Canonical = Ref<FFoliageCanonicalState>::Create();
-        (void)Tasks::Launch("RetirePublishedFoliageGeneration", [input = std::move(next.Input), ready = std::move(next.Ready)]() {}, Tasks::ETaskPriority::BackgroundNormal);
+        if (LowLevelTasks::FScheduler::Get().GetNumWorkers() > 0)
+            (void)Tasks::Launch("RetirePublishedFoliageGeneration", [input = std::move(next.Input), ready = std::move(next.Ready)]() {}, Tasks::ETaskPriority::BackgroundNormal);
     }
 
     void FoliageRenderer::GenerateInstances(
@@ -2703,7 +2763,7 @@ namespace OloEngine
 
     void FoliageRenderer::GeneratePreparedInstances(
         const TArray<FoliageLayer>& layers, const TerrainData& terrainData, const TerrainMaterial* material,
-        f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const ForestPlacements& forestRows,
+        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
         const FoliagePlacement::MaskSnapshot& masks)
     {
         OLO_PROFILE_FUNCTION();
@@ -2775,10 +2835,8 @@ namespace OloEngine
 
             const auto spec = PrepareLayerRenderData(renderData, layer);
             stageStart = std::chrono::steady_clock::now();
-            if (forestRows.IsEmpty())
-                FoliagePlacement::GenerateLayer(layer, static_cast<u32>(layerIdx), heights, heightResolution,
-                                                masks, worldSizeX, worldSizeZ, heightScale, placements);
-            const auto& rows = forestRows.IsEmpty() ? placements : forestRows[layerIdx];
+            FoliagePlacement::GenerateLayer(layer, static_cast<u32>(layerIdx), heights, heightResolution,
+                                            masks, worldSizeX, worldSizeZ, heightScale, placements);
             finishStage(m_RebuildTimings.PlacementMs);
 
             m_Canonical->Registry.BeginLayer(static_cast<u32>(layerIdx), layer,
@@ -2792,8 +2850,8 @@ namespace OloEngine
             // regeneration that emits the same plants in a different order
             // leaves every id untouched.
             instances.Reset();
-            instances.Reserve(rows.Num());
-            for (const auto& placement : rows)
+            instances.Reserve(placements.Num());
+            for (const auto& placement : placements)
             {
                 m_Canonical->Registry.AddInstance(placement.m_CellX, placement.m_CellZ, placement.m_Row,
                                                   static_cast<u32>(instances.Num()));

@@ -258,15 +258,35 @@ namespace OloEngine::Tests
         const auto neighbour = renderer.GetCanopy().Find(tiles[0]->GetTerrainData().get());
         const auto published = renderer.GetPublishedRebuildSerial();
         const auto oldCanopy = renderer.GetCanopy().Find(surface.m_TerrainData.get());
-        ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(cuts));
+        auto superseded = cuts;
+        superseded[0].Width = 24;
+        ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(superseded));
         renderer.RefuseNextCanopyUploadForTesting();
         Look(overhead, 1);
         EXPECT_EQ(renderer.GetPublishedRebuildSerial(), published);
         EXPECT_EQ(renderer.GetTotalInstanceCount(), initial);
         EXPECT_EQ(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy);
         ASSERT_TRUE(foliage.m_NeedsRebuild);
+        // Reject the second species after the first has uploaded. No draw
+        // from the partially staged generation may escape either.
+        // This newer projection bypasses the failed one's cooldown.
+        ASSERT_TRUE(surface.m_TerrainData->SetForestClearings(cuts));
+        const auto oldDraws = renderer.GetActiveLayerDrawInfo();
+        renderer.RefuseForestLayerForTesting(1);
+        Look(overhead, 1);
+        EXPECT_EQ(renderer.GetPublishedRebuildSerial(), published);
+        EXPECT_EQ(renderer.GetTotalInstanceCount(), initial);
+        EXPECT_EQ(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy);
+        const auto retained = renderer.GetActiveLayerDrawInfo();
+        ASSERT_EQ(retained.Num(), oldDraws.Num());
+        for (i32 i = 0, count = retained.Num(); i < count; ++i)
+            EXPECT_EQ(retained[i].VertexArrayID, oldDraws[i].VertexArrayID);
+        ASSERT_TRUE(foliage.m_NeedsRebuild);
         Look(overhead, 1);
         EXPECT_GT(renderer.GetPublishedRebuildSerial(), published);
+        EXPECT_GT(renderer.GetRebuildTimings().PlacementMs, 0.0);
+        EXPECT_GE(renderer.GetRebuildTimings().TotalMs, renderer.GetRebuildTimings().PlacementMs);
+        EXPECT_GE(renderer.GetRebuildLatencyMs(), renderer.GetRebuildTimings().PlacementMs);
         EXPECT_NE(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy);
         EXPECT_LT(renderer.GetTotalInstanceCount(), initial);
         for (const auto& tree : renderer.GetInstanceRegistry().GetRecords())
