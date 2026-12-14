@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
 import { buildLockFallback, commandOf, type Deps, guidesNamed, type HookInput, main, postToolUse, preToolUse, responseText, stop } from '../codex.ts'
-import type { RunOptions, RunResult } from '../engine.ts'
+import { FileStore, type RunOptions, type RunResult } from '../engine.ts'
 import { adapterEntries, type HooksFile, mergeHooks } from '../install.mts'
 import { parsePatch } from '../patch.ts'
 
@@ -200,6 +200,36 @@ test("a timing run on a busy GPU gets olo-command-guards' note as additionalCont
   assert.match(contextOf(out) ?? '', /this is a timing run/)
 })
 
+test('an argv-array command reaches the settings guards as the string the mods saw', async () => {
+  const { top, deps, calls } = setup({ settingsGuards: true })
+  await preToolUse({ ...bash(top, ''), tool_input: { command: ['git', 'push', '-u', 'origin', 'feature/thing'] } }, deps)
+  const [guard] = pythonCalls(calls, 'claude-push-format-guard.py')
+  assert.equal((JSON.parse(guard?.options.stdin ?? '{}') as { tool_input: { command: unknown } }).tool_input.command, 'git push -u origin feature/thing')
+})
+
+test('a store lock another hook process holds is reported, not swallowed', async () => {
+  const { top, deps } = setup()
+  deps.lockWaitMs = 200
+  mkdirSync(join(deps.stateDir, 'olo-evidence.json.lock'), { recursive: true })
+  const out = await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=Foo.*'), hook_event_name: 'PostToolUse', tool_response: 'x' }, deps)
+  assert.match(contextOf(out) ?? '', /failed to run on this call: olo-evidence recording \(Error: the store lock .* stayed held/)
+})
+
+test('a lock is released only by its owner', async () => {
+  const { base } = setup()
+  const file = join(base, 'state', 'm.json')
+  const first = new FileStore(file)
+  await first.acquire()
+  // Another process declared it stale and took it over.
+  rmSync(`${file}.lock`, { recursive: true, force: true })
+  const second = new FileStore(file)
+  await second.acquire()
+  first.release()
+  assert.equal(existsSync(`${file}.lock`), true)
+  second.release()
+  assert.equal(existsSync(`${file}.lock`), false)
+})
+
 test('tools other than Bash and apply_patch are ignored', async () => {
   const { top, deps } = setup()
   assert.equal(await preToolUse({ ...bash(top, 'git push'), tool_name: 'mcp__x__y' }, deps), undefined)
@@ -228,6 +258,17 @@ test('a shader edit needs the shader guide read first; a shell read of it counts
   assert.equal(await preToolUse(edit, deps), undefined)
   // Another session has not read it.
   assert.notEqual(denial(await preToolUse({ ...edit, session_id: 's2' }, deps)), undefined)
+})
+
+test('a refusal the read gate reached stands when a later file cannot be checked', async () => {
+  const { top, deps } = setup()
+  deps.lockWaitMs = 200
+  mkdirSync(join(top, 'docs', 'agent-rules'), { recursive: true })
+  writeFileSync(join(top, 'docs', 'agent-rules', 'glsl-shaders.md'), '# guide\n')
+  mkdirSync(join(deps.stateDir, 'olo-read-gates.json.lock'), { recursive: true })
+  const out = await preToolUse(patch(top, '*** Update File: OloEngine/vendor/x/y.h\n@@\n+b\n*** Add File: OloEditor/assets/shaders/X.glsl\n+void main() {}'), deps)
+  assert.match(denial(out) ?? '', /This is a FetchContent download/)
+  assert.match(denial(out) ?? '', /could not check every file/)
 })
 
 test('guide paths in a command resolve against its directory, Git Bash paths included', () => {
@@ -280,6 +321,34 @@ test('olo-evidence records the run in its ledger after the call', async () => {
   assert.match(store, /OloEngine-Tests\.exe --gtest_filter=Foo/)
 })
 
+const visualsOf = (deps: Deps) => {
+  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { visuals: { kind: string }[] }>
+  return Object.values(store).flatMap(l => l.visuals.map(v => v.kind))
+}
+
+test('an olo_* MCP capture is a visual record; a failed one or a shell call naming it is not', async () => {
+  const { top, deps } = setup()
+  const mcp = (response: unknown): HookInput => ({ hook_event_name: 'PostToolUse', cwd: top, session_id: 's1', tool_name: 'mcp__oloeditor-7__olo_screenshot', tool_input: {}, tool_response: response, tool_use_id: 'm1' })
+  await postToolUse(mcp({ isError: true, content: [] }), deps)
+  await postToolUse({ ...bash(top, 'python mcp_client.py olo_screenshot'), hook_event_name: 'PostToolUse', tool_response: 'Traceback: editor not running' }, deps)
+  assert.deepEqual(existsSync(join(deps.stateDir, 'olo-evidence.json')) ? visualsOf(deps) : [], [])
+  await postToolUse(mcp({ content: [{ type: 'image' }] }), deps)
+  assert.deepEqual(visualsOf(deps), ['live-capture'])
+})
+
+test("gh pr create on a renderer branch: Codex's PR body names the PNG it looked at", async () => {
+  const { top, deps } = setup({
+    respond: argv => (argv.join(' ') === 'git diff --name-only origin/master...HEAD' ? ok('OloEditor/assets/shaders/X.glsl\n') : undefined),
+  })
+  const passing =
+    '[==========] Running 1 test from 1 test suite.\n[ RUN      ] X.Y\n[       OK ] X.Y (1 ms)\n[==========] 1 test from 1 test suite ran. (1 ms total)\n[  PASSED  ] 1 test.\n'
+  await postToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.*'), hook_event_name: 'PostToolUse', tool_response: passing }, deps)
+  await postToolUse({ hook_event_name: 'PostToolUse', cwd: top, session_id: 's1', tool_name: 'mcp__oloeditor-7__olo_screenshot', tool_input: {}, tool_response: { content: [] }, tool_use_id: 'm1' }, deps)
+  const refused = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Shader fix."'), deps))
+  assert.match(refused ?? '', /names no evidence PNG/)
+  assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Looked at X_GL_Forward.png."'), deps)), undefined)
+})
+
 test('a known trap in the output gets its recorded fix', async () => {
   const { top, deps } = setup()
   const out = await postToolUse(
@@ -329,6 +398,25 @@ test('the adapter process answers Codex on stdout, end to end', () => {
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stderr, '')
   assert.match(denial(JSON.parse(r.stdout)) ?? '', /Merging a PR is the user's call/)
+})
+
+test('an adapter that cannot load still refuses with the pure command rules', () => {
+  // A copy of the adapter whose codex.ts fails to load, beside the real guards.ts.
+  const { base, top } = setup()
+  const mods = join(base, 'mods')
+  mkdirSync(join(mods, 'codex'), { recursive: true })
+  mkdirSync(join(mods, 'olo-command-guards', 'hooks'), { recursive: true })
+  for (const f of ['adapter.mts', 'resolve.ts']) {
+    copyFileSync(join(HERE, '..', f), join(mods, 'codex', f))
+  }
+  copyFileSync(join(MODS, 'olo-command-guards', 'hooks', 'guards.ts'), join(mods, 'olo-command-guards', 'hooks', 'guards.ts'))
+  writeFileSync(join(mods, 'codex', 'codex.ts'), 'enum Broken { A }\nexport const main = Broken\n')
+  const run = (command: string) =>
+    spawnSync(process.execPath, [join(mods, 'codex', 'adapter.mts'), 'pre-tool-use'], { input: JSON.stringify(bash(top, command)), encoding: 'utf8' })
+  const refused = run('git push --force origin feature/thing')
+  assert.equal(refused.status, 0, refused.stderr)
+  assert.match(denial(JSON.parse(refused.stdout)) ?? '', /force push is gated[\s\S]*could not load/)
+  assert.match(contextOf(JSON.parse(run('git status').stdout)) ?? '', /could not load/)
 })
 
 // ------------------------------------------------------------------- installer ---

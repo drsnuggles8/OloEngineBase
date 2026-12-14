@@ -38,7 +38,8 @@ export function adapterEntries(adapterPath: string): Entry[] {
     },
     {
       event: 'PostToolUse',
-      group: { matcher: 'Bash|apply_patch', hooks: [{ type: 'command', command: command('post-tool-use'), timeout: 60 }] },
+      // The olo_* MCP tools (live captures) feed olo-evidence's visual record.
+      group: { matcher: '^(Bash|apply_patch|mcp__.+__olo_.+)$', hooks: [{ type: 'command', command: command('post-tool-use'), timeout: 120 }] },
     },
     {
       event: 'Stop',

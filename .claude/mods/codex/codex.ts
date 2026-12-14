@@ -51,6 +51,8 @@ export type Deps = {
   stateDir: string
   /** `.claude/mods`: the mods this adapter loads. */
   modsRoot: string
+  /** How long to wait for another hook process's store lock (tests shorten it). */
+  lockWaitMs?: number
 }
 
 export function defaultDeps(): Deps {
@@ -104,13 +106,17 @@ function engineFor(deps: Deps, mod: string, cwd: string, store: FileStore): Engi
 }
 
 function storeFor(deps: Deps, mod: string): FileStore {
-  return new FileStore(join(deps.stateDir, `${mod}.json`))
+  return new FileStore(join(deps.stateDir, `${mod}.json`), deps.lockWaitMs)
 }
 
 /** Runs `work` with a `$` for `mod`, releasing that mod's store lock afterwards. */
 async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine) => Promise<T>): Promise<T> {
   const store = storeFor(deps, mod)
   try {
+    // Take the store's lock before the mod runs. A mod swallows its own store errors (olo-evidence's
+    // recording is best effort), so a lock that cannot be had would otherwise lose an entry silently;
+    // here it throws to the caller, which reports it.
+    await store.acquire()
     return await work(engineFor(deps, mod, cwd, store))
   } finally {
     store.release()
@@ -198,6 +204,9 @@ export function buildLockFallback(command: string): string | undefined {
 
 // ----------------------------------------------------------------- PreToolUse ---
 
+/** Codex fires no hook for its image viewer (`view_image`), so olo-evidence cannot see a PNG it looked at. */
+const CODEX_EVIDENCE_SCOPE = { imageViewsRecorded: false }
+
 export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
   if (input.tool_name === 'apply_patch') {
     return readGatesBeforePatch(input, deps)
@@ -228,13 +237,16 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
     notes.push(verdict.note)
   }
 
+  // The guards read `tool_input.command` as a string: hand them the command as the mods saw it.
+  const toolInput = typeof input.tool_input === 'object' && input.tool_input !== null ? input.tool_input : {}
+  const guardInput: HookInput = { ...input, tool_input: { ...toolInput, command } }
   const top = await gitTop(deps, cwd)
   const hasSettingsGuards = top !== undefined && existsSync(join(top, '.claude', 'hooks'))
   const runGuard = async (guard: (typeof SETTINGS_GUARDS)[number]) => {
     if (top === undefined || !hasSettingsGuards || !guard.when(command) || !existsSync(join(top, '.claude', 'hooks', guard.script))) {
       return
     }
-    const r = await runSettingsGuard(deps, guard.script, input, top, cwd, guard.timeoutMs)
+    const r = await runSettingsGuard(deps, guard.script, guardInput, top, cwd, guard.timeoutMs)
     if (r.kind === 'deny') {
       denials.push(r.reason)
     } else if (r.kind === 'unavailable') {
@@ -254,7 +266,7 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
   // olo-evidence's PR gate. As in Claude Code, a command another guard refused never reaches it.
   if (denials.length === 0) {
     try {
-      const refusal = await withMod(deps, 'olo-evidence', cwd, $ => beforeCall($ as never, command))
+      const refusal = await withMod(deps, 'olo-evidence', cwd, $ => beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE))
       if (refusal !== undefined) {
         denials.push(refusal)
       }
@@ -375,9 +387,11 @@ async function readGatesBeforePatch(input: HookInput, deps: Deps): Promise<HookO
         }
       }
     }
-  } catch {
-    // A gate that breaks fails OPEN, as in Claude Code: these are reminders of the repo's rules.
-    return undefined
+  } catch (error) {
+    // A gate that breaks fails OPEN for what it could not check, as in Claude Code, and says so;
+    // a refusal it had already reached still stands.
+    const note = `olo codex adapter: olo-read-gates could not check every file in this patch (${String(error)}).`
+    return refusals.length > 0 ? preDeny(`${[...new Set(refusals)].join('\n\n')}\n\n${note}`) : context('PreToolUse', note)
   }
   return refusals.length > 0 ? preDeny([...new Set(refusals)].join('\n\n')) : undefined
 }
@@ -424,9 +438,19 @@ async function throttled<T extends { id: string }>(deps: Deps, mod: string, inpu
   })
 }
 
+/** An MCP call failed: its result says `isError`, or it is no result object at all. */
+export function mcpFailed(response: unknown): boolean {
+  if (typeof response !== 'object' || response === null) {
+    return true
+  }
+  const r = response as { isError?: unknown; is_error?: unknown }
+  return r.isError === true || r.is_error === true
+}
+
 export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
   const tool = input.tool_name ?? ''
-  if (tool !== 'Bash' && tool !== 'apply_patch') {
+  const isMcp = tool.startsWith('mcp__')
+  if (tool !== 'Bash' && tool !== 'apply_patch' && !isMcp) {
     return undefined
   }
   const command = commandOf(input)
@@ -441,12 +465,18 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
     }
   }
 
-  if (tool === 'Bash') {
-    // Codex reports no exit status to PostToolUse, so a call is never marked as an error here.
+  const toolUseId = input.tool_use_id ?? `codex-${deps.now()}`
+  if (isMcp) {
+    // An olo_* MCP capture or check is a visual record when its result is not an error.
     await attempt('olo-evidence recording', () =>
-      withMod(deps, 'olo-evidence', cwdOf(input), $ =>
-        afterCall($ as never, { tool: 'Bash', command, toolUseId: input.tool_use_id ?? `codex-${deps.now()}` }, { text, isError: false }),
-      ),
+      withMod(deps, 'olo-evidence', cwdOf(input), $ => afterCall($ as never, { tool, command: '', toolUseId }, { text, isError: mcpFailed(input.tool_response) })),
+    )
+  } else if (tool === 'Bash') {
+    // Codex reports no exit status for a shell call, so its outcome is unknown: `isError: true`
+    // keeps a failed capture script from counting as a visual check (it gates nothing else).
+    // Builds and test runs are judged from their output and logs, as in Claude Code.
+    await attempt('olo-evidence recording', () =>
+      withMod(deps, 'olo-evidence', cwdOf(input), $ => afterCall($ as never, { tool: 'Bash', command, toolUseId }, { text, isError: true })),
     )
     await attempt('olo-read-gates read record', () => recordGuideReads(input, deps, command))
     if (text.length > 0) {
@@ -457,7 +487,7 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
         }
       })
     }
-  } else {
+  } else if (tool === 'apply_patch') {
     await attempt('olo-read-gates', async () => {
       notes.push(...newTestNotes(input))
     })

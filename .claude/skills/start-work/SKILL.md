@@ -242,6 +242,7 @@ this conversation:
   branch commit, `git push -u origin feature/<slug>` and opening the PR are pre-authorized." Do not
   restate the rules: `CLAUDE.md` loads in every session and `olo-command-guards` enforces them.
   **A worker that runs in Codex or another non-Claude agent** gets the same line, extended to name
+  `AGENTS.md`: "`CLAUDE.md` → *Committing and publishing* applies, with the manual duties in
   `AGENTS.md`; …". Add one line near the top: "This task runs in Codex: run task-loop Phase 0's
   probe as `AGENTS.md` → *Hooks and mods* says; the Codex hook adapter must refuse it." Before
   launching a Codex worker, check that the adapter is installed:

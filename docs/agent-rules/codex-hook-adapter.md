@@ -47,6 +47,7 @@ node .claude/mods/codex/install.mts --check   # exit 0 when all three are in pla
 | PreToolUse `Bash` | `olo-command-guards`' `guardCommand`: every refusal, the `OLO_USER_APPROVED` audit, the "local checks still running" gate and the busy-GPU timing note. Then the build-lock and issue-create guards. Then `olo-evidence`'s PR gate. Last, the pre-push pre-commit guard, and only when nothing else refused (it rewrites files). |
 | PreToolUse `apply_patch` | `olo-read-gates`: refuses vendor, vcpkg and generated files, and wants the guide read before a shader, component-header or new-test edit. A shell command that names the guide's path counts as reading it, because Codex reads files through the shell. |
 | PostToolUse `Bash` | `olo-evidence` records builds and test runs; `olo-output-truth` and `olo-known-traps` annotate the output; guide reads are recorded. |
+| PostToolUse `mcp__<server>__olo_*` | `olo-evidence` records a live capture or check (`olo_screenshot`, `olo_render_capture_target`, …) whose result is not an error. |
 | PostToolUse `apply_patch` | The new-test-source note (CMakeLists entry, `OLO_TEST_LAYER`); known traps. |
 | Stop | `pre-commit run --all-files` in a checkout that has `.claude/hooks/claude-stop-hook.ps1`, like Claude Code's Stop hook. If it is not clean, the turn continues once with its output as the prompt, so an unattended `codex exec` commits the fixes. `stop_hook_active` stops a second continuation. |
 
@@ -65,6 +66,11 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
 
 ## Limits
 
+- **Visual evidence works differently.** Codex's image viewer (`view_image`) fires no hook, so a
+  PNG the worker looked at cannot be recorded. Codex's PR gate therefore wants the PR body to name
+  the evidence PNG that was looked at, plus a recorded live capture. A shell call does not count as
+  a capture: it reports no exit status, so a failed capture script would pass for a good one. Use
+  the `olo_*` MCP tools instead.
 - **PostToolUse sees only part of a long run.** It gets only the output printed before
   `exec_command` yielded, and no exit status. Redirect a build or test run to a log (task-loop
   Phase 2): `olo-evidence` then judges the run from the log, as it does in Claude Code.
@@ -72,8 +78,9 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and
   `olo-evidence` fail open as in Claude Code, but the context names what did not run.
 - **The stores are separate.** They are JSON files per mod under `%LOCALAPPDATA%/olo-mods/codex/`
-  (`OLO_CODEX_STATE_DIR` overrides it), each behind a directory lock, because parallel tool
-  calls run parallel hook processes.
+  (`OLO_CODEX_STATE_DIR` overrides it). Each sits behind a directory lock that names its owner,
+  because parallel tool calls run parallel hook processes. A lock held for 60 s makes the step
+  that needed it fail, and the context says so; a lock older than 5 minutes is taken over.
 
 ## Changing it
 

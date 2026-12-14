@@ -81,22 +81,29 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
   })
 }
 
-const LOCK_WAIT_MS = 10_000
-const LOCK_STALE_MS = 60_000
+// A hook process holds a mod's lock for its whole step: a few ms usually, seconds when
+// olo-evidence's PR gate reads logs and runs `git diff`. Waiting 60 s fits inside the
+// PostToolUse timeout (120 s); a lock older than 5 min belongs to a killed process.
+const LOCK_WAIT_MS = 60_000
+const LOCK_STALE_MS = 5 * 60_000
 
 /**
- * A JSON-file store for one mod, under a directory lock held from the first access until
- * `release()`. Parallel tool calls run parallel hook processes, and the evidence ledger is a
- * read-modify-write: without the lock two of them would drop each other's entries.
+ * A JSON-file store for one mod, under a directory lock held from `acquire()` (or the first
+ * access) until `release()`. Parallel tool calls run parallel hook processes, and the evidence
+ * ledger is a read-modify-write: without the lock two of them would drop each other's entries.
+ * The lock directory holds its owner's token, so `release()` never removes a lock another process
+ * took over after declaring this one stale.
  */
 export class FileStore {
   private data: Record<string, unknown> | undefined
-  private locked = false
+  private token: string | undefined
   private readonly file: string
+  private readonly waitMs: number
 
-  // A plain field, not a parameter property: Node's type stripping rejects those.
-  constructor(file: string) {
+  // Plain fields, not parameter properties: Node's type stripping rejects those.
+  constructor(file: string, waitMs = LOCK_WAIT_MS) {
     this.file = file
+    this.waitMs = waitMs
   }
 
   async get(key: string): Promise<unknown> {
@@ -108,40 +115,25 @@ export class FileStore {
     await this.load()
     const data = { ...this.data, [key]: value }
     this.data = data
-    mkdirSync(dirname(this.file), { recursive: true })
     const temp = `${this.file}.${process.pid}.tmp`
     writeFileSync(temp, JSON.stringify(data), 'utf8')
     renameSync(temp, this.file)
   }
 
-  release(): void {
-    if (this.locked) {
-      rmSync(`${this.file}.lock`, { recursive: true, force: true })
-      this.locked = false
-    }
-  }
-
-  private async load(): Promise<void> {
-    if (this.data !== undefined) {
+  /** Takes the lock now; throws when another process holds it for longer than the wait. */
+  async acquire(): Promise<void> {
+    if (this.token !== undefined) {
       return
     }
-    await this.lock()
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
-      this.data = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
-    } catch {
-      this.data = {}
-    }
-  }
-
-  private async lock(): Promise<void> {
     const lockDir = `${this.file}.lock`
     mkdirSync(dirname(this.file), { recursive: true })
-    const deadline = Date.now() + LOCK_WAIT_MS
+    const token = `${process.pid}-${Math.random().toString(36).slice(2)}`
+    const deadline = Date.now() + this.waitMs
     for (;;) {
       try {
         mkdirSync(lockDir)
-        this.locked = true
+        writeFileSync(join(lockDir, 'owner'), token, 'utf8')
+        this.token = token
         return
       } catch {
         try {
@@ -153,10 +145,38 @@ export class FileStore {
           continue
         }
         if (Date.now() > deadline) {
-          throw new Error(`olo codex adapter: the store lock ${lockDir} is held`)
+          throw new Error(`the store lock ${lockDir} stayed held for ${Math.round(this.waitMs / 1000)} s`)
         }
         await new Promise(r => setTimeout(r, 50))
       }
+    }
+  }
+
+  release(): void {
+    if (this.token === undefined) {
+      return
+    }
+    const lockDir = `${this.file}.lock`
+    try {
+      if (readFileSync(join(lockDir, 'owner'), 'utf8') === this.token) {
+        rmSync(lockDir, { recursive: true, force: true })
+      }
+    } catch {
+      // Gone already, or taken over after it went stale: either way not ours to remove.
+    }
+    this.token = undefined
+  }
+
+  private async load(): Promise<void> {
+    if (this.data !== undefined) {
+      return
+    }
+    await this.acquire()
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
+      this.data = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+    } catch {
+      this.data = {}
     }
   }
 }

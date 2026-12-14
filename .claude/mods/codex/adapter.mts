@@ -21,11 +21,30 @@ try {
   const { main } = await import('./codex.ts')
   out = await main(process.argv.slice(2), Buffer.concat(chunks).toString('utf8'))
 } catch (error) {
-  // The adapter or a mod failed to load: no check ran. Say so where the agent and the user see
-  // it, instead of passing the call as if every check had come back clean.
-  const what = `olo codex adapter could not load, so no olo check ran on this call: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
-  const hookEventName = event === 'pre-tool-use' ? 'PreToolUse' : event === 'post-tool-use' ? 'PostToolUse' : undefined
-  out = JSON.stringify(hookEventName === undefined ? { systemMessage: what } : { hookSpecificOutput: { hookEventName, additionalContext: what } })
+  // The adapter or a mod failed to load. Say so where the agent and the user see it, instead of
+  // passing the call as if every check had come back clean. Before a shell call, the pure command
+  // rules (guards.ts imports nothing) still refuse a bare push, a force push or a merge.
+  const what = `olo codex adapter could not load, so the olo checks did not run on this call: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
+  out = JSON.stringify(event === 'post-tool-use' ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: what } } : { systemMessage: what })
+  if (event === 'pre-tool-use') {
+    out = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `${what}. Only the pure command rules ran.` } })
+    try {
+      const input = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { tool_name?: string; tool_input?: { command?: unknown } }
+      const command = input.tool_input?.command
+      const text = typeof command === 'string' ? command : Array.isArray(command) ? command.map(String).join(' ') : ''
+      if (input.tool_name === 'Bash' && text.length > 0) {
+        const { formatRefusal, refusals } = await import('../olo-command-guards/hooks/guards.ts')
+        const refused = refusals(text)
+        if (refused.length > 0) {
+          out = JSON.stringify({
+            hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${formatRefusal(refused)}\n\n(${what}; only the pure command rules ran.)` },
+          })
+        }
+      }
+    } catch {
+      // Not even the pure rules load: the context note above is all that can be said.
+    }
+  }
 }
 if (capture !== undefined && capture.length > 0) {
   // Opt-in capture of what Codex really sends and what the adapter answered, one JSON line per
