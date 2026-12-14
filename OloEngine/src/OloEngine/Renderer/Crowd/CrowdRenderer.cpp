@@ -475,8 +475,12 @@ namespace OloEngine
                 const auto& mesh = batch.Tiers[tier].Meshes[part];
                 ranges[tier] = { mesh->GetIndexCount(), mesh->GetBaseIndex() };
             }
+            // One culling program for the whole renderer: a culler per part, clip
+            // and view each compiled its own (270 at once for three skier bodies).
+            if (!m_CullShader)
+                m_CullShader = ComputeShader::Create("assets/shaders/compute/CrowdCull.comp");
             if (!cullers[part])
-                cullers[part] = Ref<CrowdCull>::Create();
+                cullers[part] = Ref<CrowdCull>::Create(m_CullShader);
             auto& cull = *cullers[part];
             const auto members = placements;
             const bool sortable = !material.GetFlag(MaterialFlag::Blend) && material.GetAlphaMode() != AlphaMode::Blend &&
