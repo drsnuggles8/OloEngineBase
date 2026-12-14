@@ -225,6 +225,13 @@ class DispatchTest(unittest.TestCase):
     def test_quiet_pr_waits(self):
         self.assertEqual(decide(self.c_done, pr=pr()).action, "wait")
 
+    def test_a_green_thread_free_pr_gets_its_closing_session_once(self):
+        d = decide(self.c_done, pr=pr(gate=True))
+        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["gate:0123456789ab"]))
+        self.assertIn("next: done", d.text)
+        self.assertEqual(decide(self.c_done, pr=pr(gate=True), handled={"gate:0123456789ab"}).action, "wait")
+        self.assertEqual(decide({**self.c_done, "next": "done"}, pr=pr(gate=True)).action, "wait")
+
     def test_red_ci_waits_for_a_complete_picture(self):
         running = pr(checks={"failed": ["Windows"], "pending": ["Linux"]})
         self.assertEqual(decide(self.c_done, pr=running).action, "wait")

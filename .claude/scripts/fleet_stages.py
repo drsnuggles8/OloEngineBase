@@ -326,6 +326,12 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
     if gpu_grant and holds_gpu:
         out.append((f"gpu:{gpu_grant}", "your GPU claim on the owner's PC is granted: run the GPU cells STATE.md owes, "
                                    "then `fleet.py gpu release` at once"))
+    if pr.get("gate") and not out:
+        # The happy path: green, MERGEABLE, no open thread. Someone still owes Phase 6 items 4-7
+        # (re-review, matrix, bug accounting, design validation) and Phase 7, then `next: done`.
+        out.append((f"gate:{head}", f"the machine half of the Phase 6 gate holds at {head} (MERGEABLE, every check "
+                                    "SUCCESS, 0 unresolved threads): confirm items 4-7 on the PR body, post the "
+                                    "self-review comment, run Phase 7, and set `next: done`"))
     return [(k, t) for k, t in out if k not in handled]
 
 
@@ -360,6 +366,8 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         return _gated(Decision(slug, "launch", "B", [f"stage:B:{head}"], "stage A done"), quota_ok, handled)
     if nxt == "C":
         return _gated(Decision(slug, "launch", "C", [f"stage:C:{head}"], "review findings ready"), quota_ok, handled)
+    if nxt == "done":
+        return Decision(slug, "wait", text="done: the Phase 6 gate was met; merging is the owner's")
     if not pr:
         return Decision(slug, "report", text=f"next {nxt} but no open PR for the branch")
     events = pr_events(pr, newest_review, gpu_grant, "gpu" in (state.get("holds") or ""), handled)

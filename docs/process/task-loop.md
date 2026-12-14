@@ -54,7 +54,7 @@ Which rules each stage runs:
 | 5c batch, push once | D: one push per round |
 | 5d CI mechanics, conflicts | D (conflict); the `ci-full-checks` label goes on in C |
 | 5e review threads | D (CodeRabbit round) |
-| 6 exit gate | items 1–3 are the dispatcher's and `fleet.py status`'s; items 4–7 are C's and every D's, which sets `next: done` when all hold |
+| 6 exit gate | items 1–3 are the dispatcher's and `fleet.py status`'s; items 4–7 are C's and every D's. When items 1–3 hold and no other event is pending, the dispatcher starts a closing D (`gate` event) that confirms 4–7 and sets `next: done` |
 | 7 close the loop, lessons | C (repo edits); the last D (memory, report) |
 
 ### `STATE.md`
@@ -99,6 +99,12 @@ refused for an earlier stage's run re-runs that same command (the refusal names 
 only when that is impossible does it end the gh command with `# OLO_LEDGER_INCOMPLETE` and cite
 `STATE.md`'s evidence in the PR body.
 
+The other `olo-*` mods hold no per-session state that a later stage trips on: `olo-read-gates`
+asks a fresh session to read a guide once before its first edit of a shader, test or component,
+and `olo-output-truth`, `olo-known-traps` and `olo-context-saver` only de-duplicate within a
+session. One thing does not carry over, by design: an owner approval (`# OLO_USER_APPROVED`) is
+for the session it was given in, so a later stage asks again.
+
 ### Launching and the watcher
 
     python .claude/scripts/fleet.py launch <slug> --stage A        # the orchestrator, under its capacity rule
@@ -109,7 +115,10 @@ only when that is impossible does it end the gh command with `# OLO_LEDGER_INCOM
 
 The dispatcher launches B after A, C once `FINDINGS.md` exists, and one D per **new** event: a
 CodeRabbit review on the PR while threads are open, red CI once every check is terminal, a merge
-conflict, a GPU claim granted to a worktree whose `STATE.md` holds for it. Several events at once go
+conflict, a GPU claim granted to a worktree whose `STATE.md` holds for it, and, once nothing else
+is pending, the machine half of the Phase 6 gate holding (MERGEABLE, every check `SUCCESS`, no
+open thread): that closing D confirms items 4–7, runs Phase 7 and sets `next: done`, after which
+nothing more starts. Several events at once go
 to one D session (5c: one push). It never launches twice for the same event, into a worktree with a
 live session or a hold, past the Claude capacity cap, or on a provider whose meter is over 90 % of
 its five-hour or 95 % of its weekly quota. Each launch is a row in the ledger (model, effort, wall
