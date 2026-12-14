@@ -3,12 +3,13 @@
 //
 // One hook invocation is one short-lived process, so module state in a mod does not survive
 // between calls here; what must survive (the evidence ledger, the audit log, the throttles)
-// lives in `$.store`, which this shim keeps in a JSON file per mod.
+// lives in `$.store`, which this shim keeps as a directory of record files per mod (RecordStore).
 
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 
 export type RunResult = { exitCode: number; stdout: string; stderr: string }
 
@@ -105,331 +106,370 @@ function killTree(pid: number | undefined): void {
   }
 }
 
-// A hook process holds a mod's lock for that mod's step: a few ms usually, seconds when
-// olo-evidence's PR gate reads logs and runs `git diff`. One PostToolUse may wait on four stores
-// in turn, so 4 x 20 s stays inside its 120 s timeout. A lock whose owner process is gone is
-// stale at once (a hook Codex killed). One older than 15 min is stale whoever it names: no hook
-// lives that long (PreToolUse's timeout is 12 min), so its owner is gone or its pid was reused.
-// See isStale for the rest.
-const LOCK_WAIT_MS = 20_000
-const LOCK_STALE_MS = 15 * 60_000
-// A takeover marker with no readable owner yet (none, or an empty file), older than 5 s, belongs
-// to a taker killed before its owner write finished. One held longer than 10 s gets its owner's
-// start time checked (see isStale).
-const TAKEOVER_STALE_MS = 5_000
-const TAKEOVER_MAX_MS = 10_000
+// ------------------------------------------------------------------- the store ---
+//
+// Codex runs the hooks of parallel tool calls in parallel processes, and a mod's step reads its
+// store, changes a value and writes it back. No shared file is ever rewritten for that: each `set`
+// writes what it changed as a record file of its own (a uniquely named temp file, renamed into
+// place, so a record is whole or absent), and a read merges every record in the mod's directory.
+// Nothing is locked, so nothing waits and a killed hook leaves nothing behind that blocks another.
+//
+// A value is kept as entries: each leaf of its plain objects, and each element of its arrays (by
+// its `id` when it has a string one, else by its content). A `set` records only the entries that
+// differ from what it read, as puts and deletes. Writers that add different runs to one ledger
+// write different entries, so neither is lost. For one entry, the record with the later stamp
+// wins. A stamp's time is past every stamp its writer read, so a write that saw another (a failing
+// run recorded after an earlier pass) always comes after it, whatever the clocks say. Arrays and
+// objects keep their members in the order each was first written. A member one writer adds stays
+// even if another writer deleted its whole parent meanwhile: an add is never lost.
 
-/** The lock's owner token, or undefined while the lock is being taken (no owner file yet). */
-function ownerOf(lockDir: string): string | undefined {
-  try {
-    return readFileSync(join(lockDir, 'owner'), 'utf8')
-  } catch {
-    return undefined
+/** (time, writer, count): ordered by time, then writer, then the writer's count. */
+type Stamp = [number, string, number]
+
+/** One leaf, element or container of a stored value, or the tombstone of one. */
+type Entry = {
+  /** The store key, then a `p:<property>` or `e:<element id>` step per level. */
+  path: string[]
+  kind: 'leaf' | 'object' | 'array' | 'deleted'
+  value?: unknown
+  stamp: Stamp
+  /** When the entry was first written: its place among its siblings. */
+  created: Stamp
+}
+
+type Shape = { path: string[]; kind: 'leaf' | 'object' | 'array'; value?: unknown }
+
+type Node = { entry?: Entry; children: Map<string, Node> }
+
+// A record's file name is `<time>-<writer>-<count>.json`; a temp file starts with a dot.
+const RECORD_FILE = /^\d+-[\w.]+-\d+\.json$/
+const TEMP_FILE = /^\..*\.tmp$/
+// Past this many records, a write folds them into one (see compact), so a read stays cheap.
+const COMPACT_AT = 32
+// A tombstone, and a temp file a killed writer left, are kept a day: far longer than any hook
+// lives (Codex kills one at its timeout, 12 min at most), so no record written before a tombstone
+// can still arrive and revive what it deleted.
+const KEEP_DELETED_MS = 24 * 60 * 60_000
+// A record listed but gone before it was read was folded into a newer one: list again.
+const READ_ATTEMPTS = 8
+
+const WRITER = `${process.pid}.${randomBytes(4).toString('hex')}`
+let count = 0
+let lastTime = 0
+
+function compare(a: Stamp, b: Stamp): number {
+  return a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) || a[2] - b[2]
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false
+  }
+  const proto: unknown = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+/** Each element's id: `i:<its id>` when it has a string `id`, else `h:<hash of its JSON>`; `#n` tells repeats apart. */
+function elementIds(array: readonly unknown[]): string[] {
+  const seen = new Map<string, number>()
+  return array.map(element => {
+    const own = isPlainObject(element) && typeof element.id === 'string' ? element.id : undefined
+    const id = own !== undefined ? `i:${own}` : `h:${createHash('sha1').update(JSON.stringify(element ?? null)).digest('hex')}`
+    const n = seen.get(id) ?? 0
+    seen.set(id, n + 1)
+    return n === 0 ? id : `${id}#${n}`
+  })
+}
+
+/** The entries `value` is made of, by path. */
+function shapes(value: unknown, path: string[], out: Map<string, Shape>): void {
+  if (value === undefined) {
+    return
+  }
+  if (Array.isArray(value)) {
+    out.set(JSON.stringify(path), { path, kind: 'array' })
+    const ids = elementIds(value)
+    value.forEach((element, i) => {
+      const at = [...path, `e:${ids[i]}`]
+      out.set(JSON.stringify(at), { path: at, kind: 'leaf', value: element ?? null })
+    })
+  } else if (isPlainObject(value)) {
+    out.set(JSON.stringify(path), { path, kind: 'object' })
+    for (const [property, member] of Object.entries(value)) {
+      shapes(member, [...path, `p:${property}`], out)
+    }
+  } else {
+    out.set(JSON.stringify(path), { path, kind: 'leaf', value })
   }
 }
 
-/**
- * Removes a stale lock, and never a live one. Only the process holding the takeover marker (a
- * second, exclusive directory) may remove the lock, and it re-reads the owner first. While the
- * lock exists nobody else can take it, and its stale owner cannot release it (it is gone), so the
- * lock that is removed is the stale one judged. The marker itself goes stale after 5 s (a taker
- * that was killed).
- */
-export function takeOver(lockDir: string, staleOwner: string | undefined): boolean {
-  const marker = `${lockDir}.takeover`
-  const mine = newToken()
-  try {
-    mkdirSync(marker)
-    writeFileSync(join(marker, 'owner'), mine, 'utf8')
-  } catch {
-    // Another process holds the marker; see below for when it is stale. A live taker still acts
-    // only after re-checking that the marker is its own.
-    try {
-      if (isStale(ownerOf(marker), Date.now() - statSync(marker).mtimeMs, 'marker')) {
-        rmSync(marker, { recursive: true, force: true })
+function merge(into: Map<string, Entry>, entry: Entry): void {
+  const id = JSON.stringify(entry.path)
+  const current = into.get(id)
+  if (current === undefined || compare(entry.stamp, current.stamp) > 0) {
+    into.set(id, entry)
+  }
+}
+
+function newest(node: Node): Stamp | undefined {
+  let best = node.entry?.stamp
+  for (const child of node.children.values()) {
+    const s = newest(child)
+    if (s !== undefined && (best === undefined || compare(s, best) > 0)) {
+      best = s
+    }
+  }
+  return best
+}
+
+function createdOf(node: Node): Stamp {
+  if (node.entry !== undefined) {
+    return node.entry.created
+  }
+  return [...node.children.values()].map(createdOf).reduce((a, b) => (compare(a, b) <= 0 ? a : b))
+}
+
+function build(node: Node): unknown {
+  const entry = node.entry
+  const children = [...node.children]
+  // A leaf newer than everything below it (the value was replaced by a scalar) is the value.
+  if (entry?.kind === 'leaf' && children.every(([, child]) => compare(newest(child) ?? entry.stamp, entry.stamp) <= 0)) {
+    return JSON.parse(JSON.stringify(entry.value ?? null)) as unknown
+  }
+  const array = entry?.kind === 'array' || (entry?.kind !== 'object' && children[0]?.[0].startsWith('e:') === true)
+  const members = children.filter(([step]) => step.startsWith(array ? 'e:' : 'p:')).sort(([, a], [, b]) => compare(createdOf(a), createdOf(b)))
+  return array ? members.map(([, child]) => build(child)) : Object.fromEntries(members.map(([step, child]) => [step.slice(2), build(child)]))
+}
+
+/** The value of `key`: its live entries, each container present while it or a member of it is. */
+function valueOf(key: string, entries: ReadonlyMap<string, Entry>): unknown {
+  const root: Node = { children: new Map() }
+  let found = false
+  for (const entry of entries.values()) {
+    if (entry.path[0] !== key || entry.kind === 'deleted') {
+      continue
+    }
+    found = true
+    let node = root
+    for (const step of entry.path.slice(1)) {
+      let child = node.children.get(step)
+      if (child === undefined) {
+        child = { children: new Map() }
+        node.children.set(step, child)
       }
-    } catch {
-      // Gone meanwhile.
+      node = child
     }
-    return false // The caller waits and looks again.
+    node.entry = entry
   }
+  return found ? build(root) : undefined
+}
+
+function isStamp(value: unknown): value is Stamp {
+  return Array.isArray(value) && value.length === 3 && typeof value[0] === 'number' && typeof value[1] === 'string' && typeof value[2] === 'number'
+}
+
+function isEntry(value: unknown): value is Entry {
+  const e = value as Partial<Entry>
+  return (
+    isPlainObject(value) &&
+    Array.isArray(e.path) &&
+    e.path.length > 0 &&
+    e.path.every(step => typeof step === 'string') &&
+    ['leaf', 'object', 'array', 'deleted'].includes(e.kind ?? '') &&
+    isStamp(e.stamp) &&
+    isStamp(e.created)
+  )
+}
+
+function parseRecord(file: string): Entry[] {
+  const text = readFileSync(file, 'utf8')
+  let parsed: unknown
   try {
-    // Act only while the marker is still ours (a stalled taker cannot lose it to a live one).
-    if (ownerOf(marker) !== mine || !existsSync(lockDir) || ownerOf(lockDir) !== staleOwner) {
-      return false
-    }
-    // A lock with no owner file is either an orphan or one being taken right now (between its
-    // mkdir and its owner write): remove it only while it is still older than the stale age.
-    if (staleOwner === undefined && Date.now() - statSync(lockDir).mtimeMs <= LOCK_STALE_MS) {
-      return false
-    }
-    rmSync(lockDir, { recursive: true, force: true })
-    return true
-  } catch {
-    return false
-  } finally {
-    // Only our own marker: if this process stalled past the marker's stale age, another taker
-    // may hold a fresh one by now.
-    if (ownerOf(marker) === mine) {
-      rmSync(marker, { recursive: true, force: true })
-    }
-  }
-}
-
-/**
- * A lock or marker owner token: `<pid>-<process start, ms since the epoch>-<random>`. The start
- * time tells a reused pid (Windows hands a killed process's pid out again at once) from the
- * owner itself.
- */
-export function newToken(): string {
-  return `${process.pid}-${Math.round(Date.now() - process.uptime() * 1000)}-${Math.random().toString(36).slice(2)}`
-}
-
-/** When process `pid` started (ms since the epoch), or undefined when it cannot be told. */
-export function processStartMs(pid: number): number | undefined {
-  try {
-    if (process.platform === 'win32') {
-      const r = spawnSync(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`],
-        { encoding: 'utf8', timeout: 10_000, windowsHide: true },
-      )
-      const at = Date.parse(r.stdout.trim())
-      return r.status === 0 && Number.isFinite(at) ? at : undefined
-    }
-    // Linux: field 22 of /proc/<pid>/stat is the start in clock ticks after boot (100 a second).
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
-    const ticks = Number(fields[19])
-    const boot = Number(/^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'))?.[1])
-    return Number.isFinite(ticks) && Number.isFinite(boot) ? boot * 1000 + ticks * 10 : undefined
-  } catch {
-    return undefined
-  }
-}
-
-// The token's start and the OS's differ by the clock's rounding (and by a clock step inside the
-// owner's first seconds, which is rarer than a hook's pid being reused a few seconds after it was
-// killed), so the match is tight.
-const START_TOLERANCE_MS = 3_000
-// Whether a token's recorded start matches its pid's process. It cannot change while that process
-// lives, and reading it can spawn PowerShell, so a definite answer is read once per token. A read
-// that failed is not kept: the next poll tries again.
-const startMatches = new Map<string, boolean>()
-// A lock held this long gets the start-time check: ordinary contention is over in milliseconds,
-// and well inside the 20 s wait leaves room for a reused pid to be caught on the first poll.
-const LOCK_CHECK_MS = 2_000
-// A marker whose live-looking owner's start cannot be read: stale after a minute. A takeover takes
-// milliseconds, so this only bounds a reused pid's hold when the start time is unreadable.
-const MARKER_UNKNOWN_MS = 60_000
-
-function pidOf(owner: string | undefined): number | undefined {
-  const pid = Number.parseInt((owner ?? '').split('-')[0] ?? '', 10)
-  return Number.isInteger(pid) && pid > 0 ? pid : undefined
-}
-
-/** The token's pid runs no process (cheap: no spawn). */
-function pidGone(owner: string | undefined): boolean {
-  const pid = pidOf(owner)
-  if (pid === undefined) {
-    return false
-  }
-  try {
-    process.kill(pid, 0)
-    return false
+    parsed = JSON.parse(text)
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH'
+    throw new Error(`${file} is not JSON (${String(error)}); it was left as it is`)
   }
+  const entries = isPlainObject(parsed) ? parsed.entries : undefined
+  if (!Array.isArray(entries) || !entries.every(isEntry)) {
+    throw new Error(`${file} holds no store record; it was left as it is`)
+  }
+  return entries
 }
 
-/** Whether the token's pid runs the process that wrote it, by start time; cached per token. */
-function startState(owner: string): 'alive' | 'reused' | 'unknown' {
-  const recorded = Number(owner.split('-')[1])
-  const pid = pidOf(owner)
-  if (pid === undefined || !Number.isFinite(recorded) || recorded <= 1e12) {
-    return 'unknown'
-  }
-  let matches = startMatches.get(owner)
-  if (matches === undefined) {
-    const actual = processStartMs(pid)
-    if (actual === undefined) {
-      return 'unknown'
+/** Gone between the listing and the read: deleted, or (Windows) still being deleted. */
+function vanished(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code
+  return code === 'ENOENT' || (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES'))
+}
+
+/**
+ * Every record in `dir`, merged. A record deleted after it was listed was folded into a record
+ * that was in place before it went (see compact), so listing again finds what it held.
+ */
+function readRecords(dir: string): { files: string[]; entries: Map<string, Entry> } {
+  for (let attempt = 1; ; attempt++) {
+    let names: string[]
+    try {
+      names = readdirSync(dir).filter(name => RECORD_FILE.test(name))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { files: [], entries: new Map() }
+      }
+      throw error
     }
-    matches = Math.abs(actual - recorded) <= START_TOLERANCE_MS
-    startMatches.set(owner, matches)
+    try {
+      const entries = new Map<string, Entry>()
+      for (const name of names) {
+        for (const entry of parseRecord(join(dir, name))) {
+          merge(entries, entry)
+        }
+      }
+      return { files: names, entries }
+    } catch (error) {
+      if (!vanished(error) || attempt >= READ_ATTEMPTS) {
+        throw error // An unreadable record is reported, never written over or deleted.
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * attempt)
+    }
   }
-  return matches ? 'alive' : 'reused'
-}
-
-/** Whether the owner a token names is gone: no process with its pid, or a reused pid. */
-export function ownerState(owner: string | undefined): 'alive' | 'gone' | 'unknown' {
-  if (pidOf(owner) === undefined) {
-    return 'unknown'
-  }
-  if (pidGone(owner)) {
-    return 'gone'
-  }
-  const state = startState(owner ?? '')
-  return state === 'reused' ? 'gone' : state
-}
-
-/**
- * Whether a lock or a takeover marker of this age, held by this owner token, may be taken over.
- * Cheapest test first:
- * - older than any hook can live (Codex kills a hook at its timeout, 12 min at most): stale,
- *   whoever its pid names;
- * - no readable owner yet: a marker after 5 s (its taker was killed before writing it); a lock
- *   only by the rule above (it may be being taken right now);
- * - its pid runs no process: stale;
- * - held longer than a takeover (10 s) or a store step (2 s) takes: its start time is checked.
- *   A reused pid is stale. A live owner is never stale before the first rule, so a slow taker
- *   cannot lose its marker mid-takeover. A marker whose owner's start cannot be read at all is
- *   stale after a minute, which bounds how long a reused pid can hold it.
- */
-export function isStale(owner: string | undefined, ageMs: number, kind: 'lock' | 'marker'): boolean {
-  if (ageMs > LOCK_STALE_MS) {
-    return true
-  }
-  if (pidOf(owner) === undefined) {
-    return kind === 'marker' && ageMs > TAKEOVER_STALE_MS
-  }
-  if (pidGone(owner)) {
-    return true
-  }
-  if (ageMs <= (kind === 'marker' ? TAKEOVER_MAX_MS : LOCK_CHECK_MS)) {
-    return false
-  }
-  const state = startState(owner ?? '')
-  return state === 'reused' || (state === 'unknown' && kind === 'marker' && ageMs > MARKER_UNKNOWN_MS)
 }
 
 /**
- * A JSON-file store for one mod, under a directory lock held from `acquire()` (or the first
- * access) until `release()`. Parallel tool calls run parallel hook processes, and the evidence
- * ledger is a read-modify-write: without the lock two of them would drop each other's entries.
- * The lock directory holds its owner's token, so `release()` never removes a lock another process
- * took over after declaring this one stale.
+ * One mod's store: a directory of record files (see above). It reads the records once, on first
+ * use; a `set` writes one new record and never changes or deletes another writer's, except when
+ * compacting, which deletes only records it folded into a new one first.
  */
-export class FileStore {
-  private data: Record<string, unknown> | undefined
-  private token: string | undefined
-  private readonly file: string
-  private readonly waitMs: number
+export class RecordStore {
+  private entries: Map<string, Entry> | undefined
+  private files = 0
+  private seen = 0
+  private readonly dir: string
 
-  // Plain fields, not parameter properties: Node's type stripping rejects those.
-  constructor(file: string, waitMs = LOCK_WAIT_MS) {
-    this.file = file
-    this.waitMs = waitMs
+  // A plain field, not a parameter property: Node's type stripping rejects those.
+  constructor(dir: string) {
+    this.dir = dir
+  }
+
+  /** Every key and its value. Throws when a record cannot be read. */
+  read(): Record<string, unknown> {
+    const entries = this.load()
+    const keys = new Set([...entries.values()].map(entry => entry.path[0] as string))
+    return Object.fromEntries([...keys].map(key => [key, valueOf(key, entries)]).filter(([, value]) => value !== undefined))
   }
 
   async keys(): Promise<string[]> {
-    await this.load()
-    return Object.keys(this.data ?? {})
+    return Object.keys(this.read())
   }
 
   async get(key: string): Promise<unknown> {
-    await this.load()
-    return this.data?.[key]
+    return valueOf(key, this.load())
   }
 
   async set(key: string, value: unknown): Promise<void> {
-    await this.load()
-    const data = { ...this.data, [key]: value }
-    this.data = data
-    const temp = `${this.file}.${process.pid}.tmp`
-    writeFileSync(temp, JSON.stringify(data), 'utf8')
-    renameSync(temp, this.file)
-  }
-
-  /** Takes the lock now; throws when another process holds it for longer than the wait. */
-  async acquire(): Promise<void> {
-    if (this.token !== undefined) {
+    const entries = this.load()
+    const stamp = this.stamper()
+    const wanted = new Map<string, Shape>()
+    shapes(value, [key], wanted)
+    const changes: Entry[] = []
+    for (const [id, shape] of wanted) {
+      const current = entries.get(id)
+      const same = current !== undefined && current.kind === shape.kind
+      if (same && JSON.stringify(current.value) === JSON.stringify(shape.value)) {
+        continue
+      }
+      const at = stamp()
+      const leaf = shape.kind === 'leaf' ? { value: JSON.parse(JSON.stringify(shape.value ?? null)) as unknown } : {}
+      changes.push({ path: shape.path, kind: shape.kind, ...leaf, stamp: at, created: same ? current.created : at })
+    }
+    for (const [id, current] of entries) {
+      if (current.path[0] === key && current.kind !== 'deleted' && !wanted.has(id)) {
+        changes.push({ path: current.path, kind: 'deleted', stamp: stamp(), created: current.created })
+      }
+    }
+    if (changes.length === 0) {
       return
     }
-    const lockDir = `${this.file}.lock`
-    mkdirSync(dirname(this.file), { recursive: true })
-    const token = newToken()
-    const deadline = Date.now() + this.waitMs
-    for (;;) {
-      let created = false
+    this.write(changes, stamp())
+    for (const change of changes) {
+      merge(entries, change)
+    }
+    this.files++
+    if (this.files >= COMPACT_AT) {
+      this.compact()
+    }
+  }
+
+  private load(): Map<string, Entry> {
+    if (this.entries === undefined) {
+      const { files, entries } = readRecords(this.dir)
+      this.entries = entries
+      this.files = files.length
+      for (const entry of entries.values()) {
+        this.seen = Math.max(this.seen, entry.stamp[0])
+      }
+    }
+    return this.entries
+  }
+
+  /** Stamps for one write: its time is past every stamp this store read and every one this process wrote. */
+  private stamper(): () => Stamp {
+    const time = Math.max(Date.now(), this.seen + 1, lastTime)
+    this.seen = time
+    lastTime = time
+    return () => [time, WRITER, count++]
+  }
+
+  /** Writes `entries` as a new record, named by `name` (a stamp no other record is named by). */
+  private write(entries: Entry[], name: Stamp): string {
+    mkdirSync(this.dir, { recursive: true })
+    const file = `${name[0]}-${name[1]}-${name[2]}.json`
+    const temp = join(this.dir, `.${file}.tmp`)
+    try {
+      writeFileSync(temp, JSON.stringify({ entries }), 'utf8')
+      renameSync(temp, join(this.dir, file))
+    } catch (error) {
       try {
-        mkdirSync(lockDir)
-        created = true
-        writeFileSync(join(lockDir, 'owner'), token, 'utf8')
-        this.token = token
-        return
-      } catch (error) {
-        if (created) {
-          // The lock is ours but its owner could not be written (EMFILE, a full disk): remove it,
-          // or it would look like a lock being taken for 15 minutes, and report the cause. With
-          // single unlink/rmdir calls: a recursive rm opens the directory, which fails under EMFILE.
-          try {
-            unlinkSync(join(lockDir, 'owner'))
-          } catch {
-            // Never written.
-          }
-          try {
-            rmdirSync(lockDir)
-          } catch {
-            // Left behind: it reads as a lock being taken, and goes stale by age.
-          }
-          throw error
-        }
-        let tookOver = false
+        unlinkSync(temp)
+      } catch {
+        // Never written.
+      }
+      throw error
+    }
+    return file
+  }
+
+  /**
+   * Folds every record now in the directory into one new record, then deletes the records it
+   * read: what each held is in the new one, which is in place first. A record written meanwhile
+   * was not read, so it stays. Two writers compacting at once each write their own fold, and a
+   * read merges both. Tombstones and temp files older than a day go. Best effort: on any error the
+   * records stay as they are, and the next write tries again.
+   */
+  private compact(): void {
+    try {
+      const { files, entries } = readRecords(this.dir)
+      const cutoff = Date.now() - KEEP_DELETED_MS
+      const kept = [...entries.values()].filter(entry => entry.kind !== 'deleted' || entry.stamp[0] > cutoff)
+      const fold = kept.length > 0 ? this.write(kept, this.stamper()()) : undefined
+      for (const file of files.filter(f => f !== fold)) {
         try {
-          const owner = ownerOf(lockDir)
-          if (isStale(owner, Date.now() - statSync(lockDir).mtimeMs, 'lock')) {
-            tookOver = takeOver(lockDir, owner)
+          unlinkSync(join(this.dir, file))
+        } catch {
+          // Another compaction deleted it first.
+        }
+      }
+      for (const temp of readdirSync(this.dir).filter(name => TEMP_FILE.test(name))) {
+        try {
+          if (statSync(join(this.dir, temp)).mtimeMs < cutoff) {
+            unlinkSync(join(this.dir, temp))
           }
         } catch {
-          // The lock went away while it was looked at: just try again after the pause below.
+          // Gone already.
         }
-        if (tookOver) {
-          continue
-        }
-        if (Date.now() > deadline) {
-          throw new Error(`the store lock ${lockDir} stayed held for ${Math.round(this.waitMs / 1000)} s`)
-        }
-        await new Promise(r => setTimeout(r, 50))
-      }
-    }
-  }
-
-  release(): void {
-    if (this.token === undefined) {
-      return
-    }
-    const lockDir = `${this.file}.lock`
-    try {
-      if (readFileSync(join(lockDir, 'owner'), 'utf8') === this.token) {
-        rmSync(lockDir, { recursive: true, force: true })
       }
     } catch {
-      // Gone already, or taken over after it went stale: either way not ours to remove.
+      // Left for the next write.
     }
-    this.token = undefined
-  }
-
-  private async load(): Promise<void> {
-    if (this.data !== undefined) {
-      return
-    }
-    await this.acquire()
-    let text: string
-    try {
-      text = readFileSync(this.file, 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error // Unreadable, not absent: never write a fresh store over the records in it.
-      }
-      this.data = {}
-      return
-    }
-    const parsed: unknown = JSON.parse(text) // A corrupt store is reported, not replaced.
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      throw new Error(`${this.file} holds no JSON object; it was left as it is`)
-    }
-    this.data = parsed as Record<string, unknown>
   }
 }
 
@@ -438,7 +478,7 @@ export type EngineOptions = {
   cwd: string
   /** The mod's directory, for `$.plugin.root`. */
   pluginRoot: string
-  store: FileStore
+  store: RecordStore
   now?: () => number
   run?: (argv: readonly string[], options: RunOptions) => Promise<RunResult>
 }

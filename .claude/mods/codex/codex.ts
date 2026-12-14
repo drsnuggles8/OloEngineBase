@@ -28,7 +28,7 @@ import { REPEAT_WINDOW_MS as TRAP_WINDOW_MS } from '../olo-known-traps/hooks/reg
 import { analyze, type Finding, formatFindings, normalize } from '../olo-output-truth/hooks/analyze.ts'
 import { REPEAT_WINDOW_MS as FINDING_WINDOW_MS } from '../olo-output-truth/hooks/register.ts'
 import { ancestors, DOCS, gateFor, guessRoot, newTestFileNotes, normPath, readGateMessage, relativeTo, resolvePath } from '../olo-read-gates/hooks/gates.ts'
-import { type Engine, FileStore, makeEngine, type RunOptions, type RunResult, runProcess, stateDir } from './engine.ts'
+import { type Engine, makeEngine, RecordStore, type RunOptions, type RunResult, runProcess, stateDir } from './engine.ts'
 import { parsePatch } from './patch.ts'
 
 export type HookEvent = 'pre-tool-use' | 'post-tool-use' | 'stop'
@@ -55,8 +55,6 @@ export type Deps = {
   stateDir: string
   /** `.claude/mods`: the mods this adapter loads. */
   modsRoot: string
-  /** How long to wait for another hook process's store lock (tests shorten it). */
-  lockWaitMs?: number
 }
 
 export function defaultDeps(): Deps {
@@ -112,35 +110,29 @@ function cwdOf(input: HookInput): string {
   return typeof input.cwd === 'string' && input.cwd.length > 0 ? input.cwd : process.cwd()
 }
 
-function engineFor(deps: Deps, mod: string, cwd: string, store: FileStore): Engine {
+function engineFor(deps: Deps, mod: string, cwd: string, store: RecordStore): Engine {
   return makeEngine({ cwd, pluginRoot: join(deps.modsRoot, mod), store, now: deps.now, run: deps.run })
 }
 
-function storeFor(deps: Deps, mod: string): FileStore {
-  return new FileStore(join(deps.stateDir, `${mod}.json`), deps.lockWaitMs)
+function storeFor(deps: Deps, mod: string): RecordStore {
+  return new RecordStore(join(deps.stateDir, mod))
 }
 
 /**
- * Runs `work` with a `$` for `mod`, releasing that mod's store lock afterwards. The lock is taken
- * on the store's first use, so a step that never touches its store never waits for it. `eager`
- * takes it before the mod runs instead: for olo-evidence, whose best-effort recording swallows its
- * own store errors, so a lock it could not get would lose an entry silently. Taken here, the
- * failure throws to the caller, which reports it.
+ * Runs `work` with a `$` for `mod`. The store is read on its first use, so a step that never
+ * touches it never fails on it. `eager` reads it before the mod runs instead: for olo-evidence,
+ * whose best-effort recording swallows its own store errors, so a record it could not read would
+ * lose an entry silently. Read here, the failure throws to the caller, which reports it.
  */
 async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine) => Promise<T>, options: { eager?: boolean } = {}): Promise<T> {
   const store = storeFor(deps, mod)
   if (mod === 'olo-evidence') {
     forgetIdentity() // its cached checkout belongs to whichever call came before
   }
-  try {
-    if (options.eager === true) {
-      await store.acquire()
-      await store.keys() // and read it: an unreadable store throws here, not inside the mod's best effort
-    }
-    return await work(engineFor(deps, mod, cwd, store))
-  } finally {
-    store.release()
+  if (options.eager === true) {
+    store.read()
   }
+  return work(engineFor(deps, mod, cwd, store))
 }
 
 async function gitTop(deps: Deps, cwd: string): Promise<string | undefined> {
@@ -389,12 +381,7 @@ export function hideUnstartedRuns(ledger: EvidenceLedger, pending: Readonly<Reco
 }
 
 async function readPending(deps: Deps): Promise<Record<string, PendingRun>> {
-  const store = storeFor(deps, PENDING_MOD)
-  try {
-    return ((await store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
-  } finally {
-    store.release()
-  }
+  return ((await storeFor(deps, PENDING_MOD).get('runs')) as Record<string, PendingRun> | undefined) ?? {}
 }
 
 async function currentLedgerKey(deps: Deps, cwd: string): Promise<string | undefined> {
@@ -431,7 +418,7 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
     return {
       refusal:
         `olo-evidence refused this: the record of which logged runs have started could not be read (${String(error)}). ` +
-        `Fix or move ${PENDING_MOD}.json under ${deps.stateDir}, or wait for the hook holding its lock, then retry.`,
+        `Fix or move the file named above (under ${join(deps.stateDir, PENDING_MOD)}), then retry.`,
     }
   }
   const shown = hideUnstartedRuns(original, pending, logState)
@@ -619,7 +606,7 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
         // No PR without a record that can be read: the gate fails closed here.
         denials.push(
           `olo-evidence refused this: its record could not be read (${String(error)}). A PR is opened only against a readable record: ` +
-            `fix or move the file named above (under ${deps.stateDir}), or wait for the hook holding its lock, then retry.`,
+            `fix or move the file named above (under ${join(deps.stateDir, 'olo-evidence')}), then retry.`,
         )
       } else {
         // Anything else fails open, as in Claude Code, but says so.

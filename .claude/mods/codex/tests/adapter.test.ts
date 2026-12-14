@@ -7,8 +7,8 @@
 // stores live in a temp directory. The mods' own rules are tested by their own suites.
 
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -16,7 +16,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
 import { backgrounds, buildLockFallback, commandOf, type Deps, appendsToLog, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
-import { FileStore, isStale, newToken, ownerState, type RunOptions, type RunResult, takeOver } from '../engine.ts'
+import { latestPerKey } from '../../olo-evidence/hooks/ledger.ts'
+import type { EvidenceLedger } from '../../olo-evidence/types'
+import { RecordStore, type RunOptions, type RunResult } from '../engine.ts'
 import { adapterEntries, type HooksFile, mergeHooks, unsafePath } from '../install.mts'
 import { parsePatch } from '../patch.ts'
 
@@ -91,6 +93,17 @@ function denial(out: unknown): string | undefined {
 
 function contextOf(out: unknown): string | undefined {
   return (out as { hookSpecificOutput?: { additionalContext?: string } } | undefined)?.hookSpecificOutput?.additionalContext
+}
+
+/** A mod's store as the adapter reads it: every key and its value. */
+const storeOf = (deps: Deps, mod: string) => new RecordStore(join(deps.stateDir, mod)).read()
+
+/** Puts a record that is not JSON into a mod's store; returns its path. */
+function corruptStore(deps: Deps, mod: string): string {
+  const dir = join(deps.stateDir, mod)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, '1-corrupt-0.json'), '{ not json')
+  return join(dir, '1-corrupt-0.json')
 }
 
 const pythonCalls = (calls: Call[], script: string) => calls.filter(c => c.argv[0]?.startsWith('python') && c.argv[1]?.endsWith(script))
@@ -185,7 +198,7 @@ test('a user-approved gated action runs and lands in the audit store', async () 
   const { top, deps } = setup()
   const out = await preToolUse(bash(top, 'gh issue close 7 # OLO_USER_APPROVED'), deps)
   assert.equal(denial(out), undefined)
-  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-command-guards.json'), 'utf8')) as Record<string, unknown>
+  const store = storeOf(deps, 'olo-command-guards')
   assert.match(JSON.stringify(store['approved-gated-actions']), /issue-close/)
 })
 
@@ -290,7 +303,7 @@ test('an argv-form logged run records its log path without the quotes', async ()
   const log = abs(top, 'run.log')
   const input = { ...bash(top, ''), tool_input: { command: ['bash', '-lc', 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log'] } }
   assert.equal(await preToolUse(input, deps), undefined)
-  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { runs: { logPath: string | null }[] }>
+  const store = storeOf(deps, 'olo-evidence') as Record<string, { runs: { logPath: string | null }[] }>
   assert.deepEqual(Object.values(store)[0]?.runs.map(r => r.logPath), [log])
 })
 
@@ -301,147 +314,100 @@ test('an argv-array command reaches the settings guards as the string the mods s
   assert.equal((JSON.parse(guard?.options.stdin ?? '{}') as { tool_input: { command: unknown } }).tool_input.command, 'git push -u origin feature/thing')
 })
 
-test('a store lock another hook process holds is reported, not swallowed', async () => {
-  const { top, deps } = setup()
-  deps.lockWaitMs = 200
-  mkdirSync(join(deps.stateDir, 'olo-evidence.json.lock'), { recursive: true })
-  const out = await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=Foo.*'), hook_event_name: 'PostToolUse', tool_response: 'x' }, deps)
-  assert.match(contextOf(out) ?? '', /failed to run on this call: olo-evidence recording \(Error: the store lock .* stayed held/)
-})
-
-test("a lock whose owner process is gone is taken over at once", async () => {
-  const { base } = setup()
-  const file = join(base, 'state', 'm.json')
-  const gone = spawnSync(process.execPath, ['-e', '']).pid
-  mkdirSync(`${file}.lock`, { recursive: true })
-  writeFileSync(join(`${file}.lock`, 'owner'), `${gone}-x`)
-  const store = new FileStore(file, 200)
-  await store.acquire()
-  store.release()
-  assert.equal(existsSync(`${file}.lock`), false)
-})
-
-test("olo-command-guards takes no lock unless it writes, so a stuck lock never degrades it", async () => {
+test('olo-command-guards reads no store unless it writes, so an unreadable one never degrades it', async () => {
   const { top, deps } = setup({ branch: 'feature/thing' })
-  deps.lockWaitMs = 200
-  mkdirSync(join(deps.stateDir, 'olo-command-guards.json.lock'), { recursive: true })
+  corruptStore(deps, 'olo-command-guards')
   assert.equal(await preToolUse(bash(top, 'git status'), deps), undefined)
   // The full, branch-aware refusal, not the fallback's.
   assert.equal(denial(await preToolUse(bash(top, 'git push'), deps)), formatRefusal(refusals('git push', 'feature/thing')))
 })
 
-test('taking over a stale lock removes only the stale one, and only one taker acts', () => {
+// ------------------------------------------------------------------- the store ---
+
+const WRITER = join(HERE, 'store-writer.mts')
+
+/** Runs one store-writer.mts process, killed after `killAfterMs` if given; resolves with its printed lines and how it ended. */
+function writer(dir: string, who: number, rounds: number, killAfterMs?: number): Promise<{ lines: string[]; code: number | null; stderr: string }> {
+  return new Promise(done => {
+    const child = spawn(process.execPath, [WRITER, pathToFileURL(join(HERE, '..', 'engine.ts')).href, dir, String(who), String(rounds)], { env: childEnv() })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk))
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk))
+    const kill = killAfterMs === undefined ? undefined : setTimeout(() => child.kill('SIGKILL'), killAfterMs)
+    child.on('close', code => {
+      clearTimeout(kill)
+      done({ lines: stdout.split('\n').filter(Boolean), code, stderr })
+    })
+  })
+}
+
+test('many writer processes at once lose no run, and each key keeps its latest: a failure after a pass', async () => {
+  const WRITERS = 12
+  const ROUNDS = 6 // pass, fail, ..., fail: every writer's last run is a failure after a pass
+  // Writers killed at random moments, wherever they are in a step, as Codex kills a hook at its timeout.
+  const KILLED = 24
+  for (let trial = 0; trial < 3; trial++) {
+    const { base } = setup()
+    const dir = join(base, 'state', 'm')
+    const results = await Promise.all([
+      ...Array.from({ length: WRITERS }, (_, w) => writer(dir, w, ROUNDS)),
+      ...Array.from({ length: KILLED }, (_, k) => writer(dir, WRITERS + k, 1000, 150 + Math.random() * 900)),
+    ])
+    for (const r of results.slice(0, WRITERS)) {
+      assert.deepEqual([r.code, r.lines.length], [0, ROUNDS], r.stderr)
+    }
+    const ledger = new RecordStore(dir).read().ledger as EvidenceLedger
+    const stored = ledger.runs.map(run => run.id)
+    assert.deepEqual(results.flatMap(r => r.lines).filter(id => !stored.includes(id)), [], 'runs lost')
+    assert.equal(new Set(stored).size, stored.length, 'a run stored twice')
+    const latest = latestPerKey(ledger.runs.map(run => ({ run, outcome: run.captured ?? { state: 'unknown', detail: '', failed: [], ran: 0, skipped: 0 } })))
+    for (let w = 0; w < WRITERS; w++) {
+      const last = latest.find(j => j.run.config === `w${w}`)
+      assert.deepEqual([last?.run.id, last?.outcome.state], [`${w}-${ROUNDS - 1}`, 'failed'])
+    }
+    // The store stays bounded: past 32 records, a write folds them into one. Writers that race past
+    // that mark together add at most one record each before one of them folds.
+    assert.ok(readdirSync(dir).length < 32 + WRITERS + KILLED, readdirSync(dir).join(' '))
+  }
+})
+
+test('two hooks that read the same value and each change it keep both changes', async () => {
   const { base } = setup()
-  const lockDir = join(base, 'state', 'm.json.lock')
-  mkdirSync(lockDir, { recursive: true })
-  // The lock now names a live owner, not the stale one judged: it stays.
-  writeFileSync(join(lockDir, 'owner'), `${process.pid}-fresh`)
-  takeOver(lockDir, '999999-stale')
-  assert.equal(readFileSync(join(lockDir, 'owner'), 'utf8'), `${process.pid}-fresh`)
-  // Another taker holds the marker: this one does nothing.
-  writeFileSync(join(lockDir, 'owner'), '999999-stale')
-  mkdirSync(`${lockDir}.takeover`)
-  takeOver(lockDir, '999999-stale')
-  assert.equal(existsSync(lockDir), true)
-  rmSync(`${lockDir}.takeover`, { recursive: true, force: true })
-  // The stale lock itself is removed, and the marker with it.
-  assert.equal(takeOver(lockDir, '999999-stale'), true)
-  assert.equal(existsSync(lockDir), false)
-  assert.equal(existsSync(`${lockDir}.takeover`), false)
-  // A lock with no owner file yet is being taken right now unless it is old: left alone.
-  mkdirSync(lockDir)
-  assert.equal(takeOver(lockDir, undefined), false)
-  assert.equal(existsSync(lockDir), true)
+  const dir = join(base, 'state', 'm')
+  await new RecordStore(dir).set('k', { runs: [{ id: 'a', state: 'passed' }], shown: { x: 1 } })
+  const first = new RecordStore(dir)
+  const second = new RecordStore(dir)
+  const one = (await first.get('k')) as { runs: unknown[]; shown: Record<string, number> }
+  const two = (await second.get('k')) as { runs: unknown[]; shown: Record<string, number> }
+  await first.set('k', { ...one, runs: [...one.runs, { id: 'b', state: 'passed' }], shown: { ...one.shown, y: 2 } })
+  await second.set('k', { ...two, runs: [...two.runs, { id: 'c', state: 'failed' }], shown: { z: 3 } })
+  // b and c both stay, in the order they were written; the second hook dropped x and kept its own z.
+  assert.deepEqual(await new RecordStore(dir).get('k'), { runs: [{ id: 'a', state: 'passed' }, { id: 'b', state: 'passed' }, { id: 'c', state: 'failed' }], shown: { y: 2, z: 3 } })
 })
 
-test('a takeover held by a killed taker makes acquire wait and give up, not spin', async () => {
+test('a store value round-trips: nested maps, arrays without ids, empty containers, scalars', async () => {
   const { base } = setup()
-  const file = join(base, 'state', 'm.json')
-  mkdirSync(`${file}.lock`, { recursive: true })
-  writeFileSync(join(`${file}.lock`, 'owner'), `${spawnSync(process.execPath, ['-e', '']).pid}-dead`)
-  mkdirSync(`${file}.lock.takeover`)
-  const started = Date.now()
-  await assert.rejects(new FileStore(file, 300).acquire(), /stayed held/)
-  assert.ok(Date.now() - started < 2000)
-  // Once the marker is older than its stale age, the dead owner's lock is taken within the wait.
-  const old = new Date(Date.now() - 10_000)
-  utimesSync(`${file}.lock.takeover`, old, old)
-  const store = new FileStore(file, 300)
-  await store.acquire()
-  store.release()
+  const dir = join(base, 'state', 'm')
+  const value = { reads: { s1: { 'c:/a.md': 5 } }, audit: [{ at: 1, rules: ['x'] }, { at: 1, rules: ['x'] }], visuals: [], runs: {}, n: 3, s: 'x', z: null }
+  await new RecordStore(dir).set('k', value)
+  await new RecordStore(dir).set('t', true)
+  assert.deepEqual(new RecordStore(dir).read(), { k: value, t: true })
+  // A change of one element keeps its place; a removed one stays removed.
+  const store = new RecordStore(dir)
+  await store.set('k', { ...value, audit: [{ at: 1, rules: ['x'] }], runs: { r1: { done: true } } })
+  assert.deepEqual(await new RecordStore(dir).get('k'), { ...value, audit: [{ at: 1, rules: ['x'] }], runs: { r1: { done: true } } })
 })
 
-test('a takeover marker is stale when its taker is gone or its pid reused, never while it lives', () => {
+test('a record that cannot be read is reported, never written over or deleted', async () => {
   const { base } = setup()
-  const lockDir = join(base, 'state', 'm.json.lock')
-  mkdirSync(lockDir, { recursive: true })
-  writeFileSync(join(lockDir, 'owner'), '999999-stale')
-  const marker = `${lockDir}.takeover`
-  // A live taker (this process, its real start time) keeps the marker past every short bound.
-  mkdirSync(marker)
-  writeFileSync(join(marker, 'owner'), newToken())
-  const minute = new Date(Date.now() - 60_000)
-  utimesSync(marker, minute, minute)
-  // (Only past 15 min, longer than any hook lives, would it be stale regardless.)
-  assert.equal(takeOver(lockDir, '999999-stale'), false)
-  assert.equal(existsSync(marker), true)
-  assert.equal(existsSync(lockDir), true)
-  // The same pid with another start time is a reused pid: the taker is gone, the marker stale.
-  writeFileSync(join(marker, 'owner'), `${process.pid}-${Math.round(Date.now() - process.uptime() * 1000) - 3_600_000}-reused`)
-  assert.equal(takeOver(lockDir, '999999-stale'), false)
-  assert.equal(existsSync(marker), false)
-  // An empty owner file (killed between open and write) counts as none: stale after 5 s.
-  mkdirSync(marker)
-  writeFileSync(join(marker, 'owner'), '')
-  const six = new Date(Date.now() - 6_000)
-  utimesSync(marker, six, six)
-  assert.equal(takeOver(lockDir, '999999-stale'), false)
-  assert.equal(existsSync(marker), false)
-  mkdirSync(marker)
-  // A gone taker's marker is cleared at once, and the next attempt removes the stale lock.
-  writeFileSync(join(marker, 'owner'), `${spawnSync(process.execPath, ['-e', '']).pid}-gone`)
-  assert.equal(takeOver(lockDir, '999999-stale'), false)
-  assert.equal(existsSync(marker), false)
-  assert.equal(takeOver(lockDir, '999999-stale'), true)
-  assert.equal(existsSync(lockDir), false)
-})
-
-test('isStale: cheapest test first, bounded by how long a hook can live', () => {
-  const dead = `${spawnSync(process.execPath, ['-e', '']).pid}-1700000000000-x`
-  assert.equal(isStale(newToken(), 1_000, 'lock'), false)
-  assert.equal(isStale(newToken(), 16 * 60_000, 'lock'), true) // outlived any hook
-  assert.equal(isStale(dead, 100, 'lock'), true)
-  assert.equal(isStale(undefined, 6_000, 'marker'), true)
-  assert.equal(isStale(undefined, 6_000, 'lock'), false)
-  // A live owner within the bounds is never stale, whatever its age below them.
-  assert.equal(isStale(newToken(), 59_000, 'lock'), false)
-  assert.equal(isStale(newToken(), 5 * 60_000, 'lock'), false)
-  // A reused pid is caught once a lock is over 2 s old, well inside the 20 s wait.
-  const reused = `${process.pid}-${Math.round(Date.now() - process.uptime() * 1000) - 3_600_000}-r`
-  assert.equal(isStale(reused, 1_000, 'lock'), false)
-  assert.equal(isStale(reused, 3_000, 'lock'), true)
-})
-
-test("a token names its process: this one is alive, a reused pid is gone", () => {
-  assert.equal(ownerState(newToken()), 'alive')
-  assert.equal(ownerState(`${process.pid}-${Math.round(Date.now() - process.uptime() * 1000) - 3_600_000}-x`), 'gone')
-  assert.equal(ownerState(`${spawnSync(process.execPath, ['-e', '']).pid}-1700000000000-x`), 'gone')
-  assert.equal(ownerState(''), 'unknown')
-})
-
-test('a lock is released only by its owner', async () => {
-  const { base } = setup()
-  const file = join(base, 'state', 'm.json')
-  const first = new FileStore(file)
-  await first.acquire()
-  // Another process declared it stale and took it over.
-  rmSync(`${file}.lock`, { recursive: true, force: true })
-  const second = new FileStore(file)
-  await second.acquire()
-  first.release()
-  assert.equal(existsSync(`${file}.lock`), true)
-  second.release()
-  assert.equal(existsSync(`${file}.lock`), false)
+  const dir = join(base, 'state', 'm')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, '1-bad-0.json'), '{ not json')
+  await assert.rejects(new RecordStore(dir).set('k', 1), /1-bad-0\.json is not JSON/)
+  writeFileSync(join(dir, '1-bad-0.json'), '{"entries": [{"path": 3}]}')
+  assert.throws(() => new RecordStore(dir).read(), /holds no store record/)
+  assert.deepEqual(readdirSync(dir), ['1-bad-0.json'])
 })
 
 test('tools other than Bash and apply_patch are ignored', async () => {
@@ -476,10 +442,9 @@ test('a shader edit needs the shader guide read first; a shell read of it counts
 
 test('the pure read gates refuse every file even when the read record cannot be had', async () => {
   const { top, deps } = setup()
-  deps.lockWaitMs = 200
   mkdirSync(join(top, 'docs', 'agent-rules'), { recursive: true })
   writeFileSync(join(top, 'docs', 'agent-rules', 'glsl-shaders.md'), '# guide\n')
-  mkdirSync(join(deps.stateDir, 'olo-read-gates.json.lock'), { recursive: true })
+  corruptStore(deps, 'olo-read-gates')
   // The shader (which needs the record) comes first, the vendor file (a pure refusal) second.
   const out = await preToolUse(patch(top, '*** Add File: OloEditor/assets/shaders/X.glsl\n+void main() {}\n*** Update File: OloEngine/vendor/x/y.h\n@@\n+b'), deps)
   assert.match(denial(out) ?? '', /This is a FetchContent download/)
@@ -537,12 +502,11 @@ test("olo-output-truth's finding reaches the model as additionalContext, once pe
 test('olo-evidence records the run in its ledger after the call', async () => {
   const { top, deps } = setup()
   await postToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Foo.*'), hook_event_name: 'PostToolUse', tool_response: NOTHING_RAN }, deps)
-  const store = readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')
-  assert.match(store, /OloEngine-Tests\.exe --gtest_filter=Foo/)
+  assert.match(JSON.stringify(storeOf(deps, 'olo-evidence')), /OloEngine-Tests\.exe --gtest_filter=Foo/)
 })
 
 const visualsOf = (deps: Deps) => {
-  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { visuals: { kind: string }[] }>
+  const store = storeOf(deps, 'olo-evidence') as Record<string, { visuals: { kind: string }[] }>
   return Object.values(store).flatMap(l => l.visuals.map(v => v.kind))
 }
 
@@ -551,7 +515,7 @@ test('an olo_* MCP capture is a visual record; a failed one or a shell call nami
   const mcp = (response: unknown): HookInput => ({ hook_event_name: 'PostToolUse', cwd: top, session_id: 's1', tool_name: 'mcp__oloeditor-7__olo_screenshot', tool_input: {}, tool_response: response, tool_use_id: 'm1' })
   await postToolUse(mcp({ isError: true, content: [] }), deps)
   await postToolUse({ ...bash(top, 'python mcp_client.py olo_screenshot'), hook_event_name: 'PostToolUse', tool_response: 'Traceback: editor not running' }, deps)
-  assert.deepEqual(existsSync(join(deps.stateDir, 'olo-evidence.json')) ? visualsOf(deps) : [], [])
+  assert.deepEqual(visualsOf(deps), [])
   await postToolUse(mcp({ content: [{ type: 'image' }] }), deps)
   assert.deepEqual(visualsOf(deps), ['live-capture'])
 })
@@ -572,7 +536,7 @@ test("gh pr create on a renderer branch: Codex's PR body names the PNG it looked
 const PASSED_LOG = '[==========] Running 1 test from 1 test suite.\n[ RUN      ] X.Y\n[       OK ] X.Y (1 ms)\n[==========] 1 test from 1 test suite ran. (1 ms total)\n[  PASSED  ] 1 test.\n'
 const codeChanged: Responder = argv => (argv.join(' ') === 'git diff --name-only origin/master...HEAD' ? ok('OloEngine/src/X.cpp\n') : undefined)
 const ledgerRuns = (deps: Deps) =>
-  Object.values(JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { runs: { kind: string; logPath: string | null; captured: { state: string } | null }[] }>)[0]?.runs ?? []
+  Object.values(storeOf(deps, 'olo-evidence') as Record<string, { runs: { kind: string; logPath: string | null; captured: { state: string } | null }[] }>)[0]?.runs ?? []
 
 test('a run redirected to a log is recorded before it runs, under its absolute log, and judged from it', async () => {
   const { top, deps } = setup({ respond: codeChanged })
@@ -634,21 +598,20 @@ test('an unstarted run on a log another run is about to overwrite is recorded as
   assert.deepEqual(states, [[true, 'passed'], [true, 'unknown'], [true, 'unknown']])
 })
 
-test('the gate writes nothing it hid: the stored ledger is byte-identical after it', async () => {
+test('the gate writes nothing it hid: no record is added to the store', async () => {
   const { top, deps } = setup({ respond: codeChanged })
   const log = join(top, 'run.log')
   writeFileSync(log, PASSED_LOG)
   await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests && build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)
-  const file = join(deps.stateDir, 'olo-evidence.json')
-  const before = readFileSync(file, 'utf8')
+  const records = () => readdirSync(join(deps.stateDir, 'olo-evidence'))
+  const before = records()
   assert.notEqual(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)), undefined)
-  assert.equal(readFileSync(file, 'utf8'), before)
+  assert.deepEqual(records(), before)
 })
 
 test('gh pr create fails closed when the evidence record cannot be read', async () => {
   const { top, deps } = setup()
-  mkdirSync(deps.stateDir, { recursive: true })
-  writeFileSync(join(deps.stateDir, 'olo-evidence.json'), '{ not json')
+  corruptStore(deps, 'olo-evidence')
   assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)) ?? '', /its record could not be read/)
   // A run that needs the record is not held up by it, but is told it went unrecorded.
   assert.match(contextOf(await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)) ?? '', /could not record this run/)
@@ -739,15 +702,14 @@ test("an appending pipeline leaves this call's earlier runs on the log alone, an
 
 test('gh pr create fails closed on an unreadable record, unless the user approved it', async () => {
   const { top, deps } = setup()
-  mkdirSync(deps.stateDir, { recursive: true })
-  writeFileSync(join(deps.stateDir, 'olo-evidence.json'), '{ not json')
+  corruptStore(deps, 'olo-evidence')
   assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body b # OLO_USER_APPROVED'), deps)), undefined)
 })
 
 test('gh pr create fails closed when the record of unstarted runs cannot be read', async () => {
   const { top, deps } = setup()
   await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)
-  writeFileSync(join(deps.stateDir, 'olo-codex-pending.json'), '{ not json')
+  corruptStore(deps, 'olo-codex-pending')
   assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)) ?? '', /which logged runs have started could not be read/)
   assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body b # OLO_USER_APPROVED'), deps)), undefined)
 })
@@ -755,10 +717,9 @@ test('gh pr create fails closed when the record of unstarted runs cannot be read
 test("the gate reads only this checkout's and branch's ledger and stores nothing in another", async () => {
   const { top, deps } = setup()
   const other = { runs: [{ id: 'x-0-pre-0', at: 1, kind: 'test', command: 'x', config: 'Debug', scope: 'X.*', logPath: 'run.log', captured: null }], visuals: [] }
-  mkdirSync(deps.stateDir, { recursive: true })
-  writeFileSync(join(deps.stateDir, 'olo-evidence.json'), JSON.stringify({ 'ledger:c:/elsewhere|feature/other': other }))
+  await new RecordStore(join(deps.stateDir, 'olo-evidence')).set('ledger:c:/elsewhere|feature/other', other)
   await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)
-  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, unknown>
+  const store = storeOf(deps, 'olo-evidence')
   assert.deepEqual(store['ledger:c:/elsewhere|feature/other'], other)
 })
 
@@ -844,7 +805,7 @@ test("a finished call's never-run test neither poisons the next run nor passes a
   await preToolUse({ ...bash(top, command), tool_use_id: 'a' }, deps)
   await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: 'FAILED: build', tool_use_id: 'a' }, deps)
   // Its record stays (the gate must still see that the test never ran), marked done.
-  const pending = JSON.parse(readFileSync(join(deps.stateDir, 'olo-codex-pending.json'), 'utf8')) as { runs: Record<string, { done?: boolean }> }
+  const pending = storeOf(deps, 'olo-codex-pending') as { runs: Record<string, { done?: boolean }> }
   assert.deepEqual(Object.values(pending.runs).map(p => p.done), [true])
   // The next run on run.log is recorded normally: nothing is queued.
   await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), tool_use_id: 'b' }, deps)
@@ -859,7 +820,7 @@ test('a call that leaves a run in the background keeps it pending', async () => 
   const command = '(build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1) &'
   await preToolUse({ ...bash(top, command), tool_use_id: 'a' }, deps)
   await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: '[1] 4242', tool_use_id: 'a' }, deps)
-  const pending = JSON.parse(readFileSync(join(deps.stateDir, 'olo-codex-pending.json'), 'utf8')) as { runs: Record<string, { done?: boolean }> }
+  const pending = storeOf(deps, 'olo-codex-pending') as { runs: Record<string, { done?: boolean }> }
   assert.deepEqual(Object.values(pending.runs).map(p => p.done), [undefined])
 })
 
@@ -881,9 +842,7 @@ test('a degraded check says so in the refusal too', async () => {
 
 test('a store that cannot be read is reported and never replaced', async () => {
   const { top, deps } = setup()
-  mkdirSync(deps.stateDir, { recursive: true })
-  const file = join(deps.stateDir, 'olo-evidence.json')
-  writeFileSync(file, '{ not json')
+  const file = corruptStore(deps, 'olo-evidence')
   const out = await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=C.*'), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
   assert.match(contextOf(out) ?? '', /olo-evidence recording/)
   assert.equal(readFileSync(file, 'utf8'), '{ not json')

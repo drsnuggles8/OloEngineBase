@@ -66,8 +66,8 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
 - **`olo-context-saver`**: it rewrites tool output before it is stored. A Codex PostToolUse hook
   can only add context (`updatedMCPToolOutput` applies to MCP tools only).
 - **`olo-output-truth` on background-task notifications**: Codex sends no such notification.
-- **`/evidence`**: hooks cannot add a Codex command. The ledger is
-  `%LOCALAPPDATA%/olo-mods/codex/olo-evidence.json`, apart from Claude Code's store.
+- **`/evidence`**: hooks cannot add a Codex command. The ledger is in
+  `%LOCALAPPDATA%/olo-mods/codex/olo-evidence/`, apart from Claude Code's store.
 
 ## Limits
 
@@ -94,12 +94,14 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
 - **Failures are reported, not hidden.** An adapter that cannot load says so in the hook's
   context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and
   `olo-evidence` fail open as in Claude Code, but the context names what did not run.
-- **The stores are separate.** They are JSON files per mod under `%LOCALAPPDATA%/olo-mods/codex/`
-  (`OLO_CODEX_STATE_DIR` overrides it). Each sits behind a directory lock that names its owner
-  process, because parallel tool calls run parallel hook processes. A mod takes the lock only when
-  it uses its store. A lock held for 20 s makes the step that needed it fail, and the context says
-  so. A lock whose owner process has exited (a hook Codex killed), or whose pid now belongs to a
-  process that started at another time, is taken over at once; a live owner's never is.
+- **The stores are separate.** Each mod has a directory of record files under
+  `%LOCALAPPDATA%/olo-mods/codex/` (`OLO_CODEX_STATE_DIR` overrides it). Parallel tool calls run
+  parallel hook processes, so no hook rewrites a shared file and nothing is locked. Each write adds
+  a record file of its own with only the entries it changed: a uniquely named temp file, renamed
+  into place. A read merges every record. For one entry (one ledger run, one read guide) the later
+  record wins, and a write is always later than every record its writer read. Past 32 records, a
+  write folds them into one record and deletes the ones it folded. A record that cannot be read
+  makes the step that needed it fail, the context says so, and the file is left as it is.
 
 ## Changing it
 
