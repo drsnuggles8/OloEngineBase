@@ -317,6 +317,7 @@ namespace Kestrel::Construction
             }
             site.PublishedRevision = ~0ull;
             site.ProjectedRevision = ~0ull;
+            site.ProjectedTrails = {};
             // New records: every cache keyed on the revision or the effects rebuilds.
             ++site.Revision;
             site.EffectStamp = NextEffectStamp();

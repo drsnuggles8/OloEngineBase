@@ -1055,7 +1055,10 @@ namespace Kestrel::Construction
                     return Verdict::Refuse("This action is not a construction payment.");
             }
             if (network)
+            {
+                transaction.Draft.ProjectedTrails = {};
                 PisteNetwork::CommitTrail(scene, std::move(network->State));
+            }
             transaction.Commit();
             return Verdict::Accept();
         }
@@ -1716,6 +1719,7 @@ namespace Kestrel::Construction
             DropRedo(transaction.Draft);
             transaction.Draft.Undo.Add(transaction.Draft.NextId++);
             transaction.Draft.Records.Add(std::move(draft.Row));
+            transaction.Draft.ProjectedTrails = {};
             PisteNetwork::CommitTrail(scene, std::move(draft.Network.State));
             transaction.Commit();
             return Verdict::Accept();

@@ -66,6 +66,26 @@ namespace Kestrel::Tests
         }
     } // namespace
 
+    TEST_F(KestrelTrails, OnlyTrailChangesInvalidateTheProjectedMaskOnTheSameRenderer)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const C::TrailProjection published{ 123, 256 };
+        site.ProjectedTrails = published;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, Request()));
+        EXPECT_EQ(site.ProjectedTrails, published);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_EQ(site.ProjectedTrails, published);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Branch(*m_Scene)));
+        EXPECT_EQ(site.ProjectedTrails, C::TrailProjection{});
+        site.ProjectedTrails = published;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_EQ(site.ProjectedTrails, C::TrailProjection{});
+        site.ProjectedTrails = published;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{}));
+        EXPECT_EQ(site.ProjectedTrails, C::TrailProjection{});
+    }
+
     TEST_F(KestrelTrails, BranchAndRejoinSurviveSaveUndoAndRefund)
     {
         auto& site = SetupConstructionSite(*m_Scene);

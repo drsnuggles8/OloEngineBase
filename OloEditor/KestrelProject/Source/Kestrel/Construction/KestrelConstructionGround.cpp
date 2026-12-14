@@ -921,7 +921,7 @@ namespace Kestrel::Construction
         auto& renderer = entity->GetComponent<FoliageComponent>().m_Renderer;
         if (!renderer || !material || !material->HasCPUSplatmaps())
             return;
-        const TrailProjection projection{ site.EffectStamp, RefUtils::LiveGeneration(renderer.get()), material->GetSplatmapResolution() };
+        const TrailProjection projection{ RefUtils::LiveGeneration(renderer.get()), material->GetSplatmapResolution() };
         if (site.ProjectedTrails == projection)
             return;
         TArray<u8> weights;

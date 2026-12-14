@@ -130,9 +130,10 @@ namespace Kestrel::Construction
         u64 Piste = 0;
     };
 
+    // Cleared when named trails are added, removed or loaded. Other
+    // transactions leave the mask on this renderer at this resolution.
     struct TrailProjection
     {
-        u64 Stamp = 0;
         u64 Renderer = 0;
         u32 Resolution = 0;
         auto operator==(const TrailProjection&) const -> bool = default;
