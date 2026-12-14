@@ -19,6 +19,7 @@
 // VulkanMemoryAllocator.cpp) — do NOT include either directly here, and NEVER
 // <vulkan/vulkan.h> (volk owns the function pointers, ADR 0011 amendment 41a).
 #include "Platform/Vulkan/VulkanDevice.h"
+#include "Platform/Vulkan/VulkanFrameArena.h"
 
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
@@ -120,7 +121,7 @@ namespace OloEngine
 
         /// Times PushSnapshot REFUSED to stage a snapshot for a reason other
         /// than the two by-design ones (a DynamicCopy buffer, and a write
-        /// outside a recording bracket) — i.e. the frame arena overflowed, or
+        /// outside a recording bracket) — e.g.
         /// a partial write had no CPU-readable source for the bytes it does
         /// not define. Each refusal drops the affected buffer back to
         /// last-write-wins draw ordering: safe, never garbage, but no longer
@@ -187,10 +188,8 @@ namespace OloEngine
         void PushSnapshot(const void* data, u32 size, u32 offset);
         void InvalidateSnapshot()
         {
-            m_SnapshotAddress = 0;
-            m_SnapshotCpu = nullptr;
+            m_Snapshot = {};
             m_SnapshotBytes = 0;
-            m_SnapshotArenaOffset = 0;
             m_SnapshotConsumed.store(false, std::memory_order_relaxed);
         }
 
@@ -210,15 +209,12 @@ namespace OloEngine
         // current frame — arena ranges recycle after kFramesInFlight.
         std::atomic<u64> m_ParallelWriter{ 0 }; ///< (region << 32 | item) of the region's first RecordParallel writer (ClaimParallelWriter, #806).
         u64 m_SnapshotFrameGeneration = ~0ull;
-        VkDeviceAddress m_SnapshotAddress = 0;
-        void* m_SnapshotCpu = nullptr;
-        u64 m_SnapshotArenaOffset = 0; ///< the live snapshot's offset in the slot buffer, for FlushWrite on the reuse path.
+        VulkanFrameArenaAllocation m_Snapshot{};
         // Whether a DRAW has already embedded the live snapshot's address
         // (GetRootDataAddress). Until one has, nothing can observe the
         // snapshot's contents, so a further SetData may overwrite it in place
         // instead of claiming a second whole-buffer arena range — which is
-        // what keeps a batch of N scattered writes (GPUScene::Upload issues
-        // one SetData per non-adjacent dirty range) costing ONE snapshot
+        // what keeps a batch of N scattered writes costing ONE snapshot
         // rather than N.
         //
         // ATOMIC because GetRootDataAddress SETS it and runs on the parallel

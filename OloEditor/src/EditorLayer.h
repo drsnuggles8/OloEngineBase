@@ -200,6 +200,7 @@ namespace OloEngine
         void UI_MenuBar();
         void UI_Toolbar();
         void UI_Viewport();
+        [[nodiscard]] Ref<Framebuffer> ResolveViewportCaptureTarget() const;
         void UI_Gizmos();
         void UI_DebugTools();
         void UI_ChildPanels();

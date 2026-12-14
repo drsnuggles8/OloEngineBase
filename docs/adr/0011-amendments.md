@@ -2338,7 +2338,11 @@ The decision, in the order a reader needs it:
    get-or-create maps whose miss path is rare after the first frame; the
    arena is touched once per draw and claims with an atomic compare-exchange
    over one shared cursor per slot. Registries (image info, root objects,
-   raw buffers) are read-only inside a region by rule 7.
+   raw buffers) are read-only inside a region by rule 7. When a claim
+   cannot fit, the arena alone can allocate extra mapped backing under
+   its mutex (#2040). This internal allocation publishes no RHI resource,
+   binding or descriptor. Only the render thread reclaims the backing,
+   after the slot fence or through deferred reclaim on shutdown.
 9. **The frame owner resets the pools, and the fork acquires every secondary
    before it forks.** Secondaries come from one `VkCommandPool` per (frame
    slot, ITEM): the render thread begins all N buffers before any worker

@@ -192,6 +192,10 @@ at 1k, 5k, 10k and 20k concurrent guests (`min_peak`, checked) and the 50k, 100k
 For a second run with lunch, set `restaurant` to 1 in the rung's `data`. This places, tests and opens
 a restaurant near the first lift. Leave the key out to repeat the original load. The first-day
 `guest_meals_posted` invariant reconciles the meal count and revenue with the ledger in both runs.
+For looking at the region (#1863's captures), `slope_percent` puts every height on one plane rising that
+percentage along +Z, and moves the access node level with the first base station and each upper lift's
+bottom level with its mid station, so the walks between them stay flat. Leave it out for every measured run:
+it changes the network, so its digests are not the ladder's.
 
 The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
 then runs 60 steps (one second of engine time, the clock's rate window) at each player speed under the

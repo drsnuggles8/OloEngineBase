@@ -6,12 +6,15 @@
 #include "Platform/OpenGL/OpenGLRHIConversions.h"
 #include "Platform/OpenGL/OpenGLTextureCubemap.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
+#include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
+#include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "OloEngine/Renderer/RHI/RHIResources.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 
 #include <glad/gl.h>
 
+#include <cstring>
 #include <optional>
 #include <string_view>
 
@@ -60,6 +63,7 @@ namespace OloEngine
         {
             return;
         }
+        ReleaseInstanceStream();
         RHI::DescriptorHeap::Get().Shutdown();
         m_DescriptorHeapBackend.Shutdown();
         // The binding contract's zero block (ADR 0025 section 5a), created on
@@ -88,6 +92,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         m_Initialized = true;
+        m_GpuResourcesReleased = false;
 
 #ifdef OLO_DEBUG
         glEnable(GL_DEBUG_OUTPUT);
@@ -371,6 +376,7 @@ namespace OloEngine
         vertexArray->Bind();
         OpenGLBlockContract::ValidateBeforeDraw();
         glDrawArrays(GL_TRIANGLE_FAN, 0, static_cast<GLsizei>(vertexCount));
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
     void OpenGLRendererAPI::DrawIndexed(const Ref<VertexArray>& vertexArray, const u32 indexCount)
     {
@@ -1557,6 +1563,112 @@ namespace OloEngine
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, bindingPoint, bufferID);
     }
 
+    bool OpenGLRendererAPI::CreateInstanceStream()
+    {
+        auto& stream = m_InstanceStream;
+        GLint alignment = 0;
+        glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &alignment);
+        if (alignment <= 0 || InstanceStream::PageBytes % static_cast<u32>(alignment) != 0)
+            return false;
+        stream.Alignment = static_cast<u32>(alignment);
+        constexpr u32 bytes = InstanceStream::PageBytes * InstanceStream::Pages;
+        stream.Buffer = CreateBufferHandle();
+        stream.Mapping = static_cast<u8*>(AllocatePersistentUploadStorage(stream.Buffer, bytes));
+        if (!stream.Mapping)
+        {
+            DeleteBuffer(stream.Buffer);
+            stream.Buffer = {};
+            return false;
+        }
+        const RendererMemoryOwnerScope owner("Mesh instance stream", MemoryLifetime::Persistent);
+        OLO_TRACK_GPU_ALLOC(&stream, bytes, RendererMemoryTracker::ResourceType::StorageBuffer, "Mesh instance stream");
+        return true;
+    }
+
+    bool OpenGLRendererAPI::AdvanceInstanceStream()
+    {
+        auto& stream = m_InstanceStream;
+        const u32 next = (stream.Page + 1) % InstanceStream::Pages;
+        if (GLsync& fence = stream.Fences[next]; fence)
+        {
+            // Never wait on the drawing thread. A refused reservation uses
+            // the normal command-ordered upload and leaves the cursor intact.
+            const GLenum status = glClientWaitSync(fence, 0, 0);
+            if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED)
+                return false;
+            glDeleteSync(fence);
+            fence = nullptr;
+        }
+
+        // All previous consumers were issued before this next draw's bind.
+        // A failed fence must never turn a page into an unfenced free page.
+        stream.Fences[stream.Page] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!stream.Fences[stream.Page])
+        {
+            stream.Disabled = true;
+            return false;
+        }
+        stream.Page = next;
+        stream.Cursor = 0;
+        return true;
+    }
+
+    bool OpenGLRendererAPI::BindTransientStorage(u32 bindingPoint, const void* data, u32 size)
+    {
+        auto& stream = m_InstanceStream;
+        if (bindingPoint != ShaderBindingLayout::SSBO_INSTANCE_DATA || !data || size == 0 ||
+            size > InstanceStream::PageBytes || stream.Disabled || m_GpuResourcesReleased)
+            return false;
+        if (!stream.Mapping && !CreateInstanceStream())
+        {
+            stream.Disabled = true;
+            OLO_CORE_WARN("OpenGL: no persistent instance stream, using ordinary mesh uploads");
+            return false;
+        }
+        if (size > InstanceStream::PageBytes - stream.Cursor && !AdvanceInstanceStream())
+            return false;
+
+        const u32 offset = stream.Page * InstanceStream::PageBytes + stream.Cursor;
+        std::memcpy(stream.Mapping + offset, data, size);
+        // Coherent mapping makes the copy visible to the following draw.
+        // Range binding keeps instances[0] relative to this upload.
+        glBindBufferRange(GL_SHADER_STORAGE_BUFFER, bindingPoint,
+                          Utils::ResolveNativeAs(stream.Buffer, RHI::ResourceKind::Buffer), offset, size);
+        stream.Cursor += ((size + stream.Alignment - 1) / stream.Alignment) * stream.Alignment;
+        return true;
+    }
+
+    void OpenGLRendererAPI::ReleaseInstanceStream()
+    {
+        auto& stream = m_InstanceStream;
+        if (stream.Mapping)
+        {
+            GLint indexed = 0, generic = 0;
+            constexpr u32 slot = ShaderBindingLayout::SSBO_INSTANCE_DATA;
+            glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, slot, &indexed);
+            glGetIntegerv(GL_SHADER_STORAGE_BUFFER_BINDING, &generic);
+            const GLuint name = Utils::ResolveNativeAs(stream.Buffer, RHI::ResourceKind::Buffer);
+            if (static_cast<GLuint>(indexed) == name)
+            {
+                glBindBufferBase(GL_SHADER_STORAGE_BUFFER, slot, 0);
+                // The indexed unbind also resets the generic target.
+                if (generic != 0 && static_cast<GLuint>(generic) != name)
+                    glBindBuffer(GL_SHADER_STORAGE_BUFFER, static_cast<GLuint>(generic));
+            }
+            else if (static_cast<GLuint>(generic) == name)
+            {
+                glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+            }
+            for (GLsync fence : stream.Fences)
+                if (fence)
+                    glDeleteSync(fence);
+            UnmapBuffer(stream.Buffer);
+            DeleteBuffer(stream.Buffer);
+            OLO_TRACK_DEALLOC(&stream);
+        }
+        stream = {};
+    }
+
     // --- Program / VAO / framebuffer binding ----------------------------------
 
     void OpenGLRendererAPI::BindShaderProgram(u32 programID)
@@ -1600,12 +1712,9 @@ namespace OloEngine
 
     // --- Draws from already-bound geometry -------------------------------------
     //
-    // These deliberately do NOT touch RendererProfiler, unlike the
-    // DrawIndexedRaw family above. The call sites they replace (CommandDispatch's
-    // raw glDrawElements / glDrawArrays, TiledForwardPlus's debug overlay) never
-    // incremented it either, and several of them keep their own counters in
-    // CommandDispatch::Statistics. Adding increments here would silently change
-    // every profiler-derived number the sweep is supposed to leave untouched.
+    // Charge issued calls here, like DrawIndexedRaw. CommandDispatch's own
+    // statistics are separate from the frame counter that benchmarks export.
+    // Leaving the bound draws out made a whole village cost zero draws (#2030).
 
     namespace
     {
@@ -1627,6 +1736,7 @@ namespace OloEngine
 
         glDrawElements(Utils::ToGL(topology), static_cast<GLsizei>(indexCount), Utils::ToGL(indexType),
                        IndexByteOffset(indexType, baseIndex));
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
 
     void OpenGLRendererAPI::DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount,
@@ -1640,6 +1750,7 @@ namespace OloEngine
         glDrawElementsInstanced(Utils::ToGL(topology), static_cast<GLsizei>(indexCount),
                                 Utils::ToGL(indexType), IndexByteOffset(indexType, baseIndex),
                                 static_cast<GLsizei>(instanceCount));
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
 
     void OpenGLRendererAPI::DrawBoundArrays(RHI::PrimitiveTopology topology, u32 firstVertex, u32 vertexCount)
@@ -1649,6 +1760,7 @@ namespace OloEngine
         OpenGLBlockContract::ValidateBeforeDraw();
 
         glDrawArrays(Utils::ToGL(topology), static_cast<GLint>(firstVertex), static_cast<GLsizei>(vertexCount));
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
     }
 
     void OpenGLRendererAPI::SetPatchVertexCount(u32 patchVertices)

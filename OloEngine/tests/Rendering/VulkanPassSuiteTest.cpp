@@ -11792,6 +11792,82 @@ TEST_F(VulkanPassSuite, SkinnedInstancedDrawPlacesEveryInstanceWithItsOwnTransfo
            "bone stream that never arrived on pull binding 63 (bone id 0, identity) paints exactly here";
 }
 
+// Both triangles are centred in model space. With one hardware instance the
+// right triangle only appears if vertex block 1 reads transform 1 (#2030).
+TEST_F(VulkanPassSuite, FarFieldDepthPrepassReadsEachVertexBlockTransform)
+{
+    constexpr u32 size = 64;
+    VulkanFrameArena::Get().BeginFrame(0);
+    auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+    auto shader = Shader::Create("assets/shaders/DepthPrepass.glsl");
+    ASSERT_TRUE(shader);
+    ASSERT_EQ(shader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
+    ShaderBindingLayout::CameraUBO camera{};
+    camera.ViewProjection = RHI::AdjustProjectionForBackend(glm::mat4(1.0f));
+    EXPECT_FLOAT_EQ(RHI::WindowSpaceFrontFaceSign(), -1.0f);
+    EXPECT_FLOAT_EQ(RHI::NdcToWindowDepthScaleBias().x, 1.0f);
+    EXPECT_FLOAT_EQ(RHI::NdcToWindowDepthScaleBias().y, 0.0f);
+    auto cameraBuffer = UniformBuffer::Create(sizeof(camera), ShaderBindingLayout::UBO_CAMERA);
+    cameraBuffer->SetData(&camera, sizeof(camera));
+
+    std::array<InstanceData, 2> sections{};
+    sections[0].CrowdPose.z = 2; // four vertices per block
+    sections[0].Transform[3].x = -0.5f;
+    sections[1].Transform[3].x = 0.5f;
+    auto transforms = StorageBuffer::Create(sizeof(sections), ShaderBindingLayout::SSBO_INSTANCE_DATA);
+    transforms->SetData(sections.data(), sizeof(sections));
+    transforms->Bind();
+
+    std::array<Vertex, 8> vertices{};
+    for (u32 base : { 0u, 4u })
+    {
+        vertices[base].Position = { -0.25f, -0.5f, 0.5f };
+        vertices[base + 1].Position = { 0.25f, -0.5f, 0.5f };
+        vertices[base + 2].Position = { 0.0f, 0.5f, 0.5f };
+    }
+    u32 indices[]{ 0, 1, 2, 4, 5, 6 };
+    auto vao = VertexArray::Create();
+    auto vb = VertexBuffer::Create(static_cast<const void*>(vertices.data()), sizeof(vertices));
+    vb->SetLayout(Vertex::GetLayout());
+    vao->AddVertexBuffer(vb);
+    vao->SetIndexBuffer(IndexBuffer::Create(indices, 6));
+    FramebufferSpecification spec;
+    spec.Width = spec.Height = size;
+    spec.Attachments = { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::Depth };
+    auto target = Framebuffer::Create(spec);
+    ASSERT_TRUE(target);
+    SubmitFrame([&]
+                {
+        target->Bind();
+        RenderCommand::SetViewport(0, 0, size, size);
+        RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+        RenderCommand::Clear();
+        RenderCommand::SetBlendState(false);
+        RenderCommand::DisableCulling();
+        RenderCommand::SetDepthTest(true);
+        RenderCommand::SetDepthMask(true);
+        RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
+        shader->Bind();
+        vao->Bind();
+        RenderCommand::DrawIndexedInstanced(vao, 6, 1);
+        RHI::Barrier barrier{};
+        barrier.Resource = target->GetColorAttachmentHandle(0);
+        barrier.Before = RHI::Access::ColorAttachmentWrite;
+        barrier.After = RHI::Access::ShaderSampleRead;
+        api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &barrier, 1 }); });
+    EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 1u);
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
+    TArray64<u8> rgba;
+    auto* output = static_cast<VulkanFramebuffer*>(target.Raw());
+    ASSERT_TRUE(output->GetColorAttachmentImage(0));
+    ASSERT_TRUE(output->GetColorAttachmentImage(0)->GetData(rgba, 0));
+    ASSERT_EQ(rgba.Num(), size * size * 4);
+    constexpr u32 middle = size * size / 2;
+    EXPECT_EQ(rgba[4 * (middle + size / 4)], 255u);
+    EXPECT_EQ(rgba[4 * (middle + size / 2)], 0u);
+    EXPECT_EQ(rgba[4 * (middle + 3 * size / 4)], 255u);
+}
+
 // =============================================================================
 // PLANAR REFLECTION: the mirror camera through the Y-flip seam
 // =============================================================================
@@ -13800,8 +13876,6 @@ TEST_F(VulkanPassSuite, InterleavedInstanceBufferUploadsKeepCommandOrderAcrossDr
     const InstanceData leftInstance = makeInstance(-0.5f);
     const InstanceData rightInstance = makeInstance(0.5f);
 
-    auto instanceSSBO = StorageBuffer::Create(sizeof(InstanceData), ShaderBindingLayout::SSBO_INSTANCE_DATA);
-
     FramebufferSpecification sceneSpec;
     sceneSpec.Width = kSize;
     sceneSpec.Height = kSize;
@@ -13809,62 +13883,79 @@ TEST_F(VulkanPassSuite, InterleavedInstanceBufferUploadsKeepCommandOrderAcrossDr
     Ref<Framebuffer> sceneFramebuffer = Framebuffer::Create(sceneSpec);
     ASSERT_TRUE(sceneFramebuffer);
 
-    SubmitFrame(
-        [&]()
-        {
-            sceneFramebuffer->Bind();
-            RenderCommand::SetViewport(0, 0, kSize, kSize);
-            RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
-            RenderCommand::Clear();
-            RenderCommand::SetDepthTest(false);
-            RenderCommand::SetDepthMask(false);
-            RenderCommand::SetBlendState(false);
-            RenderCommand::DisableCulling();
-
-            lightCubeShader->Bind();
-            vao->Bind();
-
-            // The archetype: write, draw, write, draw — same buffer object.
-            instanceSSBO->SetData(&leftInstance, sizeof(InstanceData));
-            instanceSSBO->Bind();
-            RenderCommand::DrawIndexed(vao, 6);
-
-            instanceSSBO->SetData(&rightInstance, sizeof(InstanceData));
-            instanceSSBO->Bind();
-            RenderCommand::DrawIndexed(vao, 6);
-
-            RHI::Barrier toSampled{};
-            toSampled.Resource = sceneFramebuffer->GetColorAttachmentHandle(0);
-            toSampled.Before = RHI::Access::ColorAttachmentWrite;
-            toSampled.After = RHI::Access::ShaderSampleRead;
-            api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
-        });
-
-    EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 2u);
-    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
-
-    TArray64<u8> rendered;
-    auto* vkScene = static_cast<VulkanFramebuffer*>(sceneFramebuffer.Raw());
-    ASSERT_TRUE(vkScene->GetColorAttachmentImage(0)->GetData(rendered, 0));
-    ASSERT_EQ(rendered.Num(), static_cast<sizet>(kSize) * kSize * 4);
-
-    const auto px = [&](u32 x, u32 y)
+    auto& arena = VulkanFrameArena::Get();
+    const u32 oversized = static_cast<u32>(arena.GetSlotCapacityBytes() / sizeof(InstanceData)) + 1u;
+    for (const u32 count : { 1u, oversized })
     {
-        const sizet i = (static_cast<sizet>(y) * kSize + x) * 4;
-        return std::array<int, 3>{ rendered[i], rendered[i + 1], rendered[i + 2] };
-    };
+        SCOPED_TRACE(count);
+        arena.BeginFrame(0);
+        const u64 failures = arena.GetOverflowCount();
+        const u64 refused = VulkanStorageBuffer::GetSnapshotRefusedCount();
+        const auto bytes = static_cast<u32>(count * sizeof(InstanceData));
+        auto instanceSSBO = StorageBuffer::Create(bytes, ShaderBindingLayout::SSBO_INSTANCE_DATA,
+                                                  StorageBufferUsage::DynamicDrawExactUpload);
+        std::vector<InstanceData> instances(count);
+        SubmitFrame(
+            [&]()
+            {
+                sceneFramebuffer->Bind();
+                RenderCommand::SetViewport(0, 0, kSize, kSize);
+                RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+                RenderCommand::Clear();
+                RenderCommand::SetDepthTest(false);
+                RenderCommand::SetDepthMask(false);
+                RenderCommand::SetBlendState(false);
+                RenderCommand::DisableCulling();
 
-    // LightCube writes solid white. Centres: LEFT x NDC -0.5 -> column 32,
-    // RIGHT +0.5 -> column 96, both row 64 (y-symmetric quads, so either row
-    // orientation covers them).
-    EXPECT_EQ(px(32, 64)[0], 255)
-        << "the FIRST draw must render the transform uploaded BEFORE it (command-ordered SetData) — "
-           "a black left quad means every draw read the frame's final upload";
-    EXPECT_EQ(px(96, 64)[0], 255) << "the second draw must render the transform uploaded before it";
-    EXPECT_EQ(px(64, 64)[0], 0) << "the strip between the quads keeps the clear";
-    EXPECT_EQ(px(5, 5)[0], 0) << "corner background keeps the clear";
+                lightCubeShader->Bind();
+                vao->Bind();
 
-    EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore);
+                // The archetype: write, draw, write, draw — same buffer object.
+                instances.front() = leftInstance;
+                instanceSSBO->SetData(instances.data(), bytes);
+                instanceSSBO->Bind();
+                RenderCommand::DrawIndexed(vao, 6);
+
+                instances.front() = rightInstance;
+                instanceSSBO->SetData(instances.data(), bytes);
+                instanceSSBO->Bind();
+                RenderCommand::DrawIndexed(vao, 6);
+
+                RHI::Barrier toSampled{};
+                toSampled.Resource = sceneFramebuffer->GetColorAttachmentHandle(0);
+                toSampled.Before = RHI::Access::ColorAttachmentWrite;
+                toSampled.After = RHI::Access::ShaderSampleRead;
+                api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 });
+            });
+
+        EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 2u);
+        EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
+
+        TArray64<u8> rendered;
+        auto* vkScene = static_cast<VulkanFramebuffer*>(sceneFramebuffer.Raw());
+        ASSERT_TRUE(vkScene->GetColorAttachmentImage(0)->GetData(rendered, 0));
+        ASSERT_EQ(rendered.Num(), static_cast<sizet>(kSize) * kSize * 4);
+
+        const auto px = [&](u32 x, u32 y)
+        {
+            const sizet i = (static_cast<sizet>(y) * kSize + x) * 4;
+            return std::array<int, 3>{ rendered[i], rendered[i + 1], rendered[i + 2] };
+        };
+
+        // LightCube writes solid white. Centres: LEFT x NDC -0.5 -> column 32,
+        // RIGHT +0.5 -> column 96, both row 64 (y-symmetric quads, so either row
+        // orientation covers them).
+        EXPECT_EQ(px(32, 64)[0], 255)
+            << "the FIRST draw must render the transform uploaded BEFORE it (command-ordered SetData) — "
+               "a black left quad means every draw read the frame's final upload";
+        EXPECT_EQ(px(96, 64)[0], 255) << "the second draw must render the transform uploaded before it";
+        EXPECT_EQ(px(64, 64)[0], 0) << "the strip between the quads keeps the clear";
+        EXPECT_EQ(px(5, 5)[0], 0) << "corner background keeps the clear";
+
+        EXPECT_EQ(api.GetUnimplementedStubHitCount(), stubsBefore);
+        EXPECT_EQ(arena.GetOverflowCount(), failures);
+        EXPECT_EQ(VulkanStorageBuffer::GetSnapshotRefusedCount(), refused);
+    }
 }
 
 TEST_F(VulkanPassSuite, FirstVertexStreamRewriteKeepsBothRecordedDraws)
@@ -13947,28 +14038,41 @@ TEST_F(VulkanPassSuite, FirstVertexStreamRewriteKeepsBothRecordedDraws)
     EXPECT_EQ(redAt(96), 0);
     EXPECT_EQ(greenAt(32), 0);
 
-    // Leave less than one vertex snapshot in the next frame's arena. A
-    // refused pull address must drop the draw, not pass the tiny null block to
-    // a shader whose vertex index can run past its end.
+    // Leave room for the uniform but force the vertex snapshot and root
+    // struct past the end of the fixed slot. Both must still reach the GPU.
     auto& arena = VulkanFrameArena::Get();
     arena.BeginFrame(0);
-    // Leave one 256-byte-aligned root-data slot for the UBO, but no second
-    // slot for the 48-byte vertex snapshot. Exhausting the UBO first would
-    // drop the draw without exercising vertex-pull refusal.
+    const u64 failures = arena.GetOverflowCount();
     ASSERT_TRUE(arena.Allocate(arena.GetSlotCapacityBytes() - 320u).IsValid());
     SubmitFrame([&]()
                 {
                     framebuffer->Bind();
+                    RenderCommand::SetViewport(0, 0, kSize, kSize);
+                    RenderCommand::SetClearColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+                    RenderCommand::Clear();
+                    RenderCommand::SetDepthTest(false);
+                    RenderCommand::SetBlendState(false);
+                    RenderCommand::DisableCulling();
                     shader->Bind();
                     vao->Bind();
                     ubo->Bind();
                     ssbo->Bind();
                     vb->SetData({ left, sizeof(left) });
-                    RenderCommand::DrawIndexed(vao, 3); });
-    EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 0u);
-    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 1u);
+                    RenderCommand::DrawIndexed(vao, 3);
+                    RHI::Barrier toSampled{};
+                    toSampled.Resource = framebuffer->GetColorAttachmentHandle(0);
+                    toSampled.Before = RHI::Access::ColorAttachmentWrite;
+                    toSampled.After = RHI::Access::ShaderSampleRead;
+                    api.IssueBarrierBatch(MemoryBarrierFlags::None, std::span{ &toSampled, 1 }); });
+    EXPECT_EQ(api.GetPreparedDrawsThisRecording(), 1u);
+    EXPECT_EQ(api.GetDroppedDrawsThisRecording(), 0u);
+    EXPECT_EQ(arena.GetOverflowCount(), failures);
     EXPECT_GT(arena.GetConsumerBytesThisFrame(VulkanFrameArenaConsumer::UniformSnapshot), 0u);
-    EXPECT_EQ(arena.GetConsumerBytesThisFrame(VulkanFrameArenaConsumer::VertexSnapshot), 0u);
+    EXPECT_EQ(arena.GetConsumerBytesThisFrame(VulkanFrameArenaConsumer::VertexSnapshot), sizeof(left));
+    ASSERT_TRUE(vkFramebuffer->GetColorAttachmentImage(0)->GetData(pixels, 0));
+    ASSERT_EQ(pixels.Num(), static_cast<sizet>(kSize) * kSize * 4);
+    EXPECT_NEAR(redAt(32), 153, 3);
+    EXPECT_EQ(greenAt(96), 0);
 }
 
 // #1446. A bound groom rewrites a 125-219 MB vertex stream every frame. Since
@@ -14173,6 +14277,43 @@ TEST_F(VulkanPassSuite, PartialUniformAndStorageRewritesPreserveBothDrawsAndTheU
         EXPECT_NEAR(channelAt(96, 0), 153, 3) << "the second draw must retain bytes outside the partial write";
         EXPECT_NEAR(channelAt(96, 1), 179, 3) << "the partial write must reach the second draw";
     }
+}
+
+TEST_F(VulkanPassSuite, ZeroSizedStorageBufferSnapshotStagesClampedBackingWithoutNullWrite)
+{
+    VulkanFrameArena::Get().BeginFrame(0);
+    auto ssbo = StorageBuffer::Create(0, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicDraw);
+    ASSERT_TRUE(ssbo);
+    auto* vkSsbo = static_cast<VulkanStorageBuffer*>(ssbo.Raw());
+    const u64 refusedBefore = VulkanStorageBuffer::GetSnapshotRefusedCount();
+
+    VkDeviceAddress firstSnapshot = 0;
+    VkDeviceAddress secondSnapshot = 0;
+    const u8 firstByte = 0x5Au;
+    const u8 secondByte = 0xA5u;
+    SubmitFrame([&]()
+                {
+                    ssbo->SetData(&firstByte, 1u, 0u);
+                    EXPECT_EQ(vkSsbo->GetLiveSnapshotBytes(), 1u);
+                    ASSERT_NE(vkSsbo->GetLiveSnapshotCpuData(), nullptr);
+                    EXPECT_EQ(*static_cast<const u8*>(vkSsbo->GetLiveSnapshotCpuData()), firstByte);
+                    firstSnapshot = vkSsbo->GetRootDataAddress();
+
+                    // After consumption by a draw (GetRootDataAddress), a second 1-byte
+                    // write stages a distinct 1-byte arena snapshot rather than calling
+                    // Allocate(0) -> nullptr.
+                    ssbo->SetData(&secondByte, 1u, 0u);
+                    EXPECT_EQ(vkSsbo->GetLiveSnapshotBytes(), 1u);
+                    ASSERT_NE(vkSsbo->GetLiveSnapshotCpuData(), nullptr);
+                    EXPECT_EQ(*static_cast<const u8*>(vkSsbo->GetLiveSnapshotCpuData()), secondByte);
+                    secondSnapshot = vkSsbo->GetRootDataAddress(); });
+
+    EXPECT_NE(firstSnapshot, 0u);
+    EXPECT_NE(secondSnapshot, 0u);
+    EXPECT_NE(firstSnapshot, secondSnapshot);
+    EXPECT_NE(firstSnapshot, vkSsbo->GetDeviceAddress());
+    EXPECT_NE(secondSnapshot, vkSsbo->GetDeviceAddress());
+    EXPECT_EQ(VulkanStorageBuffer::GetSnapshotRefusedCount(), refusedBefore);
 }
 
 namespace

@@ -78,6 +78,7 @@
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
+#include "OloEngine/Renderer/FarFieldHLOD.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Fluid/GPUFluidSolver.h"
 #include "OloEngine/Particle/GPUParticleSystem.h"
@@ -116,6 +117,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <sstream>
@@ -197,6 +199,45 @@ namespace OloEngine::Tests
             }
         };
     } // namespace
+
+    TEST(PerfRegressionTest, FarFieldClusterBuildStaysWithinCpuBudget)
+    {
+        ::testing::Test::RecordProperty("measurement_kind", "lower-bound cost");
+        const std::string key = "far_field_merge_64x128";
+        // Sixty-four sections, each an 8x8 grid of quads sharing corners.
+        std::array<Vertex, 81> vertices{};
+        std::array<u32, 128 * 3> indices{};
+        u32 next = 0;
+        for (u32 y = 0; y < 8; ++y)
+            for (u32 x = 0; x < 8; ++x)
+            {
+                const u32 i = y * 9 + x;
+                for (u32 v : { i, i + 1, i + 9, i + 9, i + 1, i + 10 })
+                    indices[next++] = v;
+            }
+        std::array<FarFieldSection, 64> parts;
+        parts.fill(FarFieldSection{ vertices, indices });
+        const auto build = [&]
+        { return MergeFarFieldSections(parts, 1024u * 1024u); };
+        ASSERT_EQ(build().Indices.Num(), 64 * 128 * 3);
+        const auto measure = [&]() -> u64
+        {
+            for (u32 i = 0; i < 5; ++i)
+                (void)build();
+            std::array<u64, 20> samples{};
+            for (auto& ns : samples)
+            {
+                const auto start = std::chrono::steady_clock::now();
+                const auto result = build();
+                ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
+                EXPECT_EQ(result.Indices.Num(), 64 * 128 * 3);
+            }
+            return *std::ranges::min_element(samples);
+        };
+        const u64 measured = MeasureBenchmarkStableNs(key, measure);
+        std::cout << "[BENCHMARK] " << key << ": " << measured << " ns/cluster\n";
+        CheckPerfRegression(key, measured);
+    }
 
     TEST(PerfRegressionTest, GPUSceneExtraction1024StaysWithinCpuBudget)
     {

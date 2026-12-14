@@ -25,6 +25,7 @@ namespace OloEngine
 {
     // Forward declarations
     class RendererAPI;
+    class FarFieldHLOD;
     class FrameDataBuffer;
 
     // Key for identifying groups of draw calls that can be instanced together.
@@ -83,6 +84,9 @@ namespace OloEngine
         // order, which is exactly what the stable radix sort would produce.
         u64 blendOrderKey = 0;
 
+        // Only a merged HLOD has a vertex block per source draw.
+        u32 vertexShift = 0;
+
         bool operator==(const InstanceGroupKey& other) const = default;
     };
 
@@ -97,6 +101,7 @@ namespace OloEngine
             h ^= std::hash<u16>{}(key.renderStateIndex) + 0x9e3779b9 + (h << 6) + (h >> 2);
             h ^= std::hash<u64>{}(key.bonePaletteID) + 0x9e3779b9 + (h << 6) + (h >> 2);
             h ^= std::hash<u64>{}(key.blendOrderKey) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= std::hash<u32>{}(key.vertexShift);
             return h;
         }
     };
@@ -157,6 +162,7 @@ namespace OloEngine
                                                               // the same frame. Dispatcher uses a TLS heap scratch so raising this doesn't
                                                               // bloat the stack.
         u32 InitialCapacity = 1024;                           // Initial capacity for command arrays
+        bool EnableFarFieldHLOD = true;
     };
 
     // Cache-line padded slot for thread-local storage
@@ -244,7 +250,8 @@ namespace OloEngine
         void SortCommands();
 
         // Batch compatible commands into instanced commands where possible
-        void BatchCommands(CommandAllocator& allocator);
+        using InstanceGroupMap = std::unordered_map<InstanceGroupKey, TArray64<sizet>, InstanceGroupKeyHash>;
+        void BatchCommands(CommandAllocator& allocator, FarFieldHLOD* farField = nullptr);
 
         void Execute(RendererAPI& rendererAPI);
 
@@ -663,7 +670,6 @@ namespace OloEngine
         // subsets into `groups` under distinct bonePaletteID ordinals
         // (issue #1031). Lives on the bucket because it reads m_Packets and
         // reports into m_Stats.
-        using InstanceGroupMap = std::unordered_map<InstanceGroupKey, TArray64<sizet>, InstanceGroupKeyHash>;
         void PartitionSkinnedGroups(const InstanceGroupMap& candidates, InstanceGroupMap& groups);
 
         // Internal sort implementation — caller must hold m_Mutex
