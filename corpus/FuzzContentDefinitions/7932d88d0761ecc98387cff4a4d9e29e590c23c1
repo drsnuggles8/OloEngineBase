@@ -1,6 +1,0 @@
-Definitions:
-  - Type: Node
-   
-    Next: #uzz.node.ot2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: ±}
-  - Type: oot2]

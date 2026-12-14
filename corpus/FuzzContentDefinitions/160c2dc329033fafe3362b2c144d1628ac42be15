@@ -1,3 +1,0 @@
-Definitions:
-  - {Type:n4}
-  - {Type: Thing, Id:x, SchemaVersion1:,0, Needs: [fuzzdeg, fuzz,.done Couing]}

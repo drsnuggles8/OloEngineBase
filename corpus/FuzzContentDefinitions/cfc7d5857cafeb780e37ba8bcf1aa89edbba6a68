@@ -1,6 +1,0 @@
-Definitions:
-  - Type: Node
-    IdSchemaVersion: 1
-    Next: !fuzz.node.root2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Tyoot8]
