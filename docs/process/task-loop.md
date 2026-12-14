@@ -221,9 +221,11 @@ frame looks right. One live-verifier at a time: the editor and the GPU are share
 - **The olo-ci server** (the self-hosted Radeon runners, reached by dispatching a workflow such as
   `gpu-conformance-amd.yml`). Nobody sits at it, and the 23:00 rule does **not** apply to it.
   `gpu claim --on server` records nothing and prints the server's rules: dispatch the run **now**,
-  in the daytime too; the runner queue serialises server jobs. The one constraint is the server's
-  own nightly, 00:47-09:00 UTC: `gpu-conformance-amd.yml` cancels a run still in progress when its
-  nightly starts, so a server run must end before 00:47 UTC. On 2026-12-13 a server timing run
+  in the daytime too, once no other GPU job runs on the server (`gh run list --status in_progress`).
+  Its two runner slots share one card and nothing serialises their GPU jobs, so a timing run beside
+  another GPU job measures nothing. The other constraint is the server's own nightly, 00:47-09:00
+  UTC: don't dispatch while it runs, because a dispatch of `gpu-conformance-amd.yml` cancels it, and
+  finish before 00:47 UTC, because the nightly cancels a run still in progress when it starts. On 2026-12-13 a server timing run
   booked here sat behind the PC's 23:00 rule for hours while the server was idle; never again.
 
 A task that times on the server **and** renders or runs GPU tests on the PC claims the PC part

@@ -49,16 +49,21 @@ GPU_PLACES = ("pc", "server")  # `gpu claim --on`: the owner's PC holds a claim;
 # The olo-ci server's own schedule (.github/workflows/gpu-conformance-amd.yml and
 # gpu-sanitizers-amd.yml): its nightly GPU jobs start at 00:47 UTC and the last scheduled ones end
 # around 09:00 UTC. gpu-conformance-amd.yml's concurrency group cancels a run still in progress when
-# the next one starts, so a dispatch running at 00:47 UTC is killed by the nightly.
+# the next one starts in either direction: a dispatch running at 00:47 UTC is killed by the nightly,
+# and a dispatch during the nightly kills the nightly. The two olo-ci slots share one card and no
+# concurrency group spans both GPU workflows, so a timing run needs the other slot idle too.
 SERVER_NIGHTLY_UTC = "00:47-09:00 UTC"
 
 
 def server_run_message(kind: str) -> str:
     """What `gpu claim --on server` prints: no claim, the server's rules instead."""
     return (f"no claim recorded: a {kind} run on the olo-ci server does not use the owner's PC, and the PC's "
-            "23:00-08:00 timing rule does not apply to it. Dispatch it now (`gh workflow run ...`); the runner "
-            "queue serialises server jobs. Keep a server run out of the server's own nightly, "
-            f"{SERVER_NIGHTLY_UTC}: gpu-conformance-amd.yml cancels a run still going when its nightly starts. "
+            "23:00-08:00 timing rule does not apply to it. Dispatch it now (`gh workflow run ...`), once no "
+            "other GPU job runs on the server: its two runner slots share one card and nothing serialises "
+            "their GPU jobs, so a timing run beside another GPU job measures nothing. Keep a server run out "
+            f"of the server's own nightly, {SERVER_NIGHTLY_UTC}: don't dispatch while it runs (a dispatch of "
+            "gpu-conformance-amd.yml cancels it), and finish before 00:47 UTC (the nightly cancels a run "
+            "still going when it starts). "
             "If your task ALSO renders, measures or runs GPU tests on this PC, claim that part separately "
             "with `--on pc`.")
 UNACKED_PROMOTION_MINUTES = 10  # a promoted worker silent this long becomes a standing row
