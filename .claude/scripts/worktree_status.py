@@ -51,9 +51,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 # Paths a finished task-loop worktree is normally dirty with. They are test or handover
-# output, so they do not make a worktree "work in progress". Anything else does.
+# output (HANDOVER.md, and the staged loop's STATE.md and FINDINGS.md handoff files), so they do
+# not make a worktree "work in progress". Anything else does.
 DISPOSABLE = (
     re.compile(r"^HANDOVER\.md$"),
+    re.compile(r"^STATE\.md$"),
+    re.compile(r"^FINDINGS\.md$"),
     re.compile(r"^OloEditor/assets/tests/visual/"),
     re.compile(r"^OloEditor/SupportedTargetTestGame/"),
 )

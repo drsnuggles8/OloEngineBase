@@ -49,6 +49,13 @@ class GateTest(unittest.TestCase):
         t = tree(landed="ancestor", has_handover=True, ever_had_pr=True)
         self.assertEqual(ws.decide_status(t), "completed")
 
+    def test_stage_handoff_files_are_disposable(self):
+        # #2048: a merged worktree holding only its STATE.md read as incomplete-dirty (#2042's).
+        for name in ("HANDOVER.md", "STATE.md", "FINDINGS.md"):
+            self.assertTrue(any(p.search(name) for p in ws.DISPOSABLE), name)
+        for name in ("docs/STATE.md", "STATE.md.bak", "src/FINDINGS.md"):
+            self.assertFalse(any(p.search(name) for p in ws.DISPOSABLE), name)
+
     def test_dirty_beats_everything(self):
         t = tree(landed="ancestor", ever_had_pr=False, wip_files=[" M a.cpp"])
         self.assertEqual(ws.decide_status(t), "incomplete-dirty")
