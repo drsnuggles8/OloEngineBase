@@ -1036,11 +1036,6 @@ namespace OloEngine::RayTracing
             const auto staged = VulkanFrameArena::Get().Push(
                 packed.data(), packed.size() * sizeof(VkAccelerationStructureInstanceKHR), kInstanceDataAlignment,
                 VulkanFrameArenaConsumer::RayTracingStaging);
-            if (!staged.IsValid())
-            {
-                OLO_CORE_WARN("[RayTracing/Vulkan] frame arena overflow staging {} TLAS instances", packed.size());
-                return used;
-            }
             // #1179: Push() already handed back the staged range's device
             // address, so the slot's VkBuffer (and its offset arithmetic) drop
             // out entirely. The arena slot carries STORAGE_BUFFER_BIT by

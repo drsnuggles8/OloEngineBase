@@ -25,8 +25,10 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/Scene/PrimitiveMesh.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Serialization/ArchiveExtensions.h"
@@ -1301,6 +1303,37 @@ namespace OloEngine
             }
         }
 
+        // A primitive on an entity the authored scene does not have (one spawned
+        // at runtime) has no scene mesh to take: rebuild it from the primitive
+        // the save carries, as a scene file does. Without this it came back
+        // with no mesh and drew nothing (#1863).
+        for (auto [handle, id, mesh] : meshes.each())
+        {
+            if (!mesh.m_MeshSource && mesh.m_Primitive != MeshPrimitive::None && MeshImportPath(Entity{ handle, staging.get() }).empty())
+                mesh.m_MeshSource = SharedPrimitiveSource(mesh.m_Primitive);
+        }
+
+        // An instanced batch saves its primitive but not its mesh or override
+        // material: take both from the matching authored entity, as a mesh does,
+        // or rebuild a primitive batch from its primitive. Neither happened, so
+        // every instanced batch came back with no mesh and drew nothing (#1863).
+        auto batches = staging->GetAllEntitiesWith<IDComponent, InstancedMeshComponent>();
+        for (auto [handle, id, batch] : batches.each())
+        {
+            if (const auto original = scene.TryGetEntityWithUUID(id.ID); original && original->HasComponent<InstancedMeshComponent>())
+            {
+                const auto& source = original->GetComponent<InstancedMeshComponent>();
+                if (source.MeshSource && source.Primitive == batch.Primitive)
+                {
+                    batch.MeshSource = source.MeshSource;
+                    batch.OverrideMaterial = source.OverrideMaterial;
+                    continue;
+                }
+            }
+            if (!batch.MeshSource && batch.Primitive != MeshPrimitive::None)
+                batch.MeshSource = SharedPrimitiveSource(batch.Primitive);
+        }
+
         // The component payloads carry mutable scalar state. Copy authored
         // asset bindings from the matching scene entity while both registries
         // are live. The decal mode selects which of its bindings is sampled.
@@ -1419,6 +1452,11 @@ namespace OloEngine
         }
         std::swap(scene.m_Registry, staging->m_Registry);
         std::swap(scene.m_EntityMap, staging->m_EntityMap);
+        // A Vulkan table is published as a complete version. Give the
+        // replacement world its own instance storage at the next extraction,
+        // even if the Scene object itself survives Quick Load (#2041).
+        if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
+            scene.m_GPUSceneOwnerToken = staging->m_GPUSceneOwnerToken;
         scene.m_WorldOrigin = worldOrigin;
 
         // The native game module's per-scene state belongs to the world just

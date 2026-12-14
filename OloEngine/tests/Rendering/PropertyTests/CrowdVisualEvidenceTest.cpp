@@ -10,6 +10,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
+#include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Core/Environment.h"
@@ -20,6 +21,10 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#if OLO_WITH_VULKAN
+#include "Platform/Vulkan/VulkanFrameArena.h"
+#endif
 
 #include <filesystem>
 #include <iostream>
@@ -66,6 +71,140 @@ namespace OloEngine::Tests
             ASSERT_NE(stbi_write_png(file.string().c_str(), frame.Width, frame.Height, 4, topRow, -stride), 0);
         }
     } // namespace
+
+    // Exercise Quick Load in the same scene, including the actual runtime tick,
+    // crowd cull and draw, GPU Scene extraction and backend upload.
+    class CrowdUploadEvidence : public RendererAttachedTest
+    {
+      protected:
+        bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        u64 Marker = 101;
+        static constexpr u64 Owner = 202;
+        static constexpr u32 Members = 20'000;
+
+        void BuildScene() override
+        {
+            auto camera = GetScene().CreateEntity("Camera");
+            auto& lens = camera.AddComponent<CameraComponent>();
+            lens.Primary = true;
+            lens.Camera.SetPerspective(glm::radians(55.0f), 0.1f, 150.0f);
+            camera.GetComponent<TransformComponent>().Translation = { 0, 2, 9 };
+            auto sun = GetScene().CreateEntity("Sun");
+            auto& light = sun.AddComponent<DirectionalLightComponent>();
+            light.m_Direction = glm::normalize(glm::vec3(-0.8f, -1.0f, -0.35f));
+            light.m_Intensity = 3.0f;
+            light.m_CastShadows = false;
+            EnableRendering(384, 216);
+        }
+
+        void AddCrowd()
+        {
+            auto owner = GetScene().CreateEntityWithUUID(UUID(Owner), "Moving crowd");
+            const auto path = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "KestrelProject/Assets/Models/Skier/LodenLOD2.gltf").string();
+            const auto model = Ref<AnimatedModel>::Create(path);
+            ASSERT_TRUE(model->HasSkeleton());
+            ASSERT_FALSE(model->GetAnimations().empty());
+            ModelImporter::PopulateAnimatedEntity(owner, model, path);
+            owner.AddComponent<CrowdAnimationComponent>();
+            auto& batch = owner.AddComponent<InstancedMeshComponent>();
+            batch.CastShadows = false;
+            for (u32 i = 0; i < Members; ++i)
+            {
+                InstanceData member;
+                member.StableID = i + 1;
+                member.Transform = glm::translate(glm::mat4(1), glm::vec3(
+                                                                    (static_cast<f32>(i % 200) - 100.0f) * 3.0f, 0, -static_cast<f32>(i / 200) * 6.0f));
+                batch.Instances.Add(member);
+            }
+        }
+
+        GPUSceneKindStats Tick(f32 x)
+        {
+            auto marker = GetScene().GetEntityByUUID(UUID(Marker));
+            marker.GetComponent<TransformComponent>().Translation.x = x;
+            RunFrames(1);
+            const auto& update = Renderer3D::GetGPUScene().GetLastFrameUpdate();
+            const auto& stats = update.m_Stats.m_Instances;
+            std::cout << "[ CROWD ] marker=" << Marker << " owner=" << (GetScene().TryGetEntityWithUUID(UUID(Owner)) ? Owner : 0)
+                      << " live=" << stats.m_Live << " slots=" << stats.m_SlotCount << " retired=" << stats.m_RetiredSlots
+                      << " bound=" << Renderer3D::GetGPUScene().GetInstanceSlotCount() << " capacity=" << stats.m_BufferCapacity
+                      << " ranges=" << update.m_InstanceDirtyRanges.Num() << " bytes=" << stats.m_UploadBytes << '\n';
+            return stats;
+        }
+    };
+
+    TEST_F(CrowdUploadEvidence, QuickLoadRetiresTheMovingCrowd)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& scene = GetScene();
+        const auto empty = SaveGameSerializer::CaptureSceneState(scene);
+        ASSERT_FALSE(empty.empty());
+        // Republish the same procedural mesh in both worlds. Move it every
+        // frame so "no dirty ranges" cannot hide a retained crowd-sized table.
+        Ref<MeshSource> mesh;
+        RunInFrame([&]
+                   { mesh = MeshPrimitives::CreateCube()->GetMeshSource(); });
+        const auto addMarker = [&]
+        {
+            auto marker = scene.CreateEntityWithUUID(UUID(Marker), "Moving marker");
+            marker.AddComponent<MeshComponent>(mesh);
+        };
+        addMarker();
+        Tick(0.0f);
+        const auto fresh = Tick(0.25f);
+        ASSERT_EQ(fresh.m_Live, 1u);
+        ASSERT_GT(fresh.m_UploadBytes, 0u);
+        Frame off, on;
+        ASSERT_TRUE(ReadbackComposite(off.Pixels, off.Width, off.Height));
+#if OLO_WITH_VULKAN
+        const u64 before = VulkanFrameArena::Get().GetOverflowCount();
+#endif
+        ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
+                                           { AddCrowd(); }));
+        for (u32 frame = 0; frame < 2; ++frame)
+        {
+            auto owner = scene.GetEntityByUUID(UUID(Owner));
+            auto& batch = owner.GetComponent<InstancedMeshComponent>();
+            for (auto& member : batch.Instances)
+                member.Transform[3].x += 0.25f;
+            batch.InvalidateMergedCache();
+            const auto moving = Tick(0.25f);
+            EXPECT_GT(moving.m_Live, Members);
+            EXPECT_GT(moving.m_UploadBytes, 16u * 1024u * 1024u);
+            const auto counts = scene.ReadCrowdVisibilityCounts();
+            EXPECT_EQ(counts.Members, Members);
+            EXPECT_GT(counts.Visible[0] + counts.Visible[1] + counts.Visible[2], 0u);
+        }
+        ASSERT_TRUE(ReadbackComposite(on.Pixels, on.Width, on.Height));
+        const u32 changed = ChangedPixels(on, off);
+        std::cout << "[ CROWD ] moving members=" << Members << " changedPixels=" << changed << '\n';
+        EXPECT_GT(changed, 100u);
+        WriteCrowdFrame(on, "Crowd20k", "Runtime");
+        WriteCrowdFrame(off, "Crowd20kOff", "Runtime");
+#if OLO_WITH_VULKAN
+        EXPECT_EQ(VulkanFrameArena::Get().GetOverflowCount(), before);
+#endif
+        ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
+                                           { ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(scene, empty)); }));
+        ASSERT_FALSE(scene.TryGetEntityWithUUID(UUID(Owner)));
+        // Independently created saves give the same visible object a new
+        // owner. It must not be appended beyond the retiring crowd forever.
+        Marker = 303;
+        addMarker();
+        Tick(0.0f);
+        for (u32 frame = 1; frame <= GPUSceneAllocationPolicy::RetirementFrameCount + 1u; ++frame)
+        {
+            const auto restored = Tick(0.25f * frame);
+            EXPECT_EQ(restored.m_Live, fresh.m_Live);
+            EXPECT_EQ(restored.m_UploadBytes, fresh.m_UploadBytes);
+            if (TestRenderBackend::IsVulkanProcess())
+                EXPECT_EQ(restored.m_BufferCapacity, fresh.m_BufferCapacity);
+        }
+    }
 
     class CrowdVisualEvidence : public RendererAttachedTest
     {
@@ -214,6 +353,37 @@ namespace OloEngine::Tests
         EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Members, static_cast<u32>(Placements.Num()));
         EXPECT_EQ(RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets, 6u);
         EXPECT_GT(ChangedPixels(before, after), 4u);
+    }
+
+    // A clip whose group empties for a while keeps its batch (#1863): the guest
+    // crowd moves members between clips every frame, and a rebuilt batch bakes
+    // its clip, LOD tiers and shadow proxies again and compiles culling programs.
+    TEST_F(CrowdVisualEvidence, AClipGroupThatEmptiesForAWhileKeepsItsBatch)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& members = Owner.GetComponent<InstancedMeshComponent>();
+        members.Instances = Placements;
+        members.CastShadows = false;
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        Frame frame;
+        ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        const u64 built = CrowdRenderer::GetBatchBuildCount();
+
+        // Clip 2 has no members for five frames, then has one again.
+        ASSERT_TRUE(members.SetInstanceAnimation(2, -1, 0.4f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        EXPECT_EQ(CrowdRenderer::GetBatchBuildCount(), built) << "the refilled clip reuses its batch";
+        EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Members, static_cast<u32>(Placements.Num()));
+
+        // Control: a clip the owner has not drawn yet builds one batch.
+        ASSERT_TRUE(members.SetInstanceAnimation(3, 0, 0.1f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        EXPECT_EQ(CrowdRenderer::GetBatchBuildCount(), built + 1);
     }
 
     TEST_F(CrowdVisualEvidence, PatchedMaterialReachesAtlasAndIndividualDraws)

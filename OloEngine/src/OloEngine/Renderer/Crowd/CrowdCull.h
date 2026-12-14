@@ -31,6 +31,13 @@ namespace OloEngine
     class CrowdCull : public RefCounted
     {
       public:
+        // `shader` is CrowdCull.comp, shared by every culler of a crowd renderer
+        // (one program, not one per part, clip and view); null compiles its own.
+        explicit CrowdCull(Ref<ComputeShader> shader = nullptr)
+            : m_Shader(std::move(shader))
+        {
+        }
+
         // Clocks and InstanceData::Custom offsets are in cycles. Near interpolates
         // the full clip. Mid and far interpolate the eight intervals of a
         // downsampled clip. Both clock samples feed the velocity-producing programs.

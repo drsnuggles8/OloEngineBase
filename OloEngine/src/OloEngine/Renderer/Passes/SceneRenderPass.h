@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/GBuffer.h"
+#include "OloEngine/Renderer/FarFieldHLOD.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
 
@@ -92,6 +93,15 @@ namespace OloEngine
         void SetupFramebuffer(u32 width, u32 height) override;
         void ResizeFramebuffer(u32 width, u32 height) override;
         void OnReset() override;
+        void DropWorldCache() override
+        {
+            m_FarField.Clear();
+        }
+
+        FarFieldHLOD& GetFarFieldHLOD()
+        {
+            return m_FarField;
+        }
 
         // Deferred path accessor — valid once the G-Buffer has been created
         // by the first Execute() call in Deferred mode, or null otherwise.
@@ -154,6 +164,8 @@ namespace OloEngine
         }
 
       private:
+        FarFieldHLOD m_FarField;
+
         friend class DeferredLightingPass;
         // The frame's start: resolve the target, clear every attachment, reset
         // the fixed-function state, batch and sort the bucket. Shared by both

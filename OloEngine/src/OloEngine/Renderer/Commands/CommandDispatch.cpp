@@ -1687,27 +1687,15 @@ namespace OloEngine
 
     namespace
     {
-        // Upload a single InstanceData built from a per-draw ModelUBO struct
-        // into the InstanceBuffer at SSBO_INSTANCE_DATA = 15. This is the
-        // only model-matrix upload path now that the legacy ModelMatrixUBO
-        // at binding 3 has been retired — every mesh / shadow / decal /
-        // foliage / water shader reads `instances[gl_InstanceIndex].Transform`
-        // (or `instances[v_InstanceIndex]` in fragment) via InstanceBlock.glsl.
-        //
-        // `instanceBuffer` is taken by non-const reference because OloEngine's
-        // Ref<T> propagates const through operator->; a `const Ref<T>&` would
-        // make Upload/Bind unreachable here (they mutate the GPU buffer).
-        void UploadModelInstance(const ShaderBindingLayout::ModelUBO& modelData,
-                                 Ref<InstanceBuffer>& instanceBuffer,
-                                 const glm::vec4& lightmapScaleOffset = glm::vec4(0.0f),
-                                 const GPUSceneDrawLink* gpuSceneLink = nullptr,
-                                 bool gpuSceneMaterialsBound = false,
-                                 const glm::vec4& color = glm::vec4(1.0f),
-                                 f32 custom = 0.0f)
+        // Mesh and non-mesh draws share the same record on slot 15 even
+        // when they use different upload paths.
+        [[nodiscard]] InstanceData MakeModelInstance(const ShaderBindingLayout::ModelUBO& modelData,
+                                                     const glm::vec4& lightmapScaleOffset = glm::vec4(0.0f),
+                                                     const GPUSceneDrawLink* gpuSceneLink = nullptr,
+                                                     bool gpuSceneMaterialsBound = false,
+                                                     const glm::vec4& color = glm::vec4(1.0f),
+                                                     f32 custom = 0.0f)
         {
-            if (!instanceBuffer)
-                return;
-
             // This one choke point covers every single-instance mesh path —
             // main, depth-only, quad, terrain, voxel — and is therefore where
             // the GPU Scene migration lands: a draw that carries a resolved
@@ -1782,9 +1770,29 @@ namespace OloEngine
                 inst.PrevTransform = MakeModelRelative(modelData.PrevModel, origin);
             }
 
-            const std::span<const InstanceData> oneInstance(&inst, 1);
-            instanceBuffer->Upload(oneInstance);
+            return inst;
+        }
+
+        void UploadModelInstance(const ShaderBindingLayout::ModelUBO& modelData, Ref<InstanceBuffer>& instanceBuffer)
+        {
+            const auto instance = MakeModelInstance(modelData);
+            instanceBuffer->Upload({ &instance, 1 });
             instanceBuffer->Bind();
+        }
+
+        void BindMeshInstances(RendererAPI& api, std::span<const InstanceData> instances)
+        {
+            // Only the mesh colour and depth replays opt in. Vulkan already
+            // snapshots the exact prefix in its recording context. On GL,
+            // per-draw subdata updates cost most of the depth pass even
+            // with just one triangle per draw (#2030).
+            if (RendererAPI::GetAPI() == RendererAPI::API::OpenGL &&
+                api.BindTransientStorage(ShaderBindingLayout::SSBO_INSTANCE_DATA, instances.data(),
+                                         static_cast<u32>(instances.size_bytes())))
+                return;
+            auto& buffer = Data().Uploads.ModelInstanceBuffer;
+            buffer->Upload(instances);
+            buffer->Bind();
         }
     } // namespace
 
@@ -2624,8 +2632,9 @@ namespace OloEngine
                 // so it consumes the same link rather than the command's copy.
                 // The prepass reads no material, so it takes the link for its
                 // transforms only and never binds the material table.
-                UploadModelInstance(modelData, Data().Uploads.ModelInstanceBuffer, glm::vec4(0.0f),
-                                    Renderer3D::GetGPUSceneDrawLink(cmd->gpuSceneDrawLink), false);
+                const auto instance = MakeModelInstance(modelData, glm::vec4(0.0f),
+                                                        Renderer3D::GetGPUSceneDrawLink(cmd->gpuSceneDrawLink), false);
+                BindMeshInstances(api, { &instance, 1 });
             }
 
             // MASK materials still need the material UBO (alpha cutoff) and the
@@ -2691,8 +2700,9 @@ namespace OloEngine
                 const GPUSceneDrawLink* gpuSceneLink = Renderer3D::GetGPUSceneDrawLink(cmd->gpuSceneDrawLink);
                 const bool gpuSceneMaterialsBound =
                     gpuSceneLink && gpuSceneLink->m_Resolved && BindGPUSceneMaterialsIfNeeded();
-                UploadModelInstance(modelData, Data().Uploads.ModelInstanceBuffer, cmd->lightmapScaleOffset, gpuSceneLink,
-                                    gpuSceneMaterialsBound, cmd->color, cmd->custom);
+                const auto instance = MakeModelInstance(modelData, cmd->lightmapScaleOffset, gpuSceneLink,
+                                                        gpuSceneMaterialsBound, cmd->color, cmd->custom);
+                BindMeshInstances(api, { &instance, 1 });
             }
 
             // Material UBO + texture bindings (skipped when material unchanged)
@@ -3023,9 +3033,14 @@ namespace OloEngine
                     }
                 }
             }
+            if (cmd->farFieldVertexShift != 0)
+            {
+                // Rigid geometry never has a pose. In a merged HLOD the
+                // third lane names the vertex block size (FarFieldLOD.glsl).
+                scratch[0].CrowdPose.z = cmd->farFieldVertexShift;
+            }
             const std::span<const InstanceData> instances(scratch.data(), instanceCount);
-            Data().Uploads.ModelInstanceBuffer->Upload(instances);
-            Data().Uploads.ModelInstanceBuffer->Bind();
+            BindMeshInstances(api, instances);
         }
 
         // Shadow/snow textures (per-frame, outside material diffing).
@@ -3063,8 +3078,9 @@ namespace OloEngine
         // Bind VAO (cached) and draw instanced
         BindVAOIfNeeded(api, cmd->vertexArrayID);
         ++Data().Tally.Stats.DrawCalls;
+        const u32 rasterInstances = cmd->farFieldVertexShift ? cmd->instanceCount : static_cast<u32>(instanceCount);
         api.DrawBoundIndexedInstanced(RHI::PrimitiveTopology::TriangleList, cmd->indexCount,
-                                      RHI::IndexType::UInt32, cmd->baseIndex, instanceCount);
+                                      RHI::IndexType::UInt32, cmd->baseIndex, rasterInstances);
 
         // RendererProfiler: surface the batching savings. One instanced draw
         // covers `instanceCount` entities; `InstancesBatched` reports the
@@ -3083,9 +3099,8 @@ namespace OloEngine
         profiler.IncrementCounter(RendererProfiler::MetricType::InstancesRendered, static_cast<u32>(instanceCount));
         if (instanceCount > 1)
             profiler.IncrementCounter(RendererProfiler::MetricType::InstancesBatched, static_cast<u32>(instanceCount - 1));
-        const u32 instCount32 = static_cast<u32>(instanceCount);
-        profiler.IncrementCounter(RendererProfiler::MetricType::TrianglesRendered, (cmd->indexCount / 3u) * instCount32);
-        profiler.IncrementCounter(RendererProfiler::MetricType::VerticesRendered, cmd->indexCount * instCount32);
+        profiler.IncrementCounter(RendererProfiler::MetricType::TrianglesRendered, (cmd->indexCount / 3u) * rasterInstances);
+        profiler.IncrementCounter(RendererProfiler::MetricType::VerticesRendered, cmd->indexCount * rasterInstances);
 
         // Per-call breakdown for the "which entities collapsed together?" view
         // in the profiler UI. Recording is opt-in (toggle in the panel) so

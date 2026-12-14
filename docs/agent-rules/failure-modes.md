@@ -360,6 +360,7 @@ The logic is right, but when it runs or how long it lives is wrong.
 | [parallelizable-mover-systems.md](parallelizable-mover-systems.md) | Split a system at its write boundary. |
 | [gl-clear-program-revalidation.md](gl-clear-program-revalidation.md) | What is bound when you clear. |
 | [vulkan-command-ordered-buffer-writes.md](vulkan-command-ordered-buffer-writes.md) | A CPU write between two recorded draws is last-write-wins on Vulkan. |
+| [vulkan-frame-arena-large-uploads.md](vulkan-frame-arena-large-uploads.md) | Large crowds exhaust the fixed slot or Vulkan keeps uploading a removed crowd's records after Quick Load. |
 | [vulkan-large-vertex-stream-command-ordered.md](vulkan-large-vertex-stream-command-ordered.md) | Every animated coat on Vulkan failed on a per-frame snapshot 8-14x the size of the arena slot it had to fit in. |
 | [vulkan-sampler-array-bindings.md](vulkan-sampler-array-bindings.md) | A sampler array resolved element `i` by heap-slot adjacency. |
 | [vulkan-parallel-recording.md](vulkan-parallel-recording.md) | Two parallel items wrote one UBO object or transitioned one subresource. |

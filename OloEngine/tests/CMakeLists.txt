@@ -289,6 +289,7 @@ add_executable(OloEngine-Tests
 		Rendering/TerrainGPUQuadtreeTest.cpp
 		Rendering/TerrainGPUPickerLayoutTest.cpp
 		Rendering/LODTest.cpp
+		Rendering/FarFieldHLODTest.cpp
 		Rendering/MeshOptimizationTest.cpp
 		Rendering/SubmeshMaterialResolveTest.cpp
 		Rendering/VirtualSkinnedBoundsTest.cpp
@@ -1871,6 +1872,7 @@ add_executable(OloEngine-Tests
 		Functional/AnimationPhysics/FluidCouplingTest.cpp
 		Functional/AnimationPhysics/AnimationKeepsTickingUnderPhysicsLoadTest.cpp
 		Functional/SaveGame/SceneRoundTripAfterTickTest.cpp
+		Functional/SaveGame/CrowdRestoreTest.cpp
 		Functional/Networking/PhysicsTransformReplicationTest.cpp
 		Functional/Networking/ServerAuthoritativeLoopTest.cpp
 		Functional/Networking/InterpolatedComponentsSmoothOnRemoteClientTest.cpp

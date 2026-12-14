@@ -7,8 +7,9 @@
 //
 // One recorded trace is replayed under every way of running a world that must not
 // change it (constitution principle 5, G-17, D-4): every speed, the wall-clock step
-// budget, a moving camera, the rendering presets, and the editor's fixed-step path
-// against the headless one. Each variant must reach the recorded digest at every
+// budget, a moving camera, the rendering presets, the editor's fixed-step path
+// against the headless one, and the guest crowd presenting every frame with the
+// camera still and moving (#1863: render proxies on and off). Each variant must reach the recorded digest at every
 // checkpoint. run_headless.py replays the same trace in a separate OloServer
 // process, which is the interactive-versus-headless check across processes.
 //
@@ -27,6 +28,7 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -1096,6 +1098,8 @@ namespace Kestrel::Tests
             bool MovingCamera = false;
             std::optional<QualityPreset> Preset;
             bool EditorSteps = false;
+            // Guests on screen (#1863): the crowd presentation runs every frame.
+            bool GuestCrowd = false;
         };
 
         // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
@@ -1114,6 +1118,8 @@ namespace Kestrel::Tests
             { "PresetLow", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, QualityPreset::Low },
             { "PresetUltra", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, QualityPreset::Ultra },
             { "EditorFixedStep", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, true },
+            { "GuestCrowd", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, true },
+            { "GuestCrowdMovingCamera", GameReplayPace::AsFastAsPossible, 0, std::nullopt, true, std::nullopt, false, true },
         };
 
         // The renderer's tier knobs, put back after a preset variant.
@@ -1196,13 +1202,32 @@ namespace Kestrel::Tests
                 ++frame;
             };
         }
+        // The guest crowd presents before every step (the editor presents once per
+        // displayed frame), on top of whatever the variant already does there.
+        sizet mostDrawn = 0;
+        if (variant.GuestCrowd)
+        {
+            options.BeforeStep = [before = options.BeforeStep, &mostDrawn](Scene& stepped)
+            {
+                if (before)
+                    before(stepped);
+                GuestCrowd::Present(stepped, kFixedStep, false);
+                sizet drawn = 0;
+                for (const auto& members : GuestCrowd::Members(stepped))
+                    drawn += members.size();
+                mostDrawn = std::max(mostDrawn, drawn);
+            };
+        }
 
         const auto report = ReplayGameTrace(*scene, trace, options);
         scene->OnRuntimeStop();
         ASSERT_TRUE(report.Matched) << scenario.Name << " / " << variant.Name << ":\n"
                                     << Describe(report);
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
+        if (variant.GuestCrowd && std::string_view(scenario.Name) == "Guests")
+            EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
         RecordProperty("checkpoints", std::to_string(report.CheckpointsCompared));
+        RecordProperty("most_guests_drawn", std::to_string(mostDrawn));
         RecordProperty("engine_steps", std::to_string(report.EngineSteps));
     }
 

@@ -1507,6 +1507,35 @@ TEST_F(VulkanParallelRecordingDevice, FrameArenaClaimsFromSeveralThreadsNeverOve
     EXPECT_EQ(arena.GetCurrentSlotUsedBytes(), all.back().Offset + all.back().Size);
 }
 
+TEST_F(VulkanParallelRecordingDevice, WorkerClaimsStayDisjointAfterTheFixedSlotFills)
+{
+    ScopedVulkanRenderCommandSelection renderCommandSelection;
+    auto& arena = VulkanFrameArena::Get();
+    arena.BeginFrame(0);
+    ASSERT_TRUE(arena.Allocate(arena.GetSlotCapacityBytes()).IsValid());
+    const u64 failures = arena.GetOverflowCount();
+    constexpr u32 threads = 4;
+    constexpr u32 claims = 512;
+    constexpr u32 bytes = 1024;
+    std::array<VkDeviceAddress, threads * claims> addresses{};
+    {
+        std::array<std::jthread, threads> workers;
+        for (u32 t = 0; t < threads; ++t)
+            workers[t] = std::jthread([&, t]
+                                      {
+                VulkanWorkerRecordingContext worker;
+                ScopedVulkanWorkerContext scoped(&worker);
+                for (u32 i = 0; i < claims; ++i)
+                    addresses[t * claims + i] = arena.Allocate(bytes, 256).Gpu; });
+    }
+    std::ranges::sort(addresses);
+    EXPECT_NE(addresses.front(), 0u);
+    for (sizet i = 1; i < addresses.size(); ++i)
+        ASSERT_GE(addresses[i] - addresses[i - 1], bytes);
+    EXPECT_EQ(arena.GetOverflowCount(), failures);
+    EXPECT_EQ(arena.GetCurrentSlotUsedBytes(), arena.GetSlotCapacityBytes());
+}
+
 // A frame's root-data budget must not scale with the number of recording ITEMS
 // (issue #1185). The worker arena block is claimed per item, so at the original
 // 64 KiB a deferred frame's ~255 items claimed 16.7 MiB of a 16.78 MiB slot --

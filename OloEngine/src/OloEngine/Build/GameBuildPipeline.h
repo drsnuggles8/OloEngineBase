@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -110,6 +111,10 @@ namespace OloEngine
      * (`NOTICE`, `NOTICE.txt`, `NOTICE.md`, `LICENSE`, `LICENSE.txt`, `LICENSE.md`):
      * third-party data must ship with its notice.
      *
+     * `moduleContent` adds the paths the active game module opens by itself
+     * (GameModuleRegistry::AddPackagedContent), staged the same way; one that
+     * names no file is appended to `unresolved` too.
+     *
      * A reference that cannot ship — missing, absolute, or spelled `../` out of the
      * project — is appended to `unresolved` as "<scene>: <reference> (<why>)" and
      * does not fail the step; the editor cannot open it either. A copy that fails
@@ -124,7 +129,8 @@ namespace OloEngine
         const std::filesystem::path& outputDir,
         sizet& copiedCount,
         std::vector<std::string>& unresolved,
-        std::string& errorMessage);
+        std::string& errorMessage,
+        std::span<const std::string> moduleContent = {});
 
     /**
      * @brief Stage the CI-baked shader pack (.osp), if one was built (issue #908).
