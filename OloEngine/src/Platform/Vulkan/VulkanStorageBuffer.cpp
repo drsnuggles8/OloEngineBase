@@ -397,10 +397,14 @@ namespace OloEngine
         // supported API, so any nonzero-offset write deliberately falls back
         // to the normal whole-buffer snapshot contract.
         const bool exactUpload = exactUploadUsage && offset == 0;
+        // Match CreateBuffer/SetData's 1-byte physical backing clamp so a 1-byte
+        // SetData on a StorageBuffer::Create(0, ...) DynamicDraw buffer never
+        // asks VulkanFrameArena::Allocate for 0 bytes (which returns nullptr).
+        const u32 backingBytes = std::max(m_Size, 1u);
         // Normal snapshots cover their backing buffer. Exact-upload buffers
         // are intentionally different: their draw count bounds all shader
         // indexing, so their live snapshot can be a valid uploaded prefix.
-        OLO_CORE_ASSERT(!liveSnapshot || exactUploadUsage || m_SnapshotBytes == m_Size,
+        OLO_CORE_ASSERT(!liveSnapshot || exactUploadUsage || m_SnapshotBytes == backingBytes,
                         "VulkanStorageBuffer: live snapshot is not whole-buffer");
 
         // Nothing has read this snapshot yet: rewrite it in place. A snapshot
@@ -411,7 +415,7 @@ namespace OloEngine
         //
         // A series of unconsumed edits costs one snapshot and small
         // rewrites. Keep its actual backing for non-coherent flushes.
-        const bool liveWholeSnapshot = liveSnapshot && m_SnapshotBytes == m_Size;
+        const bool liveWholeSnapshot = liveSnapshot && m_SnapshotBytes == backingBytes;
         if (liveSnapshot && !m_SnapshotConsumed.load(std::memory_order_relaxed) &&
             (liveWholeSnapshot || (exactUpload && m_SnapshotBytes >= size)))
         {
@@ -429,7 +433,7 @@ namespace OloEngine
         // makes that an out-of-bounds device read under buffer-device-address
         // root data, not a wrong pixel. The sibling VulkanUniformBuffer has
         // always pushed its whole shadow for exactly this reason.
-        const u32 newBytes = exactUpload ? size : m_Size;
+        const u32 newBytes = exactUpload ? size : backingBytes;
 
         // Bytes this write does not define — the prefix [0, offset) and the
         // tail [offset + size, m_Size) — have to come from somewhere CPU-
@@ -447,7 +451,7 @@ namespace OloEngine
         // bytes that write was issued to replace — a cleared range reappearing
         // for every draw recorded after the next partial SetData.
         const void* fillSource = liveWholeSnapshot ? m_Snapshot.Cpu : (GpuWroteThisFrame() ? nullptr : m_Mapped);
-        const bool coversWholeBuffer = exactUpload || (offset == 0 && size == m_Size);
+        const bool coversWholeBuffer = exactUpload || (offset == 0 && size == backingBytes);
         if (!coversWholeBuffer && fillSource == nullptr)
         {
             static std::atomic<bool> s_WarnedPartial{ false };

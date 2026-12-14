@@ -14279,6 +14279,43 @@ TEST_F(VulkanPassSuite, PartialUniformAndStorageRewritesPreserveBothDrawsAndTheU
     }
 }
 
+TEST_F(VulkanPassSuite, ZeroSizedStorageBufferSnapshotStagesClampedBackingWithoutNullWrite)
+{
+    VulkanFrameArena::Get().BeginFrame(0);
+    auto ssbo = StorageBuffer::Create(0, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicDraw);
+    ASSERT_TRUE(ssbo);
+    auto* vkSsbo = static_cast<VulkanStorageBuffer*>(ssbo.Raw());
+    const u64 refusedBefore = VulkanStorageBuffer::GetSnapshotRefusedCount();
+
+    VkDeviceAddress firstSnapshot = 0;
+    VkDeviceAddress secondSnapshot = 0;
+    const u8 firstByte = 0x5Au;
+    const u8 secondByte = 0xA5u;
+    SubmitFrame([&]()
+                {
+                    ssbo->SetData(&firstByte, 1u, 0u);
+                    EXPECT_EQ(vkSsbo->GetLiveSnapshotBytes(), 1u);
+                    ASSERT_NE(vkSsbo->GetLiveSnapshotCpuData(), nullptr);
+                    EXPECT_EQ(*static_cast<const u8*>(vkSsbo->GetLiveSnapshotCpuData()), firstByte);
+                    firstSnapshot = vkSsbo->GetRootDataAddress();
+
+                    // After consumption by a draw (GetRootDataAddress), a second 1-byte
+                    // write stages a distinct 1-byte arena snapshot rather than calling
+                    // Allocate(0) -> nullptr.
+                    ssbo->SetData(&secondByte, 1u, 0u);
+                    EXPECT_EQ(vkSsbo->GetLiveSnapshotBytes(), 1u);
+                    ASSERT_NE(vkSsbo->GetLiveSnapshotCpuData(), nullptr);
+                    EXPECT_EQ(*static_cast<const u8*>(vkSsbo->GetLiveSnapshotCpuData()), secondByte);
+                    secondSnapshot = vkSsbo->GetRootDataAddress(); });
+
+    EXPECT_NE(firstSnapshot, 0u);
+    EXPECT_NE(secondSnapshot, 0u);
+    EXPECT_NE(firstSnapshot, secondSnapshot);
+    EXPECT_NE(firstSnapshot, vkSsbo->GetDeviceAddress());
+    EXPECT_NE(secondSnapshot, vkSsbo->GetDeviceAddress());
+    EXPECT_EQ(VulkanStorageBuffer::GetSnapshotRefusedCount(), refusedBefore);
+}
+
 namespace
 {
     // Levers::FaultVulkanStagingReuse for one arm of a delayed-read test, restored
