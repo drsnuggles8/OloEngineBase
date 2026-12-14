@@ -112,10 +112,12 @@ function killTree(pid: number | undefined): void {
 // lives that long (PreToolUse's timeout is 12 min), so its owner is gone or its pid was reused.
 const LOCK_WAIT_MS = 20_000
 const LOCK_STALE_MS = 15 * 60_000
-// A takeover marker with no owner file yet, older than 5 s (well inside the 20 s wait), belongs
-// to a taker killed between its mkdir and its owner write. One with an owner is stale only when
-// that process is gone.
+// A takeover marker with no readable owner yet (none, or an empty file), older than 5 s, belongs
+// to a taker killed before its owner write finished. One with an owner is stale when that process
+// is gone, and in any case after 10 s, because a killed taker's pid can be reused at once on
+// Windows; a takeover takes milliseconds, and both stay well inside the 20 s wait.
 const TAKEOVER_STALE_MS = 5_000
+const TAKEOVER_MAX_MS = 10_000
 
 /** The lock's owner token, or undefined while the lock is being taken (no owner file yet). */
 function ownerOf(lockDir: string): string | undefined {
@@ -140,13 +142,14 @@ export function takeOver(lockDir: string, staleOwner: string | undefined): boole
     mkdirSync(marker)
     writeFileSync(join(marker, 'owner'), mine, 'utf8')
   } catch {
-    // Another process holds the marker. It is stale only when that process is gone, or, with no
-    // owner file yet (killed between its mkdir and its write), once it is older than 5 s. A live
-    // taker, however slow, keeps it, so no one can act on the lock while it does.
+    // Another process holds the marker. It is stale when that process is gone, or with no readable
+    // owner after 5 s, and in any case after 10 s. A live taker acts only after re-checking that
+    // the marker is still its own.
     try {
       const holder = ownerOf(marker)
       const age = Date.now() - statSync(marker).mtimeMs
-      if (holder === undefined ? age > TAKEOVER_STALE_MS : ownerGone(holder) || age > LOCK_STALE_MS) {
+      const readable = holder !== undefined && /^\d+-/.test(holder)
+      if (readable ? ownerGone(holder) || age > TAKEOVER_MAX_MS : age > TAKEOVER_STALE_MS) {
         rmSync(marker, { recursive: true, force: true })
       }
     } catch {

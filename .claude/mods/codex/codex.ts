@@ -297,6 +297,14 @@ function withTarget(pipeline: string, target: string, log: string): string {
   return `${pipeline.slice(0, at)}${text}${pipeline.slice(at + target.length)}`
 }
 
+/** Build or test pipelines with a redirect whose file this hook cannot resolve (an unseen shell variable). */
+export function unresolvedLoggedPipelines(command: string, cwd: string): string[] {
+  return pipelines(command).filter(p => {
+    const target = parseInvocations(p).length > 0 ? redirectTarget(p) : null
+    return target !== null && logFile(target, cwd) === undefined
+  })
+}
+
 export function isLoggedRun(command: string): boolean {
   return loggedRuns(command, '/').length > 0
 }
@@ -386,7 +394,10 @@ async function currentLedgerKey(deps: Deps, cwd: string): Promise<string | undef
  * progress keeps its log even if this hook is killed, and a later gate judges it from what the log
  * then says.
  */
-async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, command: string): Promise<{ refusal?: string; note?: string }> {
+async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullCommand: string): Promise<{ refusal?: string; note?: string }> {
+  // The gate sees only the PR statement: a build or test run elsewhere in the command must not be
+  // frozen here, before recordLoggedRuns has cleared the runs that never started.
+  const command = prStatement(fullCommand)?.text ?? fullCommand
   const key = await currentLedgerKey(deps, cwd)
   const original = key === undefined ? undefined : ((await $.store.get(key)) as EvidenceLedger | undefined)
   if (key === undefined || original === undefined || !Array.isArray(original.runs)) {
@@ -594,6 +605,20 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
       await recordLoggedRuns(deps, cwd, logged, input.tool_use_id ?? `codex-${deps.now()}`)
     } catch (error) {
       notes.push(`olo codex adapter: olo-evidence could not record this run (${String(error)}).`)
+    }
+  }
+  // A run whose log path this hook cannot resolve (`> $LOG`) is not recorded here, but it still
+  // overwrites that log: freeze the runs recorded against the same raw path, as Claude Code does.
+  const unresolved = denials.length === 0 ? unresolvedLoggedPipelines(command, cwd) : []
+  if (unresolved.length > 0) {
+    try {
+      await withMod(deps, 'olo-evidence', cwd, async $ => {
+        for (const pipeline of unresolved) {
+          await beforeCall($ as never, pipeline, CODEX_EVIDENCE_SCOPE)
+        }
+      }, { eager: true })
+    } catch (error) {
+      notes.push(`olo codex adapter: olo-evidence could not freeze the runs this command's log replaces (${String(error)}).`)
     }
   }
 

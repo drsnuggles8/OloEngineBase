@@ -371,20 +371,33 @@ test('a takeover held by a killed taker makes acquire wait and give up, not spin
   store.release()
 })
 
-test("a takeover marker is stale only when its taker is gone, however long a live one takes", () => {
+test('a takeover marker is stale when its taker is gone, has no readable owner after 5 s, or is 10 s old', () => {
   const { base } = setup()
   const lockDir = join(base, 'state', 'm.json.lock')
   mkdirSync(lockDir, { recursive: true })
   writeFileSync(join(lockDir, 'owner'), '999999-stale')
   const marker = `${lockDir}.takeover`
-  const old = new Date(Date.now() - 60_000)
-  // A live taker (this process) that has held the marker for a minute keeps it.
+  // A live taker (this process) that has held the marker for 3 s keeps it.
   mkdirSync(marker)
   writeFileSync(join(marker, 'owner'), `${process.pid}-slow`)
-  utimesSync(marker, old, old)
+  const three = new Date(Date.now() - 3_000)
+  utimesSync(marker, three, three)
   assert.equal(takeOver(lockDir, '999999-stale'), false)
   assert.equal(existsSync(marker), true)
   assert.equal(existsSync(lockDir), true)
+  // But not past 10 s: its pid may already belong to another process.
+  const eleven = new Date(Date.now() - 11_000)
+  utimesSync(marker, eleven, eleven)
+  assert.equal(takeOver(lockDir, '999999-stale'), false)
+  assert.equal(existsSync(marker), false)
+  // An empty owner file (killed between open and write) counts as none: stale after 5 s.
+  mkdirSync(marker)
+  writeFileSync(join(marker, 'owner'), '')
+  const six = new Date(Date.now() - 6_000)
+  utimesSync(marker, six, six)
+  assert.equal(takeOver(lockDir, '999999-stale'), false)
+  assert.equal(existsSync(marker), false)
+  mkdirSync(marker)
   // A gone taker's marker is cleared at once, and the next attempt removes the stale lock.
   writeFileSync(join(marker, 'owner'), `${spawnSync(process.execPath, ['-e', '']).pid}-gone`)
   assert.equal(takeOver(lockDir, '999999-stale'), false)
@@ -639,6 +652,23 @@ test('a log path names its file: only what the shell expands for every process',
   // One file, one spelling: `sub/../x` is `x`, absolute or not.
   assert.equal(logFile(`${slash(cwd)}/sub/../run.log`, cwd, env), `${slash(cwd)}/run.log`)
   assert.equal(logFile('sub/../run.log', cwd, env), `${slash(cwd)}/run.log`)
+})
+
+test('a run whose log path cannot be resolved still freezes the runs recorded on that raw path', async () => {
+  const { top, deps } = setup()
+  // Recorded after it ran (a short run), against the raw `$LOG`.
+  await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=A.* > $LOG'), hook_event_name: 'PostToolUse', tool_response: '' }, deps)
+  assert.equal(ledgerRuns(deps)[0]?.logPath, '$LOG')
+  await preToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=B.* > $LOG'), tool_use_id: 'b' }, deps)
+  assert.equal(ledgerRuns(deps)[0]?.logPath, null)
+})
+
+test('a PR statement and a logged run in one command: the gate freezes nothing', async () => {
+  const { top, deps } = setup()
+  writeFileSync(join(top, 'run.log'), PASSED_LOG)
+  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=B.* > run.log 2>&1'), tool_use_id: 'b' }, deps) // never runs
+  await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=C.* > run.log 2>&1 ; gh pr create --title t --body b # OLO_USER_APPROVED'), deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => r.captured?.state ?? null), ['unknown', null])
 })
 
 test('an unstarted run on an absolute log path is cleared, not frozen, when a later call names that path', async () => {
