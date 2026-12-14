@@ -86,8 +86,8 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   A log path whose environment variable is not set names no file, so that run is not recorded. A
   long run that is not redirected is not recorded at all, and several unlogged runs in one call cannot share its output,
   so each stays unknown: log them. Give runs that may overlap their own log files: when two calls
-  share one log, an earlier run the new one overwrites or appends after may be marked unknown and
-  need re-running, because the adapter prefers a needless re-run to crediting a run with another
+  share one log, an earlier run the new one overwrites or appends after may be marked unknown, and
+  so may the new one while the earlier one could still write that log; each then needs re-running, because the adapter prefers a needless re-run to crediting a run with another
   run's result.
 - **Failures are reported, not hidden.** An adapter that cannot load says so in the hook's
   context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and

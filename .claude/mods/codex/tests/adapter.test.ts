@@ -607,7 +607,8 @@ test('an unstarted run on a log another run is about to overwrite is recorded as
   await run('B.*', 'b') // B is recorded, then never runs: run.log still holds A's pass
   await run('C.*', 'c') // C is about to overwrite run.log
   const states = ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null])
-  assert.deepEqual(states, [[true, 'passed'], [true, 'unknown'], [false, null]])
+  // C shares its log with B, which may still write it: C is unknown too (one re-run, never a false pass).
+  assert.deepEqual(states, [[true, 'passed'], [true, 'unknown'], [true, 'unknown']])
 })
 
 test('the gate writes nothing it hid: the stored ledger is byte-identical after it', async () => {
@@ -668,7 +669,7 @@ test('a PR statement and a logged run in one command: the gate freezes nothing',
   writeFileSync(join(top, 'run.log'), PASSED_LOG)
   await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=B.* > run.log 2>&1'), tool_use_id: 'b' }, deps) // never runs
   await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=C.* > run.log 2>&1 ; gh pr create --title t --body b # OLO_USER_APPROVED'), deps)
-  assert.deepEqual(ledgerRuns(deps).map(r => r.captured?.state ?? null), ['unknown', null])
+  assert.deepEqual(ledgerRuns(deps).map(r => r.captured?.state ?? null), ['unknown', 'unknown'])
 })
 
 test('an unstarted run on an absolute log path is cleared, not frozen, when a later call names that path', async () => {
@@ -678,7 +679,7 @@ test('an unstarted run on an absolute log path is cleared, not frozen, when a la
   const run = (filter: string, id: string) => preToolUse({ ...bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=${filter} > ${log} 2>&1`), tool_use_id: id }, deps)
   await run('B.*', 'b') // recorded, never runs
   await run('C.*', 'c')
-  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [false, null]])
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [true, 'unknown']])
 })
 
 test('in one call, an earlier pipeline on the same log is not frozen with the older result', async () => {
@@ -705,7 +706,8 @@ test("an appending pipeline leaves this call's earlier runs on the log alone, an
   assert.deepEqual(
     ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]),
     // The build froze with no outcome (the log held only gtest output), the test with its pass.
-    [[true, null], [true, 'passed'], [true, 'unknown'], [false, null]],
+    // Z appends to a log B may still be writing: Z is unknown too.
+    [[true, null], [true, 'passed'], [true, 'unknown'], [true, 'unknown']],
   )
   assert.equal(appendsToLog('x 2>&1 | tee -a run.log'), true)
   assert.equal(appendsToLog('x | Out-File -Append run.log'), true)
@@ -763,6 +765,25 @@ test('several runs in one unlogged pipeline (a build-lock wrapper) do not share 
   const runs = ledgerRuns(deps)
   assert.ok(runs.length >= 2, JSON.stringify(runs))
   assert.deepEqual([...new Set(runs.map(r => r.captured))], [null])
+})
+
+test('an unlogged run beside a logged one does not take the logged run\'s output', async () => {
+  const { top, deps } = setup()
+  // A's output also reaches the call's response through tee; B ran only if A failed.
+  const command = 'OloEngine-Tests.exe --gtest_filter=A.* | tee a.log || OloEngine-Tests.exe --gtest_filter=B.*'
+  await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => r.captured), [null])
+})
+
+test('a run recorded on a log an earlier call may still be writing is unknown too', async () => {
+  const { top, deps } = setup()
+  writeFileSync(join(top, 'run.log'), PASSED_LOG)
+  const run = (filter: string, id: string) => preToolUse({ ...bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=${filter} > run.log 2>&1`), tool_use_id: id }, deps)
+  await run('B.*', 'b') // recorded; has not written run.log yet (it may be queued)
+  await run('C.*', 'c')
+  // B writes later: C must not take B's output as its own.
+  writeFileSync(join(top, 'run.log'), `${PASSED_LOG}[ B's output ]\n`)
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [true, 'unknown']])
 })
 
 test('several unlogged runs in one call do not share its output', async () => {

@@ -359,6 +359,13 @@ function notStarted(runId: string, pending: Readonly<Record<string, PendingRun>>
   return now !== null && now.mtimeMs === p.before.mtimeMs && now.size === p.before.size
 }
 
+const SHARED_LOG = {
+  state: 'unknown' as const,
+  detail: 'its log was shared with an earlier run that may still have been writing it: give each run its own log and run it again',
+  failed: [],
+  ran: 0,
+  skipped: 0,
+}
 const NOT_STARTED = { state: 'unknown' as const, detail: 'its log is unchanged since the run was recorded: it has not run yet, or never ran', failed: [], ran: 0, skipped: 0 }
 
 /**
@@ -455,6 +462,10 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
       const mine = (id: string) => bases.some(base => id.startsWith(`${base}-`))
       for (const [i, run] of runs.entries()) {
         const truncates = !appendsToLog(run.pipeline)
+        // An earlier call's run on this log that has not written it yet may still be running: if it
+        // writes later, this run's log would change and this run would take that output. Such a
+        // shared log can back neither run, so this one is recorded unknown too.
+        let shared = false
         if (key !== undefined) {
           const ledger = (await $.store.get(key)) as EvidenceLedger | undefined
           if (ledger !== undefined && Array.isArray(ledger.runs)) {
@@ -464,6 +475,7 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
             // earlier pipeline of this call that this run only appends after keeps its log.
             const stale = (r: EvidenceLedger['runs'][number]) =>
               r.logPath !== null && samePath(r.logPath, run.log) && (mine(r.id) ? truncates : notStarted(r.id, pending, logState))
+            shared = ledger.runs.some(r => stale(r) && !mine(r.id))
             if (ledger.runs.some(stale)) {
               await $.store.set(key, { ...ledger, runs: ledger.runs.map(r => (stale(r) ? { ...r, logPath: null, captured: NOT_STARTED } : r)) })
             }
@@ -473,7 +485,15 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
         // now, as olo-evidence freezes on any redirect in Claude Code. Not this call's own runs:
         // they have not run, so the freeze sees a ledger without them.
         await beforeCall(withoutRuns($, key, mine) as never, run.pipeline, CODEX_EVIDENCE_SCOPE)
-        await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: bases[i] ?? toolUseId }, { text: '', isError: true })
+        const id = bases[i] ?? toolUseId
+        await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true })
+        if (shared && key !== undefined) {
+          const ledger = (await $.store.get(key)) as EvidenceLedger
+          await $.store.set(key, {
+            ...ledger,
+            runs: ledger.runs.map(r => (r.id.startsWith(`${id}-`) ? { ...r, logPath: null, captured: SHARED_LOG } : r)),
+          })
+        }
       }
     },
     { eager: true },
@@ -856,7 +876,8 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
             // such as a build-lock wrapper's build and test): a failure in one would mark them all,
             // and a run the shell skipped would take the other's pass. Each then stays unknown and
             // the PR gate asks for it to be re-run (or logged); a lone run keeps the whole output.
-            const own = runs.reduce((n, p) => n + parseInvocations(p).length, 0) === 1 ? text : ''
+            // Count every run in the call, logged ones too: a `tee` sends a logged run's output here.
+            const own = parseInvocations(command).length === 1 ? text : ''
             for (const [i, pipeline] of runs.entries()) {
               await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text: own, isError: true })
             }
