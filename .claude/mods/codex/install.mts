@@ -121,8 +121,12 @@ export function mergeHooks(existing: HooksFile, entries: readonly Entry[]): Merg
       shared.push(entry)
     } else {
       group.hooks[index] = structuredClone(ours as Handler)
-      if (alone && entry.group.matcher !== undefined) {
-        group.matcher = entry.group.matcher
+      if (alone) {
+        if (entry.group.matcher === undefined) {
+          delete group.matcher
+        } else {
+          group.matcher = entry.group.matcher
+        }
       }
       outdated.push(entry)
     }

@@ -222,6 +222,20 @@ async function changedFiles($: EngineInterface): Promise<string[]> {
   }
 }
 
+/**
+ * Drops the cached checkout and branch. In Claude Code one session keeps one module instance, and
+ * the cache follows it (a command that moves HEAD drops it). The Codex adapter calls this before
+ * each step, so a process that serves calls from several checkouts never files one under another.
+ */
+export function forgetIdentity(): void {
+  identityCache = undefined
+}
+
+/** The store key of one checkout's and branch's ledger. The Codex adapter reads it too. */
+export function ledgerKey(top: string, branch: string): string {
+  return `ledger:${top.toLowerCase()}|${branch}`
+}
+
 async function identity($: EngineInterface): Promise<{ key: string; branch: string; top: string } | undefined> {
   const now = await $.clock.now()
   if (identityCache !== undefined && now - identityCache.at < IDENTITY_TTL_MS) {
@@ -237,7 +251,7 @@ async function identity($: EngineInterface): Promise<{ key: string; branch: stri
     }
     const t = top.stdout.trim()
     const b = branch.stdout.trim()
-    identityCache = { at: now, key: `ledger:${t.toLowerCase()}|${b}`, branch: b, top: t }
+    identityCache = { at: now, key: ledgerKey(t, b), branch: b, top: t }
     return identityCache
   } catch {
     return undefined

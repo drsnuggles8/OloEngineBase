@@ -84,9 +84,11 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
 // A hook process holds a mod's lock for that mod's step: a few ms usually, seconds when
 // olo-evidence's PR gate reads logs and runs `git diff`. One PostToolUse may wait on four stores
 // in turn, so 4 x 20 s stays inside its 120 s timeout. A lock whose owner process is gone is
-// stale at once (a hook Codex killed); one older than 5 min is stale whoever holds it.
+// stale at once (a hook Codex killed). One older than 15 min is stale whoever it names: no hook
+// lives that long (PreToolUse's timeout is 12 min), so its owner is gone or its pid was reused.
 const LOCK_WAIT_MS = 20_000
-const LOCK_STALE_MS = 5 * 60_000
+const LOCK_STALE_MS = 15 * 60_000
+const TAKEOVER_STALE_MS = 30_000
 
 /** The lock's owner token, or undefined while the lock is being taken (no owner file yet). */
 function ownerOf(lockDir: string): string | undefined {
@@ -98,27 +100,32 @@ function ownerOf(lockDir: string): string | undefined {
 }
 
 /**
- * Removes a stale lock without removing a fresh one: the directory is first renamed to a name
- * only this process uses (a rename is atomic, so of two processes taking it over only one moves
- * it), and if the lock it moved is not the stale one it judged (another process took it over in
- * between), it is put back.
+ * Removes a stale lock, and never a live one. Only the process holding the takeover marker (a
+ * second, exclusive directory) may remove the lock, and it re-reads the owner first. While the
+ * lock exists nobody else can take it, and its stale owner cannot release it (it is gone), so the
+ * lock that is removed is the stale one judged. The marker itself goes stale after 30 s (a taker
+ * that was killed).
  */
-export function takeOver(lockDir: string, staleOwner: string | undefined, token: string): void {
-  const aside = `${lockDir}.stale-${token}`
+export function takeOver(lockDir: string, staleOwner: string | undefined): void {
+  const marker = `${lockDir}.takeover`
   try {
-    renameSync(lockDir, aside)
+    mkdirSync(marker)
   } catch {
-    return // Someone else moved or took it first.
-  }
-  if (ownerOf(aside) === staleOwner) {
-    rmSync(aside, { recursive: true, force: true })
-    return
+    try {
+      if (Date.now() - statSync(marker).mtimeMs > TAKEOVER_STALE_MS) {
+        rmSync(marker, { recursive: true, force: true })
+      }
+    } catch {
+      // Gone meanwhile.
+    }
+    return // Another process is taking it over; the caller waits and looks again.
   }
   try {
-    renameSync(aside, lockDir)
-  } catch {
-    // The lock name was taken meanwhile: the moved lock's owner will find it gone at release.
-    rmSync(aside, { recursive: true, force: true })
+    if (existsSync(lockDir) && ownerOf(lockDir) === staleOwner) {
+      rmSync(lockDir, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(marker, { recursive: true, force: true })
   }
 }
 
@@ -196,7 +203,7 @@ export class FileStore {
         try {
           const owner = ownerOf(lockDir)
           if (ownerGone(owner) || Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
-            takeOver(lockDir, owner, token)
+            takeOver(lockDir, owner)
             continue
           }
         } catch {

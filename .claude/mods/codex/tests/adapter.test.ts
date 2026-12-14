@@ -322,18 +322,24 @@ test("olo-command-guards takes no lock unless it writes, so a stuck lock never d
   assert.equal(denial(await preToolUse(bash(top, 'git push'), deps)), formatRefusal(refusals('git push', 'feature/thing')))
 })
 
-test('taking over a stale lock never removes a fresh one taken in between', () => {
+test('taking over a stale lock removes only the stale one, and only one taker acts', () => {
   const { base } = setup()
   const lockDir = join(base, 'state', 'm.json.lock')
   mkdirSync(lockDir, { recursive: true })
-  // Another process already replaced the stale lock with its own, live one.
+  // The lock now names a live owner, not the stale one judged: it stays.
   writeFileSync(join(lockDir, 'owner'), `${process.pid}-fresh`)
-  takeOver(lockDir, '999999-stale', 'me')
+  takeOver(lockDir, '999999-stale')
   assert.equal(readFileSync(join(lockDir, 'owner'), 'utf8'), `${process.pid}-fresh`)
-  // The stale one itself is removed.
+  // Another taker holds the marker: this one does nothing.
   writeFileSync(join(lockDir, 'owner'), '999999-stale')
-  takeOver(lockDir, '999999-stale', 'me')
+  mkdirSync(`${lockDir}.takeover`)
+  takeOver(lockDir, '999999-stale')
+  assert.equal(existsSync(lockDir), true)
+  rmSync(`${lockDir}.takeover`, { recursive: true, force: true })
+  // The stale lock itself is removed, and the marker with it.
+  takeOver(lockDir, '999999-stale')
   assert.equal(existsSync(lockDir), false)
+  assert.equal(existsSync(`${lockDir}.takeover`), false)
 })
 
 test('a lock is released only by its owner', async () => {
@@ -500,13 +506,40 @@ test('a logged run that never started is not judged from the older run its log h
   assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)) ?? '', /no recorded build or test run has a known outcome/)
 })
 
-test('forgetUnstartedRuns keeps a run whose log was written after it was recorded', () => {
-  const run = { id: 'a', at: 10_000, kind: 'test' as const, command: 'x', config: 'Debug', scope: 'X.*', logPath: 'run.log', captured: null }
+test('forgetUnstartedRuns touches only runs recorded before they ran, whose log is older', () => {
+  const run = { id: 't1-0-pre-0', at: 10_000, kind: 'test' as const, command: 'x', config: 'Debug', scope: 'X.*', logPath: 'run.log', captured: null }
   const kept = forgetUnstartedRuns({ runs: [run], visuals: [] }, () => 10_500)
   assert.equal(kept.runs[0], run)
   const forgotten = forgetUnstartedRuns({ runs: [run], visuals: [] }, () => 1_000)
   assert.equal(forgotten.runs[0]?.logPath, null)
   assert.equal(forgotten.runs[0]?.captured?.state, 'unknown')
+  // A run recorded after it ran is stamped after its log was written: never touched.
+  const after = { ...run, id: 't2-0' }
+  assert.equal(forgetUnstartedRuns({ runs: [after], visuals: [] }, () => 1_000).runs[0], after)
+})
+
+test("the unstarted-run pass reads only this checkout's and branch's ledger", async () => {
+  const { top, deps } = setup()
+  deps.now = Date.now
+  const other = { runs: [{ id: 'x-0-pre-0', at: Date.now(), kind: 'test', command: 'x', config: 'Debug', scope: 'X.*', logPath: 'run.log', captured: null }], visuals: [] }
+  mkdirSync(deps.stateDir, { recursive: true })
+  writeFileSync(join(deps.stateDir, 'olo-evidence.json'), JSON.stringify({ 'ledger:c:/elsewhere|feature/other': other }))
+  const old = join(top, 'run.log')
+  writeFileSync(old, 'x')
+  utimesSync(old, new Date(0), new Date(0))
+  await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)
+  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, unknown>
+  assert.deepEqual(store['ledger:c:/elsewhere|feature/other'], other)
+})
+
+test('each logged pipeline is recorded with its own log, and the rest of the command at PostToolUse', async () => {
+  const { top, deps } = setup()
+  const command = 'cmake --build build-cached --target OloEngine-Tests > b.log 2>&1 ; git log -1 > head.txt ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Z.*'
+  await preToolUse(bash(top, command), deps)
+  await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: 'output' }, deps)
+  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')) as Record<string, { runs: { kind: string; logPath: string | null }[] }>
+  const runs = Object.values(store)[0]?.runs ?? []
+  assert.deepEqual(runs.map(r => [r.kind, r.logPath]), [['build', 'b.log'], ['test', null]])
 })
 
 test('a known trap in the output gets its recorded fix', async () => {
@@ -633,6 +666,16 @@ test("the installer never removes someone else's hook from a group it shares, an
   // The same definition with its keys in another order is present, not outdated.
   const reordered: HooksFile = { hooks: { PostToolUse: [{ hooks: [{ timeout: ours.timeout, command: ours.command, type: 'command' }], matcher: entries[1]?.group.matcher }] } }
   assert.deepEqual(mergeHooks(reordered, entries.slice(1, 2)).present.length, 1)
+})
+
+test('a group of ours with a matcher our entry lacks loses it, and is present after', () => {
+  const entries = adapterEntries('C:/repos/Base/.claude/mods/codex/adapter.mts')
+  const stopEntry = entries[2]
+  assert.ok(stopEntry)
+  const withStar: HooksFile = { hooks: { Stop: [{ matcher: '*', hooks: structuredClone(stopEntry.group.hooks) }] } }
+  const once = mergeHooks(withStar, [stopEntry])
+  assert.equal(once.outdated.length, 1)
+  assert.equal(mergeHooks(once.file, [stopEntry]).present.length, 1)
 })
 
 test('the installer is idempotent and reports an older adapter path instead of touching it', () => {

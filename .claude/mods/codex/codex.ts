@@ -21,7 +21,7 @@ import { fallbackVerdict, guardCommand } from '../olo-command-guards/hooks/regis
 import type { EvidenceLedger } from '../olo-evidence/types'
 import { parseInvocations, prStatement, redirectTarget } from '../olo-evidence/hooks/ledger.ts'
 import { splitStatements } from '../olo-evidence/hooks/shell.ts'
-import { afterCall, beforeCall } from '../olo-evidence/hooks/register.ts'
+import { afterCall, beforeCall, forgetIdentity, ledgerKey } from '../olo-evidence/hooks/register.ts'
 import { formatTraps, matchTraps, type Trap } from '../olo-known-traps/hooks/traps.ts'
 import { REPEAT_WINDOW_MS as TRAP_WINDOW_MS } from '../olo-known-traps/hooks/register.ts'
 import { analyze, type Finding, formatFindings, normalize } from '../olo-output-truth/hooks/analyze.ts'
@@ -128,6 +128,9 @@ function storeFor(deps: Deps, mod: string): FileStore {
  */
 async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine) => Promise<T>, options: { eager?: boolean } = {}): Promise<T> {
   const store = storeFor(deps, mod)
+  if (mod === 'olo-evidence') {
+    forgetIdentity() // its cached checkout belongs to whichever call came before
+  }
   try {
     if (options.eager === true) {
       await store.acquire()
@@ -220,8 +223,19 @@ export function buildLockFallback(command: string): string | undefined {
 // ----------------------------------------------------------------- PreToolUse ---
 
 /** A build or test run whose output goes to a log file: recorded before it runs, judged from the log. */
+/** The command's pipelines that start a build or test run and send its output to a log file. */
+export function loggedRuns(command: string): string[] {
+  return pipelines(command).filter(p => parseInvocations(p).length > 0 && redirectTarget(p) !== null)
+}
+
 export function isLoggedRun(command: string): boolean {
-  return pipelines(command).some(p => parseInvocations(p).length > 0 && redirectTarget(p) !== null)
+  return loggedRuns(command).length > 0
+}
+
+/** The build and test pipelines that are not logged: PostToolUse records them from the call's output, each on its own. */
+export function unloggedRuns(command: string): string[] {
+  const logged = new Set(loggedRuns(command))
+  return pipelines(command).filter(p => !logged.has(p) && parseInvocations(p).length > 0)
 }
 
 /** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
@@ -238,6 +252,9 @@ function pipelines(command: string): string[] {
 }
 
 const MTIME_SLACK_MS = 2000
+/** The id suffix of a run recorded at PreToolUse (`afterCall` adds `-<index>`). */
+const PRE_ID = '-pre'
+const PRE_RECORDED = /-pre-\d+$/
 
 /**
  * In Codex a run with a log path was recorded at PreToolUse, before it started (see
@@ -250,6 +267,9 @@ export function forgetUnstartedRuns(ledger: EvidenceLedger, mtimeOf: (logPath: s
   return {
     ...ledger,
     runs: ledger.runs.map(run => {
+      if (!PRE_RECORDED.test(run.id)) {
+        return run // Recorded after it ran: its time stamp says nothing about when its log was written.
+      }
       const mtime = run.logPath === null ? undefined : mtimeOf(run.logPath)
       if (mtime === undefined || mtime >= run.at - MTIME_SLACK_MS) {
         return run
@@ -263,8 +283,15 @@ export function forgetUnstartedRuns(ledger: EvidenceLedger, mtimeOf: (logPath: s
   }
 }
 
-/** Applies `forgetUnstartedRuns` to every branch ledger in olo-evidence's store, before the PR gate reads one. */
+/** Applies `forgetUnstartedRuns` to this checkout's and branch's ledger, the one the PR gate is about to read. */
 async function forgetUnstartedRunsIn(deps: Deps, cwd: string): Promise<void> {
+  const [top, branch] = await Promise.all([
+    gitTop(deps, cwd),
+    deps.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], { cwd, timeoutMs: 5000 }).then(r => (r.exitCode === 0 ? r.stdout.trim() : undefined)),
+  ])
+  if (top === undefined || branch === undefined || branch.length === 0) {
+    return
+  }
   const mtimeOf = (logPath: string) => {
     try {
       return statSync(isAbsolute(logPath) ? logPath : resolve(cwd, logPath)).mtimeMs
@@ -274,13 +301,12 @@ async function forgetUnstartedRunsIn(deps: Deps, cwd: string): Promise<void> {
   }
   const store = storeFor(deps, 'olo-evidence')
   try {
-    for (const key of (await store.keys()).filter(k => k.startsWith('ledger:'))) {
-      const ledger = (await store.get(key)) as EvidenceLedger | undefined
-      if (ledger !== undefined && Array.isArray(ledger.runs)) {
-        const after = forgetUnstartedRuns(ledger, mtimeOf)
-        if (after.runs.some((run, i) => run !== ledger.runs[i])) {
-          await store.set(key, after)
-        }
+    const key = ledgerKey(top, branch)
+    const ledger = (await store.get(key)) as EvidenceLedger | undefined
+    if (ledger !== undefined && Array.isArray(ledger.runs)) {
+      const after = forgetUnstartedRuns(ledger, mtimeOf)
+      if (after.runs.some((run, i) => run !== ledger.runs[i])) {
+        await store.set(key, after)
       }
     }
   } finally {
@@ -372,9 +398,19 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
   // log, as it does a Claude Code background run. PostToolUse skips it (no second entry).
   if (denials.length === 0 && isLoggedRun(command)) {
     try {
-      await withMod(deps, 'olo-evidence', cwd, $ => afterCall($ as never, { tool: 'Bash', command, toolUseId: input.tool_use_id ?? `codex-${deps.now()}` }, { text: '', isError: true }), {
-        eager: true,
-      })
+      // Each logged pipeline on its own, so its log is its own redirect, not the command's last one.
+      const id = input.tool_use_id ?? `codex-${deps.now()}`
+      await withMod(
+        deps,
+        'olo-evidence',
+        cwd,
+        async $ => {
+          for (const [i, pipeline] of loggedRuns(command).entries()) {
+            await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${id}-${i}${PRE_ID}` }, { text: '', isError: true })
+          }
+        },
+        { eager: true },
+      )
     } catch (error) {
       notes.push(`olo codex adapter: olo-evidence could not record this run (${String(error)}).`)
     }
@@ -599,9 +635,20 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
     // keeps a failed capture script from counting as a visual check (it gates nothing else).
     // Builds and test runs are judged from their output and logs, as in Claude Code. A logged run
     // was recorded at PreToolUse already.
-    if (!isLoggedRun(command)) {
+    const runs = unloggedRuns(command)
+    if (runs.length > 0) {
       await attempt('olo-evidence recording', () =>
-        withMod(deps, 'olo-evidence', cwdOf(input), $ => afterCall($ as never, { tool: 'Bash', command, toolUseId }, { text, isError: true }), { eager: true }),
+        withMod(
+          deps,
+          'olo-evidence',
+          cwdOf(input),
+          async $ => {
+            for (const [i, pipeline] of runs.entries()) {
+              await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text, isError: true })
+            }
+          },
+          { eager: true },
+        ),
       )
     }
     await attempt('olo-read-gates read record', () => recordGuideReads(input, deps, command))
