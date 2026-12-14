@@ -1,6 +1,6 @@
 # Guests: day visitors, routes, needs and satisfaction
 
-Status: technical contract of the native module (#1745, #1746), updated 2026-12-13. It applies
+Status: technical contract of the native module (#1745, #1746, #1863), updated 2026-12-14. It applies
 [G-01](guests-and-networks.md#g-01) (day visitors only in the slice), [G-02](guests-and-networks.md#g-02)
 (individual, continuously varying characteristics), [G-03](guests-and-networks.md#g-03) (the no-visit
 alternative), [G-05](guests-and-networks.md#g-05) and [G-14](guests-and-networks.md#g-14) (safe returns
@@ -10,7 +10,7 @@ before closing), [G-06](guests-and-networks.md#g-06) (recreational route choice 
 (20,000 individually simulated skiers from the first version, never camera-dependent). Every number is
 an [EXP-05](../OPEN_QUESTIONS.md) placeholder tunable (`Guests::Tuning` in `KestrelGuests.h`); nothing
 here is human-playtested. Slice-scale optimisation is #1747's,
-guests on screen #1863's; pricing and demand #1751's; the ski school #1859's; surface-lift falls #2015's.
+guests on screen are [below](#on-screen) (#1863); pricing and demand #1751's; the ski school #1859's; surface-lift falls #2015's.
 
 **A guest is a record in one contiguous array that acts only at its decision instants: when it arrives,
 when a run or break ends, and when a lift hands it back. Each decision is one weighted draw from
@@ -28,7 +28,7 @@ Code: `Source/Kestrel/Guests/` (`KestrelGuests.h` is the API).
 | mood | 600 to 800 at arrival, 0 to 1000; unhappy below 250 |
 | where | the node it decides at, the run it skis (with its start and end second, and the node it ends at as it was when the guest set off, so a corridor edited under a skier does not move its end), the lift that holds it, or a rest stop |
 | committed | whether it already diverted from a queue since its last ride |
-| lateral | where across a run it skis, for presentation (#1863) |
+| lateral | where across a run it skis, for presentation ([on screen](#on-screen)) |
 
 Snow quality and scenery are wants without an input yet, so neither is in the record: #2021 adds them
 once the snowpack (#1737) gives runs a condition and the game says what scenery is.
@@ -178,7 +178,7 @@ rider is at the bottom station and makes its own next choice there.
 `CrashesToday`, `InjuriesRecoveredToday`, `Satisfaction` (mean for all arrivals today) and a count
 ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue.
 The feed shows satisfaction as a percentage, meals and the leading complaint with its affected guest
-count. The native read-only `FindGuest` exposes the individual reasons. Selection is #1863's and G-12's.
+count. The native read-only `FindGuest` exposes the individual reasons. Selecting a guest on screen is G-12's (not built).
 
 ## Save and digest
 
@@ -191,6 +191,61 @@ tables are rebuilt on load. The [digest section](../validation/deterministic-cor
 `Kestrel.Guests` (digest version 18) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
 replays guest commands to the same digest at every speed, budget, camera and preset, and on the
 editor's fixed-step path.
+
+## On screen
+
+Presentation only ([G-17](guests-and-networks.md#g-17), [AUD-21](guests-and-networks.md#aud-21)). Code:
+`Source/Kestrel/Presentation/GuestCrowd.h`. Every guest outdoors is one member of the engine's crowd renderer
+(#1749), drawn with the [#1930 pilot skier](../../Assets/Models/Skier/README.md) as the functional stand-in. A
+guest's ID fixes which of the three bodies (Loden, Garnet, Slate) it wears. Each body is one runtime-owned crowd
+owner entity, created on the first frame of a world with guests, never saved and never digested. The
+module's frame presentation (`GameModuleRegistry::SetFramePresentation`) rebuilds the members once per displayed
+frame in the editor and the game, not per simulation step. A headless world
+(OloServer, the tests) draws nothing.
+
+**The seam is one function**, `GuestCrowd::MapGuest`: a guest record, read through a const reference, becomes a
+position, a facing, a clip and a phase. #1928 switches it to a compact simulation-driven member stream. #1748 swaps
+the skier asset and its clips without changing it. #1744 replaces the rider placement on a lift line with its
+carriers' positions.
+
+| activity | drawn as |
+|---|---|
+| deciding at a node | standing (`Queue` clip) within 2-6 m of the node, at the node's height |
+| skiing a run | on the run's centre line, at its share of the run's time (start to end second), offset by its `lateral` lane and a turn weave whose wavelength grows with skill (12 m to 26 m). The clip follows the #1930 mapper (`SelectSkierAnimation`): below 420 skill the snowplough family, otherwise parallel; a turn's direction (the run's own bend plus the weave) picks the left or right clip, a straight stretch the centre one. No carving skis in the slice era |
+| injured on a run | skis, then lies in the held end pose of `Fall` part-way down (30-70 % of the run) until the patrol's recovery at the run's end |
+| queueing for a lift | standing in rows of three behind the bottom station, in queue order, facing the lift, on the ground there (the terrain where it agrees with the station, else the line's gradient carried on downhill) |
+| riding | on the line between the stations at its share of the ride (`RideSeconds`, from its arrival second). A chair (aerial type) seats it 5 m above the straight line or the ground, lower within 20 m of either station; a T-bar or rope tow keeps it on the ground. `Chair` or `TBar` clip. A rider past its arrival, waiting for the next tick's hand-back, stands 2-6 m from the top station |
+| resting in a restaurant or hut, gone home | not drawn |
+
+The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
+the player's speed on frames that run no simulation step and never past the next tick, so skiers glide at the display's
+rate instead of jumping a tick at a time. The clips play in real time while the clock runs and stop with it. A crash without an
+injury is not shown: a guest's record keeps no per-run crash, only the pending injury. The crowd renderer picks each
+member's level of detail on the GPU; the guest owners keep the mid tier down to 6 pixels (near above 28), because the
+far tier's box splats turn a skier's long skis into a brown tent. The look is presentation tuning in `GuestCrowd.cpp`,
+not a decision.
+
+**Invariance.** `KestrelInvariance` replays every scenario with the crowd presenting before each step, with the
+camera still and moving (`*_GuestCrowd`, `*_GuestCrowdMovingCamera`), to the recorded digest. `GuestCrowd.*` in
+`Kestrel-Tests` checks the mapping and that presenting changes no digested state.
+
+**Cost** (#1757's ladder; RTX 4090, Release, Deferred, 1920x1080, 2026-12-14). `GuestCrowdCost.PresentingTheLadder`
+(opt-in) times the mapping; `GuestCrowdLiveWorld` writes a rung as a quick save for the editor, where the rest was
+measured against the same world at 06:00 with nobody on the snow:
+
+| guests | mapping (`Kestrel.GuestCrowd`) | crowd CPU submission (`animatedSubmissionMs`) | whole frame, OpenGL / Vulkan |
+|---|---|---|---|
+| 1,105 | 0.16 ms | 5.9 ms | 16 / 21 ms |
+| 5,299 | 0.79 ms | 23 ms | 64 / 75 ms |
+| 10,611 | 2.1 ms | 47 ms | 136 / 184 ms |
+| 21,313 | 5.6 ms | 98 ms | 310 / 376 ms |
+
+The frame is CPU-bound in the engine's crowd submission, about 13 ms per 1,000 moving guests on OpenGL: every
+member writes a GPU Scene record and a shadow caster per mesh part every frame (the skier has ten), and
+`GPUScene::EndExtraction` alone takes 152 ms at 20k. The crowd's own GPU passes add about 2 ms at 1k and 29 ms at 20k
+(OpenGL pass timings; the whole-frame GPU timer follows the CPU there). This placement path is the one the slice
+cannot ship at 20,000: #1928's compact member stream replaces it, and #2040 (Vulkan's frame arena overflows from
+5,000 members) and #2041 record what it breaks on Vulkan today.
 
 ## Scale
 

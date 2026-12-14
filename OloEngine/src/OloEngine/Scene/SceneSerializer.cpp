@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/PrimitiveMesh.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "OloEngine/Scene/SceneBinaryIO.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -353,32 +354,6 @@ namespace OloEngine
             {
                 v[i] = std::clamp(v[i], lo, hi);
             }
-        }
-    }
-
-    // One shared MeshSource per primitive kind (issue #1191): every entity that
-    // names the same default primitive gets its own Mesh over the same source,
-    // instead of building, optimising and uploading an identical one per entity.
-    static Ref<Mesh> CreateMeshFromPrimitive(MeshPrimitive primitive)
-    {
-        switch (primitive)
-        {
-            case MeshPrimitive::Cube:
-                return MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube);
-            case MeshPrimitive::Sphere:
-                return MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Sphere);
-            case MeshPrimitive::Plane:
-                return MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Plane);
-            case MeshPrimitive::Cylinder:
-                return MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cylinder);
-            case MeshPrimitive::Cone:
-                return MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cone);
-            case MeshPrimitive::Icosphere:
-                return MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Icosphere);
-            case MeshPrimitive::Torus:
-                return MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Torus);
-            default:
-                return nullptr;
         }
     }
 
@@ -2412,13 +2387,9 @@ namespace OloEngine
                     OLO_CORE_WARN("SceneSerializer: Invalid MeshPrimitive value {}, defaulting to None", primitiveInt);
                     mc.m_Primitive = MeshPrimitive::None;
                 }
+                // One shared MeshSource per primitive kind (issue #1191).
                 if (!mc.m_MeshSource && mc.m_Primitive != MeshPrimitive::None)
-                {
-                    if (auto mesh = CreateMeshFromPrimitive(mc.m_Primitive))
-                    {
-                        mc.m_MeshSource = mesh->GetMeshSource();
-                    }
-                }
+                    mc.m_MeshSource = SharedPrimitiveSource(mc.m_Primitive);
             }
             if (meshComponent["LightmapStatic"])
             {
@@ -2459,8 +2430,7 @@ namespace OloEngine
                     // assigned. Mirrors the MeshComponent fallback path.
                     if (!imc.MeshSource && imc.Primitive != MeshPrimitive::None)
                     {
-                        if (auto mesh = CreateMeshFromPrimitive(imc.Primitive))
-                            imc.MeshSource = mesh->GetMeshSource();
+                        imc.MeshSource = SharedPrimitiveSource(imc.Primitive);
                     }
                 }
             }

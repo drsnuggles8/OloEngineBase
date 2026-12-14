@@ -10,6 +10,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
+#include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Core/Environment.h"
@@ -214,6 +215,37 @@ namespace OloEngine::Tests
         EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Members, static_cast<u32>(Placements.Num()));
         EXPECT_EQ(RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets, 6u);
         EXPECT_GT(ChangedPixels(before, after), 4u);
+    }
+
+    // A clip whose group empties for a while keeps its batch (#1863): the guest
+    // crowd moves members between clips every frame, and a rebuilt batch bakes
+    // its clip, LOD tiers and shadow proxies again and compiles culling programs.
+    TEST_F(CrowdVisualEvidence, AClipGroupThatEmptiesForAWhileKeepsItsBatch)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& members = Owner.GetComponent<InstancedMeshComponent>();
+        members.Instances = Placements;
+        members.CastShadows = false;
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        Frame frame;
+        ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        const u64 built = CrowdRenderer::GetBatchBuildCount();
+
+        // Clip 2 has no members for five frames, then has one again.
+        ASSERT_TRUE(members.SetInstanceAnimation(2, -1, 0.4f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        EXPECT_EQ(CrowdRenderer::GetBatchBuildCount(), built) << "the refilled clip reuses its batch";
+        EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Members, static_cast<u32>(Placements.Num()));
+
+        // Control: a clip the owner has not drawn yet builds one batch.
+        ASSERT_TRUE(members.SetInstanceAnimation(3, 0, 0.1f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        EXPECT_EQ(CrowdRenderer::GetBatchBuildCount(), built + 1);
     }
 
     TEST_F(CrowdVisualEvidence, PatchedMaterialReachesAtlasAndIndividualDraws)
