@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Ena?t:
+      Enabled: true
+      Layers:
+        - ImpostorHemiOctahedral: 1
+          WiWindStiffnsmissionSÿÿÿÿtrength: -1
+          Wi   WindBranh

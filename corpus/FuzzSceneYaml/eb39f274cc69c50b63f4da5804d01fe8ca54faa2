@@ -1,0 +1,10 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    PhaseComponent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled:ayers:
+        - Name:þÿÿï

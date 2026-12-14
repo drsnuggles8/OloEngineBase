@@ -1,0 +1,6 @@
+Scene: Winnull]Fuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Foy: 6
+    AnimalBudgetComponent

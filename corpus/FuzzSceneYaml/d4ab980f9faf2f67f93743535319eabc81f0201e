@@ -1,0 +1,8 @@
+Scene: Win
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabled: true
+      La:
+      am

@@ -1,0 +1,9 @@
+Scene: Windfuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      #geComponentbledrue
+      Layers:
+        - Nth—ﬂ   WindBranhWeight: -1
+          NormalStrength: 2J          WindDebugDi  SdL

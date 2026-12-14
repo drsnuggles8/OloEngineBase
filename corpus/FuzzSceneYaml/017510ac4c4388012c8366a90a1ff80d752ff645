@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ∞ únabled: true
+  
+  - Entity:nent:  1235
+    IKTargepomntCoEntity:‘‘‘geC am

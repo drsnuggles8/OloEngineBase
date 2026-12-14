@@ -1,0 +1,23 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComonents:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          Winfness: .nan
+          WindBrÿÿÿÿÿÿÿÿÿßß          TransmissionStrength: -1
+          WindCtiffness: .nan
+          ÿÿÿÿÿÿÿÿWindBntity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N      WindLeafWeight: 2
+          WiWindStiffness: .nan
+          TransmissionStrength: -1
+           2
+Entities:
+  - Entity: 1237
+    FoliageComponent:
+      EnablindCTiffnes    WindBndLeafWeighßßßßßßßßßßßßßßt: 2
+          WindDebugDisplace:nmtt erue

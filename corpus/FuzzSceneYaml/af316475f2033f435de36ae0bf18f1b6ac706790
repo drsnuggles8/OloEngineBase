@@ -1,0 +1,21 @@
+Scene: W
+Entities:Scene: WindFuzz
+Version: 2
+Entities:
+  - Entitponent:
+      Enabled: 2472
+
+  - Entity: 1236
+    TerrainComponent:
+       - ity: 1236
+    RagdollComponent:
+     : Enabled: t36
+
+  - Entity: 1236
+    GroomColliderComponent:
+      EN- Entity2 36
+
+  - Entity: 1236
+    GroomColliderComponent:
+      Enabled: utru treu
+e

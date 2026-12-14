@@ -1,0 +1,18 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnessty: 123ue
+    Entities:
+  - Entity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      Layÿÿÿ: 246ue
+    Entities:
+  - Entity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y      E     LaCapsuleCollider3DComponentonenntity: 1235
+    MaterialCompÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿrnent:
+      E  erialComponent:
+      E    låd:nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿRentÿÿÿÿÿs:lCoÿÿÿÿÿÿRentÿÿÿÿÿsÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  Lay   /@ne: {ing}

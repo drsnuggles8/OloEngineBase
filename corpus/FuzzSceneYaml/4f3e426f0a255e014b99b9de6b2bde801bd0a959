@@ -1,0 +1,13 @@
+Scene: Wi×ndFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:
+      Layers:
+        - N      nWrap: -1
+          WindLeafWeight: 2
+          Wi WindBranhWeight1236: -1
+          WindStiffness: -1
+          MinSlo/peAngle: .nan
+          TransmissionWrtrue

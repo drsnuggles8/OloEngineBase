@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRougities:
+  - Entity: 1235
+    SphereCollider3DComponent:
+      EnableW: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+    iddDÿÿ/@ne: {ing}

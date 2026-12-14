@@ -1,0 +1,83 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 36
+    L     - Namty: 36
+    AudioListenerCompon™nt:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    DirectionalLightComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTŸƒgetComponeEntity: 4005
+    ÿÿÿÿÿÿÿÿGroEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿL  - N- Entity: 1236
+
+  - Entity: 1236
+    DirectionalLightComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    Namty: 36
+    AudioListenerCompon™nt:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    DiscoveryReadoutComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTŸƒgetComponeEntity: 4005
+    ÿÿÿÿÿÿÿÿGroEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+      mponeEntityeC‘    IKTat:ent     Wintities:
+  - Entity: 1236
+    Foliaÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 36
+    L     - Namty: 36
+    AudioListeÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿnerCompon™nt:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    DirectionalLightComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTŸƒgetComponeEntity: 2002
+    ÿÿÿÿÿÿÿÿGroEntity: 4005
+    ÿÿÿÿÿÿÿÿGroomLodComponent:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled:BuoyancyComponents:
+        - Namty: 78
+    t   L     - Namty: 73
+    InstancedMeshComponent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿgeCTi   t:
+      E     emeName:

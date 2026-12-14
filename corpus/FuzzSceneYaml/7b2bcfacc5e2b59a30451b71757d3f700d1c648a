@@ -1,0 +1,7 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - EntÿÿÿÿÿÿÿÿÿÿÿotNamty: 36
+    LTextComponent:
+  - Entity: 1236
+    QuestJournalComponent

@@ -1,0 +1,13 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Ma   WindDebUgdisc|paememponent:
+      En  E   y   L a  WindDebugdisOONavMentyty: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    rs:
+        - : Layent:
+        - Name:

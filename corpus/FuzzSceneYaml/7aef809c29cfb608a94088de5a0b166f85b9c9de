@@ -1,0 +1,34 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 0617
+    MaterialCompsntne:
+      E   y   L a  WindDebugdisc|pat:
+      E     Lay  paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L a  WindDdbugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent|paememponent:
+      En  E   y   L a  WindDebugdisc|p   Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L a  WindDdbugdisc|paememponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y      indDdbugdisc|paememponent:
+      Density: true
+    ENtities:
+  - Entity: 1235
+    MaterialC E   y   L a  WindDebugdisc|panabled: truPlayerRespawnComponent.
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿtity: 1235
+    Sp:
+      Enabl[d: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:ÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+    : Layent:
+        - Name:
