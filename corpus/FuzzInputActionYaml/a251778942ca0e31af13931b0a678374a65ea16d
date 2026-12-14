@@ -1,0 +1,17 @@
+InputActionContexts:
+  - Context: Game)play
+    Map  Actions:
+  - Context: Gameplay
+    t: Gameplay
+    Map:
+      Naÿÿÿÿ Aczioa_scalar
+    ÿÿÿ^^^^am™tAc™™™™^^^^^^^^^^:
+  - Context: Gameplay
+    t: G4ameplay
+    Map:
+    mes:
+  - Context: Gameplay
+    t: Gameplay
+    Map:
+      Name: Tesst_a_scalar
+    82

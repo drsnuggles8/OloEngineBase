@@ -1,0 +1,10 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      : Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+            -     indings:
+            -   s:
+            -     indin :   08
