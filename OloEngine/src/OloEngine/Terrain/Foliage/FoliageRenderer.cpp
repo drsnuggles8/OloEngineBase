@@ -2271,27 +2271,31 @@ namespace OloEngine
         return bytes;
     }
 
+    FoliageRenderer::TerrainSource::TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions)
+        : Terrain(&terrain), Material(material), Dimensions(dimensions), HeightRevision(terrain.GetHeightRevision()),
+          ClearingRevision(terrain.GetClearingRevision()), SplatmapRevision(material ? material->GetSplatmapRevision() : 0u)
+    {
+    }
+
+    bool FoliageRenderer::TerrainSource::operator==(const TerrainSource& other) const
+    {
+        return Terrain == other.Terrain && Material == other.Material && Math::BitwiseEqual(Dimensions, other.Dimensions) &&
+               HeightRevision == other.HeightRevision && ClearingRevision == other.ClearingRevision &&
+               SplatmapRevision == other.SplatmapRevision;
+    }
+
     bool FoliageRenderer::HasTerrainSourceChanges(const TerrainData& terrainData, const TerrainMaterial* material,
                                                   f32 worldSizeX, f32 worldSizeZ, f32 heightScale) const
     {
-        return m_RequestedTerrain != &terrainData || m_RequestedMaterial != material ||
-               m_RequestedHeightRevision != terrainData.GetHeightRevision() ||
-               m_RequestedClearingRevision != terrainData.GetClearingRevision() ||
-               m_RequestedSplatmapRevision != (material ? material->GetSplatmapRevision() : 0u) ||
-               !Math::BitwiseEqual(m_RequestedTerrainSize, glm::vec3(worldSizeX, worldSizeZ, heightScale));
+        return m_RequestedSource != TerrainSource(terrainData, material, { worldSizeX, worldSizeZ, heightScale });
     }
 
     void FoliageRenderer::RecordTerrainSources(const TerrainData& terrainData, const TerrainMaterial* material,
                                                f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
     {
-        m_RequestedTerrain = &terrainData;
-        m_RequestedMaterial = material;
-        m_RequestedHeightRevision = terrainData.GetHeightRevision();
-        m_RequestedClearingRevision = terrainData.GetClearingRevision();
+        m_RequestedSource = TerrainSource(terrainData, material, { worldSizeX, worldSizeZ, heightScale });
         const auto& recipe = terrainData.GetRecipe();
         m_CasterDistance = recipe && recipe->Forest ? recipe->Forest->CasterDistance : 0.0f;
-        m_RequestedSplatmapRevision = material ? material->GetSplatmapRevision() : 0u;
-        m_RequestedTerrainSize = glm::vec3(worldSizeX, worldSizeZ, heightScale);
     }
 
     bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
@@ -2300,21 +2304,18 @@ namespace OloEngine
     {
         // Back off only the failed projection. A newer construction
         // transaction (including undo) must be tried on its first view.
-        if (m_CanopyRetryFrames > 0 && m_RetryTerrain == &terrainData &&
-            m_RetryClearingRevision == terrainData.GetClearingRevision() &&
-            m_RetryHeightRevision == terrainData.GetHeightRevision())
+        const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
+        if (m_CanopyRetryFrames > 0 && m_RetrySource == TerrainSource(terrainData, material, dimensions) &&
+            m_RetryLayers == layers)
         {
             --m_CanopyRetryFrames;
             return false;
         }
         m_CanopyRetryFrames = 0;
-        m_RetryTerrain = &terrainData;
-        m_RetryClearingRevision = terrainData.GetClearingRevision();
-        m_RetryHeightRevision = terrainData.GetHeightRevision();
+        m_RetryLayers.Reset();
         const auto started = std::chrono::steady_clock::now();
         CancelRebuild();
         const auto& heights = terrainData.GetHeightData();
-        const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
         auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
         const auto placementStart = std::chrono::steady_clock::now();
         ForestPlacements forestRows;
@@ -2324,6 +2325,7 @@ namespace OloEngine
             // Do not touch any published resource until the exact placement
             // that will feed the registry has a complete coverage map.
             RendererMemoryOwnerScope forestMemory("Foliage pinned representations", MemoryLifetime::Asset);
+            m_RetrySource = TerrainSource(terrainData, material, dimensions);
             pending = m_Canopy;
             forestRows.SetNum(layers.Num());
             for (i32 i = 0, count = layers.Num(); i < count; ++i)
@@ -2337,12 +2339,14 @@ namespace OloEngine
                 const bool refused = std::exchange(m_RefuseCanopyUpload, false);
                 if (!pending.Prepare(terrainData, dimensions, layers, forestRows, tiles, refused))
                 {
+                    m_RetryLayers = layers;
                     m_CanopyRetryFrames = 60;
                     return false;
                 }
             }
             catch (const std::exception& error)
             {
+                m_RetryLayers = layers;
                 m_CanopyRetryFrames = 60;
                 OLO_CORE_ERROR("Forest canopy upload failed: {}", error.what());
                 return false;
@@ -2357,9 +2361,9 @@ namespace OloEngine
         // Cold generation has no complete previous canopy to retain.
         // Publish a committed corridor with its new roots and canopy in one
         // physical frame, even when it supersedes an in-flight layer edit.
-        const bool clearingChanged = m_RequestedClearingRevision != terrainData.GetClearingRevision();
+        const bool clearingChanged = m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision();
         const bool immediate = synchronous || LowLevelTasks::FScheduler::Get().GetNumWorkers() == 0 ||
-                               GetTotalInstanceCount() == 0 || !sameTerrain || m_RequestedTerrain != &terrainData || clearingChanged;
+                               GetTotalInstanceCount() == 0 || !sameTerrain || m_RequestedSource.Terrain != &terrainData || clearingChanged;
         if (immediate && !masks.Forest)
         {
             GeneratePreparedInstances(layers, terrainData, material, worldSizeX, worldSizeZ, heightScale, masks);
@@ -2629,8 +2633,9 @@ namespace OloEngine
             OLO_CORE_ERROR("Foliage replacement failed: {}", error.what());
             if (m_Rebuild && m_Rebuild->Input->Masks.Forest)
             {
+                m_RetryLayers = m_Rebuild->Input->Layers;
                 m_CanopyRetryFrames = 60;
-                m_RequestedTerrain = nullptr;
+                m_RequestedSource = {};
             }
             CancelRebuild();
         }
@@ -2897,7 +2902,7 @@ namespace OloEngine
 
         m_Canonical->Registry.EndGeneration();
         const bool visibleChanged = m_PublishedLayers != layers ||
-                                    m_RequestedClearingRevision != terrainData.GetClearingRevision() ||
+                                    m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision() ||
                                     publishedCanonical->Registry.GetGeneration() != m_Canonical->Registry.GetGeneration();
         finishStage(m_RebuildTimings.RegistryMs);
         m_RebuildTimings.TotalMs = std::chrono::duration<f64, std::milli>(
@@ -2926,6 +2931,7 @@ namespace OloEngine
     {
         m_Canopy = {};
         m_CanopyRetryFrames = 0;
+        m_RetryLayers.Reset();
         if (GetTotalInstanceCount() != 0u)
             Renderer3D::InvalidateWorldTemporalHistories();
         CancelRebuild();

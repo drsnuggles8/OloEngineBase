@@ -1133,10 +1133,24 @@ namespace OloEngine
         bool m_WarnedTooManyParts = false;
         bool m_WarnedCullBracketSkipped = false;
         glm::mat4 m_TerrainTransform{ 1.0f };
-        // Non-owning identity tokens, never dereferenced. Compare the last
-        // requested snapshot, so unchanged input does not cancel a running task.
-        const TerrainData* m_RequestedTerrain = nullptr;
-        const TerrainMaterial* m_RequestedMaterial = nullptr;
+        // The retry gate must compare exactly the inputs that dirty placement.
+        // Pointers are non-owning identity tokens, never dereferenced.
+        struct TerrainSource
+        {
+            const TerrainData* Terrain = nullptr;
+            const TerrainMaterial* Material = nullptr;
+            glm::vec3 Dimensions{};
+            u64 HeightRevision = 0;
+            u64 ClearingRevision = 0;
+            u64 SplatmapRevision = 0;
+
+            TerrainSource() = default;
+            TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions);
+            bool operator==(const TerrainSource& other) const;
+        };
+        TerrainSource m_RequestedSource;
+        TerrainSource m_RetrySource;
+        TArray<FoliageLayer> m_RetryLayers;
         void GeneratePreparedInstances(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                        const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                        const FoliagePlacement::MaskSnapshot& masks);
@@ -1144,14 +1158,7 @@ namespace OloEngine
         bool m_RefuseCanopyUpload = false;
         i32 m_RefuseForestLayer = -1;
         u32 m_CanopyRetryFrames = 0;
-        const TerrainData* m_RetryTerrain = nullptr;
-        u64 m_RetryClearingRevision = 0;
-        u64 m_RetryHeightRevision = 0;
-        u64 m_RequestedClearingRevision = 0;
         f32 m_CasterDistance = 0.0f;
-        u64 m_RequestedHeightRevision = 0;
-        u64 m_RequestedSplatmapRevision = 0;
-        glm::vec3 m_RequestedTerrainSize{ 0.0f };
         void RecordTerrainSources(const TerrainData& terrainData, const TerrainMaterial* material,
                                   f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
         // The interaction boxes CollectVsmInvalidations submitted last frame:

@@ -267,6 +267,20 @@ namespace OloEngine::Tests
         EXPECT_EQ(renderer.GetTotalInstanceCount(), initial);
         EXPECT_EQ(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy);
         ASSERT_TRUE(foliage.m_NeedsRebuild);
+        // A scale edit alone must reach the uploader during backoff. An
+        // unchanged retry leaves the injected refusal armed. The edit
+        // consumes it, otherwise the real replacement below cannot succeed.
+        const auto request = [&](f32 scale)
+        {
+            return renderer.RequestRebuild(foliage.m_Layers, *surface.m_TerrainData, surface.m_Material.get(),
+                                           surface.m_WorldSizeX, surface.m_WorldSizeZ, scale, surface.m_Streamer.get());
+        };
+        renderer.RefuseNextCanopyUploadForTesting();
+        RunInFrame([&]()
+                   {
+                       EXPECT_FALSE(request(surface.m_HeightScale));
+                       EXPECT_FALSE(request(surface.m_HeightScale + 1.0f)); });
+        EXPECT_EQ(renderer.GetPublishedRebuildSerial(), published);
         // Reject the second species after the first has uploaded. No draw
         // from the partially staged generation may escape either.
         // This newer projection bypasses the failed one's cooldown.

@@ -160,7 +160,9 @@ includes its rounded ends. A 30 m strip therefore rejects roots out to and
 including 15 m on either side. An invalid segment rejects the replacement.
 The next primary view publishes the new roots, shadow casters and canopy
 together. Submitting an unchanged set is cheap. Batch a drag into one
-transaction because a changed set requires rebuilding the forest.
+transaction because a changed set requires rebuilding the forest. A failed
+upload keeps the previous generation. A different clearing, layer, mask, scale
+or height field bypasses the failed projection's retry delay.
 
 Construction owns those segments. After undo, redo, load or terrain
 regeneration, #1855 supplies the resulting set again, including an empty
