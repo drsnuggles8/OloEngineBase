@@ -18,10 +18,12 @@ Subcommands:
                                      It may refresh the shared view.json cache (that is the cache's
                                      job, one refresh at a time) but never the CI caches: only the
                                      orchestrator's saving call reads new job logs or the history
-  gpu claim <slug> --kind timing|correctness --minutes MAX [--estimate N] [--pid P]
+  gpu claim <slug> --on pc|server --kind timing|correctness --minutes MAX [--estimate N] [--pid P]
             [--not-before HH:MM] [--shareable] [--for WORKTREE_SLUG] [--wait [--poll S]]
-                                     take the GPU box, or join its queue. Exit 0 granted,
-                                     3 queued, 4 refused (a timing claim outside 23:00-08:00).
+                                     --on pc: take the owner's PC (the GPU box), or join its
+                                     queue. Exit 0 granted, 3 queued, 4 refused (a timing claim
+                                     outside 23:00-08:00). --on server: a run on the olo-ci
+                                     runners; records nothing, prints the server's rules, exit 0.
                                      --for: a side claim's worktree (inferred for <my-slug>-x).
                                      --wait: block until it holds the box and, for timing, no
                                      other worktree's build still runs; 3 on a timeout (queued
@@ -539,10 +541,10 @@ def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[
 
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
 from fleet_gpu import (  # noqa: E402  (named for readers and linters)
-    GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
+    GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
     TIMING_START_HOUR, active_window, builds_ahead, describe_builds, empty_gpu, expire, gpu_ack, gpu_claim,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
-    next_timing_start, open_window, owner, parse_time, promote, timing_allowed,
+    next_timing_start, open_window, owner, parse_time, promote, server_run_message, timing_allowed,
 )
 
 
@@ -2388,6 +2390,9 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     now = local_now()
     me = current_slug()
     worktrees = None
+    if args.gpu_cmd == "claim" and args.on == "server":
+        print(server_run_message(args.kind))
+        return 0
     if args.gpu_cmd == "claim":
         try:
             worktrees = {slug_of({"branch": t.branch, "path": t.path}) for t in ws.list_worktrees(base)}
@@ -2513,10 +2518,13 @@ def main() -> int:
     p.add_argument("--prompt-file")
     p.add_argument("--session", help="the full session UUID, when the ledger has none")
     p.add_argument("--dry-run", action="store_true")
-    p = sub.add_parser("gpu", help="the GPU window: one holder, a queue, timing only 23:00-08:00 local")
+    p = sub.add_parser("gpu", help="the owner's PC as a GPU box: one holder, a queue, timing only 23:00-08:00 local; server runs never claim")
     gsub = p.add_subparsers(dest="gpu_cmd", required=True)
-    g = gsub.add_parser("claim")
+    g = gsub.add_parser("claim", help="claim the owner's PC for a GPU run; --on server answers with the server's rules instead")
     g.add_argument("slug")
+    g.add_argument("--on", dest="on", choices=GPU_PLACES, required=True,
+                   help="where the run executes: pc = this machine, the owner's PC (claims it; timing only 23:00-08:00); "
+                        "server = the olo-ci self-hosted runners via GitHub Actions (no claim, no 23:00 rule)")
     g.add_argument("--kind", choices=GPU_KINDS, required=True)
     g.add_argument("--minutes", "--max", dest="minutes", type=int, required=True,
                    help="the most the run may take: gpu-overdue and the 08:00 rule use it")
