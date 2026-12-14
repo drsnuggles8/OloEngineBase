@@ -78,11 +78,12 @@ export function parseInvocations(command: string): Invocation[] {
 /** Where a command sends its output: the last file redirect or tee target. */
 export function redirectTarget(command: string): string | null {
   const targets: string[] = []
-  for (const m of command.matchAll(/(?:^|[^0-9&>])(?:\*|[12])?>>?\s*(["']?)([^\s"'|;&<>]+)\1/g)) {
-    targets.push(m[2] ?? '')
+  // A target is a quoted path (which may hold spaces) or a bare word.
+  for (const m of command.matchAll(/(?:^|[^0-9&>])(?:\*|[12])?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)) {
+    targets.push(m[1] ?? m[2] ?? m[3] ?? '')
   }
-  for (const m of command.matchAll(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+(["']?)([^\s"'|;&<>]+)\1/gi)) {
-    targets.push(m[2] ?? '')
+  for (const m of command.matchAll(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/gi)) {
+    targets.push(m[1] ?? m[2] ?? m[3] ?? '')
   }
   const real = targets.filter(t => t.length > 0 && !/^(?:&\d|\/dev\/null|\$null|nul)$/i.test(t))
   return real.length === 0 ? null : real[real.length - 1]!
@@ -283,7 +284,9 @@ export type EvidenceScope = { imageViewsRecorded: boolean }
 
 // A PNG file named in the PR body: in an agent whose image views cannot be recorded, naming the
 // evidence PNG looked at stands in for the record, as "could not inspect a frame" stands in for none.
-const NAMES_A_PNG = /[\w.-]+\.png\b/i
+// The whole file name must end in `.png`: `capture.png.md` is no PNG. A sentence's full stop or a
+// Markdown link's bracket may follow it.
+const NAMES_A_PNG = /[\w.-]+\.png(?![\w-]|\.[\w-])/i
 
 export function prProblems(
   judged: readonly Judged[],

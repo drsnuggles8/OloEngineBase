@@ -121,6 +121,9 @@ test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {
   expect(redirectTarget("x > 'C:/t/run.log' 2>&1")).toBe('C:/t/run.log')
   expect(redirectTarget("bash -lc 'x > C:/t/run.log'")).toBe('C:/t/run.log')
   expect(redirectTarget("x | Tee-Object -FilePath 'out.txt'")).toBe('out.txt')
+  // A quoted path may hold spaces.
+  expect(redirectTarget("x > 'test results.log' 2>&1")).toBe('test results.log')
+  expect(redirectTarget('x 2>&1 | tee "C:/t/my run.log"')).toBe('C:/t/my run.log')
   expect(redirectTarget('x')).toBeNull()
   expect(backgroundOutputPath('Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output')).toBe('C:\\T\\tasks\\b1.output')
 })
@@ -199,6 +202,9 @@ test('an agent that cannot record image views names the PNG in the body instead'
   expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png: the seam is gone.', codex)).toEqual([])
   // The live capture is still required.
   expect(prProblems(green, [], shader, 'Looked at SkinDiffusion_GL_Forward.png.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  // The whole name must end in .png, and a full stop or a link bracket may follow it.
+  expect(prProblems(green, capture, shader, 'See capture.png.md.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'Looked at [the frame](X_GL_Forward.png).', codex)).toEqual([])
   // Claude Code's default is unchanged: naming a PNG is not reading it.
   expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png.').map(p => p.rule)).toEqual(['visual-evidence'])
 })
