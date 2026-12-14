@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 
 import { fallbackVerdict, guardCommand } from '../olo-command-guards/hooks/register.ts'
 import type { EvidenceLedger } from '../olo-evidence/types'
-import { parseInvocations, prStatement, redirectTarget } from '../olo-evidence/hooks/ledger.ts'
+import { APPROVAL_MARKER, markersOf, parseInvocations, prStatement, redirectTarget } from '../olo-evidence/hooks/ledger.ts'
 import { splitStatements } from '../olo-evidence/hooks/shell.ts'
 import { afterCall, beforeCall, forgetIdentity, ledgerKey } from '../olo-evidence/hooks/register.ts'
 import { formatTraps, matchTraps, type Trap } from '../olo-known-traps/hooks/traps.ts'
@@ -258,6 +258,17 @@ export function logFile(target: string, cwd: string, env: NodeJS.ProcessEnv = pr
   return (/^(?:[A-Za-z]:)?[\\/]/.test(t) ? t : resolve(cwd, t)).replace(/\\/g, '/')
 }
 
+/** The pipeline appends to its log (`>>`, `tee -a`, `-Append`) instead of overwriting it. */
+export function appendsToLog(pipeline: string): boolean {
+  return /(?:^|[^0-9&>])(?:\*|[12])?>>/.test(pipeline) || /\|\s*tee\s+-a\b/i.test(pipeline) || /\s-Append\b/i.test(pipeline)
+}
+
+/** The command's PR statement carries the user's approval in its own trailing comment, as olo-evidence reads it. */
+function prApproved(command: string): boolean {
+  const statement = prStatement(command)
+  return statement !== undefined && markersOf(statement).includes(APPROVAL_MARKER)
+}
+
 /** How two spellings of one file compare (Windows paths are case-insensitive), as olo-evidence compares log paths. */
 function samePath(a: string, b: string): boolean {
   return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
@@ -383,6 +394,9 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, comma
   try {
     pending = await readPending(deps)
   } catch (error) {
+    if (prApproved(command)) {
+      return { note: `olo codex adapter: the record of which logged runs have started could not be read (${String(error)}); the user approved this PR.` }
+    }
     // Without it a run that never started would be judged from the older run its log holds.
     return {
       refusal:
@@ -426,6 +440,12 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
     cwd,
     async $ => {
       for (const [i, run] of runs.entries()) {
+        // An appending run overwrites nothing: every earlier run keeps its output in the log, and
+        // one that has not run yet will add its own there. Nothing to mark or freeze.
+        if (appendsToLog(run.pipeline)) {
+          await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: bases[i] ?? toolUseId }, { text: '', isError: true })
+          continue
+        }
         if (key !== undefined) {
           const ledger = (await $.store.get(key)) as EvidenceLedger | undefined
           if (ledger !== undefined && Array.isArray(ledger.runs)) {
@@ -524,7 +544,7 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
         notes.push(refusal.note)
       }
     } catch (error) {
-      if (prStatement(command) !== undefined) {
+      if (prStatement(command) !== undefined && !prApproved(command)) {
         // No PR without a record that can be read: the gate fails closed here.
         denials.push(
           `olo-evidence refused this: its record could not be read (${String(error)}). A PR is opened only against a readable record: ` +

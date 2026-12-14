@@ -15,7 +15,7 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
-import { buildLockFallback, commandOf, type Deps, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
+import { buildLockFallback, commandOf, type Deps, appendsToLog, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
 import { FileStore, type RunOptions, type RunResult, takeOver } from '../engine.ts'
 import { adapterEntries, type HooksFile, mergeHooks, unsafePath } from '../install.mts'
 import { parsePatch } from '../patch.ts'
@@ -622,11 +622,29 @@ test('in one call, an earlier pipeline on the same log is not frozen with the ol
   assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.captured?.state ?? null]), [['build', 'unknown'], ['test', null]])
 })
 
+test('an appending pipeline neither marks nor freezes the runs before it on that log', async () => {
+  const { top, deps } = setup()
+  writeFileSync(join(top, 'run.log'), PASSED_LOG)
+  await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* >> run.log 2>&1'), deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.logPath === null, r.captured]), [['build', false, null], ['test', false, null]])
+  assert.equal(appendsToLog('x 2>&1 | tee -a run.log'), true)
+  assert.equal(appendsToLog('x | Out-File -Append run.log'), true)
+  assert.equal(appendsToLog('x > run.log 2>&1'), false)
+})
+
+test('gh pr create fails closed on an unreadable record, unless the user approved it', async () => {
+  const { top, deps } = setup()
+  mkdirSync(deps.stateDir, { recursive: true })
+  writeFileSync(join(deps.stateDir, 'olo-evidence.json'), '{ not json')
+  assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body b # OLO_USER_APPROVED'), deps)), undefined)
+})
+
 test('gh pr create fails closed when the record of unstarted runs cannot be read', async () => {
   const { top, deps } = setup()
   await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)
   writeFileSync(join(deps.stateDir, 'olo-codex-pending.json'), '{ not json')
   assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)) ?? '', /which logged runs have started could not be read/)
+  assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body b # OLO_USER_APPROVED'), deps)), undefined)
 })
 
 test("the gate reads only this checkout's and branch's ledger and stores nothing in another", async () => {
