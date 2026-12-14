@@ -78,5 +78,7 @@ different key lifetimes:
 - `VulkanPassSuite.InterleavedInstanceBufferUploadsKeepCommandOrderAcrossDraws`,
   `VulkanPassSuite.FirstVertexStreamRewriteKeepsBothRecordedDraws`,
   `VulkanRenderGraphExecution.FrameArenaAllocatesMappedDeviceAddressableRanges` and
-  `VulkanParallelRecording` (`WorkerClaimsStayDisjointAfterTheFixedSlotFills`) pin command ordering,
-  cumulative pressure, disjoint parallel worker claims and fence-gated lifetime across extra buffers.
+  `VulkanParallelRecordingDevice.WorkerClaimsStayDisjointAfterTheFixedSlotFills` pin command
+  ordering, cumulative pressure, disjoint parallel worker claims, and address resolution into extra
+  buffers across direct `BeginFrame` calls. No test yet holds a pending GPU read against the slot's
+  fence, so the fence-gated lifetime of extra buffers is not pinned by these tests.
