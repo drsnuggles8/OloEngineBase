@@ -2587,16 +2587,15 @@ namespace OloEngine
             // each frame transfers at most 2 MiB, including the largest layer.
             constexpr u32 kUploadBytesPerFrame = 2u * 1024u * 1024u;
             const u32 transfer = std::min(bytes - next.UploadOffset, kUploadBytesPerFrame);
-            if (transfer > 0 && next.Synchronous && index == m_RefuseForestLayer)
-            {
-                m_RefuseForestLayer = -1;
-                CancelRebuild();
-                return;
-            }
             if (transfer > 0)
-                if (!RenderCommand::TryUploadBufferSubData(data.InstanceVBO->GetRHIHandle(), next.UploadOffset, transfer,
-                                                           reinterpret_cast<const u8*>(rows.Instances.GetData()) + next.UploadOffset))
+            {
+                const bool refused = index == m_RefuseForestLayer;
+                if (refused)
+                    m_RefuseForestLayer = -1;
+                if (refused || !RenderCommand::TryUploadBufferSubData(data.InstanceVBO->GetRHIHandle(), next.UploadOffset, transfer,
+                                                                      reinterpret_cast<const u8*>(rows.Instances.GetData()) + next.UploadOffset))
                     throw std::runtime_error("foliage instance transfer failed");
+            }
             next.UploadOffset += transfer;
             next.Staged->m_RebuildTimings.InstanceUploadMs += std::chrono::duration<f64, std::milli>(
                                                                   std::chrono::steady_clock::now() - started)

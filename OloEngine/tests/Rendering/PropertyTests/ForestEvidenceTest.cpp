@@ -39,6 +39,7 @@
 #include <iostream>
 #include <new>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -302,6 +303,11 @@ namespace OloEngine::Tests
         ASSERT_EQ(retained.Num(), oldDraws.Num());
         for (i32 i = 0, count = retained.Num(); i < count; ++i)
             EXPECT_EQ(retained[i].VertexArrayID, oldDraws[i].VertexArrayID);
+        ASSERT_TRUE(foliage.m_NeedsRebuild);
+        Look(overhead, 60);
+        EXPECT_EQ(renderer.GetPublishedRebuildSerial(), published);
+        EXPECT_EQ(renderer.GetTotalInstanceCount(), initial);
+        EXPECT_EQ(renderer.GetCanopy().Find(surface.m_TerrainData.get()), oldCanopy);
         ASSERT_TRUE(foliage.m_NeedsRebuild);
         Look(overhead, 1);
         EXPECT_GT(renderer.GetPublishedRebuildSerial(), published);
@@ -700,5 +706,124 @@ namespace OloEngine::Tests
                            EXPECT_TRUE(renderer->HasTerrainSourceChanges(*centre, material.get(), dimensions.x,
                                                                          dimensions.y, dimensions.z)); });
         }
+    }
+
+    TEST_F(ForestContract, RefusedLayerThrowsIntoBackoffAndLayerSplatOrClearingSupersedesIt)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("layer-refuse-backoff"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies(0.01f));
+        layers.Add(MakeContractSpecies(0.012f));
+
+        auto material = Ref<TerrainMaterial>::Create();
+        auto renderer = Ref<FoliageRenderer>::Create();
+
+        const auto request = [&]()
+        {
+            return renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x, dimensions.y, dimensions.z);
+        };
+
+        RunInFrame([&]()
+                   {
+                       material->InitializeCPUSplatmaps(16u);
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true)); });
+        u64 published = renderer->GetPublishedRebuildSerial();
+        const u32 initialCount = renderer->GetTotalInstanceCount();
+        ASSERT_GT(initialCount, 0u);
+
+        // 1. Synchronous layer transfer failure triggers 60-frame backoff.
+        const std::array cutA{ ForestCorridor{ { 64.0f, 0.0f }, { 64.0f, 128.0f }, 30.0f } };
+        ASSERT_TRUE(centre->SetForestClearings(cutA));
+        renderer->RefuseForestLayerForTesting(1);
+        RunInFrame([&]()
+                   {
+                       EXPECT_FALSE(request());
+                       EXPECT_EQ(renderer->GetPublishedRebuildSerial(), published);
+                       EXPECT_EQ(renderer->GetTotalInstanceCount(), initialCount);
+                       EXPECT_TRUE(renderer->HasTerrainSourceChanges(*centre, material.get(), dimensions.x,
+                                                                     dimensions.y, dimensions.z));
+                       for (i32 frame = 0; frame < 60; ++frame)
+                       {
+                           EXPECT_FALSE(request()) << "frame " << frame;
+                           EXPECT_EQ(renderer->GetPublishedRebuildSerial(), published);
+                       }
+                       EXPECT_TRUE(request()); });
+        EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
+        published = renderer->GetPublishedRebuildSerial();
+        const u32 clearedCount = renderer->GetTotalInstanceCount();
+        EXPECT_LT(clearedCount, initialCount);
+
+        // 2. Asynchronous layer transfer failure triggers the same catch and 60-frame backoff.
+        layers[1].Density = 0.024f;
+        renderer->RefuseForestLayerForTesting(1);
+        RunInFrame([&]()
+                   { ASSERT_TRUE(request()); });
+        ASSERT_TRUE(renderer->IsRebuilding());
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (renderer->IsRebuilding() && std::chrono::steady_clock::now() < deadline)
+        {
+            RunInFrame([&]()
+                       { renderer->AdvanceRebuild(); });
+            std::this_thread::yield();
+        }
+        ASSERT_FALSE(renderer->IsRebuilding());
+        EXPECT_EQ(renderer->GetPublishedRebuildSerial(), published);
+        EXPECT_EQ(renderer->GetTotalInstanceCount(), clearedCount);
+        EXPECT_TRUE(renderer->HasTerrainSourceChanges(*centre, material.get(), dimensions.x, dimensions.y, dimensions.z));
+
+        RunInFrame([&]()
+                   {
+                       for (i32 frame = 0; frame < 60; ++frame)
+                       {
+                           EXPECT_FALSE(request()) << "async backoff frame " << frame;
+                           EXPECT_EQ(renderer->GetPublishedRebuildSerial(), published);
+                       }
+                       EXPECT_TRUE(request()); });
+        EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
+        published = renderer->GetPublishedRebuildSerial();
+
+        // 3. A layer edit supersedes an active backoff immediately.
+        const std::array cutB{ ForestCorridor{ { 64.0f, 0.0f }, { 64.0f, 128.0f }, 20.0f } };
+        ASSERT_TRUE(centre->SetForestClearings(cutB));
+        renderer->RefuseForestLayerForTesting(1);
+        RunInFrame([&]()
+                   {
+                       EXPECT_FALSE(request());
+                       EXPECT_FALSE(request());
+                       layers[0].Density = 0.015f;
+                       EXPECT_TRUE(request()); });
+        EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
+        published = renderer->GetPublishedRebuildSerial();
+
+        // 4. A splatmap edit supersedes an active backoff immediately.
+        const std::array cutC{ ForestCorridor{ { 64.0f, 0.0f }, { 64.0f, 128.0f }, 24.0f } };
+        ASSERT_TRUE(centre->SetForestClearings(cutC));
+        renderer->RefuseForestLayerForTesting(1);
+        RunInFrame([&]()
+                   {
+                       EXPECT_FALSE(request());
+                       EXPECT_FALSE(request());
+                       material->GetSplatmapData(0u)[0] = 64u;
+                       material->UploadSplatmapRegion(0u, 0u, 0u, 1u, 1u);
+                       EXPECT_TRUE(request()); });
+        EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
+        published = renderer->GetPublishedRebuildSerial();
+
+        // 5. A clearing edit supersedes an active backoff immediately.
+        const std::array cutD{ ForestCorridor{ { 64.0f, 0.0f }, { 64.0f, 128.0f }, 28.0f } };
+        ASSERT_TRUE(centre->SetForestClearings(cutD));
+        renderer->RefuseForestLayerForTesting(1);
+        RunInFrame([&]()
+                   {
+                       EXPECT_FALSE(request());
+                       EXPECT_FALSE(request());
+                       ASSERT_TRUE(centre->SetForestClearings({}));
+                       EXPECT_TRUE(request()); });
+        EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
     }
 } // namespace OloEngine::Tests
