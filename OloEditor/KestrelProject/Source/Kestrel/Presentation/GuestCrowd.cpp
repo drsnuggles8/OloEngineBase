@@ -62,8 +62,16 @@ namespace Kestrel::GuestCrowd
     namespace
     {
         constexpr std::array<std::string_view, kClipCount> kClipNames{
-            "Straight", "Snowplough", "SnowploughLeft", "SnowploughRight", "ParallelLeft",
-            "ParallelRight", "Queue", "Chair", "TBar", "Fall",
+            "Straight",
+            "Snowplough",
+            "SnowploughLeft",
+            "SnowploughRight",
+            "ParallelLeft",
+            "ParallelRight",
+            "Queue",
+            "Chair",
+            "TBar",
+            "Fall",
         };
         constexpr std::array<std::string_view, kBodyCount> kBodyModels{
             "Models/Skier/LodenLOD0.gltf",

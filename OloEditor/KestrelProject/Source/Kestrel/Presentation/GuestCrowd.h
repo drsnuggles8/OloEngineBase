@@ -11,7 +11,7 @@
 // The seam is MapGuest: one guest record in, one crowd member description out.
 // #1928 replaces the member input with a compact simulation-driven stream and
 // switches this one function to it; #1748 swaps the skier asset and clips
-// without changing it. The contract is in docs/gameplay/guests.md
+// without changing it. The contract is in OloEditor/KestrelProject/docs/gameplay/guests.md
 // (section "On screen").
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
@@ -83,7 +83,7 @@ namespace Kestrel::GuestCrowd
         OloEngine::TArray<f32> HalfWidth;  // metres, per point
         OloEngine::TArray<f32> CrossGrade; // rise per metre towards the skier's +X, from the terrain; 0 without it
         OloEngine::TArray<f32> Bend;       // the run's change of heading per metre at each point
-        OloEngine::TArray<f32> Along;     // cumulative length at each point
+        OloEngine::TArray<f32> Along;      // cumulative length at each point
         f32 Length = 0.0f;
     };
 
@@ -95,7 +95,7 @@ namespace Kestrel::GuestCrowd
         glm::vec3 Top{ 0.0f };
         OloEngine::TArray<f32> Ground;      // ground height at evenly spaced points, bottom to top
         OloEngine::TArray<f32> QueueGround; // ground height behind the bottom station, every kQueueGroundStep metres
-        u32 RideSeconds = 0;           // loading point to clear of the top station
+        u32 RideSeconds = 0;                // loading point to clear of the top station
         bool Aerial = false;
     };
 
@@ -106,9 +106,9 @@ namespace Kestrel::GuestCrowd
     {
         u64 Rider = 0;
         u64 Lift = 0;
-        u32 Index = 0;      // queue position from its head
-        u64 Arrival = 0;    // on the line: the second it is clear of the top station
-        f32 Across = 0.0f;  // on the line: metres beside the line, for riders sharing a carrier
+        u32 Index = 0;     // queue position from its head
+        u64 Arrival = 0;   // on the line: the second it is clear of the top station
+        f32 Across = 0.0f; // on the line: metres beside the line, for riders sharing a carrier
         bool OnLine = false;
     };
 
