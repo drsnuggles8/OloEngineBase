@@ -13,6 +13,7 @@
 #include "OloEngine/Renderer/RayTracing/RayTracingTypes.h"
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <limits>
 
@@ -20,6 +21,8 @@ namespace OloEngine
 {
     namespace
     {
+        std::atomic<u64> s_BatchBuilds{ 0 };
+
         constexpr u32 kShadowPhases = CrowdCoarseIntervals;
         struct Surface
         {
@@ -323,14 +326,31 @@ namespace OloEngine
                       { return entry.first.first == owner; });
     }
 
+    u64 CrowdRenderer::GetBatchBuildCount()
+    {
+        return s_BatchBuilds.load(std::memory_order_relaxed);
+    }
+
     void CrowdRenderer::FinishView()
     {
         const auto serial = Renderer3D::GetPhysicalFrameSerial();
         m_Individual.FinishFrame(serial);
         std::erase_if(m_Owners, [serial](const auto& owner)
                       { return owner.second->Serial != serial; });
-        std::erase_if(m_Batches, [serial](const auto& entry)
-                      { return !entry.second || entry.second->Serial != serial; });
+        // A clip batch lives as long as its owner, not only while its clip has
+        // members: per-member clips (InstanceData::GetCrowdClipIndex) empty and
+        // refill a clip's group all the time, and rebuilding a batch bakes the
+        // clip, both coarse tiers and their shadow proxies again and compiles a
+        // culling program per part. A batch skipped for a frame restarts its
+        // history (Discontinuous) when it is used again.
+        std::erase_if(m_Batches, [this](const auto& entry)
+                      { return !entry.second || !m_Owners.contains(entry.first.first); });
+        // A kept batch still drops the culling buffers of a view that stopped
+        // drawing it (a closed viewport, a finished capture).
+        constexpr u64 kViewRetainFrames = 600;
+        for (auto& [key, batch] : m_Batches)
+            std::erase_if(batch->Views, [serial](const auto& view)
+                          { return view.second.LastFrame != std::numeric_limits<u64>::max() && view.second.LastFrame + kViewRetainFrames < serial; });
     }
 
     CrowdVisibilityCounts CrowdRenderer::ReadVisibilityCounts() const
@@ -434,6 +454,7 @@ namespace OloEngine
                 SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, castShadows);
                 return true;
             }
+            s_BatchBuilds.fetch_add(1, std::memory_order_relaxed);
             cache = std::move(candidate);
         }
         Batch& batch = *cache;

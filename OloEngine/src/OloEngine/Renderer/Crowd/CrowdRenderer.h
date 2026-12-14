@@ -38,6 +38,9 @@ namespace OloEngine
         void Remove(u64 owner);
         void FinishView();
         [[nodiscard]] CrowdVisibilityCounts ReadVisibilityCounts() const;
+        // Clip batches built (clip baked, LOD tiers and shadow proxies made) by
+        // every crowd renderer since the process started. Diagnostic.
+        [[nodiscard]] static u64 GetBatchBuildCount();
         ~CrowdRenderer();
         CrowdRenderer();
 
