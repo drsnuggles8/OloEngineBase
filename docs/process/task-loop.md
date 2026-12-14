@@ -84,7 +84,11 @@ provider: claude | codex | agy
 `fleet.py state <slug>` prints and checks the header; `fleet.py state <slug> --set stage=C
 status=done next=D head=HEAD pr=2050` writes it. A stage that cannot finish writes
 `status: blocked` and the reason under *Notes*: the dispatcher never relaunches a blocked or
-unfinished stage, it reports it to the orchestrator. Stage B writes no `STATE.md`: it cannot write
+unfinished stage, it reports it to the orchestrator. It reports a stage run that ended without
+writing `STATE.md` (no write since its start naming its stage) the same way, so an interrupted D
+round is not hidden behind its already-handled event. A relaunch is `launch <slug> --stage X`; a D
+relaunch passes the original `--event`, and an A relaunch is allowed into the worktree its
+interrupted A left dirty: the new A keeps those edits. Stage B writes no `STATE.md`: it cannot write
 at all, so the dispatcher marks it done when `FINDINGS.md` appears and starts C.
 
 ### Evidence across sessions
@@ -359,7 +363,9 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   night a timing claim goes ahead of queued correctness claims.
 - **In a stage session, queue the claim without `--wait`** (with `--not-before` for a timing run),
   write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
-  a stage D session with the grant as its event; that session runs the cells and releases.
+  a stage D session with the grant as its event; that session runs the cells and releases. A grant
+  for a stage before the PR (A) goes first, without a PR: that D commits without pushing and writes
+  back the `next:` it found, so the interrupted loop carries on where it stopped.
 - **In a whole-loop session, claim with `--wait` and start the run when it returns.** It blocks until you hold the box and,
   for a timing claim, until every other worktree's build that started before your promotion has
   ended (the build lock holds new ones off, but a running build keeps compiling into your run). It

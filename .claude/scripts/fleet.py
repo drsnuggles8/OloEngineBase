@@ -2542,18 +2542,25 @@ def weekly_snapshot(meters: list[st.Meter]) -> dict:
 
 def run_alive(run: dict, live: list[dict], worktree: str | None = None) -> bool:
     """A Claude `--bg` stage is alive while its session is busy or blocked, and also while it is idle
-    but has not written STATE.md since its launch: a session waiting on a background build sits
-    idle (next_quiet_ticks). It is finished once it is gone, or idle with STATE.md newer than its
-    start. Every other stage is a process, alive while its pid runs with the same start time."""
+    without having handed over: a session waiting on a background build sits idle
+    (next_quiet_ticks), and may have written a `status: working` checkpoint first. It is finished
+    once it is gone, or idle with a STATE.md written since its start that names its stage and a
+    terminal status (done or blocked). Every other stage is a process, alive while its pid runs
+    with the same start time."""
     if run.get("session_id") and run.get("background"):
         mine = [s for s in live if (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
         if any(session_status(s) in ("busy", "blocked") for s in mine):
             return True
         if not mine:
             return False
-        state = Path(worktree) / st.STATE_FILE if worktree else None
+        path = Path(worktree) / st.STATE_FILE if worktree else None
+        if not (path and path.is_file()):
+            return True
         started = datetime.fromisoformat(run["started"]).timestamp()
-        return not (state and state.is_file() and state.stat().st_mtime >= started)
+        state = st.parse_state(path.read_text(encoding="utf-8", errors="replace")) or {}
+        handed_over = (path.stat().st_mtime >= started and state.get("stage") == run.get("stage")
+                       and state.get("status") in ("done", "blocked"))
+        return not handed_over
     return bool(run.get("pid")) and process_alive(run["pid"], run.get("pid_start"))
 
 
@@ -2714,6 +2721,20 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
 
 
 def cmd_launch_stage(args, base: str, repo: str) -> int:
+    """`launch --stage X`. Under dispatch.lock unless a dry run: the watcher's pass and a manual
+    launch both check for a live run, allocate the run's paths, spawn and record it, so they must
+    not interleave."""
+    if args.dry_run:
+        return launch_stage_locked(args, base, repo)
+    try:
+        with dispatch_lock(fleet_dir(base), wait=600.0):
+            return launch_stage_locked(args, base, repo)
+    except RuntimeError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+
+
+def launch_stage_locked(args, base: str, repo: str) -> int:
     trees = [t for t in ws.list_worktrees(base) if t.branch == f"feature/{args.slug}"]
     if not trees:
         print(f"refused: no worktree on feature/{args.slug}", file=sys.stderr)
@@ -2724,14 +2745,18 @@ def cmd_launch_stage(args, base: str, repo: str) -> int:
     live = sessions()
     runs = ledger.get("stages", {}).get(args.slug, [])
     busy = [s.get("name") for s in live if norm(s.get("cwd", "")) == norm(tree.path) and session_status(s) in ("busy", "blocked")]
-    running = [r for r in runs if not r.get("ended") and run_alive(r, live)]
+    running = [r for r in runs if not r.get("ended") and run_alive(r, live, tree.path)]
     if busy or running:
         print(f"refused: a session already runs there: {busy or [r['stage'] + ' ' + r['provider'] for r in running]}", file=sys.stderr)
         return 1
     if args.stage == "A":
         ws.classify(tree, base, repo)
-        if tree.status != "incomplete-standby":
-            print(f"refused: stage A starts a standby worktree; {args.slug} is {tree.status}", file=sys.stderr)
+        # A relaunch of an interrupted A finds its own uncommitted edits: the new session keeps
+        # them (its goal reads STATE.md and `git status` first), so a dirty tree is no refusal then.
+        relaunch = tree.status == "incomplete-dirty" and any(r.get("stage") == "A" for r in runs)
+        if tree.status != "incomplete-standby" and not relaunch:
+            print(f"refused: stage A starts a standby worktree, or relaunches an interrupted A; {args.slug} is "
+                  f"{tree.status}", file=sys.stderr)
             return 1
         hold = ledger.get("holds", {}).get(args.slug)
         if hold and not args.ignore_hold and not hold_cleared(hold, {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"}):
@@ -2823,8 +2848,14 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
     paths = {slug: rec["path"] for slug, rec in cur["worktrees"].items()}
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+        before = json.dumps(ledger, sort_keys=True)
         log = finalize_runs(ledger, live, meters, paths)
-        if log:
+        if apply:  # a claim queued with --not-before is promoted here too, not only by a saving `status`
+            now = local_now()
+            gpu = ledger.setdefault("gpu", empty_gpu())
+            log += expire(gpu, now, process_alive)
+            promote(gpu, now)
+        if log or json.dumps(ledger, sort_keys=True) != before:
             save(fdir / "ledger.json", ledger)
     by_name = {m.name: m for m in meters}
     exes = stage_exes()
@@ -2867,9 +2898,11 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     grant = next((h.get("since") or h.get("promoted_at") or "held" for h in holders(ledger.get("gpu") or empty_gpu())
                   if fleet_gpu_owner(h) == slug), None)
     handled = {k for r in runs for k in r.get("events", [])}
+    state_path = Path(rec["path"]) / st.STATE_FILE
+    interrupted = st.interrupted_run(runs, state, state_path.stat().st_mtime if state_path.is_file() else None)
     decision = st.decide(slug, state, held=held, live=busy or any(not r.get("ended") for r in runs),
                          findings_ready=findings_ready(rec["path"], runs), pr=pr, newest_review=newest,
-                         gpu_grant=grant, handled=handled)
+                         gpu_grant=grant, handled=handled, interrupted=interrupted)
     if decision.action == "advance":
         if apply:
             path = Path(rec["path"]) / st.STATE_FILE

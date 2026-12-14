@@ -8,7 +8,7 @@ stages themselves are described in [task-loop.md](task-loop.md#the-stages).
 
 ## A
 
-Stage A (implement + verify) of the staged task loop: follow ./HANDOVER.md and docs/process/task-loop.md, stage A. Done when this conversation shows the work committed on feature/{slug} (not pushed, no PR yet), the build and the test suite green from their own logs, every verification-matrix cell run or owed with a fact, and ./STATE.md written with `stage: A`, `status: done`, `next: B`, the head sha, the build and test commands, the matrix rows run and owed, and every bug found (fix commit or filed issue). Also done if the session states a blocker that only the user can clear and writes it to STATE.md with `status: blocked`.
+Stage A (implement + verify) of the staged task loop: follow ./HANDOVER.md and docs/process/task-loop.md, stage A. If ./STATE.md already says `stage: A`, an earlier A was interrupted: read it and `git status` first, keep its uncommitted edits and continue from them. Done when this conversation shows the work committed on feature/{slug} (not pushed, no PR yet), the build and the test suite green from their own logs, every verification-matrix cell run or owed with a fact, and ./STATE.md written with `stage: A`, `status: done`, `next: B`, the head sha, the build and test commands, the matrix rows run and owed, and every bug found (fix commit or filed issue). Also done if the session states a blocker that only the user can clear and writes it to STATE.md with `status: blocked`.
 
 ## B
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -272,6 +273,31 @@ class DispatchTest(unittest.TestCase):
     def test_no_pr_for_stage_d_needs_a_look(self):
         self.assertEqual(decide(self.c_done).action, "report")
 
+    def test_a_gpu_grant_before_the_pr_goes_first_and_keeps_next(self):
+        grant = "2026-12-14T23:05:00+01:00"
+        for nxt in ("B", "C", "D"):  # A stopped for the box (task-loop 2c): no PR yet, whatever it set next to
+            a_waiting = {**self.a_done, "next": nxt, "holds": "gpu pc correctness"}
+            d = decide(a_waiting, gpu_grant=grant)
+            self.assertEqual((d.action, d.stage, d.events), ("launch", "D", [f"gpu:{grant}"]), nxt)
+            self.assertIn(f"`next: {nxt}`", d.text)
+            self.assertIn("do not push", d.text)
+        after = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, handled={f"gpu:{grant}"})
+        self.assertEqual((after.action, after.stage), ("launch", "B"))  # the grant handled: back on the route
+        self.assertEqual(decide({**self.a_done, "next": "D"}, gpu_grant=grant).action, "report")  # no hold: no grant
+
+    def test_a_round_that_ended_without_writing_state_needs_a_look(self):
+        started = "2026-12-14T22:00:00+00:00"
+        at = datetime.fromisoformat(started).timestamp()
+        d_run = {"stage": "D", "events": ["ci:0123456789ab:x"], "started": started, "ended": "2026-12-14T22:30:00+00:00"}
+        why = st.interrupted_run([d_run], self.c_done, at - 60)  # C's STATE.md, older than the D launch
+        self.assertIn("stage D (ci:0123456789ab:x) ended without writing STATE.md", why)
+        d = decide(self.c_done, pr=pr(), handled={"ci:0123456789ab:x"}, interrupted=why)
+        self.assertEqual(d.action, "report")
+        self.assertIsNone(st.interrupted_run([d_run], {**self.c_done, "stage": "D"}, at + 60))  # D handed over
+        self.assertIsNotNone(st.interrupted_run([d_run], self.c_done, at + 60))  # a write that names C is not D's
+        self.assertIsNone(st.interrupted_run([{**d_run, "ended": None}], self.c_done, at - 60))  # still running
+        self.assertIsNone(st.interrupted_run([{**d_run, "stage": "B"}], self.c_done, None))  # B: FINDINGS.md decides
+
     def test_over_quota_defers(self):
         d = decide(self.a_done, quota_ok=False)
         self.assertEqual(d.action, "wait")
@@ -283,7 +309,7 @@ class UsageTest(unittest.TestCase):
         m = st.claude_meter({"saved_at": 1797284412, "rate_limits": {"five_hour": {"used_percentage": 2, "resets_at": 1797298800},
                                                                        "seven_day": {"used_percentage": 96, "resets_at": 1797537600}}})
         self.assertEqual((m.five_hour, m.weekly), (2, 96))
-        self.assertTrue(m.over())
+        self.assertTrue(m.over(now=1797290000))  # before both resets: the test must not expire with the fixture
         self.assertIsNotNone(st.claude_meter(None).error)
 
     def test_codex_meter_takes_the_newest_non_null_rate_limits(self):
@@ -370,11 +396,18 @@ class RunLifecycleTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_an_idle_claude_stage_is_alive_until_it_writes_state(self):
+    def test_an_idle_claude_stage_is_alive_until_it_hands_over(self):
         idle = [{"id": "abc12345", "status": "idle", "state": "idle"}]
+        state = self.root / st.STATE_FILE
         self.assertTrue(fleet.run_alive(self.run, idle, str(self.root)))  # waiting on a background build
-        (self.root / st.STATE_FILE).write_text("stage: D\n", encoding="utf-8")  # written now, after the start
-        self.assertFalse(fleet.run_alive(self.run, idle, str(self.root)))
+        state.write_text("stage: D\nstatus: working\n", encoding="utf-8")  # a checkpoint, then a background build
+        self.assertTrue(fleet.run_alive(self.run, idle, str(self.root)))
+        state.write_text("stage: C\nstatus: done\n", encoding="utf-8")  # fresh, but names another stage
+        self.assertTrue(fleet.run_alive(self.run, idle, str(self.root)))
+        self.assertTrue(fleet.run_alive(self.run, idle))  # no worktree to read: still alive
+        for status in ("done", "blocked"):
+            state.write_text(f"stage: D\nstatus: {status}\n", encoding="utf-8")  # written now, after the start
+            self.assertFalse(fleet.run_alive(self.run, idle, str(self.root)), status)
         self.assertTrue(fleet.run_alive(self.run, [{"id": "abc12345", "status": "busy"}], str(self.root)))
         self.assertFalse(fleet.run_alive(self.run, [], str(self.root)))  # gone
 
@@ -392,6 +425,46 @@ class RunLifecycleTest(unittest.TestCase):
         self.assertFalse((self.root / "t" / st.FINDINGS_FILE).exists())  # a review that wrote nothing hands over nothing
         self.assertTrue(all(r[0].get("ended") for r in ledger["stages"].values()))
         self.assertTrue(any(line.startswith("findings s:") for line in lines))
+
+
+class DispatchPassTest(unittest.TestCase):
+    """An applied dispatch pass promotes a due `--not-before` GPU claim, so its grant can start D."""
+
+    def run_pass(self, fdir: Path, apply: bool):
+        from unittest import mock
+        with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
+              mock.patch.object(fleet, "gather_view", lambda *a, **k: {}),
+              mock.patch.object(fleet, "sessions", lambda: []),
+              mock.patch.object(fleet, "attach_local", lambda *a: {"worktrees": {}, "prs": {}}),
+              mock.patch.object(fleet, "gather_usage", lambda fdir: []),
+              mock.patch.object(fleet, "capacity", lambda cur: {"load": 0.0}),
+              mock.patch.object(fleet, "stage_exes", lambda: {}),
+              mock.patch.object(fleet, "local_now", lambda: datetime.fromisoformat("2026-12-14T23:01:00+01:00"))):
+            return fleet.dispatch_pass("base", "o/r", apply, None, None)
+
+    def test_applied_pass_promotes_a_due_claim_and_a_dry_run_does_not(self):
+        import tempfile
+        queued = {"slug": "x", "kind": "correctness", "minutes": 30, "queued_at": "2026-12-14T15:00:00+01:00",
+                  "not_before": "2026-12-14T23:00:00+01:00"}
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            (fdir / "ledger.json").write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
+                                              encoding="utf-8")
+            self.run_pass(fdir, apply=False)
+            self.assertIsNone(json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))["gpu"]["holder"])
+            self.run_pass(fdir, apply=True)
+            self.assertEqual(json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")
+
+
+class DisposableTest(unittest.TestCase):
+    def test_a_rename_is_disposable_only_when_both_sides_are(self):
+        import worktree_status as ws
+        self.assertTrue(ws.disposable("?? STATE.md"))
+        self.assertTrue(ws.disposable(" M FINDINGS.md"))
+        self.assertFalse(ws.disposable("R  notes.md -> STATE.md"))
+        self.assertFalse(ws.disposable('R  "my notes.md" -> FINDINGS.md'))
+        self.assertTrue(ws.disposable("R  HANDOVER.md -> STATE.md"))
+        self.assertFalse(ws.disposable(" M OloEngine/src/a.cpp"))
 
 
 if __name__ == "__main__":

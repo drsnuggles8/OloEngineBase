@@ -62,6 +62,13 @@ DISPOSABLE = (
 )
 
 
+def disposable(porcelain_line: str) -> bool:
+    """A `git status --porcelain` line that lists only disposable output. A rename lists both sides
+    and is disposable only if both are: `notes.md -> STATE.md` is uncommitted work."""
+    names = [n.strip().strip('"') for n in porcelain_line[3:].split(" -> ")]
+    return all(any(p.search(n) for p in DISPOSABLE) for n in names)
+
+
 @dataclass
 class Worktree:
     path: str
@@ -150,10 +157,7 @@ def classify(tree: Worktree, base: str, repo: str) -> None:
 
     porcelain = run(["git", "-C", tree.path, "status", "--porcelain", "--untracked-files=all"]).stdout
     for line in porcelain.splitlines():
-        name = line[3:].strip().strip('"')
-        if " -> " in name:
-            name = name.split(" -> ", 1)[1]
-        if any(p.search(name) for p in DISPOSABLE):
+        if disposable(line):
             tree.disposable_files += 1
         else:
             tree.wip_files.append(line)

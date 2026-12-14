@@ -305,6 +305,20 @@ def failed_attempt(pr: dict) -> str:
     return max(starts, default="")
 
 
+def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None) -> list[tuple[str, str]]:
+    """A granted GPU claim for a worktree whose STATE.md holds for it. `return_to` is the `next:` of
+    a stage the claim interrupted before its PR existed (A queues a claim, task-loop 2c): that
+    session runs the cells, keeps `next:` and pushes nothing."""
+    if not (gpu_grant and holds_gpu):
+        return []
+    text = "your GPU claim on the owner's PC is granted: run the GPU cells STATE.md owes, then `fleet.py gpu release` at once"
+    if return_to:
+        text += (f". No PR exists yet: commit the evidence but do not push, and write STATE.md with `stage: D`, "
+                 f"`status: done`, `holds: none` and `next: {return_to}` (the stage this claim interrupted), "
+                 "not `next: D`")
+    return [(f"gpu:{gpu_grant}", text)]
+
+
 def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str]) -> list[tuple[str, str]]:
     """The not-yet-handled events on a PR, as (key, prose). A red-CI event waits for every check to
     be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round and a conflict go at
@@ -323,9 +337,7 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
         out.append((f"ci:{head}:{failed_attempt(pr)}", f"every check is terminal at {head} and these failed: {', '.join(checks['failed'])}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
-    if gpu_grant and holds_gpu:
-        out.append((f"gpu:{gpu_grant}", "your GPU claim on the owner's PC is granted: run the GPU cells STATE.md owes, "
-                                   "then `fleet.py gpu release` at once"))
+    out += gpu_event(gpu_grant, holds_gpu)
     if pr.get("gate") and not out:
         # The happy path: green, MERGEABLE, no open thread. Someone still owes Phase 6 items 4-7
         # (re-review, matrix, bug accounting, design validation) and Phase 7, then `next: done`.
@@ -337,11 +349,12 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
 
 def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_ready: bool = False,
            pr: dict | None, newest_review: str | None, gpu_grant: str | None, handled: set[str],
-           quota_ok: bool = True) -> Decision:
+           quota_ok: bool = True, interrupted: str | None = None) -> Decision:
     """What the dispatcher does for one worktree on the staged loop. Stage A is launched by the
     orchestrator (`launch --stage A`, under its capacity rule); this picks B, C and D. It never
     launches into a worktree with a live stage session, a hold, an unreadable STATE.md or a provider
-    over its quota line, and never twice for the same event key."""
+    over its quota line, and never twice for the same event key. `interrupted` names a stage run
+    that ended without writing its STATE.md (`interrupted_run`): it is reported, not relaunched."""
     if live:
         return Decision(slug, "wait", text="a stage session is running")
     if held:
@@ -355,11 +368,18 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         return Decision(slug, "report", text="STATE.md: " + "; ".join(problems))
     if state["status"] == "blocked":
         return Decision(slug, "report", text=f"stage {state['stage']} is blocked: a person reads STATE.md")
+    if interrupted:
+        return Decision(slug, "report", text=interrupted)
     if state["status"] == "working":
         return Decision(slug, "report", text=f"stage {state['stage']} ended without finishing (no live session, "
                                              "status working): read its log before relaunching")
     head = state["head"][:12]
     nxt = state["next"]
+    holds_gpu = "gpu" in (state.get("holds") or "")
+    if nxt != "done" and (nxt != "D" or not pr):  # a claim queued before the PR: its grant goes first
+        early = [e for e in gpu_event(gpu_grant, holds_gpu, nxt) if e[0] not in handled]
+        if early:
+            return _gated(Decision(slug, "launch", "D", [k for k, _ in early], early[0][1]), quota_ok)
     if nxt == "B":
         if findings_ready and f"stage:B:{head}" in handled:  # this head's review wrote them
             return Decision(slug, "advance", "C", text="FINDINGS.md written: stage B done")
@@ -370,7 +390,7 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         return Decision(slug, "wait", text="done: the Phase 6 gate was met; merging is the owner's")
     if not pr:
         return Decision(slug, "report", text=f"next {nxt} but no open PR for the branch")
-    events = pr_events(pr, newest_review, gpu_grant, "gpu" in (state.get("holds") or ""), handled)
+    events = pr_events(pr, newest_review, gpu_grant, holds_gpu, handled)
     if not events:
         return Decision(slug, "wait", text="no new event")
     return _gated(Decision(slug, "launch", "D", [k for k, _ in events], "; ".join(t for _, t in events)), quota_ok)
@@ -586,6 +606,22 @@ def review_density(threads: int, changed_lines: int) -> str:
 
 def _ts(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def interrupted_run(runs: list[dict], state: dict | None, state_mtime: float | None) -> str | None:
+    """The newest stage run, if it ended without handing over: a background stage (A, C, D) that
+    left STATE.md unwritten since its start or naming another stage. Its events stay handled, so
+    without this the dispatcher would wait on a round that never finished. Stage B writes no
+    STATE.md: `decide` sees a missing FINDINGS.md through its handled event."""
+    last = runs[-1] if runs else None
+    if not last or not last.get("ended") or last.get("stage") == "B" or not last.get("started"):
+        return None
+    started = datetime.fromisoformat(last["started"]).timestamp()
+    if state and state.get("stage") == last["stage"] and state_mtime is not None and state_mtime >= started:
+        return None
+    return (f"stage {last['stage']} ({', '.join(last.get('events') or []) or 'no event'}) ended without writing "
+            f"STATE.md: read its log, then relaunch it (stage D: with the same --event) or write its STATE.md by hand "
+            f"with `stage: {last['stage']}`")
 
 
 def next_run_index(runs: list[dict], stage: str) -> int:
