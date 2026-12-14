@@ -1,0 +1,842 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Presentation/GuestCrowd.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/SkierAnimation.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Animation/AnimatedMeshComponents.h"
+#include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/AnimatedModel.h"
+#include "OloEngine/Renderer/Crowd/CrowdAnimationComponent.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+
+namespace Kestrel::GuestCrowd
+{
+    // The presentation's own state, on its runtime-owned root entity. Not a
+    // component of the module (never saved, digested or registered).
+    struct CrowdState
+    {
+        ProxyWorld World;
+        std::array<BodyClips, kBodyCount> Clips{};
+        std::array<OloEngine::UUID, kBodyCount> Owners{};
+        Frame Scratch;
+        f64 Animation = 0.0;
+        bool Created = false;
+    };
+} // namespace Kestrel::GuestCrowd
+
+namespace OloEngine
+{
+    template<>
+    void Scene::OnComponentAdded<Kestrel::GuestCrowd::CrowdState>(Entity, Kestrel::GuestCrowd::CrowdState&)
+    {
+    }
+} // namespace OloEngine
+
+namespace Kestrel::GuestCrowd
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        constexpr std::array<std::string_view, kClipCount> kClipNames{
+            "Straight", "Snowplough", "SnowploughLeft", "SnowploughRight", "ParallelLeft",
+            "ParallelRight", "Queue", "Chair", "TBar", "Fall",
+        };
+        constexpr std::array<std::string_view, kBodyCount> kBodyModels{
+            "Models/Skier/LodenLOD0.gltf",
+            "Models/Skier/GarnetLOD0.gltf",
+            "Models/Skier/SlateLOD0.gltf",
+        };
+        constexpr std::array<std::string_view, kBodyCount> kBodyNames{ "Loden", "Garnet", "Slate" };
+
+        // ── Presentation tunables (look only; nothing here reaches the simulation) ──
+        // Where across its lane a skier may be, as a share of the run's half width.
+        constexpr f32 kLaneShare = 0.6f;
+        constexpr f32 kEdgeShare = 0.9f;
+        // The turn rhythm: a weave across the line of the run whose wavelength
+        // grows with ability (wide, slow snowplough turns to longer parallel arcs).
+        constexpr f32 kWeaveShare = 0.35f;
+        constexpr f32 kWeaveMinMetres = 1.0f;
+        constexpr f32 kWeaveMaxMetres = 6.0f;
+        constexpr f32 kWavelengthBeginner = 12.0f;
+        constexpr f32 kWavelengthExpert = 26.0f;
+        // How far either side of a run's centre the terrain's cross slope is read.
+        constexpr f32 kCrossProbeMetres = 2.0f;
+        // Steering beyond this share of a full turn plays the turning clip.
+        constexpr f32 kTurnClipThreshold = 0.33f;
+        // An injured skier falls between these shares of its run.
+        constexpr f32 kCrashFrom = 0.3f;
+        constexpr f32 kCrashSpan = 0.4f;
+        // The phase a held fall pose is drawn at (short of the clip's end, so a
+        // looping sampler never wraps it back to standing).
+        constexpr f32 kFallHold = 0.95f;
+        // Queues: rows of three behind the bottom station.
+        constexpr u32 kQueueColumns = 3;
+        constexpr f32 kQueueFirstRow = 2.0f;
+        constexpr f32 kQueueRowMetres = 1.1f;
+        constexpr f32 kQueueColumnMetres = 1.0f;
+        // A chair rider's seat above the ground until #1744 draws the rope.
+        constexpr f32 kSeatMetres = 5.0f;
+        constexpr f32 kSeatRampMetres = 20.0f;
+        // Riders sharing a carrier sit this far apart across the line.
+        constexpr f32 kSeatSpacing = 0.9f;
+        // Metres the terrain may differ from a station's height and still be
+        // taken as the ground under its line.
+        constexpr f32 kStationAgreement = 2.0f;
+        // Guests deciding at a node stand around it within this ring.
+        constexpr f32 kGatherInner = 2.0f;
+        constexpr f32 kGatherOuter = 6.0f;
+        // LOD tier thresholds of the guest owners, projected diameter in pixels.
+        constexpr f32 kNearPixels = 28.0f;
+        constexpr f32 kFarPixels = 6.0f;
+        // Ground profile points under a lift line, and behind its bottom station.
+        constexpr u32 kGroundPoints = 32;
+        constexpr u32 kQueueGroundPoints = 32;
+
+        [[nodiscard]] u64 Mix(u64 value)
+        {
+            // SplitMix64's finaliser: a guest's look is a pure function of its ID.
+            value += 0x9E3779B97F4A7C15ull;
+            value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ull;
+            value = (value ^ (value >> 27)) * 0x94D049BB133111EBull;
+            return value ^ (value >> 31);
+        }
+
+        // A value in [0, 1) from the guest's ID and a salt.
+        [[nodiscard]] f32 Unit(u64 id, u64 salt)
+        {
+            return static_cast<f32>(Mix(id ^ (salt * 0xD6E8FEB86659FD93ull)) >> 40) / static_cast<f32>(1ull << 24);
+        }
+
+        [[nodiscard]] glm::vec3 Metres(PisteNetwork::Point point, f32 heightMetres)
+        {
+            return { static_cast<f32>(point.X) * 0.01f, heightMetres, static_cast<f32>(point.Z) * 0.01f };
+        }
+
+        [[nodiscard]] f32 YawOf(const glm::vec3& direction)
+        {
+            return std::atan2(direction.x, direction.z);
+        }
+
+        // The point at arc length `s` of a path, its unit tangent and its half width.
+        struct PathSample
+        {
+            glm::vec3 Position{ 0.0f };
+            glm::vec3 Tangent{ 0.0f, 0.0f, 1.0f };
+            f32 HalfWidth = 0.0f;
+            f32 CrossGrade = 0.0f;
+            f32 Bend = 0.0f;
+        };
+
+        [[nodiscard]] PathSample SampleAt(const Path& path, f32 s)
+        {
+            PathSample out;
+            const i32 count = path.Points.Num();
+            if (count == 0)
+                return out;
+            if (count == 1)
+            {
+                out.Position = path.Points[0];
+                out.HalfWidth = path.HalfWidth[0];
+                return out;
+            }
+            s = std::clamp(s, 0.0f, path.Length);
+            const f32* along = path.Along.GetData();
+            const f32* upper = std::upper_bound(along, along + count, s);
+            const i32 next = std::clamp(static_cast<i32>(upper - along), 1, count - 1);
+            const i32 previous = next - 1;
+            const f32 span = path.Along[next] - path.Along[previous];
+            const f32 f = span > 0.0f ? (s - path.Along[previous]) / span : 0.0f;
+            out.Position = glm::mix(path.Points[previous], path.Points[next], f);
+            out.HalfWidth = glm::mix(path.HalfWidth[previous], path.HalfWidth[next], f);
+            if (path.CrossGrade.Num() == count)
+                out.CrossGrade = glm::mix(path.CrossGrade[previous], path.CrossGrade[next], f);
+            if (path.Bend.Num() == count)
+                out.Bend = glm::mix(path.Bend[previous], path.Bend[next], f);
+            const glm::vec3 delta = path.Points[next] - path.Points[previous];
+            if (glm::dot(delta, delta) > 1e-8f)
+                out.Tangent = glm::normalize(delta);
+            return out;
+        }
+
+        [[nodiscard]] const RiderPlace* FindRider(const ProxyWorld& world, u64 rider)
+        {
+            const RiderPlace* first = world.Riders.GetData();
+            const RiderPlace* last = first + world.Riders.Num();
+            const RiderPlace* it = std::lower_bound(first, last, rider, [](const RiderPlace& place, u64 id)
+                                                    { return place.Rider < id; });
+            return it != last && it->Rider == rider ? it : nullptr;
+        }
+
+        [[nodiscard]] f32 GroundAlong(const Line& line, f32 f)
+        {
+            if (line.Ground.IsEmpty())
+                return glm::mix(line.Bottom.y, line.Top.y, f);
+            const f32 position = std::clamp(f, 0.0f, 1.0f) * static_cast<f32>(line.Ground.Num() - 1);
+            const i32 index = std::min(static_cast<i32>(position), line.Ground.Num() - 1);
+            const i32 next = std::min(index + 1, line.Ground.Num() - 1);
+            return glm::mix(line.Ground[index], line.Ground[next], position - static_cast<f32>(index));
+        }
+
+        [[nodiscard]] f32 QueueGroundAt(const Line& line, f32 distance)
+        {
+            if (line.QueueGround.IsEmpty())
+                return line.Bottom.y;
+            const f32 position = std::max(distance, 0.0f) / kQueueGroundStep;
+            const i32 last = line.QueueGround.Num() - 1;
+            const i32 index = std::min(static_cast<i32>(position), last);
+            const i32 next = std::min(index + 1, last);
+            const f32 f = std::min(position - static_cast<f32>(index), 1.0f);
+            return glm::mix(line.QueueGround[index], line.QueueGround[next], f);
+        }
+
+        void Standing(const glm::vec3& at, f32 yaw, f32 animation, u64 id, Proxy& out)
+        {
+            out.Position = at;
+            out.Yaw = yaw;
+            out.Pose = Clip::Queue;
+            out.Seconds = animation + 10.0f * Unit(id, 3);
+        }
+
+        bool MapSkiing(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+        {
+            const auto run = world.Runs.find(guest.Where);
+            if (run == world.Runs.end() || run->second.Points.IsEmpty())
+            {
+                // The corridor went away under the skier (an edit mid-run): it
+                // still reaches the node it set off for, so draw it there.
+                const auto node = world.Nodes.find(guest.Destination);
+                if (node == world.Nodes.end())
+                    return false;
+                Standing(node->second, 6.2831853f * Unit(guest.Id, 4), animation, guest.Id, out);
+                return true;
+            }
+            const Path& path = run->second;
+            const f64 duration = guest.WakeAt > guest.Since ? static_cast<f64>(guest.WakeAt - guest.Since) : 1.0;
+            const f32 t = static_cast<f32>(std::clamp((now - static_cast<f64>(guest.Since)) / duration, 0.0, 1.0));
+            const f32 speed = path.Length / static_cast<f32>(duration); // simulated metres a second
+            const f32 ability = std::clamp(static_cast<f32>(guest.Skill) / 1000.0f, 0.0f, 1.0f);
+
+            // An injured skier falls part-way down and lies there until the
+            // patrol's abstract recovery at the run's end (guests.md).
+            const f32 crashAt = path.Length * (kCrashFrom + kCrashSpan * Unit(guest.Id ^ guest.Since, 5));
+            const bool fallen = guest.Day.Injured != 0 && t * path.Length >= crashAt;
+            const f32 s = fallen ? crashAt : t * path.Length;
+
+            const PathSample sample = SampleAt(path, s);
+            const glm::vec3 flat = glm::length(glm::vec2(sample.Tangent.x, sample.Tangent.z)) > 1e-6f
+                                       ? glm::normalize(glm::vec3(sample.Tangent.x, 0.0f, sample.Tangent.z))
+                                       : glm::vec3(0.0f, 0.0f, 1.0f);
+            const glm::vec3 across{ flat.z, 0.0f, -flat.x }; // the skier's local +X
+
+            const f32 edge = kEdgeShare * sample.HalfWidth;
+            f32 amplitude = std::clamp(kWeaveShare * sample.HalfWidth, kWeaveMinMetres, kWeaveMaxMetres);
+            amplitude = std::min(amplitude, edge);
+            const f32 laneRoom = std::max(edge - amplitude, 0.0f);
+            const f32 lane = std::clamp(static_cast<f32>(guest.Lateral) / 127.0f * kLaneShare * sample.HalfWidth, -laneRoom, laneRoom);
+            const f32 wavelength = glm::mix(kWavelengthBeginner, kWavelengthExpert, ability);
+            const f32 k = 6.2831853f / wavelength;
+            const f32 angle = k * s + 6.2831853f * Unit(guest.Id, 6);
+            const f32 weave = amplitude * std::sin(angle);
+            const f32 slopeOfWeave = amplitude * k * std::cos(angle);
+            const f32 bendOfWeave = -amplitude * k * k * std::sin(angle);
+
+            out.Position = sample.Position + across * (lane + weave);
+            out.Position.y += sample.CrossGrade * (lane + weave); // a run across a slope is tilted with it
+            const f32 heading = YawOf(flat) + std::atan(slopeOfWeave);
+            out.Yaw = heading;
+            out.Seconds = animation + 10.0f * Unit(guest.Id, 3);
+            if (fallen)
+            {
+                out.Pose = Clip::Fall;
+                out.Hold = kFallHold;
+                return true;
+            }
+
+            SkierPresentationSample skier;
+            skier.Activity = SkierActivity::Descend;
+            skier.Speed = speed;
+            skier.Slope = std::asin(std::clamp(-sample.Tangent.y, -1.0f, 1.0f));
+            // Heading change per second: the run's own bend plus the weave's
+            // curvature, times the speed.
+            skier.TurnRate = (sample.Bend + bendOfWeave / (1.0f + slopeOfWeave * slopeOfWeave)) * speed;
+            skier.Ability = ability;
+            skier.CarvingAvailable = false; // no carving skis before the late-era tech (#1748)
+            const SkierAnimationInput input = SelectSkierAnimation(skier);
+            const bool plough = input.Motion == SkierMotion::Snowplough;
+            if (input.Steering <= -kTurnClipThreshold)
+                out.Pose = plough ? Clip::SnowploughLeft : Clip::ParallelLeft;
+            else if (input.Steering >= kTurnClipThreshold)
+                out.Pose = plough ? Clip::SnowploughRight : Clip::ParallelRight;
+            else
+                out.Pose = plough ? Clip::Snowplough : Clip::Straight;
+            return true;
+        }
+
+        bool MapWithLift(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+        {
+            const auto found = world.Lifts.find(guest.Where);
+            if (found == world.Lifts.end())
+                return false;
+            const Line& line = found->second;
+            glm::vec3 up = line.Top - line.Bottom;
+            up.y = 0.0f;
+            const glm::vec3 forward = glm::dot(up, up) > 1e-6f ? glm::normalize(up) : glm::vec3(0.0f, 0.0f, 1.0f);
+            const glm::vec3 across{ forward.z, 0.0f, -forward.x };
+            const RiderPlace* place = FindRider(world, guest.Id);
+            if (place && place->OnLine)
+            {
+                const f64 ride = std::max<f64>(line.RideSeconds, 1.0);
+                const f32 f = static_cast<f32>(std::clamp(1.0 - (static_cast<f64>(place->Arrival) - now) / ride, 0.0, 1.0));
+                glm::vec3 at = glm::mix(line.Bottom, line.Top, f) + across * place->Across;
+                const f32 ground = GroundAlong(line, f);
+                if (line.Aerial)
+                {
+                    // Seated above the straight line between the stations or the
+                    // ground, whichever is higher, lifted off the snow over the
+                    // first and last stretch from each station.
+                    const f32 length = glm::distance(line.Bottom, line.Top);
+                    const f32 fromStation = std::min(f, 1.0f - f) * length;
+                    const f32 seat = kSeatMetres * std::clamp(fromStation / kSeatRampMetres, 0.0f, 1.0f);
+                    at.y = std::max(at.y, ground) + seat;
+                }
+                else
+                    at.y = ground;
+                out.Position = at;
+                out.Yaw = YawOf(forward);
+                out.Pose = line.Aerial ? Clip::Chair : Clip::TBar;
+                out.Seconds = animation + 10.0f * Unit(guest.Id, 3);
+                return true;
+            }
+            // In the queue, rows of three behind the bottom station facing the
+            // lift. A guest the lift has just handed back within this tick
+            // stands at the head until the guests take it.
+            const u32 index = place ? place->Index : 0;
+            const f32 row = kQueueFirstRow + kQueueRowMetres * static_cast<f32>(index / kQueueColumns);
+            const f32 column = kQueueColumnMetres * (static_cast<f32>(index % kQueueColumns) - 1.0f);
+            glm::vec3 at = line.Bottom - forward * row + across * column;
+            at.y = QueueGroundAt(line, row);
+            Standing(at, YawOf(forward), animation, guest.Id, out);
+            return true;
+        }
+
+        // Each body's owner entity: the crowd renderer's input for that model.
+        void CreateOwners(Scene& scene, CrowdState& state, bool loadModels)
+        {
+            state.Created = true;
+            for (u32 body = 0; body < kBodyCount; ++body)
+            {
+                Entity owner = scene.CreateEntity(std::string("Kestrel Guest Crowd ") + std::string(kBodyNames[body]));
+                scene.MarkRuntimeOwned(owner);
+                state.Owners[body] = owner.GetUUID();
+                // The far tier's box splats turn a skier's long skis into a brown
+                // tent: keep the mid tier down to a few pixels (#1863 captures).
+                auto& tiers = owner.AddComponent<CrowdAnimationComponent>();
+                tiers.m_NearPixels = kNearPixels;
+                tiers.m_FarPixels = kFarPixels;
+                owner.AddComponent<InstancedMeshComponent>().CastShadows = true;
+                auto& clips = state.Clips[body];
+                clips.Index.fill(-1);
+                clips.Duration.fill(1.0f);
+                if (!loadModels)
+                    continue;
+
+                const std::string path = (Project::GetAssetDirectory() / std::string(kBodyModels[body])).generic_string();
+                auto model = Ref<AnimatedModel>::Create(path);
+                if (!model || model->GetMeshes().empty() || model->GetAnimations().empty())
+                {
+                    // Guests without a body are a broken package, not a style choice.
+                    OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' did not load; guests of this body are not drawn", path);
+                    continue;
+                }
+                (void)ModelImporter::PopulateAnimatedEntity(owner, model, path, /*resetPlaybackState=*/false);
+                // One MaterialComponent would paint every part (jacket, skin, skis)
+                // with the first material: the crowd draws the model's own per part.
+                if (owner.HasComponent<MaterialComponent>())
+                    owner.RemoveComponent<MaterialComponent>();
+                if (!owner.HasComponent<AnimationStateComponent>())
+                {
+                    OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' has no skeleton or clips; guests of this body are not drawn", path);
+                    continue;
+                }
+                auto& animation = owner.GetComponent<AnimationStateComponent>();
+                for (u32 clip = 0; clip < kClipCount; ++clip)
+                {
+                    for (sizet i = 0; i < animation.m_AvailableClips.size(); ++i)
+                    {
+                        const auto& available = animation.m_AvailableClips[i];
+                        if (available && available->Name == kClipNames[clip])
+                        {
+                            clips.Index[clip] = static_cast<i32>(i);
+                            clips.Duration[clip] = available->Duration > 0.0f ? available->Duration : 1.0f;
+                            break;
+                        }
+                    }
+                    if (clips.Index[clip] < 0)
+                        OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' has no clip '{}'; those guests stand in its resting clip", path, kClipNames[clip]);
+                }
+                // The owner's clock stands still: every member's phase is its own
+                // (InstanceData::Custom), so a paused world freezes its skiers and
+                // a fallen skier holds its pose.
+                const i32 rest = clips.Index[static_cast<u32>(Clip::Queue)];
+                animation.m_IsPlaying = false;
+                animation.m_Blending = false;
+                animation.m_NextClip = nullptr;
+                animation.m_CurrentTime = 0.0f;
+                if (rest >= 0)
+                {
+                    animation.m_CurrentClipIndex = rest;
+                    animation.m_CurrentClip = animation.m_AvailableClips[static_cast<sizet>(rest)];
+                }
+            }
+        }
+
+        // Once per displayed frame (GameModuleRegistry::SetFramePresentation).
+        void PresentFrame(Scene& scene, f32 frameSeconds)
+        {
+            const Application* app = Application::TryGet();
+            if (!app || app->IsHeadless())
+                return;
+            OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
+            Present(scene, frameSeconds, true);
+        }
+    } // namespace
+
+    std::span<const std::string_view> ClipNames()
+    {
+        return kClipNames;
+    }
+
+    std::span<const std::string_view> BodyModels()
+    {
+        return kBodyModels;
+    }
+
+    void Refresh(const Scene& scene, ProxyWorld& world)
+    {
+        const auto* network = PisteNetwork::Find(scene);
+        const u64 revision = PisteNetwork::RevisionOf(scene);
+        const auto content = Content::ForScene(scene);
+        const u64 fingerprint = content ? content->GetFingerprint().Value : 0;
+        const auto* lifts = Lifts::Find(scene);
+
+        // Which lifts exist, of which type and length, and the ground they stand
+        // on (construction records and grading): a cheap key read every frame.
+        u64 liftsKey = 0x6A09E667F3BCC909ull;
+        if (lifts)
+        {
+            for (const auto& lift : lifts->Operated)
+            {
+                liftsKey = Mix(liftsKey ^ lift.Id ^ (static_cast<u64>(lift.LengthMetres) << 32));
+                for (const char c : lift.Type.ToView())
+                    liftsKey = liftsKey * 0x100000001B3ull ^ static_cast<u8>(c);
+            }
+        }
+        if (const auto* site = Construction::Find(scene))
+            liftsKey = Mix(liftsKey ^ site->Revision ^ Mix(Construction::ReadHeightFingerprint(scene, *site)));
+
+        if (revision != world.NetworkRevision)
+        {
+            world.NetworkRevision = revision;
+            world.Runs.clear();
+            world.Nodes.clear();
+            if (network)
+            {
+                // A node's height is where the runs that meet it start or end.
+                std::unordered_map<u64, std::pair<f64, u32>> heights;
+                for (const auto& [id, corridor] : network->GetCorridors())
+                {
+                    Path path;
+                    for (const auto& sample : corridor.Samples)
+                    {
+                        const glm::vec3 point = Metres(sample.Position, static_cast<f32>(sample.Height) * 0.01f);
+                        path.Along.Add(path.Points.IsEmpty() ? 0.0f : path.Along.Last() + glm::distance(path.Points.Last(), point));
+                        path.Points.Add(point);
+                        path.HalfWidth.Add(static_cast<f32>(sample.Width) * 0.005f);
+                    }
+                    path.Length = path.Along.IsEmpty() ? 0.0f : path.Along.Last();
+                    // The run's own bend at each corner: its change of heading per
+                    // metre over the two segments that meet there (0 at the ends).
+                    const i32 points = path.Points.Num();
+                    path.Bend.Init(0.0f, points);
+                    for (i32 i = 1; i + 1 < points; ++i)
+                    {
+                        const glm::vec3 in = path.Points[i] - path.Points[i - 1];
+                        const glm::vec3 out = path.Points[i + 1] - path.Points[i];
+                        const f32 span = 0.5f * (path.Along[i + 1] - path.Along[i - 1]);
+                        if (span > 1e-3f)
+                            path.Bend[i] = std::remainder(YawOf(out) - YawOf(in), 6.2831853f) / span;
+                    }
+                    if (!corridor.Samples.IsEmpty())
+                    {
+                        auto& from = heights[corridor.Edge.From];
+                        from.first += corridor.Samples[0].Height;
+                        ++from.second;
+                        auto& to = heights[corridor.Edge.To];
+                        to.first += corridor.Samples.Last().Height;
+                        ++to.second;
+                    }
+                    world.Runs.emplace(id, std::move(path));
+                }
+                const auto* site = Construction::Find(scene);
+                // A run's cross slope, where the terrain agrees with its height (it
+                // was sampled from it): a skier off the centre line stands on the
+                // ground, not level with the centre.
+                if (site)
+                {
+                    for (auto& [id, path] : world.Runs)
+                    {
+                        const i32 count = path.Points.Num();
+                        path.CrossGrade.Init(0.0f, count);
+                        for (i32 i = 0; i < count && count > 1; ++i)
+                        {
+                            const glm::vec3 delta = path.Points[std::min(i + 1, count - 1)] - path.Points[std::max(i - 1, 0)];
+                            const glm::vec2 along(delta.x, delta.z);
+                            if (glm::dot(along, along) < 1e-6f)
+                                continue;
+                            const glm::vec2 side = glm::vec2(along.y, -along.x) / glm::length(along); // the skier's +X
+                            const glm::vec3& at = path.Points[i];
+                            const auto centre = Construction::ReadGroundHeight(scene, *site, { at.x, at.z });
+                            if (!centre || std::abs(*centre - at.y) > kStationAgreement)
+                                continue;
+                            const auto left = Construction::ReadGroundHeight(scene, *site, glm::vec2(at.x, at.z) - side * kCrossProbeMetres);
+                            const auto right = Construction::ReadGroundHeight(scene, *site, glm::vec2(at.x, at.z) + side * kCrossProbeMetres);
+                            if (left && right)
+                                path.CrossGrade[i] = (*right - *left) / (2.0f * kCrossProbeMetres);
+                        }
+                    }
+                }
+                for (const auto& [id, node] : network->GetNodes())
+                {
+                    f32 height = 0.0f;
+                    if (const auto it = heights.find(id); it != heights.end())
+                        height = static_cast<f32>(it->second.first / it->second.second) * 0.01f;
+                    else if (const auto ground = site ? Construction::ReadGroundHeight(scene, *site, { node.Position.X * 0.01f, node.Position.Z * 0.01f })
+                                                      : std::nullopt)
+                        height = *ground;
+                    world.Nodes.emplace(id, Metres(node.Position, height));
+                }
+            }
+            world.LiftsKey = ~liftsKey; // the stations may have moved
+        }
+
+        if (liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint)
+        {
+            world.LiftsKey = liftsKey;
+            world.ContentFingerprint = fingerprint;
+            world.Lifts.clear();
+            const auto* site = Construction::Find(scene);
+            if (lifts && network)
+            {
+                const auto& segments = network->GetGraph().Segments;
+                for (const auto& lift : lifts->Operated)
+                {
+                    const auto segment = segments.find(lift.Id);
+                    if (segment == segments.end())
+                        continue;
+                    const auto bottom = world.Nodes.find(segment->second.From);
+                    const auto top = world.Nodes.find(segment->second.To);
+                    if (bottom == world.Nodes.end() || top == world.Nodes.end())
+                        continue;
+                    Line line;
+                    line.Bottom = bottom->second;
+                    line.Top = top->second;
+                    const ContentDefinition* type = content ? content->Find(lift.Type.ToView()) : nullptr;
+                    const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
+                    line.Aerial = machine && machine->Aerial;
+                    line.RideSeconds = machine ? Lifts::RideSeconds(*machine, lift.LengthMetres) : segment->second.TravelSeconds;
+                    // The ground under the line, from the terrain when it agrees
+                    // with both stations (the runs that meet them were sampled
+                    // from it); otherwise the straight line between the stations.
+                    const auto groundAt = [&](const glm::vec3& at)
+                    { return site ? Construction::ReadGroundHeight(scene, *site, { at.x, at.z }) : std::nullopt; };
+                    const auto bottomGround = groundAt(line.Bottom);
+                    const auto topGround = groundAt(line.Top);
+                    const bool terrain = bottomGround && topGround && std::abs(*bottomGround - line.Bottom.y) <= kStationAgreement &&
+                                         std::abs(*topGround - line.Top.y) <= kStationAgreement;
+                    line.Ground.Reserve(kGroundPoints);
+                    for (u32 i = 0; i < kGroundPoints; ++i)
+                    {
+                        const f32 f = static_cast<f32>(i) / static_cast<f32>(kGroundPoints - 1);
+                        const glm::vec3 at = glm::mix(line.Bottom, line.Top, f);
+                        const auto ground = terrain ? groundAt(at) : std::nullopt;
+                        line.Ground.Add(ground ? *ground : at.y);
+                    }
+                    // Behind the bottom station, where the queue stands: the
+                    // terrain, or the line's own gradient carried on downhill.
+                    glm::vec3 back = line.Bottom - line.Top;
+                    const f32 run = glm::length(glm::vec2(back.x, back.z));
+                    const glm::vec3 behind = run > 1e-3f ? glm::vec3(back.x, 0.0f, back.z) / run : glm::vec3(0.0f, 0.0f, -1.0f);
+                    const f32 grade = run > 1e-3f ? back.y / run : 0.0f;
+                    line.QueueGround.Reserve(kQueueGroundPoints);
+                    for (u32 i = 0; i < kQueueGroundPoints; ++i)
+                    {
+                        const f32 distance = kQueueGroundStep * static_cast<f32>(i);
+                        const glm::vec3 at = line.Bottom + behind * distance;
+                        const auto ground = terrain ? groundAt(at) : std::nullopt;
+                        line.QueueGround.Add(ground ? *ground : line.Bottom.y + grade * distance);
+                    }
+                    world.Lifts.emplace(lift.Id, std::move(line));
+                }
+            }
+        }
+
+        world.Riders.Reset();
+        if (lifts)
+        {
+            for (const auto& lift : lifts->Operated)
+            {
+                for (u32 i = lift.QueueHead; i < static_cast<u32>(lift.Queue.Num()); ++i)
+                {
+                    const auto& rider = lift.Queue[static_cast<i32>(i)];
+                    if (rider.Id & Lifts::kGuestRiderBit)
+                        world.Riders.Add({ rider.Id, lift.Id, i - lift.QueueHead, 0, 0.0f, false });
+                }
+                // Riders who arrive together share a carrier (a T-bar's two, a double
+                // chair's pair): seat them side by side across the line.
+                for (u32 i = lift.LineHead; i < static_cast<u32>(lift.Line.Num());)
+                {
+                    u32 end = i + 1;
+                    while (end < static_cast<u32>(lift.Line.Num()) && lift.Line[static_cast<i32>(end)].Since == lift.Line[static_cast<i32>(i)].Since)
+                        ++end;
+                    const f32 seats = static_cast<f32>(end - i);
+                    for (u32 k = i; k < end; ++k)
+                    {
+                        const auto& rider = lift.Line[static_cast<i32>(k)];
+                        const f32 across = kSeatSpacing * (static_cast<f32>(k - i) - 0.5f * (seats - 1.0f));
+                        if (rider.Id & Lifts::kGuestRiderBit)
+                            world.Riders.Add({ rider.Id, lift.Id, k - lift.LineHead, rider.Since, across, true });
+                    }
+                    i = end;
+                }
+            }
+            RiderPlace* first = world.Riders.GetData();
+            std::sort(first, first + world.Riders.Num(), [](const RiderPlace& a, const RiderPlace& b)
+                      { return a.Rider < b.Rider; });
+        }
+    }
+
+    f64 PresentationSeconds(const Scene& scene)
+    {
+        const auto* clock = Clock::Find(scene);
+        if (!clock)
+            return 0.0;
+        const auto& pacing = clock->Pacing;
+        const bool running = pacing.Advancing || pacing.Speed > 0;
+        const u64 tickMicros = static_cast<u64>(Clock::ConfigOf(*clock).TickSeconds) * 1'000'000ull;
+        const f64 owed = running ? static_cast<f64>(std::min(pacing.OwedMicroseconds, tickMicros)) / 1'000'000.0 : 0.0;
+        return static_cast<f64>(clock->State.Now) + owed;
+    }
+
+    bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+    {
+        out = Proxy{};
+        out.Body = static_cast<u8>(Mix(guest.Id) % kBodyCount);
+        switch (guest.Act)
+        {
+            case Guests::Activity::Deciding:
+            {
+                const auto node = world.Nodes.find(guest.Where);
+                if (node == world.Nodes.end())
+                    return false;
+                const f32 angle = 6.2831853f * Unit(guest.Id, 1);
+                const f32 radius = glm::mix(kGatherInner, kGatherOuter, Unit(guest.Id, 2));
+                const glm::vec3 offset{ std::sin(angle) * radius, 0.0f, std::cos(angle) * radius };
+                Standing(node->second + offset, angle, animation, guest.Id, out);
+                return true;
+            }
+            case Guests::Activity::Skiing:
+                return MapSkiing(guest, world, now, animation, out);
+            case Guests::Activity::WithLift:
+                return MapWithLift(guest, world, now, animation, out);
+            case Guests::Activity::Resting:  // inside a restaurant or hut
+            case Guests::Activity::Departed: // gone home
+                return false;
+        }
+        return false;
+    }
+
+    InstanceData ToMember(const Proxy& proxy, u64 stableId, const glm::vec3& rebasedOrigin, const BodyClips& clips, const glm::mat4* previous)
+    {
+        InstanceData member;
+        // A turn about +Y and a translation, written out: rotate(), inverse() and
+        // transpose() of a general matrix cost more than the rest of a member.
+        const f32 c = std::cos(proxy.Yaw), sn = std::sin(proxy.Yaw);
+        const glm::vec3 t = proxy.Position - rebasedOrigin;
+        const glm::mat4 transform(glm::vec4(c, 0.0f, -sn, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(sn, 0.0f, c, 0.0f),
+                                  glm::vec4(t, 1.0f));
+        member.Transform = transform;
+        // transpose(inverse(T)) of a rigid T: the same rotation, and -(R^T t) in the bottom row.
+        member.Normal = glm::mat4(glm::vec4(c, 0.0f, -sn, -(c * t.x - sn * t.z)), glm::vec4(0.0f, 1.0f, 0.0f, -t.y),
+                                  glm::vec4(sn, 0.0f, c, -(sn * t.x + c * t.z)), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        member.PrevTransform = previous ? *previous : transform;
+        member.StableID = stableId;
+        const auto pose = static_cast<u32>(proxy.Pose);
+        member.SetCrowdClipIndex(clips.Index[pose]);
+        if (proxy.Hold >= 0.0f)
+            member.Custom = proxy.Hold;
+        else
+        {
+            const f32 cycles = proxy.Seconds / std::max(clips.Duration[pose], 1e-3f);
+            member.Custom = cycles - std::floor(cycles);
+        }
+        return member;
+    }
+
+    u32 BuildMembers(const Scene& scene, const ProxyWorld& world, f64 now, f32 animation,
+                     const std::array<BodyClips, kBodyCount>& clips, const Frame& previous, Frame& out)
+    {
+        for (auto& members : out.Members)
+            members.Reset();
+        const auto* guests = Guests::Find(scene);
+        if (!guests)
+            return 0;
+        // Absolute world metres to the renderer's rebased frame.
+        const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
+        std::array<i32, kBodyCount> cursor{};
+        u32 drawn = 0;
+        Proxy proxy;
+        for (const auto& guest : guests->Present)
+        {
+            if (!MapGuest(guest, world, now, animation, proxy))
+                continue;
+            const u32 body = proxy.Body;
+            const u64 stable = guest.Id & ~Lifts::kGuestRiderBit;
+            // Last frame's members are in the same (serial) order: walk them.
+            const auto& before = previous.Members[body];
+            i32& at = cursor[body];
+            while (at < before.Num() && before[at].StableID < stable)
+                ++at;
+            const glm::mat4* last = at < before.Num() && before[at].StableID == stable ? &before[at].Transform : nullptr;
+            out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
+            ++drawn;
+        }
+        return drawn;
+    }
+
+    void Present(Scene& scene, f32 realSeconds, bool loadModels)
+    {
+        CrowdState* found = nullptr;
+        {
+            auto roots = scene.GetAllEntitiesWith<CrowdState>();
+            if (roots.begin() != roots.end())
+                found = &roots.get<CrowdState>(*roots.begin());
+        }
+        if (!found)
+        {
+            // A world without guests gets no crowd entities.
+            if (!Guests::Find(scene))
+                return;
+            Entity root = scene.CreateEntity("Kestrel Guest Crowd");
+            scene.MarkRuntimeOwned(root);
+            found = &root.AddComponent<CrowdState>();
+        }
+        auto& state = *found;
+        if (!state.Created)
+            CreateOwners(scene, state, loadModels);
+
+        const auto* clock = Clock::Find(scene);
+        // The clips play while the world runs: not while the game's clock or the
+        // scene (the editor's pause) stands still.
+        const bool running = clock && (clock->Pacing.Advancing || clock->Pacing.Speed > 0) && !scene.IsPaused();
+        if (running && std::isfinite(realSeconds) && realSeconds > 0.0f)
+            state.Animation += realSeconds;
+
+        Refresh(scene, state.World);
+
+        std::array<InstancedMeshComponent*, kBodyCount> owners{};
+        Frame previous;
+        for (u32 body = 0; body < kBodyCount; ++body)
+        {
+            auto owner = scene.TryGetEntityWithUUID(state.Owners[body]);
+            if (!owner || !owner->HasComponent<InstancedMeshComponent>())
+                continue;
+            owners[body] = &owner->GetComponent<InstancedMeshComponent>();
+            // Last frame's members, moved out and back below: no copy.
+            previous.Members[body] = std::move(owners[body]->Instances);
+        }
+        (void)BuildMembers(scene, state.World, PresentationSeconds(scene), static_cast<f32>(std::fmod(state.Animation, 86'400.0)),
+                           state.Clips, previous, state.Scratch);
+        for (u32 body = 0; body < kBodyCount; ++body)
+        {
+            if (!owners[body])
+                continue;
+            // Reuse last frame's storage so the instance buffer keeps its address
+            // while the population stays within its capacity.
+            auto& target = previous.Members[body];
+            const auto& source = state.Scratch.Members[body];
+            target.SetNum(source.Num(), EAllowShrinking::No);
+            if (source.Num() > 0)
+                std::memcpy(target.GetData(), source.GetData(), sizeof(InstanceData) * static_cast<sizet>(source.Num()));
+            owners[body]->Instances = std::move(target);
+        }
+    }
+
+    std::array<std::span<const InstanceData>, kBodyCount> Members(const Scene& scene)
+    {
+        std::array<std::span<const InstanceData>, kBodyCount> out{};
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        if (roots.begin() == roots.end())
+            return out;
+        const auto& state = roots.get<CrowdState>(*roots.begin());
+        for (u32 body = 0; body < kBodyCount; ++body)
+        {
+            const auto owner = scene.TryGetEntityWithUUID(state.Owners[body]);
+            if (owner && owner->HasComponent<InstancedMeshComponent>())
+            {
+                const auto& instances = owner->GetComponent<InstancedMeshComponent>().Instances;
+                out[body] = { instances.GetData(), static_cast<sizet>(instances.Num()) };
+            }
+        }
+        return out;
+    }
+
+    void RebaseWorld(Scene& scene, const glm::vec3& shift)
+    {
+        auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        if (roots.begin() == roots.end())
+            return;
+        const auto& state = roots.get<CrowdState>(*roots.begin());
+        const glm::vec4 offset(shift, 0.0f);
+        for (const UUID id : state.Owners)
+        {
+            auto found = scene.TryGetEntityWithUUID(id);
+            if (!found || !found->HasComponent<InstancedMeshComponent>())
+                continue;
+            Entity owner = *found;
+            for (auto& member : owner.GetComponent<InstancedMeshComponent>().Instances)
+            {
+                member.Transform[3] += offset;
+                member.PrevTransform[3] += offset;
+            }
+        }
+    }
+
+    void Register(GameModuleRegistry& registry)
+    {
+        registry.SetFramePresentation(&PresentFrame);
+    }
+} // namespace Kestrel::GuestCrowd

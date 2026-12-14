@@ -7431,6 +7431,10 @@ namespace OloEngine
         // In the editor's CPU-scope table (#1533): the once-per-frame half of a runtime
         // frame, beside the per-tick System:: scopes the gameplay schedule reports.
         OLO_PERF_SCOPE_AUTO("Scene::RenderRuntime");
+        // The active game module's once-per-displayed-frame presentation (#1863),
+        // render state built from its simulation state, which it only reads.
+        if (const auto* module = GameModuleHost::GetActive())
+            module->PresentFrame(*this, ts.GetSeconds());
         // Advance video playback once per displayed frame at the display rate
         // (frozen while paused). This is a presentation concern moved out of the
         // fixed-step sim body so it runs exactly once per frame instead of 0..N

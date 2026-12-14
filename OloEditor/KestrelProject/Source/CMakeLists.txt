@@ -53,6 +53,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelPisteNetworkComponent.h
         Kestrel/Network/KestrelPisteRouting.cpp
         Kestrel/Network/KestrelPisteState.cpp
+        Kestrel/Presentation/GuestCrowd.cpp
+        Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
@@ -94,6 +96,8 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeather.h
         Kestrel/Weather/KestrelWeatherComponent.h
     TEST_SOURCES
+        Tests/GuestCrowdCostTest.cpp
+        Tests/GuestCrowdTest.cpp
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp
         Tests/KestrelConstructionTestSupport.h

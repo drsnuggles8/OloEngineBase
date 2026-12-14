@@ -18,6 +18,8 @@
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/Crowd/CrowdLod.h"
+#include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -157,9 +159,11 @@ namespace OloEngine::MCP
         }
 
         // ---- olo_perf_snapshot (main-marshaled; profiler has no mutex) ----------
-        ToolResult Handle_PerfSnapshot(IAutomationHost& host, const Json& /*args*/)
+        ToolResult Handle_PerfSnapshot(IAutomationHost& host, const Json& args)
         {
-            Json j = host.MarshalRead([&host]() -> Json
+            // Reading the crowd's culled counts waits for the GPU: only on request.
+            const bool readCrowd = args.contains("crowd") && args["crowd"].is_boolean() && args["crowd"].get<bool>();
+            Json j = host.MarshalRead([&host, readCrowd]() -> Json
                                       {
                 // GetLastCompletedFrameData(), not GetCurrentFrameData(): the
                 // latter's FrameTime is only a live estimate carried over
@@ -208,6 +212,24 @@ namespace OloEngine::MCP
                 o["commandPackets"] = f.m_CommandPackets;
                 o["sortingMs"] = Round2(f.m_SortingTime);
                 o["cullingMs"] = Round2(f.m_CullingTime);
+                // The CPU side of animated draws, apart from the GPU time above
+                // (#1863): crowd members submitted, and the CPU time spent
+                // submitting crowds and other skinned meshes. On request, the
+                // crowd's visibility per LOD tier, read back from this frame's
+                // GPU culling (a synchronous readback).
+                o["crowdMembersSubmitted"] = f.m_CrowdMembersSubmitted;
+                o["animatedSubmissionMs"] = CpuScopes::Round3(f.m_AnimatedSubmissionMs);
+                if (readCrowd && host.Context().GetActiveScene)
+                {
+                    if (const auto active = host.Context().GetActiveScene())
+                    {
+                        const CrowdVisibilityCounts crowd = active->ReadCrowdVisibilityCounts();
+                        o["crowdVisible"] = Json{ { "members", crowd.Members },
+                                                  { "near", crowd.Visible[0] },
+                                                  { "mid", crowd.Visible[1] },
+                                                  { "far", crowd.Visible[2] } };
+                    }
+                }
                 // The ACTUAL scene render resolution (SceneColor active viewport), so a
                 // reading taken at the wrong resolution is self-evident — e.g. the
                 // render graph silently left at window size while a viewport
@@ -738,7 +760,9 @@ namespace OloEngine::MCP
                 "Check liveness.ticking, frameIndex, msSinceLastFrame, iconified and focused before trusting frame "
                 "tools: a minimized editor parks update/render, leaving old counters, stale screenshots and "
                 "undrained input injection. Renderer-frame identity is separate from update-loop liveness.";
-            tool.InputSchema = Schema::EmptyObject();
+            tool.InputSchema = Schema::Object()
+                                   .Prop("crowd", Schema::Bool().Desc("Also read back the crowd's culled member counts per LOD tier (crowdVisible). A synchronous GPU readback; default false."))
+                                   .NoAdditional();
             tool.OutputSchema = Schema::Object()
                                     .Prop("fps", Schema::Number())
                                     .Prop("frameTimeMs", Schema::Number())
@@ -759,6 +783,14 @@ namespace OloEngine::MCP
                                     .Prop("commandPackets", Schema::Int().Min(0))
                                     .Prop("sortingMs", Schema::Number())
                                     .Prop("cullingMs", Schema::Number())
+                                    .Prop("crowdMembersSubmitted", Schema::Int().Min(0).Desc("Crowd members the crowd renderer was handed this frame, every view."))
+                                    .Prop("animatedSubmissionMs", Schema::Number().Desc("CPU time submitting crowds and other skinned meshes this frame: the CPU half of their cost, apart from gpuMs."))
+                                    .Prop("crowdVisible", Schema::Object()
+                                                              .Prop("members", Schema::Int().Min(0))
+                                                              .Prop("near", Schema::Int().Min(0))
+                                                              .Prop("mid", Schema::Int().Min(0))
+                                                              .Prop("far", Schema::Int().Min(0))
+                                                              .Desc("Only with crowd=true: the active scene's crowd members and how many the GPU culling kept per LOD tier. Reading it waits for the GPU to finish the culling, so never ask for it inside a timing loop."))
                                     .Prop("gpuWaitMs", Schema::Number().Desc("fenceWaitMs + presentWaitMs."))
                                     .Prop("fenceWaitMs", Schema::Number().Desc("Blocked on the frame fence: the GPU is behind."))
                                     .Prop("presentWaitMs", Schema::Number().Desc("CPU time inside SwapBuffers. OpenGL: the present/vsync wait. Vulkan: the backend renders the frame inside SwapBuffers (#691), so this contains the frame's render work and is NOT a pacing signal; read fenceWaitMs instead."))
