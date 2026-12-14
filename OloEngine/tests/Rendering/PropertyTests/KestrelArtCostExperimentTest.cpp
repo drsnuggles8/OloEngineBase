@@ -345,7 +345,6 @@ namespace OloEngine::Tests
                 if (AcceptFrame(frame, lastFrame))
                     frames.push_back(std::move(frame));
             }
-            EXPECT_EQ(frames.size(), kMeasuredFrames) << pose.Id << " has too few distinct GPU samples";
             return Summarise(frames);
         }
 
@@ -447,6 +446,7 @@ namespace OloEngine::Tests
                 for (const Pose& pose : kPoses)
                 {
                     const Stats s = Measure(pose, centre, closeTarget);
+                    ASSERT_EQ(s.ValidFrames, kMeasuredFrames) << pose.Id << " has too few distinct GPU samples";
                     rows.push_back(Row(arm.Name, repeat, pose, s));
                     if (repeat == 0 && std::string_view(pose.Id) == "close")
                     {
@@ -513,7 +513,11 @@ namespace OloEngine::Tests
                 if (withSet)
                     placeSet();
                 for (const Pose& pose : kPoses)
-                    rows.push_back(Row(withSet ? "SliceSet" : "Control", repeat, pose, Measure(pose, centre, closeTarget)));
+                {
+                    const Stats s = Measure(pose, centre, closeTarget);
+                    ASSERT_EQ(s.ValidFrames, kMeasuredFrames) << pose.Id << " has too few distinct GPU samples";
+                    rows.push_back(Row(withSet ? "SliceSet" : "Control", repeat, pose, s));
+                }
             }
         }
         Clear();
