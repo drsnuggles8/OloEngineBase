@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
 import { buildLockFallback, commandOf, type Deps, appendsToLog, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
-import { FileStore, newToken, ownerState, type RunOptions, type RunResult, takeOver } from '../engine.ts'
+import { FileStore, isStale, newToken, ownerState, type RunOptions, type RunResult, takeOver } from '../engine.ts'
 import { adapterEntries, type HooksFile, mergeHooks, unsafePath } from '../install.mts'
 import { parsePatch } from '../patch.ts'
 
@@ -377,11 +377,12 @@ test('a takeover marker is stale when its taker is gone or its pid reused, never
   mkdirSync(lockDir, { recursive: true })
   writeFileSync(join(lockDir, 'owner'), '999999-stale')
   const marker = `${lockDir}.takeover`
-  // A live taker (this process, its real start time) keeps the marker however long it takes.
+  // A live taker (this process, its real start time) keeps the marker past every short bound.
   mkdirSync(marker)
   writeFileSync(join(marker, 'owner'), newToken())
   const minute = new Date(Date.now() - 60_000)
   utimesSync(marker, minute, minute)
+  // (Only past 15 min, longer than any hook lives, would it be stale regardless.)
   assert.equal(takeOver(lockDir, '999999-stale'), false)
   assert.equal(existsSync(marker), true)
   assert.equal(existsSync(lockDir), true)
@@ -403,6 +404,18 @@ test('a takeover marker is stale when its taker is gone or its pid reused, never
   assert.equal(existsSync(marker), false)
   assert.equal(takeOver(lockDir, '999999-stale'), true)
   assert.equal(existsSync(lockDir), false)
+})
+
+test('isStale: cheapest test first, bounded by how long a hook can live', () => {
+  const dead = `${spawnSync(process.execPath, ['-e', '']).pid}-1700000000000-x`
+  assert.equal(isStale(newToken(), 1_000, 'lock'), false)
+  assert.equal(isStale(newToken(), 16 * 60_000, 'lock'), true) // outlived any hook
+  assert.equal(isStale(dead, 100, 'lock'), true)
+  assert.equal(isStale(undefined, 6_000, 'marker'), true)
+  assert.equal(isStale(undefined, 6_000, 'lock'), false)
+  // A live owner within the bounds is never stale, whatever its age below them.
+  assert.equal(isStale(newToken(), 59_000, 'lock'), false)
+  assert.equal(isStale(newToken(), 5 * 60_000, 'lock'), false)
 })
 
 test("a token names its process: this one is alive, a reused pid is gone", () => {
@@ -818,6 +831,20 @@ test('a run is frozen when a later run names its log by another spelling', async
   writeFileSync(join(top, 'run.log'), PASSED_LOG) // A ran
   await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=B.* > sub/../run.log 2>&1'), tool_use_id: 'b' }, deps)
   assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath, r.captured?.state ?? null]), [[null, 'passed'], [abs(top, 'run.log'), null]])
+})
+
+test("a finished call's never-run test neither poisons the next run nor passes at the gate", async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  // The build fails, so the test behind it never runs and run.log stays missing; the call finishes.
+  const command = 'cmake --build build-cached --target OloEngine-Tests && build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'
+  await preToolUse({ ...bash(top, command), tool_use_id: 'a' }, deps)
+  await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: 'FAILED: build', tool_use_id: 'a' }, deps)
+  // Its record stays (the gate must still see that the test never ran), marked done.
+  const pending = JSON.parse(readFileSync(join(deps.stateDir, 'olo-codex-pending.json'), 'utf8')) as { runs: Record<string, { done?: boolean }> }
+  assert.deepEqual(Object.values(pending.runs).map(p => p.done), [true])
+  // The next run on run.log is recorded normally: nothing is queued.
+  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), tool_use_id: 'b' }, deps)
+  assert.equal(ledgerRuns(deps).at(-1)?.logPath, abs(top, 'run.log'))
 })
 
 test('several unlogged runs in one call do not share its output', async () => {

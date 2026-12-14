@@ -333,11 +333,14 @@ const PRE_ID = '-pre'
 const PRE_RUN = /^(.*-pre)-\d+$/
 const PENDING_MOD = 'olo-codex-pending'
 const PENDING_KEEP_MS = 7 * 24 * 60 * 60 * 1000
+// How long an earlier call's recorded run may still be queued behind its own command: longer than
+// a full build and test run takes, shorter than a day of leftovers.
+const QUEUED_WINDOW_MS = 3 * 60 * 60 * 1000
 
 /** What a log file looked like when its run was recorded, before the run started: null when it did not exist. */
 export type LogState = { mtimeMs: number; size: number } | null
 /** One pipeline recorded at PreToolUse, by its id base. */
-export type PendingRun = { log: string; before: LogState; at: number }
+export type PendingRun = { log: string; before: LogState; at: number; done?: boolean }
 
 function logState(path: string): LogState {
   try {
@@ -480,7 +483,10 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
             // From the pending record, not the ledger: an earlier run already cleared (no log path)
             // may be queued all the same. Any other call's pipeline on this log whose log is still
             // exactly as it was then has not written it yet.
-            shared = Object.entries(pending).some(([base, p]) => !bases.includes(base) && samePath(p.log, run.log) && unchanged(p, logState))
+            const now = deps.now()
+            shared = Object.entries(pending).some(
+              ([base, p]) => !bases.includes(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && samePath(p.log, run.log) && unchanged(p, logState),
+            )
             if (ledger.runs.some(stale)) {
               await $.store.set(key, { ...ledger, runs: ledger.runs.map(r => (stale(r) ? { ...r, logPath: null, captured: NOT_STARTED } : r)) })
             }
@@ -857,6 +863,21 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
   }
 
   const toolUseId = input.tool_use_id ?? `codex-${deps.now()}`
+  if (tool === 'Bash' && input.tool_use_id !== undefined && isLoggedRun(command)) {
+    // The call is over (Codex sends PostToolUse only for a call that finished before yielding), so
+    // none of its logged runs is still queued: marked done, a later run on their logs shares them
+    // with nothing. The records stay: a run whose log is still unchanged never ran (the build
+    // before it failed), and the PR gate must go on seeing that.
+    await attempt('olo-evidence pending record', () =>
+      withMod(deps, PENDING_MOD, cwdOf(input), async $ => {
+        const stored = ((await $.store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
+        const prefix = `${input.tool_use_id}-`
+        if (Object.entries(stored).some(([k, p]) => k.startsWith(prefix) && p.done !== true)) {
+          await $.store.set('runs', Object.fromEntries(Object.entries(stored).map(([k, p]) => [k, k.startsWith(prefix) ? { ...p, done: true } : p])))
+        }
+      }),
+    )
+  }
   if (isMcp) {
     // An olo_* MCP capture or check is a visual record when its result is not an error.
     await attempt('olo-evidence recording', () =>
