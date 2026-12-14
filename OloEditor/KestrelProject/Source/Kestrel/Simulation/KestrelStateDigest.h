@@ -25,7 +25,7 @@ namespace OloEngine
 namespace Kestrel::StateDigest
 {
     inline constexpr std::string_view kScheme = "kestrel-state";
-    inline constexpr u32 kVersion = 20; // Trail authoring (#1742)
+    inline constexpr u32 kVersion = 20; // 18: guest experience (#1746), 20: trail authoring (#1742)
 
     // The digest of the scene's KESTREL state. Reads only; any thread that may
     // read the registry (the game thread, or a marshaled read).

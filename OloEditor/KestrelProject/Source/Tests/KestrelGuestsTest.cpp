@@ -20,8 +20,12 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -117,13 +121,18 @@ namespace Kestrel::Tests
         // A world that starts at 00:00 on Monday 6 January 1958 (in the ski season,
         // late enough for every 1950-65 lift type), with every lift technology
         // researched and the test-only staffing policy.
-        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30)
+        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30, bool withSnow = false)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             // Flat and 8 km square: room for each lift's whole line (#1990).
             auto& ground = terrain.AddComponent<TerrainComponent>();
             ground.m_WorldSizeX = 8192.0f;
             ground.m_WorldSizeZ = 8192.0f;
+            if (withSnow)
+            {
+                terrain.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 800.0f;
+                terrain.AddComponent<KestrelWeatherComponent>();
+            }
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = kTerrainId;
             site.OpeningCapital = 100'000'000;
@@ -275,6 +284,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(guests.ArrivedToday, census.Present + LeftTotal(guests));
             EXPECT_EQ(census.Present, counted.Present);
             EXPECT_EQ(census.Skiing, counted.Skiing);
+            EXPECT_EQ(census.Resting, counted.Resting);
             EXPECT_EQ(census.WithLifts, counted.WithLifts);
             EXPECT_EQ(census.MoodSum, counted.MoodSum);
         }
@@ -302,6 +312,37 @@ namespace Kestrel::Tests
             const auto* book = ledger ? Ledger::FindBook(*ledger, C::kBook) : nullptr;
             EXPECT_NE(book, nullptr);
             return book ? Ledger::Balance(*book, account) : -1;
+        }
+
+        u64 PlaceFood(Scene& scene, std::string_view type, f32 x = 40.0f, f32 z = 10.0f)
+        {
+            auto command = C::BuildingAt(ContentRef::FromId(type), 0, x, z);
+            command.QuotedCost = C::QuotePlacement(scene, command).Cost;
+            Apply(scene, C::kPlace, command);
+            const u64 id = C::Find(scene)->Records.Last().Id;
+            Apply(scene, C::kTest, C::ObjectCommand{ id });
+            return id;
+        }
+
+        // Pin a single visitor so both sides of a service comparison have
+        // identical wants, admission time and budget. All actions run live.
+        G::Guest& OneVisitor(Scene& scene)
+        {
+            auto& guests = G::Ensure(scene);
+            G::Guest visitor;
+            visitor.Id = L::kGuestRiderBit | guests.NextSerial++;
+            visitor.Home = visitor.Where = kHome;
+            visitor.Since = visitor.WakeAt = Clock::Now(scene);
+            visitor.Skill = 350;
+            visitor.Mood = 700;
+            visitor.Patience = 5;
+            visitor.StaminaSeconds = G::Tuning::kStaminaMax;
+            visitor.Budget = 500;
+            guests.Present.Add(visitor);
+            guests.Wakes.Add({ visitor.WakeAt, visitor.Id });
+            ++guests.ArrivedToday;
+            G::Recount(guests);
+            return guests.Present.Last();
         }
 
         // Three lifts serving one rank each: blue (10), red (20), black (30), each
@@ -659,6 +700,13 @@ namespace Kestrel::Tests
         RunUntil(*m_Scene, At(10, 32));
         const auto& guests = GuestsOf(*m_Scene);
         EXPECT_GT(guests.TurnedAwayToday, 0u);
+        const auto queueComplaints = std::ranges::count_if(guests.Present, [](const G::Guest& guest)
+                                                           { return (guest.Day.Complaints & G::ReasonBit(G::Reason::Queue)) != 0; });
+        EXPECT_GT(queueComplaints, 0);
+        EXPECT_TRUE(std::ranges::any_of(guests.Present, [](const G::Guest& guest)
+                                        { return guest.Day.QueueLift == 101; }));
+        EXPECT_EQ(guests.Day.Complaints[static_cast<u32>(G::Reason::Queue)], static_cast<u64>(queueComplaints));
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u64>(G::kView, "QueueComplaints")[0], static_cast<u64>(queueComplaints));
         EXPECT_GT(guests.ReroutedToday, 0u) << "the guests whose lift closed chose another";
         u64 joinedClosed = 0;
         RunSampled(*m_Scene, At(12), [&]
@@ -750,6 +798,341 @@ namespace Kestrel::Tests
         ExpectConserved(*m_Scene);
     }
 
+    TEST_F(KestrelGuests, AnEarlyUnloadPreservesTheQueueComplaint)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        const u64 lift = mountain.Lift(101, 10, 11, "kestrel.lift.rope_tow");
+        mountain.Run(211, 10, kHome, 60, 1);
+        mountain.Run(221, 11, 10, 240, 1);
+        RunUntil(*m_Scene, At(9));
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 10;
+        RunUntil(*m_Scene, At(9, 2));
+        ASSERT_EQ(guest.Act, G::Activity::WithLift);
+        const auto* record = L::FindLift(*L::Find(*m_Scene), 101);
+        ASSERT_NE(record, nullptr);
+        ASSERT_EQ(record->OnLine(), 1u);
+        // Model eleven minutes in the queue before this real boarding.
+        // Closing now cuts more than a minute off the scheduled ride.
+        const u64 arrival = record->Line.Last().Since;
+        ASSERT_GT(arrival, Clock::Now(*m_Scene) + 60);
+        guest.Since = arrival - L::RideSecondsOf(*m_Scene, *record).value() - 11 * 60;
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ lift, 1, 0 });
+        RunUntil(*m_Scene, At(9, 3));
+        EXPECT_EQ(guest.Day.QueueLift, 101u);
+        EXPECT_NE(guest.Day.Complaints & G::ReasonBit(G::Reason::Queue), 0);
+    }
+
+    TEST_F(KestrelGuests, SlowSkierTravelDoesNotWrapToZero)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Run(211, 10, kHome, 3'303'820'997u, 1);
+        RunUntil(*m_Scene, At(9));
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 10;
+        guest.Skill = 0;
+        guest.Leaving = G::Departure::Tired;
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(guest.Act, G::Activity::Skiing);
+        EXPECT_EQ(guest.WakeAt - guest.Since, 1ull << 32);
+    }
+
+    TEST_F(KestrelGuests, LunchKeepsTheSameVisitorLongerAndHappier)
+    {
+        struct Visit
+        {
+            u64 LeftAt;
+            u16 Score;
+        };
+        const auto day = [&](Scene& scene, bool serve)
+        {
+            StartWorld(scene);
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Lift(101, 10, 11, "kestrel.lift.t_bar");
+            mountain.Run(201, kHome, 10, 60, 1);
+            mountain.Run(211, 10, kHome, 60, 1);
+            mountain.Run(221, 11, 10, 240, 1);
+            if (serve)
+            {
+                const u64 restaurant = PlaceFood(scene, "kestrel.building.restaurant");
+                RunUntil(scene, At(8));
+                Apply(scene, C::kOpen, C::ObjectCommand{ restaurant });
+            }
+            RunUntil(scene, At(9));
+            const auto& guest = OneVisitor(scene);
+            while (guest.Act != G::Activity::Departed && Clock::Now(scene) < At(18))
+                RunUntil(scene, Clock::Now(scene) + 60);
+            const auto& guests = GuestsOf(scene);
+            EXPECT_EQ(guest.Act, G::Activity::Departed);
+            EXPECT_EQ(guest.Day.Ate, serve ? 1 : 0);
+            EXPECT_EQ(guests.Day.Meals, serve ? 1u : 0u);
+            EXPECT_EQ(guest.Budget, 500 - guests.Day.FoodRevenue);
+            EXPECT_EQ(Balance(scene, Ledger::Account::FoodAndBeverage), serve ? G::Tuning::kMealPrice : 0);
+            EXPECT_TRUE(Ledger::CheckInvariants(*Ledger::Find(scene)).empty());
+            const bool hungry = (guest.Day.Complaints & G::ReasonBit(G::Reason::Hunger)) != 0;
+            EXPECT_EQ(hungry, !serve);
+            const auto& views = scene.GetGameState().Views;
+            EXPECT_EQ(views.GetColumn<u64>(G::kView, "HungerComplaints")[0], hungry ? 1u : 0u);
+            EXPECT_EQ(views.GetColumn<u32>(G::kView, "Satisfaction")[0], guest.Mood) << "departures stay in the daily score";
+            ExpectConserved(scene);
+            return Visit{ Clock::Now(scene), guest.Mood };
+        };
+        auto second = Scene::Create();
+        second->SetRenderingEnabled(false);
+        second->PinGameContent();
+        const Visit hungry = day(*m_Scene, false);
+        const Visit fed = day(*second, true);
+        EXPECT_LT(hungry.LeftAt, fed.LeftAt);
+        EXPECT_LT(hungry.Score, fed.Score);
+        RecordProperty("no_food", std::format("{} s, {}/1000", hungry.LeftAt, hungry.Score));
+        RecordProperty("restaurant", std::format("{} s, {}/1000", fed.LeftAt, fed.Score));
+    }
+
+    TEST_F(KestrelGuests, OnlyOpenHutsSellAndRepeatedExposureCannotFarmFees)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        RunUntil(*m_Scene, At(9));
+        G::RoutingCache cache;
+        G::RefreshRouting(*m_Scene, cache, At(9));
+        EXPECT_TRUE(cache.Service.IsEmpty()) << "testing is not green";
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ hut, 1, 0 });
+        G::RefreshRouting(*m_Scene, cache, At(9));
+        EXPECT_TRUE(cache.Service.IsEmpty()) << "a closed facility cannot take revenue";
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ hut, 0, 0 });
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Day.Cold = G::Tuning::kChilled;
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(guest.Act, G::Activity::Resting);
+        EXPECT_EQ(guest.Day.Facility, hut);
+        EXPECT_EQ(guest.Day.Cold, 0u);
+        EXPECT_EQ(guest.Budget, 500) << "warming up is free";
+        guest.Day.Hunger = G::Tuning::kLunch;
+        RunUntil(*m_Scene, At(9, 21));
+        ASSERT_EQ(guest.Day.Ate, 1);
+        EXPECT_EQ(guest.Day.Hunger, 0u);
+        EXPECT_EQ(guest.Budget, 500 - G::Tuning::kMealPrice);
+        guest.Day.Cold = G::Tuning::kChilled;
+        guest.Day.Hunger = G::Tuning::kLunch;
+        RunUntil(*m_Scene, At(9, 41));
+        EXPECT_EQ(guest.Day.Cold, 0u);
+        EXPECT_EQ(guest.Budget, 500 - G::Tuning::kMealPrice);
+        EXPECT_EQ(GuestsOf(*m_Scene).Day.Meals, 1u);
+        EXPECT_EQ(GuestsOf(*m_Scene).UnpostedFood, 0);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::FoodAndBeverage), G::Tuning::kMealPrice);
+        EXPECT_TRUE(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)).empty());
+        ExpectConserved(*m_Scene);
+    }
+
+    TEST_F(KestrelGuests, HourlyWeatherAcceleratesColdAndCountsTheGuestOnce)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        RunUntil(*m_Scene, At(9));
+        auto station = m_Scene->CreateEntity("Guest weather");
+        station.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = Weather::kValleyFloorMetres;
+        auto& weather = station.AddComponent<KestrelWeatherComponent>();
+        Weather::OpenDay(*m_Scene, weather, Clock::ConfigOf(*Clock::Find(*m_Scene)), 0);
+        ASSERT_TRUE(weather.Normals);
+        weather.Today.Station.TemperatureC = -30.0f;
+        const auto hour = Weather::AtHour(*m_Scene, glm::vec3{ 0.0f }, 9);
+        ASSERT_TRUE(hour);
+        ASSERT_LT(hour->Weather.TemperatureC, -8.0f);
+        const auto& guest = OneVisitor(*m_Scene);
+        RunUntil(*m_Scene, At(9, 20));
+        EXPECT_GT(guest.Day.Hunger, 0u);
+        EXPECT_GE(guest.Day.Cold, 2 * guest.Day.Hunger);
+        EXPECT_GT(guest.Day.Fatigue, guest.Day.Hunger);
+        EXPECT_NE(guest.Day.Complaints & G::ReasonBit(G::Reason::Weather), 0);
+        EXPECT_EQ(GuestsOf(*m_Scene).Day.Complaints[static_cast<u32>(G::Reason::Weather)], 1u);
+    }
+
+    TEST_F(KestrelGuests, TheSameRollsCrashMoreOftenWithMismatchIceAndSpeed)
+    {
+        const auto count = [](u32 skill, Snow::Quality surface, u32 speed)
+        {
+            u32 crashes = 0;
+            for (u32 roll = 0; roll < G::Tuning::kRiskScale; roll += 10)
+                crashes += G::Crashes(skill, 2, surface, speed, roll) ? 1u : 0u;
+            return crashes;
+        };
+        const u32 control = count(550, Snow::Quality::Packed, 1'000);
+        EXPECT_GT(control, 0u);
+        EXPECT_GT(count(300, Snow::Quality::Packed, 1'000), control);
+        EXPECT_GT(count(550, Snow::Quality::Ice, 1'000), control);
+        EXPECT_GT(count(550, Snow::Quality::Packed, 1'400), control);
+        EXPECT_GT(G::ExposureRate(-10, 10, 1), G::ExposureRate(0, 0, 0));
+    }
+
+    TEST_F(KestrelGuests, ADeadEndHutDoesNotHideTheSafeRestaurant)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(12, 30'000, 10'000);
+        mountain.Run(210, 10, 12, 30, 1);
+        mountain.Run(211, 10, kHome, 60, 1);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 300, 100);
+        const u64 restaurant = PlaceFood(*m_Scene, "kestrel.building.restaurant");
+        RunUntil(*m_Scene, At(9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ restaurant });
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 10;
+        guest.Day.Hunger = G::Tuning::kLunch;
+        RunUntil(*m_Scene, At(9, 3));
+        ASSERT_EQ(guest.Act, G::Activity::Resting);
+        EXPECT_EQ(guest.Day.Facility, restaurant);
+        EXPECT_EQ(guest.Day.Ate, 1);
+    }
+
+    TEST_F(KestrelGuests, LunchAtClosingUsesEachRunsActualTravelTime)
+    {
+        const auto visit = [](Scene& scene, u64 second)
+        {
+            StartWorld(scene);
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Run(210, 11, 10, 303, 1);
+            mountain.Run(211, 10, kHome, 303, 1);
+            const u64 hut = PlaceFood(scene, "kestrel.building.hut");
+            RunUntil(scene, At(15, 56));
+            Apply(scene, C::kOpen, C::ObjectCommand{ hut });
+            auto& guest = OneVisitor(scene);
+            guest.Where = 11;
+            guest.Skill = 0;
+            guest.Day.Hunger = G::Tuning::kLunch;
+            guest.Since = guest.WakeAt = At(15, 56) + second;
+            G::Ensure(scene).Wakes[0].At = guest.WakeAt;
+            RunUntil(scene, At(16, 11));
+            return GuestsOf(scene).Day.Meals;
+        };
+        // At skill zero each leg takes 393 seconds. Applying the factor
+        // once to 606 instead overestimates the journey by one second.
+        EXPECT_EQ(visit(*m_Scene, 53), 1u) << "break finishes at 16:29:59";
+        auto second = Scene::Create();
+        second->SetRenderingEnabled(false);
+        second->PinGameContent();
+        EXPECT_EQ(visit(*second, 54), 0u) << "break would finish at closing";
+    }
+
+    TEST_F(KestrelGuests, ShortConnectorsCannotHideAFasterDirectRunAtClosing)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 40'000, 20'000);
+        mountain.Node(12, 60'000, 30'000);
+        mountain.Run(210, 12, 11, 1, 1);
+        mountain.Run(211, 11, 10, 1, 1);
+        mountain.Run(212, 10, kHome, 1, 1);
+        mountain.Run(213, 12, kHome, 4, 1);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        RunUntil(*m_Scene, At(16, 9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 12;
+        guest.Skill = 1'000;
+        guest.Day.Hunger = G::Tuning::kLunch;
+        guest.Since = guest.WakeAt = At(16, 9) + 57;
+        G::Ensure(*m_Scene).Wakes[0].At = guest.WakeAt;
+        RunUntil(*m_Scene, At(16, 10));
+        // Three nominal seconds still take three. The four-second direct
+        // run takes two for an expert, just in time to eat before closing.
+        EXPECT_EQ(guest.Act, G::Activity::Resting);
+        EXPECT_EQ(guest.Day.Ate, 1u);
+    }
+
+    TEST_F(KestrelGuests, AnIcyDescentRecordsACrashThatPackedSnowAvoids)
+    {
+        const auto descend = [](Scene& scene, Snow::Quality surface)
+        {
+            StartWorld(scene, 60, 8 * 60 + 30, true);
+            Mountain mountain(scene);
+            mountain.Node(10, 40'959, 20'000);
+            mountain.Run(211, 10, kHome, 60, 1);
+            N::CorridorEdit corridor;
+            corridor.Edge = { 211, 10, kHome, 60, 200, 0 };
+            corridor.SampleCount = 2;
+            corridor.Samples[0] = { { 40'959, 20'000 }, 100'000, 3'000 };
+            corridor.Samples[1] = { { 0, 0 }, 80'000, 3'000 };
+            Apply(scene, N::kEditCorridor, corridor);
+            RunUntil(scene, At(9));
+            auto& guest = OneVisitor(scene);
+            guest.Where = 10;
+            guest.Leaving = G::Departure::Closing;
+            // The midpoint at (204.795 m, 100 m) is half a centimetre
+            // short of the next tile. Refine only its tile and vary crust.
+            auto world = Simulation::WorldEntity(scene);
+            if (!world.HasComponent<KestrelSnowpackComponent>())
+            {
+                ADD_FAILURE() << "the georeferenced parcel must have a snow field";
+                return u16{ 0 };
+            }
+            auto& field = world.GetComponent<KestrelSnowpackComponent>().Mountain;
+            constexpr i32 x = 40'959 * Snow::kResolution / (8192 * 200);
+            constexpr i32 z = 100 * Snow::kResolution / 8192;
+            EXPECT_TRUE(field.Refine(x / Snowpack::Grid::kSide + z / Snowpack::Grid::kSide * Snow::kTiles));
+            const i32 cell = field.Grid.Index(x, z);
+            field.Grid[cell].Snow = { .Old = 60'000, .Crust = surface == Snow::Quality::Ice ? 500 : 0 };
+            EXPECT_EQ(Snow::Classify(field.Grid[cell].Snow, field.Wear[cell]), surface);
+            Simulation::Rng(scene, RngDomain::Guests) = KestrelRng::FromSeed(146, 1);
+            RunUntil(scene, At(9, 1));
+            const auto& report = GuestsOf(scene).Day;
+            EXPECT_EQ(report.Crashes, surface == Snow::Quality::Ice ? 1u : 0u);
+            EXPECT_EQ(report.Complaints[static_cast<u32>(G::Reason::Crash)], report.Crashes);
+            EXPECT_EQ(report.Complaints[static_cast<u32>(G::Reason::Run)], report.Crashes);
+            return guest.Mood;
+        };
+        auto second = Scene::Create();
+        second->SetRenderingEnabled(false);
+        second->PinGameContent();
+        const u16 packed = descend(*m_Scene, Snow::Quality::Packed);
+        const u16 ice = descend(*second, Snow::Quality::Ice);
+        EXPECT_LT(ice, packed);
+    }
+
+    TEST_F(KestrelGuests, AnInjuredSkierWithNoMoneyIsRecoveredWithoutACharge)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        RunUntil(*m_Scene, At(9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 10;
+        guest.Budget = 0;
+        guest.Day.Cold = G::Tuning::kChilled;
+        // A direct descent toward the hut needs no route draw. PCG stream
+        // 1, seed 7353 gives this run 369 per million, then zero out of ten.
+        Simulation::Rng(*m_Scene, RngDomain::Guests) = KestrelRng::FromSeed(7353, 1);
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(guest.Act, G::Activity::Skiing);
+        ASSERT_EQ(guest.Day.Injured, 1u);
+        EXPECT_NE(guest.Day.Complaints & G::ReasonBit(G::Reason::Crash), 0);
+        EXPECT_EQ(GuestsOf(*m_Scene).Day.Crashes, 1u);
+        const u64 segment = guest.Where;
+        EXPECT_EQ(segment, 211u);
+        RunUntil(*m_Scene, At(9, 3));
+        EXPECT_EQ(guest.Act, G::Activity::Departed);
+        EXPECT_EQ(guest.Leaving, G::Departure::Injured);
+        EXPECT_EQ(guest.Budget, 0);
+        EXPECT_EQ(GuestsOf(*m_Scene).Occupancy.count(segment), 0u);
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u64>(G::kView, "InjuriesRecoveredToday")[0], 1u);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::OtherRevenue), 0);
+        ExpectConserved(*m_Scene);
+    }
+
     // The day pass posts to the ledger as PassSales, balanced; a pass above a
     // visitor's budget is G-03's no-visit alternative.
     TEST_F(KestrelGuests, DayPassRevenueIsPostedAndAPriceAboveTheBudgetTurnsVisitorsAway)
@@ -762,6 +1145,7 @@ namespace Kestrel::Tests
         const auto& guests = GuestsOf(*m_Scene);
         EXPECT_GT(guests.ArrivedToday, 0u);
         EXPECT_GT(guests.DeclinedToday, 0u) << "some budgets are below 1 500";
+        EXPECT_GT(guests.Day.Complaints[static_cast<u32>(G::Reason::Price)], 0u);
         EXPECT_EQ(guests.RevenueToday, static_cast<i64>(guests.ArrivedToday) * 1'500);
         EXPECT_EQ(Balance(*m_Scene, Ledger::Account::PassSales), guests.RevenueToday);
         EXPECT_EQ(guests.UnpostedRevenue, 0);
@@ -795,8 +1179,12 @@ namespace Kestrel::Tests
     {
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        RunUntil(*m_Scene, At(8));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         Arrivals(*m_Scene, 800);
-        RunUntil(*m_Scene, At(11, 17));
+        RunUntil(*m_Scene, At(13, 17));
+        ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).Resting, 0u);
         const auto census = G::CensusOf(GuestsOf(*m_Scene));
         ASSERT_GT(census.Skiing, 0u);
         ASSERT_GT(census.WithLifts, 0u);
@@ -846,6 +1234,7 @@ namespace Kestrel::Tests
         ASSERT_NE(info, nullptr);
         KestrelGuestsComponent guests;
         guests.NextSerial = 3;
+        guests.ArrivedToday = 2;
         guests.Sources.Add({ kHome, 500, 30, 40, 7 });
         G::Guest skier;
         skier.Id = L::kGuestRiderBit | 1;
@@ -887,8 +1276,8 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 1u) << "the format version leads the block";
-        for (const u32 other : { 0u, 2u })
+        ASSERT_EQ(savedVersion, 2u) << "the format version leads the block";
+        for (const u32 other : { 0u, 1u, 3u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -909,6 +1298,18 @@ namespace Kestrel::Tests
             EXPECT_TRUE(reader.IsError()) << what;
             EXPECT_TRUE(loaded.Present.IsEmpty()) << what;
         };
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Day.DepartedMood = 1; }, "departed score without a departure");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Day.Complaints[0] = 1; }, "queue complaint without a complainant");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Day.Ate = 1; }, "a meal absent from the report");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Day.Ate = 2; }, "a meal flag other than 0 or 1");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[1].Day.Injured = 1; }, "a pending run recovery on a lift");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Day.FoodRevenue = 1; }, "food revenue without meals");
         refused([](KestrelGuestsComponent& broken)
                 { std::swap(broken.Present[0], broken.Present[1]); }, "guests out of ID order");
         refused([](KestrelGuestsComponent& broken)
@@ -967,7 +1368,7 @@ namespace Kestrel::Tests
         ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u);
         const auto before = StateDigest::ComputeParts(*m_Scene);
         auto& guests = *const_cast<KestrelGuestsComponent*>(G::Find(*m_Scene));
-        guests.Present[0].Variety ^= 1;
+        guests.Present[0].Day.Hunger ^= 1;
         const auto after = StateDigest::ComputeParts(*m_Scene);
         ASSERT_EQ(before.size(), after.size());
         std::vector<std::string> changed;

@@ -2,6 +2,10 @@
 
 Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates.
 
+The [day visitor simulation](guests.md) implements route choice (#1745), breaks at constructed
+facilities, run accidents, abstract recovery and reasoned satisfaction (#1746). The tuning and
+player experience still need human validation.
+
 ## Design contract
 
 A skier is an autonomous inspectable individual with skill, preferences, needs, itinerary and group relationships. Day visitors and holiday groups have different requirements. A good network serves different abilities and allows safe returns before closing, not just maximum nominal piste length.

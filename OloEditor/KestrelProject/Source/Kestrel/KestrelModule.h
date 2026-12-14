@@ -28,5 +28,7 @@ namespace Kestrel
     // 3: guests 1 (#1745).
     // 4: snowpack 1 (#1737).
     // 5: snowpack 2 (sector flux history for #1738 and #1739).
+    // 6: guest needs, incidents and satisfaction (#1746).
+    // 8: named trail design and redo (#1742).
     inline constexpr u32 kSaveVersion = 8;
 } // namespace Kestrel

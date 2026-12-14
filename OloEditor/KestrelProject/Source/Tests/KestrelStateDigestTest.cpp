@@ -95,18 +95,25 @@ namespace Kestrel::Tests
             }
             hasher.BeginSection("Kestrel.Construction");
             hasher.WriteBool(false); // The reference scenes have no construction site.
-            // Version 14: the guests (#1745), the default record in these scenes:
+            // Version 15: the guests (#1745), the default record in these scenes:
             // the placeholder day-pass price, the first serial, nothing today, no
             // arrival source and no guest.
             hasher.BeginSection("Kestrel.Guests");
             hasher.WriteI64(500);
             hasher.WriteU64(1);
             hasher.WriteI64(0);
-            for (int count = 0; count < 2 + 6 + 5; ++count)
+            for (int count = 0; count < 2 + 7 + 5; ++count)
                 hasher.WriteU64(0);
             hasher.WriteI64(0);
             hasher.WriteU32(0);
             hasher.WriteU64(0); // recovered overnight
+            hasher.WriteI64(0); // unposted food
+            hasher.WriteU64(0); // departed mood
+            hasher.WriteU64(0); // crashes
+            hasher.WriteU64(0); // meals
+            hasher.WriteI64(0); // food revenue
+            for (int reason = 0; reason < 9; ++reason)
+                hasher.WriteU64(0);
             hasher.WriteU64(0);
             hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Ledger");
@@ -292,7 +299,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v20@19c07af8d8e66d20:94a269a1c6e6de20");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v20@3f8a805350d23c69:a1c638754c772fa8");
         RecordProperty("canonical_digest", golden.ToString());
     }
 
