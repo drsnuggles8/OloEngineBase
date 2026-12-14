@@ -42,6 +42,15 @@ namespace OloEngine
         ImGui::End();
     }
 
+    std::vector<u8> SaveGamePanel::CaptureThumbnail() const
+    {
+        if (!m_IncludeThumbnail || !m_ViewportTarget)
+            return {};
+        if (const auto target = m_ViewportTarget())
+            return ThumbnailCapture::CaptureViewport(target);
+        return {};
+    }
+
     void SaveGamePanel::DrawSaveSection()
     {
         ImGui::InputText("Save Name", m_NewSaveName, kMaxSaveNameLength);
@@ -61,13 +70,7 @@ namespace OloEngine
             }
             else if (m_Scene)
             {
-                std::vector<u8> thumbnail;
-                if (m_IncludeThumbnail && m_Framebuffer)
-                {
-                    thumbnail = ThumbnailCapture::CaptureViewport(m_Framebuffer);
-                }
-
-                auto result = SaveGameManager::Save(*m_Scene, m_NewSaveName, m_NewSaveName, thumbnail);
+                auto result = SaveGameManager::Save(*m_Scene, m_NewSaveName, m_NewSaveName, CaptureThumbnail());
                 if (result == SaveLoadResult::Success || result == SaveLoadResult::Pending)
                 {
                     m_StatusMessage = "Saving: " + std::string(m_NewSaveName);
@@ -265,13 +268,7 @@ namespace OloEngine
     {
         if (m_Scene)
         {
-            std::vector<u8> thumbnail;
-            if (m_IncludeThumbnail && m_Framebuffer)
-            {
-                thumbnail = ThumbnailCapture::CaptureViewport(m_Framebuffer);
-            }
-
-            auto result = SaveGameManager::QuickSave(*m_Scene, thumbnail);
+            auto result = SaveGameManager::QuickSave(*m_Scene, CaptureThumbnail());
             if (result == SaveLoadResult::Success || result == SaveLoadResult::Pending)
             {
                 m_StatusMessage = "Quick Save in progress";

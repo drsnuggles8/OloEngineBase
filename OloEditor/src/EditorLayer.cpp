@@ -377,6 +377,23 @@ namespace OloEngine
         }
     } // namespace
 
+    Ref<Framebuffer> EditorLayer::ResolveViewportCaptureTarget() const
+    {
+        if (!m_Is3DMode)
+            return m_Framebuffer;
+
+        // Match UI_Viewport, including the accessibility stage after UI
+        // composition. In 3D the 2D framebuffer can be entirely unwritten.
+        // Resolve at capture time because the graph can resize during Play.
+        for (const auto name : { ResourceNames::ColorBlindColor, ResourceNames::UIComposite, ResourceNames::SceneColor })
+        {
+            if (auto target = Renderer3D::ResolveFrameGraphFramebuffer(name))
+                return target;
+        }
+        OLO_CORE_ERROR("No 3D viewport target is available for capture");
+        return nullptr;
+    }
+
     void EditorLayer::OnAttach()
     {
         OLO_PROFILE_FUNCTION();
@@ -529,24 +546,7 @@ namespace OloEngine
             { return m_SceneState == SceneState::Play; };
             mcpContext.CaptureViewportPng = [this](int maxWidth, MCP::McpCaptureRegion region) -> std::vector<u8>
             {
-                // Capture what the viewport actually displays (see UI_Viewport): in 3D
-                // mode that's the UICompositePass output (fallback SceneColor), not
-                // m_Framebuffer, which would otherwise yield a stale/blank image.
-                Ref<Framebuffer> target = m_Framebuffer;
-                if (m_Is3DMode)
-                {
-                    // ColorBlindColor first (issue #458): the accessibility stage runs
-                    // AFTER UICompositePass, so resolving UIComposite here would hand
-                    // back the pre-adaptation image and an MCP screenshot would show a
-                    // frame the player never sees.
-                    if (auto cb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::ColorBlindColor); cb)
-                        target = cb;
-                    else if (auto ui = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite); ui)
-                        target = ui;
-                    else if (auto scene = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor); scene)
-                        target = scene;
-                }
-                return CaptureFramebufferPng(target, maxWidth, region);
+                return CaptureFramebufferPng(ResolveViewportCaptureTarget(), maxWidth, region);
             };
 
             // Tier-0 camera / viewport control (#316). Editor-only inspection
@@ -1797,8 +1797,8 @@ namespace OloEngine
         // resize still captured black, 6 were clean), so wait out a conservative
         // window.
         //
-        // ONE definition, two consumers (the IsCaptureUnready context hook and the
-        // liveness snapshot). They must agree by construction: a capture tool that
+        // The MCP capture hook, liveness snapshot and save thumbnails share
+        // this check. They must agree by construction: a capture tool that
         // waits on one rule while the liveness block reports the other would send a
         // reader hunting a contradiction that is purely an artifact of the split.
         constexpr u64 kResizeSettleFrames = 6;
@@ -5344,7 +5344,14 @@ namespace OloEngine
         // so its edits stay recorded.)
         m_PostProcessSettingsPanel.SetCommandHistory(nullptr);
         m_RendererSettingsPanel.SetCommandHistory(nullptr);
-        m_SaveGamePanel.SetContext(m_ActiveScene, m_Framebuffer);
+        m_SaveGamePanel.SetContext(m_ActiveScene, [this]() -> Ref<Framebuffer>
+                                   {
+            if (IsViewportCaptureUnready())
+            {
+                OLO_CORE_WARN("Saving without a thumbnail while the viewport is throttled or settling after resize");
+                return nullptr;
+            }
+            return ResolveViewportCaptureTarget(); });
 
         // Register the Play scene with networking so an editor session participates
         // in the same server-authoritative loop as OloRuntime and OloServer. This
