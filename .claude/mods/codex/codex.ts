@@ -14,6 +14,7 @@
 //   turn with that reason as the prompt.
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -227,18 +228,37 @@ export function buildLockFallback(command: string): string | undefined {
 export type LoggedRun = { pipeline: string; log: string }
 
 /**
+ * A redirect target as the file it names: a Git Bash drive path (`/c/x`), `~` and environment
+ * variables (`$env:TEMP`, `$HOME`, `${HOME}`, `%TEMP%`) expanded, and a relative path resolved
+ * against the call's directory. Undefined when a variable is not set: the file is then unknown.
+ */
+export function logFile(target: string, cwd: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  let t = target.replace(/^\/([A-Za-z])\//, (_, drive: string) => `${drive.toUpperCase()}:/`).replace(/^~(?=[\\/]|$)/, homedir())
+  let unset = false
+  t = t.replace(/\$env:(\w+)|\$\{(\w+)\}|\$(\w+)|%(\w+)%/gi, (whole, a?: string, b?: string, c?: string, d?: string) => {
+    const value = env[a ?? b ?? c ?? d ?? '']
+    if (value === undefined) {
+      unset = true
+      return whole
+    }
+    return value
+  })
+  if (unset) {
+    return undefined
+  }
+  return (/^(?:[A-Za-z]:)?[\\/]/.test(t) ? t : resolve(cwd, t)).replace(/\\/g, '/')
+}
+
+/**
  * The command's pipelines that start a build or test run and send its output to a log file. The
- * log is resolved against the call's directory here, once, and the recorded text names it
- * absolutely: a later call from another directory must find the same file.
+ * log is resolved here, once, and the recorded text names it absolutely: a later call from another
+ * directory must find the same file.
  */
 export function loggedRuns(command: string, cwd: string): LoggedRun[] {
   return pipelines(command).flatMap(p => {
     const target = parseInvocations(p).length > 0 ? redirectTarget(p) : null
-    if (target === null) {
-      return []
-    }
-    const log = (/^(?:[A-Za-z]:)?[\\/]/.test(target) ? target : resolve(cwd, target)).replace(/\\/g, '/')
-    return [{ pipeline: withTarget(p, target, log), log }]
+    const log = target === null ? undefined : logFile(target, cwd)
+    return target === null || log === undefined ? [] : [{ pipeline: withTarget(p, target, log), log }]
   })
 }
 
@@ -255,8 +275,9 @@ export function isLoggedRun(command: string): boolean {
 }
 
 /** The build and test pipelines that are not logged: PostToolUse records them from the call's output. */
-export function unloggedRuns(command: string): string[] {
-  return pipelines(command).filter(p => parseInvocations(p).length > 0 && redirectTarget(p) === null)
+export function unloggedRuns(command: string, cwd: string): string[] {
+  const logged = new Set(loggedRuns(command, cwd).map(r => r.pipeline))
+  return pipelines(command).filter(p => parseInvocations(p).length > 0 && !loggedRuns(p, cwd).some(r => logged.has(r.pipeline)))
 }
 
 /** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
@@ -272,14 +293,15 @@ function pipelines(command: string): string[] {
   return out
 }
 
-/** The id suffix of a run recorded at PreToolUse (`afterCall` appends `-<index>`). */
+/** The id suffix of a pipeline recorded at PreToolUse; its runs are `<base>-0`, `<base>-1`, ... */
 const PRE_ID = '-pre'
-const PRE_RECORDED = /-pre-\d+$/
+const PRE_RUN = /^(.*-pre)-\d+$/
 const PENDING_MOD = 'olo-codex-pending'
 const PENDING_KEEP_MS = 7 * 24 * 60 * 60 * 1000
 
 /** What a log file looked like when its run was recorded, before the run started: null when it did not exist. */
 export type LogState = { mtimeMs: number; size: number } | null
+/** One pipeline recorded at PreToolUse, by its id base. */
 export type PendingRun = { log: string; before: LogState; at: number }
 
 function logState(path: string): LogState {
@@ -291,96 +313,121 @@ function logState(path: string): LogState {
   }
 }
 
+/** A run recorded at PreToolUse whose log is exactly as it was then (same mtime and size): it has not run. */
+function notStarted(runId: string, pending: Readonly<Record<string, PendingRun>>, stateOf: (path: string) => LogState): boolean {
+  const base = PRE_RUN.exec(runId)?.[1]
+  const p = base === undefined ? undefined : pending[base]
+  if (p === undefined || p.before === null) {
+    return false
+  }
+  const now = stateOf(p.log)
+  return now !== null && now.mtimeMs === p.before.mtimeMs && now.size === p.before.size
+}
+
+const NOT_STARTED = { state: 'unknown' as const, detail: 'its log is unchanged since the run was recorded: it has not run yet, or never ran', failed: [], ran: 0, skipped: 0 }
+
 /**
- * A run recorded at PreToolUse whose log is exactly as it was then (same mtime and size) has not
- * started: a later guard, the sandbox or an approval prompt stopped it, or it is still in an
- * earlier statement of its command. It must not be judged from the older run that log still holds,
- * so the copy the PR gate reads shows it as unknown. A log that is gone is left to the gate, which
- * finds that run unknown anyway; a run with no pending record is left as it is.
+ * The ledger with every pre-recorded run that has not started shown as unknown: a later guard, the
+ * sandbox or an approval prompt stopped it, or it waits behind an earlier statement of its command.
+ * Such a run must not be judged from the older run its log still holds. A log that is gone is left
+ * to the gate, which finds that run unknown anyway; a run recorded after it ran is never touched.
  */
 export function hideUnstartedRuns(ledger: EvidenceLedger, pending: Readonly<Record<string, PendingRun>>, stateOf: (path: string) => LogState): EvidenceLedger {
-  return {
-    ...ledger,
-    runs: ledger.runs.map(run => {
-      const p = PRE_RECORDED.test(run.id) ? pending[run.id] : undefined
-      if (p === undefined) {
-        return run
-      }
-      const now = stateOf(p.log)
-      const unchanged = now !== null && p.before !== null && now.mtimeMs === p.before.mtimeMs && now.size === p.before.size
-      if (!unchanged) {
-        return run
-      }
-      return {
-        ...run,
-        logPath: null,
-        captured: { state: 'unknown', detail: 'its log is unchanged since the run was recorded: it has not run yet, or never ran', failed: [], ran: 0, skipped: 0 },
-      }
-    }),
+  return { ...ledger, runs: ledger.runs.map(run => (notStarted(run.id, pending, stateOf) ? { ...run, logPath: null, captured: NOT_STARTED } : run)) }
+}
+
+async function readPending(deps: Deps): Promise<Record<string, PendingRun>> {
+  const store = storeFor(deps, PENDING_MOD)
+  try {
+    return ((await store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
+  } finally {
+    store.release()
   }
 }
 
-/**
- * Runs the PR gate on a copy of this branch's ledger in which unstarted runs show as unknown, then
- * puts those runs back as they were: a run still in progress keeps its log, and a later gate judges
- * it from what the log then says.
- */
-async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, command: string): Promise<string | undefined> {
+async function currentLedgerKey(deps: Deps, cwd: string): Promise<string | undefined> {
   const [top, branch] = await Promise.all([
     gitTop(deps, cwd),
     deps.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], { cwd, timeoutMs: 5000 }).then(r => (r.exitCode === 0 ? r.stdout.trim() : undefined)),
   ])
-  const key = top !== undefined && branch !== undefined && branch.length > 0 ? ledgerKey(top, branch) : undefined
-  const original = key === undefined ? undefined : ((await $.store.get(key)) as EvidenceLedger | undefined)
-  let hidden = new Map<string, EvidenceLedger['runs'][number]>()
-  if (key !== undefined && original !== undefined && Array.isArray(original.runs)) {
-    const pendingStore = storeFor(deps, PENDING_MOD)
-    let pending: Record<string, PendingRun>
-    try {
-      pending = ((await pendingStore.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
-    } finally {
-      pendingStore.release()
-    }
-    const shown = hideUnstartedRuns(original, pending, logState)
-    hidden = new Map(original.runs.filter((run, i) => shown.runs[i] !== run).map(run => [run.id, run]))
-    if (hidden.size > 0) {
-      await $.store.set(key, shown)
-    }
-  }
-  try {
-    return await beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE)
-  } finally {
-    if (key !== undefined && hidden.size > 0) {
-      const current = (await $.store.get(key)) as EvidenceLedger
-      await $.store.set(key, { ...current, runs: current.runs.map(run => hidden.get(run.id) ?? run) })
-    }
-  }
+  return top !== undefined && branch !== undefined && branch.length > 0 ? ledgerKey(top, branch) : undefined
 }
 
-/** Records each logged pipeline before it runs, with its log's state now, so the gate can tell later whether it ran. */
+/**
+ * Runs the PR gate on a view of this branch's ledger in which unstarted runs show as unknown. The
+ * view lives only in the `$` handed to the gate: nothing hidden is ever written, so a run still in
+ * progress keeps its log even if this hook is killed, and a later gate judges it from what the log
+ * then says.
+ */
+async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, command: string): Promise<{ refusal?: string; note?: string }> {
+  const key = await currentLedgerKey(deps, cwd)
+  const original = key === undefined ? undefined : ((await $.store.get(key)) as EvidenceLedger | undefined)
+  if (key === undefined || original === undefined || !Array.isArray(original.runs)) {
+    return { refusal: await beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE) }
+  }
+  let pending: Record<string, PendingRun>
+  try {
+    pending = await readPending(deps)
+  } catch (error) {
+    const refusal = await beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE)
+    return { refusal, note: `olo codex adapter: could not read which runs have not started (${String(error)}); the PR gate judged every logged run from its log.` }
+  }
+  const shown = hideUnstartedRuns(original, pending, logState)
+  const hidden = new Map(original.runs.filter((run, i) => shown.runs[i] !== run).map(run => [run.id, run]))
+  const view: Engine = {
+    ...$,
+    store: {
+      get: async k => (k === key ? shown : $.store.get(k)),
+      // A write the gate makes goes to the real ledger, with the hidden runs as they really are.
+      set: async (k, v) => $.store.set(k, k === key ? { ...(v as EvidenceLedger), runs: (v as EvidenceLedger).runs.map(run => hidden.get(run.id) ?? run) } : v),
+    },
+  }
+  return { refusal: await beforeCall(view as never, command, CODEX_EVIDENCE_SCOPE) }
+}
+
+/**
+ * Records each logged pipeline before it runs. Its log's state goes to the pending store first, so
+ * no run is ever recorded without it. Before a new run is about to overwrite a log, an earlier run
+ * still waiting on that same unchanged log never ran: it is recorded as unknown, so freezing the
+ * log cannot hand it the older run's result. Then the log is frozen for the runs it does back.
+ */
 async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRun[], toolUseId: string): Promise<void> {
-  const pending: Record<string, PendingRun> = {}
+  const bases = runs.map((_, i) => `${toolUseId}-${i}${PRE_ID}`)
+  await withMod(deps, PENDING_MOD, cwd, async $ => {
+    const now = deps.now()
+    const stored = ((await $.store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
+    const kept = Object.fromEntries(Object.entries(stored).filter(([, p]) => now - p.at < PENDING_KEEP_MS))
+    const added = Object.fromEntries(runs.map((run, i) => [bases[i], { log: run.log, before: logState(run.log), at: now }]))
+    await $.store.set('runs', { ...kept, ...added })
+  })
+  const pending = await readPending(deps)
+  const key = await currentLedgerKey(deps, cwd)
   await withMod(
     deps,
     'olo-evidence',
     cwd,
     async $ => {
       for (const [i, run] of runs.entries()) {
+        if (key !== undefined) {
+          const ledger = (await $.store.get(key)) as EvidenceLedger | undefined
+          if (ledger !== undefined && Array.isArray(ledger.runs)) {
+            const mine = new Set(bases)
+            const stale = (id: string) => {
+              const base = PRE_RUN.exec(id)?.[1]
+              return base !== undefined && !mine.has(base) && pending[base]?.log === run.log && notStarted(id, pending, logState)
+            }
+            if (ledger.runs.some(r => stale(r.id))) {
+              await $.store.set(key, { ...ledger, runs: ledger.runs.map(r => (stale(r.id) ? { ...r, logPath: null, captured: NOT_STARTED } : r)) })
+            }
+          }
+        }
         // The log this run will write: earlier runs judged from it keep what it says now.
         await beforeCall($ as never, run.pipeline, CODEX_EVIDENCE_SCOPE)
-        const base = `${toolUseId}-${i}${PRE_ID}`
-        pending[`${base}-0`] = { log: run.log, before: logState(run.log), at: deps.now() }
-        await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: base }, { text: '', isError: true })
+        await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: bases[i] ?? toolUseId }, { text: '', isError: true })
       }
     },
     { eager: true },
   )
-  await withMod(deps, PENDING_MOD, cwd, async $ => {
-    const now = deps.now()
-    const stored = ((await $.store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
-    const kept = Object.fromEntries(Object.entries(stored).filter(([, p]) => now - p.at < PENDING_KEEP_MS))
-    await $.store.set('runs', { ...kept, ...pending })
-  })
 }
 
 /** Codex fires no hook for its image viewer (`view_image`), so olo-evidence cannot see a PNG it looked at. */
@@ -449,15 +496,27 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
         deps,
         'olo-evidence',
         cwd,
-        $ => (prStatement(command) !== undefined ? gateWithUnstartedHidden($, deps, cwd, command) : beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE)),
+        async ($): Promise<{ refusal?: string; note?: string }> =>
+          prStatement(command) !== undefined ? gateWithUnstartedHidden($, deps, cwd, command) : { refusal: await beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE) },
         { eager: true },
       )
-      if (refusal !== undefined) {
-        denials.push(refusal)
+      if (refusal.refusal !== undefined) {
+        denials.push(refusal.refusal)
+      }
+      if (refusal.note !== undefined) {
+        notes.push(refusal.note)
       }
     } catch (error) {
-      // Fails open, as in Claude Code, but says so.
-      notes.push(`olo codex adapter: olo-evidence's PR gate could not run (${String(error)}).`)
+      if (prStatement(command) !== undefined) {
+        // No PR without a record that can be read: the gate fails closed here.
+        denials.push(
+          `olo-evidence refused this: its record could not be read (${String(error)}). A PR is opened only against a readable record: ` +
+            `fix or move the file named above (under ${deps.stateDir}), or wait for the hook holding its lock, then retry.`,
+        )
+      } else {
+        // Anything else fails open, as in Claude Code, but says so.
+        notes.push(`olo codex adapter: olo-evidence's PR gate could not run (${String(error)}).`)
+      }
     }
   }
 
@@ -699,7 +758,7 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
     // keeps a failed capture script from counting as a visual check (it gates nothing else).
     // Builds and test runs are judged from their output and logs, as in Claude Code. A logged run
     // was recorded at PreToolUse already.
-    const runs = unloggedRuns(command)
+    const runs = unloggedRuns(command, cwdOf(input))
     if (runs.length > 0) {
       await attempt('olo-evidence recording', () =>
         withMod(

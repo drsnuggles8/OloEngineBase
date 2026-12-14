@@ -9,13 +9,13 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
-import { buildLockFallback, commandOf, type Deps, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
+import { buildLockFallback, commandOf, type Deps, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
 import { FileStore, type RunOptions, type RunResult, takeOver } from '../engine.ts'
 import { adapterEntries, type HooksFile, mergeHooks, unsafePath } from '../install.mts'
 import { parsePatch } from '../patch.ts'
@@ -549,15 +549,60 @@ test('a logged run whose log is unchanged has not run: unknown at the gate, judg
 test('hideUnstartedRuns: only a pre-recorded run whose log is exactly as it was', () => {
   const run = { id: 't1-0-pre-0', at: 10_000, kind: 'test' as const, command: 'x', config: 'Debug', scope: 'X.*', logPath: 'C:/r/run.log', captured: null }
   const before = { mtimeMs: 5_000, size: 10 }
-  const pending = { 't1-0-pre-0': { log: 'C:/r/run.log', before, at: 10_000 } }
+  const pending = { 't1-0-pre': { log: 'C:/r/run.log', before, at: 10_000 } }
   assert.equal(hideUnstartedRuns({ runs: [run], visuals: [] }, pending, () => before).runs[0]?.captured?.state, 'unknown')
   // Written since (even within a second of the record): judged from the log.
   assert.equal(hideUnstartedRuns({ runs: [run], visuals: [] }, pending, () => ({ mtimeMs: 10_500, size: 10 })).runs[0], run)
   // A log that did not exist before and does now: written.
-  assert.equal(hideUnstartedRuns({ runs: [run], visuals: [] }, { 't1-0-pre-0': { ...pending['t1-0-pre-0'], before: null } }, () => before).runs[0], run)
+  assert.equal(hideUnstartedRuns({ runs: [run], visuals: [] }, { 't1-0-pre': { ...pending['t1-0-pre'], before: null } }, () => before).runs[0], run)
+  // Every run of one recorded pipeline (a build-lock wrapper holds a build and a test) is covered.
+  const second = { ...run, id: 't1-0-pre-1', kind: 'build' as const }
+  assert.deepEqual(hideUnstartedRuns({ runs: [run, second], visuals: [] }, pending, () => before).runs.map(r => r.captured?.state), ['unknown', 'unknown'])
   // A run recorded after it ran has no pending record: never touched.
   const after = { ...run, id: 't2-0' }
   assert.equal(hideUnstartedRuns({ runs: [after], visuals: [] }, pending, () => before).runs[0], after)
+})
+
+test('an unstarted run on a log another run is about to overwrite is recorded as unknown, never frozen with the older result', async () => {
+  const { top, deps } = setup()
+  const log = join(top, 'run.log')
+  const run = (filter: string, id: string) => preToolUse({ ...bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=${filter} > run.log 2>&1`), tool_use_id: id }, deps)
+  await run('A.*', 'a')
+  writeFileSync(log, PASSED_LOG) // A ran and passed
+  await run('B.*', 'b') // B is recorded, then never runs: run.log still holds A's pass
+  await run('C.*', 'c') // C is about to overwrite run.log
+  const states = ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null])
+  assert.deepEqual(states, [[true, 'passed'], [true, 'unknown'], [false, null]])
+})
+
+test('the gate writes nothing it hid: the stored ledger is byte-identical after it', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  const log = join(top, 'run.log')
+  writeFileSync(log, PASSED_LOG)
+  await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests && build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)
+  const file = join(deps.stateDir, 'olo-evidence.json')
+  const before = readFileSync(file, 'utf8')
+  assert.notEqual(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)), undefined)
+  assert.equal(readFileSync(file, 'utf8'), before)
+})
+
+test('gh pr create fails closed when the evidence record cannot be read', async () => {
+  const { top, deps } = setup()
+  mkdirSync(deps.stateDir, { recursive: true })
+  writeFileSync(join(deps.stateDir, 'olo-evidence.json'), '{ not json')
+  assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)) ?? '', /its record could not be read/)
+  // Other commands are not held up by it, but are told.
+  assert.match(contextOf(await preToolUse(bash(top, 'git status'), deps)) ?? '', /PR gate could not run/)
+})
+
+test('a log path names its file: Git Bash drives, ~ and environment variables expanded', () => {
+  const env = { TEMP: 'C:/T', HOME: 'C:/H' }
+  assert.equal(logFile('/c/x/run.log', '/w', env), 'C:/x/run.log')
+  assert.equal(logFile('$env:TEMP\\run.log', '/w', env), 'C:/T/run.log')
+  assert.equal(logFile('%TEMP%/run.log', '/w', env), 'C:/T/run.log')
+  assert.equal(logFile('${HOME}/run.log', '/w', env), 'C:/H/run.log')
+  assert.equal(logFile('$NOPE/run.log', '/w', env), undefined)
+  assert.equal(logFile('~/run.log', '/w', env), `${homedir().replace(/\\/g, '/')}/run.log`)
 })
 
 test("the gate reads only this checkout's and branch's ledger and stores nothing in another", async () => {
