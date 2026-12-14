@@ -87,8 +87,10 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   long run that is not redirected is not recorded at all, and several unlogged runs in one call cannot share its output,
   so each stays unknown: log them. Give runs that may overlap their own log files: when two calls
   share one log, an earlier run the new one overwrites or appends after may be marked unknown, and
-  so may the new one while the earlier one could still write that log; each then needs re-running, because the adapter prefers a needless re-run to crediting a run with another
-  run's result.
+  so may the new one while the earlier one could still write that log. Each then needs re-running:
+  the adapter prefers a needless re-run to crediting a run with another run's result. It can only
+  tell a run that never started; a queued or still-running one looks finished to it, so two runs
+  writing one log at the same time can still be mixed up.
 - **Failures are reported, not hidden.** An adapter that cannot load says so in the hook's
   context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and
   `olo-evidence` fail open as in Claude Code, but the context names what did not run.

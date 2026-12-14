@@ -876,8 +876,11 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
             // such as a build-lock wrapper's build and test): a failure in one would mark them all,
             // and a run the shell skipped would take the other's pass. Each then stays unknown and
             // the PR gate asks for it to be re-run (or logged); a lone run keeps the whole output.
-            // Count every run in the call, logged ones too: a `tee` sends a logged run's output here.
-            const own = parseInvocations(command).length === 1 ? text : ''
+            // Count every run whose output reaches the response: the unlogged ones, and a logged one
+            // that tees its output (`| tee`, `Tee-Object`). One redirected only to a file adds none.
+            const teed = pipelines(command).filter(p => /\|\s*(?:tee|Tee-Object)\b/i.test(p) && redirectTarget(p) !== null)
+            const reaching = [...runs, ...teed].reduce((n, p) => n + parseInvocations(p).length, 0)
+            const own = reaching === 1 ? text : ''
             for (const [i, pipeline] of runs.entries()) {
               await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text: own, isError: true })
             }

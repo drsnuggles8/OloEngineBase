@@ -773,6 +773,10 @@ test('an unlogged run beside a logged one does not take the logged run\'s output
   const command = 'OloEngine-Tests.exe --gtest_filter=A.* | tee a.log || OloEngine-Tests.exe --gtest_filter=B.*'
   await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
   assert.deepEqual(ledgerRuns(deps).map(r => r.captured), [null])
+  // A build redirected only to a file sends nothing here: the test keeps the whole output.
+  const { top: top2, deps: deps2 } = setup()
+  await postToolUse({ ...bash(top2, 'cmake --build build-cached --target OloEngine-Tests > build.log 2>&1 ; OloEngine-Tests.exe --gtest_filter=X.*'), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps2)
+  assert.equal(ledgerRuns(deps2).at(-1)?.captured?.state, 'passed')
 })
 
 test('a run recorded on a log an earlier call may still be writing is unknown too', async () => {
