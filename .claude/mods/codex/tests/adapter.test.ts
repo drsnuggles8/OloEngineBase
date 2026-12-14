@@ -15,7 +15,7 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
-import { buildLockFallback, commandOf, type Deps, appendsToLog, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
+import { backgrounds, buildLockFallback, commandOf, type Deps, appendsToLog, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
 import { FileStore, isStale, newToken, ownerState, type RunOptions, type RunResult, takeOver } from '../engine.ts'
 import { adapterEntries, type HooksFile, mergeHooks, unsafePath } from '../install.mts'
 import { parsePatch } from '../patch.ts'
@@ -416,6 +416,10 @@ test('isStale: cheapest test first, bounded by how long a hook can live', () => 
   // A live owner within the bounds is never stale, whatever its age below them.
   assert.equal(isStale(newToken(), 59_000, 'lock'), false)
   assert.equal(isStale(newToken(), 5 * 60_000, 'lock'), false)
+  // A reused pid is caught once a lock is over 2 s old, well inside the 20 s wait.
+  const reused = `${process.pid}-${Math.round(Date.now() - process.uptime() * 1000) - 3_600_000}-r`
+  assert.equal(isStale(reused, 1_000, 'lock'), false)
+  assert.equal(isStale(reused, 3_000, 'lock'), true)
 })
 
 test("a token names its process: this one is alive, a reused pid is gone", () => {
@@ -845,6 +849,18 @@ test("a finished call's never-run test neither poisons the next run nor passes a
   // The next run on run.log is recorded normally: nothing is queued.
   await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), tool_use_id: 'b' }, deps)
   assert.equal(ledgerRuns(deps).at(-1)?.logPath, abs(top, 'run.log'))
+})
+
+test('a call that leaves a run in the background keeps it pending', async () => {
+  assert.equal(backgrounds('(cmake --build build-cached && OloEngine-Tests.exe > run.log 2>&1) &'), true)
+  assert.equal(backgrounds('Start-Job { OloEngine-Tests.exe > run.log }'), true)
+  assert.equal(backgrounds('OloEngine-Tests.exe > run.log 2>&1 && echo done'), false)
+  const { top, deps } = setup()
+  const command = '(build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1) &'
+  await preToolUse({ ...bash(top, command), tool_use_id: 'a' }, deps)
+  await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: '[1] 4242', tool_use_id: 'a' }, deps)
+  const pending = JSON.parse(readFileSync(join(deps.stateDir, 'olo-codex-pending.json'), 'utf8')) as { runs: Record<string, { done?: boolean }> }
+  assert.deepEqual(Object.values(pending.runs).map(p => p.done), [undefined])
 })
 
 test('several unlogged runs in one call do not share its output', async () => {

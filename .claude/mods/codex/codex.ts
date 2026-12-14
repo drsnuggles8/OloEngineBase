@@ -260,6 +260,11 @@ export function logFile(target: string, cwd: string, env: NodeJS.ProcessEnv = pr
   return (/^[A-Za-z]:[\\/]/.test(t) ? win32.resolve(t) : resolve(cwd, t)).replace(/\\/g, '/')
 }
 
+/** The command leaves something running after it returns (`&`, `nohup`, `Start-Job`, `Start-Process`, `Start-ThreadJob`). */
+export function backgrounds(command: string): boolean {
+  return /(?:^|[^&>])&\s*(?:$|[;\n)])/m.test(command) || /\b(?:nohup|Start-Job|Start-ThreadJob|Start-Process)\b/i.test(command)
+}
+
 /** The pipeline appends to its log (`>>`, `tee -a`, `-Append`) instead of overwriting it. */
 export function appendsToLog(pipeline: string): boolean {
   return /(?:^|[^0-9&>])(?:\*|[12])?>>/.test(pipeline) || /\|\s*tee\s+-a\b/i.test(pipeline) || /\s-Append\b/i.test(pipeline)
@@ -863,7 +868,7 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
   }
 
   const toolUseId = input.tool_use_id ?? `codex-${deps.now()}`
-  if (tool === 'Bash' && input.tool_use_id !== undefined && isLoggedRun(command)) {
+  if (tool === 'Bash' && input.tool_use_id !== undefined && isLoggedRun(command) && !backgrounds(command)) {
     // The call is over (Codex sends PostToolUse only for a call that finished before yielding), so
     // none of its logged runs is still queued: marked done, a later run on their logs shares them
     // with nothing. The records stay: a run whose log is still unchanged never ran (the build

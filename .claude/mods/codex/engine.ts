@@ -192,7 +192,7 @@ export function processStartMs(pid: number): number | undefined {
       const r = spawnSync(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`],
-        { encoding: 'utf8', timeout: 5_000, windowsHide: true },
+        { encoding: 'utf8', timeout: 10_000, windowsHide: true },
       )
       const at = Date.parse(r.stdout.trim())
       return r.status === 0 && Number.isFinite(at) ? at : undefined
@@ -208,15 +208,20 @@ export function processStartMs(pid: number): number | undefined {
   }
 }
 
-// A clock step between a process's start and its token shifts the two by the step, so allow a
-// minute; a reused pid belongs to a process started at another time.
-const START_TOLERANCE_MS = 60_000
+// The token's start and the OS's differ by the clock's rounding (and by a clock step inside the
+// owner's first seconds, which is rarer than a hook's pid being reused a few seconds after it was
+// killed), so the match is tight.
+const START_TOLERANCE_MS = 3_000
 // Whether a token's recorded start matches its pid's process. It cannot change while that process
-// lives, and reading it can spawn PowerShell, so it is read once per token, not on every poll.
-const startMatches = new Map<string, boolean | undefined>()
-// Only a lock held this long is worth the start-time check (spawning PowerShell on Windows):
-// ordinary contention is over in milliseconds.
-const LOCK_CHECK_MS = 60_000
+// lives, and reading it can spawn PowerShell, so a definite answer is read once per token. A read
+// that failed is not kept: the next poll tries again.
+const startMatches = new Map<string, boolean>()
+// A lock held this long gets the start-time check: ordinary contention is over in milliseconds,
+// and well inside the 20 s wait leaves room for a reused pid to be caught on the first poll.
+const LOCK_CHECK_MS = 2_000
+// A marker whose live-looking owner's start cannot be read: stale after a minute. A takeover takes
+// milliseconds, so this only bounds a reused pid's hold when the start time is unreadable.
+const MARKER_UNKNOWN_MS = 60_000
 
 function pidOf(owner: string | undefined): number | undefined {
   const pid = Number.parseInt((owner ?? '').split('-')[0] ?? '', 10)
@@ -244,12 +249,16 @@ function startState(owner: string): 'alive' | 'reused' | 'unknown' {
   if (pid === undefined || !Number.isFinite(recorded) || recorded <= 1e12) {
     return 'unknown'
   }
-  if (!startMatches.has(owner)) {
+  let matches = startMatches.get(owner)
+  if (matches === undefined) {
     const actual = processStartMs(pid)
-    startMatches.set(owner, actual === undefined ? undefined : Math.abs(actual - recorded) <= START_TOLERANCE_MS)
+    if (actual === undefined) {
+      return 'unknown'
+    }
+    matches = Math.abs(actual - recorded) <= START_TOLERANCE_MS
+    startMatches.set(owner, matches)
   }
-  const matches = startMatches.get(owner)
-  return matches === undefined ? 'unknown' : matches ? 'alive' : 'reused'
+  return matches ? 'alive' : 'reused'
 }
 
 /** Whether the owner a token names is gone: no process with its pid, or a reused pid. */
@@ -272,10 +281,10 @@ export function ownerState(owner: string | undefined): 'alive' | 'gone' | 'unkno
  * - no readable owner yet: a marker after 5 s (its taker was killed before writing it); a lock
  *   only by the rule above (it may be being taken right now);
  * - its pid runs no process: stale;
- * - held longer than a takeover (10 s) or a store step (60 s) takes: its start time is checked.
- *   A reused pid is stale. A marker whose start cannot be read is stale too, since a takeover
- *   takes milliseconds. A live owner is never stale before the first rule, so a slow taker cannot
- *   lose its marker mid-takeover.
+ * - held longer than a takeover (10 s) or a store step (2 s) takes: its start time is checked.
+ *   A reused pid is stale. A live owner is never stale before the first rule, so a slow taker
+ *   cannot lose its marker mid-takeover. A marker whose owner's start cannot be read at all is
+ *   stale after a minute, which bounds how long a reused pid can hold it.
  */
 export function isStale(owner: string | undefined, ageMs: number, kind: 'lock' | 'marker'): boolean {
   if (ageMs > LOCK_STALE_MS) {
@@ -291,7 +300,7 @@ export function isStale(owner: string | undefined, ageMs: number, kind: 'lock' |
     return false
   }
   const state = startState(owner ?? '')
-  return state === 'reused' || (state === 'unknown' && kind === 'marker')
+  return state === 'reused' || (state === 'unknown' && kind === 'marker' && ageMs > MARKER_UNKNOWN_MS)
 }
 
 /**
