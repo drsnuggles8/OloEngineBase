@@ -103,6 +103,33 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 
 **The lift-type, piste-rule and tech-node values are placeholders.** The [piste network](../gameplay/piste-network.md#geometry-ratings-and-saves) reads rating IDs and gradient limits. Gradient limits, technology dates and prices remain tunable ([OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md)).
 
+### PassProduct, LoanProduct and EconomyModel
+
+File: `Economy.olocontent`. Schema version 1 (#1751, [economy](../gameplay/economy.md#native-module-contract-1751)). Money amounts (`DefaultPrice`, `ReferencePrice`, `MinDraw`, `MaxPrincipal`, `MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`) are authored in whole currency units and scaled ×100 into minor units on build ([D-8](../gameplay/economy.md#d-8)). Every value in `Economy.olocontent` is an unselected placeholder proposal under EXP-05, EXP-07 and EXP-10.
+
+`PassProduct` (`kestrel.pass.*`):
+
+| field | kind | rule |
+|---|---|---|
+| `Name` | string | presentation |
+| `Kind` | enum `Day`, `Season` | single-day admission or ski-season holder pass |
+| `DefaultPrice` | integer ≥ 0 | whole currency units before player price overrides |
+| `ReferencePrice` | integer ≥ 1 | whole currency units where price utility delta is zero |
+| `ExpectedVisitsPerSeason` | integer 1–366 | expected visits represented by the product |
+| `ElasticityBasisPoints` | integer 1–100 000 | utility points ×100 lost per 100 % price increase over `ReferencePrice` |
+
+`LoanProduct` (`kestrel.loan.*`):
+
+| field | kind | rule |
+|---|---|---|
+| `Name` | string | presentation |
+| `Availability` | enum `Standard`, `Distress` | ordinary borrowing or `Soft`-distress recovery facility |
+| `AnnualInterestBasisPoints` | integer 0–10 000 | annual interest rate in basis points, settled monthly via `PayInterest` |
+| `TermMonths` | integer 1–600 | months until principal matures |
+| `MinDraw`, `MaxPrincipal` | integer ≥ 1 | whole currency units per draw and per product |
+
+`EconomyModel` (`kestrel.economy.*`): candidate pools (`BaseDailyCandidates`, `SeasonPassCandidates`, `BeginnerSharePercent`, `IntermediateSharePercent`), choice utilities (`NoVisitUtility`, `BaseVisitUtility`, `MatchedTerrainUtility`, `CapacityReferenceRidersPerHour`, `CapacityUtilityMax`, `DailyNoisePoints`, `PriceMoodPenaltyPerReference`), returning-guest parameters (`SatisfiedReturnThreshold`, `ReturnRateBasisPoints`, `ReturnDailyVisitBasisPoints`, `ReturnLoyaltyUtility`, `SeasonPassDailyVisitBasisPoints`), snow and weather modifiers (`GoodSnowWaterMm`, `MinSkiableSnowWaterMm`, `PowderSnowUtility`, `ThinSnowPenalty`, `StormWindMetresPerSecond`, `ColdDayCelsius`, `RainTemperatureCelsius`, `BadWeatherPenalty`, `ClearWeatherBonus`), calendar multipliers (`WeekdayDemandBp`, `FridayDemandBp`, `SaturdayDemandBp`, `SundayDemandBp`, `EarlySeasonDemandBp`, `PeakSeasonDemandBp`, `SpringSeasonDemandBp`) and distress caps (`MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`, `DistressGraceMonths`). No field represents a star rating.
+
 ### ClimateStation and ClimateMonth
 
 The station IDs are `kestrel.climate.slice_valley` and `kestrel.climate.slice_summit`. Each

@@ -44,6 +44,11 @@ namespace OloEngine
     class Scene;
 } // namespace OloEngine
 
+namespace Kestrel
+{
+    struct KestrelRng;
+}
+
 namespace Kestrel::Clock
 {
     struct SceneListener;
@@ -210,6 +215,31 @@ namespace Kestrel::Guests
     [[nodiscard]] Census CountGuests(const KestrelGuestsComponent& guests);
     // Recomputes the kept counts from the records (after a load or a direct edit).
     void Recount(KestrelGuestsComponent& guests);
+
+    // Demand-driven arrivals (#1751, G-03): admits `Count` skiers in ability `Band`
+    // (0 beginner, 1 intermediate, 2 expert) at `AccessNode` over [WindowFrom, WindowTo).
+    // Season-pass holders enter without paying the day-pass fee again (E-03).
+    struct DemandArrivalBatch
+    {
+        u64 AccessNode = 0;
+        u32 Band = 0;
+        u32 Count = 0;
+        bool SeasonPassHolder = false;
+        i64 DayPassPrice = 0;
+        i64 ReferenceDayPrice = 500;
+        u32 PriceMoodPenaltyPerReference = 0;
+        u64 WindowFrom = 0;
+        u64 WindowTo = 0;
+    };
+
+    struct DemandArrivalResult
+    {
+        u32 Admitted = 0;
+        u32 DeclinedBudget = 0;
+        i64 Revenue = 0;
+    };
+
+    DemandArrivalResult AdmitDemandVisitors(OloEngine::Scene& scene, KestrelRng& rng, const DemandArrivalBatch& batch);
 
     // The Kestrel.Guests digest section (deterministic-core.md).
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);

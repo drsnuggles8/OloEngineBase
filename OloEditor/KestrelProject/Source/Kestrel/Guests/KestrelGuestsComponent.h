@@ -290,6 +290,12 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         Guests::RoutingCache Routing;
 
+        // First serial admitted during the current tick by demand (#1751), drained
+        // by Guests::Tick in the same tick so PeakToday stays exact in arrival-second
+        // order. Never holds anything between ticks (like GuestHandoffs).
+        OLO_SERIALIZE(Skip)
+        u64 FirstNewThisTick = 0;
+
         // Changes with every change above. Not saved and not part of the state:
         // it tells the view publisher whether to publish again.
         OLO_SERIALIZE(Skip)

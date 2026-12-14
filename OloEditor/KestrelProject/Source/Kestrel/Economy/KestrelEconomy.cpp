@@ -1,0 +1,1798 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Economy/KestrelEconomy.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Simulation/KestrelRngDomains.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Time/KestrelCalendar.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
+
+#include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Core/Log.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Serialization/Archive.h"
+#include "OloEngine/Serialization/ArchiveExtensions.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
+#include <limits>
+#include <optional>
+#include <string>
+#include <utility>
+
+namespace Kestrel::Economy
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        using Component = KestrelEconomyComponent;
+        using Verdict = GameCommandVerdict;
+
+        constexpr Ledger::BookKey kBook = Construction::kBook;
+        constexpr u32 kSaveFormatVersion = 1;
+        constexpr u64 kMaxReturningPool = 1'000'000;
+        constexpr u64 kMaxSeasonHolders = 1'000'000;
+        constexpr Ledger::Money kInterestDivisor = 120'000; // 12 months x 10 000 basis points
+        constexpr std::string_view kMonthClosePending = "Finance actions wait until the ledger closes the previous month.";
+
+        // Integer 8-point-halving choice weight table (matching KestrelGuests.cpp, bit-identical across compilers; D-2).
+        constexpr u32 kMaxPointGap = 127;
+        constexpr std::array<u32, kMaxPointGap + 1> MakeWeights()
+        {
+            constexpr u64 kStep = 3'938'502'377ull; // round(2^(-1/8) x 2^32)
+            std::array<u32, kMaxPointGap + 1> weights{};
+            u64 weight = 1ull << 32;
+            for (u32 gap = 0; gap <= kMaxPointGap; ++gap)
+            {
+                weights[gap] = static_cast<u32>(std::max<u64>(1, weight >> 16));
+                weight = (weight * kStep) >> 32;
+            }
+            return weights;
+        }
+        constexpr auto kWeight = MakeWeights();
+        static_assert(kWeight[0] == 1u << 16 && kWeight[8] == 1u << 15, "eight utility points halve the choice weight");
+
+        struct EconomyParameters
+        {
+            u32 BaseDailyCandidates = 0;
+            u32 SeasonPassCandidates = 0;
+            u32 BeginnerSharePercent = 35;
+            u32 IntermediateSharePercent = 40;
+            i32 NoVisitUtility = 12;
+            i32 BaseVisitUtility = 18;
+            i32 MatchedTerrainUtility = 10;
+            u32 CapacityReferenceRidersPerHour = 600;
+            i32 CapacityUtilityMax = 16;
+            u32 DailyNoisePoints = 0;
+            u32 SatisfiedReturnThreshold = 650;
+            u32 ReturnRateBasisPoints = 0;
+            u32 ReturnDailyVisitBasisPoints = 0;
+            i32 ReturnLoyaltyUtility = 0;
+            u32 SeasonPassDailyVisitBasisPoints = 0;
+            u32 PriceMoodPenaltyPerReference = 0;
+            i64 GoodSnowWaterMm = 100;
+            i64 MinSkiableSnowWaterMm = 25;
+            i32 PowderSnowUtility = 0;
+            i32 ThinSnowPenalty = 0;
+            f64 StormWindMetresPerSecond = 10.0;
+            f64 ColdDayCelsius = -12.0;
+            f64 RainTemperatureCelsius = 2.0;
+            i32 BadWeatherPenalty = 0;
+            i32 ClearWeatherBonus = 0;
+            u32 WeekdayDemandBp = 10'000;
+            u32 FridayDemandBp = 10'000;
+            u32 SaturdayDemandBp = 10'000;
+            u32 SundayDemandBp = 10'000;
+            u32 EarlySeasonDemandBp = 10'000;
+            u32 PeakSeasonDemandBp = 10'000;
+            u32 SpringSeasonDemandBp = 10'000;
+            Ledger::Money MaxStandardDebt = 0;
+            Ledger::Money IlliquidityCashThreshold = 0;
+            Ledger::Money SoftDistressCreditLimit = 0;
+            u32 DistressGraceMonths = 1;
+        };
+
+        [[nodiscard]] std::optional<EconomyParameters> ReadEconomyModel(const ContentDatabase& content)
+        {
+            const TArray<const ContentDefinition*> models = content.GetDefinitions(Content::kEconomyModel);
+            if (models.IsEmpty())
+                return std::nullopt;
+            const ContentDefinition& def = *models[0];
+            EconomyParameters p;
+            p.BaseDailyCandidates = static_cast<u32>(def.GetInteger("BaseDailyCandidates").value_or(0));
+            p.SeasonPassCandidates = static_cast<u32>(def.GetInteger("SeasonPassCandidates").value_or(0));
+            p.BeginnerSharePercent = static_cast<u32>(std::clamp<i64>(def.GetInteger("BeginnerSharePercent").value_or(35), 0, 100));
+            p.IntermediateSharePercent = static_cast<u32>(
+                std::clamp<i64>(def.GetInteger("IntermediateSharePercent").value_or(40), 0, 100 - static_cast<i64>(p.BeginnerSharePercent)));
+            p.NoVisitUtility = static_cast<i32>(def.GetInteger("NoVisitUtility").value_or(0));
+            p.BaseVisitUtility = static_cast<i32>(def.GetInteger("BaseVisitUtility").value_or(0));
+            p.MatchedTerrainUtility = static_cast<i32>(def.GetInteger("MatchedTerrainUtility").value_or(0));
+            p.CapacityReferenceRidersPerHour = static_cast<u32>(std::max<i64>(1, def.GetInteger("CapacityReferenceRidersPerHour").value_or(600)));
+            p.CapacityUtilityMax = static_cast<i32>(def.GetInteger("CapacityUtilityMax").value_or(0));
+            p.DailyNoisePoints = static_cast<u32>(std::max<i64>(0, def.GetInteger("DailyNoisePoints").value_or(0)));
+            p.SatisfiedReturnThreshold = static_cast<u32>(std::clamp<i64>(def.GetInteger("SatisfiedReturnThreshold").value_or(650), 0, 1'000));
+            p.ReturnRateBasisPoints = static_cast<u32>(std::clamp<i64>(def.GetInteger("ReturnRateBasisPoints").value_or(0), 0, 10'000));
+            p.ReturnDailyVisitBasisPoints = static_cast<u32>(std::clamp<i64>(def.GetInteger("ReturnDailyVisitBasisPoints").value_or(0), 0, 10'000));
+            p.ReturnLoyaltyUtility = static_cast<i32>(def.GetInteger("ReturnLoyaltyUtility").value_or(0));
+            p.SeasonPassDailyVisitBasisPoints = static_cast<u32>(std::clamp<i64>(def.GetInteger("SeasonPassDailyVisitBasisPoints").value_or(0), 0, 10'000));
+            p.PriceMoodPenaltyPerReference = static_cast<u32>(std::max<i64>(0, def.GetInteger("PriceMoodPenaltyPerReference").value_or(0)));
+            p.GoodSnowWaterMm = std::max<i64>(1, def.GetInteger("GoodSnowWaterMm").value_or(100));
+            p.MinSkiableSnowWaterMm = std::clamp<i64>(def.GetInteger("MinSkiableSnowWaterMm").value_or(25), 1, p.GoodSnowWaterMm);
+            p.PowderSnowUtility = static_cast<i32>(def.GetInteger("PowderSnowUtility").value_or(0));
+            p.ThinSnowPenalty = static_cast<i32>(def.GetInteger("ThinSnowPenalty").value_or(0));
+            p.StormWindMetresPerSecond = def.GetNumber("StormWindMetresPerSecond").value_or(10.0);
+            p.ColdDayCelsius = def.GetNumber("ColdDayCelsius").value_or(-12.0);
+            p.RainTemperatureCelsius = def.GetNumber("RainTemperatureCelsius").value_or(2.0);
+            p.BadWeatherPenalty = static_cast<i32>(def.GetInteger("BadWeatherPenalty").value_or(0));
+            p.ClearWeatherBonus = static_cast<i32>(def.GetInteger("ClearWeatherBonus").value_or(0));
+            p.WeekdayDemandBp = static_cast<u32>(std::max<i64>(0, def.GetInteger("WeekdayDemandBp").value_or(10'000)));
+            p.FridayDemandBp = static_cast<u32>(std::max<i64>(0, def.GetInteger("FridayDemandBp").value_or(10'000)));
+            p.SaturdayDemandBp = static_cast<u32>(std::max<i64>(0, def.GetInteger("SaturdayDemandBp").value_or(10'000)));
+            p.SundayDemandBp = static_cast<u32>(std::max<i64>(0, def.GetInteger("SundayDemandBp").value_or(10'000)));
+            p.EarlySeasonDemandBp = static_cast<u32>(std::max<i64>(0, def.GetInteger("EarlySeasonDemandBp").value_or(10'000)));
+            p.PeakSeasonDemandBp = static_cast<u32>(std::max<i64>(0, def.GetInteger("PeakSeasonDemandBp").value_or(10'000)));
+            p.SpringSeasonDemandBp = static_cast<u32>(std::max<i64>(0, def.GetInteger("SpringSeasonDemandBp").value_or(10'000)));
+            p.MaxStandardDebt = def.GetInteger("MaxStandardDebt").value_or(0);
+            p.IlliquidityCashThreshold = def.GetInteger("IlliquidityCashThreshold").value_or(0);
+            p.SoftDistressCreditLimit = def.GetInteger("SoftDistressCreditLimit").value_or(0);
+            p.DistressGraceMonths = static_cast<u32>(std::max<i64>(0, def.GetInteger("DistressGraceMonths").value_or(1)));
+            return p;
+        }
+
+        [[nodiscard]] Ledger::LedgerMonth CurrentMonth(const Scene& scene)
+        {
+            const auto* clock = Clock::Find(scene);
+            const CalendarDate date = Calendar::DateOf(clock ? clock->State.Now : 0, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
+            return { date.Year, date.Month };
+        }
+
+        [[nodiscard]] bool MonthClosePending(const Scene& scene)
+        {
+            const auto* clock = Clock::Find(scene);
+            return clock && Clock::PendingMonthEnd(clock->State, Clock::ConfigOf(*clock)) != Clock::kNever;
+        }
+
+        [[nodiscard]] std::string NameOf(const ContentDefinition& definition)
+        {
+            return std::string(definition.GetString("Name").value_or(definition.Id.ToView()));
+        }
+
+        [[nodiscard]] DistressMode ModeOf(const Component& economy) noexcept
+        {
+            return economy.DistressSetting == 0 ? DistressMode::Off : DistressMode::Soft;
+        }
+
+        [[nodiscard]] PassKind PassKindOf(const ContentDefinition& definition) noexcept
+        {
+            return definition.GetString("Kind").value_or("Day") == "Season" ? PassKind::Season : PassKind::Day;
+        }
+
+        [[nodiscard]] const PassPriceRecord* FindPassRecord(const Component& economy, std::string_view productId)
+        {
+            const auto it = std::lower_bound(economy.Passes.begin(), economy.Passes.end(), productId,
+                                             [](const PassPriceRecord& record, std::string_view key)
+                                             { return record.ProductId.ToView() < key; });
+            return it != economy.Passes.end() && it->ProductId.ToView() == productId ? &*it : nullptr;
+        }
+
+        [[nodiscard]] PassPriceRecord& EnsurePassRecord(Component& economy, std::string_view productId, Ledger::Money defaultPrice)
+        {
+            const auto it = std::lower_bound(economy.Passes.begin(), economy.Passes.end(), productId,
+                                             [](const PassPriceRecord& record, std::string_view key)
+                                             { return record.ProductId.ToView() < key; });
+            if (it != economy.Passes.end() && it->ProductId.ToView() == productId)
+                return *it;
+            PassPriceRecord record;
+            record.ProductId = FString(productId);
+            record.Price = defaultPrice;
+            const i32 index = static_cast<i32>(it - economy.Passes.begin());
+            economy.Passes.Insert(std::move(record), index);
+            return economy.Passes[index];
+        }
+
+        [[nodiscard]] const LoanRecord* FindLoanRecord(const Component& economy, u64 loanId)
+        {
+            const auto it = std::lower_bound(economy.Loans.begin(), economy.Loans.end(), loanId,
+                                             [](const LoanRecord& record, u64 key)
+                                             { return record.LoanId < key; });
+            return it != economy.Loans.end() && it->LoanId == loanId ? &*it : nullptr;
+        }
+
+        [[nodiscard]] i32 FindLoanIndex(const Component& economy, u64 loanId)
+        {
+            const auto it = std::lower_bound(economy.Loans.begin(), economy.Loans.end(), loanId,
+                                             [](const LoanRecord& record, u64 key)
+                                             { return record.LoanId < key; });
+            return it != economy.Loans.end() && it->LoanId == loanId ? static_cast<i32>(it - economy.Loans.begin()) : -1;
+        }
+
+        [[nodiscard]] bool HasOverdueLoan(const Component& economy) noexcept
+        {
+            for (const LoanRecord& loan : economy.Loans)
+            {
+                if (loan.Principal > 0 && loan.MonthsElapsed >= loan.TermMonths)
+                    return true;
+            }
+            return false;
+        }
+
+        [[nodiscard]] const ContentDefinition* PrimaryPassOfKind(const ContentDatabase& content, PassKind kind)
+        {
+            const TArray<const ContentDefinition*> passes = content.GetDefinitions(Content::kPassProduct);
+            for (const ContentDefinition* def : passes)
+            {
+                if (def && PassKindOf(*def) == kind)
+                    return def;
+            }
+            return nullptr;
+        }
+
+        [[nodiscard]] Ledger::Money EffectivePriceFrom(const Component* economy, const ContentDefinition& passDef)
+        {
+            if (economy)
+            {
+                if (const PassPriceRecord* record = FindPassRecord(*economy, passDef.Id.ToView()); record && record->HasCustomPrice)
+                    return record->Price;
+            }
+            return passDef.GetInteger("DefaultPrice").value_or(0);
+        }
+
+        // Utility delta in whole points from pass price vs reference price:
+        // positive below reference price, zero at reference price, negative above.
+        [[nodiscard]] i32 PriceUtilityDelta(Ledger::Money effectivePrice, Ledger::Money referencePrice, i64 elasticityBp) noexcept
+        {
+            const i64 ref = std::max<i64>(1, referencePrice);
+            const i64 diff = ref - effectivePrice;
+            const i64 clampedDiff = std::clamp<i64>(diff, -1'000'000'000, 1'000'000'000);
+            const i64 raw = clampedDiff * std::clamp<i64>(elasticityBp, 0, 1'000'000) / (ref * 100);
+            return static_cast<i32>(std::clamp<i64>(raw, -200, 200));
+        }
+
+        // Updates distress stage after an instant cash or mode change (not a month close).
+        void RefreshDistressInstant(const Scene& scene, Component& economy, const EconomyParameters* model)
+        {
+            if (ModeOf(economy) == DistressMode::Off)
+            {
+                economy.Stage = DistressStage::Healthy;
+                economy.ConsecutiveDistressMonths = 0;
+                return;
+            }
+            const auto* ledger = Ledger::Find(scene);
+            const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
+            if (!book)
+            {
+                economy.Stage = DistressStage::Healthy;
+                return;
+            }
+            const Ledger::BalanceSheet sheet = Ledger::GetBalanceSheet(*book);
+            const bool overdue = HasOverdueLoan(economy);
+            if (economy.Stage == DistressStage::Restructuring)
+            {
+                // Exiting restructuring requires positive cash, no overdue matured debt,
+                // and either non-negative equity or zero remaining loans, so borrowing
+                // emergency cash while insolvent cannot immediately unfreeze standard loans.
+                if (sheet.Cash >= 0 && !overdue && (sheet.TotalEquity >= 0 || sheet.Loans == 0))
+                {
+                    economy.Stage = DistressStage::Healthy;
+                    economy.ConsecutiveDistressMonths = 0;
+                }
+                return;
+            }
+            if (sheet.Cash < 0 || overdue)
+            {
+                const Ledger::Money threshold = model ? model->IlliquidityCashThreshold : 0;
+                if (overdue && sheet.Cash <= 0 && sheet.TotalEquity < 0)
+                    economy.Stage = DistressStage::Restructuring;
+                else if (threshold > 0 && sheet.Cash <= -threshold && sheet.TotalEquity < 0 && economy.ConsecutiveDistressMonths > 0)
+                    economy.Stage = DistressStage::Restructuring;
+                else
+                    economy.Stage = DistressStage::Illiquid;
+            }
+            else
+            {
+                economy.Stage = DistressStage::Healthy;
+                economy.ConsecutiveDistressMonths = 0;
+            }
+        }
+
+        void RetrySeasonRevenue(Scene& scene, Component& economy, u64 at, const CalendarConfig& config)
+        {
+            if (economy.UnpostedSeasonRevenue <= 0 || MonthClosePending(scene))
+                return;
+            auto* ledger = Ledger::Find(scene);
+            if (!ledger)
+                return;
+            const CalendarDate date = Calendar::DateOf(at, config);
+            const auto error = Ledger::RecordRevenue(*ledger, kBook, { date.Year, date.Month },
+                                                     Ledger::RevenueCategory::PassSales, economy.UnpostedSeasonRevenue);
+            if (error == Ledger::PostingError::None)
+            {
+                economy.UnpostedSeasonRevenue = 0;
+                economy.RevenueErrorReported = false;
+            }
+            else if (!std::exchange(economy.RevenueErrorReported, true))
+            {
+                OLO_WARN("[Kestrel.Economy] Season-pass revenue of {} minor units was not posted ({}); it stays queued.",
+                         economy.UnpostedSeasonRevenue, Ledger::Describe(error));
+            }
+        }
+
+        [[nodiscard]] u32 WeekdayMultiplierBp(const CalendarDate& date, const EconomyParameters& model) noexcept
+        {
+            const i64 days = Calendar::DaysFromCivil(date.Year, date.Month, date.Day);
+            const i64 dow = ((days % 7) + 7 + 4) % 7; // 0 = Sun, 1..4 = Mon..Thu, 5 = Fri, 6 = Sat
+            if (dow == 0)
+                return model.SundayDemandBp;
+            if (dow == 6)
+                return model.SaturdayDemandBp;
+            if (dow == 5)
+                return model.FridayDemandBp;
+            return model.WeekdayDemandBp;
+        }
+
+        [[nodiscard]] u32 SeasonMultiplierBp(const CalendarDate& date, const CalendarConfig& config, const EconomyParameters& model) noexcept
+        {
+            if (!Calendar::IsSkiSeasonDay(date.Month, date.Day, config))
+                return 0;
+            if (date.Month == 1 || date.Month == 2)
+                return model.PeakSeasonDemandBp;
+            if (date.Month >= 3 && date.Month <= 6)
+                return model.SpringSeasonDemandBp;
+            return model.EarlySeasonDemandBp;
+        }
+
+        [[nodiscard]] i32 EvaluateSnowModifier(const Scene& scene, const EconomyParameters& model) noexcept
+        {
+            const Snow::Field* field = Snow::Find(scene);
+            if (!field)
+                return 0;
+            const i64 res = field->Grid.Resolution();
+            if (res <= 0)
+                return 0;
+            const i64 sweMm = field->Grid.IntegratedMass() / (res * res * 1'000);
+            if (sweMm < model.MinSkiableSnowWaterMm)
+            {
+                const i64 deficit = model.MinSkiableSnowWaterMm - std::max<i64>(0, sweMm);
+                return -static_cast<i32>(deficit * model.ThinSnowPenalty / std::max<i64>(1, model.MinSkiableSnowWaterMm));
+            }
+            if (model.GoodSnowWaterMm <= model.MinSkiableSnowWaterMm)
+                return model.PowderSnowUtility;
+            const i64 clamped = std::min<i64>(sweMm, model.GoodSnowWaterMm);
+            const i64 excess = clamped - model.MinSkiableSnowWaterMm;
+            const i64 span = model.GoodSnowWaterMm - model.MinSkiableSnowWaterMm;
+            return static_cast<i32>(excess * model.PowderSnowUtility / span);
+        }
+
+        [[nodiscard]] i32 EvaluateWeatherModifier(const Scene& scene, const EconomyParameters& model) noexcept
+        {
+            const KestrelWeatherComponent* weather = Weather::Find(scene);
+            if (!weather || weather->DayStart == kNoWeatherDay)
+                return 0;
+            const auto& station = weather->Today.Station;
+            const auto& summit = weather->Today.Summit;
+            if (!std::isfinite(station.TemperatureC) || !std::isfinite(station.PrecipitationMm) ||
+                !std::isfinite(station.WindMetresPerSecond) || !std::isfinite(station.CloudFraction) ||
+                !std::isfinite(summit.WindMetresPerSecond))
+                return 0;
+
+            const bool stormWind = static_cast<f64>(station.WindMetresPerSecond) >= model.StormWindMetresPerSecond ||
+                                   static_cast<f64>(summit.WindMetresPerSecond) >= model.StormWindMetresPerSecond;
+            const bool rain = station.PrecipitationMm > 0.5f && static_cast<f64>(station.TemperatureC) >= model.RainTemperatureCelsius;
+            const bool bitterCold = static_cast<f64>(station.TemperatureC) <= model.ColdDayCelsius;
+
+            i32 points = 0;
+            if (stormWind)
+                points -= model.BadWeatherPenalty;
+            if (rain)
+                points -= model.BadWeatherPenalty;
+            else if (bitterCold)
+                points -= model.BadWeatherPenalty / 2;
+
+            if (!stormWind && !rain && !bitterCold && station.PrecipitationMm <= 0.1f && station.CloudFraction <= 0.35f)
+                points += model.ClearWeatherBonus;
+            return points;
+        }
+
+        struct BandOffer
+        {
+            bool Open = false;
+            bool MatchedPreference = false;
+            u64 ServedCapacityPerHour = 0;
+            u32 AverageWaitSeconds = 0;
+            u64 PrimaryAccessNode = 0;
+        };
+
+        // Evaluates the open resort offer for ability band `band` (0..2) from the
+        // piste network and running lifts only. Never reads any star rating (G-03).
+        [[nodiscard]] BandOffer EvaluateBandOffer(const Scene& scene, const ContentDatabase& content,
+                                                  const Guests::RoutingCache& routing, const CalendarConfig& config,
+                                                  u64 at, u32 band, u32 dayRotation)
+        {
+            BandOffer offer;
+            if (routing.Homes.IsEmpty() || routing.Lifts.IsEmpty())
+                return offer;
+
+            const u32 tier = band + 1;
+            const u32 preferredRank = band + 1;
+            const u64 closeAt = at - at % kSecondsPerDay + config.LiftsCloseSecond;
+            const KestrelLiftsComponent* liftsComp = Lifts::Find(scene);
+
+            TArray<u64> validHomes;
+            u64 waitSum = 0;
+            u32 liftCount = 0;
+            const i32 homeTotal = routing.Homes.Num();
+            const i32 liftTotal = routing.Lifts.Num();
+
+            for (i32 h = 0; h < homeTotal; ++h)
+            {
+                const u32 homeDense = routing.Homes[h];
+                bool homeServesTier = false;
+                for (i32 l = 0; l < liftTotal; ++l)
+                {
+                    const Guests::RoutingLift& rLift = routing.Lifts[l];
+                    const u8 ranks = rLift.TopRanks[band];
+                    if (ranks == 0)
+                        continue;
+                    if (Guests::SkiToLift(routing, tier, static_cast<u32>(l), homeDense) == Guests::kUnreachable)
+                        continue;
+                    if (!Guests::GetsHome(routing, tier, static_cast<u32>(h), rLift.Top, at + rLift.Ride, closeAt,
+                                          Guests::Tuning::kReturnMarginSeconds))
+                        continue;
+
+                    homeServesTier = true;
+                    if ((ranks & (1u << preferredRank)) != 0)
+                        offer.MatchedPreference = true;
+                }
+                if (homeServesTier)
+                    validHomes.Add(routing.NodeIds[static_cast<i32>(homeDense)]);
+            }
+
+            if (validHomes.IsEmpty())
+                return offer;
+
+            // Sum unique running lifts that serve this tier from at least one valid home.
+            for (i32 l = 0; l < liftTotal; ++l)
+            {
+                const Guests::RoutingLift& rLift = routing.Lifts[l];
+                if (rLift.TopRanks[band] == 0)
+                    continue;
+                bool reachableAndSafe = false;
+                for (i32 h = 0; h < homeTotal && !reachableAndSafe; ++h)
+                {
+                    const u32 homeDense = routing.Homes[h];
+                    reachableAndSafe = Guests::SkiToLift(routing, tier, static_cast<u32>(l), homeDense) != Guests::kUnreachable &&
+                                       Guests::GetsHome(routing, tier, static_cast<u32>(h), rLift.Top, at + rLift.Ride, closeAt,
+                                                        Guests::Tuning::kReturnMarginSeconds);
+                }
+                if (!reachableAndSafe)
+                    continue;
+
+                u32 capacity = 300;
+                if (liftsComp)
+                {
+                    if (const Lifts::Lift* lift = Lifts::FindLift(*liftsComp, rLift.Id))
+                    {
+                        if (const ContentDefinition* def = content.Find(lift->Type.ToView()))
+                        {
+                            if (const auto machine = Lifts::MachineOf(*def))
+                                capacity = Lifts::MachineCapacityPerHour(*machine);
+                        }
+                        waitSum += Lifts::AverageWaitSecondsToday(*lift);
+                    }
+                }
+                offer.ServedCapacityPerHour += capacity;
+                ++liftCount;
+            }
+
+            offer.Open = liftCount > 0;
+            offer.AverageWaitSeconds = liftCount > 0 ? static_cast<u32>(waitSum / liftCount) : 0;
+            offer.PrimaryAccessNode = validHomes[static_cast<i32>((dayRotation + band) % static_cast<u32>(validHomes.Num()))];
+            return offer;
+        }
+
+        [[nodiscard]] i32 BandTerrainUtility(const BandOffer& offer, const EconomyParameters& model, i32 dailyNoise) noexcept
+        {
+            i32 utility = model.BaseVisitUtility + dailyNoise;
+            if (offer.MatchedPreference)
+                utility += model.MatchedTerrainUtility;
+            const i64 capPoints = static_cast<i64>(offer.ServedCapacityPerHour) * model.CapacityUtilityMax /
+                                  std::max<i64>(1, model.CapacityReferenceRidersPerHour);
+            utility += static_cast<i32>(std::clamp<i64>(capPoints, 0, std::max<i32>(0, model.CapacityUtilityMax)));
+            // Posted lift waits deter new arrivals modestly when queues build up (G-08).
+            utility -= static_cast<i32>(std::min<u32>(offer.AverageWaitSeconds / 180, 20));
+            return utility;
+        }
+
+        struct DayPoolSliceContext
+        {
+            Scene& World;
+            Component& Economy;
+            const ContentDefinition* DayPassDef = nullptr;
+            const BandOffer& Offer;
+            u32 Band = 0;
+            Ledger::Money DayPrice = 0;
+            Ledger::Money DayRefPrice = 0;
+            u32 PriceMoodPenaltyPerReference = 0;
+            u64 OverlapFrom = 0;
+            u64 OverlapTo = 0;
+            u64 WindowLen = 1;
+            u64 Dt = 0;
+        };
+
+        void AdmitDayPoolSlice(const DayPoolSliceContext& ctx, u64 dailyCount, u32 shareBp,
+                               u64& candCredit, u64& visCredit, bool returning)
+        {
+            candCredit += dailyCount * ctx.Dt;
+            const u32 candidatesNow = static_cast<u32>(candCredit / ctx.WindowLen);
+            candCredit %= ctx.WindowLen;
+            if (candidatesNow == 0)
+                return;
+
+            visCredit += static_cast<u64>(candidatesNow) * shareBp;
+            const u32 travelersNow = std::min<u32>(candidatesNow, static_cast<u32>(visCredit / 10'000));
+            visCredit %= 10'000;
+
+            u32 admitted = 0;
+            if (travelersNow > 0 && ctx.Offer.Open)
+            {
+                KestrelRng& guestRng = Simulation::Rng(ctx.World, RngDomain::Guests);
+                Guests::DemandArrivalBatch batch;
+                batch.AccessNode = ctx.Offer.PrimaryAccessNode;
+                batch.Band = ctx.Band;
+                batch.Count = travelersNow;
+                batch.SeasonPassHolder = false;
+                batch.DayPassPrice = ctx.DayPrice;
+                batch.ReferenceDayPrice = ctx.DayRefPrice;
+                batch.PriceMoodPenaltyPerReference = ctx.PriceMoodPenaltyPerReference;
+                batch.WindowFrom = ctx.OverlapFrom;
+                batch.WindowTo = ctx.OverlapTo;
+                const Guests::DemandArrivalResult res = Guests::AdmitDemandVisitors(ctx.World, guestRng, batch);
+                admitted = res.Admitted;
+                if (ctx.DayPassDef && admitted > 0)
+                {
+                    const Ledger::Money defaultDayPrice = ctx.DayPassDef->GetInteger("DefaultPrice").value_or(0);
+                    PassPriceRecord& record = EnsurePassRecord(ctx.Economy, ctx.DayPassDef->Id.ToView(), defaultDayPrice);
+                    record.SoldToday += admitted;
+                    record.RevenueToday += res.Revenue;
+                }
+            }
+
+            ctx.Economy.CandidatesToday += candidatesNow;
+            ctx.Economy.VisitingToday += admitted;
+            ctx.Economy.ChoseNotToVisitToday += (candidatesNow - admitted);
+            if (returning)
+                ctx.Economy.ReturningVisitorsToday += admitted;
+        }
+
+        // ── Clock callbacks ─────────────────────────────────────────────────
+
+        u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
+        {
+            const Component* economy = Find(scene);
+            if (!economy)
+                return Clock::kNever;
+            if (economy->UnpostedSeasonRevenue > 0)
+                return from;
+
+            u64 dayStart = from - from % kSecondsPerDay;
+            for (u32 searched = 0; searched <= 400; ++searched, dayStart += kSecondsPerDay)
+            {
+                const CalendarDate date = Calendar::DateOf(dayStart, config);
+                if (!Calendar::IsSkiSeasonDay(date.Month, date.Day, config))
+                    continue;
+                const u64 open = dayStart + config.LiftsOpenSecond;
+                const u64 windowEnd = std::min(dayStart + config.LiftsCloseSecond,
+                                               open + Guests::Tuning::kArrivalWindowSeconds);
+                if (windowEnd <= open)
+                    continue;
+                const u64 candidate = std::max(from, Calendar::CeilToTick(open, config));
+                if (candidate < windowEnd)
+                    return candidate;
+            }
+            return Clock::kNever;
+        }
+
+        void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
+        {
+            Component* economy = Find(scene);
+            if (!economy)
+                return;
+
+            RetrySeasonRevenue(scene, *economy, start, config);
+
+            // Yield to manual test arrival overrides (Kestrel.Test.SetGuestArrivals).
+            if (const KestrelGuestsComponent* manualGuests = Guests::Find(scene); manualGuests && !manualGuests->Sources.IsEmpty())
+                return;
+
+            const u64 dayStart = start - start % kSecondsPerDay;
+            const CalendarDate date = Calendar::DateOf(dayStart, config);
+            if (!Calendar::IsSkiSeasonDay(date.Month, date.Day, config))
+                return;
+
+            const u64 windowOpen = dayStart + config.LiftsOpenSecond;
+            const u64 windowEnd = std::min(dayStart + config.LiftsCloseSecond,
+                                           windowOpen + Guests::Tuning::kArrivalWindowSeconds);
+            if (windowEnd <= windowOpen)
+                return;
+            const u64 tickEnd = start + seconds;
+            const u64 overlapFrom = std::max(start, windowOpen);
+            const u64 overlapTo = std::min(tickEnd, windowEnd);
+            if (overlapTo <= overlapFrom)
+                return;
+
+            const auto content = Content::ForScene(scene);
+            if (!content)
+                return;
+            const auto maybeModel = ReadEconomyModel(*content);
+            if (!maybeModel)
+                return;
+            const EconomyParameters& model = *maybeModel;
+
+            const ContentDefinition* dayPassDef = PrimaryPassOfKind(*content, PassKind::Day);
+            const ContentDefinition* seasonPassDef = PrimaryPassOfKind(*content, PassKind::Season);
+            const Ledger::Money dayPrice = dayPassDef ? EffectivePriceFrom(economy, *dayPassDef) : 500;
+            const Ledger::Money dayRefPrice = dayPassDef ? dayPassDef->GetInteger("ReferencePrice").value_or(500) : 500;
+            const i64 dayElasticityBp = dayPassDef ? dayPassDef->GetInteger("ElasticityBasisPoints").value_or(0) : 0;
+
+            Guests::RefreshRouting(scene, economy->Routing, overlapFrom);
+            const u32 dayRotation = static_cast<u32>(dayStart / kSecondsPerDay);
+            std::array<BandOffer, 3> offers{
+                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, 0, dayRotation),
+                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, 1, dayRotation),
+                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, 2, dayRotation),
+            };
+
+            const bool firstSliceOfDay = economy->EvaluatedDayStart != dayStart;
+            if (firstSliceOfDay)
+            {
+                economy->EvaluatedDayStart = dayStart;
+                economy->CandidateCredit = {};
+                economy->VisitCredit = {};
+                economy->ReturningCandidateCredit = {};
+                economy->ReturningVisitCredit = {};
+                economy->SeasonHolderCredit = {};
+                economy->SeasonVisitCredit = {};
+
+                KestrelRng& economyRng = Simulation::Rng(scene, RngDomain::Economy);
+                if (model.DailyNoisePoints > 0)
+                {
+                    const u32 span = 2 * model.DailyNoisePoints + 1;
+                    economy->DailyNoise = static_cast<i32>(economyRng.UniformU32(span)) - static_cast<i32>(model.DailyNoisePoints);
+                }
+                else
+                {
+                    economy->DailyNoise = 0;
+                }
+
+                economy->SnowModifierPoints = EvaluateSnowModifier(scene, model);
+                economy->WeatherModifierPoints = EvaluateWeatherModifier(scene, model);
+                economy->WeekdayBasisPoints = WeekdayMultiplierBp(date, model);
+                economy->SeasonBasisPoints = SeasonMultiplierBp(date, config, model);
+
+                // Draw today's returning-guest candidates from the satisfied pool.
+                if (economy->ReturningPool > 0 && model.ReturnDailyVisitBasisPoints > 0)
+                {
+                    const u64 draw = std::min<u64>(
+                        economy->ReturningPool,
+                        std::max<u64>(1, (economy->ReturningPool * model.ReturnDailyVisitBasisPoints + 5'000) / 10'000));
+                    economy->ReturningPool -= draw;
+                    economy->ReturningCandidatesToday = draw;
+                }
+                else
+                {
+                    economy->ReturningCandidatesToday = 0;
+                }
+
+                // Season-pass purchases on open operating days (E-03, G-03).
+                const bool anyBandOpen = offers[0].Open || offers[1].Open || offers[2].Open;
+                if (anyBandOpen && seasonPassDef && model.SeasonPassCandidates > 0)
+                {
+                    const u64 shoppers = static_cast<u64>(model.SeasonPassCandidates) * economy->WeekdayBasisPoints / 10'000 *
+                                         economy->SeasonBasisPoints / 10'000;
+                    if (shoppers > 0)
+                    {
+                        i32 openUtilitySum = 0;
+                        i32 openBands = 0;
+                        for (u32 b = 0; b < 3; ++b)
+                        {
+                            if (offers[b].Open)
+                            {
+                                openUtilitySum += BandTerrainUtility(offers[b], model, economy->DailyNoise);
+                                ++openBands;
+                            }
+                        }
+                        const Ledger::Money seasonPrice = EffectivePriceFrom(economy, *seasonPassDef);
+                        const Ledger::Money seasonRef = seasonPassDef->GetInteger("ReferencePrice").value_or(6'000);
+                        const i64 seasonElasticity = seasonPassDef->GetInteger("ElasticityBasisPoints").value_or(0);
+                        const i32 seasonUtility = openUtilitySum / std::max(1, openBands) + economy->SnowModifierPoints +
+                                                  economy->WeatherModifierPoints +
+                                                  PriceUtilityDelta(seasonPrice, seasonRef, seasonElasticity);
+                        const u32 buyShareBp = VisitShareBasisPoints(seasonUtility, model.NoVisitUtility);
+                        const u64 buyers = (shoppers * buyShareBp) / 10'000;
+                        if (buyers > 0)
+                        {
+                            economy->ActiveSeasonPassHolders = std::min<u64>(kMaxSeasonHolders, economy->ActiveSeasonPassHolders + buyers);
+                            const Ledger::Money defaultSeasonPrice = seasonPassDef->GetInteger("DefaultPrice").value_or(0);
+                            PassPriceRecord& record = EnsurePassRecord(*economy, seasonPassDef->Id.ToView(), defaultSeasonPrice);
+                            record.SoldToday += buyers;
+                            const Ledger::Money revenue = seasonPrice > 0
+                                                              ? static_cast<Ledger::Money>(std::min<u64>(
+                                                                    buyers, static_cast<u64>(std::numeric_limits<Ledger::Money>::max() / seasonPrice))) *
+                                                                    seasonPrice
+                                                              : 0;
+                            record.RevenueToday += revenue;
+                            economy->UnpostedSeasonRevenue += revenue;
+                            RetrySeasonRevenue(scene, *economy, overlapFrom, config);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                economy->SnowModifierPoints = EvaluateSnowModifier(scene, model);
+                economy->WeatherModifierPoints = EvaluateWeatherModifier(scene, model);
+            }
+
+            const u32 expertSharePercent = 100 - model.BeginnerSharePercent - model.IntermediateSharePercent;
+            const std::array<u32, 3> sharesPercent{ model.BeginnerSharePercent, model.IntermediateSharePercent, expertSharePercent };
+
+            const u64 regionalPool = static_cast<u64>(model.BaseDailyCandidates) * economy->WeekdayBasisPoints / 10'000 *
+                                     economy->SeasonBasisPoints / 10'000;
+            const u64 holderPool = economy->ActiveSeasonPassHolders * model.SeasonPassDailyVisitBasisPoints / 10'000;
+            const u64 windowLen = windowEnd - windowOpen;
+            const u64 dt = overlapTo - overlapFrom;
+            const i32 dayPricePoints = PriceUtilityDelta(dayPrice, dayRefPrice, dayElasticityBp);
+
+            for (u32 b = 0; b < 3; ++b)
+            {
+                const u64 regionalBand = regionalPool * sharesPercent[b] / 100;
+                const u64 returningBand = economy->ReturningCandidatesToday * sharesPercent[b] / 100 +
+                                          (b == 1 ? economy->ReturningCandidatesToday -
+                                                        (economy->ReturningCandidatesToday * sharesPercent[0] / 100 +
+                                                         economy->ReturningCandidatesToday * sharesPercent[1] / 100 +
+                                                         economy->ReturningCandidatesToday * sharesPercent[2] / 100)
+                                                  : 0);
+
+                const i32 envAndTerrain = BandTerrainUtility(offers[b], model, economy->DailyNoise) +
+                                          economy->SnowModifierPoints + economy->WeatherModifierPoints;
+                const i32 dayVisitUtility = envAndTerrain + dayPricePoints;
+
+                const u32 regShareBp = offers[b].Open ? VisitShareBasisPoints(dayVisitUtility, model.NoVisitUtility) : 0;
+                const u32 retShareBp = offers[b].Open
+                                           ? VisitShareBasisPoints(dayVisitUtility + model.ReturnLoyaltyUtility, model.NoVisitUtility)
+                                           : 0;
+
+                const DayPoolSliceContext sliceCtx{
+                    .World = scene,
+                    .Economy = *economy,
+                    .DayPassDef = dayPassDef,
+                    .Offer = offers[b],
+                    .Band = b,
+                    .DayPrice = dayPrice,
+                    .DayRefPrice = dayRefPrice,
+                    .PriceMoodPenaltyPerReference = model.PriceMoodPenaltyPerReference,
+                    .OverlapFrom = overlapFrom,
+                    .OverlapTo = overlapTo,
+                    .WindowLen = windowLen,
+                    .Dt = dt,
+                };
+                AdmitDayPoolSlice(sliceCtx, regionalBand, regShareBp, economy->CandidateCredit[b], economy->VisitCredit[b], false);
+                AdmitDayPoolSlice(sliceCtx, returningBand, retShareBp, economy->ReturningCandidateCredit[b], economy->ReturningVisitCredit[b], true);
+
+                // Active season-pass holders choosing whether to ski today (already paid pass, 0 marginal ticket price).
+                const u64 holderBand = holderPool * sharesPercent[b] / 100;
+                economy->SeasonHolderCredit[b] += holderBand * dt;
+                const u32 holderCandidatesNow = static_cast<u32>(economy->SeasonHolderCredit[b] / windowLen);
+                economy->SeasonHolderCredit[b] %= windowLen;
+                if (holderCandidatesNow > 0)
+                {
+                    const u32 holderShareBp = offers[b].Open ? VisitShareBasisPoints(envAndTerrain, model.NoVisitUtility) : 0;
+                    economy->SeasonVisitCredit[b] += static_cast<u64>(holderCandidatesNow) * holderShareBp;
+                    const u32 holderTravelers = std::min<u32>(holderCandidatesNow, static_cast<u32>(economy->SeasonVisitCredit[b] / 10'000));
+                    economy->SeasonVisitCredit[b] %= 10'000;
+
+                    u32 admittedHolders = 0;
+                    if (holderTravelers > 0 && offers[b].Open)
+                    {
+                        KestrelRng& guestRng = Simulation::Rng(scene, RngDomain::Guests);
+                        Guests::DemandArrivalBatch batch;
+                        batch.AccessNode = offers[b].PrimaryAccessNode;
+                        batch.Band = b;
+                        batch.Count = holderTravelers;
+                        batch.SeasonPassHolder = true;
+                        batch.DayPassPrice = dayPrice;
+                        batch.ReferenceDayPrice = dayRefPrice;
+                        batch.PriceMoodPenaltyPerReference = 0;
+                        batch.WindowFrom = overlapFrom;
+                        batch.WindowTo = overlapTo;
+                        admittedHolders = Guests::AdmitDemandVisitors(scene, guestRng, batch).Admitted;
+                    }
+                    economy->CandidatesToday += holderCandidatesNow;
+                    economy->VisitingToday += admittedHolders;
+                    economy->ChoseNotToVisitToday += (holderCandidatesNow - admittedHolders);
+                    economy->SeasonPassVisitorsToday += admittedHolders;
+                }
+            }
+
+            ++economy->Revision;
+        }
+
+        void OnEvent(Scene& scene, const CalendarConfig& config, ClockState& state, const ClockEvent& event)
+        {
+            if (event.Sequence != 0)
+                return;
+            Component* economy = Find(scene);
+            if (!economy)
+                return;
+
+            if (event.Class == ClockEventClass::SkiSeasonClose)
+            {
+                economy->ActiveSeasonPassHolders = 0;
+                ++economy->Revision;
+                return;
+            }
+
+            if (event.Class != ClockEventClass::Day)
+                return;
+
+            // Harvest yesterday's returning satisfied visitors before Guests::OnEvent
+            // resets daily counters at this same Day event (ListenerRegistry order).
+            if (state.Now > 0)
+            {
+                const auto content = Content::ForScene(scene);
+                const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
+                const KestrelGuestsComponent* guests = Guests::Find(scene);
+                if (maybeModel && guests && guests->ArrivedToday > 0)
+                {
+                    const u32 sat = Guests::Satisfaction(*guests);
+                    if (sat >= maybeModel->SatisfiedReturnThreshold && maybeModel->ReturnRateBasisPoints > 0)
+                    {
+                        const u64 cappedArrivals = std::min<u64>(guests->ArrivedToday, kMaxReturningPool);
+                        const u64 added = std::max<u64>(
+                            1, cappedArrivals * maybeModel->ReturnRateBasisPoints * sat / (10'000ull * 1'000ull));
+                        economy->ReturningPool = std::min<u64>(kMaxReturningPool, economy->ReturningPool + added);
+                    }
+                    else if (sat < maybeModel->SatisfiedReturnThreshold / 2 && economy->ReturningPool > 0)
+                    {
+                        // Very poor days erode part of the word-of-mouth return pool.
+                        economy->ReturningPool -= (economy->ReturningPool + 3) / 4;
+                    }
+                }
+            }
+
+            const CalendarDate today = Calendar::DateOf(state.Now, config);
+            if (const auto content = Content::ForScene(scene))
+            {
+                if (const auto maybeModel = ReadEconomyModel(*content))
+                {
+                    economy->WeekdayBasisPoints = WeekdayMultiplierBp(today, *maybeModel);
+                    economy->SeasonBasisPoints = SeasonMultiplierBp(today, config, *maybeModel);
+                }
+            }
+
+            economy->ReturningCandidatesToday = 0;
+            economy->CandidateCredit = {};
+            economy->VisitCredit = {};
+            economy->ReturningCandidateCredit = {};
+            economy->ReturningVisitCredit = {};
+            economy->SeasonHolderCredit = {};
+            economy->SeasonVisitCredit = {};
+            economy->CandidatesToday = 0;
+            economy->VisitingToday = 0;
+            economy->ChoseNotToVisitToday = 0;
+            economy->ReturningVisitorsToday = 0;
+            economy->SeasonPassVisitorsToday = 0;
+            for (PassPriceRecord& pass : economy->Passes)
+            {
+                pass.SoldToday = 0;
+                pass.RevenueToday = 0;
+            }
+            ++economy->Revision;
+        }
+
+        // ── Save-game block ─────────────────────────────────────────────────
+
+        bool CountFitsRemainingBytes(FArchive& ar, u32 count, u64 minBytesPerRecord, std::string_view kind)
+        {
+            const i64 total = ar.TotalSize();
+            const i64 position = ar.Tell();
+            const bool sizeKnown = total >= 0 && position >= 0 && position <= total;
+            const u64 bytesLeft = sizeKnown ? static_cast<u64>(total - position) : 0;
+            if (sizeKnown && static_cast<u64>(count) * minBytesPerRecord > bytesLeft)
+            {
+                OLO_ERROR("[Kestrel.Economy] The save's economy block claims {} {} records with only {} bytes remaining; load refused.",
+                          count, kind, bytesLeft);
+                return false;
+            }
+            return true;
+        }
+
+        void SerializeBool(FArchive& ar, bool& value)
+        {
+            u8 byte = value ? 1 : 0;
+            ar << byte;
+            value = byte != 0;
+        }
+
+        void SerializeSave(FArchive& ar, Component& economy)
+        {
+            u32 version = kSaveFormatVersion;
+            ar << version;
+            if (ar.IsLoading() && version != kSaveFormatVersion)
+            {
+                OLO_ERROR("[Kestrel.Economy] The save's economy block is version {}; this build reads version {}. The load is refused.",
+                          version, kSaveFormatVersion);
+                economy = {};
+                ar.SetError();
+                return;
+            }
+
+            ar << economy.DistressSetting << economy.NextLoanId << economy.ActiveSeasonPassHolders << economy.ReturningPool
+               << economy.ReturningCandidatesToday << economy.UnpostedSeasonRevenue << economy.EvaluatedDayStart << economy.DailyNoise;
+            for (u64& c : economy.CandidateCredit)
+                ar << c;
+            for (u64& c : economy.VisitCredit)
+                ar << c;
+            for (u64& c : economy.ReturningCandidateCredit)
+                ar << c;
+            for (u64& c : economy.ReturningVisitCredit)
+                ar << c;
+            for (u64& c : economy.SeasonHolderCredit)
+                ar << c;
+            for (u64& c : economy.SeasonVisitCredit)
+                ar << c;
+            ar << economy.CandidatesToday << economy.VisitingToday << economy.ChoseNotToVisitToday
+               << economy.ReturningVisitorsToday << economy.SeasonPassVisitorsToday << economy.SnowModifierPoints
+               << economy.WeatherModifierPoints << economy.WeekdayBasisPoints << economy.SeasonBasisPoints;
+
+            u8 stage = static_cast<u8>(economy.Stage);
+            ar << stage << economy.ConsecutiveDistressMonths << economy.DistressAssistanceUsed;
+
+            u32 passCount = static_cast<u32>(economy.Passes.Num());
+            ar << passCount;
+            if (ar.IsLoading())
+            {
+                constexpr u64 kMinPassBytes = 4 + 8 + 1 + 8 + 8;
+                if (ar.IsError() || passCount > kMaxPassOverrides || !CountFitsRemainingBytes(ar, passCount, kMinPassBytes, "pass"))
+                {
+                    economy = {};
+                    ar.SetError();
+                    return;
+                }
+                economy.Passes.SetNum(static_cast<i32>(passCount));
+            }
+            for (PassPriceRecord& pass : economy.Passes)
+            {
+                ar << pass.ProductId << pass.Price;
+                SerializeBool(ar, pass.HasCustomPrice);
+                ar << pass.SoldToday << pass.RevenueToday;
+            }
+
+            u32 loanCount = static_cast<u32>(economy.Loans.Num());
+            ar << loanCount;
+            if (ar.IsLoading())
+            {
+                constexpr u64 kMinLoanBytes = 8 + 4 + 8 + 8 + 4 + 4 + 4 + 4 + 8 + 1;
+                if (ar.IsError() || loanCount > kMaxActiveLoans || !CountFitsRemainingBytes(ar, loanCount, kMinLoanBytes, "loan"))
+                {
+                    economy = {};
+                    ar.SetError();
+                    return;
+                }
+                economy.Loans.SetNum(static_cast<i32>(loanCount));
+            }
+            for (LoanRecord& loan : economy.Loans)
+            {
+                ar << loan.LoanId << loan.ProductId << loan.Principal << loan.OriginalPrincipal << loan.AnnualInterestBasisPoints
+                   << loan.TermMonths << loan.MonthsElapsed << loan.OriginatedMonthIndex << loan.InterestRemainder;
+                SerializeBool(ar, loan.DistressFacility);
+            }
+
+            if (!ar.IsLoading())
+                return;
+            if (ar.IsError())
+            {
+                economy = {};
+                return;
+            }
+
+            std::string problem;
+            if (economy.DistressSetting > 1)
+                problem = "distress setting is outside 0..1";
+            else if (stage > static_cast<u8>(DistressStage::Restructuring))
+                problem = "distress stage is outside 0..2";
+            else if (economy.NextLoanId == 0)
+                problem = "next loan id is zero";
+            else if (economy.ActiveSeasonPassHolders > kMaxSeasonHolders || economy.ReturningPool > kMaxReturningPool)
+                problem = "returning or season-pass pool exceeds supported bounds";
+            else if (economy.UnpostedSeasonRevenue < 0 || economy.DistressAssistanceUsed < 0)
+                problem = "negative revenue queue or distress assistance";
+            else if (economy.VisitingToday + economy.ChoseNotToVisitToday != economy.CandidatesToday)
+                problem = "daily candidates do not equal visitors plus non-visitors";
+
+            const i32 savedPasses = economy.Passes.Num();
+            for (i32 i = 0; problem.empty() && i < savedPasses; ++i)
+            {
+                const PassPriceRecord& pass = economy.Passes[i];
+                if (pass.ProductId.IsEmpty() || pass.ProductId.Len() > 128)
+                    problem = "a pass record has an invalid product id";
+                else if (pass.Price < 0 || pass.Price > kMaxPassPrice || pass.RevenueToday < 0)
+                    problem = "a pass record has an out-of-range price or revenue";
+                else if (i > 0 && !(economy.Passes[i - 1].ProductId.ToView() < pass.ProductId.ToView()))
+                    problem = "pass records are out of order or duplicated";
+            }
+
+            const i32 savedLoans = economy.Loans.Num();
+            for (i32 i = 0; problem.empty() && i < savedLoans; ++i)
+            {
+                const LoanRecord& loan = economy.Loans[i];
+                if (loan.LoanId == 0 || loan.LoanId >= economy.NextLoanId)
+                    problem = "a loan id is zero or not below NextLoanId";
+                else if (loan.ProductId.IsEmpty() || loan.ProductId.Len() > 128)
+                    problem = "a loan record has an invalid product id";
+                else if (loan.Principal <= 0 || loan.OriginalPrincipal < loan.Principal)
+                    problem = "a loan record has invalid principal";
+                else if (loan.TermMonths == 0 || loan.TermMonths > 1'200 || loan.AnnualInterestBasisPoints > 100'000)
+                    problem = "a loan record has out-of-range term or interest rate";
+                else if (loan.OriginatedMonthIndex < 0 || loan.InterestRemainder < 0 || loan.InterestRemainder >= kInterestDivisor)
+                    problem = "a loan record has an invalid origination month or interest remainder";
+                else if (i > 0 && loan.LoanId <= economy.Loans[i - 1].LoanId)
+                    problem = "loan records are out of order or duplicated";
+            }
+
+            if (!problem.empty())
+            {
+                OLO_ERROR("[Kestrel.Economy] The save's economy block is inconsistent ({}); the load is refused.", problem);
+                economy = {};
+                ar.SetError();
+                return;
+            }
+
+            economy.Stage = static_cast<DistressStage>(stage);
+            economy.Routing = {};
+            ++economy.Revision;
+            economy.PublishedRevision = ~0ull;
+            economy.PublishedContent = ~0ull;
+        }
+
+        // ── State views ─────────────────────────────────────────────────────
+
+        bool PublishPassProducts(GameStateViewStore& views, const ContentDatabase& content, const Component* economy)
+        {
+            const TArray<const ContentDefinition*> defs = content.GetDefinitions(Content::kPassProduct);
+            const u32 rows = static_cast<u32>(defs.Num());
+            auto writer = views.BeginPublish(kPassProductsView, rows);
+            if (!writer.IsValid())
+                return false;
+            const auto keys = writer.Column<u64>("ProductKey");
+            const auto kinds = writer.Column<u32>("Kind");
+            const auto defaults = writer.Column<i64>("DefaultPrice");
+            const auto references = writer.Column<i64>("ReferencePrice");
+            const auto effective = writer.Column<i64>("EffectivePrice");
+            const auto custom = writer.Column<u32>("HasCustomPrice");
+            const auto visits = writer.Column<u32>("ExpectedVisitsPerSeason");
+            const auto elasticity = writer.Column<u32>("ElasticityBasisPoints");
+            const auto sold = writer.Column<u64>("SoldToday");
+            const auto revenue = writer.Column<i64>("RevenueToday");
+            if (keys.size() != rows || kinds.size() != rows || defaults.size() != rows || references.size() != rows ||
+                effective.size() != rows || custom.size() != rows || visits.size() != rows || elasticity.size() != rows ||
+                sold.size() != rows || revenue.size() != rows)
+                return false;
+            for (u32 r = 0; r < rows; ++r)
+            {
+                const ContentDefinition& def = *defs[static_cast<i32>(r)];
+                const PassPriceRecord* record = economy ? FindPassRecord(*economy, def.Id.ToView()) : nullptr;
+                const i64 defaultPrice = def.GetInteger("DefaultPrice").value_or(0);
+                keys[r] = ContentRef::FromId(def.Id.ToView()).Value;
+                kinds[r] = static_cast<u32>(PassKindOf(def));
+                defaults[r] = defaultPrice;
+                references[r] = def.GetInteger("ReferencePrice").value_or(defaultPrice);
+                effective[r] = record && record->HasCustomPrice ? record->Price : defaultPrice;
+                custom[r] = record && record->HasCustomPrice ? 1u : 0u;
+                visits[r] = static_cast<u32>(def.GetInteger("ExpectedVisitsPerSeason").value_or(1));
+                elasticity[r] = static_cast<u32>(def.GetInteger("ElasticityBasisPoints").value_or(0));
+                sold[r] = record ? record->SoldToday : 0;
+                revenue[r] = record ? record->RevenueToday : 0;
+            }
+            return true;
+        }
+
+        bool PublishDemand(GameStateViewStore& views, const ContentDatabase* content, const Component* found)
+        {
+            auto writer = views.BeginPublish(kDemandView, 1);
+            if (!writer.IsValid())
+                return false;
+            const Component empty;
+            const Component& economy = found ? *found : empty;
+            const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
+            const Ledger::Money limit = maybeModel ? maybeModel->SoftDistressCreditLimit : 0;
+            const Ledger::Money remaining = std::max<Ledger::Money>(0, limit - economy.DistressAssistanceUsed);
+
+            const auto present = writer.Column<u32>("Present");
+            const auto candidates = writer.Column<u64>("CandidatesToday");
+            const auto visiting = writer.Column<u64>("VisitingToday");
+            const auto notVisiting = writer.Column<u64>("ChoseNotToVisitToday");
+            const auto retPool = writer.Column<u64>("ReturningPool");
+            const auto retToday = writer.Column<u64>("ReturningVisitorsToday");
+            const auto seasonHolders = writer.Column<u64>("ActiveSeasonPassHolders");
+            const auto seasonToday = writer.Column<u64>("SeasonPassVisitorsToday");
+            const auto snowMod = writer.Column<i32>("SnowModifierPoints");
+            const auto weatherMod = writer.Column<i32>("WeatherModifierPoints");
+            const auto weekdayBp = writer.Column<u32>("WeekdayBasisPoints");
+            const auto seasonBp = writer.Column<u32>("SeasonBasisPoints");
+            const auto distressMode = writer.Column<u32>("DistressMode");
+            const auto distressStage = writer.Column<u32>("DistressStage");
+            const auto distressMonths = writer.Column<u32>("ConsecutiveDistressMonths");
+            const auto assistUsed = writer.Column<i64>("DistressAssistanceUsed");
+            const auto assistRem = writer.Column<i64>("DistressAssistanceRemaining");
+            const auto unpostedSeason = writer.Column<i64>("UnpostedSeasonRevenue");
+            if (present.size() != 1 || candidates.size() != 1 || visiting.size() != 1 || notVisiting.size() != 1 ||
+                retPool.size() != 1 || retToday.size() != 1 || seasonHolders.size() != 1 || seasonToday.size() != 1 ||
+                snowMod.size() != 1 || weatherMod.size() != 1 || weekdayBp.size() != 1 || seasonBp.size() != 1 ||
+                distressMode.size() != 1 || distressStage.size() != 1 || distressMonths.size() != 1 ||
+                assistUsed.size() != 1 || assistRem.size() != 1 || unpostedSeason.size() != 1)
+                return false;
+
+            present[0] = found ? 1u : 0u;
+            candidates[0] = economy.CandidatesToday;
+            visiting[0] = economy.VisitingToday;
+            notVisiting[0] = economy.ChoseNotToVisitToday;
+            retPool[0] = economy.ReturningPool;
+            retToday[0] = economy.ReturningVisitorsToday;
+            seasonHolders[0] = economy.ActiveSeasonPassHolders;
+            seasonToday[0] = economy.SeasonPassVisitorsToday;
+            snowMod[0] = economy.SnowModifierPoints;
+            weatherMod[0] = economy.WeatherModifierPoints;
+            weekdayBp[0] = economy.WeekdayBasisPoints;
+            seasonBp[0] = economy.SeasonBasisPoints;
+            distressMode[0] = found ? static_cast<u32>(ModeOf(economy)) : 0u;
+            distressStage[0] = static_cast<u32>(economy.Stage);
+            distressMonths[0] = economy.ConsecutiveDistressMonths;
+            assistUsed[0] = economy.DistressAssistanceUsed;
+            assistRem[0] = found ? remaining : 0;
+            unpostedSeason[0] = economy.UnpostedSeasonRevenue;
+            return true;
+        }
+
+        bool PublishLoans(GameStateViewStore& views, const Component* economy)
+        {
+            const u32 rows = economy ? static_cast<u32>(economy->Loans.Num()) : 0u;
+            auto writer = views.BeginPublish(kLoansView, rows);
+            if (!writer.IsValid())
+                return false;
+            const auto ids = writer.Column<u64>("LoanId");
+            const auto products = writer.Column<u64>("ProductKey");
+            const auto principals = writer.Column<i64>("Principal");
+            const auto originals = writer.Column<i64>("OriginalPrincipal");
+            const auto rates = writer.Column<u32>("AnnualInterestBasisPoints");
+            const auto terms = writer.Column<u32>("TermMonths");
+            const auto elapsed = writer.Column<u32>("MonthsElapsed");
+            const auto years = writer.Column<i32>("OriginatedYear");
+            const auto months = writer.Column<u32>("OriginatedMonth");
+            const auto distress = writer.Column<u32>("DistressFacility");
+            if (ids.size() != rows || products.size() != rows || principals.size() != rows || originals.size() != rows ||
+                rates.size() != rows || terms.size() != rows || elapsed.size() != rows || years.size() != rows ||
+                months.size() != rows || distress.size() != rows)
+                return false;
+            for (u32 r = 0; r < rows; ++r)
+            {
+                const LoanRecord& loan = economy->Loans[static_cast<i32>(r)];
+                const Ledger::LedgerMonth when = Ledger::LedgerMonth::FromIndex(loan.OriginatedMonthIndex);
+                ids[r] = loan.LoanId;
+                products[r] = ContentRef::FromId(loan.ProductId.ToView()).Value;
+                principals[r] = loan.Principal;
+                originals[r] = loan.OriginalPrincipal;
+                rates[r] = loan.AnnualInterestBasisPoints;
+                terms[r] = loan.TermMonths;
+                elapsed[r] = loan.MonthsElapsed;
+                years[r] = when.Year;
+                months[r] = when.Month;
+                distress[r] = loan.DistressFacility ? 1u : 0u;
+            }
+            return true;
+        }
+
+        void Publish(Scene& scene, Timestep)
+        {
+            Component* economy = Find(scene);
+            const auto content = Content::ForScene(scene);
+            const u64 contentKey = content ? content->GetFingerprint().Value : 0;
+            auto& views = scene.GetGameState().Views;
+
+            if (economy)
+            {
+                if (economy->PublishedRevision == economy->Revision && economy->PublishedContent == contentKey &&
+                    views.GetVersion(kDemandView) != 0)
+                    return;
+            }
+            else if (views.GetVersion(kDemandView) != 0)
+            {
+                const auto present = views.GetColumn<u32>(kDemandView, "Present");
+                const u32 expectedPasses = content ? static_cast<u32>(content->GetDefinitions(Content::kPassProduct).Num()) : 0u;
+                if (present.size() == 1 && present[0] == 0 && views.GetRowCount(kLoansView) == 0 &&
+                    views.GetRowCount(kPassProductsView) == expectedPasses)
+                    return;
+            }
+
+            const bool okPasses = content ? PublishPassProducts(views, *content, economy)
+                                          : views.BeginPublish(kPassProductsView, 0).IsValid();
+            const bool okDemand = PublishDemand(views, content.get(), economy);
+            const bool okLoans = PublishLoans(views, economy);
+            if (!okPasses || !okDemand || !okLoans)
+            {
+                if (economy && !std::exchange(economy->ViewErrorReported, true))
+                    OLO_ERROR("[Kestrel.Economy] Failed to publish one or more Kestrel.Economy views.");
+                return;
+            }
+            if (economy)
+            {
+                economy->PublishedRevision = economy->Revision;
+                economy->PublishedContent = contentKey;
+            }
+        }
+    } // namespace
+
+    // ── Public queries & commands ───────────────────────────────────────────
+
+    const KestrelEconomyComponent* Find(const Scene& scene)
+    {
+        const Component* found = nullptr;
+        u64 foundId = 0;
+        auto view = scene.GetAllEntitiesWith<IDComponent, Component>();
+        for (const auto entity : view)
+        {
+            const auto id = static_cast<u64>(view.get<IDComponent>(entity).ID);
+            if (!found || id < foundId)
+            {
+                found = &view.get<Component>(entity);
+                foundId = id;
+            }
+        }
+        return found;
+    }
+
+    KestrelEconomyComponent* Find(Scene& scene)
+    {
+        return const_cast<KestrelEconomyComponent*>(Find(std::as_const(scene)));
+    }
+
+    KestrelEconomyComponent& Ensure(Scene& scene)
+    {
+        if (Component* existing = Find(scene))
+            return *existing;
+        return Simulation::WorldEntity(scene).AddComponent<Component>();
+    }
+
+    Ledger::Money EffectivePassPrice(const Scene& scene, std::string_view productId)
+    {
+        const Component* economy = Find(scene);
+        if (economy)
+        {
+            if (const PassPriceRecord* record = FindPassRecord(*economy, productId); record && record->HasCustomPrice)
+                return record->Price;
+        }
+        if (const auto content = Content::ForScene(scene))
+        {
+            if (const ContentDefinition* def = content->Find(productId); def && def->Type.ToView() == Content::kPassProduct)
+                return def->GetInteger("DefaultPrice").value_or(0);
+        }
+        return 0;
+    }
+
+    u32 VisitShareBasisPoints(i32 visitUtility, i32 noVisitUtility) noexcept
+    {
+        const i32 best = std::max(visitUtility, noVisitUtility);
+        const u32 visitGap = static_cast<u32>(std::min<i64>(static_cast<i64>(best) - visitUtility, kMaxPointGap));
+        const u32 stayGap = static_cast<u32>(std::min<i64>(static_cast<i64>(best) - noVisitUtility, kMaxPointGap));
+        const u64 wVisit = kWeight[visitGap];
+        const u64 wStay = kWeight[stayGap];
+        return static_cast<u32>((wVisit * 10'000ull + (wVisit + wStay) / 2) / (wVisit + wStay));
+    }
+
+    GameCommandVerdict ValidateSetPassPrice(const Scene& scene, const SetPassPriceCommand& command)
+    {
+        std::string reason;
+        const auto content = Content::ForScene(scene, &reason);
+        if (!content)
+            return Verdict::Refuse(std::move(reason));
+        const ContentDefinition* pass = content->Find(command.Product);
+        if (!pass || pass->Type.ToView() != Content::kPassProduct)
+            return Verdict::Refuse("This pass product is not in this world's content.");
+        if (command.Price < 0 || command.Price > kMaxPassPrice)
+            return Verdict::Refuse(std::format("Pass price must be between 0 and {} minor units.", kMaxPassPrice));
+        if (const Component* economy = Find(scene))
+        {
+            if (!FindPassRecord(*economy, pass->Id.ToView()) &&
+                static_cast<u32>(economy->Passes.Num()) >= kMaxPassOverrides)
+                return Verdict::Refuse("The world already holds the maximum number of pass price records.");
+        }
+        return Verdict::Accept();
+    }
+
+    GameCommandVerdict ApplySetPassPrice(Scene& scene, const SetPassPriceCommand& command)
+    {
+        if (const auto verdict = ValidateSetPassPrice(scene, command); !verdict.Accepted)
+            return verdict;
+        const auto content = Content::ForScene(scene);
+        const ContentDefinition& pass = *content->Find(command.Product);
+        Component& economy = Ensure(scene);
+        PassPriceRecord& record = EnsurePassRecord(economy, pass.Id.ToView(), pass.GetInteger("DefaultPrice").value_or(0));
+        record.Price = command.Price;
+        record.HasCustomPrice = true;
+        ++economy.Revision;
+
+        // Keep Kestrel.Guests' DayPassPrice column aligned with the primary day pass.
+        if (const ContentDefinition* primaryDay = PrimaryPassOfKind(*content, PassKind::Day);
+            primaryDay && primaryDay->Id == pass.Id && Guests::Find(scene))
+        {
+            KestrelGuestsComponent& guests = Guests::Ensure(scene);
+            guests.DayPassPrice = command.Price;
+            ++guests.Revision;
+        }
+        return Verdict::Accept();
+    }
+
+    GameCommandVerdict ValidateDrawLoan(const Scene& scene, const DrawLoanCommand& command)
+    {
+        std::string reason;
+        const auto content = Content::ForScene(scene, &reason);
+        if (!content)
+            return Verdict::Refuse(std::move(reason));
+        const ContentDefinition* product = content->Find(command.Product);
+        if (!product || product->Type.ToView() != Content::kLoanProduct)
+            return Verdict::Refuse("This loan product is not in this world's content.");
+        const auto maybeModel = ReadEconomyModel(*content);
+        if (!maybeModel)
+            return Verdict::Refuse("The world's content defines no EconomyModel.");
+        if (MonthClosePending(scene))
+            return Verdict::Refuse(std::string(kMonthClosePending));
+
+        const auto* ledger = Ledger::Find(scene);
+        const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
+        if (!book)
+            return Verdict::Refuse("The resort's ledger book is not open.");
+        const Ledger::LedgerMonth month = CurrentMonth(scene);
+        if (!month.IsValid() || month.ToIndex() <= book->ClosedThrough)
+            return Verdict::Refuse("The current ledger month is closed.");
+
+        const Ledger::Money minDraw = product->GetInteger("MinDraw").value_or(100);
+        const Ledger::Money maxPrincipal = product->GetInteger("MaxPrincipal").value_or(0);
+        if (command.Principal <= 0 || command.Principal < minDraw)
+            return Verdict::Refuse(std::format("{} requires a draw of at least {} minor units.", NameOf(*product), minDraw));
+        if (command.Principal > maxPrincipal)
+            return Verdict::Refuse(std::format("{} allows at most {} minor units.", NameOf(*product), maxPrincipal));
+
+        const Component* economy = Find(scene);
+        if (economy)
+        {
+            if (static_cast<u32>(economy->Loans.Num()) >= kMaxActiveLoans)
+                return Verdict::Refuse("The resort already holds the maximum number of active loans.");
+            if (economy->NextLoanId == 0 || economy->NextLoanId == std::numeric_limits<u64>::max())
+                return Verdict::Refuse("The loan ID space is exhausted.");
+        }
+
+        Ledger::Money productActive = 0;
+        Ledger::Money standardActive = 0;
+        if (economy)
+        {
+            for (const LoanRecord& loan : economy->Loans)
+            {
+                if (loan.ProductId == product->Id)
+                    productActive += loan.Principal;
+                if (!loan.DistressFacility)
+                    standardActive += loan.Principal;
+            }
+        }
+        if (command.Principal > maxPrincipal - productActive)
+            return Verdict::Refuse(std::format("{} has {} minor units remaining under its facility cap.",
+                                               NameOf(*product), std::max<Ledger::Money>(0, maxPrincipal - productActive)));
+
+        const Component defaults;
+        const Component& effective = economy ? *economy : defaults;
+        const DistressMode mode = ModeOf(effective);
+        const bool isDistress = product->GetString("Availability").value_or("Standard") == "Distress";
+
+        if (!isDistress)
+        {
+            if (mode == DistressMode::Soft && effective.Stage == DistressStage::Restructuring)
+                return Verdict::Refuse("New standard loans are frozen while the resort is in restructuring; repay overdue debt or use emergency restructuring credit.");
+            if (command.Principal > maybeModel->MaxStandardDebt - standardActive)
+                return Verdict::Refuse("Drawing this loan would exceed the resort's standard borrowing limit.");
+        }
+        else
+        {
+            if (mode != DistressMode::Soft)
+                return Verdict::Refuse("Emergency restructuring credit is only active when sandbox distress handling is set to Soft.");
+            const Ledger::Money cash = Ledger::Balance(*book, Ledger::Account::Cash);
+            if (cash >= 0 && effective.Stage == DistressStage::Healthy && !HasOverdueLoan(effective))
+                return Verdict::Refuse("Emergency restructuring credit is only offered when the resort is illiquid or restructuring.");
+            if (command.Principal > maybeModel->SoftDistressCreditLimit - effective.DistressAssistanceUsed)
+                return Verdict::Refuse("The resort has used its emergency restructuring credit limit.");
+        }
+
+        return Verdict::Accept();
+    }
+
+    GameCommandVerdict ApplyDrawLoan(Scene& scene, const DrawLoanCommand& command)
+    {
+        if (const auto verdict = ValidateDrawLoan(scene, command); !verdict.Accepted)
+            return verdict;
+        const auto content = Content::ForScene(scene);
+        const ContentDefinition& product = *content->Find(command.Product);
+        const auto maybeModel = ReadEconomyModel(*content);
+        const Ledger::LedgerMonth month = CurrentMonth(scene);
+
+        auto* ledger = Ledger::Find(scene);
+        if (const auto error = Ledger::DrawLoan(*ledger, kBook, month, command.Principal); error != Ledger::PostingError::None)
+            return Verdict::Refuse(std::string(Ledger::Describe(error)));
+
+        Component& economy = Ensure(scene);
+        const bool isDistress = product.GetString("Availability").value_or("Standard") == "Distress";
+        LoanRecord record;
+        record.LoanId = economy.NextLoanId++;
+        record.ProductId = product.Id;
+        record.Principal = command.Principal;
+        record.OriginalPrincipal = command.Principal;
+        record.AnnualInterestBasisPoints = static_cast<u32>(product.GetInteger("AnnualInterestBasisPoints").value_or(0));
+        record.TermMonths = static_cast<u32>(std::max<i64>(1, product.GetInteger("TermMonths").value_or(12)));
+        record.MonthsElapsed = 0;
+        record.OriginatedMonthIndex = month.ToIndex();
+        record.InterestRemainder = 0;
+        record.DistressFacility = isDistress;
+
+        const auto at = std::lower_bound(economy.Loans.begin(), economy.Loans.end(), record.LoanId,
+                                         [](const LoanRecord& existing, u64 key)
+                                         { return existing.LoanId < key; });
+        economy.Loans.Insert(std::move(record), static_cast<i32>(at - economy.Loans.begin()));
+        if (isDistress)
+            economy.DistressAssistanceUsed += command.Principal;
+
+        RefreshDistressInstant(scene, economy, maybeModel ? &*maybeModel : nullptr);
+        ++economy.Revision;
+        return Verdict::Accept();
+    }
+
+    GameCommandVerdict ValidateRepayLoan(const Scene& scene, const RepayLoanCommand& command)
+    {
+        if (MonthClosePending(scene))
+            return Verdict::Refuse(std::string(kMonthClosePending));
+        if (command.Amount <= 0)
+            return Verdict::Refuse("Loan repayment amount must be greater than zero.");
+
+        const Component* economy = Find(scene);
+        const LoanRecord* loan = economy ? FindLoanRecord(*economy, command.LoanId) : nullptr;
+        if (!loan)
+            return Verdict::Refuse("No active loan with that ID exists.");
+        if (command.Amount > loan->Principal)
+            return Verdict::Refuse("The repayment exceeds this loan's remaining principal.");
+
+        const auto* ledger = Ledger::Find(scene);
+        const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
+        if (!book)
+            return Verdict::Refuse("The resort's ledger book is not open.");
+        const Ledger::LedgerMonth month = CurrentMonth(scene);
+        if (!month.IsValid() || month.ToIndex() <= book->ClosedThrough)
+            return Verdict::Refuse("The current ledger month is closed.");
+        if (Ledger::Balance(*book, Ledger::Account::Cash) < command.Amount)
+            return Verdict::Refuse("Insufficient cash in the resort ledger to repay that principal.");
+        if (Ledger::Balance(*book, Ledger::Account::Loans) < command.Amount)
+            return Verdict::Refuse("Repayment exceeds the ledger's outstanding loan balance.");
+
+        return Verdict::Accept();
+    }
+
+    GameCommandVerdict ApplyRepayLoan(Scene& scene, const RepayLoanCommand& command)
+    {
+        if (const auto verdict = ValidateRepayLoan(scene, command); !verdict.Accepted)
+            return verdict;
+        auto* ledger = Ledger::Find(scene);
+        if (const auto error = Ledger::RepayLoan(*ledger, kBook, CurrentMonth(scene), command.Amount);
+            error != Ledger::PostingError::None)
+            return Verdict::Refuse(std::string(Ledger::Describe(error)));
+
+        Component& economy = Ensure(scene);
+        const i32 index = FindLoanIndex(economy, command.LoanId);
+        if (index >= 0)
+        {
+            economy.Loans[index].Principal -= command.Amount;
+            if (economy.Loans[index].Principal <= 0)
+                economy.Loans.RemoveAt(index, 1, EAllowShrinking::No);
+        }
+
+        const auto content = Content::ForScene(scene);
+        const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
+        RefreshDistressInstant(scene, economy, maybeModel ? &*maybeModel : nullptr);
+        ++economy.Revision;
+        return Verdict::Accept();
+    }
+
+    GameCommandVerdict ValidateSetDistressMode(const Scene&, const SetDistressModeCommand& command)
+    {
+        if (command.Mode > 1 || command.Reserved != 0)
+            return Verdict::Refuse("Distress mode must be 0 (Off) or 1 (Soft) with Reserved = 0.");
+        return Verdict::Accept();
+    }
+
+    void ApplySetDistressMode(Scene& scene, const SetDistressModeCommand& command)
+    {
+        if (!ValidateSetDistressMode(scene, command).Accepted)
+            return;
+        Component& economy = Ensure(scene);
+        economy.DistressSetting = command.Mode;
+        const auto content = Content::ForScene(scene);
+        const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
+        RefreshDistressInstant(scene, economy, maybeModel ? &*maybeModel : nullptr);
+        ++economy.Revision;
+    }
+
+    Ledger::PostingError SettleMonthClose(Scene& scene, Ledger::LedgerMonth closingMonth)
+    {
+        Component* economy = Find(scene);
+        auto* ledger = Ledger::Find(scene);
+        if (!economy || !ledger)
+            return Ledger::PostingError::None;
+        const Ledger::BookRecord* existingBook = Ledger::FindBook(*ledger, kBook);
+        if (!existingBook || closingMonth.ToIndex() <= existingBook->ClosedThrough)
+            return Ledger::PostingError::None;
+
+        // 1. Charge monthly interest on every active loan originated on or before closingMonth.
+        for (LoanRecord& loan : economy->Loans)
+        {
+            if (loan.Principal <= 0 || closingMonth.ToIndex() < loan.OriginatedMonthIndex)
+                continue;
+            const Ledger::Money bps = static_cast<Ledger::Money>(loan.AnnualInterestBasisPoints);
+            if (bps > 0)
+            {
+                const Ledger::Money whole = (loan.Principal / kInterestDivisor) * bps;
+                const Ledger::Money partial = (loan.Principal % kInterestDivisor) * bps + loan.InterestRemainder;
+                const Ledger::Money extra = partial / kInterestDivisor;
+                if (whole > std::numeric_limits<Ledger::Money>::max() - extra)
+                    return Ledger::PostingError::Overflow;
+                const Ledger::Money interest = whole + extra;
+                loan.InterestRemainder = partial % kInterestDivisor;
+                if (interest > 0)
+                {
+                    if (const auto error = Ledger::PayInterest(*ledger, kBook, closingMonth, interest);
+                        error != Ledger::PostingError::None)
+                        return error;
+                }
+            }
+            ++loan.MonthsElapsed;
+        }
+
+        // 2. Mature due loans against available positive cash (never forcing a surprise takeover; AUD-11).
+        for (i32 i = 0; i < economy->Loans.Num();)
+        {
+            LoanRecord& loan = economy->Loans[i];
+            if (loan.MonthsElapsed >= loan.TermMonths && loan.Principal > 0)
+            {
+                const Ledger::BookRecord* bookNow = Ledger::FindBook(*ledger, kBook);
+                const Ledger::Money cashNow = bookNow ? Ledger::Balance(*bookNow, Ledger::Account::Cash) : 0;
+                const Ledger::Money outstandingInBook = bookNow ? Ledger::Balance(*bookNow, Ledger::Account::Loans) : 0;
+                const Ledger::Money repayable = std::min({ loan.Principal, std::max<Ledger::Money>(0, cashNow), outstandingInBook });
+                if (repayable > 0)
+                {
+                    if (const auto error = Ledger::RepayLoan(*ledger, kBook, closingMonth, repayable);
+                        error != Ledger::PostingError::None)
+                        return error;
+                    loan.Principal -= repayable;
+                }
+                if (loan.Principal == 0)
+                {
+                    economy->Loans.RemoveAt(i, 1, EAllowShrinking::No);
+                    continue;
+                }
+            }
+            ++i;
+        }
+
+        // 3. Evaluate monthly financial distress state (AUD-11).
+        const auto content = Content::ForScene(scene);
+        const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
+        const DistressStage priorStage = economy->Stage;
+
+        if (ModeOf(*economy) == DistressMode::Off)
+        {
+            economy->Stage = DistressStage::Healthy;
+            economy->ConsecutiveDistressMonths = 0;
+        }
+        else if (const Ledger::BookRecord* bookAfter = Ledger::FindBook(*ledger, kBook))
+        {
+            const Ledger::BalanceSheet sheet = Ledger::GetBalanceSheet(*bookAfter);
+            const bool overdue = HasOverdueLoan(*economy);
+            const Ledger::Money threshold = maybeModel ? maybeModel->IlliquidityCashThreshold : 0;
+            const u32 grace = maybeModel ? maybeModel->DistressGraceMonths : 1;
+
+            if (sheet.Cash < 0 || overdue)
+            {
+                if (economy->ConsecutiveDistressMonths < std::numeric_limits<u32>::max())
+                    ++economy->ConsecutiveDistressMonths;
+
+                const bool deepInsolvency = sheet.Cash <= -threshold &&
+                                            (sheet.TotalEquity < 0 || economy->ConsecutiveDistressMonths >= grace);
+                const bool sustainedShortfall = economy->ConsecutiveDistressMonths > grace &&
+                                                (sheet.Cash < 0 || overdue);
+                if (deepInsolvency || sustainedShortfall || (overdue && sheet.Cash <= 0))
+                    economy->Stage = DistressStage::Restructuring;
+                else
+                    economy->Stage = DistressStage::Illiquid;
+            }
+            else if (economy->Stage == DistressStage::Restructuring && sheet.TotalEquity < 0 && sheet.Loans > 0)
+            {
+                // Still insolvent under restructuring debt even though cash is momentarily non-negative.
+                economy->Stage = DistressStage::Restructuring;
+            }
+            else
+            {
+                economy->Stage = DistressStage::Healthy;
+                economy->ConsecutiveDistressMonths = 0;
+            }
+        }
+
+        if (priorStage != DistressStage::Restructuring && economy->Stage == DistressStage::Restructuring)
+        {
+            if (auto* clock = Clock::Find(scene))
+                (void)Clock::RaiseAlert(clock->State, kDistressRestructuringAlertCode, static_cast<u64>(closingMonth.ToIndex()));
+        }
+
+        ++economy->Revision;
+        return Ledger::PostingError::None;
+    }
+
+    void Digest(const Scene& scene, CanonicalHasher& hasher)
+    {
+        const Component* economy = Find(scene);
+        hasher.WriteU8(economy ? 1 : 0);
+        if (!economy)
+            return;
+
+        hasher.WriteU32(economy->DistressSetting);
+        hasher.WriteU64(economy->NextLoanId);
+        hasher.WriteU64(economy->ActiveSeasonPassHolders);
+        hasher.WriteU64(economy->ReturningPool);
+        hasher.WriteU64(economy->ReturningCandidatesToday);
+        hasher.WriteI64(economy->UnpostedSeasonRevenue);
+        hasher.WriteU64(economy->EvaluatedDayStart);
+        hasher.WriteI32(economy->DailyNoise);
+        for (const u64 c : economy->CandidateCredit)
+            hasher.WriteU64(c);
+        for (const u64 c : economy->VisitCredit)
+            hasher.WriteU64(c);
+        for (const u64 c : economy->ReturningCandidateCredit)
+            hasher.WriteU64(c);
+        for (const u64 c : economy->ReturningVisitCredit)
+            hasher.WriteU64(c);
+        for (const u64 c : economy->SeasonHolderCredit)
+            hasher.WriteU64(c);
+        for (const u64 c : economy->SeasonVisitCredit)
+            hasher.WriteU64(c);
+        hasher.WriteU64(economy->CandidatesToday);
+        hasher.WriteU64(economy->VisitingToday);
+        hasher.WriteU64(economy->ChoseNotToVisitToday);
+        hasher.WriteU64(economy->ReturningVisitorsToday);
+        hasher.WriteU64(economy->SeasonPassVisitorsToday);
+        hasher.WriteI32(economy->SnowModifierPoints);
+        hasher.WriteI32(economy->WeatherModifierPoints);
+        hasher.WriteU32(economy->WeekdayBasisPoints);
+        hasher.WriteU32(economy->SeasonBasisPoints);
+        hasher.WriteU8(static_cast<u8>(economy->Stage));
+        hasher.WriteU32(economy->ConsecutiveDistressMonths);
+        hasher.WriteI64(economy->DistressAssistanceUsed);
+
+        hasher.WriteU64(static_cast<u64>(economy->Passes.Num()));
+        for (const PassPriceRecord& pass : economy->Passes)
+        {
+            hasher.WriteString(pass.ProductId.ToView());
+            hasher.WriteI64(pass.Price);
+            hasher.WriteU8(pass.HasCustomPrice ? 1 : 0);
+            hasher.WriteU64(pass.SoldToday);
+            hasher.WriteI64(pass.RevenueToday);
+        }
+
+        hasher.WriteU64(static_cast<u64>(economy->Loans.Num()));
+        for (const LoanRecord& loan : economy->Loans)
+        {
+            hasher.WriteU64(loan.LoanId);
+            hasher.WriteString(loan.ProductId.ToView());
+            hasher.WriteI64(loan.Principal);
+            hasher.WriteI64(loan.OriginalPrincipal);
+            hasher.WriteU32(loan.AnnualInterestBasisPoints);
+            hasher.WriteU32(loan.TermMonths);
+            hasher.WriteU32(loan.MonthsElapsed);
+            hasher.WriteI32(loan.OriginatedMonthIndex);
+            hasher.WriteI64(loan.InterestRemainder);
+            hasher.WriteU8(loan.DistressFacility ? 1 : 0);
+        }
+    }
+
+    Clock::SceneListener ClockListener()
+    {
+        static constexpr std::array writes{ kStateChannel };
+        static constexpr std::array domains{ RngDomain::Economy };
+        return {
+            .Name = "Economy",
+            .Writes = writes,
+            .RngDomains = domains,
+            .NextTick = &NextTick,
+            .Tick = &Tick,
+            .Event = &OnEvent,
+        };
+    }
+
+    void Register(GameModuleRegistry& registry)
+    {
+        registry.SetSaveGameSerializer<Component>(&SerializeSave);
+
+        registry.AddSystem(std::string(kPublishSystem), &Publish)
+            .After(Ledger::kPublishSystem)
+            .Reads(kStateChannel)
+            .Reads(Ledger::kStateChannel)
+            .Reads(Clock::kClockChannel)
+            .Writes(kViewChannel);
+
+        registry.AddCommand<SetPassPriceCommand>(std::string(kSetPassPriceCommand), &ValidateSetPassPrice, &ApplySetPassPrice);
+        registry.AddCommand<DrawLoanCommand>(std::string(kDrawLoanCommand), &ValidateDrawLoan, &ApplyDrawLoan);
+        registry.AddCommand<RepayLoanCommand>(std::string(kRepayLoanCommand), &ValidateRepayLoan, &ApplyRepayLoan);
+        registry.AddCommand<SetDistressModeCommand>(std::string(kSetDistressModeCommand), &ValidateSetDistressMode, &ApplySetDistressMode);
+
+        registry.AddStateView({ std::string(kPassProductsView),
+                                { { "ProductKey", GameViewColumnType::U64 },
+                                  { "Kind", GameViewColumnType::U32 },
+                                  { "DefaultPrice", GameViewColumnType::I64 },
+                                  { "ReferencePrice", GameViewColumnType::I64 },
+                                  { "EffectivePrice", GameViewColumnType::I64 },
+                                  { "HasCustomPrice", GameViewColumnType::U32 },
+                                  { "ExpectedVisitsPerSeason", GameViewColumnType::U32 },
+                                  { "ElasticityBasisPoints", GameViewColumnType::U32 },
+                                  { "SoldToday", GameViewColumnType::U64 },
+                                  { "RevenueToday", GameViewColumnType::I64 } } });
+
+        registry.AddStateView({ std::string(kDemandView),
+                                { { "Present", GameViewColumnType::U32 },
+                                  { "CandidatesToday", GameViewColumnType::U64 },
+                                  { "VisitingToday", GameViewColumnType::U64 },
+                                  { "ChoseNotToVisitToday", GameViewColumnType::U64 },
+                                  { "ReturningPool", GameViewColumnType::U64 },
+                                  { "ReturningVisitorsToday", GameViewColumnType::U64 },
+                                  { "ActiveSeasonPassHolders", GameViewColumnType::U64 },
+                                  { "SeasonPassVisitorsToday", GameViewColumnType::U64 },
+                                  { "SnowModifierPoints", GameViewColumnType::I32 },
+                                  { "WeatherModifierPoints", GameViewColumnType::I32 },
+                                  { "WeekdayBasisPoints", GameViewColumnType::U32 },
+                                  { "SeasonBasisPoints", GameViewColumnType::U32 },
+                                  { "DistressMode", GameViewColumnType::U32 },
+                                  { "DistressStage", GameViewColumnType::U32 },
+                                  { "ConsecutiveDistressMonths", GameViewColumnType::U32 },
+                                  { "DistressAssistanceUsed", GameViewColumnType::I64 },
+                                  { "DistressAssistanceRemaining", GameViewColumnType::I64 },
+                                  { "UnpostedSeasonRevenue", GameViewColumnType::I64 } } });
+
+        registry.AddStateView({ std::string(kLoansView),
+                                { { "LoanId", GameViewColumnType::U64 },
+                                  { "ProductKey", GameViewColumnType::U64 },
+                                  { "Principal", GameViewColumnType::I64 },
+                                  { "OriginalPrincipal", GameViewColumnType::I64 },
+                                  { "AnnualInterestBasisPoints", GameViewColumnType::U32 },
+                                  { "TermMonths", GameViewColumnType::U32 },
+                                  { "MonthsElapsed", GameViewColumnType::U32 },
+                                  { "OriginatedYear", GameViewColumnType::I32 },
+                                  { "OriginatedMonth", GameViewColumnType::U32 },
+                                  { "DistressFacility", GameViewColumnType::U32 } } });
+    }
+} // namespace Kestrel::Economy

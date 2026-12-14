@@ -108,9 +108,11 @@ month after acquisition. The final month writes the asset down to its residual v
 The ledger's resolution is the month (`LedgerMonth { Year, Month }`). The calendar (#1842) says which
 month it is; the ledger never reads a clock, uses no randomness and no floats, so it is the same at every
 time speed, frame rate and camera ([G-17](guests-and-networks.md#g-17)).
-Before delivering `MonthEnd`, `CloseThrough` posts scheduled depreciation and advances each book's
-inclusive closed-through month together. A posting dated in or before that month is refused.
-If depreciation fails, the clock pauses at the pending boundary and retries it on resume.
+Before delivering `MonthEnd`, the ledger listener settles active loan interest and maturities for the
+closing month (`Economy::SettleMonthClose`, #1751), then `CloseThrough` posts scheduled depreciation
+and advances each book's inclusive closed-through month together. If either step fails, both components
+roll back to their pre-close state, the clock pauses at the pending boundary, and resume retries it.
+A posting dated in or before `ClosedThrough` is refused.
 
 ## Aggregates
 
@@ -130,14 +132,18 @@ before the first book opens ([EXP-07](../OPEN_QUESTIONS.md)).
 
 `GetBalanceSheet(book)` gives the position now; `TotalAssets` always equals `TotalLiabilities + TotalEquity`.
 
-C# and UI read three state views, published when the books change, plus a fourth that says which publish they hold:
+C# and UI read five state views, published when the books change, plus a sixth that says which publish they hold:
 
 | View | One row per | Columns |
 |---|---|---|
 | `Kestrel.LedgerBalances` | book and account | `ResortId`, `OwnerId`, `Account`, `Balance` (natural sign) |
 | `Kestrel.LedgerMonths` | book, month and account with activity, in the 24 calendar months ending with the book's latest month with a posting | `ResortId`, `OwnerId`, `Year`, `Month`, `Account`, `Debits`, `Credits` |
 | `Kestrel.LedgerYears` | book, financial year and account with activity | `ResortId`, `OwnerId`, `Year`, `Account`, `Debits`, `Credits`, `Clamped` (1 when a total reached the end of the `i64` range) |
-| `Kestrel.LedgerPublish` | publish (one row) | `Serial`: unique to each complete publish of the three views above; empty while they are not one consistent publish. A reader takes the serial before and after reading and uses the rows only when both are the same non-zero value (`KestrelLedgerBalances.Complete`); the HUD shows funds as unavailable otherwise |
+| `Kestrel.LedgerPeriods` | book and period with activity (`PeriodKind` `0` for the 24-month window, `1` for financial years) | `ResortId`, `OwnerId`, `PeriodKind`, `Year`, `Month` (`1`–`12` for months, `0` for years), `FinancialYearStartMonth`, `PostingCount`, `Revenue`, `OtherIncome`, `OperatingExpenses`, `Interest`, `Depreciation`, `LossOnDisposal`, `OperatingProfit`, `NetProfit`, `CashIn`, `CashOut`, `NetCashFlow`, `Capex`, `LoanDrawn`, `LoanRepaid`, `OwnerContributions`, `Clamped` |
+| `Kestrel.LedgerAccounts` | account in chart order (`0` to `Account::Count - 1`) | `Account`, `Class` (`AccountClass`), `DebitNormal` (`0`/`1`), `Operating` (`0`/`1`) |
+| `Kestrel.LedgerPublish` | publish (one row) | `Serial`: unique to each complete publish of the views above; empty while they are not one consistent publish. A reader takes the serial before and after reading and uses the rows only when both are the same non-zero value (`KestrelLedgerBalances.Complete`, `KestrelLedgerPeriods.Complete`); the HUD shows funds as unavailable otherwise |
+
+`Kestrel.LedgerPeriods` and `Kestrel.LedgerAccounts` (#1751) expose native `Derive` summaries and chart metadata directly so typed C# readers (`KestrelLedgerPeriods`, `KestrelLedgerAccounts` in `Assets/Scripts/Source/Ledger/KestrelLedger.cs`) perform zero accounting in C#.
 
 `Account` is the `Ledger::Account` enum value; money columns are `i64`. Older months stay in the books and
 in `MonthSummary`; the window keeps the rows a publish writes from growing with the length of the game.

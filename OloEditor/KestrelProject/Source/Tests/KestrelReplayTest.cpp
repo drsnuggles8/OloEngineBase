@@ -20,6 +20,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/KestrelModule.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
@@ -1025,6 +1026,161 @@ namespace Kestrel::Tests
             return s_Trace;
         }
 
+        // Economy (#1751): pass pricing (day and season), G-03 daily demand without
+        // manual arrival overrides, a loan drawn and partially repaid, January's
+        // atomic month close charging loan interest, and returning satisfied guests
+        // crossing midnight into February 1.
+        GameTrace RecordEconomyTrace()
+        {
+            const auto fixture = FoundationFixture();
+            const auto configuration = FoundationConfiguration();
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
+            EXPECT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+
+            u32 frame = 0;
+            auto frames = [&](u32 count)
+            {
+                for (u32 i = 0; i < count; ++i)
+                    EditorFrame(*scene, frame++);
+            };
+            auto advance = [&](u64 target)
+            {
+                Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 });
+                for (u32 i = 0; i < 20'000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
+                    frames(1);
+            };
+
+            using namespace PisteNetwork;
+            std::map<Id, Point> at;
+            auto node = [&](Id id, i32 x, i32 z, NodeKind kind)
+            {
+                at[id] = { x, z };
+                Submit(*scene, kEditNode, Node{ id, { x, z }, kind });
+            };
+            std::vector<PisteEdit> pistes;
+            auto run = [&](Id id, Id from, Id to, u32 travel, std::string_view rating)
+            {
+                CorridorEdit corridor;
+                corridor.Edge = { id, from, to, travel, 100, 0 };
+                corridor.SampleCount = 3;
+                corridor.Samples[0] = { at[from], 90'000, 3'000 };
+                corridor.Samples[1] = { { (at[from].X + at[to].X) / 2 + static_cast<i32>(id % 5) * 1'000, (at[from].Z + at[to].Z) / 2 }, 80'000, 3'000 };
+                corridor.Samples[2] = { at[to], 70'000, 3'000 };
+                Submit(*scene, kEditCorridor, corridor);
+                PisteEdit piste;
+                piste.Key = id;
+                piste.SegmentCount = 1;
+                piste.Segments[0] = id;
+                const std::string name = std::format("EconRun {}", id);
+                std::copy_n(name.data(), name.size(), piste.Name.data());
+                std::copy_n(rating.data(), rating.size(), piste.Advertised.data());
+                std::copy_n(rating.data(), rating.size(), piste.Assessed.data());
+                std::copy_n(rating.data(), rating.size(), piste.Current.data());
+                pistes.push_back(piste);
+            };
+
+            Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+            frames(2);
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.rope_tow", 60.0f, 20.0f, 200.0f));
+            Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.t_bar", 90.0f, 20.0f, 220.0f));
+            Submit(*scene, Construction::kPlace, Hut(30.0f, 30.0f));
+            frames(2);
+            const auto* site = Construction::Find(*scene);
+            if (!site || site->Records.Num() != 3)
+            {
+                ADD_FAILURE() << "Expected 3 construction records in Economy trace";
+                scene->OnRuntimeStop();
+                return {};
+            }
+            const u64 tow = site->Records[0].Id;
+            const u64 tBar = site->Records[1].Id;
+            const u64 hut = site->Records[2].Id;
+            for (const u64 object : { tow, tBar, hut })
+                Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
+            node(1, 0, 0, NodeKind::Access);
+            node(10, 20'000, 10'000, NodeKind::LiftStation);
+            node(11, 20'000, 90'000, NodeKind::LiftStation);
+            node(20, 40'000, 10'000, NodeKind::LiftStation);
+            node(21, 40'000, 90'000, NodeKind::LiftStation);
+            frames(2);
+            Submit(*scene, kEditLift, Link{ 501, 10, 11, 180, 100, tow });
+            Submit(*scene, kEditLift, Link{ 502, 20, 21, 300, 200, tBar });
+            run(601, 1, 10, 60, "kestrel.piste_rule.eu_blue");
+            run(602, 10, 1, 60, "kestrel.piste_rule.eu_blue");
+            run(603, 1, 20, 90, "kestrel.piste_rule.eu_blue");
+            run(604, 20, 1, 90, "kestrel.piste_rule.eu_blue");
+            run(605, 11, 10, 220, "kestrel.piste_rule.eu_blue");
+            run(606, 11, 10, 180, "kestrel.piste_rule.eu_red");
+            run(607, 21, 20, 260, "kestrel.piste_rule.eu_red");
+            run(608, 21, 10, 200, "kestrel.piste_rule.eu_black");
+            frames(2);
+            for (const PisteEdit& piste : pistes)
+                Submit(*scene, kEditPiste, piste);
+            frames(6);
+            for (const u64 object : { tow, tBar, hut })
+                Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 200, 0 });
+            Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
+            frames(2);
+
+            // Fast-forward to January 31 08:00 and ensure Economy before starting the trace,
+            // so the trace's initial checkpoint also exercises KestrelEconomyComponent save/load.
+            advance(30 * kSecondsPerDay + 8 * 3'600);
+            (void)Economy::Ensure(*scene);
+            frames(1);
+
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+            {
+                scene->OnRuntimeStop();
+                return {};
+            }
+
+            Submit(*scene, Economy::kSetDistressModeCommand, Economy::SetDistressModeCommand{ 1, 0 });
+            Submit(*scene, Economy::kDrawLoanCommand, Economy::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 1'200'000 });
+            // Intentionally refused repayment for an unknown loan ID (journalled refusal).
+            (void)scene->GetGameState().Commands.Submit(*scene, Economy::kRepayLoanCommand, Economy::RepayLoanCommand{ 999, 100 });
+            Submit(*scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), 400 });
+            Submit(*scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.season_pass"), 5'500 });
+            frames(2);
+
+            // January 31 operating day.
+            advance(30 * kSecondsPerDay + 10 * 3'600);
+            Submit(*scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), 700 });
+            Submit(*scene, Economy::kRepayLoanCommand, Economy::RepayLoanCommand{ 1, 300'000 });
+            frames(2);
+
+            // Cross January month close (charging loan interest) and midnight (returning guests) into Feb 1 11:00.
+            advance(31 * kSecondsPerDay + 11 * 3'600);
+
+            const auto* economy = Economy::Find(*scene);
+            EXPECT_TRUE(economy && economy->VisitingToday > 0 && economy->ChoseNotToVisitToday > 0)
+                << "demand admitted visitors while exercising the no-visit option";
+            EXPECT_TRUE(economy && (economy->ReturningPool > 0 || economy->ReturningVisitorsToday > 0))
+                << "satisfied January 31 guests fed the returning pool";
+            const auto* ledger = Ledger::Find(*scene);
+            EXPECT_GT(ledger ? Ledger::MonthSummary(*ledger, Construction::kBook, { 1950, 1 }).Interest : 0, 0)
+                << "January month close posted loan interest";
+
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& EconomyTrace()
+        {
+            static const GameTrace s_Trace = RecordEconomyTrace();
+            return s_Trace;
+        }
+
         struct InvarianceScenario
         {
             const char* Name;
@@ -1038,6 +1194,7 @@ namespace Kestrel::Tests
             { "Lifts", &LiftsTrace },
             { "Guests", &GuestsTrace },
             { "Snowpack", &SnowTrace },
+            { "Economy", &EconomyTrace },
         };
 
         struct InvarianceVariant
@@ -1413,9 +1570,11 @@ namespace Kestrel::Tests
         // v5 stores sector wind and drainage in snowpack 2 (#1737).
         // v6 adds needs, incidents and satisfaction in guests 2 (#1746).
         // v7 changed construction to 6 (#1741).
+        // v8 added economy 1 (#1751).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 6 },
+            { "KestrelEconomyComponent", 1 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
@@ -1427,7 +1586,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 7u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 8u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

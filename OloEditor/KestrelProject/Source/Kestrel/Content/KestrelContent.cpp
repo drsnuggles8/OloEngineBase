@@ -177,6 +177,87 @@ namespace Kestrel::Content
             return schema;
         }
 
+        // Domain ski passes (#1751, E-03, EXP-07): day and season passes priced by the
+        // player in 1950s money (D-8: whole units scaled x100 to minor units).
+        ContentTypeSchema PassProduct()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kPassProduct);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.pass.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            schema.Fields.Add(F::Enum("Kind", { "Day", "Season" }));
+            schema.Fields.Add(Price("DefaultPrice"));
+            schema.Fields.Add(F::Integer("ReferencePrice").Range(i64{ 1 }, kMaxPrice).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole));
+            schema.Fields.Add(F::Integer("ExpectedVisitsPerSeason").Range(i64{ 1 }, i64{ 366 }));
+            schema.Fields.Add(F::Integer("ElasticityBasisPoints").Range(i64{ 1 }, i64{ 100'000 }));
+            return schema;
+        }
+
+        // Borrowing facilities (#1751, E-08, AUD-11, EXP-07, EXP-10).
+        ContentTypeSchema LoanProduct()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kLoanProduct);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.loan.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            schema.Fields.Add(F::Enum("Availability", { "Standard", "Distress" }));
+            schema.Fields.Add(F::Integer("AnnualInterestBasisPoints").Range(i64{ 0 }, i64{ 10'000 }));
+            schema.Fields.Add(F::Integer("TermMonths").Range(i64{ 1 }, i64{ 600 }));
+            schema.Fields.Add(F::Integer("MinDraw").Range(i64{ 1 }, kMaxPrice).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole));
+            schema.Fields.Add(F::Integer("MaxPrincipal").Range(i64{ 1 }, kMaxPrice).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole));
+            return schema;
+        }
+
+        // Demand, returning-guest and distress tunables (#1751, G-03, AUD-11).
+        // Every value is an EXP-05 / EXP-07 / EXP-10 placeholder proposal in data.
+        ContentTypeSchema EconomyModel()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kEconomyModel);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.economy.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            schema.Fields.Add(F::Integer("BaseDailyCandidates").Range(i64{ 0 }, i64{ 1'000'000 }));
+            schema.Fields.Add(F::Integer("SeasonPassCandidates").Range(i64{ 0 }, i64{ 1'000'000 }));
+            schema.Fields.Add(F::Integer("BeginnerSharePercent").Range(i64{ 0 }, i64{ 100 }));
+            schema.Fields.Add(F::Integer("IntermediateSharePercent").Range(i64{ 0 }, i64{ 100 }));
+            schema.Fields.Add(F::Integer("NoVisitUtility").Range(i64{ -1'000 }, i64{ 1'000 }));
+            schema.Fields.Add(F::Integer("BaseVisitUtility").Range(i64{ -1'000 }, i64{ 1'000 }));
+            schema.Fields.Add(F::Integer("MatchedTerrainUtility").Range(i64{ 0 }, i64{ 200 }));
+            schema.Fields.Add(F::Integer("CapacityReferenceRidersPerHour").Range(i64{ 1 }, i64{ 100'000 }));
+            schema.Fields.Add(F::Integer("CapacityUtilityMax").Range(i64{ 0 }, i64{ 200 }));
+            schema.Fields.Add(F::Integer("DailyNoisePoints").Range(i64{ 0 }, i64{ 64 }));
+            schema.Fields.Add(F::Integer("SatisfiedReturnThreshold").Range(i64{ 0 }, i64{ 1'000 }));
+            schema.Fields.Add(F::Integer("ReturnRateBasisPoints").Range(i64{ 0 }, i64{ 10'000 }));
+            schema.Fields.Add(F::Integer("ReturnDailyVisitBasisPoints").Range(i64{ 0 }, i64{ 10'000 }));
+            schema.Fields.Add(F::Integer("ReturnLoyaltyUtility").Range(i64{ 0 }, i64{ 200 }));
+            schema.Fields.Add(F::Integer("SeasonPassDailyVisitBasisPoints").Range(i64{ 0 }, i64{ 10'000 }));
+            schema.Fields.Add(F::Integer("PriceMoodPenaltyPerReference").Range(i64{ 0 }, i64{ 500 }));
+            schema.Fields.Add(F::Integer("GoodSnowWaterMm").Range(i64{ 1 }, i64{ 10'000 }));
+            schema.Fields.Add(F::Integer("MinSkiableSnowWaterMm").Range(i64{ 0 }, i64{ 10'000 }));
+            schema.Fields.Add(F::Integer("PowderSnowUtility").Range(i64{ 0 }, i64{ 200 }));
+            schema.Fields.Add(F::Integer("ThinSnowPenalty").Range(i64{ 0 }, i64{ 200 }));
+            schema.Fields.Add(F::Number("StormWindMetresPerSecond").Range(0.1, 100.0));
+            schema.Fields.Add(F::Number("ColdDayCelsius").Range(-100.0, 50.0));
+            schema.Fields.Add(F::Number("RainTemperatureCelsius").Range(-20.0, 50.0));
+            schema.Fields.Add(F::Integer("BadWeatherPenalty").Range(i64{ 0 }, i64{ 200 }));
+            schema.Fields.Add(F::Integer("ClearWeatherBonus").Range(i64{ 0 }, i64{ 200 }));
+            schema.Fields.Add(F::Integer("WeekdayDemandBp").Range(i64{ 0 }, i64{ 50'000 }));
+            schema.Fields.Add(F::Integer("FridayDemandBp").Range(i64{ 0 }, i64{ 50'000 }));
+            schema.Fields.Add(F::Integer("SaturdayDemandBp").Range(i64{ 0 }, i64{ 50'000 }));
+            schema.Fields.Add(F::Integer("SundayDemandBp").Range(i64{ 0 }, i64{ 50'000 }));
+            schema.Fields.Add(F::Integer("EarlySeasonDemandBp").Range(i64{ 0 }, i64{ 50'000 }));
+            schema.Fields.Add(F::Integer("PeakSeasonDemandBp").Range(i64{ 0 }, i64{ 50'000 }));
+            schema.Fields.Add(F::Integer("SpringSeasonDemandBp").Range(i64{ 0 }, i64{ 50'000 }));
+            schema.Fields.Add(Price("MaxStandardDebt"));
+            schema.Fields.Add(Price("IlliquidityCashThreshold"));
+            schema.Fields.Add(Price("SoftDistressCreditLimit"));
+            schema.Fields.Add(F::Integer("DistressGraceMonths").Range(i64{ 1 }, i64{ 120 }));
+            return schema;
+        }
+
         ContentTypeSchema ClimateMonth()
         {
             ContentTypeSchema schema;
@@ -225,6 +306,9 @@ namespace Kestrel::Content
         schemas.Add(Work());
         schemas.Add(PisteRule());
         schemas.Add(TechNode());
+        schemas.Add(PassProduct());
+        schemas.Add(LoanProduct());
+        schemas.Add(EconomyModel());
         schemas.Add(ClimateMonth());
         schemas.Add(ClimateStation());
         return schemas;

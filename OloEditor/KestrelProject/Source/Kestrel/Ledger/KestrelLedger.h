@@ -59,22 +59,56 @@ namespace Kestrel::Ledger
     inline constexpr std::string_view kMonthsView = "Kestrel.LedgerMonths";
     // One row per book, year and account with activity in that year, in that order.
     inline constexpr std::string_view kYearsView = "Kestrel.LedgerYears";
-    // One row: the serial of the publish the three views above came from. The
+    // One row per book and period with activity (the 24-month window as PeriodKind 0
+    // and financial years as PeriodKind 1), carrying native PeriodSummary totals so
+    // C# finance readers perform zero accounting (#1751, #1753).
+    inline constexpr std::string_view kPeriodsView = "Kestrel.LedgerPeriods";
+    // One row per chart-of-accounts entry in enum order: Account, Class, DebitNormal, Operating (#1751).
+    inline constexpr std::string_view kAccountsView = "Kestrel.LedgerAccounts";
+    // One row: the serial of the publish the views above came from. The
     // publisher's bookkeeping; a reader may use it to tell two publishes apart.
     inline constexpr std::string_view kPublishView = "Kestrel.LedgerPublish";
+
+    enum class PeriodKind : u32
+    {
+        Month = 0,
+        FinancialYear = 1,
+    };
 
     inline constexpr i32 kMonthsViewWindow = 24;
 
     inline constexpr std::string_view kColumnResort = "ResortId"; // u64
     inline constexpr std::string_view kColumnOwner = "OwnerId";   // u64
     inline constexpr std::string_view kColumnYear = "Year";       // i32
-    inline constexpr std::string_view kColumnMonth = "Month";     // u32, 1-12
+    inline constexpr std::string_view kColumnMonth = "Month";     // u32, 1-12 (0 for a financial year row)
     inline constexpr std::string_view kColumnAccount = "Account"; // u32, the Account enum value
     inline constexpr std::string_view kColumnBalance = "Balance"; // i64, natural sign
     inline constexpr std::string_view kColumnDebits = "Debits";   // i64, positive sum
     inline constexpr std::string_view kColumnCredits = "Credits"; // i64, positive sum
     inline constexpr std::string_view kColumnSerial = "Serial";   // u64, Kestrel.LedgerPublish
-    inline constexpr std::string_view kColumnClamped = "Clamped"; // u32, years view: 1 when a total reached the end of the i64 range
+    inline constexpr std::string_view kColumnClamped = "Clamped"; // u32: 1 when a total reached the end of the i64 range
+
+    inline constexpr std::string_view kColumnPeriodKind = "PeriodKind";                           // u32, PeriodKind
+    inline constexpr std::string_view kColumnFinancialYearStartMonth = "FinancialYearStartMonth"; // u32, 1-12
+    inline constexpr std::string_view kColumnPostingCount = "PostingCount";                       // u64
+    inline constexpr std::string_view kColumnRevenue = "Revenue";                                 // i64
+    inline constexpr std::string_view kColumnOtherIncome = "OtherIncome";                         // i64
+    inline constexpr std::string_view kColumnOperatingExpenses = "OperatingExpenses";             // i64
+    inline constexpr std::string_view kColumnInterest = "Interest";                               // i64
+    inline constexpr std::string_view kColumnDepreciation = "Depreciation";                       // i64
+    inline constexpr std::string_view kColumnLossOnDisposal = "LossOnDisposal";                   // i64
+    inline constexpr std::string_view kColumnOperatingProfit = "OperatingProfit";                 // i64
+    inline constexpr std::string_view kColumnNetProfit = "NetProfit";                             // i64
+    inline constexpr std::string_view kColumnCashIn = "CashIn";                                   // i64
+    inline constexpr std::string_view kColumnCashOut = "CashOut";                                 // i64
+    inline constexpr std::string_view kColumnNetCashFlow = "NetCashFlow";                         // i64
+    inline constexpr std::string_view kColumnCapex = "Capex";                                     // i64
+    inline constexpr std::string_view kColumnLoanDrawn = "LoanDrawn";                             // i64
+    inline constexpr std::string_view kColumnLoanRepaid = "LoanRepaid";                           // i64
+    inline constexpr std::string_view kColumnOwnerContributions = "OwnerContributions";           // i64
+    inline constexpr std::string_view kColumnClass = "Class";                                     // u32, AccountClass
+    inline constexpr std::string_view kColumnDebitNormal = "DebitNormal";                         // u32, 0 or 1
+    inline constexpr std::string_view kColumnOperating = "Operating";                             // u32, 0 or 1
 
     // ── Finding the ledger ──────────────────────────────────────────────────────
 

@@ -68,7 +68,7 @@ namespace Kestrel::Tests
 
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         ASSERT_NE(module, nullptr);
-        for (const std::string_view view : { kBalancesView, kMonthsView, kYearsView, kPublishView })
+        for (const std::string_view view : { kBalancesView, kMonthsView, kYearsView, kPeriodsView, kAccountsView, kPublishView })
             EXPECT_NE(module->FindStateView(view), nullptr) << view;
         const auto systems = module->GetSystems();
         const auto publisher = std::ranges::find(systems, std::string(kPublishSystem), &GameSystemInfo::Name);
@@ -488,5 +488,85 @@ namespace Kestrel::Tests
         EXPECT_EQ(views.GetRowCount(kBalancesView), 0u);
         EXPECT_EQ(views.GetRowCount(kMonthsView), 0u);
         EXPECT_EQ(views.GetRowCount(kYearsView), 0u);
+        EXPECT_EQ(views.GetRowCount(kPeriodsView), 0u);
+        EXPECT_EQ(views.GetRowCount(kAccountsView), kAccountCount);
+    }
+
+    TEST_F(KestrelLedgerScene, PeriodsAndAccountsViewsPublishDerivedSummariesAndChartMetadata)
+    {
+        KestrelLedgerComponent& ledger = Ensure(*m_Scene);
+        FillLedger(ledger);
+        ASSERT_TRUE(Posted(PayInterest(ledger, kValley, kJan1951, 3'500)));
+        ASSERT_TRUE(Posted(RepayLoan(ledger, kValley, kJan1951, 50'000)));
+        RunFrames(1);
+
+        const GameStateViewStore& views = m_Scene->GetGameState().Views;
+
+        // Chart-of-accounts metadata matches kAccounts 1-for-1.
+        const auto metaAccount = views.GetColumn<u32>(kAccountsView, kColumnAccount);
+        const auto metaClass = views.GetColumn<u32>(kAccountsView, kColumnClass);
+        const auto metaDebit = views.GetColumn<u32>(kAccountsView, kColumnDebitNormal);
+        const auto metaOperating = views.GetColumn<u32>(kAccountsView, kColumnOperating);
+        ASSERT_EQ(metaAccount.size(), kAccountCount);
+        for (sizet a = 0; a < kAccountCount; ++a)
+        {
+            EXPECT_EQ(metaAccount[a], static_cast<u32>(kAccounts[a].Id));
+            EXPECT_EQ(metaClass[a], static_cast<u32>(kAccounts[a].Class));
+            EXPECT_EQ(metaDebit[a], kAccounts[a].DebitNormal ? 1u : 0u);
+            EXPECT_EQ(metaOperating[a], kAccounts[a].Operating ? 1u : 0u);
+        }
+
+        // Period summaries match MonthSummary and YearSummary natively derived in C++.
+        const auto resort = views.GetColumn<u64>(kPeriodsView, kColumnResort);
+        const auto kind = views.GetColumn<u32>(kPeriodsView, kColumnPeriodKind);
+        const auto year = views.GetColumn<i32>(kPeriodsView, kColumnYear);
+        const auto month = views.GetColumn<u32>(kPeriodsView, kColumnMonth);
+        const auto fyStart = views.GetColumn<u32>(kPeriodsView, kColumnFinancialYearStartMonth);
+        const auto revenue = views.GetColumn<i64>(kPeriodsView, kColumnRevenue);
+        const auto opExpenses = views.GetColumn<i64>(kPeriodsView, kColumnOperatingExpenses);
+        const auto interest = views.GetColumn<i64>(kPeriodsView, kColumnInterest);
+        const auto depreciation = views.GetColumn<i64>(kPeriodsView, kColumnDepreciation);
+        const auto opProfit = views.GetColumn<i64>(kPeriodsView, kColumnOperatingProfit);
+        const auto netProfit = views.GetColumn<i64>(kPeriodsView, kColumnNetProfit);
+        const auto netCashFlow = views.GetColumn<i64>(kPeriodsView, kColumnNetCashFlow);
+        const auto capex = views.GetColumn<i64>(kPeriodsView, kColumnCapex);
+        const auto loanDrawn = views.GetColumn<i64>(kPeriodsView, kColumnLoanDrawn);
+        const auto loanRepaid = views.GetColumn<i64>(kPeriodsView, kColumnLoanRepaid);
+
+        const PeriodSummary janExpected = MonthSummary(ledger, kValley, kJan1951);
+        const PeriodSummary fyExpected = YearSummary(ledger, kValley, 1950);
+        bool sawJan = false;
+        bool sawFy = false;
+        for (sizet r = 0; r < resort.size(); ++r)
+        {
+            EXPECT_EQ(fyStart[r], ledger.FinancialYearStartMonth);
+            if (resort[r] == kValley.Resort && kind[r] == static_cast<u32>(PeriodKind::Month) && year[r] == 1951 && month[r] == 1)
+            {
+                sawJan = true;
+                EXPECT_EQ(revenue[r], janExpected.Revenue);
+                EXPECT_EQ(interest[r], janExpected.Interest);
+                EXPECT_EQ(depreciation[r], janExpected.Depreciation);
+                EXPECT_EQ(netProfit[r], janExpected.NetProfit);
+                EXPECT_EQ(netCashFlow[r], janExpected.NetCashFlow);
+                EXPECT_EQ(loanRepaid[r], janExpected.LoanRepaid);
+            }
+            if (resort[r] == kValley.Resort && kind[r] == static_cast<u32>(PeriodKind::FinancialYear) && year[r] == 1950)
+            {
+                sawFy = true;
+                EXPECT_EQ(month[r], 0u);
+                EXPECT_EQ(revenue[r], fyExpected.Revenue);
+                EXPECT_EQ(opExpenses[r], fyExpected.OperatingExpenses);
+                EXPECT_EQ(interest[r], fyExpected.Interest);
+                EXPECT_EQ(depreciation[r], fyExpected.Depreciation);
+                EXPECT_EQ(opProfit[r], fyExpected.OperatingProfit);
+                EXPECT_EQ(netProfit[r], fyExpected.NetProfit);
+                EXPECT_EQ(netCashFlow[r], fyExpected.NetCashFlow);
+                EXPECT_EQ(capex[r], fyExpected.Capex);
+                EXPECT_EQ(loanDrawn[r], fyExpected.LoanDrawn);
+                EXPECT_EQ(loanRepaid[r], fyExpected.LoanRepaid);
+            }
+        }
+        EXPECT_TRUE(sawJan);
+        EXPECT_TRUE(sawFy);
     }
 } // namespace Kestrel::Tests

@@ -192,7 +192,7 @@ namespace Kestrel::Tests
         for (const ContentTypeSchema& schema : module->GetContentTypes())
             types.push_back(schema.Type.ToStdString());
         std::ranges::sort(types);
-        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "ClimateStation", "LiftType", "PisteRule", "TechNode", "Work" }));
+        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "ClimateStation", "EconomyModel", "LiftType", "LoanProduct", "PassProduct", "PisteRule", "TechNode", "Work" }));
     }
 
     TEST(KestrelContent, EveryDefinitionTypeLoadsFromTheProjectsFiles)
@@ -202,7 +202,7 @@ namespace Kestrel::Tests
         const auto result = BuildWithModuleSchemas(sources);
         ASSERT_TRUE(result.Succeeded()) << Errors(result);
 
-        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kClimateStation, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
+        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kClimateStation, Content::kEconomyModel, Content::kLiftType, Content::kLoanProduct, Content::kPassProduct, Content::kPisteRule, Content::kTechNode, Content::kWork })
             EXPECT_FALSE(result.Database->GetDefinitions(type).IsEmpty()) << "no " << type << " definition";
         // A lift type's dependency resolves to a tech node, across files.
         const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");

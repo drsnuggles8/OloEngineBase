@@ -14,6 +14,11 @@ namespace Kestrel
 	{
 	}
 
+	public partial class KestrelEconomyComponent : OloEngine.Component
+	{
+		public uint DistressSetting => InternalCalls.KestrelEconomyComponent_GetDistressSetting(Entity.ID);
+	}
+
 	public partial class KestrelGeoReferenceComponent : OloEngine.Component
 	{
 	}

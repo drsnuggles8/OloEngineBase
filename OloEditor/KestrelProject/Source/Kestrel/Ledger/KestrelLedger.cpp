@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Ledger/KestrelLedger.h"
+
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -348,6 +350,80 @@ namespace Kestrel::Ledger
 
         // ── Views ───────────────────────────────────────────────────────────────
 
+        void AddMonth(PeriodSummary& summary, const MonthRecord& month)
+        {
+            summary.PostingCount += month.PostingCount;
+            for (sizet a = 0; a < kAccountCount; ++a)
+            {
+                summary.Debits[a] = SaturatingAdd(summary.Debits[a], month.Debits[a], summary.Saturated);
+                summary.Credits[a] = SaturatingAdd(summary.Credits[a], month.Credits[a], summary.Saturated);
+            }
+        }
+
+        void Derive(PeriodSummary& summary)
+        {
+            for (const AccountInfo& info : kAccounts)
+            {
+                const Money flow = summary.Flow(info.Id);
+                if (info.Class == AccountClass::Revenue)
+                {
+                    Money& line = info.Operating ? summary.Revenue : summary.OtherIncome;
+                    line = SaturatingAdd(line, flow, summary.Saturated);
+                    summary.NetProfit = SaturatingAdd(summary.NetProfit, flow, summary.Saturated);
+                }
+                else if (info.Class == AccountClass::Expense)
+                {
+                    if (info.Operating)
+                        summary.OperatingExpenses = SaturatingAdd(summary.OperatingExpenses, flow, summary.Saturated);
+                    summary.NetProfit = SaturatingAdd(summary.NetProfit, -flow, summary.Saturated);
+                }
+            }
+            summary.Interest = summary.Flow(Account::Interest);
+            summary.Depreciation = summary.Flow(Account::Depreciation);
+            summary.LossOnDisposal = summary.Flow(Account::LossOnDisposal);
+            summary.OperatingProfit = SaturatingAdd(summary.Revenue, -summary.OperatingExpenses, summary.Saturated);
+
+            const auto cash = static_cast<sizet>(Account::Cash);
+            summary.CashIn = summary.Debits[cash];
+            summary.CashOut = summary.Credits[cash];
+            summary.NetCashFlow = summary.CashIn - summary.CashOut;
+            summary.Capex = summary.Debits[static_cast<sizet>(Account::FixedAssets)];
+            summary.LoanDrawn = summary.Credits[static_cast<sizet>(Account::Loans)];
+            summary.LoanRepaid = summary.Debits[static_cast<sizet>(Account::Loans)];
+            summary.OwnerContributions = summary.Credits[static_cast<sizet>(Account::OwnerCapital)];
+        }
+
+        struct PeriodRow
+        {
+            BookKey Key;
+            PeriodKind Kind = PeriodKind::Month;
+            i32 Year = 0;
+            u32 Month = 0;
+            PeriodSummary Summary;
+        };
+
+        [[nodiscard]] bool PublishAccountMetadata(GameStateViewStore& views)
+        {
+            constexpr auto rows = static_cast<u32>(kAccountCount);
+            auto writer = views.BeginPublish(kAccountsView, rows);
+            if (!writer.IsValid())
+                return false;
+            const auto account = writer.Column<u32>(kColumnAccount);
+            const auto accountClass = writer.Column<u32>(kColumnClass);
+            const auto debitNormal = writer.Column<u32>(kColumnDebitNormal);
+            const auto operating = writer.Column<u32>(kColumnOperating);
+            if (account.size() != rows || accountClass.size() != rows || debitNormal.size() != rows || operating.size() != rows)
+                return false;
+            for (sizet a = 0; a < kAccountCount; ++a)
+            {
+                account[a] = static_cast<u32>(kAccounts[a].Id);
+                accountClass[a] = static_cast<u32>(kAccounts[a].Class);
+                debitNormal[a] = kAccounts[a].DebitNormal ? 1u : 0u;
+                operating[a] = kAccounts[a].Operating ? 1u : 0u;
+            }
+            return true;
+        }
+
         // The year rows are built per publish; kept between calls so a steady
         // publish allocates nothing. The publisher is not Parallelizable, so it only
         // ever runs on the game thread.
@@ -388,11 +464,14 @@ namespace Kestrel::Ledger
             const bool neverPublished = views.GetVersion(kBalancesView) == 0;
             if (!ledger)
             {
+                if (views.GetVersion(kAccountsView) == 0 || views.GetRowCount(kAccountsView) != kAccountCount)
+                    std::ignore = PublishAccountMetadata(views);
                 if (neverPublished || views.GetRowCount(kBalancesView) != 0 || views.GetRowCount(kPublishView) != 0)
                 {
                     std::ignore = views.BeginPublish(kBalancesView, 0);
                     std::ignore = views.BeginPublish(kMonthsView, 0);
                     std::ignore = views.BeginPublish(kYearsView, 0);
+                    std::ignore = views.BeginPublish(kPeriodsView, 0);
                     std::ignore = views.BeginPublish(kPublishView, 0);
                 }
                 return;
@@ -418,6 +497,10 @@ namespace Kestrel::Ledger
             // beside a mix of new and old tables: no serial means no consistent
             // publish.
             std::ignore = views.BeginPublish(kPublishView, 0);
+
+            // Chart-of-accounts metadata: static across books, published once per view store.
+            if (views.GetVersion(kAccountsView) == 0 || views.GetRowCount(kAccountsView) != kAccountCount)
+                complete = complete && PublishAccountMetadata(views);
 
             // Balances: every account of every book.
             {
@@ -555,6 +638,120 @@ namespace Kestrel::Ledger
                         debits[row] = sorted[row].Debits;
                         credits[row] = sorted[row].Credits;
                         clamped[row] = sorted[row].Clamped ? 1u : 0u;
+                    }
+                }
+            }
+
+            // Periods: native PeriodSummary rows per book and period (24-month window as
+            // PeriodKind::Month and financial years as PeriodKind::FinancialYear), so C#
+            // finance readers perform zero accounting (#1751, #1753).
+            static TArray<PeriodRow> s_PeriodRows;
+            s_PeriodRows.SetNumUninitialized(0, EAllowShrinking::No);
+            for (i32 begin = 0; begin < ledger->Months.Num();)
+            {
+                i32 end = begin + 1;
+                while (end < ledger->Months.Num() && ledger->Months[end].Key == ledger->Months[begin].Key)
+                    ++end;
+
+                const BookKey bookKey = ledger->Months[begin].Key;
+                const i32 firstMonth = ledger->Months[end - 1].MonthIndex - (kMonthsViewWindow - 1);
+                for (i32 i = std::max(begin, end - kMonthsViewWindow); i < end; ++i)
+                {
+                    if (ledger->Months[i].MonthIndex < firstMonth)
+                        continue;
+                    const MonthRecord& month = ledger->Months[i];
+                    const LedgerMonth when = LedgerMonth::FromIndex(month.MonthIndex);
+                    PeriodRow row;
+                    row.Key = bookKey;
+                    row.Kind = PeriodKind::Month;
+                    row.Year = when.Year;
+                    row.Month = when.Month;
+                    AddMonth(row.Summary, month);
+                    Derive(row.Summary);
+                    s_PeriodRows.Add(row);
+                }
+
+                for (i32 i = begin; i < end;)
+                {
+                    const i32 fy = FinancialYearOf(ledger->Months[i].MonthIndex, ledger->FinancialYearStartMonth);
+                    PeriodRow row;
+                    row.Key = bookKey;
+                    row.Kind = PeriodKind::FinancialYear;
+                    row.Year = fy;
+                    row.Month = 0;
+                    while (i < end && FinancialYearOf(ledger->Months[i].MonthIndex, ledger->FinancialYearStartMonth) == fy)
+                    {
+                        AddMonth(row.Summary, ledger->Months[i]);
+                        ++i;
+                    }
+                    Derive(row.Summary);
+                    s_PeriodRows.Add(row);
+                }
+
+                begin = end;
+            }
+            {
+                const auto rows = static_cast<u32>(s_PeriodRows.Num());
+                auto writer = views.BeginPublish(kPeriodsView, rows);
+                complete = complete && writer.IsValid();
+                const auto resort = writer.Column<u64>(kColumnResort);
+                const auto owner = writer.Column<u64>(kColumnOwner);
+                const auto kind = writer.Column<u32>(kColumnPeriodKind);
+                const auto yearColumn = writer.Column<i32>(kColumnYear);
+                const auto monthColumn = writer.Column<u32>(kColumnMonth);
+                const auto fyStart = writer.Column<u32>(kColumnFinancialYearStartMonth);
+                const auto postings = writer.Column<u64>(kColumnPostingCount);
+                const auto revenue = writer.Column<i64>(kColumnRevenue);
+                const auto otherIncome = writer.Column<i64>(kColumnOtherIncome);
+                const auto opExpenses = writer.Column<i64>(kColumnOperatingExpenses);
+                const auto interest = writer.Column<i64>(kColumnInterest);
+                const auto depreciation = writer.Column<i64>(kColumnDepreciation);
+                const auto lossOnDisposal = writer.Column<i64>(kColumnLossOnDisposal);
+                const auto opProfit = writer.Column<i64>(kColumnOperatingProfit);
+                const auto netProfit = writer.Column<i64>(kColumnNetProfit);
+                const auto cashIn = writer.Column<i64>(kColumnCashIn);
+                const auto cashOut = writer.Column<i64>(kColumnCashOut);
+                const auto netCashFlow = writer.Column<i64>(kColumnNetCashFlow);
+                const auto capex = writer.Column<i64>(kColumnCapex);
+                const auto loanDrawn = writer.Column<i64>(kColumnLoanDrawn);
+                const auto loanRepaid = writer.Column<i64>(kColumnLoanRepaid);
+                const auto ownerContrib = writer.Column<i64>(kColumnOwnerContributions);
+                const auto clamped = writer.Column<u32>(kColumnClamped);
+                if (resort.size() == rows && owner.size() == rows && kind.size() == rows && yearColumn.size() == rows &&
+                    monthColumn.size() == rows && fyStart.size() == rows && postings.size() == rows && revenue.size() == rows &&
+                    otherIncome.size() == rows && opExpenses.size() == rows && interest.size() == rows &&
+                    depreciation.size() == rows && lossOnDisposal.size() == rows && opProfit.size() == rows &&
+                    netProfit.size() == rows && cashIn.size() == rows && cashOut.size() == rows &&
+                    netCashFlow.size() == rows && capex.size() == rows && loanDrawn.size() == rows &&
+                    loanRepaid.size() == rows && ownerContrib.size() == rows && clamped.size() == rows)
+                {
+                    for (sizet row = 0; row < rows; ++row)
+                    {
+                        const PeriodRow& src = s_PeriodRows[static_cast<i32>(row)];
+                        const PeriodSummary& sum = src.Summary;
+                        resort[row] = src.Key.Resort;
+                        owner[row] = src.Key.Owner;
+                        kind[row] = static_cast<u32>(src.Kind);
+                        yearColumn[row] = src.Year;
+                        monthColumn[row] = src.Month;
+                        fyStart[row] = ledger->FinancialYearStartMonth;
+                        postings[row] = sum.PostingCount;
+                        revenue[row] = sum.Revenue;
+                        otherIncome[row] = sum.OtherIncome;
+                        opExpenses[row] = sum.OperatingExpenses;
+                        interest[row] = sum.Interest;
+                        depreciation[row] = sum.Depreciation;
+                        lossOnDisposal[row] = sum.LossOnDisposal;
+                        opProfit[row] = sum.OperatingProfit;
+                        netProfit[row] = sum.NetProfit;
+                        cashIn[row] = sum.CashIn;
+                        cashOut[row] = sum.CashOut;
+                        netCashFlow[row] = sum.NetCashFlow;
+                        capex[row] = sum.Capex;
+                        loanDrawn[row] = sum.LoanDrawn;
+                        loanRepaid[row] = sum.LoanRepaid;
+                        ownerContrib[row] = sum.OwnerContributions;
+                        clamped[row] = sum.Saturated ? 1u : 0u;
                     }
                 }
             }
@@ -1074,52 +1271,6 @@ namespace Kestrel::Ledger
         return GetAccountInfo(account).DebitNormal ? debitPositive : -debitPositive;
     }
 
-    namespace
-    {
-        void AddMonth(PeriodSummary& summary, const MonthRecord& month)
-        {
-            summary.PostingCount += month.PostingCount;
-            for (sizet a = 0; a < kAccountCount; ++a)
-            {
-                summary.Debits[a] = SaturatingAdd(summary.Debits[a], month.Debits[a], summary.Saturated);
-                summary.Credits[a] = SaturatingAdd(summary.Credits[a], month.Credits[a], summary.Saturated);
-            }
-        }
-
-        void Derive(PeriodSummary& summary)
-        {
-            for (const AccountInfo& info : kAccounts)
-            {
-                const Money flow = summary.Flow(info.Id);
-                if (info.Class == AccountClass::Revenue)
-                {
-                    Money& line = info.Operating ? summary.Revenue : summary.OtherIncome;
-                    line = SaturatingAdd(line, flow, summary.Saturated);
-                    summary.NetProfit = SaturatingAdd(summary.NetProfit, flow, summary.Saturated);
-                }
-                else if (info.Class == AccountClass::Expense)
-                {
-                    if (info.Operating)
-                        summary.OperatingExpenses = SaturatingAdd(summary.OperatingExpenses, flow, summary.Saturated);
-                    summary.NetProfit = SaturatingAdd(summary.NetProfit, -flow, summary.Saturated);
-                }
-            }
-            summary.Interest = summary.Flow(Account::Interest);
-            summary.Depreciation = summary.Flow(Account::Depreciation);
-            summary.LossOnDisposal = summary.Flow(Account::LossOnDisposal);
-            summary.OperatingProfit = SaturatingAdd(summary.Revenue, -summary.OperatingExpenses, summary.Saturated);
-
-            const auto cash = static_cast<sizet>(Account::Cash);
-            summary.CashIn = summary.Debits[cash];
-            summary.CashOut = summary.Credits[cash];
-            summary.NetCashFlow = summary.CashIn - summary.CashOut;
-            summary.Capex = summary.Debits[static_cast<sizet>(Account::FixedAssets)];
-            summary.LoanDrawn = summary.Credits[static_cast<sizet>(Account::Loans)];
-            summary.LoanRepaid = summary.Debits[static_cast<sizet>(Account::Loans)];
-            summary.OwnerContributions = summary.Credits[static_cast<sizet>(Account::OwnerCapital)];
-        }
-    } // namespace
-
     PeriodSummary MonthSummary(const KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month)
     {
         PeriodSummary summary;
@@ -1333,8 +1484,27 @@ namespace Kestrel::Ledger
                 const LedgerMonth month{ previous.Year, previous.Month };
                 if (month.IsValid())
                 {
+                    KestrelEconomyComponent* economy = Economy::Find(scene);
+                    std::optional<KestrelLedgerComponent> ledgerBefore;
+                    std::optional<KestrelEconomyComponent> economyBefore;
+                    if (economy)
+                    {
+                        ledgerBefore = *ledger;
+                        economyBefore = *economy;
+                        if (const PostingError error = Economy::SettleMonthClose(scene, month); error != PostingError::None)
+                        {
+                            *ledger = std::move(*ledgerBefore);
+                            *economy = std::move(*economyBefore);
+                            OLO_ERROR("[Kestrel.Ledger] Could not settle loans for {:04}-{:02}: {}.", month.Year, month.Month, Describe(error));
+                            return false;
+                        }
+                    }
                     if (const PostingError error = CloseThrough(*ledger, month); error != PostingError::None)
                     {
+                        if (ledgerBefore)
+                            *ledger = std::move(*ledgerBefore);
+                        if (economy && economyBefore)
+                            *economy = std::move(*economyBefore);
                         OLO_ERROR("[Kestrel.Ledger] Could not close {:04}-{:02}: {}.", month.Year, month.Month, Describe(error));
                         return false;
                     }
@@ -1374,6 +1544,35 @@ namespace Kestrel::Ledger
                                   { std::string(kColumnDebits), GameViewColumnType::I64 },
                                   { std::string(kColumnCredits), GameViewColumnType::I64 },
                                   { std::string(kColumnClamped), GameViewColumnType::U32 } } });
+        registry.AddStateView({ std::string(kPeriodsView),
+                                { { std::string(kColumnResort), GameViewColumnType::U64 },
+                                  { std::string(kColumnOwner), GameViewColumnType::U64 },
+                                  { std::string(kColumnPeriodKind), GameViewColumnType::U32 },
+                                  { std::string(kColumnYear), GameViewColumnType::I32 },
+                                  { std::string(kColumnMonth), GameViewColumnType::U32 },
+                                  { std::string(kColumnFinancialYearStartMonth), GameViewColumnType::U32 },
+                                  { std::string(kColumnPostingCount), GameViewColumnType::U64 },
+                                  { std::string(kColumnRevenue), GameViewColumnType::I64 },
+                                  { std::string(kColumnOtherIncome), GameViewColumnType::I64 },
+                                  { std::string(kColumnOperatingExpenses), GameViewColumnType::I64 },
+                                  { std::string(kColumnInterest), GameViewColumnType::I64 },
+                                  { std::string(kColumnDepreciation), GameViewColumnType::I64 },
+                                  { std::string(kColumnLossOnDisposal), GameViewColumnType::I64 },
+                                  { std::string(kColumnOperatingProfit), GameViewColumnType::I64 },
+                                  { std::string(kColumnNetProfit), GameViewColumnType::I64 },
+                                  { std::string(kColumnCashIn), GameViewColumnType::I64 },
+                                  { std::string(kColumnCashOut), GameViewColumnType::I64 },
+                                  { std::string(kColumnNetCashFlow), GameViewColumnType::I64 },
+                                  { std::string(kColumnCapex), GameViewColumnType::I64 },
+                                  { std::string(kColumnLoanDrawn), GameViewColumnType::I64 },
+                                  { std::string(kColumnLoanRepaid), GameViewColumnType::I64 },
+                                  { std::string(kColumnOwnerContributions), GameViewColumnType::I64 },
+                                  { std::string(kColumnClamped), GameViewColumnType::U32 } } });
+        registry.AddStateView({ std::string(kAccountsView),
+                                { { std::string(kColumnAccount), GameViewColumnType::U32 },
+                                  { std::string(kColumnClass), GameViewColumnType::U32 },
+                                  { std::string(kColumnDebitNormal), GameViewColumnType::U32 },
+                                  { std::string(kColumnOperating), GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kPublishView), { { std::string(kColumnSerial), GameViewColumnType::U64 } } });
     }
 } // namespace Kestrel::Ledger

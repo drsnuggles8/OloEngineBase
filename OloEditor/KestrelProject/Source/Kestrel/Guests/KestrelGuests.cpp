@@ -1025,7 +1025,7 @@ namespace Kestrel::Guests
             // The guests admitted this tick are on the mountain from their own
             // arrival second, which their first wake marks: the peak is taken in
             // time order, arrivals and departures as they happen.
-            const u64 firstNew = guests->NextSerial;
+            const u64 firstNew = guests->FirstNewThisTick != 0 ? std::exchange(guests->FirstNewThisTick, 0) : guests->NextSerial;
             Arrive(context, start, seconds);
             TArray<u8>& arrived = guests->ScratchArrived;
             arrived.Reset();
@@ -1547,6 +1547,84 @@ namespace Kestrel::Guests
         guests.Active = { census.Deciding, census.Skiing, census.WithLifts, census.Resting };
         guests.MoodSum = census.MoodSum;
         guests.Departed = static_cast<u32>(guests.Present.Num()) - census.Present;
+    }
+
+    DemandArrivalResult AdmitDemandVisitors(Scene& scene, KestrelRng& rng, const DemandArrivalBatch& batch)
+    {
+        DemandArrivalResult result;
+        if (batch.Count == 0 || batch.WindowFrom >= batch.WindowTo)
+            return result;
+        Component& guests = Ensure(scene);
+        guests.DayPassPrice = batch.DayPassPrice;
+        const u32 inWindow = static_cast<u32>(batch.WindowTo - batch.WindowFrom);
+        const u32 band = std::min(batch.Band, 2u);
+        if (guests.FirstNewThisTick == 0)
+            guests.FirstNewThisTick = guests.NextSerial;
+
+        for (u32 i = 0; i < batch.Count; ++i)
+        {
+            Guest guest;
+            guest.Skill = static_cast<u16>(Tuning::kSkillBands[band] + rng.UniformU32(Tuning::kSkillBands[band + 1] - Tuning::kSkillBands[band]));
+            guest.Challenge = static_cast<i16>(static_cast<i32>(rng.UniformU32(2 * Tuning::kChallengeSpread + 1)) - Tuning::kChallengeSpread);
+            guest.Patience = static_cast<u16>(Tuning::kPatienceMin + rng.UniformU32(Tuning::kPatienceMax - Tuning::kPatienceMin + 1));
+            guest.Variety = static_cast<u16>(rng.UniformU32(Tuning::kVarietyMax + 1));
+            guest.StaminaSeconds = Tuning::kStaminaMin + rng.UniformU32(Tuning::kStaminaMax - Tuning::kStaminaMin + 1);
+            guest.Mood = static_cast<u16>(Tuning::kMoodMin + rng.UniformU32(Tuning::kMoodMax - Tuning::kMoodMin + 1));
+            guest.Budget = Tuning::kBudgetMin + rng.UniformU32(Tuning::kBudgetMax - Tuning::kBudgetMin + 1);
+            guest.Lateral = static_cast<i8>(static_cast<i32>(rng.UniformU32(256)) - 128);
+            const u64 at = batch.WindowFrom + rng.UniformU32(inWindow);
+
+            const bool full = static_cast<u32>(guests.Present.Num()) - guests.Departed >= kMaxGuests;
+            if (full || (!batch.SeasonPassHolder && guest.Budget < batch.DayPassPrice))
+            {
+                ++guests.DeclinedToday;
+                if (!batch.SeasonPassHolder && guest.Budget < batch.DayPassPrice)
+                    ++result.DeclinedBudget;
+                continue;
+            }
+
+            if (!batch.SeasonPassHolder)
+            {
+                const i64 originalBudget = guest.Budget;
+                guest.Budget -= batch.DayPassPrice;
+                guests.RevenueToday += batch.DayPassPrice;
+                guests.UnpostedRevenue += batch.DayPassPrice;
+                result.Revenue += batch.DayPassPrice;
+
+                i32 priceLoss = 0;
+                if (guest.Budget < batch.DayPassPrice)
+                {
+                    priceLoss += 40 + static_cast<i32>(80 * (batch.DayPassPrice - guest.Budget) / std::max<i64>(1, originalBudget));
+                }
+                if (batch.DayPassPrice > batch.ReferenceDayPrice && batch.PriceMoodPenaltyPerReference > 0)
+                {
+                    const i64 markup = batch.DayPassPrice - batch.ReferenceDayPrice;
+                    const i64 ref = std::max<i64>(1, batch.ReferenceDayPrice);
+                    const i64 loss = markup * static_cast<i64>(batch.PriceMoodPenaltyPerReference) / ref;
+                    priceLoss += static_cast<i32>(std::min<i64>(loss, 500));
+                }
+                if (priceLoss > 0)
+                {
+                    guest.Day.Complaints = ReasonBit(Reason::Price);
+                    ++guests.Day.Complaints[static_cast<u32>(Reason::Price)];
+                    guest.Mood = static_cast<u16>(std::max<i32>(0, static_cast<i32>(guest.Mood) - priceLoss));
+                }
+            }
+
+            guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+            guest.Home = batch.AccessNode;
+            guest.Where = batch.AccessNode;
+            guest.Since = at;
+            guest.WakeAt = at;
+            guests.Present.Add(guest);
+            ++guests.Active[static_cast<u32>(Activity::Deciding)];
+            guests.MoodSum += guest.Mood;
+            ++guests.ArrivedToday;
+            ++result.Admitted;
+            PushWake(guests, guest);
+        }
+        ++guests.Revision;
+        return result;
     }
 
     const KestrelGuestsComponent* Find(const Scene& scene)

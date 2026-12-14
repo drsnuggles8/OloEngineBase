@@ -10,6 +10,7 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -275,7 +276,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelClockScene, TheProductionListenerRegistryDeclaresItsOrderAndSchedulerChannels)
     {
         const auto listeners = Clock::ListenerRegistry();
-        ASSERT_EQ(listeners.size(), 5u);
+        ASSERT_EQ(listeners.size(), 6u);
         EXPECT_EQ(listeners[0].Name, "Ledger");
         EXPECT_TRUE(listeners[0].RngDomains.empty());
         EXPECT_NE(listeners[0].CloseMonth, nullptr);
@@ -286,12 +287,16 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[2].Name, "Lifts") << "after the ledger, whose month it posts into";
         EXPECT_EQ(listeners[2].CloseMonth, nullptr);
         EXPECT_TRUE(listeners[2].RngDomains.empty()) << "the lift machine draws no random numbers";
-        EXPECT_EQ(listeners[3].Name, "Guests") << "after the lifts, whose hand-offs it takes in the same tick";
+        EXPECT_EQ(listeners[3].Name, "Economy") << "before guests so midnight harvests returning guests and morning demand runs in the same tick";
         EXPECT_EQ(listeners[3].CloseMonth, nullptr);
         ASSERT_EQ(listeners[3].RngDomains.size(), 1u);
-        EXPECT_EQ(listeners[3].RngDomains.front(), RngDomain::Guests);
-        EXPECT_EQ(listeners[4].Name, "Snowpack");
-        EXPECT_TRUE(listeners[4].RngDomains.empty());
+        EXPECT_EQ(listeners[3].RngDomains.front(), RngDomain::Economy);
+        EXPECT_EQ(listeners[4].Name, "Guests") << "after the lifts, whose hand-offs it takes in the same tick";
+        EXPECT_EQ(listeners[4].CloseMonth, nullptr);
+        ASSERT_EQ(listeners[4].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[4].RngDomains.front(), RngDomain::Guests);
+        EXPECT_EQ(listeners[5].Name, "Snowpack");
+        EXPECT_TRUE(listeners[5].RngDomains.empty());
 
         const auto systems = GameModuleHost::GetActive()->GetSystems();
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);
@@ -299,7 +304,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(clock->Writes, (std::vector<std::string>{
                                      std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
                                      std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather),
-                                     std::string(Lifts::kStateChannel), std::string(Guests::kStateChannel),
+                                     std::string(Lifts::kStateChannel), std::string(Economy::kStateChannel),
+                                     Simulation::RngChannel(RngDomain::Economy), std::string(Guests::kStateChannel),
                                      Simulation::RngChannel(RngDomain::Guests), std::string(Snow::kChannel) }));
     }
 

@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(19); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741)
+            hasher.WriteU32(20); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: economy (#1751)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -95,6 +95,8 @@ namespace Kestrel::Tests
             }
             hasher.BeginSection("Kestrel.Construction");
             hasher.WriteBool(false); // The reference scenes have no construction site.
+            hasher.BeginSection("Kestrel.Economy");
+            hasher.WriteU8(0); // The reference scenes have no economy component.
             // Version 15: the guests (#1745), the default record in these scenes:
             // the placeholder day-pass price, the first serial, nothing today, no
             // arrival source and no guest.
@@ -299,7 +301,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v19@ef72e37f710e9f76:2fb789bc5d6ef6e7");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v20@f4837109b8fc3325:e32b78b0577785f9");
         RecordProperty("canonical_digest", golden.ToString());
     }
 
