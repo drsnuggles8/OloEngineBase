@@ -29,6 +29,9 @@
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Debug/GPUTimingStatus.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
+#include "OloEngine/Renderer/Instancing/InstanceData.h"
+#include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -36,14 +39,117 @@
 #include "OloEngine/Scene/Entity.h"
 
 #include <algorithm>
+#include <array>
+#include <glad/gl.h>
 #include <iostream>
 #include <string>
+#include <vector>
 
 using namespace OloEngine;        // NOLINT(google-build-using-namespace)
 using namespace OloEngine::Tests; // NOLINT(google-build-using-namespace)
 
 namespace
 {
+    class InstanceStreamTest : public RendererAttachedTest
+    {
+      protected:
+        void BuildScene() override {}
+    };
+
+    TEST_F(InstanceStreamTest, ConsecutiveMeshUploadsKeepBothRangesAlive)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        glFinish(); // earlier cases may have left pages in flight
+        constexpr u32 slot = ShaderBindingLayout::SSBO_INSTANCE_DATA;
+        std::array<InstanceData, 2> data{};
+        data[0].EntityID = 31;
+        data[1].EntityID = 59;
+        ASSERT_TRUE(RenderCommand::BindTransientStorage(slot, data.data(), sizeof(data)));
+        GLint first = 0;
+        GLint64 start = 0, bytes = 0;
+        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, slot, &first);
+        glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_START, slot, &start);
+        glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_SIZE, slot, &bytes);
+        ASSERT_NE(first, 0);
+        EXPECT_EQ(bytes, sizeof(data));
+
+        data[0].EntityID = 71;
+        ASSERT_TRUE(RenderCommand::BindTransientStorage(slot, data.data(), sizeof(InstanceData)));
+        GLint second = 0;
+        GLint64 next = 0;
+        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, slot, &second);
+        glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_START, slot, &next);
+        glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_SIZE, slot, &bytes);
+        EXPECT_EQ(first, second);
+        EXPECT_TRUE(next >= start + static_cast<GLint64>(sizeof(data)) || next + bytes <= start);
+        EXPECT_EQ(bytes, sizeof(InstanceData));
+
+        std::array<InstanceData, 2> previous{};
+        glGetNamedBufferSubData(static_cast<GLuint>(first), start, sizeof(previous), previous.data());
+        EXPECT_EQ(previous[0].EntityID, 31);
+        EXPECT_EQ(previous[1].EntityID, 59);
+        InstanceData current;
+        glGetNamedBufferSubData(static_cast<GLuint>(second), next, sizeof(current), &current);
+        EXPECT_EQ(current.EntityID, 71);
+        EXPECT_FALSE(RenderCommand::BindTransientStorage(slot, nullptr, sizeof(current)));
+        EXPECT_FALSE(RenderCommand::BindTransientStorage(slot, &current, 0));
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, slot, 0);
+    }
+
+    TEST_F(InstanceStreamTest, WrapsOnlyAfterEarlierConsumersHaveFinished)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        constexpr u32 slot = ShaderBindingLayout::SSBO_INSTANCE_DATA;
+        glFinish();
+        // More than half a page per bind. Queue GPU reads of the last
+        // record into separate slots, then check all of them after wrapping.
+        std::vector<InstanceData> records(2048);
+        const auto size = static_cast<u32>(records.size() * sizeof(InstanceData));
+        constexpr GLint64 pageBytes = 1024 * 1024;
+        std::array<InstanceData, 12> copies{};
+        struct Readback
+        {
+            GLuint Buffer = 0;
+            ~Readback()
+            {
+                glDeleteBuffers(1, &Buffer);
+            }
+        } readback;
+        glCreateBuffers(1, &readback.Buffer);
+        glNamedBufferStorage(readback.Buffer, sizeof(copies), nullptr, 0);
+        GLint64 firstPage = 0;
+        for (i32 i = 0, count = copies.size(); i < count; ++i)
+        {
+            records.back().EntityID = i + 1;
+            if (!RenderCommand::BindTransientStorage(slot, records.data(), size))
+            {
+                // A busy page is a supported refusal. It must become
+                // reusable once the queued reads have completed.
+                glFinish();
+                ASSERT_TRUE(RenderCommand::BindTransientStorage(slot, records.data(), size));
+            }
+            GLint buffer = 0;
+            GLint64 start = 0;
+            glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, slot, &buffer);
+            glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_START, slot, &start);
+            if (i == 0)
+                firstPage = start / pageBytes;
+            else if (i % 3 == 0)
+                EXPECT_EQ(start / pageBytes, firstPage);
+            else
+                EXPECT_NE(start / pageBytes, firstPage);
+            constexpr auto recordBytes = static_cast<GLintptr>(sizeof(InstanceData));
+            glCopyNamedBufferSubData(static_cast<GLuint>(buffer), readback.Buffer,
+                                     start + size - recordBytes, i * recordBytes, recordBytes);
+        }
+        glGetNamedBufferSubData(readback.Buffer, 0, sizeof(copies), copies.data());
+        for (i32 i = 0, count = copies.size(); i < count; ++i)
+            EXPECT_EQ(copies[i].EntityID, i + 1);
+        records.resize(4096);
+        EXPECT_FALSE(RenderCommand::BindTransientStorage(slot, records.data(), static_cast<u32>(records.size() * sizeof(InstanceData))));
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, slot, 0);
+    }
+
     class DrawCountEvidence : public RendererAttachedTest
     {
       protected:

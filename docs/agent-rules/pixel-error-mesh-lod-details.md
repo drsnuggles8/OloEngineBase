@@ -384,3 +384,22 @@ enabled. `FarFieldLODScene.MergesByMaterialWithoutChangingCoverageOrPicking` che
 pixels and three IDs on either backend. The forward normal comparison enables SSAO to select
 the depth-normal program. `VulkanPassSuite.FarFieldDepthPrepassReadsEachVertexBlockTransform`
 checks the depth shader in isolation.
+
+### Instance uploads during replay
+
+Give each GL mesh draw its own range at storage binding 15. Issue that draw before binding
+another range. The last draw on a page must precede its fence. Reuse a page only once that
+fence signals. The stream has three 1 MiB pages. When a page is busy, the upload is too large
+or mapping fails, use the existing instance buffer. Vulkan already takes an exact per-draw
+snapshot in its recording context. GPU-culled draws bind their own output on either backend.
+
+Separating the ranges while still calling `glNamedBufferSubData` per draw did little for #2030.
+In an isolated 1080p Release valley frame on the RTX 4090, the depth and colour replays made
+290 instance uploads. With ordinary batching unchanged, copying the same bytes into coherent
+mapped storage took the frame median from 2.71 to 1.72 ms. Moving only the material uploads
+gave 2.74 ms. Each control rendered the same pixels. Keep controls for the other source of
+cost too. Reducing the scene meshes to one triangle per draw removed about 0.57 ms across the
+two GL passes. A high count of sub-pixel triangles alone cannot attribute a pass's time.
+
+Use distinct resolved GPU frame IDs for both frame and pass summaries. Reading the latest
+timer result once per tick can count an old sample twice, particularly on Vulkan.
