@@ -228,25 +228,39 @@ export function buildLockFallback(command: string): string | undefined {
 export type LoggedRun = { pipeline: string; log: string }
 
 /**
- * A redirect target as the file it names: a Git Bash drive path (`/c/x`), `~` and environment
- * variables (`$env:TEMP`, `$HOME`, `${HOME}`, `%TEMP%`) expanded, and a relative path resolved
- * against the call's directory. Undefined when a variable is not set: the file is then unknown.
+ * A redirect target as the file it names, expanding only what the hook shell (PowerShell, or cmd)
+ * expands the same way for every process: `$env:NAME`, `%NAME%`, `$PWD` (the call's directory)
+ * and a leading `~`. Any other `$name` is a shell variable this hook cannot see, so the file is
+ * unknown (undefined), as it is when a variable is not set. A Git Bash drive path (`/c/x`) is
+ * mapped after expansion, and a relative path resolves against the call's directory.
  */
 export function logFile(target: string, cwd: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  let t = target.replace(/^\/([A-Za-z])\//, (_, drive: string) => `${drive.toUpperCase()}:/`).replace(/^~(?=[\\/]|$)/, homedir())
-  let unset = false
-  t = t.replace(/\$env:(\w+)|\$\{(\w+)\}|\$(\w+)|%(\w+)%/gi, (whole, a?: string, b?: string, c?: string, d?: string) => {
-    const value = env[a ?? b ?? c ?? d ?? '']
+  let unknown = false
+  let t = target.replace(/^~(?=[\\/]|$)/, homedir())
+  t = t.replace(/\$env:(\w+)|%(\w+)%|\$\{?PWD\}?(?!\w)|\$\{?\w+\}?/gi, (whole, a?: string, b?: string) => {
+    if (/^\$\{?PWD\}?$/i.test(whole)) {
+      return cwd
+    }
+    const value = a !== undefined || b !== undefined ? env[a ?? b ?? ''] : undefined
     if (value === undefined) {
-      unset = true
+      unknown = true
       return whole
     }
     return value
   })
-  if (unset) {
+  if (unknown) {
     return undefined
   }
+  if (process.platform === 'win32') {
+    // Git Bash exists only on Windows; elsewhere `/c/...` is an ordinary path.
+    t = t.replace(/^\/([A-Za-z])\//, (_, drive: string) => `${drive.toUpperCase()}:/`)
+  }
   return (/^(?:[A-Za-z]:)?[\\/]/.test(t) ? t : resolve(cwd, t)).replace(/\\/g, '/')
+}
+
+/** How two spellings of one file compare (Windows paths are case-insensitive), as olo-evidence compares log paths. */
+function samePath(a: string, b: string): boolean {
+  return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
 }
 
 /**
@@ -369,8 +383,12 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, comma
   try {
     pending = await readPending(deps)
   } catch (error) {
-    const refusal = await beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE)
-    return { refusal, note: `olo codex adapter: could not read which runs have not started (${String(error)}); the PR gate judged every logged run from its log.` }
+    // Without it a run that never started would be judged from the older run its log holds.
+    return {
+      refusal:
+        `olo-evidence refused this: the record of which logged runs have started could not be read (${String(error)}). ` +
+        `Fix or move ${PENDING_MOD}.json under ${deps.stateDir}, or wait for the hook holding its lock, then retry.`,
+    }
   }
   const shown = hideUnstartedRuns(original, pending, logState)
   const hidden = new Map(original.runs.filter((run, i) => shown.runs[i] !== run).map(run => [run.id, run]))
@@ -411,13 +429,12 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
         if (key !== undefined) {
           const ledger = (await $.store.get(key)) as EvidenceLedger | undefined
           if (ledger !== undefined && Array.isArray(ledger.runs)) {
-            const mine = new Set(bases)
-            const stale = (id: string) => {
-              const base = PRE_RUN.exec(id)?.[1]
-              return base !== undefined && !mine.has(base) && pending[base]?.log === run.log && notStarted(id, pending, logState)
-            }
-            if (ledger.runs.some(r => stale(r.id))) {
-              await $.store.set(key, { ...ledger, runs: ledger.runs.map(r => (stale(r.id) ? { ...r, logPath: null, captured: NOT_STARTED } : r)) })
+            // Every recorded run waiting on this log, an earlier pipeline of this same call included:
+            // if the log is unchanged since it was recorded, it has not run, and this run will
+            // overwrite the log, so it is unknown. The others are frozen from the log just below.
+            const stale = (r: EvidenceLedger['runs'][number]) => r.logPath !== null && samePath(r.logPath, run.log) && notStarted(r.id, pending, logState)
+            if (ledger.runs.some(stale)) {
+              await $.store.set(key, { ...ledger, runs: ledger.runs.map(r => (stale(r) ? { ...r, logPath: null, captured: NOT_STARTED } : r)) })
             }
           }
         }

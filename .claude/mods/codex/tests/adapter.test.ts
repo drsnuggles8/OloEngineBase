@@ -595,14 +595,38 @@ test('gh pr create fails closed when the evidence record cannot be read', async 
   assert.match(contextOf(await preToolUse(bash(top, 'git status'), deps)) ?? '', /PR gate could not run/)
 })
 
-test('a log path names its file: Git Bash drives, ~ and environment variables expanded', () => {
-  const env = { TEMP: 'C:/T', HOME: 'C:/H' }
-  assert.equal(logFile('/c/x/run.log', '/w', env), 'C:/x/run.log')
-  assert.equal(logFile('$env:TEMP\\run.log', '/w', env), 'C:/T/run.log')
-  assert.equal(logFile('%TEMP%/run.log', '/w', env), 'C:/T/run.log')
-  assert.equal(logFile('${HOME}/run.log', '/w', env), 'C:/H/run.log')
-  assert.equal(logFile('$NOPE/run.log', '/w', env), undefined)
-  assert.equal(logFile('~/run.log', '/w', env), `${homedir().replace(/\\/g, '/')}/run.log`)
+test('a log path names its file: only what the shell expands for every process', () => {
+  const env = { TEMP: 'C:/T', GB: '/c/Users/me' }
+  const cwd = resolve('/w')
+  const slash = (p: string) => p.replace(/\\/g, '/')
+  const win = process.platform === 'win32'
+  assert.equal(logFile('/c/x/run.log', cwd, env), win ? 'C:/x/run.log' : '/c/x/run.log')
+  assert.equal(logFile('$env:TEMP\\run.log', cwd, env), 'C:/T/run.log')
+  assert.equal(logFile('%TEMP%/run.log', cwd, env), 'C:/T/run.log')
+  // A Git Bash value is mapped after it is expanded.
+  assert.equal(logFile('$env:GB/run.log', cwd, env), win ? 'C:/Users/me/run.log' : '/c/Users/me/run.log')
+  // $PWD is the call's directory, not the hook's.
+  assert.equal(logFile('$PWD/run.log', cwd, env), `${slash(cwd)}/run.log`)
+  // A shell variable this hook cannot see, or an unset one, names no known file.
+  assert.equal(logFile('$TEMP/run.log', cwd, env), undefined)
+  assert.equal(logFile('${HOME}/run.log', cwd, env), undefined)
+  assert.equal(logFile('%NOPE%/run.log', cwd, env), undefined)
+  assert.equal(logFile('~/run.log', cwd, env), `${slash(homedir())}/run.log`)
+})
+
+test('in one call, an earlier pipeline on the same log is not frozen with the older result', async () => {
+  const { top, deps } = setup()
+  writeFileSync(join(top, 'run.log'), PASSED_LOG) // an older run's pass
+  await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > RUN.log 2>&1'), deps)
+  // The build is recorded and has not run: the test (same file, other spelling) will overwrite the log.
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.captured?.state ?? null]), [['build', 'unknown'], ['test', null]])
+})
+
+test('gh pr create fails closed when the record of unstarted runs cannot be read', async () => {
+  const { top, deps } = setup()
+  await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)
+  writeFileSync(join(deps.stateDir, 'olo-codex-pending.json'), '{ not json')
+  assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)) ?? '', /which logged runs have started could not be read/)
 })
 
 test("the gate reads only this checkout's and branch's ledger and stores nothing in another", async () => {
