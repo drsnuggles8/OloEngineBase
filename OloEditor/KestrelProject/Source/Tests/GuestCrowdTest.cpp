@@ -351,6 +351,21 @@ namespace Kestrel::Tests
                     if (i < before.size() && glm::distance(before[i++], glm::vec3(member.Transform[3])) > 1e-3f)
                         ++moved;
             EXPECT_GT(moved, 0u) << "skiers glide between steps";
+
+            // Pausing on a frame with no step keeps them where they glided to.
+            std::vector<glm::vec3> glided;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    glided.emplace_back(member.Transform[3]);
+            pacing.Speed = 0;
+            GC::Present(*scene, 0.25f, false);
+            i = 0;
+            u32 jumped = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    if (i < glided.size() && glm::distance(glided[i++], glm::vec3(member.Transform[3])) > 1e-3f)
+                        ++jumped;
+            EXPECT_EQ(jumped, 0u) << "a pause freezes the crowd; it does not step back";
             pacing = saved;
             GC::Present(*scene, 0.0f, false); // settle on the restored clock before the rebase check
         }

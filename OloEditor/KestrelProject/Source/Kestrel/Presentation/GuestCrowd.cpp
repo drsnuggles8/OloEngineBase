@@ -44,10 +44,12 @@ namespace Kestrel::GuestCrowd
         std::array<OloEngine::UUID, kBodyCount> Owners{};
         Frame Scratch;
         f64 Animation = 0.0;
-        // The displayed instant: the clock's instant at the last simulation step,
-        // carried on at the clock's rate on frames that run no step.
-        f64 ClockBase = -1.0;
-        f64 SinceBase = 0.0;
+        // The displayed instant: the clock's instant at the last simulation step
+        // (its second and owed microseconds), plus simulated seconds carried on
+        // at the player's speed on frames that run no step.
+        u64 BaseNow = ~0ull;
+        u64 BaseOwed = ~0ull;
+        f64 Carried = 0.0;
         std::chrono::steady_clock::time_point LastWall{};
         bool Created = false;
     };
@@ -817,20 +819,25 @@ namespace Kestrel::GuestCrowd
         // The displayed instant moves every frame, not only when a step runs:
         // the clock's instant at the last step, carried on at the player's speed,
         // never past the next tick (the next step brings the real one).
+        // Simulated seconds accumulate at the speed of the frame they pass in, so
+        // a pause freezes the crowd where it is and a speed change does not
+        // rescale what it has already shown.
         const f64 base = PresentationSeconds(scene);
-        if (base != state.ClockBase)
+        const u64 baseNow = clock ? clock->State.Now : 0;
+        const u64 baseOwed = clock ? clock->Pacing.OwedMicroseconds : 0;
+        if (baseNow != state.BaseNow || baseOwed != state.BaseOwed)
         {
-            state.ClockBase = base;
-            state.SinceBase = 0.0;
+            state.BaseNow = baseNow;
+            state.BaseOwed = baseOwed;
+            state.Carried = 0.0;
         }
         else if (running && !clock->Pacing.Advancing)
-            state.SinceBase += realSeconds;
+            state.Carried += static_cast<f64>(realSeconds) * static_cast<f64>(Clock::RateOf(*clock, clock->Pacing.Speed));
         f64 displayed = base;
-        if (clock && state.SinceBase > 0.0)
+        if (clock && state.Carried > 0.0)
         {
-            const f64 tick = static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds);
-            const f64 limit = static_cast<f64>(clock->State.Now) + tick;
-            displayed = std::min(base + state.SinceBase * static_cast<f64>(Clock::RateOf(*clock, clock->Pacing.Speed)), limit);
+            const f64 limit = static_cast<f64>(clock->State.Now) + static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds);
+            displayed = std::min(base + state.Carried, limit);
         }
 
         Refresh(scene, state.World);
