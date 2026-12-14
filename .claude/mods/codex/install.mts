@@ -1,0 +1,183 @@
+// Adds the olo adapter's hooks to a Codex hooks file, once per machine:
+//
+//   node .claude/mods/codex/install.mts            # from the base checkout (not a worktree)
+//   node .claude/mods/codex/install.mts --check    # exit 0 when every entry is installed
+//   node .claude/mods/codex/install.mts --dry-run  # print the merged file, write nothing
+//
+// The default target is the base checkout's own `.codex/hooks.json` (git-ignored). Codex reads a
+// trusted project's `.codex/hooks.json`, and a linked worktree's hooks come from its root repo
+// (codex-rs/config/src/loader/worktree_hooks_tests.rs), so this one file, trusted once, covers
+// the base checkout and every task worktree, and no other folder. `--user` targets
+// `$CODEX_HOME/hooks.json` (every Codex session on the machine) instead; `--hooks-file <path>`
+// names a file outright.
+//
+// It merges and never rewrites what is there. Codex keys a hook's trust on its position
+// (`<file>:<event>:<group index>:<handler index>`) and a hash of its definition, so an
+// existing entry that moved or changed would need the owner's approval again. New groups
+// therefore go at the END of each event's list, entries already present are left exactly as
+// they are, and a backup is written before any change.
+
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export type Handler = { type: 'command'; command: string; timeout?: number; statusMessage?: string }
+export type Group = { matcher?: string; hooks: Handler[] }
+export type HooksFile = { hooks?: Record<string, Group[]>; [key: string]: unknown }
+
+export type Entry = { event: 'PreToolUse' | 'PostToolUse' | 'Stop'; group: Group }
+
+/** The adapter's three hook groups for an adapter at `adapterPath` (forward slashes). */
+export function adapterEntries(adapterPath: string): Entry[] {
+  const command = (event: string) => `node "${adapterPath}" ${event}`
+  return [
+    {
+      event: 'PreToolUse',
+      group: { matcher: 'Bash|apply_patch', hooks: [{ type: 'command', command: command('pre-tool-use'), timeout: 720, statusMessage: 'olo guards' }] },
+    },
+    {
+      event: 'PostToolUse',
+      group: { matcher: 'Bash|apply_patch', hooks: [{ type: 'command', command: command('post-tool-use'), timeout: 60 }] },
+    },
+    {
+      event: 'Stop',
+      group: { hooks: [{ type: 'command', command: command('stop'), timeout: 600, statusMessage: 'olo: pre-commit run --all-files' }] },
+    },
+  ]
+}
+
+export type MergeResult = {
+  file: HooksFile
+  added: Entry[]
+  present: Entry[]
+  /** Other olo adapter commands already in the file (an older path): left alone, reported. */
+  stale: { event: string; command: string }[]
+}
+
+const ADAPTER_COMMAND = /[\\/]\.claude[\\/]mods[\\/]codex[\\/]adapter\.mts"?\s/
+
+/** Appends each entry whose exact command is not in its event yet. Never edits, reorders or removes. */
+export function mergeHooks(existing: HooksFile, entries: readonly Entry[]): MergeResult {
+  const file: HooksFile = structuredClone(existing)
+  const hooks: Record<string, Group[]> = (file.hooks ??= {})
+  const added: Entry[] = []
+  const present: Entry[] = []
+  const stale: MergeResult['stale'] = []
+  const ours = new Set(entries.flatMap(e => e.group.hooks.map(h => h.command)))
+  for (const [event, groups] of Object.entries(hooks)) {
+    for (const group of Array.isArray(groups) ? groups : []) {
+      for (const handler of group.hooks ?? []) {
+        if (typeof handler.command === 'string' && ADAPTER_COMMAND.test(`${handler.command} `) && !ours.has(handler.command)) {
+          stale.push({ event, command: handler.command })
+        }
+      }
+    }
+  }
+  for (const entry of entries) {
+    const groups = (hooks[entry.event] ??= [])
+    const commands = entry.group.hooks.map(h => h.command)
+    const there = groups.some(g => (g.hooks ?? []).some(h => commands.includes(h.command)))
+    if (there) {
+      present.push(entry)
+    } else {
+      groups.push(structuredClone(entry.group))
+      added.push(entry)
+    }
+  }
+  return { file, added, present, stale }
+}
+
+function codexHome(): string {
+  return process.env.CODEX_HOME ?? join(homedir(), '.codex')
+}
+
+/** The checkout this script sits in: its root, and whether it is a linked worktree (its `.git` is a file). */
+function checkoutOf(adapter: string): { root: string; isWorktree: boolean } | undefined {
+  let dir = dirname(adapter)
+  for (;;) {
+    const git = join(dir, '.git')
+    if (existsSync(git)) {
+      return { root: dir, isWorktree: statSync(git).isFile() }
+    }
+    const up = dirname(dir)
+    if (up === dir) {
+      return undefined
+    }
+    dir = up
+  }
+}
+
+function valueOf(args: readonly string[], flag: string): string | undefined {
+  const at = args.indexOf(flag)
+  return at >= 0 ? args[at + 1] : undefined
+}
+
+function run(args: readonly string[]): number {
+  const check = args.includes('--check')
+  const dryRun = args.includes('--dry-run')
+  const allowWorktree = args.includes('--allow-worktree')
+  const adapter = resolve(dirname(fileURLToPath(import.meta.url)), 'adapter.mts').replace(/\\/g, '/')
+  const checkout = checkoutOf(adapter)
+  const explicit = valueOf(args, '--hooks-file')
+  const hooksPath =
+    explicit !== undefined
+      ? resolve(explicit)
+      : args.includes('--user')
+        ? join(codexHome(), 'hooks.json')
+        : join(checkout?.root ?? dirname(adapter), '.codex', 'hooks.json')
+
+  if (!check && !dryRun && !allowWorktree && checkout?.isWorktree === true) {
+    console.error(
+      `Refusing: ${adapter} is in a linked worktree. The hook command is approved once and must outlive worktrees, ` +
+        'so run this from the base checkout (or pass --allow-worktree for a throwaway test).',
+    )
+    return 2
+  }
+
+  const existing: HooksFile = existsSync(hooksPath) ? (JSON.parse(readFileSync(hooksPath, 'utf8')) as HooksFile) : {}
+  const entries = adapterEntries(adapter)
+  const result = mergeHooks(existing, entries)
+
+  for (const s of result.stale) {
+    console.log(`Note: ${hooksPath} also has an older olo adapter hook (${s.event}): ${s.command}. It was left alone; remove it by hand if that path is gone.`)
+  }
+  if (check) {
+    const missing = result.added.map(e => e.event)
+    console.log(missing.length === 0 ? `All ${entries.length} olo adapter hooks are in ${hooksPath}.` : `Missing from ${hooksPath}: ${missing.join(', ')}.`)
+    return missing.length === 0 ? 0 : 1
+  }
+  if (dryRun) {
+    console.log(JSON.stringify(result.file, null, 2))
+    return 0
+  }
+  if (result.added.length === 0) {
+    console.log(`Nothing to do: all ${entries.length} olo adapter hooks are already in ${hooksPath}.`)
+  } else {
+    if (existsSync(hooksPath)) {
+      const backup = `${hooksPath}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`
+      copyFileSync(hooksPath, backup)
+      console.log(`Backed up ${hooksPath} to ${backup}.`)
+    }
+    mkdirSync(dirname(hooksPath), { recursive: true })
+    writeFileSync(hooksPath, `${JSON.stringify(result.file, null, 2)}\n`, 'utf8')
+    console.log(`Added to ${hooksPath}:`)
+    for (const e of result.added) {
+      console.log(`  ${e.event}${e.group.matcher ? ` [${e.group.matcher}]` : ''}: ${e.group.hooks[0]?.command}`)
+    }
+  }
+  const where =
+    explicit === undefined && !args.includes('--user') && checkout !== undefined
+      ? `start \`codex\` interactively in ${checkout.root} (trust the folder if it asks), and accept them in the startup hook review or under /hooks`
+      : 'start `codex` interactively and accept them in the startup hook review or under /hooks'
+  console.log(
+    '\nCodex runs a hook only after the owner has trusted it, and `codex exec` cannot ask, so until then every one of these is skipped SILENTLY.\n' +
+      `Trust them once: ${where}.\n` +
+      'Trust is keyed on the exact command line, which is why it never changes: a pull updates what the adapter does without a new approval.',
+  )
+  return 0
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = run(process.argv.slice(2))
+}

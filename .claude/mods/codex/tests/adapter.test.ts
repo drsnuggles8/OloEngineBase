@@ -1,0 +1,367 @@
+// Unit tests for the Codex adapter: how Codex's hook input maps onto the mods' functions and how
+// their verdicts map back onto Codex's output. Run with (Node 24, from the repo root):
+//
+//   node --import ./.claude/mods/codex/resolve.ts --test .claude/mods/codex/tests/
+//
+// External processes (git, python, pre-commit, nvidia-smi) are faked through `Deps.run`; the
+// stores live in a temp directory. The mods' own rules are tested by their own suites.
+
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
+import { buildLockFallback, commandOf, type Deps, guidesNamed, type HookInput, main, postToolUse, preToolUse, responseText, stop } from '../codex.ts'
+import type { RunOptions, RunResult } from '../engine.ts'
+import { adapterEntries, type HooksFile, mergeHooks } from '../install.mts'
+import { parsePatch } from '../patch.ts'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const MODS = resolve(HERE, '..', '..')
+
+type Call = { argv: string[]; options: RunOptions }
+type Responder = (argv: string[], options: RunOptions) => RunResult | undefined
+
+const ok = (stdout = ''): RunResult => ({ exitCode: 0, stdout, stderr: '' })
+const missing: RunResult = { exitCode: 127, stdout: '', stderr: 'ENOENT' }
+
+/** A checkout on disk (optionally with the settings guards' scripts) and Deps whose processes `respond` answers. */
+function setup(options: { settingsGuards?: boolean; stopHook?: boolean; branch?: string; respond?: Responder } = {}) {
+  const base = mkdtempSync(join(tmpdir(), 'olo-codex-'))
+  const top = join(base, 'repo').replace(/\\/g, '/')
+  mkdirSync(join(top, '.git'), { recursive: true })
+  if (options.settingsGuards === true || options.stopHook === true) {
+    mkdirSync(join(top, '.claude', 'hooks'), { recursive: true })
+  }
+  if (options.settingsGuards === true) {
+    for (const script of ['claude-build-lock-guard.py', 'claude-issue-create-guard.py', 'claude-push-format-guard.py']) {
+      writeFileSync(join(top, '.claude', 'hooks', script), '# stand-in\n')
+    }
+  }
+  if (options.stopHook === true) {
+    writeFileSync(join(top, '.claude', 'hooks', 'claude-stop-hook.ps1'), '# stand-in\n')
+    writeFileSync(join(top, '.pre-commit-config.yaml'), 'repos: []\n')
+  }
+  const calls: Call[] = []
+  let clock = Date.UTC(2026, 11, 14, 10)
+  const deps: Deps = {
+    stateDir: join(base, 'state'),
+    modsRoot: MODS,
+    now: () => clock,
+    run: async (argv, runOptions) => {
+      calls.push({ argv: [...argv], options: runOptions })
+      const answer = options.respond?.([...argv], runOptions)
+      if (answer !== undefined) {
+        return answer
+      }
+      const line = argv.join(' ')
+      if (line === 'git rev-parse --show-toplevel') {
+        return ok(`${top}\n`)
+      }
+      if (line === 'git rev-parse --abbrev-ref HEAD') {
+        return ok(`${options.branch ?? 'feature/thing'}\n`)
+      }
+      if (argv[0] === 'python' || argv[0] === 'python3') {
+        return ok('{"hookSpecificOutput":{"hookEventName":"PreToolUse"}}')
+      }
+      return missing
+    },
+  }
+  return { top, base, deps, calls, advance: (ms: number) => (clock += ms) }
+}
+
+function bash(top: string, command: string, extra: Partial<HookInput> = {}): HookInput {
+  return { hook_event_name: 'PreToolUse', cwd: top, session_id: 's1', tool_name: 'Bash', tool_input: { command }, tool_use_id: 't1', ...extra }
+}
+
+function denial(out: unknown): string | undefined {
+  const spec = (out as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } } | undefined)?.hookSpecificOutput
+  return spec?.permissionDecision === 'deny' ? spec.permissionDecisionReason : undefined
+}
+
+function contextOf(out: unknown): string | undefined {
+  return (out as { hookSpecificOutput?: { additionalContext?: string } } | undefined)?.hookSpecificOutput?.additionalContext
+}
+
+const pythonCalls = (calls: Call[], script: string) => calls.filter(c => c.argv[0]?.startsWith('python') && c.argv[1]?.endsWith(script))
+
+// ------------------------------------------------------------- input mapping ---
+
+test('the command comes from tool_input.command, a string or an argv array', () => {
+  assert.equal(commandOf({ tool_input: { command: 'git status' } }), 'git status')
+  assert.equal(commandOf({ tool_input: { command: ['git', 'push'] } }), 'git push')
+  assert.equal(commandOf({ tool_input: 'nope' }), '')
+  assert.equal(commandOf({}), '')
+})
+
+test("a shell call's tool_response is its output text", () => {
+  assert.equal(responseText('PASSED'), 'PASSED')
+  assert.equal(responseText({ output: 'x' }), 'x')
+  assert.equal(responseText({ stdout: 'a', stderr: 'b' }), 'a\nb')
+  assert.equal(responseText(undefined), '')
+})
+
+// ------------------------------------------------------------------ PreToolUse ---
+
+test('a bare git push is refused with the exact text Claude Code shows', async () => {
+  const { top, deps } = setup({ branch: 'feature/thing' })
+  const out = await preToolUse(bash(top, 'git push'), deps)
+  assert.equal(denial(out), formatRefusal(refusals('git push', 'feature/thing')))
+  assert.deepEqual(Object.keys((out as { hookSpecificOutput: object }).hookSpecificOutput).sort(), ['hookEventName', 'permissionDecision', 'permissionDecisionReason'])
+})
+
+test('a force push and gh pr merge are refused as gated actions', async () => {
+  const { top, deps } = setup()
+  assert.match(denial(await preToolUse(bash(top, 'git push --force origin feature/thing'), deps)) ?? '', /force push is gated/)
+  assert.match(denial(await preToolUse(bash(top, 'gh pr merge 12 --merge'), deps)) ?? '', /Merging a PR is the user's call/)
+})
+
+test('an ordinary command gets no output at all', async () => {
+  const { top, deps } = setup({ settingsGuards: true })
+  assert.equal(await preToolUse(bash(top, 'git status'), deps), undefined)
+})
+
+test('a user-approved gated action runs and lands in the audit store', async () => {
+  const { top, deps } = setup()
+  const out = await preToolUse(bash(top, 'gh issue close 7 # OLO_USER_APPROVED'), deps)
+  assert.equal(denial(out), undefined)
+  const store = JSON.parse(readFileSync(join(deps.stateDir, 'olo-command-guards.json'), 'utf8')) as Record<string, unknown>
+  assert.match(JSON.stringify(store['approved-gated-actions']), /issue-close/)
+})
+
+test("the repo's settings guards run from the command's checkout, with Codex's input on stdin", async () => {
+  const reason = 'Blocked: this starts a build (cmake --build) without the cross-worktree build mutex.'
+  const { top, deps, calls } = setup({
+    settingsGuards: true,
+    respond: argv =>
+      argv[0] === 'python' && argv[1]?.endsWith('claude-build-lock-guard.py')
+        ? ok(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }))
+        : undefined,
+  })
+  const input = bash(top, 'cmake --build build-cached --target OloEngine-Tests')
+  assert.equal(denial(await preToolUse(input, deps)), reason)
+  const [guard] = pythonCalls(calls, 'claude-build-lock-guard.py')
+  assert.equal(guard?.argv[1], join(top, '.claude', 'hooks', 'claude-build-lock-guard.py'))
+  assert.equal(guard?.options.cwd, top)
+  assert.equal(guard?.options.env?.CLAUDE_PROJECT_DIR, top)
+  assert.deepEqual(JSON.parse(guard?.options.stdin ?? '{}'), input)
+})
+
+test('without Python the build lock fails closed, as .claude/settings.json does', async () => {
+  const { top, deps } = setup({ settingsGuards: true, respond: argv => (argv[0]?.startsWith('python') ? missing : undefined) })
+  assert.match(denial(await preToolUse(bash(top, 'ninja -j6'), deps)) ?? '', /Python is unavailable/)
+  assert.equal(buildLockFallback('pwsh -File .claude/skills/run-oloengine/build-lock.ps1 -Command "ninja"'), undefined)
+  // An ordinary command passes, and the guards that did not run are named instead of passing silently.
+  assert.match(contextOf(await preToolUse(bash(top, 'gh issue create --title x --body y'), deps)) ?? '', /claude-issue-create-guard\.py did not run/)
+})
+
+test('a push runs the pre-commit guard last, and its refusal is returned', async () => {
+  const { top, deps, calls } = setup({
+    settingsGuards: true,
+    respond: argv =>
+      argv[1]?.endsWith('claude-push-format-guard.py')
+        ? ok(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Blocked: pre-commit is not clean' } }))
+        : undefined,
+  })
+  const out = await preToolUse(bash(top, 'git push -u origin feature/thing'), deps)
+  assert.equal(denial(out), 'Blocked: pre-commit is not clean')
+  const scripts = calls.filter(c => c.argv[0] === 'python').map(c => c.argv[1]?.split(/[\\/]/).pop())
+  assert.equal(scripts.at(-1), 'claude-push-format-guard.py')
+})
+
+test('a push another guard refused never runs pre-commit (it rewrites files)', async () => {
+  const { top, deps, calls } = setup({ settingsGuards: true })
+  assert.notEqual(denial(await preToolUse(bash(top, 'git push --force origin feature/thing'), deps)), undefined)
+  assert.equal(pythonCalls(calls, 'claude-push-format-guard.py').length, 0)
+})
+
+test('a clean named push passes', async () => {
+  const { top, deps, calls } = setup({ settingsGuards: true })
+  assert.equal(await preToolUse(bash(top, 'git push -u origin feature/thing'), deps), undefined)
+  assert.equal(pythonCalls(calls, 'claude-push-format-guard.py').length, 1)
+})
+
+test("outside a checkout with settings guards only the mods' rules run", async () => {
+  const { top, deps, calls } = setup()
+  assert.equal(await preToolUse(bash(top, 'git push -u origin feature/thing'), deps), undefined)
+  assert.equal(calls.filter(c => c.argv[0]?.startsWith('python')).length, 0)
+})
+
+test("a timing run on a busy GPU gets olo-command-guards' note as additionalContext", async () => {
+  const { top, deps } = setup({
+    respond: argv => (argv[0] === 'nvidia-smi' ? ok('2520, 310.5, 97\n') : argv[0] === 'tasklist' ? ok('"ninja.exe","1","Console","1","10 K"\n') : undefined),
+  })
+  const out = await preToolUse(bash(top, 'build-cached/OloEngine/tests/Release/OloEngine-Tests.exe --gtest_filter=*Perf*'), deps)
+  assert.equal(denial(out), undefined)
+  assert.match(contextOf(out) ?? '', /this is a timing run/)
+})
+
+test('tools other than Bash and apply_patch are ignored', async () => {
+  const { top, deps } = setup()
+  assert.equal(await preToolUse({ ...bash(top, 'git push'), tool_name: 'mcp__x__y' }, deps), undefined)
+})
+
+// -------------------------------------------------------------- olo-read-gates ---
+
+function patch(top: string, body: string, extra: Partial<HookInput> = {}): HookInput {
+  return { hook_event_name: 'PreToolUse', cwd: top, session_id: 's1', tool_name: 'apply_patch', tool_input: { command: `*** Begin Patch\n${body}\n*** End Patch` }, tool_use_id: 'p1', ...extra }
+}
+
+test('an apply_patch into OloEngine/vendor is refused', async () => {
+  const { top, deps } = setup()
+  const out = await preToolUse(patch(top, '*** Update File: OloEngine/vendor/x/y.h\n@@\n-a\n+b'), deps)
+  assert.match(denial(out) ?? '', /olo-read-gates refused this edit: This is a FetchContent download/)
+})
+
+test('a shader edit needs the shader guide read first; a shell read of it counts', async () => {
+  const { top, deps } = setup()
+  mkdirSync(join(top, 'docs', 'agent-rules'), { recursive: true })
+  writeFileSync(join(top, 'docs', 'agent-rules', 'glsl-shaders.md'), '# guide\n')
+  const edit = patch(top, '*** Add File: OloEditor/assets/shaders/X.glsl\n+void main() {}')
+  assert.match(denial(await preToolUse(edit, deps)) ?? '', /read .*docs\/agent-rules\/glsl-shaders\.md before editing/)
+
+  await postToolUse({ ...bash(top, 'Get-Content docs/agent-rules/glsl-shaders.md -TotalCount 40'), hook_event_name: 'PostToolUse', tool_response: '# guide' }, deps)
+  assert.equal(await preToolUse(edit, deps), undefined)
+  // Another session has not read it.
+  assert.notEqual(denial(await preToolUse({ ...edit, session_id: 's2' }, deps)), undefined)
+})
+
+test('guide paths in a command resolve against its directory, Git Bash paths included', () => {
+  // An absolute directory on whichever OS runs the test (CI runs it on Linux).
+  const cwd = resolve('/r/wt')
+  const expected = resolve(cwd, 'docs/agent-rules/glsl-shaders.md').replace(/\\/g, '/').toLowerCase()
+  assert.deepEqual(guidesNamed('sed -n 1,40p docs/agent-rules/glsl-shaders.md', cwd), [expected])
+  assert.deepEqual(guidesNamed('cat /c/r/base/docs/agent-rules/testing-architecture.md', cwd), ['c:/r/base/docs/agent-rules/testing-architecture.md'])
+  assert.deepEqual(guidesNamed('git status', cwd), [])
+})
+
+test('a new test source written by apply_patch gets the classification note', async () => {
+  const { top, deps } = setup()
+  mkdirSync(join(top, 'OloEngine', 'tests'), { recursive: true })
+  writeFileSync(join(top, 'OloEngine', 'tests', 'CMakeLists.txt'), 'set(SOURCES Other.cpp)\n')
+  const out = await postToolUse(
+    { ...patch(top, '*** Add File: OloEngine/tests/NewThingTest.cpp\n+TEST(A, B) {}'), hook_event_name: 'PostToolUse', tool_response: 'Done' },
+    deps,
+  )
+  assert.match(contextOf(out) ?? '', /NewThingTest\.cpp is not listed in OloEngine\/tests\/CMakeLists\.txt/)
+  assert.match(contextOf(out) ?? '', /OLO_TEST_LAYER/)
+})
+
+test('parsePatch reads adds, updates with moves, and deletes', () => {
+  const ops = parsePatch('*** Begin Patch\n*** Add File: a.txt\n+one\n+two\n*** Update File: b.h\n*** Move to: c.h\n@@\n-x\n+y\n*** Delete File: d.txt\n*** End Patch\n')
+  assert.deepEqual(ops, [
+    { kind: 'add', path: 'a.txt', incoming: 'one\ntwo' },
+    { kind: 'update', path: 'b.h', moveTo: 'c.h', incoming: 'y' },
+    { kind: 'delete', path: 'd.txt', incoming: '' },
+  ])
+})
+
+// ----------------------------------------------------------------- PostToolUse ---
+
+const NOTHING_RAN = 'Note: Google Test filter = Nope.*\n[==========] Running 0 tests from 0 test suites.\n[==========] 0 tests from 0 test suites ran. (0 ms total)\n[  PASSED  ] 0 tests.\n'
+
+test("olo-output-truth's finding reaches the model as additionalContext, once per window", async () => {
+  const { top, deps, advance } = setup()
+  const input = { ...bash(top, 'OloEngine-Tests.exe --gtest_filter=Nope.*'), hook_event_name: 'PostToolUse', tool_response: NOTHING_RAN }
+  assert.match(contextOf(await postToolUse(input, deps)) ?? '', /olo-output-truth/)
+  assert.equal(await postToolUse(input, deps), undefined)
+  advance(11 * 60 * 1000)
+  assert.match(contextOf(await postToolUse(input, deps)) ?? '', /olo-output-truth/)
+})
+
+test('olo-evidence records the run in its ledger after the call', async () => {
+  const { top, deps } = setup()
+  await postToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Foo.*'), hook_event_name: 'PostToolUse', tool_response: NOTHING_RAN }, deps)
+  const store = readFileSync(join(deps.stateDir, 'olo-evidence.json'), 'utf8')
+  assert.match(store, /OloEngine-Tests\.exe --gtest_filter=Foo/)
+})
+
+test('a known trap in the output gets its recorded fix', async () => {
+  const { top, deps } = setup()
+  const out = await postToolUse(
+    { ...bash(top, 'gh issue view 5'), hook_event_name: 'PostToolUse', tool_response: 'GraphQL: Projects (classic) is being deprecated in favor of the new Projects experience' },
+    deps,
+  )
+  assert.match(contextOf(out) ?? '', /olo-known-traps/)
+})
+
+// ------------------------------------------------------------------------ Stop ---
+
+test('Stop: unclean pre-commit continues the turn once with its output, then only reports', async () => {
+  const { top, deps, calls } = setup({ stopHook: true, respond: argv => (argv[0] === 'pre-commit' ? { exitCode: 1, stdout: 'clang-format....Failed\n- files were modified by this hook', stderr: '' } : undefined) })
+  const input: HookInput = { hook_event_name: 'Stop', cwd: top, session_id: 's1', stop_hook_active: false }
+  const first = (await stop(input, deps)) as { decision?: string; reason?: string }
+  assert.equal(first.decision, 'block')
+  assert.match(first.reason ?? '', /files were modified by this hook/)
+  assert.equal(calls.find(c => c.argv[0] === 'pre-commit')?.options.cwd, top)
+  const again = (await stop({ ...input, stop_hook_active: true }, deps)) as { decision?: string; systemMessage?: string }
+  assert.equal(again.decision, undefined)
+  assert.match(again.systemMessage ?? '', /still not clean/)
+})
+
+test('Stop: clean pre-commit, or a checkout without the Stop hook, says nothing', async () => {
+  const clean = setup({ stopHook: true, respond: argv => (argv[0] === 'pre-commit' ? ok('all Passed') : undefined) })
+  assert.equal(await stop({ cwd: clean.top, stop_hook_active: false }, clean.deps), undefined)
+  const other = setup()
+  assert.equal(await stop({ cwd: other.top, stop_hook_active: false }, other.deps), undefined)
+  assert.equal(other.calls.filter(c => c.argv[0] === 'pre-commit').length, 0)
+})
+
+// ------------------------------------------------------------------------ main ---
+
+test('unparseable input is reported, not passed as clean', async () => {
+  const { deps } = setup()
+  assert.match(contextOf(JSON.parse(await main(['pre-tool-use'], 'not json', deps))) ?? '', /olo codex adapter failed/)
+})
+
+test('the adapter process answers Codex on stdout, end to end', () => {
+  const { top, base } = setup()
+  const adapter = join(HERE, '..', 'adapter.mts')
+  const r = spawnSync(process.execPath, [adapter, 'pre-tool-use'], {
+    input: JSON.stringify(bash(top, 'gh pr merge 3')),
+    encoding: 'utf8',
+    env: { ...process.env, OLO_CODEX_STATE_DIR: join(base, 'state') },
+  })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  assert.match(denial(JSON.parse(r.stdout)) ?? '', /Merging a PR is the user's call/)
+})
+
+// ------------------------------------------------------------------- installer ---
+
+const EXISTING: HooksFile = {
+  hooks: {
+    PostToolUse: [
+      { matcher: 'Grep|Read', hooks: [{ type: 'command', command: 'repowise', timeout: 10 }] },
+      { matcher: '.*', hooks: [{ type: 'command', command: 'python inbox_hook.py', timeout: 10 }] },
+    ],
+    SessionStart: [{ matcher: 'startup', hooks: [{ type: 'command', command: 'repowise' }] }],
+  },
+}
+
+test('the installer appends after existing groups and leaves them byte-identical', () => {
+  const entries = adapterEntries('C:/repos/Base/.claude/mods/codex/adapter.mts')
+  const { file, added } = mergeHooks(EXISTING, entries)
+  assert.equal(added.length, 3)
+  // Trust is positional: every existing group keeps its index and its definition.
+  assert.deepEqual(file.hooks?.PostToolUse?.slice(0, 2), EXISTING.hooks?.PostToolUse)
+  assert.deepEqual(file.hooks?.SessionStart, EXISTING.hooks?.SessionStart)
+  assert.equal(file.hooks?.PostToolUse?.[2]?.hooks[0]?.command, 'node "C:/repos/Base/.claude/mods/codex/adapter.mts" post-tool-use')
+  assert.equal(file.hooks?.PreToolUse?.[0]?.matcher, 'Bash|apply_patch')
+  assert.equal(file.hooks?.Stop?.length, 1)
+})
+
+test('the installer is idempotent and reports an older adapter path instead of touching it', () => {
+  const entries = adapterEntries('C:/repos/Base/.claude/mods/codex/adapter.mts')
+  const once = mergeHooks(EXISTING, entries).file
+  const twice = mergeHooks(once, entries)
+  assert.equal(twice.added.length, 0)
+  assert.deepEqual(twice.file, once)
+  const moved = mergeHooks(once, adapterEntries('D:/elsewhere/.claude/mods/codex/adapter.mts'))
+  assert.equal(moved.stale.length, 3)
+  assert.equal(moved.added.length, 3)
+})

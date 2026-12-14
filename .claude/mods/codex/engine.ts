@@ -1,0 +1,194 @@
+// The part of Claude Code's mod engine (`$`) that the mods' wiring uses, backed by Node, so the
+// Codex adapter can call the same exported functions a mod's register.ts calls.
+//
+// One hook invocation is one short-lived process, so module state in a mod does not survive
+// between calls here; what must survive (the evidence ledger, the audit log, the throttles)
+// lives in `$.store`, which this shim keeps in a JSON file per mod.
+
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+
+export type RunResult = { exitCode: number; stdout: string; stderr: string }
+
+export type RunOptions = { timeoutMs?: number; cwd?: string; stdin?: string; env?: Record<string, string> }
+
+export type Engine = {
+  process: { run(argv: readonly string[], options?: RunOptions): Promise<RunResult> }
+  fs: {
+    read(path: string): Promise<string>
+    stat(path: string): Promise<{ kind: 'file' | 'dir' | 'other'; size: number }>
+    exists(path: string): Promise<boolean>
+  }
+  store: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void> }
+  clock: { now(): Promise<number> }
+  ui: { toast(message: string, options?: unknown): void }
+  plugin: { root: string }
+}
+
+/** Where the per-mod stores live: `OLO_CODEX_STATE_DIR`, else `%LOCALAPPDATA%/olo-mods/codex`, else `~/.local/state/olo-mods/codex`. */
+export function stateDir(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.OLO_CODEX_STATE_DIR) {
+    return env.OLO_CODEX_STATE_DIR
+  }
+  if (env.LOCALAPPDATA) {
+    return join(env.LOCALAPPDATA, 'olo-mods', 'codex')
+  }
+  return join(homedir(), '.local', 'state', 'olo-mods', 'codex')
+}
+
+/** Runs argv with no shell, like `$.process.run`. A missing program resolves to exit code 127, never a throw. */
+export function runProcess(argv: readonly string[], options: RunOptions = {}): Promise<RunResult> {
+  return new Promise(done => {
+    const [program, ...args] = argv
+    if (program === undefined) {
+      done({ exitCode: 127, stdout: '', stderr: 'no program' })
+      return
+    }
+    let child
+    try {
+      child = spawn(program, args, {
+        cwd: options.cwd,
+        env: options.env === undefined ? process.env : { ...process.env, ...options.env },
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
+    } catch (error) {
+      done({ exitCode: 127, stdout: '', stderr: String(error) })
+      return
+    }
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    const finish = (result: RunResult) => {
+      if (!settled) {
+        settled = true
+        clearTimeout(timer)
+        done(result)
+      }
+    }
+    const timer = setTimeout(() => {
+      child.kill()
+      finish({ exitCode: 124, stdout, stderr: `${stderr}\n[timed out after ${options.timeoutMs} ms]` })
+    }, options.timeoutMs ?? 60_000)
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk))
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk))
+    child.on('error', error => finish({ exitCode: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 127 : 1, stdout, stderr: String(error) }))
+    child.on('close', code => finish({ exitCode: code ?? 1, stdout, stderr }))
+    child.stdin.on('error', () => undefined)
+    child.stdin.end(options.stdin ?? '')
+  })
+}
+
+const LOCK_WAIT_MS = 10_000
+const LOCK_STALE_MS = 60_000
+
+/**
+ * A JSON-file store for one mod, under a directory lock held from the first access until
+ * `release()`. Parallel tool calls run parallel hook processes, and the evidence ledger is a
+ * read-modify-write: without the lock two of them would drop each other's entries.
+ */
+export class FileStore {
+  private data: Record<string, unknown> | undefined
+  private locked = false
+  private readonly file: string
+
+  // A plain field, not a parameter property: Node's type stripping rejects those.
+  constructor(file: string) {
+    this.file = file
+  }
+
+  async get(key: string): Promise<unknown> {
+    await this.load()
+    return this.data?.[key]
+  }
+
+  async set(key: string, value: unknown): Promise<void> {
+    await this.load()
+    const data = { ...this.data, [key]: value }
+    this.data = data
+    mkdirSync(dirname(this.file), { recursive: true })
+    const temp = `${this.file}.${process.pid}.tmp`
+    writeFileSync(temp, JSON.stringify(data), 'utf8')
+    renameSync(temp, this.file)
+  }
+
+  release(): void {
+    if (this.locked) {
+      rmSync(`${this.file}.lock`, { recursive: true, force: true })
+      this.locked = false
+    }
+  }
+
+  private async load(): Promise<void> {
+    if (this.data !== undefined) {
+      return
+    }
+    await this.lock()
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
+      this.data = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+    } catch {
+      this.data = {}
+    }
+  }
+
+  private async lock(): Promise<void> {
+    const lockDir = `${this.file}.lock`
+    mkdirSync(dirname(this.file), { recursive: true })
+    const deadline = Date.now() + LOCK_WAIT_MS
+    for (;;) {
+      try {
+        mkdirSync(lockDir)
+        this.locked = true
+        return
+      } catch {
+        try {
+          if (Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
+            rmSync(lockDir, { recursive: true, force: true })
+            continue
+          }
+        } catch {
+          continue
+        }
+        if (Date.now() > deadline) {
+          throw new Error(`olo codex adapter: the store lock ${lockDir} is held`)
+        }
+        await new Promise(r => setTimeout(r, 50))
+      }
+    }
+  }
+}
+
+export type EngineOptions = {
+  /** The tool call's working directory: relative paths and every process run resolve against it. */
+  cwd: string
+  /** The mod's directory, for `$.plugin.root`. */
+  pluginRoot: string
+  store: FileStore
+  now?: () => number
+  run?: (argv: readonly string[], options: RunOptions) => Promise<RunResult>
+}
+
+/** A `$` for one mod and one tool call. */
+export function makeEngine(options: EngineOptions): Engine {
+  const run = options.run ?? runProcess
+  const at = (path: string) => (isAbsolute(path) ? path : resolve(options.cwd, path))
+  return {
+    process: { run: (argv, opts = {}) => run(argv, { cwd: options.cwd, ...opts }) },
+    fs: {
+      read: async path => readFileSync(at(path), 'utf8'),
+      stat: async path => {
+        const s = statSync(at(path))
+        return { kind: s.isFile() ? 'file' : s.isDirectory() ? 'dir' : 'other', size: s.size }
+      },
+      exists: async path => existsSync(at(path)),
+    },
+    store: { get: key => options.store.get(key), set: (key, value) => options.store.set(key, value) },
+    clock: { now: async () => (options.now ?? Date.now)() },
+    // Codex has no toast surface; the refusal or the context note carries the same text.
+    ui: { toast: () => undefined },
+    plugin: { root: options.pluginRoot },
+  }
+}

@@ -1,0 +1,561 @@
+// The Codex side of the olo mods: maps one Codex command-hook call (JSON on stdin, Claude Code's
+// hook schema) to the functions the mods and the repo's settings hooks already run in Claude
+// Code, and maps their verdicts back to Codex's output JSON. No rule lives here: each check is
+// the mod's own exported function or the repo's own `.claude/hooks/*.py` script, so the two
+// agents refuse the same commands with the same text.
+//
+// Codex 0.177.3, read from its source (codex-rs/hooks, codex-rs/core/src/tools):
+// - a shell call arrives as tool_name `Bash` with `tool_input.command` the command string;
+//   an edit arrives as `apply_patch` with `tool_input.command` the patch text;
+// - PostToolUse's `tool_response` for a shell call is the output text only (no exit code), and
+//   only what the command printed before exec_command yielded;
+// - PreToolUse may answer `permissionDecision: "deny"` with a reason, or `additionalContext`;
+//   PostToolUse `additionalContext`; Stop `decision: "block"` with a reason, which continues the
+//   turn with that reason as the prompt.
+
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { fallbackVerdict, guardCommand } from '../olo-command-guards/hooks/register.ts'
+import { afterCall, beforeCall } from '../olo-evidence/hooks/register.ts'
+import { formatTraps, matchTraps, type Trap } from '../olo-known-traps/hooks/traps.ts'
+import { REPEAT_WINDOW_MS as TRAP_WINDOW_MS } from '../olo-known-traps/hooks/register.ts'
+import { analyze, type Finding, formatFindings, normalize } from '../olo-output-truth/hooks/analyze.ts'
+import { REPEAT_WINDOW_MS as FINDING_WINDOW_MS } from '../olo-output-truth/hooks/register.ts'
+import { ancestors, DOCS, gateFor, guessRoot, newTestFileNotes, normPath, readGateMessage, relativeTo, resolvePath } from '../olo-read-gates/hooks/gates.ts'
+import { type Engine, FileStore, makeEngine, type RunOptions, type RunResult, runProcess, stateDir } from './engine.ts'
+import { parsePatch } from './patch.ts'
+
+export type HookEvent = 'pre-tool-use' | 'post-tool-use' | 'stop'
+
+/** The fields of Codex's hook input this adapter reads (codex-rs/hooks/schema/generated/*.input.schema.json). */
+export type HookInput = {
+  hook_event_name?: string
+  cwd?: string
+  session_id?: string
+  agent_id?: string
+  tool_name?: string
+  tool_input?: unknown
+  tool_response?: unknown
+  tool_use_id?: string
+  stop_hook_active?: boolean
+}
+
+export type HookOutput = Record<string, unknown>
+
+export type Deps = {
+  run: (argv: readonly string[], options: RunOptions) => Promise<RunResult>
+  now: () => number
+  /** Where the per-mod stores live. */
+  stateDir: string
+  /** `.claude/mods`: the mods this adapter loads. */
+  modsRoot: string
+}
+
+export function defaultDeps(): Deps {
+  return {
+    run: runProcess,
+    now: Date.now,
+    stateDir: stateDir(),
+    modsRoot: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+  }
+}
+
+// ------------------------------------------------------------------ helpers ---
+
+/** The shell command of a `Bash` call (a string; an argv array is joined), or the patch text of `apply_patch`. */
+export function commandOf(input: HookInput): string {
+  const toolInput = input.tool_input
+  if (typeof toolInput !== 'object' || toolInput === null) {
+    return ''
+  }
+  const command = (toolInput as { command?: unknown }).command
+  if (typeof command === 'string') {
+    return command
+  }
+  return Array.isArray(command) ? command.map(String).join(' ') : ''
+}
+
+/** The text a tool printed: Codex sends a shell call's output as a string. */
+export function responseText(response: unknown): string {
+  if (typeof response === 'string') {
+    return response
+  }
+  if (typeof response === 'object' && response !== null) {
+    const r = response as { output?: unknown; stdout?: unknown; stderr?: unknown }
+    if (typeof r.output === 'string') {
+      return r.output
+    }
+    if (typeof r.stdout === 'string' || typeof r.stderr === 'string') {
+      return [r.stdout, r.stderr].filter(s => typeof s === 'string').join('\n')
+    }
+    return JSON.stringify(response)
+  }
+  return ''
+}
+
+function cwdOf(input: HookInput): string {
+  return typeof input.cwd === 'string' && input.cwd.length > 0 ? input.cwd : process.cwd()
+}
+
+function engineFor(deps: Deps, mod: string, cwd: string, store: FileStore): Engine {
+  return makeEngine({ cwd, pluginRoot: join(deps.modsRoot, mod), store, now: deps.now, run: deps.run })
+}
+
+function storeFor(deps: Deps, mod: string): FileStore {
+  return new FileStore(join(deps.stateDir, `${mod}.json`))
+}
+
+/** Runs `work` with a `$` for `mod`, releasing that mod's store lock afterwards. */
+async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine) => Promise<T>): Promise<T> {
+  const store = storeFor(deps, mod)
+  try {
+    return await work(engineFor(deps, mod, cwd, store))
+  } finally {
+    store.release()
+  }
+}
+
+async function gitTop(deps: Deps, cwd: string): Promise<string | undefined> {
+  const r = await deps.run(['git', 'rev-parse', '--show-toplevel'], { cwd, timeoutMs: 5000 })
+  return r.exitCode === 0 && r.stdout.trim().length > 0 ? r.stdout.trim() : undefined
+}
+
+/** A short session key, so throttles and read records stay per conversation and per subagent. */
+function loopKey(input: HookInput): string {
+  const agent = typeof input.agent_id === 'string' && input.agent_id.length > 0 ? input.agent_id : 'main'
+  return `${input.session_id ?? 'session'}|${agent}`
+}
+
+function preDeny(reason: string): HookOutput {
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }
+}
+
+function context(event: 'PreToolUse' | 'PostToolUse', text: string): HookOutput {
+  return { hookSpecificOutput: { hookEventName: event, additionalContext: text } }
+}
+
+// ---------------------------------------------------- the repo's settings hooks ---
+
+/**
+ * The PreToolUse guards `.claude/settings.json` runs in Claude Code, by script. They are the
+ * project's hooks, so like Claude Code this runs the copy in the checkout the command runs in,
+ * and only in a checkout that has them. `when` skips a script whose own trigger cannot match.
+ */
+export const SETTINGS_GUARDS = [
+  { script: 'claude-build-lock-guard.py', timeoutMs: 15_000, when: (_: string) => true, failClosed: true },
+  { script: 'claude-issue-create-guard.py', timeoutMs: 15_000, when: (c: string) => /\bissue\b/i.test(c) && /\bcreate\b/i.test(c), failClosed: false },
+  // Runs pre-commit (minutes, and it rewrites files): last, and only when nothing refused the push.
+  { script: 'claude-push-format-guard.py', timeoutMs: 660_000, when: (c: string) => /\bpush\b/i.test(c), failClosed: false },
+] as const
+
+const PYTHONS = ['python', 'python3'] as const
+
+type GuardResult = { kind: 'allow' } | { kind: 'deny'; reason: string } | { kind: 'unavailable'; why: string }
+
+/** Runs one settings guard with Codex's hook input on stdin, as Claude Code runs it. */
+export async function runSettingsGuard(deps: Deps, script: string, input: HookInput, top: string, cwd: string, timeoutMs: number): Promise<GuardResult> {
+  const path = join(top, '.claude', 'hooks', script)
+  let why = 'neither python nor python3 is on PATH'
+  for (const python of PYTHONS) {
+    const r = await deps.run([python, path], { cwd, stdin: JSON.stringify(input), timeoutMs, env: { CLAUDE_PROJECT_DIR: top } })
+    if (r.exitCode === 127) {
+      continue
+    }
+    const out = r.stdout.trim()
+    if (out.length === 0) {
+      if (r.exitCode === 0) {
+        return { kind: 'allow' }
+      }
+      why = `${python} ${script} exited ${r.exitCode} with no verdict: ${r.stderr.trim().split('\n').slice(-3).join(' ')}`
+      continue
+    }
+    try {
+      const parsed = JSON.parse(out) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }
+      const spec = parsed.hookSpecificOutput
+      return spec?.permissionDecision === 'deny' ? { kind: 'deny', reason: spec.permissionDecisionReason ?? `${script} refused this command.` } : { kind: 'allow' }
+    } catch {
+      why = `${python} ${script} printed no JSON verdict (exit ${r.exitCode})`
+    }
+  }
+  return { kind: 'unavailable', why }
+}
+
+const BUILD_LOCK_MARKERS = ['build-lock.ps1', 'OLO_NOT_A_BUILD', 'OLO_BUILD_LOCK_OVERRIDE', 'OLO_BUILD_LOCK_BYPASS']
+const BUILD_TOOLS = ['cmake --build', 'ninja', 'msbuild', 'MSBuild']
+
+/** `.claude/settings.json`'s own fallback when Python cannot run the build-lock guard: fail CLOSED on anything that looks like a build. */
+export function buildLockFallback(command: string): string | undefined {
+  if (BUILD_LOCK_MARKERS.some(m => command.includes(m)) || !BUILD_TOOLS.some(t => command.includes(t))) {
+    return undefined
+  }
+  return (
+    'Blocked: Python is unavailable, so the build-lock guard cannot classify this command and fails CLOSED rather than letting an unlocked build through. ' +
+    'Route the build through .claude/skills/run-oloengine/build-lock.ps1, install Python, or add the literal marker OLO_NOT_A_BUILD in a trailing comment if this only mentions a build tool.'
+  )
+}
+
+// ----------------------------------------------------------------- PreToolUse ---
+
+export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
+  if (input.tool_name === 'apply_patch') {
+    return readGatesBeforePatch(input, deps)
+  }
+  if (input.tool_name !== 'Bash') {
+    return undefined
+  }
+  const command = commandOf(input)
+  if (command.trim().length === 0) {
+    return undefined
+  }
+  const cwd = cwdOf(input)
+  const denials: string[] = []
+  const notes: string[] = []
+
+  // olo-command-guards: its whole pre-run decision, with its own fallback when that fails.
+  let verdict
+  try {
+    verdict = await withMod(deps, 'olo-command-guards', cwd, $ => guardCommand($ as never, command))
+  } catch (error) {
+    verdict = fallbackVerdict(command)
+    notes.push(`olo codex adapter: olo-command-guards could not finish (${String(error)}); only its pure text rules ran.`)
+  }
+  if (verdict.deny !== undefined) {
+    denials.push(verdict.deny)
+  }
+  if (verdict.note !== undefined) {
+    notes.push(verdict.note)
+  }
+
+  const top = await gitTop(deps, cwd)
+  const hasSettingsGuards = top !== undefined && existsSync(join(top, '.claude', 'hooks'))
+  const runGuard = async (guard: (typeof SETTINGS_GUARDS)[number]) => {
+    if (top === undefined || !hasSettingsGuards || !guard.when(command) || !existsSync(join(top, '.claude', 'hooks', guard.script))) {
+      return
+    }
+    const r = await runSettingsGuard(deps, guard.script, input, top, cwd, guard.timeoutMs)
+    if (r.kind === 'deny') {
+      denials.push(r.reason)
+    } else if (r.kind === 'unavailable') {
+      const closed = guard.failClosed ? buildLockFallback(command) : undefined
+      if (closed !== undefined) {
+        denials.push(closed)
+      } else {
+        notes.push(`olo codex adapter: the settings guard ${guard.script} did not run (${r.why}); nothing checked what it checks.`)
+      }
+    }
+  }
+
+  const [buildLock, issueCreate, pushFormat] = SETTINGS_GUARDS
+  await runGuard(buildLock)
+  await runGuard(issueCreate)
+
+  // olo-evidence's PR gate. As in Claude Code, a command another guard refused never reaches it.
+  if (denials.length === 0) {
+    try {
+      const refusal = await withMod(deps, 'olo-evidence', cwd, $ => beforeCall($ as never, command))
+      if (refusal !== undefined) {
+        denials.push(refusal)
+      }
+    } catch (error) {
+      // Fails open, as in Claude Code, but says so.
+      notes.push(`olo codex adapter: olo-evidence's PR gate could not run (${String(error)}).`)
+    }
+  }
+
+  if (denials.length === 0) {
+    await runGuard(pushFormat)
+  }
+
+  if (denials.length > 0) {
+    return preDeny(denials.join('\n\n'))
+  }
+  return notes.length > 0 ? context('PreToolUse', notes.join('\n\n')) : undefined
+}
+
+// ------------------------------------------------------------- olo-read-gates ---
+
+const READS_KEY = 'reads'
+const READS_KEEP_MS = 3 * 24 * 60 * 60 * 1000
+const FS_READ_LIMIT = 4 * 1024 * 1024
+
+function readSmall(path: string): string | undefined {
+  try {
+    const s = statSync(path)
+    return s.isFile() && s.size <= FS_READ_LIMIT ? readFileSync(path, 'utf8') : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The checkout a file belongs to: the nearest directory holding `.git`, else the read-gates guess. */
+export function checkoutRoot(path: string): string | undefined {
+  for (const dir of ancestors(path)) {
+    if (existsSync(`${dir}/.git`)) {
+      return dir
+    }
+  }
+  return guessRoot(path)
+}
+
+type Reads = Record<string, Record<string, number>>
+
+/**
+ * The guides a shell command read. Codex reads files through the shell (`Get-Content`, `cat`,
+ * `sed -n`, `rg`), so any successful command that names a guide's path counts, as any Read of
+ * any part counts in Claude Code. A relative path resolves against the command's directory.
+ */
+export function guidesNamed(command: string, cwd: string): string[] {
+  const out: string[] = []
+  const slashed = command.replace(/\\/g, '/')
+  for (const doc of Object.values(DOCS)) {
+    const token = new RegExp(`[^\\s"'\`]*${doc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi')
+    for (const match of slashed.matchAll(token)) {
+      // A Git Bash path (`/c/repos/...`) names the same file as `C:/repos/...`.
+      const raw = match[0].replace(/^\/([A-Za-z])\//, '$1:/')
+      const full = /^(?:[A-Za-z]:)?\//.test(raw) ? raw : resolve(cwd, raw)
+      out.push(normPath(full))
+    }
+  }
+  return [...new Set(out)]
+}
+
+async function recordGuideReads(input: HookInput, deps: Deps, command: string): Promise<void> {
+  const guides = guidesNamed(command, cwdOf(input))
+  if (guides.length === 0) {
+    return
+  }
+  await withMod(deps, 'olo-read-gates', cwdOf(input), async $ => {
+    const now = deps.now()
+    const stored = (await $.store.get(READS_KEY)) as Reads | undefined
+    const reads: Reads = {}
+    for (const [loop, files] of Object.entries(stored ?? {})) {
+      const kept = Object.fromEntries(Object.entries(files).filter(([, at]) => now - at < READS_KEEP_MS))
+      if (Object.keys(kept).length > 0) {
+        reads[loop] = kept
+      }
+    }
+    const loop = loopKey(input)
+    reads[loop] = { ...reads[loop], ...Object.fromEntries(guides.map(g => [g, now])) }
+    await $.store.set(READS_KEY, reads)
+  })
+}
+
+async function readGatesBeforePatch(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
+  const cwd = cwdOf(input)
+  const ops = parsePatch(commandOf(input)).filter(op => op.kind !== 'delete')
+  if (ops.length === 0) {
+    return undefined
+  }
+  let reads: Reads | undefined
+  const refusals: string[] = []
+  try {
+    for (const op of ops) {
+      for (const target of [op.path, op.moveTo].filter((p): p is string => p !== undefined)) {
+        const path = resolvePath(isAbsolute(target) ? target : resolve(cwd, target))
+        const root = checkoutRoot(path)
+        if (root === undefined) {
+          continue
+        }
+        const exists = existsSync(path)
+        const text = /\.(?:h|hpp)$/i.test(path) && exists ? readSmall(path) : undefined
+        const gate = gateFor(path, root, { isNew: op.kind === 'add' || !exists, text, incoming: op.incoming })
+        if (gate.kind === 'deny') {
+          refusals.push(`olo-read-gates refused this edit: ${gate.reason}`)
+        } else if (gate.kind === 'requires-read') {
+          const guide = `${root}/${gate.doc}`
+          if (!existsSync(guide)) {
+            continue
+          }
+          reads ??= ((await withMod(deps, 'olo-read-gates', cwd, $ => $.store.get(READS_KEY))) as Reads | undefined) ?? {}
+          if (reads[loopKey(input)]?.[normPath(guide)] === undefined) {
+            refusals.push(readGateMessage(gate, path, root))
+          }
+        }
+      }
+    }
+  } catch {
+    // A gate that breaks fails OPEN, as in Claude Code: these are reminders of the repo's rules.
+    return undefined
+  }
+  return refusals.length > 0 ? preDeny([...new Set(refusals)].join('\n\n')) : undefined
+}
+
+/** After a patch: a new test source must be built and classified (olo-read-gates' note after a Write). */
+function newTestNotes(input: HookInput): string[] {
+  const cwd = cwdOf(input)
+  const notes: string[] = []
+  for (const op of parsePatch(commandOf(input))) {
+    if (op.kind !== 'add') {
+      continue
+    }
+    const path = resolvePath(isAbsolute(op.path) ? op.path : resolve(cwd, op.path))
+    const root = checkoutRoot(path)
+    const rel = root === undefined ? '' : (relativeTo(path, root) ?? '')
+    if (root === undefined || !rel.startsWith('oloengine/tests/') || !rel.endsWith('.cpp')) {
+      continue
+    }
+    notes.push(
+      ...newTestFileNotes(path, root, op.incoming, readSmall(`${root}/OloEngine/tests/CMakeLists.txt`), readSmall(`${root}/OloEngine/tests/scripts/test_catalogue.json`)),
+    )
+  }
+  return notes
+}
+
+// ---------------------------------------------------------------- PostToolUse ---
+
+/** Keeps the items not shown to this session within `windowMs`, and records them as shown. */
+async function throttled<T extends { id: string }>(deps: Deps, mod: string, input: HookInput, items: T[], windowMs: number): Promise<T[]> {
+  if (items.length === 0) {
+    return items
+  }
+  return withMod(deps, mod, cwdOf(input), async $ => {
+    const now = deps.now()
+    const stored = ((await $.store.get('shown')) as Record<string, number> | undefined) ?? {}
+    const shown = Object.fromEntries(Object.entries(stored).filter(([, at]) => now - at < windowMs))
+    const loop = loopKey(input)
+    const fresh = items.filter(item => shown[`${loop}|${item.id}`] === undefined)
+    for (const item of fresh) {
+      shown[`${loop}|${item.id}`] = now
+    }
+    await $.store.set('shown', shown)
+    return fresh
+  })
+}
+
+export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
+  const tool = input.tool_name ?? ''
+  if (tool !== 'Bash' && tool !== 'apply_patch') {
+    return undefined
+  }
+  const command = commandOf(input)
+  const text = responseText(input.tool_response)
+  const notes: string[] = []
+  const failures: string[] = []
+  const attempt = async (what: string, work: () => Promise<void>) => {
+    try {
+      await work()
+    } catch (error) {
+      failures.push(`${what} (${String(error)})`)
+    }
+  }
+
+  if (tool === 'Bash') {
+    // Codex reports no exit status to PostToolUse, so a call is never marked as an error here.
+    await attempt('olo-evidence recording', () =>
+      withMod(deps, 'olo-evidence', cwdOf(input), $ =>
+        afterCall($ as never, { tool: 'Bash', command, toolUseId: input.tool_use_id ?? `codex-${deps.now()}` }, { text, isError: false }),
+      ),
+    )
+    await attempt('olo-read-gates read record', () => recordGuideReads(input, deps, command))
+    if (text.length > 0) {
+      await attempt('olo-output-truth', async () => {
+        const findings = await throttled<Finding>(deps, 'olo-output-truth', input, analyze(normalize(text)), FINDING_WINDOW_MS)
+        if (findings.length > 0) {
+          notes.push(formatFindings(findings))
+        }
+      })
+    }
+  } else {
+    await attempt('olo-read-gates', async () => {
+      notes.push(...newTestNotes(input))
+    })
+  }
+
+  if (text.length > 0) {
+    await attempt('olo-known-traps', async () => {
+      const trapContext = { tool, command: tool === 'Bash' ? command : '', text, isError: false }
+      const traps = await throttled<Trap>(deps, 'olo-known-traps', input, matchTraps(trapContext), TRAP_WINDOW_MS)
+      if (traps.length > 0) {
+        notes.push(formatTraps(trapContext, traps))
+      }
+    })
+  }
+
+  if (failures.length > 0) {
+    notes.push(`olo codex adapter: these checks failed to run on this call: ${failures.join('; ')}.`)
+  }
+  return notes.length > 0 ? context('PostToolUse', notes.join('\n\n')) : undefined
+}
+
+// ----------------------------------------------------------------------- Stop ---
+
+const STOP_TAIL_LINES = 25
+
+/**
+ * Claude Code's Stop hook (`.claude/hooks/claude-stop-hook.ps1`) runs `pre-commit run
+ * --all-files` at the end of every turn (CLAUDE.md, Definition of done 1). Here the same run
+ * hands an unclean result back to the agent once, as a continuation, so an unattended `codex
+ * exec` worker commits the fixes instead of leaving them in the tree; `stop_hook_active` (the
+ * turn is already that continuation) stops it from looping.
+ */
+export async function stop(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
+  const top = await gitTop(deps, cwdOf(input))
+  if (top === undefined || !existsSync(join(top, '.pre-commit-config.yaml')) || !existsSync(join(top, '.claude', 'hooks', 'claude-stop-hook.ps1'))) {
+    return undefined
+  }
+  const r = await deps.run(['pre-commit', 'run', '--all-files'], { cwd: top, timeoutMs: 540_000 })
+  if (r.exitCode === 0) {
+    return undefined
+  }
+  if (r.exitCode === 127) {
+    return { systemMessage: 'olo Stop hook: pre-commit is not on PATH, so it did not run at the end of this turn (install it with: pip install pre-commit).' }
+  }
+  const tail = r.stdout.trim().split(/\r?\n/).slice(-STOP_TAIL_LINES).join('\n')
+  if (input.stop_hook_active === true) {
+    return { systemMessage: `olo Stop hook: pre-commit run --all-files is still not clean after the follow-up turn (exit ${r.exitCode}).\n${tail}` }
+  }
+  return {
+    decision: 'block',
+    reason:
+      `pre-commit run --all-files (the end-of-turn check, CLAUDE.md Definition of done 1) is not clean (exit ${r.exitCode}). ` +
+      'Any fixes it made are now in the working tree: re-stage them and commit (a new commit if the last one is pushed). ' +
+      `Fix what it reports that it could not fix itself.\n\npre-commit output:\n${tail}`,
+  }
+}
+
+// ----------------------------------------------------------------------- main ---
+
+export async function handle(event: HookEvent, input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
+  switch (event) {
+    case 'pre-tool-use':
+      return preToolUse(input, deps)
+    case 'post-tool-use':
+      return postToolUse(input, deps)
+    case 'stop':
+      return stop(input, deps)
+  }
+}
+
+/**
+ * What to print when the adapter itself failed: the pure command rules still refuse what they
+ * refuse, and the failure is said out loud rather than passing as "no findings".
+ */
+export function crashOutput(event: HookEvent, input: HookInput, error: unknown): HookOutput {
+  const what = `olo codex adapter failed (${event}): ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
+  if (event === 'pre-tool-use') {
+    const fallback = input.tool_name === 'Bash' ? fallbackVerdict(commandOf(input)) : {}
+    return fallback.deny !== undefined ? preDeny(`${fallback.deny}\n\n(${what}; only the pure command rules ran.)`) : context('PreToolUse', `${what}. Only the pure command rules ran.`)
+  }
+  if (event === 'post-tool-use') {
+    return context('PostToolUse', what)
+  }
+  return { systemMessage: what }
+}
+
+export async function main(argv: readonly string[], stdin: string, deps: Deps = defaultDeps()): Promise<string> {
+  const event = argv[0]
+  if (event !== 'pre-tool-use' && event !== 'post-tool-use' && event !== 'stop') {
+    throw new Error(`usage: adapter.mts pre-tool-use|post-tool-use|stop (got ${String(event)})`)
+  }
+  let input: HookInput = {}
+  try {
+    const parsed: unknown = JSON.parse(stdin)
+    input = typeof parsed === 'object' && parsed !== null ? (parsed as HookInput) : {}
+    const output = await handle(event, input, deps)
+    return output === undefined ? '' : JSON.stringify(output)
+  } catch (error) {
+    return JSON.stringify(crashOutput(event, input, error))
+  }
+}
