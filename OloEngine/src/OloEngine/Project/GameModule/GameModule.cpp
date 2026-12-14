@@ -284,6 +284,17 @@ namespace OloEngine
             m_FramePresentation(scene, frameSeconds);
     }
 
+    void GameModuleRegistry::AddPackagedContent(std::string path)
+    {
+        if (path.empty())
+        {
+            RecordError("packaged content needs a path");
+            return;
+        }
+        if (std::ranges::find(m_PackagedContent, path) == m_PackagedContent.end())
+            m_PackagedContent.push_back(std::move(path));
+    }
+
     void GameModuleRegistry::SetNewWorld(GameNewWorldFn newWorld)
     {
         if (!newWorld || m_NewWorld)

@@ -233,10 +233,22 @@ namespace OloEngine
         // Build presentation-only render state from the module's state once per
         // displayed frame, before the runtime renders it (#1863: the guests'
         // crowd members). The gameplay schedule runs zero or more times a frame
-        // at the fixed step; this runs exactly once, with the frame's real
-        // seconds. Must not write authoritative module state.
+        // at the fixed step; this runs once per rendered frame, with that frame's
+        // real seconds. A frame the render throttle skips does not call it, so a
+        // callback that needs elapsed real time across such frames measures it.
+        // Must not write authoritative module state.
         void SetFramePresentation(GameFramePresentationFn present);
         void PresentFrame(Scene& scene, f32 frameSeconds) const;
+
+        // Content the module opens by path at runtime, that no scene names (a
+        // model it spawns): project-asset-relative or "Assets/..." paths. Build
+        // Game stages each like a scene reference, with the buffers, images and
+        // licence notices it brings; one that resolves to no file is reported.
+        void AddPackagedContent(std::string path);
+        [[nodiscard]] std::span<const std::string> GetPackagedContent() const
+        {
+            return m_PackagedContent;
+        }
 
         // Builds the module's starting state in a fresh scene (GameWorld.h): the
         // one path the editor's Play, a new game and the fixture runner share.
@@ -390,6 +402,7 @@ namespace OloEngine
         GameRestorePresentationFn m_RestorePresentation = nullptr;
         GameLoadPresentationFn m_LoadPresentation = nullptr;
         GameFramePresentationFn m_FramePresentation = nullptr;
+        std::vector<std::string> m_PackagedContent;
         GameFixtureHooks m_FixtureHooks;
         GameNewWorldFn m_NewWorld;
         GameReplayHooks m_ReplayHooks;

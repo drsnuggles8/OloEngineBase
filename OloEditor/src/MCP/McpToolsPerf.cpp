@@ -790,7 +790,7 @@ namespace OloEngine::MCP
                                                               .Prop("near", Schema::Int().Min(0))
                                                               .Prop("mid", Schema::Int().Min(0))
                                                               .Prop("far", Schema::Int().Min(0))
-                                                              .Desc("Only with crowd=true: the active scene's crowd members and how many the GPU culling kept per LOD tier. Reading it waits for the GPU to finish the culling, so never ask for it inside a timing loop."))
+                                                              .Desc("Only with crowd=true: the active scene's crowd members and how many the GPU culling kept per LOD tier. Reading it waits for the GPU to finish the culling, so never ask for it inside a timing loop. Parts drawn one member at a time (a blending, transmissive or custom-shader material) are not culled there and not counted."))
                                     .Prop("gpuWaitMs", Schema::Number().Desc("fenceWaitMs + presentWaitMs."))
                                     .Prop("fenceWaitMs", Schema::Number().Desc("Blocked on the frame fence: the GPU is behind."))
                                     .Prop("presentWaitMs", Schema::Number().Desc("CPU time inside SwapBuffers. OpenGL: the present/vsync wait. Vulkan: the backend renders the frame inside SwapBuffers (#691), so this contains the frame's render work and is NOT a pacing signal; read fenceWaitMs instead."))

@@ -182,6 +182,12 @@ namespace Kestrel::Tests
         EXPECT_NEAR(proxy.Position.z, -3.1f, 1e-3f) << "the fifth in line stands in the second row";
         EXPECT_NEAR(proxy.Position.x, 0.0f, 1e-3f) << "in the middle of its row";
         EXPECT_NEAR(proxy.Position.y, -0.62f, 1e-3f) << "standing on the ground behind the station, not at its height";
+
+        // A queue longer than the sampled ground carries on along its slope.
+        world.Riders[0].Index = 600; // row 200: 2 + 1.1 x 200 = 222 m behind, past the 124 m sampled
+        ASSERT_TRUE(GC::MapGuest(guest, world, 2'000.0, 0.0f, proxy));
+        EXPECT_NEAR(proxy.Position.y, -0.2f * 222.0f, 1e-2f) << "on the continued slope, not level with the last sample";
+        world.Riders[0].Index = 4;
         EXPECT_NEAR(proxy.Yaw, 0.0f, 1e-3f) << "facing up the line";
 
         guest.Id = seated;
@@ -322,10 +328,39 @@ namespace Kestrel::Tests
             EXPECT_GT(counted, 0u);
         }
 
+        // Pausing keeps the part of a tick the clock owes, so the crowd does not
+        // step back; between steps the crowd moves at the player's speed.
+        {
+            auto& pacing = Clock::Find(*scene)->Pacing;
+            const auto saved = pacing;
+            pacing.OwedMicroseconds = 30'000'000;
+            pacing.Speed = 0;
+            EXPECT_DOUBLE_EQ(GC::PresentationSeconds(*scene), static_cast<f64>(Clock::Now(*scene)) + 30.0) << "paused";
+
+            pacing.Speed = 1;
+            GC::Present(*scene, 0.0f, false);
+            std::vector<glm::vec3> before;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    before.emplace_back(member.Transform[3]);
+            GC::Present(*scene, 0.25f, false); // no simulation step in between
+            u32 moved = 0;
+            sizet i = 0;
+            for (const auto& body : GC::Members(*scene))
+                for (const auto& member : body)
+                    if (i < before.size() && glm::distance(before[i++], glm::vec3(member.Transform[3])) > 1e-3f)
+                        ++moved;
+            EXPECT_GT(moved, 0u) << "skiers glide between steps";
+            pacing = saved;
+            GC::Present(*scene, 0.0f, false); // settle on the restored clock before the rebase check
+        }
+
         // A world-origin rebase moves last frame's members with the world: the
         // next frame's motion is the guests' own, not the 2 km shift.
+        // No real time passes (the fixture's clock runs at 3,600x, so one frame
+        // could carry a skier a whole tick): only the rebase can move anyone.
         scene->RebaseOrigin({ 2'000.0f, 0.0f, -1'500.0f });
-        GC::Present(*scene, kFixedStep, false);
+        GC::Present(*scene, 0.0f, false);
         for (const auto& body : GC::Members(*scene))
             for (const auto& member : body)
                 EXPECT_LT(glm::distance(glm::vec3(member.Transform[3]), glm::vec3(member.PrevTransform[3])), 5.0f)

@@ -214,11 +214,12 @@ carriers' positions.
 | skiing a run | on the run's centre line, at its share of the run's time (start to end second), offset by its `lateral` lane and a turn weave whose wavelength grows with skill (12 m to 26 m). The clip follows the #1930 mapper (`SelectSkierAnimation`): below 420 skill the snowplough family, otherwise parallel; a turn's direction (the run's own bend plus the weave) picks the left or right clip, a straight stretch the centre one. No carving skis in the slice era |
 | injured on a run | skis, then lies in the held end pose of `Fall` part-way down (30-70 % of the run) until the patrol's recovery at the run's end |
 | queueing for a lift | standing in rows of three behind the bottom station, in queue order, facing the lift, on the ground there (the terrain where it agrees with the station, else the line's gradient carried on downhill) |
-| riding | on the line between the stations at its share of the ride (`RideSeconds`, from its arrival second). A chair (aerial type) seats it 5 m above the straight line or the ground, lower within 20 m of either station; a T-bar or rope tow keeps it on the ground. `Chair` or `TBar` clip |
+| riding | on the line between the stations at its share of the ride (`RideSeconds`, from its arrival second). A chair (aerial type) seats it 5 m above the straight line or the ground, lower within 20 m of either station; a T-bar or rope tow keeps it on the ground. `Chair` or `TBar` clip. A rider past its arrival, waiting for the next tick's hand-back, stands 2-6 m from the top station |
 | resting in a restaurant or hut, gone home | not drawn |
 
-Time between the 60-second ticks is the clock's owed time, as the sun uses it, so skiers glide instead of
-jumping a tick at a time. The clips play in real time while the clock runs and stop with it. A crash without an
+The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
+the player's speed on frames that run no simulation step and never past the next tick, so skiers glide at the display's
+rate instead of jumping a tick at a time. The clips play in real time while the clock runs and stop with it. A crash without an
 injury is not shown: a guest's record keeps no per-run crash, only the pending injury. The crowd renderer picks each
 member's level of detail on the GPU; the guest owners keep the mid tier down to 6 pixels (near above 28), because the
 far tier's box splats turn a skier's long skis into a brown tent. The look is presentation tuning in `GuestCrowd.cpp`,

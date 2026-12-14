@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "GameBuildPipeline.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 
 #include "OloEngine/Renderer/PipelineManifest.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -733,7 +734,8 @@ namespace OloEngine
         const std::filesystem::path& outputDir,
         sizet& copiedCount,
         std::vector<std::string>& unresolved,
-        std::string& errorMessage)
+        std::string& errorMessage,
+        std::span<const std::string> moduleContent)
     {
         copiedCount = 0;
 
@@ -850,6 +852,17 @@ namespace OloEngine
                         stack.push_back(entry.second);
                 }
             }
+        }
+
+        // What the game module opens by path itself, no scene naming it.
+        for (const auto& value : moduleContent)
+        {
+            const sizet before = pending.size();
+            consider(value, "the game module");
+            const bool known = seen.contains(std::filesystem::path(value).lexically_normal().generic_string()) ||
+                               seen.contains((assetDirectoryName / value).lexically_normal().generic_string());
+            if (pending.size() == before && !known)
+                report("the game module: " + value + " (no such file in the project or the engine)");
         }
 
         // Where each destination came from, keyed case-insensitively: "Assets/x"
@@ -2039,8 +2052,10 @@ namespace OloEngine
 
         sizet copiedCount = 0;
         std::vector<std::string> unresolved;
+        const auto* module = GameModuleHost::GetActive();
+        const std::span<const std::string> moduleContent = module ? module->GetPackagedContent() : std::span<const std::string>{};
         if (!StageSceneReferencedContent(scenes, project->GetDirectory(), assetDirectoryName, engineRoot, outputDir,
-                                         copiedCount, unresolved, errorMessage))
+                                         copiedCount, unresolved, errorMessage, moduleContent))
         {
             return false;
         }

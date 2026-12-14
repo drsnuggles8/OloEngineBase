@@ -753,6 +753,46 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
     }
 }
 
+// A game module's own content (GameModuleRegistry::AddPackagedContent), which no
+// scene names, ships like a scene reference: the glTF with its buffer and its
+// folder's notice. A path that names no file is reported, not skipped (#1863:
+// two of the three guest skier bodies were missing from a packaged game).
+TEST(GameBuildPipelineTest, ModuleContentStagesWithItsDependencies)
+{
+    namespace fs = std::filesystem;
+    const auto project = OloEngine::Tests::TempDir("module-content-project");
+    const auto engine = OloEngine::Tests::TempDir("module-content-engine");
+    const auto output = OloEngine::Tests::TempDir("module-content-out");
+    fs::create_directories(project / "Assets/Scenes");
+    fs::create_directories(project / "Assets/Models/Skier");
+    std::ofstream(project / "Assets/Models/Skier/Body.gltf")
+        << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"Body.bin","byteLength":4}]})";
+    std::ofstream(project / "Assets/Models/Skier/Body.bin") << "abcd";
+    std::ofstream(project / "Assets/Models/Skier/LICENSE.txt") << "the body's terms";
+    const fs::path scene = project / "Assets/Scenes/Empty.olo";
+    std::ofstream(scene) << "Scene: Empty.olo\nEntities: []\n";
+
+    const std::vector<std::string> moduleContent{ "Models/Skier/Body.gltf", "Models/Skier/Missing.gltf" };
+    sizet copiedCount = 0;
+    std::vector<std::string> unresolved;
+    std::string errorMessage;
+    ASSERT_TRUE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved, errorMessage,
+                                            moduleContent))
+        << errorMessage;
+    EXPECT_TRUE(fs::exists(output / "Assets/Models/Skier/Body.gltf"));
+    EXPECT_TRUE(fs::exists(output / "Assets/Models/Skier/Body.bin")) << "the buffer the glTF opens";
+    EXPECT_TRUE(fs::exists(output / "Assets/Models/Skier/LICENSE.txt")) << "the folder's notice";
+    ASSERT_EQ(unresolved.size(), 1u);
+    EXPECT_NE(unresolved[0].find("Missing.gltf"), std::string::npos) << unresolved[0];
+
+    // Control: without the module's list, nothing of the body ships.
+    const auto bare = OloEngine::Tests::TempDir("module-content-bare");
+    unresolved.clear();
+    ASSERT_TRUE(StageSceneReferencedContent({ scene }, project, "Assets", engine, bare, copiedCount, unresolved, errorMessage))
+        << errorMessage;
+    EXPECT_FALSE(fs::exists(bare / "Assets/Models/Skier/Body.gltf"));
+}
+
 TEST(GameBuildPipelineTest, ShaderPackIsStagedWhenPresent)
 {
     const auto editorAssets = OloEngine::Tests::TempDir("shaderpack-src");

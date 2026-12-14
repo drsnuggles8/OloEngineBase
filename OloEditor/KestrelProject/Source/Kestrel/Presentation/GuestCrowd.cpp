@@ -28,6 +28,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -43,6 +44,11 @@ namespace Kestrel::GuestCrowd
         std::array<OloEngine::UUID, kBodyCount> Owners{};
         Frame Scratch;
         f64 Animation = 0.0;
+        // The displayed instant: the clock's instant at the last simulation step,
+        // carried on at the clock's rate on frames that run no step.
+        f64 ClockBase = -1.0;
+        f64 SinceBase = 0.0;
+        std::chrono::steady_clock::time_point LastWall{};
         bool Created = false;
     };
 } // namespace Kestrel::GuestCrowd
@@ -215,10 +221,17 @@ namespace Kestrel::GuestCrowd
                 return line.Bottom.y;
             const f32 position = std::max(distance, 0.0f) / kQueueGroundStep;
             const i32 last = line.QueueGround.Num() - 1;
-            const i32 index = std::min(static_cast<i32>(position), last);
-            const i32 next = std::min(index + 1, last);
-            const f32 f = std::min(position - static_cast<f32>(index), 1.0f);
-            return glm::mix(line.QueueGround[index], line.QueueGround[next], f);
+            if (last == 0)
+                return line.QueueGround[0];
+            if (position >= static_cast<f32>(last))
+            {
+                // A queue longer than the sampled ground carries on along its last stretch.
+                const f32 grade = (line.QueueGround[last] - line.QueueGround[last - 1]) / kQueueGroundStep;
+                return line.QueueGround[last] + grade * (position - static_cast<f32>(last)) * kQueueGroundStep;
+            }
+            const i32 index = static_cast<i32>(position);
+            const f32 f = position - static_cast<f32>(index);
+            return glm::mix(line.QueueGround[index], line.QueueGround[index + 1], f);
         }
 
         void Standing(const glm::vec3& at, f32 yaw, f32 animation, u64 id, Proxy& out)
@@ -319,6 +332,15 @@ namespace Kestrel::GuestCrowd
             {
                 const f64 ride = std::max<f64>(line.RideSeconds, 1.0);
                 const f32 f = static_cast<f32>(std::clamp(1.0 - (static_cast<f64>(place->Arrival) - now) / ride, 0.0, 1.0));
+                if (f >= 1.0f)
+                {
+                    // Off the line, waiting for the lift to hand it back at the next
+                    // tick: standing around the top station, not piled on its end.
+                    const f32 angle = 6.2831853f * Unit(guest.Id, 1);
+                    const f32 radius = glm::mix(kGatherInner, kGatherOuter, Unit(guest.Id, 2));
+                    Standing(line.Top + glm::vec3(std::sin(angle) * radius, 0.0f, std::cos(angle) * radius), angle, animation, guest.Id, out);
+                    return true;
+                }
                 glm::vec3 at = glm::mix(line.Bottom, line.Top, f) + across * place->Across;
                 const f32 ground = GroundAlong(line, f);
                 if (line.Aerial)
@@ -429,7 +451,8 @@ namespace Kestrel::GuestCrowd
             if (!app || app->IsHeadless())
                 return;
             OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
-            Present(scene, frameSeconds, true);
+            (void)frameSeconds; // throttled frames skip the call: measure the real time instead
+            Present(scene, -1.0f, true);
         }
     } // namespace
 
@@ -451,6 +474,11 @@ namespace Kestrel::GuestCrowd
         const u64 fingerprint = content ? content->GetFingerprint().Value : 0;
         const auto* lifts = Lifts::Find(scene);
 
+        // The ground the runs' cross slope and the stations' heights are read from.
+        u64 groundKey = 0;
+        if (const auto* site = Construction::Find(scene))
+            groundKey = Mix(site->Revision ^ Mix(Construction::ReadHeightFingerprint(scene, *site)));
+
         // Which lifts exist, of which type and length, and the ground they stand
         // on (construction records and grading): a cheap key read every frame.
         u64 liftsKey = 0x6A09E667F3BCC909ull;
@@ -463,12 +491,12 @@ namespace Kestrel::GuestCrowd
                     liftsKey = liftsKey * 0x100000001B3ull ^ static_cast<u8>(c);
             }
         }
-        if (const auto* site = Construction::Find(scene))
-            liftsKey = Mix(liftsKey ^ site->Revision ^ Mix(Construction::ReadHeightFingerprint(scene, *site)));
+        liftsKey = Mix(liftsKey ^ groundKey);
 
-        if (revision != world.NetworkRevision)
+        if (revision != world.NetworkRevision || groundKey != world.GroundKey)
         {
             world.NetworkRevision = revision;
+            world.GroundKey = groundKey;
             world.Runs.clear();
             world.Nodes.clear();
             if (network)
@@ -652,10 +680,10 @@ namespace Kestrel::GuestCrowd
         const auto* clock = Clock::Find(scene);
         if (!clock)
             return 0.0;
-        const auto& pacing = clock->Pacing;
-        const bool running = pacing.Advancing || pacing.Speed > 0;
+        // The owed part of a tick counts paused too: a pause keeps it, so the
+        // crowd does not step back when the player pauses.
         const u64 tickMicros = static_cast<u64>(Clock::ConfigOf(*clock).TickSeconds) * 1'000'000ull;
-        const f64 owed = running ? static_cast<f64>(std::min(pacing.OwedMicroseconds, tickMicros)) / 1'000'000.0 : 0.0;
+        const f64 owed = static_cast<f64>(std::min(clock->Pacing.OwedMicroseconds, tickMicros)) / 1'000'000.0;
         return static_cast<f64>(clock->State.Now) + owed;
     }
 
@@ -766,12 +794,44 @@ namespace Kestrel::GuestCrowd
         if (!state.Created)
             CreateOwners(scene, state, loadModels);
 
+        // Real seconds since the last presentation: measured here when the
+        // caller passes a negative value (the frame hook, which the render
+        // throttle skips), capped so a hitch does not fling the crowd ahead.
+        const auto wall = std::chrono::steady_clock::now();
+        if (realSeconds < 0.0f)
+        {
+            const f64 measured = state.LastWall.time_since_epoch().count() == 0 ? 0.0 : std::chrono::duration<f64>(wall - state.LastWall).count();
+            realSeconds = static_cast<f32>(std::clamp(measured, 0.0, 0.25));
+        }
+        state.LastWall = wall;
+        if (!std::isfinite(realSeconds) || realSeconds < 0.0f)
+            realSeconds = 0.0f;
+
         const auto* clock = Clock::Find(scene);
         // The clips play while the world runs: not while the game's clock or the
         // scene (the editor's pause) stands still.
         const bool running = clock && (clock->Pacing.Advancing || clock->Pacing.Speed > 0) && !scene.IsPaused();
-        if (running && std::isfinite(realSeconds) && realSeconds > 0.0f)
+        if (running)
             state.Animation += realSeconds;
+
+        // The displayed instant moves every frame, not only when a step runs:
+        // the clock's instant at the last step, carried on at the player's speed,
+        // never past the next tick (the next step brings the real one).
+        const f64 base = PresentationSeconds(scene);
+        if (base != state.ClockBase)
+        {
+            state.ClockBase = base;
+            state.SinceBase = 0.0;
+        }
+        else if (running && !clock->Pacing.Advancing)
+            state.SinceBase += realSeconds;
+        f64 displayed = base;
+        if (clock && state.SinceBase > 0.0)
+        {
+            const f64 tick = static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds);
+            const f64 limit = static_cast<f64>(clock->State.Now) + tick;
+            displayed = std::min(base + state.SinceBase * static_cast<f64>(Clock::RateOf(*clock, clock->Pacing.Speed)), limit);
+        }
 
         Refresh(scene, state.World);
 
@@ -786,7 +846,7 @@ namespace Kestrel::GuestCrowd
             // Last frame's members, moved out and back below: no copy.
             previous.Members[body] = std::move(owners[body]->Instances);
         }
-        (void)BuildMembers(scene, state.World, PresentationSeconds(scene), static_cast<f32>(std::fmod(state.Animation, 86'400.0)),
+        (void)BuildMembers(scene, state.World, displayed, static_cast<f32>(std::fmod(state.Animation, 86'400.0)),
                            state.Clips, previous, state.Scratch);
         for (u32 body = 0; body < kBodyCount; ++body)
         {
@@ -846,5 +906,8 @@ namespace Kestrel::GuestCrowd
     void Register(GameModuleRegistry& registry)
     {
         registry.SetFramePresentation(&PresentFrame);
+        // No scene names the bodies: the module opens them, so Build Game ships them.
+        for (const std::string_view body : kBodyModels)
+            registry.AddPackagedContent(std::string(body));
     }
 } // namespace Kestrel::GuestCrowd

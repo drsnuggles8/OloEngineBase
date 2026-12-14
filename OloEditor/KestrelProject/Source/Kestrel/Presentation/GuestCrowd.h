@@ -122,6 +122,7 @@ namespace Kestrel::GuestCrowd
         std::unordered_map<u64, glm::vec3> Nodes; // node positions, metres, with their heights
         OloEngine::TArray<RiderPlace> Riders;     // sorted by Rider
         u64 NetworkRevision = ~0ull;
+        u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
         u64 LiftsKey = ~0ull;
     };
@@ -129,8 +130,8 @@ namespace Kestrel::GuestCrowd
     // Rebuilds what changed. Reads only.
     void Refresh(const OloEngine::Scene& scene, ProxyWorld& world);
 
-    // The presentation instant: the clock's second plus the part of a tick the
-    // running clock owes (so a 60-second tick does not move skiers in jumps).
+    // The clock's instant for presentation: its second plus the part of a tick it
+    // owes, paused or not (Present carries it on between steps at the player's speed).
     [[nodiscard]] f64 PresentationSeconds(const OloEngine::Scene& scene);
 
     // ── The seam (#1928) ────────────────────────────────────────────────────
@@ -167,7 +168,8 @@ namespace Kestrel::GuestCrowd
 
     // Runs the whole presentation for one frame: refreshes the world, builds the
     // members and writes them to the crowd owners, creating the owners on first
-    // use. `loadModels` false leaves the owners without a model (headless tests:
+    // use. `realSeconds` is the real time since the last call; negative measures
+    // it on the wall clock (the frame hook, which skipped frames do not reach). `loadModels` false leaves the owners without a model (headless tests:
     // the members are still built and written). Never writes simulation state.
     void Present(OloEngine::Scene& scene, f32 realSeconds, bool loadModels);
 
