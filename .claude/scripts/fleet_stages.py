@@ -1,0 +1,509 @@
+"""The staged task loop's decisions (#2048): STATE.md, stage launches per provider, the event
+dispatcher, the three usage meters and the per-PR ledger rows.
+
+A task runs as short sessions per stage instead of one long one (docs/process/task-loop.md):
+
+  A  implement + verify       -> STATE.md (stage A, next B)
+  B  review, read-only, by another provider than A -> FINDINGS.md
+  C  fix the findings + open the PR, a fresh session -> STATE.md (stage C, next D)
+  D  one short session per event: a CodeRabbit review, red CI, a merge conflict, a GPU grant
+
+No model waits: `fleet.py watch` runs `dispatch --apply`, which reads each worktree's STATE.md,
+its PR and the ledger and starts the next session. Everything here is pure or takes its I/O as
+arguments, so test_fleet_stages.py pins it offline; fleet.py does the calls.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+STAGES = ("A", "B", "C", "D")
+PROVIDERS = ("claude", "codex", "agy")
+STATE_FILE = "STATE.md"
+FINDINGS_FILE = "FINDINGS.md"
+STATE_KEYS = ("stage", "status", "next", "head", "pr", "provider", "holds")
+REQUIRED_KEYS = ("stage", "status", "next", "head")
+STATUSES = ("working", "done", "blocked")
+NEXTS = ("B", "C", "D", "done")
+GOALS_FILE = Path("docs/process/stage-goals.md")
+
+# Each provider's default model when HANDOVER.md's bold model line names another provider (a review
+# by another provider than A's). agy encodes the effort in the model name.
+PROVIDER_DEFAULTS = {
+    "claude": {"model": "claude-opus-5-5", "effort": "high"},  # when HANDOVER names another provider
+    "codex": {"model": "gpt-6.3-astra", "effort": "high"},
+    "agy": {"model": "gemini-4-carbon-high", "effort": None},
+}
+AGY_FIX_MODEL = "claude-opus-5-5-medium"  # agy's own Claude pool, separate from the owner's plan
+
+# A provider whose meter reads at or over these is not launched into (dispatch defers it).
+QUOTA_LIMITS = {"five_hour": 90.0, "weekly": 95.0}
+
+
+# --- STATE.md ---------------------------------------------------------------------------------
+
+def parse_state(text: str) -> dict:
+    """The `key: value` header of STATE.md: every such line before the first `## ` heading, keys
+    from STATE_KEYS only. The sections below it are prose for the next session, never parsed."""
+    out: dict = {}
+    for line in text.splitlines():
+        if line.startswith("## "):
+            break
+        match = re.match(r"^\s*([a-z_]+)\s*:\s*(.*?)\s*$", line)
+        if match and match.group(1) in STATE_KEYS:
+            out[match.group(1)] = match.group(2)
+    if out.get("pr", "").lstrip("#").isdigit():
+        out["pr"] = int(out["pr"].lstrip("#"))
+    elif "pr" in out:
+        out["pr"] = None
+    return out
+
+
+def state_problems(state: dict) -> list[str]:
+    """What a stage must fix before the dispatcher can act on its STATE.md."""
+    problems = [f"missing `{k}:`" for k in REQUIRED_KEYS if not state.get(k)]
+    if state.get("stage") and state["stage"] not in STAGES:
+        problems.append(f"stage `{state['stage']}` is not one of {', '.join(STAGES)}")
+    if state.get("status") and state["status"] not in STATUSES:
+        problems.append(f"status `{state['status']}` is not one of {', '.join(STATUSES)}")
+    if state.get("next") and state["next"] not in NEXTS:
+        problems.append(f"next `{state['next']}` is not one of {', '.join(NEXTS)}")
+    if state.get("stage") in ("C", "D") and not state.get("pr"):
+        problems.append(f"stage {state['stage']} has no `pr:` number")
+    return problems
+
+
+def set_state(text: str, values: dict) -> str:
+    """Replace or add header keys, keeping every other line. A new file gets a title line."""
+    lines = text.splitlines() if text.strip() else ["# STATE", ""]
+    end = next((i for i, line in enumerate(lines) if line.startswith("## ")), len(lines))
+    done = set()
+    for i in range(end):
+        match = re.match(r"^\s*([a-z_]+)\s*:", lines[i])
+        if match and match.group(1) in values:
+            lines[i] = f"{match.group(1)}: {values[match.group(1)]}"
+            done.add(match.group(1))
+    insert = [f"{k}: {v}" for k, v in values.items() if k not in done]
+    at = end
+    while at > 0 and not lines[at - 1].strip():
+        at -= 1
+    lines[at:at] = insert
+    return "\n".join(lines).rstrip() + "\n"
+
+
+# --- goals --------------------------------------------------------------------------------------
+
+def stage_goals(text: str) -> dict[str, str]:
+    """`## A` ... `## D` sections of stage-goals.md -> the goal text of each, one paragraph."""
+    goals: dict[str, str] = {}
+    current = None
+    for line in text.splitlines():
+        match = re.match(r"^## ([A-D])\s*$", line)
+        if match:
+            current = match.group(1)
+            goals[current] = ""
+        elif current and line.strip() and not line.startswith("<!--"):
+            goals[current] = (goals[current] + " " + line.strip()).strip()
+        elif current and goals[current] and not line.strip():
+            current = None  # the goal is the first paragraph; notes may follow
+    return goals
+
+
+NON_CLAUDE_PREAMBLE = (
+    "This session runs in {tool}, not Claude Code: the olo-* mods do not run here, so skip task-loop "
+    "Phase 0's mod probe and follow the manual equivalents in AGENTS.md (build only through build-lock.ps1, "
+    "one target per call; never a bare git push, always `git push -u origin feature/{slug}`; pre-commit by "
+    "hand before each commit; no merge, no issue closing, no force push). Never post `@coderabbitai review` "
+    "and never resolve review threads. Act on any MESSAGE FROM THE ORCHESTRATOR SESSION.\n\n"
+)
+
+
+def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event: str | None = None) -> str:
+    """The prompt a stage session starts with. Claude gets it as a `/goal` (the evaluator keeps the
+    session going until the stage's exit condition) except stage B, a one-shot `claude -p`."""
+    if stage not in goals:
+        raise ValueError(f"no `## {stage}` goal in {GOALS_FILE}")
+    body = goals[stage].replace("{slug}", slug)
+    if stage == "D":
+        if not event:
+            raise ValueError("a stage D session needs its event")
+        body = body.replace("{event}", event)
+    if provider == "claude":
+        return body if stage == "B" else f"/goal {body}"
+    tool = {"codex": "Codex", "agy": "Antigravity"}[provider]
+    return NON_CLAUDE_PREAMBLE.format(tool=tool, slug=slug) + body
+
+
+# --- providers ----------------------------------------------------------------------------------
+
+def review_provider(a_provider: str, usable: dict[str, bool]) -> str | None:
+    """Stage B runs on another provider than stage A: Claude work -> Codex, else agy (Gemini);
+    Codex or agy work -> Claude, else the third one. None when no other provider is usable."""
+    order = {"claude": ("codex", "agy"), "codex": ("claude", "agy"), "agy": ("claude", "codex")}[a_provider]
+    return next((p for p in order if usable.get(p, True)), None)
+
+
+def handover_worker(text: str) -> tuple[str, str, str | None] | None:
+    """HANDOVER.md's bold model line -> (provider, model, effort): `**Opus 5.5, effort high**` is
+    Claude; `**Astra 6.3, effort xhigh**` Codex (gpt-6.3-astra); `**Gemini 4 Carbon, high**` agy
+    (gemini-4-carbon-high, the effort is part of agy's model name)."""
+    match = re.search(r"\*\*\s*(Opus|Sonnet|Haiku|Fable|Astra|Sol|Gemini\s+\d+(?:\.\d+)?\s+\w+)\s*(\d+(?:\.\d+)?)?\s*,"
+                      r"\s*(?:effort\s+)?(low|medium|high|xhigh|max)\s*\*\*", text, re.IGNORECASE)
+    if not match:
+        return None
+    family, version, effort = match.group(1), match.group(2), match.group(3).lower()
+    lower = family.lower()
+    if lower.startswith("gemini"):
+        return "agy", "-".join(lower.split()) + f"-{effort}", None
+    if lower in ("astra", "sol"):
+        return "codex", f"gpt-{version or '6.3'}-{lower}", effort
+    if not version:
+        return None
+    return "claude", f"claude-{lower}-{version.replace('.', '-')}", effort
+
+
+def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None] | None,
+                model: str | None = None, effort: str | None = None) -> tuple[str, str | None]:
+    """(model, effort) for a stage launch: explicit arguments win, then HANDOVER.md's line when it
+    names this provider; otherwise Codex runs Astra and agy runs Carbon for a review and its own
+    Claude pool for a fixing stage. Claude without a HANDOVER line is refused, as `launch` does."""
+    if model:
+        return model, effort
+    if handover and handover[0] == provider:
+        return handover[1], effort or handover[2]
+    if provider == "claude":
+        if not handover:  # as `launch` does: never guess a worker's model without the line
+            raise ValueError("no `**<Model> <ver>, effort <level>**` line in HANDOVER.md: pass --model")
+        return PROVIDER_DEFAULTS["claude"]["model"], effort or PROVIDER_DEFAULTS["claude"]["effort"]
+    if provider == "agy":
+        return (PROVIDER_DEFAULTS["agy"]["model"] if stage == "B" else AGY_FIX_MODEL), None
+    return PROVIDER_DEFAULTS["codex"]["model"], effort or PROVIDER_DEFAULTS["codex"]["effort"]
+
+
+@dataclass
+class LaunchCommand:
+    argv: list[str]
+    stdin: str | None = None      # a file fed to stdin (the goal), or None
+    stdout: str | None = None     # where stdout goes (FINDINGS.md for a review), or None
+    stderr: str | None = None
+    background: bool = False      # `claude --bg`: the CLI detaches itself, run it and parse its id
+    session_id: str | None = None
+    notes: list[str] = field(default_factory=list)
+
+
+def launch_command(provider: str, stage: str, slug: str, worktree: str, model: str, effort: str | None,
+                   goal: str, run_base: str, exes: dict[str, str], session_uuid: str | None = None) -> LaunchCommand:
+    """The process one stage session runs as. `run_base` is `<fleet dir>/runs/<slug>-<stage>-<n>`:
+    the goal, the log and the error log sit beside it. Stage B never writes the worktree: Codex runs
+    read-only and writes its last message to FINDINGS.md, agy runs in plan mode and Claude in plan
+    mode, both with stdout redirected to FINDINGS.md."""
+    findings = str(Path(worktree) / FINDINGS_FILE)
+    goal_file = run_base + ".goal.txt"
+    if provider == "claude":
+        if stage != "B":
+            return LaunchCommand([exes["claude"], "--bg", "-n", f"{slug}" if stage == "A" else f"{slug}-{stage}",
+                                  "--model", model, "--effort", effort or "high", "--permission-mode", "auto", goal],
+                                 background=True)
+        return LaunchCommand([exes["claude"], "-p", "--model", model, "--effort", effort or "high",
+                              "--permission-mode", "plan", "--output-format", "text"]
+                             + (["--session-id", session_uuid] if session_uuid else []),
+                             stdin=goal_file, stdout=findings, stderr=run_base + ".err.log", session_id=session_uuid)
+    if provider == "codex":
+        argv = [exes["codex"], "exec", "-C", worktree, "-m", model]
+        if effort:
+            argv += ["-c", f"model_reasoning_effort={effort}"]
+        if stage == "B":
+            argv += ["-s", "read-only", "--output-last-message", findings]
+        else:
+            argv += ["-s", "danger-full-access"]  # git push and gh need the network (the fleet's Astra runs)
+        return LaunchCommand(argv + ["-"], stdin=goal_file, stdout=run_base + ".log", stderr=run_base + ".err.log")
+    if provider == "agy":
+        argv = [exes["agy"], "--dangerously-skip-permissions", "--model", model]
+        if stage == "B":
+            return LaunchCommand(argv + ["--mode", "plan", "--output-format", "text"], stdin=goal_file,
+                                 stdout=findings, stderr=run_base + ".err.log")
+        # No -p: print mode reads the prompt from stdin; `-p=` with stdin gives "empty prompt".
+        return LaunchCommand(argv + ["--output-format", "stream-json"], stdin=goal_file,
+                             stdout=run_base + ".log", stderr=run_base + ".err.log")
+    raise ValueError(f"unknown provider {provider!r}")
+
+
+# --- the dispatcher -----------------------------------------------------------------------------
+
+@dataclass
+class Decision:
+    slug: str
+    action: str                   # launch | advance (B finished: mark it, then C) | wait | report
+    stage: str | None = None
+    events: list[str] = field(default_factory=list)  # event keys this launch handles
+    text: str = ""                # the event prose a stage D goal carries, or the report line
+
+
+def pr_events(pr: dict, newest_review: str | None, gpu_holder: bool, holds_gpu: bool, handled: set[str]) -> list[tuple[str, str]]:
+    """The not-yet-handled events on a PR, as (key, prose). A red-CI event waits for every check to
+    be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round and a conflict go at
+    once (a push of review fixes does not wait for running CI)."""
+    out: list[tuple[str, str]] = []
+    head = (pr.get("head") or "")[:12]
+    if pr.get("mergeable") == "CONFLICTING":
+        out.append((f"conflict:{head}", "the PR conflicts with master: merge origin/master (never rebase), rebuild, "
+                                        "re-run the touched tests, push"))
+    threads = pr.get("threads") or 0
+    if newest_review and threads:
+        out.append((f"review:{newest_review}", f"CodeRabbit reviewed at {newest_review}; {threads} unresolved review "
+                                               "thread(s): fix or rebut each (task-loop 5e), push once"))
+    checks = pr.get("checks") or {}
+    if checks.get("failed") and not checks.get("pending"):
+        out.append((f"ci:{head}", f"every check is terminal at {head} and these failed: {', '.join(checks['failed'])}. "
+                                  "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
+                                  "before touching code"))
+    if gpu_holder and holds_gpu:
+        out.append((f"gpu:{head}", "your GPU claim on the owner's PC is granted: run the GPU cells STATE.md owes, "
+                                   "then `fleet.py gpu release` at once"))
+    return [(k, t) for k, t in out if k not in handled]
+
+
+def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_ready: bool,
+           pr: dict | None, newest_review: str | None, gpu_holder: bool, handled: set[str],
+           quota_ok: bool = True) -> Decision:
+    """What the dispatcher does for one worktree on the staged loop. Stage A is launched by the
+    orchestrator (`launch --stage A`, under its capacity rule); this picks B, C and D. It never
+    launches into a worktree with a live stage session, a hold, an unreadable STATE.md or a provider
+    over its quota line, and never twice for the same event key."""
+    if live:
+        return Decision(slug, "wait", text="a stage session is running")
+    if held:
+        return Decision(slug, "wait", text="held")
+    if not state:
+        if "stage:A" in handled:
+            return Decision(slug, "report", text="stage A ended without writing STATE.md: read its log")
+        return Decision(slug, "wait", text="no STATE.md")  # not on the staged loop
+    problems = state_problems(state)
+    if problems:
+        return Decision(slug, "report", text="STATE.md: " + "; ".join(problems))
+    if state["status"] == "blocked":
+        return Decision(slug, "report", text=f"stage {state['stage']} is blocked: a person reads STATE.md")
+    if state["status"] == "working":
+        return Decision(slug, "report", text=f"stage {state['stage']} ended without finishing (no live session, "
+                                             "status working): read its log before relaunching")
+    head = state["head"][:12]
+    nxt = state["next"]
+    if nxt == "B":
+        if findings_ready:
+            return Decision(slug, "advance", "C", text="FINDINGS.md written: stage B done")
+        return _gated(Decision(slug, "launch", "B", [f"stage:B:{head}"], "stage A done"), quota_ok, handled)
+    if nxt == "C":
+        return _gated(Decision(slug, "launch", "C", [f"stage:C:{head}"], "review findings ready"), quota_ok, handled)
+    if not pr:
+        return Decision(slug, "report", text=f"next {nxt} but no open PR for the branch")
+    events = pr_events(pr, newest_review, gpu_holder, "gpu" in (state.get("holds") or ""), handled)
+    if not events:
+        return Decision(slug, "wait", text="no new event")
+    return _gated(Decision(slug, "launch", "D", [k for k, _ in events], "; ".join(t for _, t in events)), quota_ok)
+
+
+def _gated(decision: Decision, quota_ok: bool, handled: set[str] | None = None) -> Decision:
+    if handled and all(k in handled for k in decision.events):
+        return Decision(decision.slug, "report", text=f"stage {decision.stage} was already launched for "
+                                                      f"{', '.join(decision.events)} and did not finish its STATE.md")
+    if not quota_ok:
+        return Decision(decision.slug, "wait", decision.stage, decision.events, "deferred: provider over its quota line")
+    return decision
+
+
+# --- usage meters -------------------------------------------------------------------------------
+
+@dataclass
+class Meter:
+    name: str
+    five_hour: float | None = None   # percent used
+    five_hour_reset: str | None = None
+    weekly: float | None = None
+    weekly_reset: str | None = None
+    as_of: str | None = None
+    error: str | None = None
+
+    def over(self) -> bool:
+        return ((self.five_hour or 0) >= QUOTA_LIMITS["five_hour"]) or ((self.weekly or 0) >= QUOTA_LIMITS["weekly"])
+
+
+def _epoch(value) -> str | None:
+    if not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return datetime.fromtimestamp(value, timezone.utc).astimezone().strftime("%a %H:%M")
+
+
+def claude_meter(data: dict | None) -> Meter:
+    """`~/.claude/usage-latest.json`, written by the owner's status line from Claude Code's
+    rate_limits: {saved_at, rate_limits: {five_hour: {used_percentage, resets_at}, seven_day: ...}}."""
+    if not data:
+        return Meter("claude", error="no ~/.claude/usage-latest.json (the status line writes it)")
+    limits = data.get("rate_limits") or {}
+    five, week = limits.get("five_hour") or {}, limits.get("seven_day") or {}
+    return Meter("claude", five.get("used_percentage"), _epoch(five.get("resets_at")),
+                 week.get("used_percentage"), _epoch(week.get("resets_at")), _epoch(data.get("saved_at")))
+
+
+RATE_LIMITS = re.compile(r'"rate_limits"\s*:\s*\{')  # a non-null object; Codex writes it compact
+
+
+def codex_meter(lines: list[str]) -> Meter:
+    """The newest non-null `rate_limits` in Codex session logs (`~/.codex/sessions/**/*.jsonl`):
+    windows by length, 300 min = five-hour, 10080 min = weekly."""
+    for line in reversed(lines):
+        if not RATE_LIMITS.search(line):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        limits = (event.get("payload") or {}).get("rate_limits") or {}
+        meter = Meter("codex", as_of=_iso_local(event.get("timestamp")))
+        for window in (limits.get("primary"), limits.get("secondary")):
+            if not window:
+                continue
+            if window.get("window_minutes", 0) >= 7 * 24 * 60:
+                meter.weekly, meter.weekly_reset = window.get("used_percent"), _epoch(window.get("resets_at"))
+            else:
+                meter.five_hour, meter.five_hour_reset = window.get("used_percent"), _epoch(window.get("resets_at"))
+        return meter
+    return Meter("codex", error="no rate_limits in the newest Codex session logs")
+
+
+def _iso_local(value: str | None) -> str | None:
+    try:
+        return datetime.fromisoformat((value or "").replace("Z", "+00:00")).astimezone().strftime("%a %H:%M")
+    except ValueError:
+        return None
+
+
+AGY_POOLS = {"Gemini Models": "agy-gemini", "Claude and GPT models": "agy-claude"}
+
+
+def agy_meters(text: str) -> list[Meter]:
+    """`agy usage`: tab-separated `<pool>\\t<Weekly|Five Hour> Limit Remaining\\t<n>%\\t<reset>`.
+    It reports what REMAINS; a meter shows what is used, so 100 - n."""
+    meters = {name: Meter(name) for name in AGY_POOLS.values()}
+    seen = False
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split("\t")]
+        if len(parts) < 3 or parts[0] not in AGY_POOLS or not parts[2].endswith("%"):
+            continue
+        try:
+            used = 100.0 - float(parts[2].rstrip("%"))
+        except ValueError:
+            continue
+        seen = True
+        meter = meters[AGY_POOLS[parts[0]]]
+        reset = _iso_local(parts[3]) if len(parts) > 3 and parts[3] else None
+        if parts[1].startswith("Weekly"):
+            meter.weekly, meter.weekly_reset = used, reset
+        elif parts[1].startswith("Five Hour"):
+            meter.five_hour, meter.five_hour_reset = used, reset
+    if not seen:
+        return [Meter(name, error="`agy usage` printed no pool lines") for name in AGY_POOLS.values()]
+    return list(meters.values())
+
+
+def meter_for(provider: str, model: str | None) -> str:
+    if provider == "agy":
+        return "agy-claude" if (model or "").startswith(("claude-", "gpt-")) else "agy-gemini"
+    return provider
+
+
+def usage_table(meters: list[Meter]) -> str:
+    def pct(v):
+        return "?" if v is None else f"{v:g}%"
+    rows = [f"{'meter':12}{'5h used':>9}  {'5h resets':10}{'week used':>10}  {'week resets':12}as of"]
+    for m in meters:
+        if m.error:
+            rows.append(f"{m.name:12}{'?':>9}  {'':10}{'?':>10}  {'':12}{m.error}")
+            continue
+        flag = "  OVER" if m.over() else ""
+        rows.append(f"{m.name:12}{pct(m.five_hour):>9}  {m.five_hour_reset or '-':10}{pct(m.weekly):>10}  "
+                    f"{m.weekly_reset or '-':12}{m.as_of or '?'}{flag}")
+    return "\n".join(rows)
+
+
+# --- the per-PR ledger --------------------------------------------------------------------------
+
+UNIT_WEIGHTS = {"input_tokens": 1.0, "cache_creation_input_tokens": 1.25, "cache_read_input_tokens": 0.1, "output_tokens": 5.0}
+
+
+def claude_units(lines: list[str]) -> float:
+    """A Claude Code transcript's cost in input-token equivalents at list-price ratios (input 1,
+    cache write 1.25, cache read 0.1, output 5). Streamed chunks share a message id and repeat the
+    usage: count each id once, with its last usage."""
+    by_id: dict[str, dict] = {}
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        message = event.get("message") or {}
+        if event.get("type") != "assistant" or "usage" not in message:
+            continue
+        by_id[message.get("id") or str(len(by_id))] = message["usage"]
+    return sum(sum(u.get(k, 0) * w for k, w in UNIT_WEIGHTS.items()) for u in by_id.values())
+
+
+def codex_tokens(lines: list[str]) -> dict | None:
+    """The last `total_token_usage` in a Codex session log."""
+    for line in reversed(lines):
+        if '"total_token_usage"' not in line:
+            continue
+        try:
+            info = (json.loads(line).get("payload") or {}).get("info") or {}
+        except ValueError:
+            continue
+        if info.get("total_token_usage"):
+            return info["total_token_usage"]
+    return None
+
+
+def stage_rows(runs: list[dict]) -> list[str]:
+    """One line per stage session of a worktree, from the ledger's `stages` list."""
+    rows = [f"{'stage':6}{'provider':9}{'model':26}{'effort':8}{'wall h':>7}  {'tokens':>14}  {'quota':>12}  events"]
+    for run in runs:
+        wall = "running"
+        if run.get("ended"):
+            wall = f"{(_ts(run['ended']) - _ts(run['started'])).total_seconds() / 3600:.2f}"
+        delta = quota_delta(run.get("usage_before"), run.get("usage_after"), run.get("meter"))
+        rows.append(f"{run['stage']:6}{run['provider']:9}{(run.get('model') or '?')[:25]:26}{(run.get('effort') or '-'):8}"
+                    f"{wall:>7}  {run.get('tokens') or '?':>14}  {delta:>12}  {', '.join(run.get('events') or [])}")
+    return rows
+
+
+def quota_delta(before: dict | None, after: dict | None, meter: str | None) -> str:
+    """The weekly percentage points the stage's meter moved while it ran (other sessions on the same
+    meter move it too: a ceiling, not a measurement)."""
+    if not (before and after and meter and before.get(meter) is not None and after.get(meter) is not None):
+        return "?"
+    return f"{after[meter] - before[meter]:+.1f} pt wk"
+
+
+def review_density(threads: int, changed_lines: int) -> str:
+    if not changed_lines:
+        return "?"
+    return f"{threads / (changed_lines / 1000):.1f}"
+
+
+def _ts(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def next_run_index(runs: list[dict], stage: str) -> int:
+    return 1 + sum(1 for r in runs if r.get("stage") == stage)
+
+
+def local_appdata_agy() -> str | None:
+    root = os.environ.get("LOCALAPPDATA")
+    if not root:
+        return None
+    path = Path(root) / "agy" / "bin" / "agy.exe"
+    return str(path) if path.is_file() else None

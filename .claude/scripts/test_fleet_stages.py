@@ -1,0 +1,295 @@
+"""Offline tests for the staged task loop (#2048): STATE.md, stage launches per provider, the event
+dispatcher, the usage meters and the ledger rows. Run:
+    python -m unittest discover -s .claude/scripts -p "test_fleet*.py"
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fleet_stages as st  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+EXES = {"claude": "claude", "codex": "codex", "agy": "agy"}
+STATE = """# STATE: #2050 trail tool
+
+stage: C
+status: done
+next: D
+pr: #2050
+head: 0123456789abcdef
+holds: none
+
+## Build and test commands
+stage: Z is prose here, never parsed
+"""
+
+
+def decide(state, **kw):
+    args = dict(held=False, live=False, findings_ready=False, pr=None, newest_review=None, gpu_holder=False,
+                handled=set())
+    args.update(kw)
+    return st.decide("x", state, **args)
+
+
+def pr(**kw):
+    base = {"head": "0123456789abcdef", "mergeable": "MERGEABLE", "threads": 0,
+            "checks": {"success": ["build"], "pending": [], "failed": [], "other": []}}
+    base.update(kw)
+    return base
+
+
+class StateFileTest(unittest.TestCase):
+    def test_header_is_parsed_and_prose_is_not(self):
+        state = st.parse_state(STATE)
+        self.assertEqual(state, {"stage": "C", "status": "done", "next": "D", "pr": 2050,
+                                 "head": "0123456789abcdef", "holds": "none"})
+        self.assertEqual(st.state_problems(state), [])
+
+    def test_free_form_state_has_no_header(self):
+        # The interim short sessions wrote `- **PR:** #2034` bullets: not on the staged loop.
+        self.assertEqual(st.parse_state("# STATE\n\n- **PR:** #2034\n- **New head:** `b61b0c9`\n"), {})
+
+    def test_problems_name_each_missing_or_wrong_key(self):
+        problems = st.state_problems({"stage": "E", "status": "finished", "next": "D"})
+        self.assertIn("missing `head:`", problems)
+        self.assertTrue(any("stage `E`" in p for p in problems))
+        self.assertTrue(any("status `finished`" in p for p in problems))
+        self.assertIn("stage D has no `pr:` number", st.state_problems({"stage": "D", "status": "done", "next": "D", "head": "a"}))
+
+    def test_set_state_replaces_keys_in_place_and_keeps_the_sections(self):
+        out = st.set_state(STATE, {"stage": "B", "next": "C", "extra": "1"})
+        state = st.parse_state(out)
+        self.assertEqual((state["stage"], state["next"], state["pr"]), ("B", "C", 2050))
+        self.assertIn("extra: 1\n\n## Build and test commands", out)
+        self.assertIn("stage: Z is prose here", out)
+
+    def test_set_state_on_a_new_file(self):
+        state = st.parse_state(st.set_state("", {"stage": "A", "status": "done", "next": "B", "head": "abc"}))
+        self.assertEqual(st.state_problems(state), [])
+
+
+class GoalTest(unittest.TestCase):
+    goals = st.stage_goals((REPO / st.GOALS_FILE).read_text(encoding="utf-8"))
+
+    def test_every_stage_has_one_paragraph_goal(self):
+        self.assertEqual(sorted(self.goals), list(st.STAGES))
+        for stage, text in self.goals.items():
+            self.assertIn(f"Stage {stage}", text)
+            self.assertNotIn("\n", text)
+        self.assertIn("{event}", self.goals["D"])
+
+    def test_claude_gets_a_goal_except_the_one_shot_review(self):
+        self.assertTrue(st.goal_text(self.goals, "C", "claude", "s").startswith("/goal Stage C"))
+        self.assertTrue(st.goal_text(self.goals, "B", "claude", "s").startswith("Stage B"))
+
+    def test_other_providers_get_the_agents_md_preamble_and_the_slug(self):
+        text = st.goal_text(self.goals, "D", "agy", "kestrel-x", "CodeRabbit reviewed")
+        self.assertTrue(text.startswith("This session runs in Antigravity"))
+        self.assertIn("git push -u origin feature/kestrel-x", text)
+        self.assertIn("The event: CodeRabbit reviewed.", text)
+        self.assertNotIn("{", text)
+
+    def test_stage_d_without_an_event_is_refused(self):
+        with self.assertRaises(ValueError):
+            st.goal_text(self.goals, "D", "claude", "s")
+
+
+class ProviderTest(unittest.TestCase):
+    def test_review_runs_on_another_provider(self):
+        self.assertEqual(st.review_provider("claude", {}), "codex")
+        self.assertEqual(st.review_provider("claude", {"codex": False}), "agy")
+        self.assertEqual(st.review_provider("codex", {}), "claude")
+        self.assertEqual(st.review_provider("agy", {"claude": False}), "codex")
+        self.assertIsNone(st.review_provider("claude", {"codex": False, "agy": False}))
+
+    def test_handover_line_names_the_provider(self):
+        self.assertEqual(st.handover_worker("**Opus 5.5, effort high**"), ("claude", "claude-opus-5-5", "high"))
+        self.assertEqual(st.handover_worker("**Astra 6.3, effort xhigh**"), ("codex", "gpt-6.3-astra", "xhigh"))
+        self.assertEqual(st.handover_worker("**Gemini 4 Carbon, high** (`agy`)"), ("agy", "gemini-4-carbon-high", None))
+        self.assertIsNone(st.handover_worker("Opus, high"))
+
+    def test_stage_model(self):
+        opus = ("claude", "claude-opus-5-5", "high")
+        self.assertEqual(st.stage_model("C", "claude", opus), ("claude-opus-5-5", "high"))
+        self.assertEqual(st.stage_model("D", "claude", opus, effort="medium"), ("claude-opus-5-5", "medium"))
+        self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-6.3-astra", "high"))
+        self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-carbon-high", None))
+        self.assertEqual(st.stage_model("C", "agy", opus), (st.AGY_FIX_MODEL, None))
+        self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
+        with self.assertRaises(ValueError):
+            st.stage_model("A", "claude", None)
+
+
+class LaunchCommandTest(unittest.TestCase):
+    def cmd(self, provider, stage):
+        return st.launch_command(provider, stage, "s", "C:/repos/w", "m", "high", "/goal G", "R/s-X-1", EXES, "uuid-1")
+
+    def test_claude_fixing_stage_is_a_background_session_with_its_goal(self):
+        cmd = self.cmd("claude", "D")
+        self.assertTrue(cmd.background)
+        self.assertEqual(cmd.argv[:4], ["claude", "--bg", "-n", "s-D"])
+        self.assertEqual(cmd.argv[-3:], ["--permission-mode", "auto", "/goal G"])
+        self.assertEqual(self.cmd("claude", "A").argv[3], "s")  # stage A keeps the worktree's name
+
+    def test_every_review_is_read_only_and_writes_findings(self):
+        claude, codex, agy = (self.cmd(p, "B") for p in ("claude", "codex", "agy"))
+        self.assertIn("plan", claude.argv)
+        self.assertIn("--session-id", claude.argv)
+        self.assertEqual(Path(claude.stdout).name, st.FINDINGS_FILE)
+        self.assertEqual(codex.argv[codex.argv.index("-s") + 1], "read-only")
+        self.assertEqual(Path(codex.argv[codex.argv.index("--output-last-message") + 1]).name, st.FINDINGS_FILE)
+        self.assertEqual(agy.argv[agy.argv.index("--mode") + 1], "plan")
+        self.assertEqual(Path(agy.stdout).name, st.FINDINGS_FILE)
+        for cmd in (claude, codex, agy):
+            self.assertEqual(cmd.stdin, "R/s-X-1.goal.txt")
+
+    def test_codex_and_agy_fixing_stages_read_the_goal_from_stdin(self):
+        codex, agy = self.cmd("codex", "C"), self.cmd("agy", "C")
+        self.assertEqual(codex.argv[-1], "-")
+        self.assertEqual(codex.argv[codex.argv.index("-s") + 1], "danger-full-access")
+        self.assertNotIn("-p", agy.argv)  # -p= with stdin gives "empty prompt"
+        self.assertEqual(agy.argv[agy.argv.index("--output-format") + 1], "stream-json")
+        self.assertEqual((codex.stdout, agy.stderr), ("R/s-X-1.log", "R/s-X-1.err.log"))
+
+
+class DispatchTest(unittest.TestCase):
+    a_done = {"stage": "A", "status": "done", "next": "B", "head": "0123456789abcdef"}
+    c_done = st.parse_state(STATE)
+
+    def test_live_held_and_off_loop_worktrees_wait(self):
+        self.assertEqual(decide(self.c_done, live=True).action, "wait")
+        self.assertEqual(decide(self.c_done, held=True).action, "wait")
+        self.assertEqual(decide(None).action, "wait")
+        self.assertEqual(decide({}).action, "wait")
+
+    def test_stage_a_that_wrote_no_state_needs_a_look(self):
+        self.assertEqual(decide(None, handled={"stage:A"}).action, "report")
+
+    def test_a_done_launches_the_review_once(self):
+        d = decide(self.a_done)
+        self.assertEqual((d.action, d.stage, d.events), ("launch", "B", ["stage:B:0123456789ab"]))
+        self.assertEqual(decide(self.a_done, handled={"stage:B:0123456789ab"}).action, "report")
+
+    def test_findings_advance_to_the_fix_stage(self):
+        self.assertEqual(decide(self.a_done, findings_ready=True).action, "advance")
+        d = decide({**self.a_done, "stage": "B", "next": "C"})
+        self.assertEqual((d.action, d.stage), ("launch", "C"))
+
+    def test_unfinished_or_blocked_stages_need_a_person(self):
+        self.assertEqual(decide({**self.c_done, "status": "working"}).action, "report")
+        self.assertEqual(decide({**self.c_done, "status": "blocked"}).action, "report")
+        self.assertEqual(decide({**self.c_done, "head": ""}).action, "report")
+
+    def test_quiet_pr_waits(self):
+        self.assertEqual(decide(self.c_done, pr=pr()).action, "wait")
+
+    def test_red_ci_waits_for_a_complete_picture(self):
+        running = pr(checks={"failed": ["Windows"], "pending": ["Linux"]})
+        self.assertEqual(decide(self.c_done, pr=running).action, "wait")
+        d = decide(self.c_done, pr=pr(checks={"failed": ["Windows"], "pending": []}))
+        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["ci:0123456789ab"]))
+        self.assertIn("Windows", d.text)
+
+    def test_review_and_conflict_go_at_once_in_one_session(self):
+        d = decide(self.c_done, pr=pr(mergeable="CONFLICTING", threads=3,
+                                      checks={"failed": [], "pending": ["Linux"]}), newest_review="2026-12-14T20:00:00Z")
+        self.assertEqual(d.events, ["conflict:0123456789ab", "review:2026-12-14T20:00:00Z"])
+        self.assertIn("3 unresolved", d.text)
+
+    def test_a_handled_event_is_not_launched_again(self):
+        handled = {"review:2026-12-14T20:00:00Z"}
+        self.assertEqual(decide(self.c_done, pr=pr(threads=2), newest_review="2026-12-14T20:00:00Z", handled=handled).action, "wait")
+
+    def test_threads_without_a_review_and_a_review_without_threads_wait(self):
+        self.assertEqual(decide(self.c_done, pr=pr(threads=2)).action, "wait")
+        self.assertEqual(decide(self.c_done, pr=pr(), newest_review="2026-12-14T20:00:00Z").action, "wait")
+
+    def test_gpu_grant_only_for_a_stage_that_holds_for_it(self):
+        self.assertEqual(decide(self.c_done, pr=pr(), gpu_holder=True).action, "wait")
+        d = decide({**self.c_done, "holds": "gpu pc correctness"}, pr=pr(), gpu_holder=True)
+        self.assertEqual((d.action, d.events), ("launch", ["gpu:0123456789ab"]))
+
+    def test_no_pr_for_stage_d_needs_a_look(self):
+        self.assertEqual(decide(self.c_done).action, "report")
+
+    def test_over_quota_defers(self):
+        d = decide(self.a_done, quota_ok=False)
+        self.assertEqual(d.action, "wait")
+        self.assertTrue(d.text.startswith("deferred"))
+
+
+class UsageTest(unittest.TestCase):
+    def test_claude_meter(self):
+        m = st.claude_meter({"saved_at": 1797284412, "rate_limits": {"five_hour": {"used_percentage": 2, "resets_at": 1797298800},
+                                                                       "seven_day": {"used_percentage": 96, "resets_at": 1797537600}}})
+        self.assertEqual((m.five_hour, m.weekly), (2, 96))
+        self.assertTrue(m.over())
+        self.assertIsNotNone(st.claude_meter(None).error)
+
+    def test_codex_meter_takes_the_newest_non_null_rate_limits(self):
+        lines = [
+            json.dumps({"timestamp": "2026-12-14T10:00:00Z", "payload": {"type": "token_count", "rate_limits": {
+                "primary": {"used_percent": 50.0, "window_minutes": 10080, "resets_at": 1797671075}}}}),
+            json.dumps({"timestamp": "2026-12-14T11:00:00Z", "payload": {"type": "token_count", "rate_limits": {
+                "primary": {"used_percent": 93.0, "window_minutes": 10080, "resets_at": 1797671075},
+                "secondary": {"used_percent": 12.0, "window_minutes": 300, "resets_at": 1797300000}}}}),
+            json.dumps({"timestamp": "2026-12-14T12:00:00Z", "payload": {"type": "token_count", "rate_limits": None}}),
+        ]
+        m = st.codex_meter(lines)
+        self.assertEqual((m.weekly, m.five_hour), (93.0, 12.0))
+        self.assertIsNotNone(st.codex_meter(lines[2:]).error)
+
+    def test_agy_usage_reports_remaining_so_the_meter_inverts_it(self):
+        text = ("Gemini Models\tWeekly Limit Remaining\t53%\t2026-12-21T10:48:53Z\n"
+                "Gemini Models\tFive Hour Limit Remaining\t87%\t2026-12-15T01:48:53Z\n"
+                "Claude and GPT models\tWeekly Limit Remaining\t62%\t2026-12-21T17:17:11Z\n"
+                "Claude and GPT models\tFive Hour Limit Remaining\t4%\t\n")
+        gemini, claude = st.agy_meters(text)
+        self.assertEqual((gemini.name, gemini.weekly, gemini.five_hour), ("agy-gemini", 47.0, 13.0))
+        self.assertEqual((claude.name, claude.weekly, claude.five_hour), ("agy-claude", 38.0, 96.0))
+        self.assertTrue(claude.over())
+        self.assertTrue(all(m.error for m in st.agy_meters("error: not signed in")))
+
+    def test_meter_for_agy_follows_the_model_pool(self):
+        self.assertEqual(st.meter_for("agy", "claude-opus-5-5-medium"), "agy-claude")
+        self.assertEqual(st.meter_for("agy", "gemini-4-neon-high"), "agy-gemini")
+        self.assertEqual(st.meter_for("codex", None), "codex")
+
+    def test_table_has_one_row_per_meter(self):
+        table = st.usage_table([st.Meter("claude", 5, None, 80, None, "Mon 22:49"), st.Meter("codex", error="none")])
+        self.assertEqual(len(table.splitlines()), 3)
+        self.assertIn("80%", table)
+
+
+class LedgerTest(unittest.TestCase):
+    def test_claude_units_count_each_message_once(self):
+        usage = {"input_tokens": 10, "cache_read_input_tokens": 1000, "output_tokens": 2}
+        lines = [json.dumps({"type": "assistant", "message": {"id": "m1", "usage": usage}})] * 2
+        lines.append(json.dumps({"type": "user", "message": {"content": "x"}}))
+        self.assertAlmostEqual(st.claude_units(lines), 10 + 100 + 10)
+
+    def test_codex_tokens_take_the_last_total(self):
+        lines = [json.dumps({"payload": {"info": {"total_token_usage": {"input_tokens": n}}}}) for n in (1, 5)]
+        self.assertEqual(st.codex_tokens(lines), {"input_tokens": 5})
+        self.assertIsNone(st.codex_tokens(["{}"]))
+
+    def test_stage_rows_and_quota_delta(self):
+        runs = [{"stage": "A", "provider": "claude", "model": "claude-opus-5-5", "effort": "high", "events": ["stage:A"],
+                 "started": "2026-12-14T10:00:00+00:00", "ended": "2026-12-14T11:30:00+00:00", "meter": "claude",
+                 "usage_before": {"claude": 60.0}, "usage_after": {"claude": 63.5}, "tokens": "40.0 M units"},
+                {"stage": "B", "provider": "codex", "started": "2026-12-14T11:31:00+00:00"}]
+        rows = st.stage_rows(runs)
+        self.assertIn("1.50", rows[1])
+        self.assertIn("+3.5 pt wk", rows[1])
+        self.assertIn("running", rows[2])
+        self.assertEqual(st.review_density(12, 4000), "3.0")
+        self.assertEqual(st.review_density(1, 0), "?")
+
+
+if __name__ == "__main__":
+    unittest.main()

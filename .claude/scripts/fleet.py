@@ -60,6 +60,21 @@ Subcommands:
                                      findings; exit 3 (INCOMPLETE on stderr) = a partial count
   goal                               print the kickoff /goal (single source: start-work SKILL.md)
 
+The staged loop (#2048, docs/process/task-loop.md; goals in docs/process/stage-goals.md):
+  launch <slug> --stage A|B|C|D      one stage session; B runs on another provider than A, read-only,
+         [--provider claude|codex|agy] and writes FINDINGS.md; D needs --event. Each run is recorded
+         [--model M] [--effort E]    in ledger.json `stages` (the per-PR ledger)
+         [--event TEXT]
+  dispatch [--apply]                 per worktree with a STATE.md: launch B, C or a D per new event
+                                     (CodeRabbit review, red CI once every check is terminal, a
+                                     conflict, a GPU grant); never into a live session, a hold, a
+                                     full Claude capacity or a provider over its quota line
+  watch [--interval S] [--once]      dispatch --apply in a loop: the script that waits for events
+  usage [--json] [--refresh]         Claude, Codex and Antigravity meters in one table (usage.json)
+  ledger [<slug>] [--rate WHO=N ...] per stage: model, effort, wall hours, tokens, quota moved;
+                                     per PR: CodeRabbit rounds, threads per 1k changed lines
+  state <slug> [--set KEY=VALUE ...] print and check STATE.md's header, or update it
+
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
 shared by every worktree of the repository.
   ledger.json    holds, launches, the GPU claim, messages and CI re-runs (written by hold /
@@ -70,6 +85,8 @@ shared by every worktree of the repository.
   view.json      the last gathered status, for `status --max-age`; never diffed against
   view.lock      held by the one caller refreshing view.json
   ci_history.json, ci_logs.json   job-duration medians (daily) and parsed failed-job logs (once each)
+  usage.json     the three quota meters, reused for 10 min (`agy usage` is slow)
+  runs/          each stage launch's goal, log and error log: <slug>-<stage>-<n>.*
   coderabbit_history.json         CodeRabbit's reviews and refusals of the last 48 h, the evidence the
                                   review slots are planned from (written by a gather that saw something new)
 
@@ -98,6 +115,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import worktree_status as ws  # noqa: E402  (the shared gate; same directory)
 import fleet_ci as ci  # noqa: E402  (GitHub Actions and CodeRabbit, #1892)
+import fleet_stages as st  # noqa: E402  (the staged task loop, #2048)
 
 START_WORK_SKILL = Path(".claude/skills/start-work/SKILL.md")
 LAUNCH_SETTLE_SECONDS = 60
@@ -1321,7 +1339,10 @@ def format_status(payload: dict) -> str:
                                ("GPU", payload["gpu"], "GPU: none"),
                                ("CAPACITY", [capacity_line(payload["capacity"])] if "capacity" in payload else [], "CAPACITY: none"),
                                ("CI", (payload.get("ci") or {}).get("lines", []), "CI: nothing running"),
-                               ("CODERABBIT", (payload.get("coderabbit") or {}).get("lines", []), "CODERABBIT: none")):
+                               ("CODERABBIT", (payload.get("coderabbit") or {}).get("lines", []), "CODERABBIT: none"),
+                               ("STAGES", payload.get("stages") or [], "STAGES: none on the staged loop"),
+                               ("USAGE", st.usage_table([st.Meter(**m) for m in payload["usage"]]).splitlines()
+                                if payload.get("usage") else [], "USAGE: not gathered (--max-age)")):
         out.append(f"{title}:" if rows else empty)
         out.extend(f"  {line}" for line in rows)
     return "\n".join(out)
@@ -1495,6 +1516,9 @@ def cmd_status(args, base: str, repo: str) -> int:
     cur = attach_local(remote, base, ledger, prev, sessions())
     payload = status_payload(prev, cur, ledger, now, process_alive, ci.medians(ci_history(fdir, False).get("samples", {})))
     payload["events"] += expired  # why a claim ended: a crashed --pid run is not a normal release
+    if not args.max_age:  # the orchestrator's one call: the usage meters and the staged loop too
+        payload["usage"] = [vars(m) for m in gather_usage(fdir)]
+        payload["stages"] = stage_lines(cur, ledger)
     if not args.no_save:
         save(fdir / "snapshot.json", cur)
         record_session_ids(fdir, session_id_updates(cur, ledger))
@@ -1531,6 +1555,8 @@ def parse_launch_id(output: str) -> str | None:
 
 
 def cmd_launch(args, base: str, repo: str) -> int:
+    if getattr(args, "stage", None):
+        return cmd_launch_stage(args, base, repo)
     slug = args.slug
     trees = [t for t in ws.list_worktrees(base) if t.branch == f"feature/{slug}"]
     if not trees:
@@ -1579,25 +1605,9 @@ def cmd_launch(args, base: str, repo: str) -> int:
         print("dry run: would also ensure MCP approval and run:", " ".join(cmd[1:-1]), "'<goal>'")
         return 0
     print(ensure_mcp_approval(base, Path(tree.path)))
-
-    result = subprocess.run(cmd, cwd=tree.path, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    print(result.stdout.strip())
-    session_id = parse_launch_id(result.stdout)
-    if result.returncode != 0 or not session_id:
-        print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
-        return 1
-
-    state, uuid = "?", None
-    deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
-    while time.monotonic() < deadline:
-        time.sleep(5)
-        mine = [s for s in sessions() if ((s.get("id") or s.get("sessionId") or "").startswith(session_id)
-                                          and norm(s.get("cwd", "")) == norm(tree.path))]
-        state = session_status(mine[0]) if mine else "not listed"
-        uuid = uuid or (mine[0].get("sessionId") if mine else None)
-        if state in ("blocked", "busy") and uuid:
-            break
-    uuid = uuid or find_session_uuid(session_id, tree.path, CLAUDE_PROJECTS)
+    code, session_id, uuid, state = start_claude_bg(cmd, tree.path)
+    if code:
+        return code
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         ledger.setdefault("launches", {})[slug] = {
@@ -1607,6 +1617,32 @@ def cmd_launch(args, base: str, repo: str) -> int:
             ledger["launches"][slug]["session_uuid"] = uuid
         ledger.get("holds", {}).pop(slug, None)
         save(fdir / "ledger.json", ledger)
+    return report_bg_state(session_id, uuid, state)
+
+
+def start_claude_bg(cmd: list[str], cwd: str) -> tuple[int, str | None, str | None, str]:
+    """Run a `claude --bg` command and wait up to LAUNCH_SETTLE_SECONDS for its session to show up.
+    -> (exit code, short id, full UUID or None, state). A non-zero code means the launch failed."""
+    result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    print(result.stdout.strip())
+    session_id = parse_launch_id(result.stdout)
+    if result.returncode != 0 or not session_id:
+        print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
+        return 1, None, None, "?"
+    state, uuid = "?", None
+    deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
+    while time.monotonic() < deadline:
+        time.sleep(5)
+        mine = [s for s in sessions() if ((s.get("id") or s.get("sessionId") or "").startswith(session_id)
+                                          and norm(s.get("cwd", "")) == norm(cwd))]
+        state = session_status(mine[0]) if mine else "not listed"
+        uuid = uuid or (mine[0].get("sessionId") if mine else None)
+        if state in ("blocked", "busy") and uuid:
+            break
+    return 0, session_id, uuid or find_session_uuid(session_id, cwd, CLAUDE_PROJECTS), state
+
+
+def report_bg_state(session_id: str, uuid: str | None, state: str) -> int:
     print(f"session {session_id} state after launch: {state}; full id {uuid or 'NOT FOUND: `fleet.py resume` will look it up again'}")
     if state == "blocked":
         print(f"BLOCKED at startup: a dialog waits for a person. `claude attach {session_id}` to answer it.")
@@ -2435,6 +2471,445 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     return code
 
 
+# --- the staged task loop (#2048): launch per stage and provider, dispatch, usage, ledger -----
+
+USAGE_MAX_AGE = 600  # seconds a gathered usage.json is reused: `agy usage` takes several seconds
+CODEX_SESSIONS = Path.home() / ".codex" / "sessions"
+SCRIPT_CHECKOUT = Path(__file__).resolve().parents[2]  # the goals version with the script that launches them
+CLAUDE_USAGE = Path.home() / ".claude" / "usage-latest.json"
+
+
+def stage_exes() -> dict[str, str]:
+    """The three CLIs, each only if installed. A launch on a missing one is refused by name."""
+    return {k: v for k, v in {"claude": shutil.which("claude"), "codex": shutil.which("codex"),
+                              "agy": shutil.which("agy") or st.local_appdata_agy()}.items() if v}
+
+
+def read_state(worktree: str) -> dict | None:
+    path = Path(worktree) / st.STATE_FILE
+    return st.parse_state(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else None
+
+
+def newest_codex_lines(root: Path, files: int = 20) -> list[str]:
+    """The newest Codex session log that carries a rate_limits object, as lines (the newest few
+    files by mtime are read: a session that only started has none yet)."""
+    if not root.is_dir():
+        return []
+    for path in sorted(root.rglob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)[:files]:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if any(st.RATE_LIMITS.search(line) for line in lines):
+            return lines
+    return []
+
+
+def gather_usage(fdir: Path, max_age: int = USAGE_MAX_AGE, refresh: bool = False) -> list[st.Meter]:
+    """The three providers' meters, cached in usage.json for max_age seconds."""
+    cache = fdir / "usage.json"
+    if not refresh and cache.is_file() and time.time() - cache.stat().st_mtime < max_age:
+        try:
+            return [st.Meter(**m) for m in json.loads(cache.read_text(encoding="utf-8"))["meters"]]
+        except (ValueError, KeyError, TypeError):
+            pass
+    meters = [st.claude_meter(json.loads(CLAUDE_USAGE.read_text(encoding="utf-8")) if CLAUDE_USAGE.is_file() else None),
+              st.codex_meter(newest_codex_lines(CODEX_SESSIONS))]
+    agy = stage_exes().get("agy")
+    if not agy:
+        meters += [st.Meter(name, error="agy is not installed") for name in st.AGY_POOLS.values()]
+    else:
+        try:
+            out = subprocess.run([agy, "usage"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+            meters += st.agy_meters(out.stdout)
+        except subprocess.TimeoutExpired:
+            meters += [st.Meter(name, error="`agy usage` timed out") for name in st.AGY_POOLS.values()]
+    save(cache, {"at": now_iso(), "meters": [vars(m) for m in meters]})
+    return meters
+
+
+def weekly_snapshot(meters: list[st.Meter]) -> dict:
+    return {m.name: m.weekly for m in meters if not m.error}
+
+
+def run_alive(run: dict, live: list[dict]) -> bool:
+    """A Claude `--bg` stage is alive while its session is busy or blocked (an idle one has met its
+    goal); every other stage is a process, alive while its pid runs with the same start time."""
+    if run.get("session_id") and run.get("background"):
+        mine = [s for s in live if (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
+        return any(session_status(s) in ("busy", "blocked") for s in mine)
+    return bool(run.get("pid")) and process_alive(run["pid"], run.get("pid_start"))
+
+
+def stage_tokens(run: dict, worktree: str) -> str | None:
+    """What the stage spent: Claude in input-token equivalents (its transcript), Codex in tokens
+    (its session log). agy logs no usage: its quota meter is the measure."""
+    if run["provider"] == "claude" and run.get("session_uuid"):
+        want = project_dir_name(worktree).lower()
+        for d in (CLAUDE_PROJECTS.glob("*") if CLAUDE_PROJECTS.is_dir() else []):
+            path = d / f"{run['session_uuid']}.jsonl"
+            if d.name.lower() == want and path.is_file():
+                units = st.claude_units(path.read_text(encoding="utf-8", errors="replace").splitlines())
+                return f"{units / 1e6:.1f} M units"
+    if run["provider"] == "codex" and run.get("log"):
+        err = Path(run["log"] + ".err.log")
+        match = re.search(r"session id:\s*([0-9a-f-]{36})", err.read_text(encoding="utf-8", errors="replace")) if err.is_file() else None
+        found = sorted(CODEX_SESSIONS.rglob(f"*{match.group(1)}.jsonl")) if match and CODEX_SESSIONS.is_dir() else []
+        if found:
+            used = st.codex_tokens(found[-1].read_text(encoding="utf-8", errors="replace").splitlines())
+            if used:
+                return f"{used.get('input_tokens', 0) / 1e6:.1f}M in/{used.get('output_tokens', 0) / 1e6:.2f}M out"
+    return None
+
+
+def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths: dict[str, str]) -> list[str]:
+    """Close every stage run that is no longer alive: its end time, the meters after it, its tokens."""
+    lines = []
+    for slug, runs in ledger.get("stages", {}).items():
+        for run in runs:
+            if run.get("ended") or run_alive(run, live):
+                continue
+            run["ended"] = now_iso()
+            run["usage_after"] = weekly_snapshot(meters)
+            run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
+            lines.append(f"stage-ended {slug}: {run['stage']} on {run['provider']} ({run.get('model')})")
+    return lines
+
+
+def spawn_detached(cmd: st.LaunchCommand, cwd: str) -> int:
+    """Start a stage process that outlives this script (and the session that ran it)."""
+    flags = 0
+    if os.name == "nt":
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    files = [open(f, mode, encoding="utf-8") if f else None
+             for f, mode in ((cmd.stdin, "r"), (cmd.stdout, "w"), (cmd.stderr, "w"))]
+    try:
+        for extra in ((0x01000000,) if os.name == "nt" else ()) + (0,):  # CREATE_BREAKAWAY_FROM_JOB, if the job allows it
+            try:
+                proc = subprocess.Popen(cmd.argv, cwd=cwd, stdin=files[0] or subprocess.DEVNULL,
+                                        stdout=files[1] or subprocess.DEVNULL, stderr=files[2] or subprocess.DEVNULL,
+                                        creationflags=flags | extra, start_new_session=os.name != "nt", close_fds=True)
+                return proc.pid
+            except OSError:
+                if not extra:
+                    raise
+        raise RuntimeError("unreachable")
+    finally:
+        for f in files:
+            if f:
+                f.close()
+
+
+def handover_worker(worktree: str) -> tuple[str, str, str | None] | None:
+    path = Path(worktree) / "HANDOVER.md"
+    return st.handover_worker(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else None
+
+
+def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
+                   worktree: str = "") -> str | None:
+    """The provider a stage runs on: the caller's choice; for B another provider than A's (by
+    quota and installed CLI); otherwise A's provider: the recorded A run's, else HANDOVER.md's line,
+    else Claude."""
+    if wanted:
+        return wanted
+    worker = handover_worker(worktree) if worktree else None
+    a_provider = next((r["provider"] for r in reversed(runs) if r["stage"] == "A"), worker[0] if worker else "claude")
+    if stage != "B":
+        return a_provider
+    by_name = {m.name: m for m in meters}
+    usable = {p: p in exes and not (by_name.get(st.meter_for(p, None)) or st.Meter(p)).over() for p in st.PROVIDERS}
+    return st.review_provider(a_provider, usable)
+
+
+def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, provider: str, model: str | None,
+                 effort: str | None, events: list[str], event_text: str | None, meters: list[st.Meter],
+                 dry_run: bool) -> int:
+    """Start one stage session and record it in the ledger's `stages` list (the per-PR ledger)."""
+    exes = stage_exes()
+    if provider not in exes:
+        print(f"refused: the {provider} CLI is not installed (no {provider} on PATH)", file=sys.stderr)
+        return 1
+    handover = Path(worktree) / "HANDOVER.md"
+    try:
+        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort)
+        goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
+        goal = st.goal_text(goals, stage, provider, slug, event_text)
+    except (ValueError, OSError) as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    runs = ledger.get("stages", {}).get(slug, [])
+    runs_dir = fdir / "runs"
+    runs_dir.mkdir(exist_ok=True)
+    run_base = str(runs_dir / f"{slug}-{stage}-{st.next_run_index(runs, stage)}")
+    uuid = str(__import__("uuid").uuid4()) if provider == "claude" and stage == "B" else None
+    cmd = st.launch_command(provider, stage, slug, worktree, model, effort, goal, run_base, exes, uuid)
+    shown = [a if a != goal else "'<goal>'" for a in cmd.argv]
+    print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")
+    print("  " + " ".join(shown) + (f" < {cmd.stdin}" if cmd.stdin else "") + (f" > {cmd.stdout}" if cmd.stdout else ""))
+    if dry_run:
+        print("dry run: nothing started. Goal:\n" + goal)
+        return 0
+    Path(run_base + ".goal.txt").write_text(goal, encoding="utf-8")
+    run = {"stage": stage, "provider": provider, "model": model, "effort": effort, "events": events,
+           "started": now_iso(), "log": run_base, "meter": st.meter_for(provider, model),
+           "usage_before": weekly_snapshot(meters)}
+    if provider == "claude":
+        print(ensure_mcp_approval(base, Path(worktree)))
+    if cmd.background:
+        code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree)
+        if code:
+            return code
+        run.update(background=True, session_id=session_id, session_uuid=uuid)
+    else:
+        pid = spawn_detached(cmd, worktree)
+        run.update(pid=pid, pid_start=process_start(pid), session_uuid=uuid)
+        state = "started"
+        print(f"pid {pid}; log {run_base}.*")
+    with ledger_lock(fdir):
+        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+        ledger.setdefault("stages", {}).setdefault(slug, []).append(run)
+        save(fdir / "ledger.json", ledger)
+    return report_bg_state(run["session_id"], run.get("session_uuid"), state) if cmd.background else 0
+
+
+def cmd_launch_stage(args, base: str, repo: str) -> int:
+    trees = [t for t in ws.list_worktrees(base) if t.branch == f"feature/{args.slug}"]
+    if not trees:
+        print(f"refused: no worktree on feature/{args.slug}", file=sys.stderr)
+        return 1
+    tree = trees[0]
+    fdir = fleet_dir(base)
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    live = sessions()
+    runs = ledger.get("stages", {}).get(args.slug, [])
+    busy = [s.get("name") for s in live if norm(s.get("cwd", "")) == norm(tree.path) and session_status(s) in ("busy", "blocked")]
+    running = [r for r in runs if not r.get("ended") and run_alive(r, live)]
+    if busy or running:
+        print(f"refused: a session already runs there: {busy or [r['stage'] + ' ' + r['provider'] for r in running]}", file=sys.stderr)
+        return 1
+    if args.stage == "A":
+        ws.classify(tree, base, repo)
+        if tree.status != "incomplete-standby":
+            print(f"refused: stage A starts a standby worktree; {args.slug} is {tree.status}", file=sys.stderr)
+            return 1
+        hold = ledger.get("holds", {}).get(args.slug)
+        if hold and not args.ignore_hold and not hold_cleared(hold, {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"}):
+            print(f"refused: {args.slug} is held ({hold}). Pass --ignore-hold only on the user's word.", file=sys.stderr)
+            return 1
+    if args.stage == "D" and not args.event:
+        print("refused: a stage D launch needs --event TEXT (dispatch passes the one it saw)", file=sys.stderr)
+        return 1
+    meters = gather_usage(fdir)
+    provider = stage_provider(args.stage, runs, meters, stage_exes(), args.provider, tree.path)
+    if not provider:
+        print("refused: no provider other than stage A's is installed and under its quota line", file=sys.stderr)
+        return 1
+    key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{tree.head[:12]}"])
+    code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model, args.effort, key,
+                        args.event, meters, args.dry_run)
+    if code == 0 and args.stage == "A" and not args.dry_run:
+        with ledger_lock(fdir):
+            ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+            ledger.get("holds", {}).pop(args.slug, None)
+            save(fdir / "ledger.json", ledger)
+    return code
+
+
+def newest_coderabbit_review(repo: str, number: int) -> str | None:
+    times = coderabbit_reviews(repo, number)
+    return times[-1] if times else None
+
+
+def findings_ready(worktree: str, runs: list[dict]) -> bool:
+    """FINDINGS.md exists, is not empty and was written after the newest stage B launch."""
+    path = Path(worktree) / st.FINDINGS_FILE
+    b_runs = [r for r in runs if r["stage"] == "B"]
+    if not path.is_file() or path.stat().st_size == 0 or not b_runs:
+        return False
+    started = datetime.fromisoformat(b_runs[-1]["started"]).timestamp()
+    return path.stat().st_mtime >= started
+
+
+def dispatch(base: str, repo: str, apply: bool, max_age: int | None) -> tuple[list[st.Decision], list[str]]:
+    """One pass of the event dispatcher over every worktree on the staged loop."""
+    fdir = fleet_dir(base)
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    remote = gather_view(fdir, base, repo, ledger, None, max_age, deep=False)
+    live = sessions()
+    cur = attach_local(remote, base, ledger, None, live)
+    meters = gather_usage(fdir)
+    paths = {slug: rec["path"] for slug, rec in cur["worktrees"].items()}
+    with ledger_lock(fdir):
+        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+        log = finalize_runs(ledger, live, meters, paths)
+        if log:
+            save(fdir / "ledger.json", ledger)
+    by_name = {m.name: m for m in meters}
+    exes = stage_exes()
+    decisions = []
+    for slug, rec in sorted(cur["worktrees"].items()):
+        if rec.get("kind") != "feature":
+            continue
+        state = read_state(rec["path"])
+        runs = ledger.get("stages", {}).get(slug, [])
+        if not state and not runs:
+            continue  # not on the staged loop (no STATE.md, or a free-form one with no header)
+        pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
+        newest = None
+        if pr and state and state.get("next") in ("D", "done"):
+            try:
+                newest = newest_coderabbit_review(repo, rec["open_pr"])
+            except RuntimeError as err:
+                log.append(f"warning: CodeRabbit reviews of #{rec['open_pr']} unknown: {err}")
+        busy = (rec.get("session") or {}).get("status") in ("busy", "blocked")
+        held = slug in ledger.get("holds", {}) and slug not in cur.get("ready_to_launch", [])
+        gpu_holder = any(fleet_gpu_owner(h) == slug for h in holders(ledger.get("gpu") or empty_gpu()))
+        handled = {k for r in runs for k in r.get("events", [])}
+        decision = st.decide(slug, state, held=held, live=busy or any(not r.get("ended") for r in runs),
+                             findings_ready=findings_ready(rec["path"], runs), pr=pr, newest_review=newest,
+                             gpu_holder=gpu_holder, handled=handled)
+        if decision.action == "advance":
+            if apply:
+                path = Path(rec["path"]) / st.STATE_FILE
+                path.write_text(st.set_state(path.read_text(encoding="utf-8"), {"stage": "B", "status": "done", "next": "C"}),
+                                encoding="utf-8")
+            state = {**state, "stage": "B", "status": "done", "next": "C"}
+            decision = st.decide(slug, state, held=False, live=False, findings_ready=False, pr=pr, newest_review=newest,
+                                 gpu_holder=gpu_holder, handled=handled)
+        if decision.action == "launch":
+            provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"])
+            meter = by_name.get(st.meter_for(provider or "", None))
+            if not provider or (meter and meter.over()):
+                decision = st.Decision(slug, "wait", decision.stage, decision.events,
+                                       f"deferred: {provider or 'no other provider'} is over its quota line or not installed")
+            elif provider == "claude" and capacity(cur)["load"] + 1 > CAPACITY_CAP:
+                decision = st.Decision(slug, "wait", decision.stage, decision.events, "deferred: Claude capacity is full")
+            elif apply:
+                code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
+                                    decision.text if decision.stage == "D" else None, meters, dry_run=False)
+                if code not in (0, 2):
+                    decision = st.Decision(slug, "report", decision.stage, decision.events, f"launch failed (exit {code})")
+        decisions.append(decision)
+    return decisions, log
+
+
+def fleet_gpu_owner(entry: dict) -> str:
+    return entry.get("for") or entry.get("slug", "")
+
+
+def decision_line(d: st.Decision) -> str:
+    what = {"launch": f"LAUNCH {d.stage}", "advance": "ADVANCE B->C", "wait": "wait", "report": "NEEDS A LOOK"}[d.action]
+    return f"{d.slug}: {what}" + (f" - {d.text}" if d.text else "")
+
+
+def cmd_dispatch(args, base: str, repo: str) -> int:
+    decisions, log = dispatch(base, repo, args.apply, args.max_age)
+    for line in log:
+        print(line)
+    for d in decisions:
+        print(decision_line(d) if args.apply or d.action != "launch" else decision_line(d) + "  (dry: --apply starts it)")
+    if not decisions:
+        print("no worktree on the staged loop")
+    return 0
+
+
+def cmd_watch(args, base: str, repo: str) -> int:
+    """The watcher: dispatch --apply every --interval seconds, forever (or --once). A script waits
+    here so that no model waits on CI or CodeRabbit (#2048)."""
+    while True:
+        print(f"--- {datetime.now().astimezone().strftime('%a %H:%M:%S')}", flush=True)
+        try:
+            decisions, log = dispatch(base, repo, apply=True, max_age=args.max_age)
+            for line in log + [decision_line(d) for d in decisions if d.action != "wait" or d.text.startswith("deferred")]:
+                print(line, flush=True)
+        except Exception as err:  # noqa: BLE001  (one bad pass must not end the watcher)
+            print(f"dispatch failed: {type(err).__name__}: {err}", flush=True)
+        if args.once:
+            return 0
+        time.sleep(args.interval)
+
+
+def cmd_usage(args, base: str, repo: str) -> int:
+    meters = gather_usage(fleet_dir(base), refresh=args.refresh)
+    print(json.dumps([vars(m) for m in meters], indent=2) if args.json else st.usage_table(meters))
+    return 0
+
+
+def pr_size(repo: str, number: int) -> int:
+    data = run_json(["gh", "pr", "view", str(number), "--repo", repo, "--json", "additions,deletions"])
+    return (data or {}).get("additions", 0) + (data or {}).get("deletions", 0) if isinstance(data, dict) else 0
+
+
+def cmd_ledger(args, base: str, repo: str) -> int:
+    fdir = fleet_dir(base)
+    if args.rate:
+        with ledger_lock(fdir):
+            ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+            rating = ledger.setdefault("ratings", {}).setdefault(args.slug, {})
+            for item in args.rate:
+                who, _, value = item.partition("=")
+                rating[who] = value
+            save(fdir / "ledger.json", ledger)
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    slugs = [args.slug] if args.slug else sorted(ledger.get("stages", {}))
+    for slug in slugs:
+        runs = ledger.get("stages", {}).get(slug, [])
+        tree = worktree_for(base, slug)
+        state = read_state(tree.path) if tree else None
+        pr = (state or {}).get("pr")
+        print(f"{slug}" + (f"  PR #{pr}" if pr else ""))
+        for row in st.stage_rows(runs):
+            print("  " + row)
+        if pr and repo:
+            try:
+                rounds = len(coderabbit_reviews(repo, pr))
+                threads = len(pr_threads(repo, pr))
+                size = pr_size(repo, pr)
+                print(f"  CodeRabbit rounds {rounds}; review threads {threads}; changed lines {size}; "
+                      f"threads per 1k lines {st.review_density(threads, size)}")
+            except RuntimeError as err:
+                print(f"  PR numbers unknown: {err}")
+        rating = ledger.get("ratings", {}).get(slug)
+        if rating:
+            print("  rating: " + ", ".join(f"{k} {v}" for k, v in sorted(rating.items())))
+    return 0
+
+
+def cmd_state(args, base: str, repo: str) -> int:
+    tree = worktree_for(base, args.slug)
+    if not tree:
+        print(f"no worktree for {args.slug}", file=sys.stderr)
+        return 1
+    path = Path(tree.path) / st.STATE_FILE
+    if args.set:
+        values = dict(item.partition("=")[::2] for item in args.set)
+        if values.get("head") == "HEAD":
+            values["head"] = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
+        path.write_text(st.set_state(path.read_text(encoding="utf-8") if path.is_file() else "", values), encoding="utf-8")
+    state = read_state(tree.path)
+    if state is None:
+        print(f"{path}: none")
+        return 1
+    print("\n".join(f"{k}: {v}" for k, v in state.items()))
+    problems = st.state_problems(state)
+    for p in problems:
+        print(f"PROBLEM: {p}")
+    return 1 if problems else 0
+
+
+def stage_lines(cur: dict, ledger: dict) -> list[str]:
+    """STAGES: each worktree on the staged loop, its STATE.md header and its newest stage run."""
+    out = []
+    for slug, rec in sorted(cur["worktrees"].items()):
+        state = read_state(rec["path"]) if rec.get("kind") == "feature" else None
+        runs = ledger.get("stages", {}).get(slug, [])
+        if not state and not runs:
+            continue
+        head = f"stage {state.get('stage', '?')} {state.get('status', '?')}, next {state.get('next', '?')}" if state else "no STATE.md"
+        last = runs[-1] if runs else None
+        tail = f"; last run {last['stage']} on {last['provider']} {'ended ' + last['ended'] if last.get('ended') else 'running'}" if last else ""
+        out.append(f"{slug}: {head}{tail}")
+    return out
+
+
 def cmd_goal(args, base: str, repo: str) -> int:
     goal = extract_goal((Path(base) / START_WORK_SKILL).read_text(encoding="utf-8"))
     if not goal:
@@ -2467,10 +2942,31 @@ def main() -> int:
     p.add_argument("--no-save", action="store_true", help="do not replace the stored snapshot")
     p.add_argument("--max-age", type=int, metavar="SECONDS",
                    help="reuse the git/GitHub half of a view at most this old (the mod's refresh)")
-    p = sub.add_parser("launch")
+    p = sub.add_parser("launch", help="start a worker session: the whole loop, or with --stage one stage of the staged loop")
     p.add_argument("slug")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--ignore-hold", action="store_true")
+    p.add_argument("--stage", choices=st.STAGES, help="one stage of the staged loop (task-loop.md); without it, the whole loop")
+    p.add_argument("--provider", choices=st.PROVIDERS, help="default: A's provider; stage B another one than A's")
+    p.add_argument("--model", help="default: HANDOVER.md's line (Claude), Astra (Codex), Carbon/agy's Opus (agy)")
+    p.add_argument("--effort")
+    p.add_argument("--event", help="stage D: the event the session handles, in prose")
+    p = sub.add_parser("dispatch", help="the staged loop's event dispatcher: which stage each worktree needs next")
+    p.add_argument("--apply", action="store_true", help="launch them (the watcher's call); without it, only print")
+    p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
+    p = sub.add_parser("watch", help="dispatch --apply every --interval seconds: the script that waits instead of a model")
+    p.add_argument("--interval", type=int, default=300, metavar="SECONDS")
+    p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
+    p.add_argument("--once", action="store_true")
+    p = sub.add_parser("usage", help="the Claude, Codex and Antigravity quota meters in one table")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--refresh", action="store_true", help="ignore the 10-minute usage.json cache")
+    p = sub.add_parser("ledger", help="per-PR ledger: each stage's model, effort, hours, tokens and quota; CodeRabbit rounds")
+    p.add_argument("slug", nargs="?")
+    p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
+    p = sub.add_parser("state", help="print and check a worktree's STATE.md header; --set k=v updates it (head=HEAD resolves)")
+    p.add_argument("slug")
+    p.add_argument("--set", nargs="+", metavar="KEY=VALUE")
     p = sub.add_parser("hold")
     p.add_argument("slug")
     p.add_argument("--after-pr", type=int, nargs="+")
@@ -2581,7 +3077,8 @@ def main() -> int:
         repo = ""
     handler = {"status": cmd_status, "launch": cmd_launch, "hold": cmd_hold, "release": cmd_release, "goal": cmd_goal,
                "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume,
-               "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit}
+               "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit,
+               "dispatch": cmd_dispatch, "watch": cmd_watch, "usage": cmd_usage, "ledger": cmd_ledger, "state": cmd_state}
     return handler[args.cmd](args, base, repo)
 
 
