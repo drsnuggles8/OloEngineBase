@@ -25,6 +25,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/Scene/PrimitiveMesh.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
@@ -1299,6 +1300,16 @@ namespace OloEngine
                     RestoreImportedPose(saved, *original);
                 }
             }
+        }
+
+        // A primitive on an entity the authored scene does not have (one spawned
+        // at runtime) has no scene mesh to take: rebuild it from the primitive
+        // the save carries, as a scene file does. Without this it came back
+        // with no mesh and drew nothing (#1863).
+        for (auto [handle, id, mesh] : meshes.each())
+        {
+            if (!mesh.m_MeshSource && mesh.m_Primitive != MeshPrimitive::None && MeshImportPath(Entity{ handle, staging.get() }).empty())
+                mesh.m_MeshSource = SharedPrimitiveSource(mesh.m_Primitive);
         }
 
         // The component payloads carry mutable scalar state. Copy authored

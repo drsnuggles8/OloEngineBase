@@ -134,6 +134,26 @@ TEST_F(SaveGameIntegrationTest, ContinueRetainsTheLoadedGeometryForMatchingAutho
     EXPECT_NE(m_Scene->GetEntityByUUID(bulbID).GetComponent<MeshComponent>().m_MeshSource, sphere);
 }
 
+// A primitive on an entity the authored scene does not have (spawned at
+// runtime) comes back with its mesh: the restore rebuilds it from the primitive
+// the save carries, as a scene file does (#1863: it used to draw nothing).
+TEST_F(SaveGameIntegrationTest, ASpawnedPrimitiveComesBackWithItsMesh)
+{
+    auto spawned = m_Scene->CreateEntity("Spawned slope");
+    const UUID spawnedID = spawned.GetUUID();
+    spawned.AddComponent<MeshComponent>().m_Primitive = MeshPrimitive::Cube;
+    const auto payload = SaveGameSerializer::CaptureSceneState(*m_Scene);
+
+    Ref<Scene> loaded = Ref<Scene>::Create();
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, payload));
+    const auto restored = loaded->GetEntityByUUID(spawnedID);
+    ASSERT_TRUE(restored);
+    const auto& mesh = restored.GetComponent<MeshComponent>();
+    EXPECT_EQ(mesh.m_Primitive, MeshPrimitive::Cube);
+    ASSERT_TRUE(mesh.m_MeshSource);
+    EXPECT_FALSE(mesh.m_MeshSource->GetSubmeshes().IsEmpty());
+}
+
 TEST_F(SaveGameIntegrationTest, ContinuePreservesTheAuthoredMeshSourceHandle)
 {
     auto hull = m_Scene->CreateEntity("Boat Hull");

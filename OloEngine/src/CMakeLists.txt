@@ -1635,6 +1635,8 @@
 		"OloEngine/Scene/SceneLightmap.h"
 		"OloEngine/Scene/SceneLightmapGather.cpp"
 		"OloEngine/Scene/SceneLightmapGather.h"
+		"OloEngine/Scene/PrimitiveMesh.cpp"
+		"OloEngine/Scene/PrimitiveMesh.h"
 		"OloEngine/Scene/SceneSerializer.cpp"
 		"OloEngine/Scene/SceneSerializer.h"
 		"OloEngine/Scene/SceneBinaryFormat.h"
