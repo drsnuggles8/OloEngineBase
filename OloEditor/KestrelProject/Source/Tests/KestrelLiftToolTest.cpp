@@ -238,6 +238,7 @@ namespace Kestrel::Tests
             SCOPED_TRACE(type);
             const LL::Geometry geometry = GeometryFor(type);
             const auto built = Build(*m_Scene, Line(*m_Scene, type, { { x, 10.0f }, { x, 246.0f } }));
+            ASSERT_NE(built.Record, 0u) << "the build must succeed";
             const auto line = C::LiftLineOf(*m_Scene, built.Record);
             ASSERT_TRUE(line.has_value());
             ASSERT_GE(line->TowerCount(), 1u);
@@ -333,10 +334,12 @@ namespace Kestrel::Tests
     {
         StartSite(*m_Scene, false);
         const auto tBar = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 128, 20 }, { 128, 236 } }));
+        ASSERT_NE(tBar.Record, 0u) << "the build must succeed";
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 10, 60 }, { 246, 60 } }), LL::Refusal::Crossing,
                       "a crossing needs 3.0 m");
 
         const auto chair = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 10, 60 }, { 118, 60 }, { 246, 60 } }, 8.0f));
+        ASSERT_NE(chair.Record, 0u) << "the build must succeed";
         const auto upper = C::LiftLineOf(*m_Scene, chair.Record);
         const auto lower = C::LiftLineOf(*m_Scene, tBar.Record);
         ASSERT_TRUE(upper && lower);
@@ -372,6 +375,7 @@ namespace Kestrel::Tests
                                   2 * ContentInteger("kestrel.lift.t_bar", "CostPerTower"));
 
         const auto built = Build(*m_Scene, command);
+        ASSERT_NE(built.Record, 0u) << "the build must succeed";
         EXPECT_EQ(Cash(*m_Scene), opening - quote.Cost);
         EXPECT_EQ(C::QueryAvailability(*m_Scene, built.Record)->Status, C::Lifecycle::Red);
         EXPECT_EQ(LiftCause(*m_Scene, built.Segment), static_cast<u32>(Lifts::StopCause::UnderConstruction));
@@ -735,6 +739,48 @@ namespace Kestrel::Tests
         EXPECT_NEAR(result.Line.Supports[1].Height, 5.0, 1.0e-6);
     }
 
+    // A pin stands on its own sample, not on a cell crossing half a micrometre
+    // past it: with the spans exactly fitting the pin, the crossing's sample
+    // would make the first too long.
+    TEST(KestrelLiftLine, APinKeepsItsOwnSampleBesideACellCrossing)
+    {
+        const f32 pin = 3.0000007152557373f;
+        LL::Geometry chair = PlainChair();
+        chair.MaxSpan = static_cast<f64>(pin);
+        chair.MinSpan = 6.0 - static_cast<f64>(pin);
+        const LL::Breaks crossing = [](glm::dvec2, glm::dvec2, OloEngine::TArray<f64>& distances)
+        { distances.Add(3.0000012); };
+        const std::array<glm::vec2, 3> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, pin), glm::vec2(0.0f, 6.0f) };
+        const auto result = LL::Engineer(chair, points, 0.0, Flat, {}, crossing);
+        ASSERT_TRUE(result.Accepted()) << result.Reason;
+        ASSERT_EQ(result.Line.TowerCount(), 1u);
+        EXPECT_NEAR(result.Line.Supports[1].Distance, static_cast<f64>(pin), 1.0e-12);
+    }
+
+    // Tower heights are offered only where they stay inside the type's limits
+    // once stored: a 5.0000003 m tower is 5.0000005 m in f32, above a 5.0000003 m
+    // tallest, so a line that needs a tower is refused; a hair more room builds it.
+    TEST(KestrelLiftLine, TowerHeightsStayInTheirLimitsAsStored)
+    {
+        LL::Geometry chair = PlainChair();
+        chair.MinSpan = 10.0;
+        chair.MaxSpan = 10.0;
+        chair.StationRopeHeight = 5.0;
+        chair.MinTowerHeight = 5.0000003;
+        chair.MaxTowerHeight = 5.0000003;
+        chair.MinClearance = 1.0;
+        const std::array<glm::vec2, 2> points{ glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 20.0f) };
+        const auto refused = LL::Engineer(chair, points, 0.0, Flat, {});
+        EXPECT_EQ(refused.Kind, LL::Refusal::Clearance) << refused.Reason;
+        EXPECT_NE(refused.Reason.find("station to station"), std::string::npos) << refused.Reason;
+        chair.MaxTowerHeight = 5.000001;
+        const auto built = LL::Engineer(chair, points, 0.0, Flat, {});
+        ASSERT_TRUE(built.Accepted()) << built.Reason;
+        ASSERT_EQ(built.Line.TowerCount(), 1u);
+        EXPECT_LE(built.Line.Supports[1].Height, chair.MaxTowerHeight);
+        EXPECT_GE(built.Line.Supports[1].Height, chair.MinTowerHeight);
+    }
+
     // Span lengths are checked as stored: a diagonal 1.41421356 m line rounds to
     // 1.41421354 m in f32, below a 1.41421355 m shortest span.
     TEST(KestrelLiftLine, SpanLengthsAreCheckedAsStored)
@@ -813,6 +859,7 @@ namespace Kestrel::Tests
     {
         auto& site = StartSite(*m_Scene, false);
         const auto built = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60, 20 }, { 60, 220 } }));
+        ASSERT_NE(built.Record, 0u) << "the build must succeed";
         Apply(*m_Scene, C::kTest, C::ObjectCommand{ built.Record });
         AdvanceTo(*m_Scene, site.TestDurationSeconds);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ built.Record });
@@ -837,6 +884,7 @@ namespace Kestrel::Tests
         Apply(*m_Scene, N::kRemove, N::Removal{ first.Segment, N::ElementKind::Segment });
         ASSERT_NE(Lifts::FindLift(*Lifts::Find(*m_Scene), first.Segment), nullptr) << "the operated lift stays";
         const auto second = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 160, 20 }, { 160, 220 } }));
+        ASSERT_NE(second.Record, 0u) << "the build must succeed";
         EXPECT_GT(second.Segment, first.Segment);
         EXPECT_NE(Lifts::FindLift(*Lifts::Find(*m_Scene), second.Segment), nullptr);
     }
@@ -848,6 +896,7 @@ namespace Kestrel::Tests
     {
         auto& site = StartSite(*m_Scene, false);
         const auto built = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 60.25f, 20.5f }, { 60.25f, 220.5f } }));
+        ASSERT_NE(built.Record, 0u) << "the build must succeed";
         const auto* network = N::Find(*m_Scene);
         ASSERT_NE(network, nullptr);
         const N::Node& bottom = network->GetNodes().at(built.Bottom);
@@ -878,6 +927,7 @@ namespace Kestrel::Tests
 
         // A second lift takes the next free IDs; a refused one adds nothing.
         const auto second = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 160, 20 }, { 160, 220 } }));
+        ASSERT_NE(second.Record, 0u) << "the build must succeed";
         EXPECT_EQ(second.Bottom, built.Top + 1);
         EXPECT_EQ(second.Segment, built.Segment + 1);
         const auto nodes = network->GetNodes().size();
@@ -892,6 +942,7 @@ namespace Kestrel::Tests
     {
         StartSite(*m_Scene, true);
         const auto built = Build(*m_Scene, Line(*m_Scene, "kestrel.lift.single_chair", { { 40, 10 }, { 40, 246 } }, 2.0f));
+        ASSERT_NE(built.Record, 0u) << "the build must succeed";
         const auto before = C::LiftLineOf(*m_Scene, built.Record);
         ASSERT_TRUE(before.has_value());
         const auto digest = StateDigest::Compute(*m_Scene);

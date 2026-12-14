@@ -515,11 +515,18 @@ namespace Kestrel::LiftLine
             return Refuse(Refusal::Shape, std::format("Pinned towers and stations stand at least {:.0f} m apart.", geometry.MinSpan));
         for (const f64 along : pinned)
         {
+            // The sample at the pin's own distance; the nearest one within a
+            // micrometre only if the profile merged it with a cell crossing there.
             i32 sample = -1;
+            f64 closest = 1.0e-6;
             for (i32 k = 1; k < last; ++k)
             {
-                if (std::abs(samples[k].Distance - along) < 1.0e-6)
+                const f64 apart = std::abs(samples[k].Distance - along);
+                if (apart < closest)
+                {
+                    closest = apart;
                     sample = k;
+                }
             }
             if (sample < 0)
                 return Refuse(Refusal::Shape, "A pinned tower could not be placed where it was put.");
@@ -535,7 +542,20 @@ namespace Kestrel::LiftLine
         // A line that needs no tower is not refused for a margin it cannot use.
         const f64 lowest = geometry.MinTowerHeight + margin;
         const f64 tallest = std::min(geometry.MaxTowerHeight, geometry.MaxClearance);
-        const auto steps = tallest >= lowest ? static_cast<i32>(std::floor((tallest - lowest) / kTowerHeightStep + kEpsilon)) : -1;
+        // As stored (f32), each height must still lie between the lowest and the
+        // tallest: the search's heights start at `base` and run `steps` steps up,
+        // every one of them inside the limits once rounded.
+        f64 base = lowest;
+        auto steps = tallest >= lowest ? static_cast<i32>(std::floor((tallest - lowest) / kTowerHeightStep + kEpsilon)) : -1;
+        const auto storedAt = [&](i32 step)
+        { return Stored(base + kTowerHeightStep * static_cast<f64>(step)); };
+        i32 skipped = 0;
+        while (skipped <= steps && storedAt(skipped) < lowest - kEpsilon)
+            ++skipped;
+        base = lowest + kTowerHeightStep * static_cast<f64>(skipped);
+        steps -= skipped;
+        while (steps >= 0 && storedAt(steps) > tallest + kEpsilon)
+            --steps;
 
         // A depth-first search over the supports: from each support the farthest
         // workable next one first (the greedy layout is the first path tried),
@@ -761,11 +781,18 @@ namespace Kestrel::LiftLine
                                                          geometry.MaxSpan));
             const SpanCheck& nearest = deepest.Check;
             if (nearest.NoTower)
-                return Refuse(Refusal::Clearance, margin > 0.0 ? std::format("A {}'s towers stand at most {:.1f} m tall: they cannot be raised {:.1f} m.",
-                                                                             name, tallest, margin)
-                                                               : std::format("A {}'s towers stand at most {:.1f} m tall, below its shortest tower of {:.1f} m: "
-                                                                             "it can run only from station to station.",
-                                                                             name, tallest, lowest));
+            {
+                if (margin > 0.0 && geometry.MinTowerHeight <= tallest)
+                    return Refuse(Refusal::Clearance, std::format("A {}'s towers stand at most {:.1f} m tall: they cannot be raised {:.1f} m.", name,
+                                                                  tallest, margin));
+                if (tallest < lowest)
+                    return Refuse(Refusal::Clearance, std::format("A {}'s towers stand at most {:.1f} m tall, below its shortest tower of {:.1f} m: "
+                                                                  "it can run only from station to station.",
+                                                                  name, tallest, lowest));
+                return Refuse(Refusal::Clearance, std::format("No {} tower height between {:.7g} m and {:.7g} m can be stored within those limits: "
+                                                              "it can run only from station to station.",
+                                                              name, lowest, tallest));
+            }
             if (nearest.Fail == Refusal::Gradient)
                 return Refuse(Refusal::Gradient, std::format("The rope would climb {:.0f} % from {:.0f} m along the line; a {} takes at most {:.0f} %.",
                                                              Percent(nearest.Value), nearest.At, name, Percent(geometry.MaxGradient)));
@@ -799,7 +826,7 @@ namespace Kestrel::LiftLine
             Geometry highOnly = lowOnly;
             highOnly.MinClearance = -std::numeric_limits<f64>::infinity();
             highOnly.MaxClearance = geometry.MaxClearance;
-            const f64 tallestTower = lowest + kTowerHeightStep * static_cast<f64>(std::max(steps, 0));
+            const f64 tallestTower = base + kTowerHeightStep * static_cast<f64>(std::max(steps, 0));
             std::unordered_set<u64> dead;
             const auto supportAt = [&](i32 i, f64 tower)
             {
@@ -839,7 +866,7 @@ namespace Kestrel::LiftLine
                     // The samples-only check: monotone in the towers' heights.
                     SpanCheck check = CheckSpan(lowOnly, samples, intervals, current, start, j, supportAt(j, tallestTower), work, false, true);
                     if (check.Fail == Refusal::None)
-                        check = CheckSpan(highOnly, samples, intervals, current, supportAt(current, lowest), j, supportAt(j, lowest), work, false, true);
+                        check = CheckSpan(highOnly, samples, intervals, current, supportAt(current, base), j, supportAt(j, base), work, false, true);
                     reachExhausted = work > kSearchWork;
                     if (check.Fail != Refusal::None)
                     {
@@ -858,7 +885,7 @@ namespace Kestrel::LiftLine
                 return explain(reachDeepest, reachExhausted);
         }
 
-        Search search{ geometry, samples, intervals, standable, pinnedSamples, last, lowest, steps, work };
+        Search search{ geometry, samples, intervals, standable, pinnedSamples, last, base, steps, work };
         const Support first{ 0.0, Stored(samples[0].Height), Stored(geometry.StationRopeHeight), false };
         search.Path.Add(first);
         search.PathSamples.Add(0);
