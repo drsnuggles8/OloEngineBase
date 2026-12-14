@@ -204,43 +204,55 @@ namespace Kestrel
         private bool Press(KeyCode key) =>
             Pressed(ref m_Held[(int)key], Input.IsKeyDown(key), Input.IsKeyJustPressed(key));
 
-        internal static string AppendName(string current, string typed)
+        internal static string ApplyNameInput(string current, string input, out char finish)
         {
-            // 32 UTF-16 units fit the 127-byte UTF-8 field, including when
-            // every character takes three bytes. Never split a surrogate pair.
-            if (string.IsNullOrEmpty(typed))
+            finish = '\0';
+            if (string.IsNullOrEmpty(input))
                 return current;
             var text = new StringBuilder(current);
-            for (int i = 0; i < typed.Length && text.Length < 32; ++i)
+            // Keep processing edits at the length limit: a later Backspace
+            // in the same tick can make space again.
+            for (int i = 0; i < input.Length; ++i)
             {
-                if (char.IsSurrogatePair(typed, i))
+                char next = input[i];
+                if (next == '\r' || next == '\u001b')
                 {
-                    if (text.Length == 31)
-                        break;
-                    text.Append(typed[i]).Append(typed[++i]);
+                    finish = next;
+                    break;
                 }
-                else if (!char.IsControl(typed[i]) && !char.IsSurrogate(typed[i]))
-                    text.Append(typed[i]);
+                if (next == '\b')
+                {
+                    if (text.Length > 0)
+                        text.Length -= char.IsLowSurrogate(text[text.Length - 1]) ? 2 : 1;
+                    continue;
+                }
+                // 32 UTF-16 units fit the 127-byte UTF-8 field. Neither
+                // insertion nor deletion may split a surrogate pair.
+                if (char.IsSurrogatePair(input, i))
+                {
+                    if (text.Length <= 30)
+                        text.Append(next).Append(input[i + 1]);
+                    ++i;
+                }
+                else if (text.Length < 32 && !char.IsControl(next) && !char.IsSurrogate(next))
+                    text.Append(next);
             }
             return text.ToString();
         }
 
         private void EditName()
         {
-            m_Input = AppendName(m_Input, Input.GetTypedText());
-            if (Press(KeyCode.Escape))
+            m_Input = ApplyNameInput(m_Input, Input.GetTypedText(), out char finish);
+            if (finish == '\u001b')
                 m_Input = null;
-            else if (Press(KeyCode.Enter))
+            else if (finish == '\r')
             {
+                // Do not also build from this Enter if it is still held.
+                m_Held[(int)KeyCode.Enter] = true;
                 if (!string.IsNullOrWhiteSpace(m_Input))
                     m_Name = m_Input.Trim();
                 m_Age = RefreshTicks;
                 m_Input = null;
-            }
-            else if (Press(KeyCode.Backspace) && m_Input.Length > 0)
-            {
-                int units = char.IsLowSurrogate(m_Input[m_Input.Length - 1]) ? 2 : 1;
-                m_Input = m_Input.Substring(0, m_Input.Length - units);
             }
         }
 

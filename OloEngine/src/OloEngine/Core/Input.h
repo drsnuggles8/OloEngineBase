@@ -58,8 +58,9 @@ namespace OloEngine
         // can't be reconstructed from IsKeyPressed. UI text fields consume this.
         static const std::vector<u32>& GetTypedCharacters();
 
-        // Same ordered Unicode events for fixed-step consumers. All scripts
-        // see the same text through the end of the tick, even across frames.
+        // Ordered Unicode events for fixed-step consumers, including Backspace,
+        // Enter and Escape at their position among typed characters. All scripts
+        // see the same events through the end of the tick, even across frames.
         [[nodiscard]] static std::span<const u32> TypedSinceScriptTick()
         {
             return { s_ScriptText.data(), s_ScriptTextLength };
@@ -87,6 +88,31 @@ namespace OloEngine
         static void Update();
 
       private:
+        static void AppendScriptText(u32 codepoint)
+        {
+            if (s_ScriptTextLength < s_ScriptText.size())
+                s_ScriptText[s_ScriptTextLength++] = codepoint;
+        }
+
+        static void AppendEditingKey(KeyCode key)
+        {
+            switch (key)
+            {
+                case Key::Backspace:
+                    AppendScriptText('\b');
+                    break;
+                case Key::Enter:
+                case Key::KPEnter:
+                    AppendScriptText('\r');
+                    break;
+                case Key::Escape:
+                    AppendScriptText(0x1B);
+                    break;
+                default:
+                    break;
+            }
+        }
+
         // Edit-only sessions may run indefinitely without a script tick.
         static inline std::array<u32, 1024> s_ScriptText{};
         static inline sizet s_ScriptTextLength = 0;

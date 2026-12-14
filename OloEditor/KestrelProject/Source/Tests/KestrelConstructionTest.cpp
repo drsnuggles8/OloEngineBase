@@ -1071,6 +1071,11 @@ namespace Kestrel::Tests
         Input::OnCharTyped('a');
         Input::OnCharTyped('a');
         Input::OnCharTyped(0xE9);
+        Input::OnKeyAction(Key::Backspace, true);
+        Input::OnKeyAction(Key::Backspace, false);
+        Input::OnCharTyped('B');
+        Input::OnKeyAction(Key::Enter, true);
+        Input::OnKeyAction(Key::Enter, false);
         run("CheckTrailText");
         Input::EndScriptTick();
         Input::Update();

@@ -340,3 +340,28 @@ TEST_F(SyntheticInputTest, TextRetainsInputOrderAndDuplicatesUntilTheScriptTickE
     EXPECT_TRUE(Input::TypedSinceScriptTick().empty());
     Input::Update();
 }
+
+TEST_F(SyntheticInputTest, EditingKeysAndTextStayInCallbackOrderBetweenTicks)
+{
+    Input::EndScriptTick();
+    Input::OnKeyAction(Key::Backspace, true);
+    Input::OnKeyAction(Key::Backspace, false);
+    Input::OnCharTyped('B');
+    Input::Update();
+    Input::OnCharTyped('B');
+    Input::OnKeyAction(Key::Backspace, true);
+    Input::OnKeyAction(Key::KPEnter, true);
+    Input::OnKeyAction(Key::Escape, true);
+    const auto text = Input::TypedSinceScriptTick();
+    ASSERT_EQ(text.size(), 6u);
+    EXPECT_EQ(text[0], 8u);
+    EXPECT_EQ(text[1], static_cast<u32>('B'));
+    EXPECT_EQ(text[2], static_cast<u32>('B'));
+    EXPECT_EQ(text[3], 8u);
+    EXPECT_EQ(text[4], 13u);
+    EXPECT_EQ(text[5], 27u);
+    Input::EndScriptTick();
+    EXPECT_TRUE(Input::TypedSinceScriptTick().empty());
+    Input::Update();
+    Input::Update();
+}

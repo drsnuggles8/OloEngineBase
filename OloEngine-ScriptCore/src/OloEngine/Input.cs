@@ -45,7 +45,8 @@ namespace OloEngine
 		}
 
 		/// <summary>Ordered text entered since the last script tick, including
-		/// repeats and the active keyboard layout. Up to 1024 codepoints.</summary>
+		/// repeats and the active keyboard layout. Backspace, Enter and Escape
+		/// appear as U+0008, U+000D and U+001B in order. Up to 1024 codepoints.</summary>
 		public static string GetTypedText() => InternalCalls.Input_GetTypedText() ?? string.Empty;
 
 		public static Vector2 GetMousePosition()

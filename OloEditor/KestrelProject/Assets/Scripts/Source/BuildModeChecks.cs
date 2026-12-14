@@ -48,9 +48,14 @@ namespace Kestrel
 
         private static void CheckTrail()
         {
-            Require(TrailTool.AppendName("B", "aa\u00df") == "Baa\u00df", "preserve order, duplicates and the keyboard layout");
+            Require(TrailTool.ApplyNameInput("B", "aa\u00df", out _) == "Baa\u00df", "preserve order, duplicates and the keyboard layout");
             string almost = new string('a', 31);
-            Require(TrailTool.AppendName(almost, "\U0001F3BF") == almost, "a full name does not split a surrogate pair");
+            Require(TrailTool.ApplyNameInput(almost, "\U0001F3BF", out _) == almost, "a full name does not split a surrogate pair");
+            Require(TrailTool.ApplyNameInput("A", "\bB", out _) == "B" && TrailTool.ApplyNameInput("A", "B\b", out _) == "A",
+                    "a backspace stays in order with the next typed character");
+            Require(TrailTool.ApplyNameInput("A", "\U0001F3BF\bB\rC", out char finish) == "AB" && finish == '\r',
+                    "a backspace deletes a whole character and Enter ends this edit");
+            Require(TrailTool.ApplyNameInput(almost + "x", "y\bz", out _) == almost + "z", "a full name still accepts edits");
             int button = 2;
             Require(!ButtonClick.Advance(ref button, 1, false) && !ButtonClick.Advance(ref button, 1, true),
                     "a speed-button release during naming cannot fire afterwards");
@@ -336,7 +341,10 @@ namespace Kestrel
         // The module test calls these with an active scene and the real content.
         public static void CheckTrailText()
         {
-            Require(Input.GetTypedText() == "baa\u00e9", "ordered native character events cross the managed binding once");
+            string input = Input.GetTypedText();
+            Require(input == "baa\u00e9\bB\r", "ordered native character and editing events cross the managed binding once");
+            Require(TrailTool.ApplyNameInput("", input, out char finish) == "baaB" && finish == '\r',
+                    "the managed field consumes the events in order");
         }
 
         public static void SubmitTrail()
