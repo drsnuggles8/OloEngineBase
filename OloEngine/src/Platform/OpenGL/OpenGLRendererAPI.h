@@ -189,6 +189,7 @@ namespace OloEngine
         void DistrustUniformBufferOccupancy() override;
         void BindStorageBuffer(u32 bindingPoint, u32 bufferID);
         void BindStorageBuffer(u32 bindingPoint, RHI::ResourceHandle buffer) override;
+        [[nodiscard]] bool BindTransientStorage(u32 bindingPoint, const void* data, u32 size) override;
         void BindShaderProgram(u32 programID);
         void BindShaderProgram(RHI::ResourceHandle program) override;
         void BindVertexArrayRaw(u32 vaoID);
@@ -363,6 +364,25 @@ namespace OloEngine
         }
 
       private:
+        // A page is sealed after its last draw and can only be reused after
+        // the GPU passes that fence. Owned by this GL context, across views.
+        struct InstanceStream
+        {
+            static constexpr u32 PageBytes = 1024u * 1024u;
+            static constexpr u32 Pages = 3;
+            RHI::ResourceHandle Buffer{};
+            u8* Mapping = nullptr;
+            std::array<GLsync, Pages> Fences{};
+            u32 Alignment = 0;
+            u32 Page = 0;
+            u32 Cursor = 0;
+            bool Disabled = false;
+        } m_InstanceStream;
+
+        [[nodiscard]] bool CreateInstanceStream();
+        [[nodiscard]] bool AdvanceInstanceStream();
+        void ReleaseInstanceStream();
+
         // Per-attachment colour write masks, mirrored from glColorMaski so a
         // colour clear can lift them (glClear obeys the colour mask exactly as
         // it obeys the depth/stencil write masks the Clear* paths already

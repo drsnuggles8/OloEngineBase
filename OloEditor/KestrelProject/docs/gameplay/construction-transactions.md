@@ -40,7 +40,7 @@ replacement and demolition are the same for every kind.
 | kind | definition | footprint | price | effect |
 |---|---|---|---|---|
 | building | `Building` | the definition's `Size` as a rectangle around one anchor point | `Cost` | none |
-| lift | `LiftType` | a corridor along a line of 2 to 16 points | `BaseCost` + `CostPerMetre` × metres of line | none |
+| lift | `LiftType` | a corridor along a straight line from its bottom station to its top station, with any pinned towers on it (2 to 16 points) | `BaseCost` + `CostPerMetre` × metres of line (station to station on the ground) + `CostPerTower` × towers | none; the line's engineered supports ([lift tool](lift-tool.md)) |
 | trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` × metres of centre line | none |
 | grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` × cubic metres moved (cut plus fill) | a terrain delta |
 | clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` × square metres cleared | a forest delta |
@@ -62,9 +62,9 @@ X/Z coordinates, as authored.
 
 ### What may share ground
 
-Two present records of these kinds may not overlap: building with building, lift or trail; lift with lift (lift
-crossings wait for the conservative clearance check of [AUD-23](construction.md#aud-23), #1741); grade with grade;
-clear with clear. A trail may pass under a lift and join another trail. Footprints that only touch do not overlap;
+Two present records of these kinds may not overlap: building with building, lift or trail; grade with grade;
+clear with clear. Two lifts may cross where the conservative 3D clearance check of [AUD-23](construction.md#aud-23)
+passes ([lift tool](lift-tool.md#crossings-aud-23)); every lift-kind placement is engineered and checked by it. A trail may pass under a lift and join another trail. Footprints that only touch do not overlap;
 the test is exact geometry, not a bounding box.
 
 A record whose footprint lies on a present grade or clear **relies on it**: the placement must name that grade as
@@ -72,15 +72,16 @@ its `TerrainSource` and that clear as its `ForestSource`, exactly, or it is refu
 lies on graded ground: the placement must name that grading."). A footprint on two gradings, or in two clearings,
 is refused. The preview quote says which records the footprint lies on, and the build tools send them. `Support`
 names any older present record the new one relies on. A grading may not move the ground under a present record it does not rely on,
-nor anywhere under a record a lift runs on: the lift runs as the line it registered, and the towers of #1741 will
-stand along that line, so the conservative rule is to remove the lift before grading under it.
+nor anywhere under a record a lift runs on: the lift runs as the line it registered, and its towers stand along that
+line, so the conservative rule is to remove the lift before grading under it.
 
 ## Commands
 
 | command | payload | what it does |
 |---|---|---|
-| `Kestrel.PlaceConstruction` | `PlacementCommand` (192 bytes): stable definition handle, kind, up to 16 points, half width, target height (grade), the quoted cost, and the support, terrain and forest sources it relies on | quotes against the definition and the current ground, reserves rights, land and footprint, writes its terrain or forest delta, capitalizes the cost and adds a red record |
-| `Kestrel.ModifyConstruction` | `PlacementCommand` with `Object` set | a paid replacement of an opened record of the same kind: retires the old asset at the recovery rate and places the new design as a new asset |
+| `Kestrel.PlaceConstruction` | `PlacementCommand` (192 bytes): stable definition handle, kind, up to 16 points, half width, target height (a grade's; a lift's tower raise), the quoted cost, and the support, terrain and forest sources it relies on | quotes against the definition and the current ground, reserves rights, land and footprint, writes its terrain or forest delta, capitalizes the cost and adds a red record |
+| `Kestrel.BuildLift` | a lift-kind `PlacementCommand` | the [lift tool](lift-tool.md#the-command)'s: places the lift-kind record as `Kestrel.PlaceConstruction` does, adds its stations and segment to the piste network and registers the operated lift, all or nothing |
+| `Kestrel.ModifyConstruction` | `PlacementCommand` with `Object` set | a paid replacement of an opened record of the same kind: retires the old asset at the recovery rate and places the new design as a new asset. Refused for a lift-kind record a registered lift runs on, or that a lift segment of the piste network follows |
 | `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening only: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack |
 | `Kestrel.RedoConstruction` | `ObjectCommand` (0 = top of the redo stack) | re-places an undone record, re-quoted and revalidated as a new placement (its deltas quoted again) |
 | `Kestrel.TestConstruction` | `ObjectCommand` | red to yellow; posts the test expense and starts the test timer |
@@ -179,15 +180,17 @@ Anything that runs on a construction binds to its record ID and reads `QueryAvai
 - `Kestrel.ConstructionHistory`: `Undo` (the undo stack's depth), `Undoable` and `Redo`.
 - `Kestrel.ConstructionSite`: the ledger book the site pays from.
 
-C# reads a building's placement preview through `Construction_GetPlacementQuote`, which runs the same validation as
-the command with a preview terrain read and returns the grading and clearing the footprint lies on; C++ callers use
-`QuotePlacement` for any kind. Only buildings are drawn yet: lifts, trails, grading and clearing get theirs with
-#1741, #1742 and #1855.
+C# reads a building's placement preview through `Construction_GetPlacementQuote` and a lift's through
+`Construction_GetLiftQuote` ([lift tool](lift-tool.md)), each running the same validation as the command with a
+preview terrain read and returning the grading and clearing the footprint lies on; C++ callers use `QuotePlacement`
+for any kind, which reports the current price rather than refusing a stale one, and for a lift the engineered line
+and the kind of any refusal. Buildings are drawn as boxes and lifts as stand-in stations, towers and rope (#1744
+draws the models); trails, grading and clearing get theirs with #1742 and #1855.
 
 ## State, saves and the digest
 
 The site, its records with their footprints and deltas, the undo and redo stacks and the pinned terrain
-fingerprint are authoritative state: saved in the module's save block (version 5; any other version is refused,
+fingerprint are authoritative state: saved in the module's save block (version 6, which added a lift's engineered supports; any other version is refused,
 [D-6](time-and-history.md#d-6)) and digested as the `Kestrel.Construction` section of the
 [state digest](../validation/deterministic-core.md#the-state-digest). The ledger saves and digests the asset-id
 allocator. Published views and the building meshes are derived and excluded.

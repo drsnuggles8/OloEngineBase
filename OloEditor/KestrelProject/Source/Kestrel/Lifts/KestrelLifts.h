@@ -66,6 +66,10 @@ namespace Kestrel::Lifts
     inline constexpr std::string_view kSatisfyStaffingCommand = "Kestrel.Test.SatisfyLiftStaffing";
     inline constexpr std::string_view kSetDemandCommand = "Kestrel.Test.SetLiftDemand";
 
+    // The most lifts a world operates, and the longest lift.
+    inline constexpr u32 kMaxLifts = 4'096;
+    inline constexpr u32 kMaxLengthMetres = 20'000;
+
     // The longest queue a lift keeps: a rider who would join a full queue is
     // turned away (and counted), so no world can grow a save its loader refuses.
     inline constexpr u32 kMaxQueue = 1u << 20;

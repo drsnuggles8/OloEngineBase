@@ -339,7 +339,7 @@ glad_add_library(glad STATIC REPRODUCIBLE API gl:core=4.6 LOCATION ${CMAKE_CURRE
 
 FetchContent_Declare(stb_image
 	GIT_REPOSITORY https://github.com/nothings/stb.git
-	GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799  # master @ 2026-06-05
+	GIT_TAG 21866938dc8288aec83f31bb02e655a0d3847cd7  # master @ 2026-06-05
 	GIT_SHALLOW FALSE)
 FetchContent_MakeAvailable(stb_image)
 add_library(stb_image INTERFACE)
@@ -352,7 +352,7 @@ target_include_directories(stb_image INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/stb_
 
 CPMAddPackage(NAME imgui
 	GITHUB_REPOSITORY ocornut/imgui
-	GIT_TAG 5635ee045a44345c42ab906d341018a3123568a6  # docking @ 2026-06-05
+	GIT_TAG 8e37352da450748cb038ea9f80b5d320be070ac2  # docking @ 2026-06-05
 	GIT_SHALLOW FALSE
 	DOWNLOAD_ONLY YES)
 if(imgui_ADDED)

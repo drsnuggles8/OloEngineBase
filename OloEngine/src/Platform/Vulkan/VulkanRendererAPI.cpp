@@ -6,6 +6,7 @@
 
 #if OLO_WITH_VULKAN
 
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
 #include "OloEngine/Renderer/RHI/RHIResources.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
@@ -2613,6 +2614,9 @@ namespace OloEngine
     {
         // Called immediately after a vkCmdDraw*: the shader is still bound, and
         // reaching here is the only thing that means "this draw issued".
+        // The profiler stages worker increments until recording joins. Count
+        // one API call even for a multi-draw, exactly as the GL backend does.
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
         const auto* shader = VulkanShader::GetCurrentlyBound();
         CensusDraw(shader != nullptr ? shader->GetName() : std::string{ "<no shader bound>" }, true);
     }

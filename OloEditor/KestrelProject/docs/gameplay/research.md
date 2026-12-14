@@ -43,7 +43,7 @@ clock's, never a wall clock). In this order:
 
 A definition with `RequiresTech` is **available** when every node it names is unlocked. Construction
 refuses a building that is not, with the missing node and why ("Needs research: Ski school has not been
-researched yet."). Lifts are not placeable yet (#1741); the lift tool reads the same availability.
+researched yet."). The [lift tool](lift-tool.md) offers only the lift types research has made available, and construction refuses the others the same way.
 
 ## The command
 

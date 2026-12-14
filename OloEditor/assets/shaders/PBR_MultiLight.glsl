@@ -55,6 +55,7 @@ layout(location = 3) in vec2 a_TexCoord2;
 
 // Model UBO (binding 3)
 #include "include/InstanceBlock_Vertex.glsl"
+#include "include/FarFieldLOD.glsl"
 
 // Output to fragment shader
 layout(location = 0) out vec3 v_WorldPos;
@@ -75,6 +76,7 @@ invariant gl_Position;
 
 void main()
 {
+    int instanceIndex = oloRigidInstanceIndex(instances[0].CrowdPose, gl_InstanceIndex, gl_VertexIndex);
 #ifdef OLO_PULLED_VERTEX
     int vertBase = gl_VertexIndex * 8;
     vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);
@@ -91,19 +93,19 @@ void main()
     // for a mesh whose UV2 stream was actually built, so this branch is both
     // necessary (skips the unsafe read) and sufficient (never skips a safe one).
     vec2 a_TexCoord2 = vec2(0.0);
-    if (instances[gl_InstanceIndex].LightmapScaleOffset.x > 0.0)
+    if (instances[instanceIndex].LightmapScaleOffset.x > 0.0)
     {
         a_TexCoord2 = b_LightmapUV.v[gl_VertexIndex];
     }
 #endif
-    OLO_INSTANCE_FORWARD();
-    v_WorldPos = vec3(instances[gl_InstanceIndex].Transform * vec4(a_Position, 1.0));
-    v_Normal = mat3(instances[gl_InstanceIndex].Normal) * a_Normal;
+    v_InstanceIndex = instanceIndex;
+    v_WorldPos = vec3(instances[instanceIndex].Transform * vec4(a_Position, 1.0));
+    v_Normal = mat3(instances[instanceIndex].Normal) * a_Normal;
     v_TexCoord = a_TexCoord;
     v_TexCoord2 = a_TexCoord2;
 
     vec4 clipCurr = u_ViewProjection * vec4(v_WorldPos, 1.0);
-    vec4 prevWorldPos = instances[gl_InstanceIndex].PrevTransform * vec4(a_Position, 1.0);
+    vec4 prevWorldPos = instances[instanceIndex].PrevTransform * vec4(a_Position, 1.0);
     vec4 clipPrev = u_PrevViewProjection * prevWorldPos;
 
     v_ClipPosCurr = clipCurr;

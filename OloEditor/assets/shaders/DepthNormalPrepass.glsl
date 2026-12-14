@@ -30,6 +30,7 @@ layout(location = 2) in vec2 a_TexCoord;
 
 #include "include/CameraCommon.glsl"
 #include "include/InstanceBlock_Vertex.glsl"
+#include "include/FarFieldLOD.glsl"
 
 layout(location = 0) out vec3 v_WorldPos;
 layout(location = 1) out vec3 v_Normal;
@@ -43,17 +44,18 @@ invariant gl_Position;
 
 void main()
 {
+    int instanceIndex = oloRigidInstanceIndex(instances[0].CrowdPose, gl_InstanceIndex, gl_VertexIndex);
 #ifdef OLO_PULLED_VERTEX
     int vertBase = gl_VertexIndex * 8;
     vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);
     vec3 a_Normal = vec3(b_Vertices.v[vertBase + 3], b_Vertices.v[vertBase + 4], b_Vertices.v[vertBase + 5]);
     vec2 a_TexCoord = vec2(b_Vertices.v[vertBase + 6], b_Vertices.v[vertBase + 7]);
 #endif
-    OLO_INSTANCE_FORWARD();
+    v_InstanceIndex = instanceIndex;
     // The colour pass's exact association: world position first, then
     // view-projection — the colour pass re-tests this depth at GL_LEQUAL.
-    v_WorldPos = vec3(instances[gl_InstanceIndex].Transform * vec4(a_Position, 1.0));
-    v_Normal = mat3(instances[gl_InstanceIndex].Normal) * a_Normal;
+    v_WorldPos = vec3(instances[instanceIndex].Transform * vec4(a_Position, 1.0));
+    v_Normal = mat3(instances[instanceIndex].Normal) * a_Normal;
     v_TexCoord = a_TexCoord;
     gl_Position = u_ViewProjection * vec4(v_WorldPos, 1.0);
 }

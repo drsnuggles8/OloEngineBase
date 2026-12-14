@@ -6,7 +6,8 @@ disruption is toggleable), [AUD-21](guests-and-networks.md#aud-21) (scale eviden
 work), [G-17](guests-and-networks.md#g-17) (camera, rendering and speed never change it) and the
 construction lifecycle of [construction transactions](construction-transactions.md#lifecycle). Every
 number in the lift content is a placeholder tunable; nothing here is human-playtested. Wind holds,
-breakdowns and repair are #1864's; [guests](guests.md) are #1745's; staff are #1750's; lift construction is #1741's.
+breakdowns and repair are #1864's; [guests](guests.md) are #1745's; staff are #1750's; lift construction is the
+[lift tool](lift-tool.md)'s (#1741).
 
 **A lift is a machine with a queue at its bottom station: carriers pass the loading point at a fixed
 interval, each offers its seats to the front of the queue, and a rider takes a seat when its skill's
@@ -98,8 +99,9 @@ view), is logged once and retried every tick.
 | `Kestrel.Test.SatisfyLiftStaffing` | 1 or 0 | test-only staffing policy |
 | `Kestrel.Test.SetLiftDemand` | lift, riders an hour, beginner and intermediate percent | the test rider source |
 
-The lift tool (#1741) issues `Kestrel.RegisterLift` once it has built the line and the construction
-object. Until then a test or fixture binds the lift to a placed building as its station.
+The [lift tool](lift-tool.md)'s `Kestrel.BuildLift` (#1741) registers the lift in the same command that
+builds its construction record and its stations and segment in the network. A test or fixture may still
+place the record, bind its own network line and register the lift with these commands.
 
 ## State views
 
