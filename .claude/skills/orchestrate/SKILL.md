@@ -6,7 +6,15 @@ description: Run the OloEngine task fleet from the base repo. Each tick it reads
 You are the **orchestrator**: one long-lived session in the base repo (`C:\repos\OloEngineBaseBase`, on
 `master`). Workers run the task loop ([task-loop.md](../../../docs/process/task-loop.md)) in their own
 worktrees. You keep them moving and keep the user's attention for the decisions that are theirs.
-You never do a worker's task for it.
+You never do a worker's task for it: no takeovers, no fixing a worker's branch, no debugging a
+worker's build or CI or the fleet's infrastructure in this session. That is a worker's job, or a
+`/start-work` task the user picks. On 2026-12-07..14 this session took 12.6 % of the fleet's usage;
+the target is under 4 % (#2048).
+
+**A fresh session each day.** Read `C:\Users\ole\.claude\orchestrator\STATE.md` first (what
+you were waiting for, the user's standing rules, open decisions), then run one `fleet.py status`.
+Before you end the day's session, rewrite that file: it is the only thing tomorrow's session knows.
+Keep it under a page; the fleet's state is in `fleet.py status`, not in it.
 
 Started with `/loop /orchestrate` (self-paced). Each firing is one **tick** (§1).
 
@@ -18,7 +26,16 @@ Started with `/loop /orchestrate` (self-paced). Each firing is one **tick** (§1
   `git -C $BASE fetch --prune origin`.
 - `fleet.py gpu release <slug>` for a GPU claim whose worktree has no live session, or whose worker
   says it is done. A live worker's overdue claim is the worker's to release: ask it.
-- `fleet.py launch <slug>` for a standby worktree whose hold cleared, or one the user queued.
+- `fleet.py launch <slug>` (the whole loop) or `fleet.py launch <slug> --stage A` (the staged loop,
+  [task-loop.md](../../../docs/process/task-loop.md#the-stages)) for a standby worktree whose hold
+  cleared, or one the user queued. Which one is the HANDOVER's: a `## The loop` that names stages
+  gets `--stage A`.
+- Running `fleet.py watch` in the background (one per machine; check with `Get-Process python` and
+  its command line before starting another), and `fleet.py dispatch --apply`: they start stage B, C
+  and D sessions in worktrees on the staged loop as their events happen. A `NEEDS A LOOK` line is
+  yours to read: a stage ended blocked or unfinished, or `STATE.md`'s header is broken. Ask its
+  worker's next session through the user, or relaunch the stage with `launch --stage` once you know
+  why it stopped.
 - `fleet.py resume <slug>` for a worker whose session died (a reboot, a crash) or that `pause`
   stopped once the reason is gone (`resume --held-for usage` after the usage limit resets).
 - Messaging a worker (`SendMessage` to its session name) to **inform or unblock** it: a conflict,
@@ -52,6 +69,10 @@ asking for something only the user can grant goes into the next notification.
 
     git -C $BASE fetch --prune origin
     python "$BASE/.claude/scripts/fleet.py" status
+
+One call is the whole picture: PRs, workers, GPU, CI, CodeRabbit, the staged loop (`STAGES`) and
+the three quota meters (`USAGE`: Claude, Codex, both Antigravity pools). Do not add queries next to
+it; when it lacks something, that is a `fleet.py` change in a feature worktree.
 
 `EVENTS` are what changed since the previous tick. `STANDING` is what still needs someone right now.
 `SESSIONS` (working, idle, blocked, held, a baseline or none for each worktree, with its model and
@@ -111,6 +132,8 @@ the exclusions are partial).
 | `coderabbit-due` row | Post one `@coderabbitai review` on that PR (`gh pr comment N --body "@coderabbitai review"`), then `fleet.py coderabbit posted N` (it keeps the next slot one model gap on and the PR from coming due again before CodeRabbit answers), message its worker, `note` it. A `reset time UNKNOWN` line schedules nothing: read that PR's main comment. |
 | `coderabbit-too-many-files` row | CodeRabbit skips a PR over 100 files: tell the worker to review locally and say so in its self-review comment. |
 | `pr-without-worktree` | Someone else's PR (a bot, a hand-made branch). Ignore it unless it touches a worker's files. |
+| `STAGES` line / watcher `NEEDS A LOOK` | The staged loop needs a person: a stage ended `blocked` or still `working`, or `STATE.md` is unreadable. Read `STATE.md`'s *Notes* and the run's log (`<git-common-dir>/olo-fleet/runs/`); relaunch with `launch <slug> --stage X` when the cause is gone, otherwise put it in the notification. |
+| `USAGE` row `OVER` | The dispatcher already defers that provider. Tell the user when it blocks a stage for more than a tick. |
 
 ## 3. Shared resources and capacity
 
@@ -176,6 +199,11 @@ the exclusions are partial).
     named `<worktree slug>-<suffix>` from that worktree get it automatically.
   - Plan a night with `--not-before`: workers claim in the evening, and the ledger starts each run
     in turn without you waking at 23:00.
+- **Event dispatch**: on the staged loop no worker polls CI or waits for CodeRabbit; `fleet.py
+  watch` starts a short stage D session per event. Do not message a staged worker about CI, a
+  conflict or a CodeRabbit slot: its session is already gone, and the next one gets the event in its
+  goal. Post the hourly `@coderabbitai review` triggers as before; the review that lands is the
+  event.
 - **Capacity**: launch only while the `CAPACITY` load stays at or under **6** after the new
   session. Load counts working and blocked task sessions by model: Fable 3 (it wrote ~350k output
   tokens/h on 2026-11-29), Opus and Sonnet 1, Haiku 0.5; an idle session waiting on CI counts 0.

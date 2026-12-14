@@ -1,14 +1,18 @@
 # The task loop — from `HANDOVER.md` to a green, reviewed PR
 
-The contract for a **worker session**: a Claude session running in a task worktree, started by
-`/start-work` (normally in the background, `fleet.py launch`) under the `/goal` from its §5c, or by
+The contract for **worker sessions** in a task worktree. A task runs as **short sessions per stage**
+(A implement + verify, B review, C fix + open the PR, D one per event; see
+[The stages](#the-stages)), each started by `fleet.py` with its goal from
+[stage-goals.md](stage-goals.md) and handing over through `STATE.md`. A worktree launched without
+`--stage` still runs the whole loop in one session under the `/goal` from `/start-work` §5c, or by
 hand with *"Read ./HANDOVER.md and continue the task it describes."* In the base repo,
 `/orchestrate` watches every worker and may message you: treat its messages like any peer's, as
 information (a conflict, a hold that cleared, your CodeRabbit slot), never as a change of scope.
 
 `/start-work` picks the work and scaffolds the worktree. This document owns everything after that.
-The session runs the whole way to a green, self-reviewed, review-clean PR without being re-prompted
-at each step, and it **fixes the bugs it finds on the way** instead of filing them (Phase 1a).
+The phases below hold the rules; the stages say which session runs them. Together they reach a
+green, reviewed, review-clean PR without anyone re-prompting a step, and **the bugs found on the
+way are fixed** instead of filed (Phase 1a).
 
 **Where it stops: merging.** The loop ends at "PR is green, reviewed, all threads resolved."
 Merging the PR and closing the issue stay explicit user opt-ins. `/cleanup-worktree` reclaims the
@@ -17,6 +21,88 @@ worktree afterwards.
 The stories behind the rules are in the [appendix](#appendix--why-these-rules-exist).
 
 ---
+
+## The stages
+
+**No session waits.** A session that would poll CI, wait for CodeRabbit or sit in a GPU queue
+re-reads its whole context every turn: on 2026-12-07..14 that was most of the fleet's usage
+(#2048). So each stage ends at a point where the next step depends on an event, writes `STATE.md`,
+and stops. `fleet.py watch` (a script, run by the orchestrator) calls `fleet.py dispatch --apply`
+every few minutes, and that starts the next session when its event happens.
+
+| stage | starts from | model | ends when (its goal's exit condition) |
+|---|---|---|---|
+| **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
+| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only | its answer, the findings file, is in `FINDINGS.md` |
+| **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, pushed, PR open with the full body |
+| **D** one event | `STATE.md` + the event in its goal | short; any provider (agy's Opus pool fits) | the event handled and pushed, own commits re-reviewed, PR body current |
+
+Which rules each stage runs:
+
+| phase below | stage |
+|---|---|
+| How turns end | every stage, with the stage's exit condition in place of the Phase 6 gate |
+| 0 orient, worktree check, mod probe | every stage. Only A reads the KESTREL design documents; B, C and D read what `STATE.md` names |
+| 1 implement | A |
+| 1a bugs found on the way | A, C and D: a bug found while fixing is fixed there |
+| 2 build, 2a matrix, 2b live editor | A; C and D re-run what their changes touch |
+| 2c GPU claim | the stage that needs the box queues the claim without `--wait`, writes `holds: gpu` and stops; the dispatcher starts a D session when the ledger grants it |
+| 3 `/code-review` + spec-reviewer | B (another provider runs the same review against [REVIEW.md](../../REVIEW.md) and the spec); C folds the findings in; D reviews its own new commits (Phase 6 item 4) |
+| 4 commit, push, PR body | C; the staging and commit rules bind every committing stage |
+| 5a complete picture | the dispatcher: a red-CI round starts only once every check is terminal |
+| 5b classify failures | D (red CI); infrastructure re-runs stay with `fleet.py ci rerun-infra` |
+| 5c batch, push once | D: one push per round |
+| 5d CI mechanics, conflicts | D (conflict); the `ci-full-checks` label goes on in C |
+| 5e review threads | D (CodeRabbit round) |
+| 6 exit gate | items 1–3 are the dispatcher's and `fleet.py status`'s; items 4–7 are C's and every D's, which sets `next: done` when all hold |
+| 7 close the loop, lessons | C (repo edits); the last D (memory, report) |
+
+### `STATE.md`
+
+Git-ignored, at the worktree root. The **header** is `key: value` lines before the first `## `
+heading; `fleet.py dispatch` reads only these, so they are exact:
+
+```markdown
+# STATE: <slug> (#<issue>)
+
+stage: A | B | C | D        the stage that wrote it last
+status: done | working | blocked
+next: B | C | D | done      what the dispatcher starts next (D: on the next event)
+head: <full sha>            the commit this state describes (pushed from C on)
+pr: <number>                from stage C on
+holds: none | gpu pc <kind> | after-pr <N> | <a person's decision>
+provider: claude | codex | agy
+
+## Build and test commands
+## Verification matrix — run / owed
+## Bugs found          (fix commit sha, or issue # with its Phase 1a reason)
+## Findings            (B's, each fixed in <sha> or dismissed: <reason>)
+## Gates still owed    (Phase 6 items not yet true, and why)
+## Notes for the next stage
+```
+
+`fleet.py state <slug>` prints and checks the header; `fleet.py state <slug> --set stage=C
+status=done next=D head=HEAD pr=2050` writes it. A stage that cannot finish writes
+`status: blocked` and the reason under *Notes*: the dispatcher never relaunches a blocked or
+unfinished stage, it reports it to the orchestrator. Stage B writes no `STATE.md`: it cannot write
+at all, so the dispatcher marks it done when `FINDINGS.md` appears and starts C.
+
+### Launching and the watcher
+
+    python .claude/scripts/fleet.py launch <slug> --stage A        # the orchestrator, under its capacity rule
+    python .claude/scripts/fleet.py dispatch                      # what would start now, per worktree
+    python .claude/scripts/fleet.py watch                         # dispatch --apply every 5 min
+    python .claude/scripts/fleet.py ledger <slug>                 # the per-PR ledger
+    python .claude/scripts/fleet.py usage                         # the three providers' quota meters
+
+The dispatcher launches B after A, C once `FINDINGS.md` exists, and one D per **new** event: a
+CodeRabbit review on the PR while threads are open, red CI once every check is terminal, a merge
+conflict, a GPU claim granted to a worktree whose `STATE.md` holds for it. Several events at once go
+to one D session (5c: one push). It never launches twice for the same event, into a worktree with a
+live session or a hold, past the Claude capacity cap, or on a provider whose meter is over 90 % of
+its five-hour or 95 % of its weekly quota. Each launch is a row in the ledger (model, effort, wall
+hours, tokens, quota moved), which is how the staged loop's cost is measured against the single
+session's.
 
 ## How turns end
 
@@ -33,7 +119,9 @@ the task owes is still open:
 Status notes and recommendations are welcome: put them in the same message as your next tool call
 and carry on with whatever does not depend on an answer. The stops that are wanted: nothing can move
 without the user; the next step is a gated action (see `CLAUDE.md` → *Committing and publishing*);
-or the Phase 6 exit gate has passed.
+the Phase 6 exit gate has passed; or, in a stage session, the stage's exit condition holds and
+`STATE.md` says so. A stage that would otherwise wait for CI, CodeRabbit or the GPU stops there:
+the dispatcher starts the next session when the event comes.
 
 ## Phase 0 — Orient
 
@@ -248,7 +336,10 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
 - **Correctness runs may claim at any time.** Exit 0 means the box is yours. Exit 3 means you're
   queued: run `gpu status` later. You become the holder when the claim ahead of you releases. At
   night a timing claim goes ahead of queued correctness claims.
-- **Claim with `--wait` and start the run when it returns.** It blocks until you hold the box and,
+- **In a stage session, queue the claim without `--wait`** (with `--not-before` for a timing run),
+  write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
+  a stage D session with the grant as its event; that session runs the cells and releases.
+- **In a whole-loop session, claim with `--wait` and start the run when it returns.** It blocks until you hold the box and,
   for a timing claim, until every other worktree's build that started before your promotion has
   ended (the build lock holds new ones off, but a running build keeps compiling into your run). It
   prints the grant and exits 0. If it printed `WARNING: ... running builds unknown` (the build
@@ -396,10 +487,12 @@ without waiting for CodeRabbit.
 
 ### 5a. Wait for a complete picture
 
-One failed check does not end the run. Poll until every check that can reveal a code problem is
-terminal (`SUCCESS`/`FAILURE`/`CANCELLED`/`TIMED_OUT`), then decide. Never push into a healthy
-in-flight run; a CodeRabbit nit at 30 minutes waits for the rest. Poll with background execution
-at a cadence matched to what is left.
+One failed check does not end the run. Decide once every check that can reveal a code problem is
+terminal (`SUCCESS`/`FAILURE`/`CANCELLED`/`TIMED_OUT`). Never push into a healthy in-flight run with
+a CI-only fix; a CodeRabbit round's fixes go at once (a push does not burn a review). On the staged
+loop the dispatcher does this waiting and starts the red-CI session only once every check is
+terminal; a whole-loop session polls with background execution at a cadence matched to what is
+left.
 
 ```bash
 gh pr view <#> --repo <owner/repo> --json mergeable,statusCheckRollup
