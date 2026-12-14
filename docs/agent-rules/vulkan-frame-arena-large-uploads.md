@@ -19,9 +19,14 @@ the request. Even small writes must succeed after a large upload.
 
 ## A smaller world
 
-Bound the Vulkan instance upload and every GPU reader by one past the highest live slot. Keep
-interior tombstones and the CPU generation and retirement history. Counting live records alone
-would truncate a live entry above a hole.
+Within a world, bound the Vulkan instance upload and every GPU reader by one past the highest
+live slot. Keep interior tombstones and the CPU generation and retirement history. Counting live
+records alone would truncate a live entry above a hole.
+
+At checkpoint commit, switch Vulkan extraction to the incoming registry's owner token. A new
+owner publishes a fresh instance table with generations above the old table's and retires the old
+backing through deferred reclaim. This matters when even a single new object would otherwise
+receive an index after the entire retired crowd. Leave the token alone on failed validation.
 
 Quick Load replaces the registry inside the same scene. In #2041 the GPU Scene CPU table retired
 the missing crowd owners but retained their slots. Every unrelated edit republished all those dead
@@ -30,6 +35,7 @@ and upload bytes with a moving non-crowd object after restore. A static frame ca
 
 ## Regression checks
 
+- `CrowdRestore.OnlyACommittedVulkanRestoreReplacesTheExtractionOwner` checks the commit boundary.
 - `CrowdUploadEvidence.QuickLoadRetiresTheMovingCrowd` runs the runtime renderer with 20,000
   moving members and restores the empty checkpoint. Run in both test processes.
 - `VulkanPassSuite.InterleavedInstanceBufferUploadsKeepCommandOrderAcrossDraws` checks both

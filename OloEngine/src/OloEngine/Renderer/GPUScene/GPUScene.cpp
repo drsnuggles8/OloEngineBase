@@ -142,6 +142,7 @@ namespace OloEngine
             Ref<StorageBuffer> m_Buffer;
             u32 m_BufferCapacity = 0;
             u32 m_LiveEnd = 0;
+            u32 m_InitialGeneration = 1;
 
             // Vulkan publishes a fresh instance buffer per edit. Its bounds
             // must include holes below live indices, but never the trailing
@@ -227,8 +228,37 @@ namespace OloEngine
                 }
                 const auto index = static_cast<u32>(m_Slots.size());
                 m_Slots.emplace_back();
+                m_Slots.back().m_Generation = m_InitialGeneration;
                 m_Records.emplace_back();
                 return index;
+            }
+
+            // A different world can introduce entirely new keys. Appending
+            // them after the old slots would pin the entire dead prefix in
+            // every subsequent Vulkan version (#2041). Retire the TABLE as
+            // one unit instead. The old VkBuffer stays alive through deferred
+            // reclaim and no buffered frame sees a recycled physical slot.
+            void BeginNewInstanceTable()
+            {
+                if (!m_Buffer || m_Slots.empty())
+                    return;
+
+                // Start above every previously issued generation, including
+                // indices the new world will only grow back into later. On
+                // saturation keep the usual never-reuse rule in ResetLive.
+                u32 highest = m_InitialGeneration;
+                for (const auto& slot : m_Slots)
+                    highest = std::max(highest, slot.m_Generation);
+                if (!AdvanceGeneration(highest))
+                    return;
+
+                RecordTable next;
+                next.m_InitialGeneration = highest;
+                next.m_Binding = m_Binding;
+                // Hold the previous version until Upload publishes the new
+                // one. Capacity zero forces replacement even for an empty save.
+                next.m_Buffer = std::move(m_Buffer);
+                *this = std::move(next);
             }
 
             // The in-place incompatible edit: the key keeps its slot and the
@@ -374,7 +404,7 @@ namespace OloEngine
                 if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
                 {
                     const u32 required = PublishedCount();
-                    if (ranges.Num() == 0 && required <= m_BufferCapacity)
+                    if (ranges.IsEmpty() && m_BufferCapacity != 0 && required <= m_BufferCapacity)
                         return 0;
 
                     // Replacement storage is never grown in place. Keeping
@@ -647,6 +677,8 @@ namespace OloEngine
         OLO_CORE_ASSERT(!impl.m_Extracting, "GPUScene::BeginExtraction called twice before EndExtraction");
         if (impl.m_HasOwner && impl.m_OwnerToken != ownerToken)
         {
+            if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
+                impl.m_Instances.BeginNewInstanceTable();
             Reset();
         }
 

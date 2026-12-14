@@ -99,7 +99,7 @@ namespace OloEngine
         // thread only, after the frame fence (or device idle in tests).
         void BeginFrame(u32 frameSlot);
 
-        // Bump-allocate from the current slot. Alignment must be a power of
+        // Bump-allocate from the current slot. Offset alignment must be a power of
         // two; 16 is std430-safe for any root struct the model produces.
         // A nonempty request returns a usable range or throws. Thread-safe.
         [[nodiscard]] VulkanFrameArenaAllocation Allocate(u64 sizeBytes, u64 alignment = 16,

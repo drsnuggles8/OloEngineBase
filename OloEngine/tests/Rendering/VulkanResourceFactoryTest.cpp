@@ -478,6 +478,25 @@ TEST_F(VulkanResourceFactory, GPUScenePublishesDistinctPersistentVersionsAcrossF
     secondBuffer->GetData(&secondAfter, sizeof(secondAfter));
     EXPECT_FLOAT_EQ(firstAfter.CurrentTransform.Row0.w, 0.25f);
     EXPECT_FLOAT_EQ(secondAfter.CurrentTransform.Row0.w, 0.75f);
+
+    // A replacement world owns a new physical table. Its first slot can
+    // have the same number without validating a handle from the old world.
+    const auto oldHandle = scene.FindInstance(instanceKey);
+    ASSERT_TRUE(oldHandle.IsValid());
+    scene.BeginExtraction(2, {});
+    scene.ExtractGeometry(geometryKey, geometry);
+    scene.ExtractInstance(instanceKey, {});
+    (void)scene.EndExtraction();
+    scene.Upload();
+    const auto newHandle = scene.FindInstance(instanceKey);
+    EXPECT_EQ(newHandle.m_Index, oldHandle.m_Index);
+    EXPECT_TRUE(scene.IsInstanceHandleLive(newHandle));
+    EXPECT_FALSE(scene.IsInstanceHandleLive(oldHandle));
+    auto replacement = captureBuffer();
+    ASSERT_TRUE(replacement);
+    EXPECT_NE(replacement->GetDeviceAddress(), secondBuffer->GetDeviceAddress());
+    ASSERT_TRUE(secondBuffer->GetData(&secondAfter, sizeof(secondAfter)));
+    EXPECT_FLOAT_EQ(secondAfter.CurrentTransform.Row0.w, 0.75f);
 }
 
 TEST_F(VulkanResourceFactory, GPUSceneRetainsOldVersionUntilDelayedComputeReadCompletes)
@@ -721,6 +740,15 @@ TEST_F(VulkanResourceFactory, FrameArenaAdjacentSlotSurvivesDelayedReadAndFenceG
     EXPECT_NE(next.Buffer, large.Buffer);
     std::memcpy(static_cast<u8*>(next.Cpu) + bytes - sizeof(secondValue), &secondValue, sizeof(secondValue));
     arena.FlushWrite(next, bytes);
+    auto currentReadback = StorageBuffer::Create(sizeof(u32), 0, StorageBufferUsage::DynamicCopy);
+    ASSERT_TRUE(currentReadback);
+    const VkBufferCopy currentCopy{ next.Offset + bytes - sizeof(secondValue), 0, sizeof(secondValue) };
+    ASSERT_TRUE(VulkanOneShot::Submit("read adjacent frame upload", [&](VkCommandBuffer current)
+                                      { vkCmdCopyBuffer(current, next.Buffer, static_cast<VulkanStorageBuffer*>(currentReadback.Raw())->GetVkBuffer(),
+                                                        1, &currentCopy); }));
+    u32 published = 0;
+    ASSERT_TRUE(currentReadback->GetData(&published, sizeof(published)));
+    ASSERT_EQ(published, secondValue);
     EXPECT_NE(arena.GetSlotBuffer(0), arena.GetSlotBuffer(1));
     VkSemaphoreSignalInfo signal{ VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
     signal.semaphore = gate;

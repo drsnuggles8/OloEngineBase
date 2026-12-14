@@ -1867,6 +1867,7 @@ add_executable(OloEngine-Tests
 		Functional/AnimationPhysics/FluidCouplingTest.cpp
 		Functional/AnimationPhysics/AnimationKeepsTickingUnderPhysicsLoadTest.cpp
 		Functional/SaveGame/SceneRoundTripAfterTickTest.cpp
+		Functional/SaveGame/CrowdRestoreTest.cpp
 		Functional/Networking/PhysicsTransformReplicationTest.cpp
 		Functional/Networking/ServerAuthoritativeLoopTest.cpp
 		Functional/Networking/InterpolatedComponentsSmoothOnRemoteClientTest.cpp

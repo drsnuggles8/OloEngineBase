@@ -44,8 +44,10 @@
 //     its last generation on the tombstone, so a consumer tests the record's
 //     Active flag as well as the generation it holds.
 //   * An owner-token change (scene reload, backend switch) resets every kind
-//     at once: every live slot is tombstoned and retired, every texture heap
-//     offset is dropped with the record, and the next extraction re-resolves.
+//     at once. Live slots are tombstoned and retired, or for a GPU-backed
+//     Vulkan instance table the entire version retires and a new table
+//     starts above all prior generations (#2041). Every texture heap offset
+//     is dropped with the record, and the next extraction re-resolves.
 //
 // Parity with GLSL is pinned twice: the static_assert blocks below (mechanism
 // A) and the SPIRV-Cross reflection test over include/GPUScene.glsl

@@ -81,7 +81,7 @@ namespace OloEngine::Tests
             return true;
         }
 
-        static constexpr u64 Marker = 101;
+        u64 Marker = 101;
         static constexpr u64 Owner = 202;
         static constexpr u32 Members = 20'000;
 
@@ -190,6 +190,9 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
                                            { ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(scene, empty)); }));
         ASSERT_FALSE(scene.TryGetEntityWithUUID(UUID(Owner)));
+        // Independently created saves give the same visible object a new
+        // owner. It must not be appended beyond the retiring crowd forever.
+        Marker = 303;
         addMarker();
         Tick(0.0f);
         for (u32 frame = 1; frame <= GPUSceneAllocationPolicy::RetirementFrameCount + 1u; ++frame)

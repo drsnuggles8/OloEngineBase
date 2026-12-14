@@ -546,7 +546,7 @@ TEST_F(VulkanRenderGraphExecution, FrameArenaAllocatesMappedDeviceAddressableRan
     EXPECT_TRUE(arena.ResolveAddress(root.Gpu, buffer, offset));
     EXPECT_NE(buffer, arena.GetSlotBuffer(0));
     EXPECT_EQ(offset, root.Offset);
-    EXPECT_EQ(root.Gpu % 256u, 0u);
+    EXPECT_EQ(root.Offset % 256u, 0u);
     EXPECT_EQ(arena.GetAllocationCountThisFrame(), 3u);
     EXPECT_EQ(arena.GetOverflowCount(), failures);
     arena.BeginFrame(1);

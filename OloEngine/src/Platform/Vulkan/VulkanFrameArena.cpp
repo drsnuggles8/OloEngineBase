@@ -72,7 +72,7 @@ namespace OloEngine
         // Real failure checks, not assert-only: a null mapping or a zero
         // device address in a release build would otherwise flow into
         // pointer arithmetic and root structs (asserts compile out).
-        if (Mapped == nullptr || BaseAddress == 0 || !IsAligned(BaseAddress, alignment))
+        if (Mapped == nullptr || BaseAddress == 0)
         {
             OLO_CORE_ERROR("VulkanFrameArena: slot came up unusable (mapped={}, address={:#x}) — releasing",
                            Mapped != nullptr, BaseAddress);
@@ -275,7 +275,7 @@ namespace OloEngine
         auto& buffers = m_Slots[m_CurrentSlot].Extra;
         u64 offset = buffers.IsEmpty() ? 0u : Align(buffers.Last().Used, alignment);
         if (buffers.IsEmpty() || offset < buffers.Last().Used || offset > buffers.Last().Capacity ||
-            sizeBytes > buffers.Last().Capacity - offset || !IsAligned(buffers.Last().BaseAddress, alignment))
+            sizeBytes > buffers.Last().Capacity - offset)
         {
             const RendererMemoryOwnerScope memoryOwner("VulkanFrameArena", MemoryLifetime::PerFrame);
             auto& extra = buffers.Emplace_GetRef();
@@ -321,7 +321,7 @@ namespace OloEngine
 
         Slot& slot = m_Slots[m_CurrentSlot];
 
-        if (sizeBytes > kSlotCapacityBytes || !IsAligned(slot.BaseAddress, alignment))
+        if (sizeBytes > kSlotCapacityBytes)
             return AllocateExtra(sizeBytes, alignment, consumer);
 
         // The shared claim (#806): one compare-exchange over the slot's
