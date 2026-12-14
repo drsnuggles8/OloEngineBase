@@ -185,6 +185,20 @@ test('PR problems: no runs, failing runs, unbacked claims, missing visual eviden
   expect(prProblems(green, [], shader, 'I could not inspect a frame: no GPU in this session.')).toEqual([])
 })
 
+test('an agent that cannot record image views names the PNG in the body instead', () => {
+  const green = [judge(run({ captured: passed }), undefined)]
+  const shader = ['OloEditor/assets/shaders/include/PBRCommon.glsl']
+  const capture: EvidenceVisual[] = [{ at: 1, kind: 'live-capture', what: 'mcp__oloeditor-1__olo_screenshot' }]
+  const codex = { imageViewsRecorded: false }
+  // A recorded view does not count where views cannot be recorded; the body must name the file.
+  expect(prProblems(green, capture, shader, '', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png: the seam is gone.', codex)).toEqual([])
+  // The live capture is still required.
+  expect(prProblems(green, [], shader, 'Looked at SkinDiffusion_GL_Forward.png.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  // Claude Code's default is unchanged: naming a PNG is not reading it.
+  expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png.').map(p => p.rule)).toEqual(['visual-evidence'])
+})
+
 test('runs with no known outcome are not evidence', () => {
   const unknown = judge(run({ scope: 'Lost.*', logPath: 'C:/gone.log' }), undefined)
   expect(unknown.outcome.state).toBe('unknown')

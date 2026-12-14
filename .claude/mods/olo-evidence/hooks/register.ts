@@ -7,6 +7,7 @@ import {
   carriesResult,
   emptyLedger,
   judge,
+  type EvidenceScope,
   type Judged,
   LEDGER_MARKER,
   markersOf,
@@ -81,9 +82,9 @@ export type RecordedCall = { tool: string; command: string; filePath?: string; t
  * log this command is about to overwrite. Claude Code's hook above and the Codex adapter's
  * PreToolUse both call it.
  */
-export async function beforeCall($: EngineInterface, command: string): Promise<string | undefined> {
+export async function beforeCall($: EngineInterface, command: string, scope?: EvidenceScope): Promise<string | undefined> {
   if (command.length > 0) {
-    const refusal = await prGate($, command)
+    const refusal = await prGate($, command, scope)
     if (refusal !== undefined) {
       $.ui.toast('olo-evidence: the PR is not backed by the record yet', { timeoutMs: 8000 })
       return refusal
@@ -101,6 +102,8 @@ export async function beforeCall($: EngineInterface, command: string): Promise<s
 
 /**
  * After a tool call ran (and was not refused): records its builds, test runs and visual checks.
+ * `isError` is true when the call failed or its outcome is unknown (Codex reports no exit status
+ * for a shell call); only the visual record reads it.
  * Claude Code's hook above and the Codex adapter's PostToolUse both call it. Best effort: it
  * never throws, because the tool has already run.
  */
@@ -152,7 +155,7 @@ async function settle($: EngineInterface, work: () => Promise<void>): Promise<vo
   }
 }
 
-async function prGate($: EngineInterface, command: string): Promise<string | undefined> {
+async function prGate($: EngineInterface, command: string, scope?: EvidenceScope): Promise<string | undefined> {
   const statement = prStatement(command)
   if (statement === undefined) {
     return undefined
@@ -170,7 +173,7 @@ async function prGate($: EngineInterface, command: string): Promise<string | und
   const changed = await changedFiles($)
   const source = prBodySource(statement)
   const body = source.file !== undefined ? await readSmall($, source.file) ?? '' : source.inline ?? ''
-  const problems = unwaived(prProblems(judged, ledger.visuals, changed, body), markers)
+  const problems = unwaived(prProblems(judged, ledger.visuals, changed, body, scope), markers)
   if (problems.length === 0) {
     return undefined
   }

@@ -278,7 +278,20 @@ export type PrProblem = { rule: string; message: string; waivedBy: string[] }
  * What stands between this branch's evidence and the PR. `body` is the PR text ('' when
  * unknown), `changed` the files the branch changes against master.
  */
-export function prProblems(judged: readonly Judged[], visuals: readonly EvidenceVisual[], changed: readonly string[], body: string): PrProblem[] {
+/** What the agent's hooks can see. Codex fires no hook for its image viewer (`view_image`), so a PNG it looked at is never recorded. */
+export type EvidenceScope = { imageViewsRecorded: boolean }
+
+// A PNG file named in the PR body: in an agent whose image views cannot be recorded, naming the
+// evidence PNG looked at stands in for the record, as "could not inspect a frame" stands in for none.
+const NAMES_A_PNG = /[\w.-]+\.png\b/i
+
+export function prProblems(
+  judged: readonly Judged[],
+  visuals: readonly EvidenceVisual[],
+  changed: readonly string[],
+  body: string,
+  scope: EvidenceScope = { imageViewsRecorded: true },
+): PrProblem[] {
   const problems: PrProblem[] = []
   const latest = latestPerKey(judged)
   const codeChanged = changed.some(f => CODE_PATH.test(f))
@@ -339,7 +352,13 @@ export function prProblems(judged: readonly Judged[], visuals: readonly Evidence
 
   if (changed.some(f => RENDER_PATH.test(f)) && !SAYS_NO_FRAME.test(body)) {
     const missing = [
-      visuals.some(v => v.kind === 'png-viewed') ? '' : 'no evidence PNG was looked at (Read it)',
+      scope.imageViewsRecorded
+        ? visuals.some(v => v.kind === 'png-viewed')
+          ? ''
+          : 'no evidence PNG was looked at (Read it)'
+        : NAMES_A_PNG.test(body)
+          ? ''
+          : 'the PR body names no evidence PNG that was looked at (this agent cannot record an image view, so name the file)',
       visuals.some(v => v.kind === 'live-capture') ? '' : 'no live editor capture (olo_screenshot / olo_render_capture_target)',
     ].filter(Boolean)
     if (missing.length > 0) {
