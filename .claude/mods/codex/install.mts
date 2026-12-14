@@ -53,18 +53,25 @@ export type MergeResult = {
   file: HooksFile
   added: Entry[]
   present: Entry[]
+  /** Our own entries whose command matched but whose definition (matcher, timeout, ...) is older: replaced in place, and Codex asks for trust again. */
+  outdated: Entry[]
   /** Other olo adapter commands already in the file (an older path): left alone, reported. */
   stale: { event: string; command: string }[]
 }
 
 const ADAPTER_COMMAND = /[\\/]\.claude[\\/]mods[\\/]codex[\\/]adapter\.mts"?\s/
 
-/** Appends each entry whose exact command is not in its event yet. Never edits, reorders or removes. */
+/**
+ * Appends each entry whose command is not in its event yet. An entry of ours whose command is
+ * there but whose definition differs (an older matcher or timeout) is replaced where it stands,
+ * so no other entry moves. Never touches anyone else's entries.
+ */
 export function mergeHooks(existing: HooksFile, entries: readonly Entry[]): MergeResult {
   const file: HooksFile = structuredClone(existing)
   const hooks: Record<string, Group[]> = (file.hooks ??= {})
   const added: Entry[] = []
   const present: Entry[] = []
+  const outdated: Entry[] = []
   const stale: MergeResult['stale'] = []
   const ours = new Set(entries.flatMap(e => e.group.hooks.map(h => h.command)))
   for (const [event, groups] of Object.entries(hooks)) {
@@ -79,15 +86,18 @@ export function mergeHooks(existing: HooksFile, entries: readonly Entry[]): Merg
   for (const entry of entries) {
     const groups = (hooks[entry.event] ??= [])
     const commands = entry.group.hooks.map(h => h.command)
-    const there = groups.some(g => (g.hooks ?? []).some(h => commands.includes(h.command)))
-    if (there) {
-      present.push(entry)
-    } else {
+    const at = groups.findIndex(g => (g.hooks ?? []).some(h => commands.includes(h.command)))
+    if (at < 0) {
       groups.push(structuredClone(entry.group))
       added.push(entry)
+    } else if (JSON.stringify(groups[at]) === JSON.stringify(entry.group)) {
+      present.push(entry)
+    } else {
+      groups[at] = structuredClone(entry.group)
+      outdated.push(entry)
     }
   }
-  return { file, added, present, stale }
+  return { file, added, present, outdated, stale }
 }
 
 function codexHome(): string {
@@ -146,14 +156,19 @@ function run(args: readonly string[]): number {
   }
   if (check) {
     const missing = result.added.map(e => e.event)
-    console.log(missing.length === 0 ? `All ${entries.length} olo adapter hooks are in ${hooksPath}.` : `Missing from ${hooksPath}: ${missing.join(', ')}.`)
-    return missing.length === 0 ? 0 : 1
+    const old = result.outdated.map(e => e.event)
+    if (missing.length === 0 && old.length === 0) {
+      console.log(`All ${entries.length} olo adapter hooks are in ${hooksPath}.`)
+      return 0
+    }
+    console.log([missing.length > 0 ? `Missing from ${hooksPath}: ${missing.join(', ')}.` : '', old.length > 0 ? `Outdated in ${hooksPath}: ${old.join(', ')}.` : ''].filter(Boolean).join(' '))
+    return 1
   }
   if (dryRun) {
     console.log(JSON.stringify(result.file, null, 2))
     return 0
   }
-  if (result.added.length === 0) {
+  if (result.added.length === 0 && result.outdated.length === 0) {
     console.log(`Nothing to do: all ${entries.length} olo adapter hooks are already in ${hooksPath}.`)
   } else {
     if (existsSync(hooksPath)) {
@@ -163,9 +178,13 @@ function run(args: readonly string[]): number {
     }
     mkdirSync(dirname(hooksPath), { recursive: true })
     writeFileSync(hooksPath, `${JSON.stringify(result.file, null, 2)}\n`, 'utf8')
-    console.log(`Added to ${hooksPath}:`)
-    for (const e of result.added) {
-      console.log(`  ${e.event}${e.group.matcher ? ` [${e.group.matcher}]` : ''}: ${e.group.hooks[0]?.command}`)
+    for (const [verb, list] of [['Added to', result.added], ['Updated in place (Codex shows these as modified: trust them again)', result.outdated]] as const) {
+      if (list.length > 0) {
+        console.log(`${verb} ${hooksPath}:`)
+        for (const e of list) {
+          console.log(`  ${e.event}${e.group.matcher ? ` [${e.group.matcher}]` : ''}: ${e.group.hooks[0]?.command}`)
+        }
+      }
     }
   }
   const where =

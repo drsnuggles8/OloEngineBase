@@ -18,6 +18,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { fallbackVerdict, guardCommand } from '../olo-command-guards/hooks/register.ts'
+import { parseInvocations, redirectTarget } from '../olo-evidence/hooks/ledger.ts'
 import { afterCall, beforeCall } from '../olo-evidence/hooks/register.ts'
 import { formatTraps, matchTraps, type Trap } from '../olo-known-traps/hooks/traps.ts'
 import { REPEAT_WINDOW_MS as TRAP_WINDOW_MS } from '../olo-known-traps/hooks/register.ts'
@@ -76,7 +77,14 @@ export function commandOf(input: HookInput): string {
   if (typeof command === 'string') {
     return command
   }
-  return Array.isArray(command) ? command.map(String).join(' ') : ''
+  // Each argv element is one word: quote it, so text inside an element (a `#`, a `;`, a marker)
+  // never reads as shell syntax. `['bash', '-lc', 'git push -f', '# OLO_USER_APPROVED']` runs
+  // the push with the last element as $0, and must not read as an approved push.
+  return Array.isArray(command) ? command.map(arg => quoteWord(String(arg))).join(' ') : ''
+}
+
+export function quoteWord(word: string): string {
+  return /^[\w@%+=:,./\\-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
 }
 
 /** The text a tool printed: Codex sends a shell call's output as a string. */
@@ -109,14 +117,19 @@ function storeFor(deps: Deps, mod: string): FileStore {
   return new FileStore(join(deps.stateDir, `${mod}.json`), deps.lockWaitMs)
 }
 
-/** Runs `work` with a `$` for `mod`, releasing that mod's store lock afterwards. */
-async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine) => Promise<T>): Promise<T> {
+/**
+ * Runs `work` with a `$` for `mod`, releasing that mod's store lock afterwards. The lock is taken
+ * on the store's first use, so a step that never touches its store never waits for it. `eager`
+ * takes it before the mod runs instead: for olo-evidence, whose best-effort recording swallows its
+ * own store errors, so a lock it could not get would lose an entry silently. Taken here, the
+ * failure throws to the caller, which reports it.
+ */
+async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine) => Promise<T>, options: { eager?: boolean } = {}): Promise<T> {
   const store = storeFor(deps, mod)
   try {
-    // Take the store's lock before the mod runs. A mod swallows its own store errors (olo-evidence's
-    // recording is best effort), so a lock that cannot be had would otherwise lose an entry silently;
-    // here it throws to the caller, which reports it.
-    await store.acquire()
+    if (options.eager === true) {
+      await store.acquire()
+    }
     return await work(engineFor(deps, mod, cwd, store))
   } finally {
     store.release()
@@ -204,6 +217,11 @@ export function buildLockFallback(command: string): string | undefined {
 
 // ----------------------------------------------------------------- PreToolUse ---
 
+/** A build or test run whose output goes to a log file: recorded before it runs, judged from the log. */
+export function isLoggedRun(command: string): boolean {
+  return parseInvocations(command).length > 0 && redirectTarget(command) !== null
+}
+
 /** Codex fires no hook for its image viewer (`view_image`), so olo-evidence cannot see a PNG it looked at. */
 const CODEX_EVIDENCE_SCOPE = { imageViewsRecorded: false }
 
@@ -266,7 +284,7 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
   // olo-evidence's PR gate. As in Claude Code, a command another guard refused never reaches it.
   if (denials.length === 0) {
     try {
-      const refusal = await withMod(deps, 'olo-evidence', cwd, $ => beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE))
+      const refusal = await withMod(deps, 'olo-evidence', cwd, $ => beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE), { eager: true })
       if (refusal !== undefined) {
         denials.push(refusal)
       }
@@ -278,6 +296,19 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
 
   if (denials.length === 0) {
     await runGuard(pushFormat)
+  }
+
+  // A build or test run redirected to a log outlasts exec_command's yield, and Codex sends no
+  // PostToolUse for a call still running then. Record it now: olo-evidence judges it from its
+  // log, as it does a Claude Code background run. PostToolUse skips it (no second entry).
+  if (denials.length === 0 && isLoggedRun(command)) {
+    try {
+      await withMod(deps, 'olo-evidence', cwd, $ => afterCall($ as never, { tool: 'Bash', command, toolUseId: input.tool_use_id ?? `codex-${deps.now()}` }, { text: '', isError: true }), {
+        eager: true,
+      })
+    } catch (error) {
+      notes.push(`olo codex adapter: olo-evidence could not record this run (${String(error)}).`)
+    }
   }
 
   if (denials.length > 0) {
@@ -360,40 +391,45 @@ async function readGatesBeforePatch(input: HookInput, deps: Deps): Promise<HookO
   if (ops.length === 0) {
     return undefined
   }
-  let reads: Reads | undefined
+  // Every file's gate first: they are pure, so a refusal never depends on the store below.
   const refusals: string[] = []
-  try {
-    for (const op of ops) {
-      for (const target of [op.path, op.moveTo].filter((p): p is string => p !== undefined)) {
-        const path = resolvePath(isAbsolute(target) ? target : resolve(cwd, target))
-        const root = checkoutRoot(path)
-        if (root === undefined) {
-          continue
-        }
-        const exists = existsSync(path)
-        const text = /\.(?:h|hpp)$/i.test(path) && exists ? readSmall(path) : undefined
-        const gate = gateFor(path, root, { isNew: op.kind === 'add' || !exists, text, incoming: op.incoming })
-        if (gate.kind === 'deny') {
-          refusals.push(`olo-read-gates refused this edit: ${gate.reason}`)
-        } else if (gate.kind === 'requires-read') {
-          const guide = `${root}/${gate.doc}`
-          if (!existsSync(guide)) {
-            continue
-          }
-          reads ??= ((await withMod(deps, 'olo-read-gates', cwd, $ => $.store.get(READS_KEY))) as Reads | undefined) ?? {}
-          if (reads[loopKey(input)]?.[normPath(guide)] === undefined) {
-            refusals.push(readGateMessage(gate, path, root))
-          }
-        }
+  const needsRead: { gate: { doc: string; why: string }; path: string; root: string; guide: string }[] = []
+  for (const op of ops) {
+    for (const target of [op.path, op.moveTo].filter((p): p is string => p !== undefined)) {
+      const path = resolvePath(isAbsolute(target) ? target : resolve(cwd, target))
+      const root = checkoutRoot(path)
+      if (root === undefined) {
+        continue
+      }
+      const exists = existsSync(path)
+      const text = /\.(?:h|hpp)$/i.test(path) && exists ? readSmall(path) : undefined
+      const gate = gateFor(path, root, { isNew: op.kind === 'add' || !exists, text, incoming: op.incoming })
+      if (gate.kind === 'deny') {
+        refusals.push(`olo-read-gates refused this edit: ${gate.reason}`)
+      } else if (gate.kind === 'requires-read' && existsSync(`${root}/${gate.doc}`)) {
+        needsRead.push({ gate, path, root, guide: `${root}/${gate.doc}` })
       }
     }
-  } catch (error) {
-    // A gate that breaks fails OPEN for what it could not check, as in Claude Code, and says so;
-    // a refusal it had already reached still stands.
-    const note = `olo codex adapter: olo-read-gates could not check every file in this patch (${String(error)}).`
-    return refusals.length > 0 ? preDeny(`${[...new Set(refusals)].join('\n\n')}\n\n${note}`) : context('PreToolUse', note)
   }
-  return refusals.length > 0 ? preDeny([...new Set(refusals)].join('\n\n')) : undefined
+  // Then the guide reads, which need the store. If it cannot be read, those checks fail OPEN, as
+  // in Claude Code, and the note says so; the refusals above stand.
+  let note: string | undefined
+  if (needsRead.length > 0) {
+    try {
+      const reads = ((await withMod(deps, 'olo-read-gates', cwd, $ => $.store.get(READS_KEY))) as Reads | undefined) ?? {}
+      for (const need of needsRead) {
+        if (reads[loopKey(input)]?.[normPath(need.guide)] === undefined) {
+          refusals.push(readGateMessage(need.gate, need.path, need.root))
+        }
+      }
+    } catch (error) {
+      note = `olo codex adapter: olo-read-gates could not check which guides this session read (${String(error)}).`
+    }
+  }
+  if (refusals.length > 0) {
+    return preDeny([...new Set(refusals), ...(note === undefined ? [] : [note])].join('\n\n'))
+  }
+  return note === undefined ? undefined : context('PreToolUse', note)
 }
 
 /** After a patch: a new test source must be built and classified (olo-read-gates' note after a Write). */
@@ -438,13 +474,16 @@ async function throttled<T extends { id: string }>(deps: Deps, mod: string, inpu
   })
 }
 
-/** An MCP call failed: its result says `isError`, or it is no result object at all. */
+/**
+ * An MCP call failed. Codex sends an MCP call's `tool_response` as the serialised `CallToolResult`
+ * (codex-rs/core/src/tools/context.rs `McpToolOutput`, codex-rs/protocol/src/mcp.rs): camelCase,
+ * `{ content: [...], isError?: bool }`. Anything else is not a result, so not a success.
+ */
 export function mcpFailed(response: unknown): boolean {
-  if (typeof response !== 'object' || response === null) {
+  if (typeof response !== 'object' || response === null || !Array.isArray((response as { content?: unknown }).content)) {
     return true
   }
-  const r = response as { isError?: unknown; is_error?: unknown }
-  return r.isError === true || r.is_error === true
+  return (response as { isError?: unknown }).isError === true
 }
 
 export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
@@ -469,15 +508,20 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
   if (isMcp) {
     // An olo_* MCP capture or check is a visual record when its result is not an error.
     await attempt('olo-evidence recording', () =>
-      withMod(deps, 'olo-evidence', cwdOf(input), $ => afterCall($ as never, { tool, command: '', toolUseId }, { text, isError: mcpFailed(input.tool_response) })),
+      withMod(deps, 'olo-evidence', cwdOf(input), $ => afterCall($ as never, { tool, command: '', toolUseId }, { text, isError: mcpFailed(input.tool_response) }), {
+        eager: true,
+      }),
     )
   } else if (tool === 'Bash') {
     // Codex reports no exit status for a shell call, so its outcome is unknown: `isError: true`
     // keeps a failed capture script from counting as a visual check (it gates nothing else).
-    // Builds and test runs are judged from their output and logs, as in Claude Code.
-    await attempt('olo-evidence recording', () =>
-      withMod(deps, 'olo-evidence', cwdOf(input), $ => afterCall($ as never, { tool: 'Bash', command, toolUseId }, { text, isError: true })),
-    )
+    // Builds and test runs are judged from their output and logs, as in Claude Code. A logged run
+    // was recorded at PreToolUse already.
+    if (!isLoggedRun(command)) {
+      await attempt('olo-evidence recording', () =>
+        withMod(deps, 'olo-evidence', cwdOf(input), $ => afterCall($ as never, { tool: 'Bash', command, toolUseId }, { text, isError: true }), { eager: true }),
+      )
+    }
     await attempt('olo-read-gates read record', () => recordGuideReads(input, deps, command))
     if (text.length > 0) {
       await attempt('olo-output-truth', async () => {

@@ -35,8 +35,9 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
   - **Issues.** Give every issue filed from a task worktree the `Not fixed in … because:` line and
     `olo-score` block from [task-loop Phase 1a](docs/process/task-loop.md#1a-bugs-you-find-on-the-way--fix-them-here).
   - **PR evidence.** Before `gh pr create`, check by hand what `olo-evidence` checks in Claude
-    Code, even where the adapter runs: in Codex its record only sees a run's output up to the point
-    where the shell call yields, so a long run counts only through its redirected log. A
+    Code, even where the adapter runs: in Codex it records a long build or test run only when the
+    run is redirected to a log, because Codex reports nothing back for a call that outlasts the
+    shell's yield. A
     renderer PR from Codex also names in its body the evidence PNG it looked at, because Codex
     cannot record an image view. Check that
     each test run the PR cites has its full gtest output, with the RUN lines and the summary.

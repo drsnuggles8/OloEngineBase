@@ -81,11 +81,31 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
   })
 }
 
-// A hook process holds a mod's lock for its whole step: a few ms usually, seconds when
-// olo-evidence's PR gate reads logs and runs `git diff`. Waiting 60 s fits inside the
-// PostToolUse timeout (120 s); a lock older than 5 min belongs to a killed process.
-const LOCK_WAIT_MS = 60_000
+// A hook process holds a mod's lock for that mod's step: a few ms usually, seconds when
+// olo-evidence's PR gate reads logs and runs `git diff`. One PostToolUse may wait on four stores
+// in turn, so 4 x 20 s stays inside its 120 s timeout. A lock whose owner process is gone is
+// stale at once (a hook Codex killed); one older than 5 min is stale whoever holds it.
+const LOCK_WAIT_MS = 20_000
 const LOCK_STALE_MS = 5 * 60_000
+
+/** The lock's owner process (from its token `<pid>-<random>`) no longer runs. */
+function ownerGone(lockDir: string): boolean {
+  let pid: number
+  try {
+    pid = Number.parseInt(readFileSync(join(lockDir, 'owner'), 'utf8').split('-')[0] ?? '', 10)
+  } catch {
+    return false // No owner file yet: it is being taken right now.
+  }
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return false
+  }
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+}
 
 /**
  * A JSON-file store for one mod, under a directory lock held from `acquire()` (or the first
@@ -137,7 +157,7 @@ export class FileStore {
         return
       } catch {
         try {
-          if (Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
+          if (ownerGone(lockDir) || Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
             rmSync(lockDir, { recursive: true, force: true })
             continue
           }

@@ -48,7 +48,7 @@ node .claude/mods/codex/install.mts --check   # exit 0 when all three are in pla
 
 | Codex event | Runs |
 |---|---|
-| PreToolUse `Bash` | `olo-command-guards`' `guardCommand`: every refusal, the `OLO_USER_APPROVED` audit, the "local checks still running" gate and the busy-GPU timing note. Then the build-lock and issue-create guards. Then `olo-evidence`'s PR gate. Last, the pre-push pre-commit guard, and only when nothing else refused (it rewrites files). |
+| PreToolUse `Bash` | `olo-command-guards`' `guardCommand`: every refusal, the `OLO_USER_APPROVED` audit, the "local checks still running" gate and the busy-GPU timing note. Then the build-lock and issue-create guards. Then `olo-evidence`'s PR gate. Then the pre-push pre-commit guard, only when nothing else refused (it rewrites files). Last, a build or test run redirected to a log is recorded. |
 | PreToolUse `apply_patch` | `olo-read-gates`: refuses vendor, vcpkg and generated files, and wants the guide read before a shader, component-header or new-test edit. A shell command that names the guide's path counts as reading it, because Codex reads files through the shell. |
 | PostToolUse `Bash` | `olo-evidence` records builds and test runs; `olo-output-truth` and `olo-known-traps` annotate the output; guide reads are recorded. |
 | PostToolUse `mcp__<server>__olo_*` | `olo-evidence` records a live capture or check (`olo_screenshot`, `olo_render_capture_target`, …) whose result is not an error. |
@@ -75,16 +75,19 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   the evidence PNG that was looked at, plus a recorded live capture. A shell call does not count as
   a capture: it reports no exit status, so a failed capture script would pass for a good one. Use
   the `olo_*` MCP tools instead.
-- **PostToolUse sees only part of a long run.** It gets only the output printed before
-  `exec_command` yielded, and no exit status. Redirect a build or test run to a log (task-loop
-  Phase 2): `olo-evidence` then judges the run from the log, as it does in Claude Code.
+- **A long run sends no PostToolUse.** Codex sends none for a shell call still running when
+  `exec_command` yields (after about 10 s), and none ever carries an exit status. So redirect every
+  build and test run to a log (task-loop Phase 2): the adapter records such a run at PreToolUse,
+  and `olo-evidence` judges it from its log at PR time, as it judges a Claude Code background run.
+  A long run that is not redirected is not recorded at all.
 - **Failures are reported, not hidden.** An adapter that cannot load says so in the hook's
   context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and
   `olo-evidence` fail open as in Claude Code, but the context names what did not run.
 - **The stores are separate.** They are JSON files per mod under `%LOCALAPPDATA%/olo-mods/codex/`
-  (`OLO_CODEX_STATE_DIR` overrides it). Each sits behind a directory lock that names its owner,
-  because parallel tool calls run parallel hook processes. A lock held for 60 s makes the step
-  that needed it fail, and the context says so; a lock older than 5 minutes is taken over.
+  (`OLO_CODEX_STATE_DIR` overrides it). Each sits behind a directory lock that names its owner
+  process, because parallel tool calls run parallel hook processes. A mod takes the lock only when
+  it uses its store. A lock held for 20 s makes the step that needed it fail, and the context says
+  so. A lock whose owner process has exited (a hook Codex killed) is taken over at once.
 
 ## Changing it
 
@@ -94,7 +97,9 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   properties, enums or namespaces in any file the adapter loads, the mods' hooks included.
   `codex/resolve.ts` adds the `.ts` that the mods' extensionless imports leave out.
 - **Never change the command format.** Leave `adapterEntries` in `install.mts` alone: a changed
-  command needs the owner to trust it again on every machine.
+  command needs the owner to trust it again on every machine. If an entry's matcher or timeout
+  has to change, the installer replaces the old entry where it stands and lists it as needing
+  trust again, and `--check` fails until it is re-run.
 - **Tests:** `node --import ./.claude/mods/codex/resolve.ts --test ".claude/mods/codex/tests/*.test.ts"`.
   The `codex-adapter-tests` pre-commit hook runs them.
 - **Capture before guessing.** Set `OLO_CODEX_HOOK_LOG=<file>` in the environment Codex starts in,
