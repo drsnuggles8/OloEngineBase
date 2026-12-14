@@ -622,11 +622,24 @@ test('in one call, an earlier pipeline on the same log is not frozen with the ol
   assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.captured?.state ?? null]), [['build', 'unknown'], ['test', null]])
 })
 
-test('an appending pipeline neither marks nor freezes the runs before it on that log', async () => {
+test("an appending pipeline leaves this call's earlier runs on the log alone, and still freezes or clears earlier calls' runs", async () => {
   const { top, deps } = setup()
-  writeFileSync(join(top, 'run.log'), PASSED_LOG)
+  const log = join(top, 'run.log')
+  writeFileSync(log, PASSED_LOG)
+  // This call: the test appends after the build, so the build keeps its log and is not frozen.
   await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* >> run.log 2>&1'), deps)
   assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.logPath === null, r.captured]), [['build', false, null], ['test', false, null]])
+  // An earlier call that ran is frozen by a later append; one that never ran is cleared.
+  // The first call ran. Its output differs from what the log held: mtime alone can stay the same
+  // within one coarse file-system tick (Linux), and a real run is never that fast.
+  writeFileSync(log, `${PASSED_LOG}[ build and test output ]\n`)
+  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Y.* > run.log 2>&1'), tool_use_id: 'y' }, deps) // recorded, never runs
+  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Z.* >> run.log 2>&1'), tool_use_id: 'z' }, deps)
+  assert.deepEqual(
+    ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]),
+    // The build froze with no outcome (the log held only gtest output), the test with its pass.
+    [[true, null], [true, 'passed'], [true, 'unknown'], [false, null]],
+  )
   assert.equal(appendsToLog('x 2>&1 | tee -a run.log'), true)
   assert.equal(appendsToLog('x | Out-File -Append run.log'), true)
   assert.equal(appendsToLog('x > run.log 2>&1'), false)

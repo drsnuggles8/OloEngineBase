@@ -81,7 +81,8 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   build and test run to a log (task-loop Phase 2): the adapter records such a run at PreToolUse,
   with its log's absolute path and the log's state then, and `olo-evidence` judges it from its log
   at PR time, as it judges a Claude Code background run. If the log is unchanged since the run was
-  recorded, the run has not run (yet), and the PR gate counts it as unknown, without storing that.
+  recorded (same mtime and size), the run has not run (yet), and the PR gate counts it as unknown,
+  without storing that.
   A log path whose environment variable is not set names no file, so that run is not recorded. A
   long run that is not redirected is not recorded at all, and several unlogged runs in one call cannot share its output,
   so each stays unknown: log them.

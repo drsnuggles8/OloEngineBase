@@ -439,32 +439,58 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
     'olo-evidence',
     cwd,
     async $ => {
+      const mine = (id: string) => bases.some(base => id.startsWith(`${base}-`))
       for (const [i, run] of runs.entries()) {
-        // An appending run overwrites nothing: every earlier run keeps its output in the log, and
-        // one that has not run yet will add its own there. Nothing to mark or freeze.
-        if (appendsToLog(run.pipeline)) {
-          await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: bases[i] ?? toolUseId }, { text: '', isError: true })
-          continue
-        }
+        const truncates = !appendsToLog(run.pipeline)
         if (key !== undefined) {
           const ledger = (await $.store.get(key)) as EvidenceLedger | undefined
           if (ledger !== undefined && Array.isArray(ledger.runs)) {
-            // Every recorded run waiting on this log, an earlier pipeline of this same call included:
-            // if the log is unchanged since it was recorded, it has not run, and this run will
-            // overwrite the log, so it is unknown. The others are frozen from the log just below.
-            const stale = (r: EvidenceLedger['runs'][number]) => r.logPath !== null && samePath(r.logPath, run.log) && notStarted(r.id, pending, logState)
+            // A run waiting on this log that has not started is unknown: from an earlier call, if
+            // its log is unchanged since it was recorded (an approval prompt or a guard stopped
+            // it); from this call, if this run overwrites the log its output would go to. An
+            // earlier pipeline of this call that this run only appends after keeps its log.
+            const stale = (r: EvidenceLedger['runs'][number]) =>
+              r.logPath !== null && samePath(r.logPath, run.log) && (mine(r.id) ? truncates : notStarted(r.id, pending, logState))
             if (ledger.runs.some(stale)) {
               await $.store.set(key, { ...ledger, runs: ledger.runs.map(r => (stale(r) ? { ...r, logPath: null, captured: NOT_STARTED } : r)) })
             }
           }
         }
-        // The log this run will write: earlier runs judged from it keep what it says now.
-        await beforeCall($ as never, run.pipeline, CODEX_EVIDENCE_SCOPE)
+        // The log this run will write (or append to): earlier runs judged from it keep what it says
+        // now, as olo-evidence freezes on any redirect in Claude Code. Not this call's own runs:
+        // they have not run, so the freeze sees a ledger without them.
+        await beforeCall(withoutRuns($, key, mine) as never, run.pipeline, CODEX_EVIDENCE_SCOPE)
         await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: bases[i] ?? toolUseId }, { text: '', isError: true })
       }
     },
     { eager: true },
   )
+}
+
+/**
+ * A `$` whose ledger `key` hides the runs `hide` selects. A write puts them back where they were,
+ * after the others: this call's runs are the newest, so their order is kept.
+ */
+function withoutRuns($: Engine, key: string | undefined, hide: (id: string) => boolean): Engine {
+  if (key === undefined) {
+    return $
+  }
+  let hidden: EvidenceLedger['runs'] = []
+  return {
+    ...$,
+    store: {
+      get: async k => {
+        const value = await $.store.get(k)
+        if (k !== key || value === undefined || !Array.isArray((value as EvidenceLedger).runs)) {
+          return value
+        }
+        const ledger = value as EvidenceLedger
+        hidden = ledger.runs.filter(r => hide(r.id))
+        return { ...ledger, runs: ledger.runs.filter(r => !hide(r.id)) }
+      },
+      set: async (k, v) => $.store.set(k, k === key ? { ...(v as EvidenceLedger), runs: [...(v as EvidenceLedger).runs, ...hidden] } : v),
+    },
+  }
 }
 
 /** Codex fires no hook for its image viewer (`view_image`), so olo-evidence cannot see a PNG it looked at. */
