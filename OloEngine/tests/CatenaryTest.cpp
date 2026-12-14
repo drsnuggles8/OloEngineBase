@@ -198,6 +198,22 @@ namespace
         }
     }
 
+    // SagAt keeps its small terms where its arguments nearly meet and its large
+    // factors where their product would overflow: next to the left support of a
+    // steep span (80-digit reference 6.93846524077e-15), and next to the right
+    // support of a span 1e308 long (2a·sinh((L − x) / 2a)·sinh(x / 2a)).
+    TEST(CatenaryTest, SagAtKeepsSmallAndLargeTerms)
+    {
+        const auto steep = Catenary::Solve(100.0, 1'000.0, 50.0);
+        ASSERT_TRUE(steep.has_value());
+        EXPECT_NEAR(Catenary::SagAt(*steep, 1.0e-15) / 6.93846524077e-15, 1.0, 1.0e-9);
+        const auto vast = Catenary::Solve(1.0e308, 0.0, 2.5e307);
+        ASSERT_TRUE(vast.has_value());
+        const f64 expected = 5.0e307 * std::sinh(0.002) * std::sinh(1.998);
+        EXPECT_NEAR(Catenary::SagAt(*vast, 9.99e307) / expected, 1.0, 1.0e-9);
+        EXPECT_DOUBLE_EQ(Catenary::SagAt(*vast, 1.0e308), 0.0);
+    }
+
     // The right support is at the rise the span was solved for, even where the
     // vertex has rounded the small correction away.
     TEST(CatenaryTest, TheRightSupportIsAtTheRise)

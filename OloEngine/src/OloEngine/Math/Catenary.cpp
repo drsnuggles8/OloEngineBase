@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <utility>
+#include <initializer_list>
 
 namespace OloEngine::Catenary
 {
@@ -45,17 +45,23 @@ namespace OloEngine::Catenary
             return (rise / horizontal) / SinhOverX(half);
         }
 
-        // a·b·c in an order that overflows only where the product does: the
-        // largest times the smallest first.
-        f64 Product(f64 a, f64 b, f64 c)
+        // The product of the factors without an intermediate overflow or
+        // underflow: the mantissas multiplied (each in [0.5, 1)) and the binary
+        // exponents summed, then scaled once. Scaling by a power of two is exact,
+        // so the result is the plain product wherever that is representable.
+        f64 Product(std::initializer_list<f64> factors)
         {
-            if (std::abs(a) < std::abs(b))
-                std::swap(a, b);
-            if (std::abs(b) < std::abs(c))
-                std::swap(b, c);
-            if (std::abs(a) < std::abs(b))
-                std::swap(a, b);
-            return (a * c) * b;
+            f64 mantissa = 1.0;
+            int exponent = 0;
+            for (const f64 factor : factors)
+            {
+                int part = 0;
+                mantissa *= std::frexp(factor, &part);
+                exponent += part;
+                mantissa = std::frexp(mantissa, &part);
+                exponent += part;
+            }
+            return std::ldexp(mantissa, exponent);
         }
 
         // SinhOverX(big) − SinhOverX(m) for |m| ≤ big, given big² − m² as `gap`
@@ -64,8 +70,20 @@ namespace OloEngine::Catenary
         // the small result is not a difference of two values near 1.
         f64 SinhOverXDifference(f64 big, f64 m, f64 gap)
         {
+            // Above 0.5, with c = |m|, d = big − c = gap / (big + c) (no
+            // cancellation) and t its midpoint:
+            //   (d / big)·(cosh(t)·SinhOverX(d / 2) − SinhOverX(c)),
+            // since sinh(big) − sinh(c) = 2·cosh(t)·sinh(d / 2). The two terms in
+            // the bracket differ by at least a few hundredths there, so it keeps
+            // the difference however close c comes to big.
             if (big > 0.5)
-                return SinhOverX(big) - SinhOverX(m);
+            {
+                const f64 c = std::abs(m);
+                const f64 d = gap / (big + c);
+                const f64 t = 0.5 * (big + c);
+                const f64 coshT = PortableMath::Sinh(t) + PortableMath::Exp(-t); // cosh t = sinh t + e^-t
+                return (d / big) * (coshT * SinhOverX(0.5 * d) - SinhOverX(c));
+            }
             const f64 big2 = big * big;
             const f64 m2 = m * m;
             f64 inner = 1.0; // (big^2k − m^2k) / gap
@@ -111,7 +129,7 @@ namespace OloEngine::Catenary
         if (!(x < span.Horizontal) && !(x > span.Horizontal))
             return span.Rise;
         const f64 a = span.Parameter;
-        return Product(PortableMath::Sinh((x * 0.5 - span.Vertex) / a), SinhOverX((x * 0.5) / a), x);
+        return Product({ PortableMath::Sinh((x * 0.5 - span.Vertex) / a), SinhOverX((x * 0.5) / a), x });
     }
 
     f64 SagAt(const Span& span, f64 x)
@@ -127,8 +145,8 @@ namespace OloEngine::Catenary
         const f64 after = ((span.Horizontal - x) * 0.5) / a;
         const f64 offset = (x - span.Horizontal * 0.5) / a;
         const f64 ratio = RiseOverChord(span.Horizontal, span.Rise, whole);
-        const f64 level = Product(Norm(1.0, ratio), PortableMath::Sinh(after), x * SinhOverX(before));
-        const f64 incline = Product(ratio, x - span.Horizontal * 0.5, SinhOverXDifference(whole, offset, 4.0 * before * after));
+        const f64 level = Product({ Norm(1.0, ratio), PortableMath::Sinh(after), x, SinhOverX(before) });
+        const f64 incline = Product({ ratio, x - span.Horizontal * 0.5, SinhOverXDifference(whole, offset, 4.0 * before * after) });
         return level + incline;
     }
 
@@ -138,8 +156,7 @@ namespace OloEngine::Catenary
         // (L / 2)·SinhOverX(u / 2), so 2a is never formed.
         const f64 half = (span.Horizontal * 0.5) / span.Parameter;
         const f64 quarter = half * 0.5;
-        return Product(span.Horizontal * 0.5 * SinhOverX(quarter), PortableMath::Sinh(quarter),
-                       Norm(1.0, RiseOverChord(span.Horizontal, span.Rise, half)));
+        return Product({ span.Horizontal * 0.5, SinhOverX(quarter), PortableMath::Sinh(quarter), Norm(1.0, RiseOverChord(span.Horizontal, span.Rise, half)) });
     }
 
     f64 Length(const Span& span)
