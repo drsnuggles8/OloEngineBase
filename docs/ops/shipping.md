@@ -318,7 +318,8 @@ and synthetic verification with the private HTTPS fixture.
 **Benchmark** runs for about two minutes on the shell scene until #1757 supplies
 the stress scene and camera path. For a scripted run, add `-Benchmark` to
 the graphical check. Follow the [shared GPU timing window](../process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)
-for measurements on the development machine.
+for measurements on the development machine (the owner's PC); a benchmark dispatched to the
+olo-ci server follows the server's rules in the same section instead.
 
 On normal exit, the launcher writes one session report under
 `%LOCALAPPDATA%/KESTREL/PlaytestReports`. A completed benchmark writes its own

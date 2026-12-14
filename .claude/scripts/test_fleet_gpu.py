@@ -836,11 +836,36 @@ class OutsideACheckoutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="olo-fleet-repo-") as tmp:
             root = Path(tmp)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
-            result = self.run_copy(root, "gpu", "claim", "pso", "--kind", "correctness", "--minutes", "20")
+            result = self.run_copy(root, "gpu", "claim", "pso", "--on", "pc", "--kind", "correctness", "--minutes", "20")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("granted: pso holds the GPU", result.stdout)
             ledger = json.loads((root / ".git" / "olo-fleet" / "ledger.json").read_text(encoding="utf-8"))
             self.assertEqual(ledger["gpu"]["holder"]["slug"], "pso")
+
+    def test_a_server_run_records_no_claim_and_names_the_server_rules(self):
+        """2026-12-13: a timing run bound for the olo-ci server was queued on the PC's ledger and held
+        to the PC's 23:00 rule for hours while the server sat idle. `--on server` never claims."""
+        with tempfile.TemporaryDirectory(prefix="olo-fleet-repo-") as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            result = self.run_copy(root, "gpu", "claim", "forest", "--on", "server", "--kind", "timing",
+                                   "--minutes", "165", "--not-before", "23:00")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("no claim recorded", result.stdout)
+            self.assertIn("does not apply", result.stdout)
+            self.assertIn("00:47", result.stdout)
+            self.assertFalse((root / ".git" / "olo-fleet" / "ledger.json").exists(),
+                             "a server run must leave the PC's ledger untouched")
+
+    def test_a_claim_must_say_where_it_runs(self):
+        """Without --on the claim is refused by argparse: the worker has to decide PC or server."""
+        with tempfile.TemporaryDirectory(prefix="olo-fleet-repo-") as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            result = self.run_copy(root, "gpu", "claim", "pso", "--kind", "timing", "--minutes", "20")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--on", result.stderr)
+            self.assertFalse((root / ".git" / "olo-fleet" / "ledger.json").exists())
 
     def test_no_repository_at_all_is_one_line(self):
         with tempfile.TemporaryDirectory(prefix="olo-fleet-norepo-") as tmp:
