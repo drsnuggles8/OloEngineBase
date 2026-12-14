@@ -6,7 +6,7 @@
 // lives in `$.store`, which this shim keeps in a JSON file per mod.
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 
@@ -112,8 +112,9 @@ function killTree(pid: number | undefined): void {
 // lives that long (PreToolUse's timeout is 12 min), so its owner is gone or its pid was reused.
 const LOCK_WAIT_MS = 20_000
 const LOCK_STALE_MS = 15 * 60_000
-// The takeover marker is held for milliseconds; one older than 5 s (well inside the 20 s wait)
-// belongs to a taker that was killed.
+// A takeover marker with no owner file yet, older than 5 s (well inside the 20 s wait), belongs
+// to a taker killed between its mkdir and its owner write. One with an owner is stale only when
+// that process is gone.
 const TAKEOVER_STALE_MS = 5_000
 
 /** The lock's owner token, or undefined while the lock is being taken (no owner file yet). */
@@ -139,17 +140,23 @@ export function takeOver(lockDir: string, staleOwner: string | undefined): boole
     mkdirSync(marker)
     writeFileSync(join(marker, 'owner'), mine, 'utf8')
   } catch {
+    // Another process holds the marker. It is stale only when that process is gone, or, with no
+    // owner file yet (killed between its mkdir and its write), once it is older than 5 s. A live
+    // taker, however slow, keeps it, so no one can act on the lock while it does.
     try {
-      if (Date.now() - statSync(marker).mtimeMs > TAKEOVER_STALE_MS) {
+      const holder = ownerOf(marker)
+      const age = Date.now() - statSync(marker).mtimeMs
+      if (holder === undefined ? age > TAKEOVER_STALE_MS : ownerGone(holder) || age > LOCK_STALE_MS) {
         rmSync(marker, { recursive: true, force: true })
       }
     } catch {
       // Gone meanwhile.
     }
-    return false // Another process is taking it over; the caller waits and looks again.
+    return false // The caller waits and looks again.
   }
   try {
-    if (!existsSync(lockDir) || ownerOf(lockDir) !== staleOwner) {
+    // Act only while the marker is still ours (a stalled taker cannot lose it to a live one).
+    if (ownerOf(marker) !== mine || !existsSync(lockDir) || ownerOf(lockDir) !== staleOwner) {
       return false
     }
     // A lock with no owner file is either an orphan or one being taken right now (between its
@@ -245,8 +252,18 @@ export class FileStore {
       } catch (error) {
         if (created) {
           // The lock is ours but its owner could not be written (EMFILE, a full disk): remove it,
-          // or it would look like a lock being taken for 15 minutes, and report the cause.
-          rmSync(lockDir, { recursive: true, force: true })
+          // or it would look like a lock being taken for 15 minutes, and report the cause. With
+          // single unlink/rmdir calls: a recursive rm opens the directory, which fails under EMFILE.
+          try {
+            unlinkSync(join(lockDir, 'owner'))
+          } catch {
+            // Never written.
+          }
+          try {
+            rmdirSync(lockDir)
+          } catch {
+            // Left behind: it reads as a lock being taken, and goes stale by age.
+          }
           throw error
         }
         let tookOver = false

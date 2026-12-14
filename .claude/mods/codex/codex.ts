@@ -15,7 +15,7 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { fallbackVerdict, guardCommand } from '../olo-command-guards/hooks/register.ts'
@@ -255,7 +255,9 @@ export function logFile(target: string, cwd: string, env: NodeJS.ProcessEnv = pr
     // Git Bash exists only on Windows; elsewhere `/c/...` is an ordinary path.
     t = t.replace(/^\/([A-Za-z])\//, (_, drive: string) => `${drive.toUpperCase()}:/`)
   }
-  return (/^(?:[A-Za-z]:)?[\\/]/.test(t) ? t : resolve(cwd, t)).replace(/\\/g, '/')
+  // resolve() also normalises an absolute path (`sub/../x` is `x`), so one file has one spelling.
+  // A drive path is absolute on any platform (the tests run on Linux too).
+  return (/^[A-Za-z]:[\\/]/.test(t) ? win32.resolve(t) : resolve(cwd, t)).replace(/\\/g, '/')
 }
 
 /** The pipeline appends to its log (`>>`, `tee -a`, `-Append`) instead of overwriting it. */
@@ -553,16 +555,12 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
   await runGuard(issueCreate)
 
   // olo-evidence's PR gate. As in Claude Code, a command another guard refused never reaches it.
-  if (denials.length === 0) {
+  // Only for a PR statement: freezing the logs a command will write is recordLoggedRuns' job, per
+  // pipeline and after it has cleared the runs that never started; a freeze here first would hand
+  // such a run the older result its log still holds.
+  if (denials.length === 0 && prStatement(command) !== undefined) {
     try {
-      const refusal = await withMod(
-        deps,
-        'olo-evidence',
-        cwd,
-        async ($): Promise<{ refusal?: string; note?: string }> =>
-          prStatement(command) !== undefined ? gateWithUnstartedHidden($, deps, cwd, command) : { refusal: await beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE) },
-        { eager: true },
-      )
+      const refusal = await withMod(deps, 'olo-evidence', cwd, $ => gateWithUnstartedHidden($, deps, cwd, command), { eager: true })
       if (refusal.refusal !== undefined) {
         denials.push(refusal.refusal)
       }
@@ -829,10 +827,11 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
           'olo-evidence',
           cwdOf(input),
           async $ => {
-            // One output cannot be split between several runs: a failure in one would mark them all,
+            // One output cannot be split between several runs (separate pipelines, or several in one,
+            // such as a build-lock wrapper's build and test): a failure in one would mark them all,
             // and a run the shell skipped would take the other's pass. Each then stays unknown and
             // the PR gate asks for it to be re-run (or logged); a lone run keeps the whole output.
-            const own = runs.length === 1 ? text : ''
+            const own = runs.reduce((n, p) => n + parseInvocations(p).length, 0) === 1 ? text : ''
             for (const [i, pipeline] of runs.entries()) {
               await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text: own, isError: true })
             }

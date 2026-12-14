@@ -371,6 +371,28 @@ test('a takeover held by a killed taker makes acquire wait and give up, not spin
   store.release()
 })
 
+test("a takeover marker is stale only when its taker is gone, however long a live one takes", () => {
+  const { base } = setup()
+  const lockDir = join(base, 'state', 'm.json.lock')
+  mkdirSync(lockDir, { recursive: true })
+  writeFileSync(join(lockDir, 'owner'), '999999-stale')
+  const marker = `${lockDir}.takeover`
+  const old = new Date(Date.now() - 60_000)
+  // A live taker (this process) that has held the marker for a minute keeps it.
+  mkdirSync(marker)
+  writeFileSync(join(marker, 'owner'), `${process.pid}-slow`)
+  utimesSync(marker, old, old)
+  assert.equal(takeOver(lockDir, '999999-stale'), false)
+  assert.equal(existsSync(marker), true)
+  assert.equal(existsSync(lockDir), true)
+  // A gone taker's marker is cleared at once, and the next attempt removes the stale lock.
+  writeFileSync(join(marker, 'owner'), `${spawnSync(process.execPath, ['-e', '']).pid}-gone`)
+  assert.equal(takeOver(lockDir, '999999-stale'), false)
+  assert.equal(existsSync(marker), false)
+  assert.equal(takeOver(lockDir, '999999-stale'), true)
+  assert.equal(existsSync(lockDir), false)
+})
+
 test('a lock is released only by its owner', async () => {
   const { base } = setup()
   const file = join(base, 'state', 'm.json')
@@ -591,8 +613,10 @@ test('gh pr create fails closed when the evidence record cannot be read', async 
   mkdirSync(deps.stateDir, { recursive: true })
   writeFileSync(join(deps.stateDir, 'olo-evidence.json'), '{ not json')
   assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)) ?? '', /its record could not be read/)
-  // Other commands are not held up by it, but are told.
-  assert.match(contextOf(await preToolUse(bash(top, 'git status'), deps)) ?? '', /PR gate could not run/)
+  // A run that needs the record is not held up by it, but is told it went unrecorded.
+  assert.match(contextOf(await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)) ?? '', /could not record this run/)
+  // A command that does not touch it is untouched.
+  assert.equal(await preToolUse(bash(top, 'git status'), deps), undefined)
 })
 
 test('a log path names its file: only what the shell expands for every process', () => {
@@ -612,6 +636,19 @@ test('a log path names its file: only what the shell expands for every process',
   assert.equal(logFile('${HOME}/run.log', cwd, env), undefined)
   assert.equal(logFile('%NOPE%/run.log', cwd, env), undefined)
   assert.equal(logFile('~/run.log', cwd, env), `${slash(homedir())}/run.log`)
+  // One file, one spelling: `sub/../x` is `x`, absolute or not.
+  assert.equal(logFile(`${slash(cwd)}/sub/../run.log`, cwd, env), `${slash(cwd)}/run.log`)
+  assert.equal(logFile('sub/../run.log', cwd, env), `${slash(cwd)}/run.log`)
+})
+
+test('an unstarted run on an absolute log path is cleared, not frozen, when a later call names that path', async () => {
+  const { top, deps } = setup()
+  const log = abs(top, 'run.log')
+  writeFileSync(log, PASSED_LOG) // an older run's pass
+  const run = (filter: string, id: string) => preToolUse({ ...bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=${filter} > ${log} 2>&1`), tool_use_id: id }, deps)
+  await run('B.*', 'b') // recorded, never runs
+  await run('C.*', 'c')
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [false, null]])
 })
 
 test('in one call, an earlier pipeline on the same log is not frozen with the older result', async () => {
@@ -687,6 +724,15 @@ test('every logged pipeline freezes the runs its log already backs', async () =>
   await preToolUse({ ...bash(top, command), tool_use_id: 't2' }, deps)
   // The first call's two runs now keep the outcome their logs held, not what the rerun writes.
   assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'passed'], [true, 'passed'], [false, null], [false, null]])
+})
+
+test('several runs in one unlogged pipeline (a build-lock wrapper) do not share its output', async () => {
+  const { top, deps } = setup()
+  const command = "pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'cmake --build build-cached --target OloEngine-Tests; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=A.*'"
+  await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
+  const runs = ledgerRuns(deps)
+  assert.ok(runs.length >= 2, JSON.stringify(runs))
+  assert.deepEqual([...new Set(runs.map(r => r.captured))], [null])
 })
 
 test('several unlogged runs in one call do not share its output', async () => {
