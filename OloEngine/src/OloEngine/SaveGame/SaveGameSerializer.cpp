@@ -28,6 +28,7 @@
 #include "OloEngine/Scene/PrimitiveMesh.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Serialization/ArchiveExtensions.h"
@@ -1451,6 +1452,11 @@ namespace OloEngine
         }
         std::swap(scene.m_Registry, staging->m_Registry);
         std::swap(scene.m_EntityMap, staging->m_EntityMap);
+        // A Vulkan table is published as a complete version. Give the
+        // replacement world its own instance storage at the next extraction,
+        // even if the Scene object itself survives Quick Load (#2041).
+        if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
+            scene.m_GPUSceneOwnerToken = staging->m_GPUSceneOwnerToken;
         scene.m_WorldOrigin = worldOrigin;
 
         // The native game module's per-scene state belongs to the world just

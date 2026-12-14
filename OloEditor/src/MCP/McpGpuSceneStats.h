@@ -138,11 +138,9 @@ namespace OloEngine::MCP::GpuSceneStats
     // moved past it, so "did my edit reach the GPU" is only answerable over a
     // window.
     //
-    // Count frames per kind, not just bytes: the bytes are backend-shaped. GL
-    // writes the dirty records; Vulkan republishes every slot of the table (live,
-    // free and retiring) on any edit so no submitted frame reads a half-written
-    // one. An upload frame is the same on both: edits applied in one frame share
-    // it, and growth and GPU initialisation upload too.
+    // Count frames with nonzero upload bytes per kind. Edits applied in
+    // one frame share one upload frame. Removing the last instance writes
+    // a tombstone on GL and publishes an empty range on Vulkan.
     struct KindWindow
     {
         u32 UploadFrames = 0;
@@ -231,11 +229,18 @@ namespace OloEngine::MCP::GpuSceneStats
                 violations.push_back(name + ": live + free + retiring (" + std::to_string(accounted) +
                                      ") exceeds slots (" + std::to_string(kind.m_SlotCount) + ")");
             }
-            // Capacity 0 with slots is a table whose records can never reach
-            // the GPU, which is the case this list exists for.
-            if (kind.m_SlotCount > kind.m_BufferCapacity)
+            // Vulkan keeps retired generations on the CPU beyond the last
+            // live instance. Holes *inside* the published range still count.
+            const u32 published = kind.m_UnpublishedTailSlots <= kind.m_SlotCount
+                                      ? kind.m_SlotCount - kind.m_UnpublishedTailSlots
+                                      : 0u;
+            if (kind.m_UnpublishedTailSlots > kind.m_SlotCount || kind.m_Live > published)
             {
-                violations.push_back(name + ": slots (" + std::to_string(kind.m_SlotCount) +
+                violations.push_back(name + ": unpublished tail exceeds the number of dead slots");
+            }
+            if (published > kind.m_BufferCapacity)
+            {
+                violations.push_back(name + ": published slots (" + std::to_string(published) +
                                      ") exceed GPU capacity (" + std::to_string(kind.m_BufferCapacity) + ")");
             }
             const u64 exhausted = accounted <= kind.m_SlotCount ? kind.m_SlotCount - accounted : 0u;
@@ -243,6 +248,7 @@ namespace OloEngine::MCP::GpuSceneStats
             Json out{
                 { "live", kind.m_Live },
                 { "slots", kind.m_SlotCount },
+                { "publishedSlots", published },
                 { "bufferCapacity", kind.m_BufferCapacity },
                 { "freeSlots", kind.m_FreeSlots },
                 { "retiringSlots", kind.m_RetiredSlots },
