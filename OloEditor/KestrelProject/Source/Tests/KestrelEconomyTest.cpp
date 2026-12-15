@@ -899,13 +899,13 @@ namespace Kestrel::Tests
 
         // Corrupt pass count at its exact byte offset -> refused before reading records.
         constexpr sizet kPassCountOffset =
-            4 +                     // version
-            4 + 8 + 8 + 8 + 8 + 8 + // DistressSetting..ReturningCandidatesToday
-            6 * 3 * 8 +             // 3 daily tier arrays (u64) + 3 tier credit arrays (i64)
-            8 + 4 + 8 + 8 + 4 +     // UnpostedSeasonRevenue..DailyNoise
-            6 * 3 * 8 +             // 6 credit arrays x 3 u64
-            8 * 5 + 4 + 4 + 4 + 4 + // CandidatesToday..SeasonBasisPoints
-            1 + 4 + 8;              // Stage, ConsecutiveDistressMonths, DistressAssistanceUsed
+            4 +                         // version
+            4 + 8 + 8 + 8 + 8 + 8 + 8 + // DistressSetting..ReturningCandidatesToday
+            6 * 3 * 8 +                 // 3 daily tier arrays (u64) + 3 tier credit arrays (i64)
+            8 + 4 + 8 + 8 + 4 +         // UnpostedSeasonRevenue..DailyNoise
+            6 * 3 * 8 +                 // 6 credit arrays x 3 u64
+            8 * 5 + 4 + 4 + 4 + 4 +     // CandidatesToday..SeasonBasisPoints
+            1 + 4 + 8;                  // Stage, ConsecutiveDistressMonths, DistressAssistanceUsed
         ASSERT_LT(kPassCountOffset + sizeof(u32), blockBytes.size());
         u32 recordedPasses = 0;
         std::memcpy(&recordedPasses, blockBytes.data() + kPassCountOffset, sizeof(u32));
@@ -938,6 +938,18 @@ namespace Kestrel::Tests
         {
             KestrelEconomyComponent broken = sample;
             broken.SeasonHolderParticipationCredit = 10'000;
+            std::vector<u8> brokenBytes;
+            FMemoryWriter writer(brokenBytes);
+            info->SerializeSaveGame(writer, &broken);
+            FMemoryReader reader(brokenBytes);
+            KestrelEconomyComponent loaded;
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(reader.IsError());
+        }
+
+        {
+            KestrelEconomyComponent broken = sample;
+            broken.SeasonPassPurchaseCredit = 1'000'000'000'000ull;
             std::vector<u8> brokenBytes;
             FMemoryWriter writer(brokenBytes);
             info->SerializeSaveGame(writer, &broken);
@@ -986,6 +998,8 @@ namespace Kestrel::Tests
                       { ++c.ActiveSeasonPassHolders; });
         expectChanges([](KestrelEconomyComponent& c)
                       { ++c.SeasonHolderParticipationCredit; });
+        expectChanges([](KestrelEconomyComponent& c)
+                      { ++c.SeasonPassPurchaseCredit; });
         expectChanges([](KestrelEconomyComponent& c)
                       { ++c.ReturningPool; });
         expectChanges([](KestrelEconomyComponent& c)
@@ -2289,13 +2303,24 @@ namespace Kestrel::Tests
 
             // 2. SkiSeasonClose clears the remainder so a fresh holder next season starts clean (no visit on day 1).
             const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
-            RunUntil(*world, Calendar::SecondsOf(1958, 12, 1, 7 * 3'600, cfg));
+            RunUntil(*world, Calendar::SecondsOf(1958, 4, 14, 23 * 3'600, cfg));
+            ASSERT_EQ(E::Find(*world)->ActiveSeasonPassHolders, 1u);
+            ASSERT_GT(E::Find(*world)->SeasonHolderParticipationCredit, 0u)
+                << "Choose a stop point before SkiSeasonClose with a nonzero carried participation remainder";
+
+            RunUntil(*world, Calendar::SecondsOf(1958, 4, 15, 1 * 3'600, cfg));
+            EXPECT_EQ(E::Find(*world)->ActiveSeasonPassHolders, 0u);
+            EXPECT_EQ(E::Find(*world)->SeasonHolderParticipationCredit, 0u)
+                << "SkiSeasonClose must clear carried holder participation remainder";
+
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 15, 7 * 3'600, cfg));
             ASSERT_EQ(E::Find(*world)->ActiveSeasonPassHolders, 0u);
             E::Ensure(*world).ActiveSeasonPassHolders = 1;
-            const u64 dec1Start = Clock::Now(*world) - Clock::Now(*world) % kSecondsPerDay;
-            RunUntil(*world, dec1Start + 15 * kHour);
+            const u64 dec15Start = Clock::Now(*world) - Clock::Now(*world) % kSecondsPerDay;
+            RunUntil(*world, dec15Start + 15 * kHour);
             EXPECT_EQ(E::Find(*world)->SeasonPassVisitorsToday, 0u)
-                << "SkiSeasonClose must clear carried holder participation remainder";
+                << "Fresh next-season holder must not inherit prior season's participation credit";
+            EXPECT_EQ(E::Find(*world)->SeasonHolderParticipationCredit, 1'200u);
         }
 
         // 3. Configured rate of 0 bp always yields zero candidates and zero visits.
@@ -2561,6 +2586,310 @@ namespace Kestrel::Tests
             EXPECT_EQ(G::Find(*capped)->DeclinedToday, 98u);
             EXPECT_NE(rngCapped, rngUncapped)
                 << "Once 2 paid guests fill capacity, the remaining candidates must not continue drawing from the RNG";
+        }
+    }
+
+    TEST_F(KestrelEconomy, NoDayPassProductAdmitsNoDayVisitorsAndPostsNoUnattributedRevenue)
+    {
+        const ScopedSyntheticProject restore;
+        const std::filesystem::path dir = FreshTempDir("EconomyNoDayPassProduct");
+        LoadSyntheticProject(dir);
+
+        const std::filesystem::path economyPath = dir / "Assets" / "Content" / "Economy.olocontent";
+        YAML::Node doc = YAML::LoadFile(economyPath.string());
+        YAML::Node filtered(YAML::NodeType::Sequence);
+        for (YAML::Node def : doc["Definitions"])
+        {
+            if (def["Id"].as<std::string>() != "kestrel.pass.day_pass")
+                filtered.push_back(def);
+        }
+        doc["Definitions"] = filtered;
+        WriteTextFile(economyPath, YAML::Dump(doc));
+        ASSERT_TRUE(ActivateSyntheticProject(dir)) << Project::GetLastLoadError();
+
+        auto world = Scene::Create();
+        world->SetRenderingEnabled(false);
+        StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 1, .StartDay = 6, .Seed = 750 });
+        BuildThreeTierResort(*world);
+
+        ExpectRefused(*world, G::kSetDayPassPriceCommand, G::SetDayPassPriceCommand{ 900 }, "no primary day pass");
+
+        const u64 day0 = Clock::Now(*world) - Clock::Now(*world) % kSecondsPerDay;
+        RunUntil(*world, day0 + 15 * kHour);
+
+        const auto* econ = E::Find(*world);
+        ASSERT_NE(econ, nullptr);
+        EXPECT_GT(econ->CandidatesToday, 0u);
+        EXPECT_EQ(econ->VisitingToday, econ->SeasonPassVisitorsToday)
+            << "Without a Day PassProduct, no day-pass visitors may be admitted at a hardcoded fallback price";
+        EXPECT_EQ(econ->VisitingToday + econ->ChoseNotToVisitToday, econ->CandidatesToday);
+        EXPECT_GT(econ->ChoseNotToVisitToday, 0u);
+
+        const auto& views = world->GetGameState().Views;
+        const auto guestRevenue = views.GetColumn<i64>(G::kView, "RevenueToday");
+        ASSERT_EQ(guestRevenue.size(), 1u);
+        EXPECT_EQ(guestRevenue[0], 0) << "No unattributed day-pass revenue may be collected without a Day PassProduct";
+
+        const auto kinds = views.GetColumn<u32>(E::kPassProductsView, "Kind");
+        const auto revenues = views.GetColumn<i64>(E::kPassProductsView, "RevenueToday");
+        ASSERT_EQ(kinds.size(), 1u);
+        EXPECT_EQ(kinds[0], static_cast<u32>(E::PassKind::Season));
+        const Ledger::LedgerMonth jan{ 1958, 1 };
+        const Ledger::Money day1SeasonRevenue = revenues[0];
+        EXPECT_GT(day1SeasonRevenue, 0);
+        EXPECT_EQ(Ledger::MonthSummary(*Ledger::Find(*world), C::kBook, jan).Flow(Ledger::Account::PassSales), day1SeasonRevenue)
+            << "Every ledger PassSales posting must be attributed to an authored PassProduct";
+
+        // Day 2: season-pass holders from Day 1 still visit without a Day PassProduct, while day-pass sales remain 0.
+        RunUntil(*world, day0 + kSecondsPerDay + 15 * kHour);
+        EXPECT_GT(econ->SeasonPassVisitorsToday, 0u);
+        EXPECT_EQ(econ->VisitingToday, econ->SeasonPassVisitorsToday);
+        const auto* guests = G::Find(*world);
+        ASSERT_NE(guests, nullptr);
+        EXPECT_EQ(guests->RevenueToday, 0);
+        const auto day2Revenues = views.GetColumn<i64>(E::kPassProductsView, "RevenueToday");
+        ASSERT_EQ(day2Revenues.size(), 1u);
+        EXPECT_EQ(Ledger::MonthSummary(*Ledger::Find(*world), C::kBook, jan).Flow(Ledger::Account::PassSales),
+                  day1SeasonRevenue + day2Revenues[0]);
+    }
+
+    TEST_F(KestrelEconomy, SeasonPassPurchasesCarryFractionalRemainderAcrossDaysSavesAndClearsOnSeasonClose)
+    {
+        auto loadModel = [&](u32 candidates, i32 noVisitUtility, std::string_view dirTag)
+        {
+            const std::filesystem::path dir = FreshTempDir(dirTag);
+            LoadSyntheticProject(dir);
+            const std::filesystem::path economyPath = dir / "Assets" / "Content" / "Economy.olocontent";
+            YAML::Node doc = YAML::LoadFile(economyPath.string());
+            for (YAML::Node def : doc["Definitions"])
+            {
+                if (def["Id"].as<std::string>() == "kestrel.economy.slice_1950s")
+                {
+                    def["BaseDailyCandidates"] = 0;
+                    def["SeasonPassCandidates"] = candidates;
+                    def["DailyNoisePoints"] = 0;
+                    def["NoVisitUtility"] = noVisitUtility;
+                    def["BaseVisitUtility"] = 20;
+                    def["MatchedTerrainUtility"] = 0;
+                    def["CapacityUtilityMax"] = 0;
+                    def["ReturnRateBasisPoints"] = 0;
+                    def["SeasonPassDailyVisitBasisPoints"] = 0;
+                    def["WeekdayDemandBp"] = 7500;
+                    def["FridayDemandBp"] = 7500;
+                    def["SaturdayDemandBp"] = 7500;
+                    def["SundayDemandBp"] = 7500;
+                    def["EarlySeasonDemandBp"] = 8000;
+                    def["PeakSeasonDemandBp"] = 8000;
+                    def["SpringSeasonDemandBp"] = 8000;
+                }
+            }
+            WriteTextFile(economyPath, YAML::Dump(doc));
+            ASSERT_TRUE(ActivateSyntheticProject(dir)) << Project::GetLastLoadError();
+        };
+
+        // 1. 1 candidate x 7500/10000 x 8000/10000 x 5000/10000 = 0.30 passes/day -> exactly 3 passes over 10 days.
+        {
+            const ScopedSyntheticProject restore;
+            ASSERT_NO_FATAL_FAILURE(loadModel(1, 20, "EconomySeasonPassPurchaseCarry"));
+
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 1, .StartDay = 6, .Seed = 751 });
+            BuildThreeTierResort(*world);
+
+            const u64 day0 = Clock::Now(*world) - Clock::Now(*world) % kSecondsPerDay;
+            std::vector<u8> midSave;
+            for (u64 day = 0; day < 10; ++day)
+            {
+                RunUntil(*world, day0 + day * kSecondsPerDay + 15 * kHour);
+                if (day == 0)
+                    EXPECT_EQ(E::Find(*world)->SeasonPassPurchaseCredit, 300'000'000'000ull);
+                if (day == 1)
+                    midSave = SaveGameSerializer::CaptureSceneState(*world);
+            }
+            EXPECT_EQ(E::Find(*world)->ActiveSeasonPassHolders, 3u)
+                << "Fractional season-pass purchase demand (0.30/day) must accumulate to 3 sales over 10 days";
+            EXPECT_EQ(E::Find(*world)->SeasonPassPurchaseCredit, 0ull);
+            ASSERT_FALSE(midSave.empty());
+            const GameStateDigest uninterrupted = StateDigest::Compute(*world);
+
+            auto restored = Scene::Create();
+            restored->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, midSave));
+            EXPECT_EQ(E::Find(*restored)->SeasonPassPurchaseCredit, 600'000'000'000ull);
+            for (u64 day = 2; day < 10; ++day)
+                RunUntil(*restored, day0 + day * kSecondsPerDay + 15 * kHour);
+            EXPECT_EQ(E::Find(*restored)->ActiveSeasonPassHolders, 3u);
+            EXPECT_EQ(StateDigest::Compute(*restored), uninterrupted);
+
+            // 2. SkiSeasonClose clears SeasonPassPurchaseCredit (stop before close when nonzero, then cross close).
+            // Jan 6..Apr 14 = 99 days x 0.30 = 29.70 -> credit = 700 000 000 000 > 0 before close.
+            const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
+            RunUntil(*world, Calendar::SecondsOf(1958, 4, 14, 23 * 3'600, cfg));
+            ASSERT_GT(E::Find(*world)->SeasonPassPurchaseCredit, 0ull);
+            RunUntil(*world, Calendar::SecondsOf(1958, 4, 15, 1 * 3'600, cfg));
+            EXPECT_EQ(E::Find(*world)->ActiveSeasonPassHolders, 0u);
+            EXPECT_EQ(E::Find(*world)->SeasonPassPurchaseCredit, 0ull)
+                << "SkiSeasonClose must clear carried season-pass purchase remainder";
+
+            // 3. When the ledger refuses a paid season-pass posting, holders stay 0 and purchase credit is not corrupted.
+            auto refusedWorld = Scene::Create();
+            refusedWorld->SetRenderingEnabled(false);
+            StartEconomyWorld(*refusedWorld, { .StartYear = 1958, .StartMonth = 1, .StartDay = 6, .Seed = 755 });
+            BuildThreeTierResort(*refusedWorld);
+            E::Ensure(*refusedWorld).SeasonPassPurchaseCredit = 800'000'000'000ull; // + 0.30 -> 1.10 desired
+            // Seal Jan 1958 so RecordRevenue returns ClosedMonth and refuses the paid pass.
+            ASSERT_TRUE(Posted(Ledger::CloseThrough(Ledger::Ensure(*refusedWorld), { 1958, 1 })));
+            const u64 refusedDay0 = Clock::Now(*refusedWorld) - Clock::Now(*refusedWorld) % kSecondsPerDay;
+            RunUntil(*refusedWorld, refusedDay0 + 15 * kHour);
+            EXPECT_EQ(E::Find(*refusedWorld)->ActiveSeasonPassHolders, 0u);
+            EXPECT_EQ(E::Find(*refusedWorld)->SeasonPassPurchaseCredit, 800'000'000'000ull)
+                << "A refused ledger posting must not consume or corrupt carried purchase credit";
+        }
+
+        // 4. buyShareBp == 0 must not advance SeasonPassPurchaseCredit.
+        {
+            const ScopedSyntheticProject restore;
+            ASSERT_NO_FATAL_FAILURE(loadModel(1, 200, "EconomySeasonPassPurchaseZeroShare"));
+
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 1, .StartDay = 6, .Seed = 756 });
+            BuildThreeTierResort(*world);
+            E::Ensure(*world).SeasonPassPurchaseCredit = 420'000'000'000ull;
+
+            const u64 day0 = Clock::Now(*world) - Clock::Now(*world) % kSecondsPerDay;
+            for (u64 day = 0; day < 5; ++day)
+                RunUntil(*world, day0 + day * kSecondsPerDay + 15 * kHour);
+            EXPECT_EQ(E::Find(*world)->ActiveSeasonPassHolders, 0u);
+            EXPECT_EQ(E::Find(*world)->SeasonPassPurchaseCredit, 420'000'000'000ull)
+                << "Zero buyShareBp must neither sell passes nor advance purchase carry";
+        }
+    }
+
+    TEST_F(KestrelEconomy, CommittedSeasonPassRevenueRefreshesPublishedDistressStageAndAgreesWithLoanValidation)
+    {
+        const ScopedSyntheticProject restore;
+        const std::filesystem::path dir = FreshTempDir("EconomySeasonPassDistressRefresh");
+        LoadSyntheticProject(dir);
+        const std::filesystem::path economyPath = dir / "Assets" / "Content" / "Economy.olocontent";
+        YAML::Node doc = YAML::LoadFile(economyPath.string());
+        for (YAML::Node def : doc["Definitions"])
+        {
+            if (def["Id"].as<std::string>() == "kestrel.economy.slice_1950s")
+            {
+                def["BaseDailyCandidates"] = 0;
+                def["SeasonPassCandidates"] = 60;
+                def["DailyNoisePoints"] = 0;
+                def["NoVisitUtility"] = 0;
+                def["BaseVisitUtility"] = 40;
+                def["MatchedTerrainUtility"] = 0;
+                def["CapacityUtilityMax"] = 0;
+                def["SeasonPassDailyVisitBasisPoints"] = 0;
+                def["WeekdayDemandBp"] = 10000;
+                def["FridayDemandBp"] = 10000;
+                def["SaturdayDemandBp"] = 10000;
+                def["SundayDemandBp"] = 10000;
+                def["EarlySeasonDemandBp"] = 10000;
+                def["PeakSeasonDemandBp"] = 10000;
+                def["SpringSeasonDemandBp"] = 10000;
+            }
+        }
+        WriteTextFile(economyPath, YAML::Dump(doc));
+        ASSERT_TRUE(ActivateSyntheticProject(dir)) << Project::GetLastLoadError();
+
+        // 1. Illiquid resort recovers via committed season-pass sales: stored stage, published view, and loan validation agree.
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 11, .StartDay = 25, .OpeningCapitalWhole = 100'000, .Seed = 752 });
+            BuildThreeTierResort(*world);
+            const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
+
+            const Ledger::Money cashNow = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash;
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 11 },
+                                                     Ledger::ExpenseCategory::Maintenance, cashNow + 50'000)));
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 1, 0, cfg));
+            ASSERT_EQ(E::Find(*world)->Stage, E::DistressStage::Illiquid);
+            ASSERT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Illiquid));
+
+            // Dec 15 (SkiSeasonOpen) operating day sells ~58 season passes at 6 000 = ~348 000 > 50 000 shortfall.
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 15, 15 * 3'600, cfg));
+            ASSERT_GT(E::Find(*world)->ActiveSeasonPassHolders, 0u);
+            ASSERT_GE(Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash, 0);
+            EXPECT_EQ(E::Find(*world)->Stage, E::DistressStage::Healthy);
+            EXPECT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 0u);
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Healthy))
+                << "Kestrel.Demand DistressStage must refresh to Healthy after committed season-pass revenue";
+            ExpectRefused(*world, E::kDrawLoanCommand,
+                          E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 100'000 },
+                          "only offered when the resort is illiquid or restructuring");
+        }
+
+        // 2. Restructuring resort recovers to Healthy via season-pass sales when RecoveredFromRestructuring succeeds.
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 10, .StartDay = 25, .OpeningCapitalWhole = 100'000, .Seed = 753 });
+            BuildThreeTierResort(*world);
+            const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
+
+            // Two consecutive months at Cash = -250 000 (<= -200 000 threshold, grace = 2) enters Restructuring on Nov close,
+            // with Loans == 0 and positive TotalEquity so restoring Cash >= 0 satisfies RecoveredFromRestructuring.
+            const Ledger::Money cashNow = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash;
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 10 },
+                                                     Ledger::ExpenseCategory::Maintenance, cashNow + 250'000)));
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 1, 0, cfg));
+            ASSERT_EQ(E::Find(*world)->Stage, E::DistressStage::Restructuring);
+            ASSERT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Restructuring));
+
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 15, 15 * 3'600, cfg));
+            ASSERT_GT(E::Find(*world)->ActiveSeasonPassHolders, 0u);
+            ASSERT_GE(Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash, 0);
+            EXPECT_EQ(E::Find(*world)->Stage, E::DistressStage::Healthy);
+            EXPECT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 0u);
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Healthy));
+            ExpectRefused(*world, E::kDrawLoanCommand,
+                          E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 100'000 },
+                          "only offered when the resort is illiquid or restructuring");
+            Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 100'000 });
+        }
+
+        // 3. Restructuring resort stays Restructuring after season-pass sales bring Cash >= 0 while TotalEquity < 0 and Loans > 0.
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 11, .StartDay = 25, .OpeningCapitalWhole = 100'000, .Seed = 754 });
+            BuildThreeTierResort(*world);
+            const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
+
+            // Draw loans exceeding fixed-asset book value, then record a Nov expense leaving Cash = -220 000 and TotalEquity < 0.
+            Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.mountain_development"), 6'000'000 });
+            Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 1'500'000 });
+            const Ledger::BalanceSheet beforeDrain = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook));
+            ASSERT_GT(beforeDrain.Loans, beforeDrain.NetFixedAssets + 500'000);
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 11 },
+                                                     Ledger::ExpenseCategory::Maintenance, beforeDrain.Cash + 220'000)));
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 1, 0, cfg));
+            ASSERT_EQ(E::Find(*world)->Stage, E::DistressStage::Restructuring);
+
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 15, 15 * 3'600, cfg));
+            const Ledger::BalanceSheet afterSales = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook));
+            ASSERT_GT(E::Find(*world)->ActiveSeasonPassHolders, 0u);
+            ASSERT_GE(afterSales.Cash, 0);
+            ASSERT_LT(afterSales.TotalEquity, 0);
+            ASSERT_GT(afterSales.Loans, 0);
+            EXPECT_EQ(E::Find(*world)->Stage, E::DistressStage::Restructuring);
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Restructuring));
+            ExpectRefused(*world, E::kDrawLoanCommand,
+                          E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 100'000 },
+                          "frozen while the resort is in restructuring");
+            Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 100'000 });
         }
     }
 } // namespace Kestrel::Tests

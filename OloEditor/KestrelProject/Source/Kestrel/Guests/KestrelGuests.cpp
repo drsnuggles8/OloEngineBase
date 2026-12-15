@@ -1566,7 +1566,8 @@ namespace Kestrel::Guests
         if (batch.Count == 0 || batch.WindowFrom >= batch.WindowTo)
             return result;
         Component& guests = Ensure(scene);
-        guests.DayPassPrice = batch.DayPassPrice;
+        if (!batch.SeasonPassHolder)
+            guests.DayPassPrice = batch.DayPassPrice;
         const u32 presentCount = static_cast<u32>(guests.Present.Num());
         const u32 activeBefore = presentCount > guests.Departed ? presentCount - guests.Departed : 0u;
         const u32 capacityLimit = std::min(batch.MaxActiveGuests, kMaxGuests);

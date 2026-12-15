@@ -130,6 +130,12 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u64 SeasonHolderParticipationCredit = 0;
 
+        // Fractional daily season-pass purchase remainder (< 10^12 = 10 000^3),
+        // carried across operating days so weekday/season scaling and buy-share flooring
+        // do not undercount season-pass sales; cleared on SkiSeasonClose.
+        OLO_SERIALIZE(Skip)
+        u64 SeasonPassPurchaseCredit = 0;
+
         OLO_SERIALIZE(Skip)
         u64 ReturningPool = 0;
 

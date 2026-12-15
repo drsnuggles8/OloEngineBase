@@ -48,7 +48,8 @@ namespace Kestrel::Economy
         constexpr Ledger::BookKey kBook = Construction::kBook;
         constexpr u32 kSaveFormatVersion = 1;
         constexpr u64 kMaxReturningPool = 1'000'000;
-        constexpr Ledger::Money kInterestDivisor = 120'000; // 12 months x 10 000 basis points
+        constexpr u64 kSeasonPurchaseCreditDivisor = 1'000'000'000'000ull; // 10 000^3 (weekday x season x buyShare)
+        constexpr Ledger::Money kInterestDivisor = 120'000;                // 12 months x 10 000 basis points
         constexpr std::string_view kMonthClosePending = "Finance actions wait until the ledger closes the previous month.";
 
         // Integer 8-point-halving choice weight table (matching KestrelGuests.cpp, bit-identical across compilers; D-2).
@@ -522,6 +523,57 @@ namespace Kestrel::Economy
             return sheet.Cash >= 0 && !overdue && (sheet.TotalEquity >= 0 || sheet.Loans == 0);
         }
 
+        // Live distress stage shared by ValidateDrawLoan and Kestrel.Demand publication
+        // so the published view and loan-command rules never disagree after cash changes.
+        [[nodiscard]] DistressStage EffectiveDistressStage(const Scene& scene, const Component& economy)
+        {
+            if (ModeOf(economy) == DistressMode::Off)
+                return DistressStage::Healthy;
+            const auto* ledger = Ledger::Find(scene);
+            const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
+            if (!book)
+                return DistressStage::Healthy;
+            const Ledger::BalanceSheet sheet = Ledger::GetBalanceSheet(*book);
+            const bool overdue = HasOverdueLoan(economy);
+            if (economy.Stage == DistressStage::Restructuring)
+                return RecoveredFromRestructuring(sheet, overdue) ? DistressStage::Healthy : DistressStage::Restructuring;
+            if (sheet.Cash < 0 || overdue)
+                return DistressStage::Illiquid;
+            return DistressStage::Healthy;
+        }
+
+        // Refreshes stored distress state after positive revenue commits into the ledger,
+        // applying the same recovery rules as RefreshDistressInstant / ValidateDrawLoan
+        // without escalating distress on a positive sale.
+        void RefreshDistressRecovery(const Scene& scene, Component& economy)
+        {
+            if (ModeOf(economy) == DistressMode::Off)
+            {
+                economy.Stage = DistressStage::Healthy;
+                economy.ConsecutiveDistressMonths = 0;
+                return;
+            }
+            const auto* ledger = Ledger::Find(scene);
+            const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
+            if (!book)
+                return;
+            const Ledger::BalanceSheet sheet = Ledger::GetBalanceSheet(*book);
+            const bool overdue = HasOverdueLoan(economy);
+            if (economy.Stage == DistressStage::Restructuring)
+            {
+                if (RecoveredFromRestructuring(sheet, overdue))
+                {
+                    economy.Stage = DistressStage::Healthy;
+                    economy.ConsecutiveDistressMonths = 0;
+                }
+            }
+            else if (economy.Stage == DistressStage::Illiquid && sheet.Cash >= 0 && !overdue)
+            {
+                economy.Stage = DistressStage::Healthy;
+                economy.ConsecutiveDistressMonths = 0;
+            }
+        }
+
         // Updates distress stage after an instant cash or mode change (not a month close).
         void RefreshDistressInstant(Scene& scene, Component& economy, const EconomyParameters* model)
         {
@@ -591,6 +643,7 @@ namespace Kestrel::Economy
                 economy.UnpostedSeasonRevenue = 0;
                 economy.UnpostedSeasonRevenueMonthIndex = -1;
                 economy.RevenueErrorReported = false;
+                RefreshDistressRecovery(scene, economy);
                 ++economy.Revision;
             }
             else if (!std::exchange(economy.RevenueErrorReported, true))
@@ -851,6 +904,8 @@ namespace Kestrel::Economy
                         record->RevenueToday += res.Revenue;
                     }
                 }
+                if (res.Revenue > 0)
+                    RefreshDistressRecovery(ctx.World, ctx.Economy);
             }
 
             ctx.Economy.CandidatesToday += candidatesNow;
@@ -927,8 +982,8 @@ namespace Kestrel::Economy
 
             const ContentDefinition* dayPassDef = PrimaryPassOfKind(*content, PassKind::Day);
             const ContentDefinition* seasonPassDef = PrimaryPassOfKind(*content, PassKind::Season);
-            const Ledger::Money dayPrice = dayPassDef ? EffectivePriceFrom(economy, *dayPassDef) : 500;
-            const Ledger::Money dayRefPrice = dayPassDef ? dayPassDef->GetInteger("ReferencePrice").value_or(500) : 500;
+            const Ledger::Money dayPrice = dayPassDef ? EffectivePriceFrom(economy, *dayPassDef) : 0;
+            const Ledger::Money dayRefPrice = dayPassDef ? dayPassDef->GetInteger("ReferencePrice").value_or(dayPrice) : 0;
             const i64 dayElasticityBp = dayPassDef ? dayPassDef->GetInteger("ElasticityBasisPoints").value_or(0) : 0;
 
             Guests::RefreshRouting(scene, economy->Routing, overlapFrom);
@@ -1001,34 +1056,50 @@ namespace Kestrel::Economy
             if (economy->SeasonPassEvaluatedDayStart != dayStart && anyBandOpen && seasonPassDef)
             {
                 economy->SeasonPassEvaluatedDayStart = dayStart;
-                if (model.SeasonPassCandidates > 0)
+                const u64 remainingSlots = economy->ActiveSeasonPassHolders < kMaxSeasonHolders
+                                               ? kMaxSeasonHolders - economy->ActiveSeasonPassHolders
+                                               : 0;
+                if (model.SeasonPassCandidates > 0 && remainingSlots > 0 &&
+                    economy->WeekdayBasisPoints > 0 && economy->SeasonBasisPoints > 0)
                 {
-                    const u64 shoppers = static_cast<u64>(model.SeasonPassCandidates) * economy->WeekdayBasisPoints / 10'000 *
-                                         economy->SeasonBasisPoints / 10'000;
-                    if (shoppers > 0)
+                    i32 openUtilitySum = 0;
+                    i32 openBands = 0;
+                    for (u32 b = 0; b < 3; ++b)
                     {
-                        i32 openUtilitySum = 0;
-                        i32 openBands = 0;
-                        for (u32 b = 0; b < 3; ++b)
+                        if (offers[b].Open)
                         {
-                            if (offers[b].Open)
-                            {
-                                openUtilitySum += BandTerrainUtility(offers[b], model, economy->DailyNoise);
-                                ++openBands;
-                            }
+                            openUtilitySum += BandTerrainUtility(offers[b], model, economy->DailyNoise);
+                            ++openBands;
                         }
-                        const Ledger::Money seasonPrice = EffectivePriceFrom(economy, *seasonPassDef);
-                        const Ledger::Money seasonRef = seasonPassDef->GetInteger("ReferencePrice").value_or(6'000);
-                        const i64 seasonElasticity = seasonPassDef->GetInteger("ElasticityBasisPoints").value_or(0);
-                        const i32 seasonUtility = openUtilitySum / std::max(1, openBands) + economy->SnowModifierPoints +
-                                                  economy->WeatherModifierPoints +
-                                                  PriceUtilityDelta(seasonPrice, seasonRef, seasonElasticity);
-                        const u32 buyShareBp = VisitShareBasisPoints(seasonUtility, model.NoVisitUtility);
-                        const u64 remainingSlots = economy->ActiveSeasonPassHolders < kMaxSeasonHolders
-                                                       ? kMaxSeasonHolders - economy->ActiveSeasonPassHolders
-                                                       : 0;
-                        const u64 acceptedBuyers = std::min<u64>((shoppers * buyShareBp) / 10'000, remainingSlots);
-                        if (acceptedBuyers > 0)
+                    }
+                    const Ledger::Money seasonPrice = EffectivePriceFrom(economy, *seasonPassDef);
+                    const Ledger::Money seasonRef = seasonPassDef->GetInteger("ReferencePrice").value_or(seasonPrice);
+                    const i64 seasonElasticity = seasonPassDef->GetInteger("ElasticityBasisPoints").value_or(0);
+                    const i32 seasonUtility = openUtilitySum / std::max(1, openBands) + economy->SnowModifierPoints +
+                                              economy->WeatherModifierPoints +
+                                              PriceUtilityDelta(seasonPrice, seasonRef, seasonElasticity);
+                    const u32 buyShareBp = VisitShareBasisPoints(seasonUtility, model.NoVisitUtility);
+                    if (buyShareBp > 0)
+                    {
+                        const u64 cw = static_cast<u64>(model.SeasonPassCandidates) * economy->WeekdayBasisPoints;
+                        const u64 q1 = cw / kSeasonPurchaseCreditDivisor;
+                        const u64 r1 = cw % kSeasonPurchaseCreditDivisor;
+                        u64 q2 = 0;
+                        u64 r2 = 0;
+                        MulDivRemU64(r1, economy->SeasonBasisPoints, kSeasonPurchaseCreditDivisor, q2, r2);
+                        const u64 qShoppers = q1 * economy->SeasonBasisPoints + q2;
+                        u64 q3 = 0;
+                        u64 r3 = 0;
+                        MulDivRemU64(r2, buyShareBp, kSeasonPurchaseCreditDivisor, q3, r3);
+                        const u64 remSum = r3 + economy->SeasonPassPurchaseCredit;
+                        const u64 desiredBuyers = qShoppers * buyShareBp + q3 + remSum / kSeasonPurchaseCreditDivisor;
+                        const u64 nextPurchaseCredit = remSum % kSeasonPurchaseCreditDivisor;
+                        const u64 acceptedBuyers = std::min<u64>(desiredBuyers, remainingSlots);
+                        if (acceptedBuyers == 0)
+                        {
+                            economy->SeasonPassPurchaseCredit = nextPurchaseCredit;
+                        }
+                        else
                         {
                             u64 committedBuyers = 0;
                             Ledger::Money committedRevenue = 0;
@@ -1106,6 +1177,7 @@ namespace Kestrel::Economy
 
                             if (committedBuyers > 0)
                             {
+                                economy->SeasonPassPurchaseCredit = nextPurchaseCredit;
                                 economy->ActiveSeasonPassHolders += committedBuyers;
                                 const Ledger::Money defaultSeasonPrice = seasonPassDef->GetInteger("DefaultPrice").value_or(0);
                                 if (PassPriceRecord* record = TryEnsurePassRecord(*economy, seasonPassDef->Id.ToView(), defaultSeasonPrice))
@@ -1113,6 +1185,8 @@ namespace Kestrel::Economy
                                     record->SoldToday += committedBuyers;
                                     record->RevenueToday += committedRevenue;
                                 }
+                                if (committedRevenue > 0)
+                                    RefreshDistressRecovery(scene, *economy);
                                 newlySoldSeasonPasses = committedBuyers;
                             }
                         }
@@ -1156,7 +1230,7 @@ namespace Kestrel::Economy
             const std::array<u64, 3>& holderByTier = economy->SeasonHolderCandidatesByTier;
             const u64 windowLen = windowEnd - windowOpen;
             const u64 dt = overlapTo - overlapFrom;
-            const i32 dayPricePoints = PriceUtilityDelta(dayPrice, dayRefPrice, dayElasticityBp);
+            const i32 dayPricePoints = dayPassDef ? PriceUtilityDelta(dayPrice, dayRefPrice, dayElasticityBp) : 0;
             const i32 accountingMonthIndex = Ledger::LedgerMonth{ date.Year, date.Month }.ToIndex();
 
             for (u32 t = 0; t < 3; ++t)
@@ -1165,8 +1239,8 @@ namespace Kestrel::Economy
                                           economy->SnowModifierPoints + economy->WeatherModifierPoints;
                 const i32 dayVisitUtility = envAndTerrain + dayPricePoints;
 
-                const u32 regShareBp = offers[t].Open ? VisitShareBasisPoints(dayVisitUtility, model.NoVisitUtility) : 0;
-                const u32 retShareBp = offers[t].Open
+                const u32 regShareBp = (dayPassDef && offers[t].Open) ? VisitShareBasisPoints(dayVisitUtility, model.NoVisitUtility) : 0;
+                const u32 retShareBp = (dayPassDef && offers[t].Open)
                                            ? VisitShareBasisPoints(dayVisitUtility + model.ReturnLoyaltyUtility, model.NoVisitUtility)
                                            : 0;
 
@@ -1244,6 +1318,7 @@ namespace Kestrel::Economy
             {
                 economy->ActiveSeasonPassHolders = 0;
                 economy->SeasonHolderParticipationCredit = 0;
+                economy->SeasonPassPurchaseCredit = 0;
                 economy->SeasonHolderCandidatesByTier = {};
                 economy->SeasonHolderTierCredit = {};
                 economy->SeasonVisitCredit = {};
@@ -1351,7 +1426,8 @@ namespace Kestrel::Economy
             }
 
             ar << economy.DistressSetting << economy.NextLoanId << economy.ActiveSeasonPassHolders
-               << economy.SeasonHolderParticipationCredit << economy.ReturningPool << economy.ReturningCandidatesToday;
+               << economy.SeasonHolderParticipationCredit << economy.SeasonPassPurchaseCredit
+               << economy.ReturningPool << economy.ReturningCandidatesToday;
             for (u64& c : economy.RegionalCandidatesByTier)
                 ar << c;
             for (u64& c : economy.ReturningCandidatesByTier)
@@ -1444,6 +1520,8 @@ namespace Kestrel::Economy
                 problem = "returning or season-pass pool exceeds supported bounds";
             else if (economy.SeasonHolderParticipationCredit >= 10'000)
                 problem = "season-pass participation remainder is outside 0..9999";
+            else if (economy.SeasonPassPurchaseCredit >= kSeasonPurchaseCreditDivisor)
+                problem = "season-pass purchase remainder is outside 0..999999999999";
             else if (!ValidTierCredit(economy.RegionalTierCredit) ||
                      !ValidTierCredit(economy.ReturningTierCredit) ||
                      !ValidTierCredit(economy.SeasonHolderTierCredit))
@@ -1546,13 +1624,14 @@ namespace Kestrel::Economy
             return true;
         }
 
-        bool PublishDemand(GameStateViewStore& views, const ContentDatabase* content, const Component* found)
+        bool PublishDemand(GameStateViewStore& views, const Scene& scene, const ContentDatabase* content, const Component* found)
         {
             auto writer = views.BeginPublish(kDemandView, 1);
             if (!writer.IsValid())
                 return false;
             const Component empty;
             const Component& economy = found ? *found : empty;
+            const DistressStage publishedStage = found ? EffectiveDistressStage(scene, *found) : DistressStage::Healthy;
             const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
             const Ledger::Money limit = maybeModel ? maybeModel->SoftDistressCreditLimit : 0;
             const Ledger::Money remaining = std::max<Ledger::Money>(0, limit - economy.DistressAssistanceUsed);
@@ -1595,7 +1674,7 @@ namespace Kestrel::Economy
             weekdayBp[0] = economy.WeekdayBasisPoints;
             seasonBp[0] = economy.SeasonBasisPoints;
             distressMode[0] = found ? static_cast<u32>(ModeOf(economy)) : 0u;
-            distressStage[0] = static_cast<u32>(economy.Stage);
+            distressStage[0] = static_cast<u32>(publishedStage);
             distressMonths[0] = economy.ConsecutiveDistressMonths;
             assistUsed[0] = economy.DistressAssistanceUsed;
             assistRem[0] = found ? remaining : 0;
@@ -1650,8 +1729,11 @@ namespace Kestrel::Economy
 
             if (economy)
             {
+                const auto publishedStage = views.GetColumn<u32>(kDemandView, "DistressStage");
+                const u32 liveStage = static_cast<u32>(EffectiveDistressStage(scene, *economy));
+                const bool stageMatches = publishedStage.size() == 1 && publishedStage[0] == liveStage;
                 if (economy->PublishedRevision == economy->Revision && economy->PublishedContent == contentKey &&
-                    views.GetVersion(kDemandView) != 0)
+                    views.GetVersion(kDemandView) != 0 && stageMatches)
                     return;
             }
             else if (views.GetVersion(kDemandView) != 0)
@@ -1665,7 +1747,7 @@ namespace Kestrel::Economy
 
             const bool okPasses = content ? PublishPassProducts(views, *content, economy)
                                           : views.BeginPublish(kPassProductsView, 0).IsValid();
-            const bool okDemand = PublishDemand(views, content.get(), economy);
+            const bool okDemand = PublishDemand(views, scene, content.get(), economy);
             const bool okLoans = PublishLoans(views, economy);
             if (!okPasses || !okDemand || !okLoans)
             {
@@ -1916,14 +1998,11 @@ namespace Kestrel::Economy
         const DistressMode mode = ModeOf(effective);
         const bool isDistress = product->GetString("Availability").value_or("Standard") == "Distress";
 
-        const Ledger::BalanceSheet sheet = Ledger::GetBalanceSheet(*book);
-        const bool overdue = HasOverdueLoan(effective);
-        const bool recovered = RecoveredFromRestructuring(sheet, overdue);
-        const bool stillRestructuring = effective.Stage == DistressStage::Restructuring && !recovered;
+        const DistressStage effectiveStage = EffectiveDistressStage(scene, effective);
 
         if (!isDistress)
         {
-            if (mode == DistressMode::Soft && stillRestructuring)
+            if (mode == DistressMode::Soft && effectiveStage == DistressStage::Restructuring)
                 return Verdict::Refuse("New standard loans are frozen while the resort is in restructuring; repay overdue debt or use emergency restructuring credit.");
             if (command.Principal > maybeModel->MaxStandardDebt - standardActive)
                 return Verdict::Refuse("Drawing this loan would exceed the resort's standard borrowing limit.");
@@ -1932,10 +2011,7 @@ namespace Kestrel::Economy
         {
             if (mode != DistressMode::Soft)
                 return Verdict::Refuse("Emergency restructuring credit is only active when sandbox distress handling is set to Soft.");
-            const bool liveHealthy = effective.Stage == DistressStage::Healthy ||
-                                     (effective.Stage == DistressStage::Illiquid && sheet.Cash >= 0 && !overdue) ||
-                                     (effective.Stage == DistressStage::Restructuring && recovered);
-            if (sheet.Cash >= 0 && liveHealthy && !overdue)
+            if (effectiveStage == DistressStage::Healthy)
                 return Verdict::Refuse("Emergency restructuring credit is only offered when the resort is illiquid or restructuring.");
             if (command.Principal > maybeModel->SoftDistressCreditLimit - effective.DistressAssistanceUsed)
                 return Verdict::Refuse("The resort has used its emergency restructuring credit limit.");
@@ -2228,6 +2304,7 @@ namespace Kestrel::Economy
         hasher.WriteU64(economy->NextLoanId);
         hasher.WriteU64(economy->ActiveSeasonPassHolders);
         hasher.WriteU64(economy->SeasonHolderParticipationCredit);
+        hasher.WriteU64(economy->SeasonPassPurchaseCredit);
         hasher.WriteU64(economy->ReturningPool);
         hasher.WriteU64(economy->ReturningCandidatesToday);
         for (const u64 c : economy->RegionalCandidatesByTier)
