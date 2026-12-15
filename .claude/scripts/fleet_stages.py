@@ -314,28 +314,40 @@ class Decision:
 def failed_attempt(pr: dict, names: list[str] | None = None) -> str:
     """The newest start time among the failed checks (or `names`): a re-run of a failed job
     (fleet.py ci rerun-infra, `gh run rerun`) starts a new check, so a second failure at the same
-    head is a new red-CI event and not one already handled."""
+    head is a new red-CI event and not one already handled. Only the failed items count: a
+    cancelled or green item sharing the name (one job name in two workflows) does not move the key."""
     failed = set((pr.get("checks") or {}).get("failed") or [] if names is None else names)
     starts = [item.get("startedAt") or "" for item in pr.get("rollup") or []
-              if (item.get("name") or item.get("context")) in failed]
+              if (item.get("name") or item.get("context")) in failed
+              and (item.get("conclusion") or item.get("state") or "").upper() not in NOT_A_FAILURE]
     return max(starts, default="")
+
+
+NOT_A_FAILURE = {"CANCELLED", "SUCCESS", "SKIPPED", "NEUTRAL"}  # an item with no conclusion still counts
 
 
 def cancelled_checks(pr: dict) -> tuple[list[str], list[str]]:
     """The failed checks the rollup says were CANCELLED, and the run ids to re-run them. A cancel
     is not a failure: no code fixes it, and `ci rerun-infra` does not see it (it reads failed logs),
     so it is reported for a person or the orchestrator to re-run instead of starting a session.
-    A failed name the rollup cannot place keeps counting as failed."""
+    A failed name the rollup cannot place keeps counting as failed, and so does a name shared by a
+    cancelled item and a failed one (one job name in two workflows)."""
     failed = set((pr.get("checks") or {}).get("failed") or [])
+    items = [(item.get("name") or item.get("context"), item) for item in pr.get("rollup") or []]
+    really = {name for name, item in items
+              if (item.get("conclusion") or item.get("state") or "").upper() in NOT_A_CANCEL}
     names, runs = [], []
-    for item in pr.get("rollup") or []:
-        name = item.get("name") or item.get("context")
-        if name in failed and (item.get("conclusion") or "").upper() == "CANCELLED" and name not in names:
-            names.append(name)
+    for name, item in items:
+        if name in failed and name not in really and (item.get("conclusion") or "").upper() == "CANCELLED":
+            if name not in names:
+                names.append(name)
             match = re.search(r"/actions/runs/(\d+)/", item.get("detailsUrl") or "")
             if match and match.group(1) not in runs:
                 runs.append(match.group(1))
     return names, runs
+
+
+NOT_A_CANCEL = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"}  # a failure a session triages
 
 
 def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None,
@@ -491,9 +503,10 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
                                                  "it again (`fleet.py gpu claim`), or write `holds: none` with the reason")
         checks = pr.get("checks") or {}
         cancelled, runs = cancelled_checks(pr)
-        if cancelled and not checks.get("pending"):
+        if cancelled and not checks.get("pending") and set(checks.get("failed") or []) <= set(cancelled):
+            # Every red check was cancelled; a real failure beside them already had its event.
             rerun = "; ".join(f"`gh run rerun --failed {r}`" for r in runs) or "`gh run rerun --failed <run>`"
-            return Decision(slug, "report", text=f"checks cancelled at {head}, none failed: {', '.join(cancelled)}. "
+            return Decision(slug, "report", text=f"checks cancelled at {(pr.get('head') or '')[:12]}, none failed: {', '.join(cancelled)}. "
                                                  f"No session is launched for a cancel: re-run them ({rerun}) "
                                                  "once whoever cancelled them is done, or push")
         return Decision(slug, "wait", text="no new event" + (f"; GPU claim {gpu_pending}" if gpu and gpu_pending else ""))

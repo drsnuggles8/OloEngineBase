@@ -112,9 +112,11 @@ class GoalTest(unittest.TestCase):
         for stage in ("C", "D"):
             text = st.goal_text(self.goals, stage, "claude", "s", "x")
             self.assertIn("reviewed before the push (task-loop 5c", text, stage)
-            self.assertIn("another model or provider", text, stage)
+            self.assertIn("another model family", text, stage)
+            self.assertIn("if the session committed anything", text, stage)
             self.assertIn("`fleet.py ledger s --fix-review`", text, stage)
-        self.assertIn("the head at session start to HEAD", self.goals["D"])
+        for stage in ("C", "D"):
+            self.assertIn("fix diff (the head at session start to HEAD), if the session committed anything", self.goals[stage], stage)
         self.assertIn("categories CodeRabbit raised", self.goals["D"])
         loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
         self.assertIn("**Review the fix diff before the push.**", loop)
@@ -275,7 +277,10 @@ class DispatchTest(unittest.TestCase):
                                 "detailsUrl": url.format(222, 2)}])
         d = decide(self.c_done, pr=cancelled)
         self.assertEqual(d.action, "report")
-        self.assertIn("none failed: ASan 2/4, Steam", d.text)
+        self.assertIn("checks cancelled at 0123456789ab, none failed: ASan 2/4, Steam", d.text)
+        # The PR's head, not STATE.md's: a view cached before a push still names the run's own head.
+        d = decide({**self.c_done, "head": "fedcba9876543210"}, pr=cancelled)
+        self.assertIn("checks cancelled at 0123456789ab", d.text)
         self.assertIn("gh run rerun --failed 111", d.text)
         self.assertIn("gh run rerun --failed 222", d.text)
         # Still running: the picture is not complete, so neither a report nor a launch.
@@ -292,6 +297,18 @@ class DispatchTest(unittest.TestCase):
         d = decide(self.c_done, pr=mixed)
         self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:2026-12-15T08:00:00Z"]))
         self.assertIn("these failed: UBSan (cancelled, not failed: Steam)", d.text)
+        # One name in two workflows, one cancelled and one failed: the failure is not hidden.
+        shared = pr(checks={"failed": ["build"], "pending": []},
+                    rollup=[{"name": "build", "conclusion": "CANCELLED", "startedAt": "2026-12-15T09:00:00Z"},
+                            {"name": "build", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"}])
+        d = decide(self.c_done, pr=shared)
+        self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:2026-12-15T08:00:00Z"]))
+        self.assertNotIn("cancelled, not failed", d.text)
+        # The cancelled twin finishing later does not re-key the failure already handled.
+        self.assertEqual(decide(self.c_done, pr=shared, handled={"ci:0123456789ab:2026-12-15T08:00:00Z"}).action, "wait")
+        # Once the failure's event is handled, the cancel beside it is not reported as "none failed".
+        d = decide(self.c_done, pr=mixed, handled={"ci:0123456789ab:2026-12-15T08:00:00Z"})
+        self.assertEqual(d.action, "wait")
         # A failed name the rollup cannot place still counts as failed.
         unplaced = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[])
         self.assertEqual(decide(self.c_done, pr=unplaced).action, "launch")

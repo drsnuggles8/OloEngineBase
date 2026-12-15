@@ -569,12 +569,13 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
 `<head at session start>..HEAD`, before it pushes:
 
 1. Itself, against [REVIEW.md](../../REVIEW.md) and the categories CodeRabbit raised on this PR.
-2. Then one read-only review of that diff by **another model or provider** than the one that wrote
-   the fix, with the diff and the findings it answers as the prompt: from Claude, `codex exec -s
-   read-only` or `agy --mode plan --model gemini-4-neon-high`; from Codex or agy, Claude in plan
-   mode or agy's Opus.
+2. Then one read-only review of that diff by **another model family** than the one that wrote the
+   fix, with the diff and the findings it answers as the prompt. An Opus fix (Claude Code, or agy's
+   Opus pool, which agy fix stages use) goes to `codex exec -s read-only` or
+   `agy --mode plan --model gemini-4-neon-high`; a Codex or Gemini fix goes to Claude in plan mode.
 
-Fix what is valid, re-run the tests the fixes touch, then push. Record the result in `STATE.md`
+Fix what is valid, re-run the tests the fixes touch, then push. A round that commits nothing (a
+rebuttal-only review round, a re-run, the closing gate) has no fix diff and skips this. Record the result in `STATE.md`
 (the findings and what became of each) and in the ledger:
 `fleet.py ledger <slug> --fix-review "self: <n>, <model>: <n>, fixed: <n>"`. On 2026-12-15, 53–80 %
 of the findings in confirming CodeRabbit reviews sat in the previous fix round's own code (#2037,

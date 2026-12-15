@@ -3123,7 +3123,7 @@ def cmd_ledger(args, base: str, repo: str) -> int:
                 rating[who] = value
             save(fdir / "ledger.json", ledger)
     ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
-    slugs = [args.slug] if args.slug else sorted(ledger.get("stages", {}))
+    slugs = [args.slug] if args.slug else sorted(set(ledger.get("stages", {})) | set(ledger.get("fix_reviews", {})))
     for slug in slugs:
         runs = ledger.get("stages", {}).get(slug, [])
         tree = worktree_for(base, slug)
