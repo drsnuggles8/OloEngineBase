@@ -160,6 +160,11 @@ test('prefixes and shell wrappers do not hide a command from the rules', () => {
   expect(rules("bash deploy.sh -c 'git reset --hard'")).toEqual([])
   expect(rules("pwsh -File tools/x.ps1 -Command 'git reset --hard'")).toEqual([])
   expect(rules("bash -o pipefail -c 'git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules("bash -xo errexit -c 'git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules("bash -c -e 'git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules("bash -c -- 'git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules("bash -co errexit 'git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules("bash -xoc 'git reset --hard'")).toEqual([])
   // build-lock.ps1 is the one script that runs its -Command.
   expect(rules("pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'git push origin master'")).toEqual(['push-to-master'])
   // Windows PowerShell runs a bare operand as a command; pwsh runs it as a script file.

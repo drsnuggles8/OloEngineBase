@@ -100,10 +100,15 @@ test('the PR statement is found through prefixes and shell wrappers', () => {
   expect(wrapped === undefined ? '' : markersOf(wrapped)).toContain('OLO_LEDGER_INCOMPLETE')
   const quoted = prStatement('pwsh -Command "gh pr create --body OLO_USER_APPROVED"')
   expect(quoted === undefined ? 'missing' : markersOf(quoted)).not.toContain('OLO_USER_APPROVED')
-  // Invocations look through the same wrappers.
+  // Invocations look through the same wrappers (including combined -o flags and flags after -c).
   expect(parseInvocations("bash -c 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=A.*'")).toEqual([
     { kind: 'test', config: 'Debug', scope: 'A.*' },
   ])
+  expect(parseInvocations("bash -xo errexit -c 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -c -e 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -c -- 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -co errexit 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -xoc 'ctest -C Debug -R A'")).toEqual([])
 })
 
 test('words after a script operand are the script arguments, not a command', () => {

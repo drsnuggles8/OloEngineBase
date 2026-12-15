@@ -341,21 +341,33 @@ export function innerCommand(words: readonly string[]): string | undefined {
     return undefined
   }
   if (name === 'bash' || name === 'sh' || name === 'zsh' || name === 'dash') {
+    let seenC = false
     for (let i = 1; i < words.length; i += 1) {
       const w = words[i] ?? ''
       if (w === '--' || w === '-') {
-        return undefined
+        return seenC ? words[i + 1] : undefined
+      }
+      if (!/^[-+]/.test(w)) {
+        // The first operand: command_string when `-c` was seen, else a script file.
+        return seenC ? w : undefined
       }
       if (SH_WITH_VALUE.has(w)) {
         i += 1
         continue
       }
-      if (/^-[A-Za-z]*c[A-Za-z]*$/.test(w)) {
-        return words[i + 1]
+      if (/^-[A-Za-z]+$/.test(w)) {
+        const oIdx = w.search(/[oO]/)
+        const beforeO = oIdx === -1 ? w.slice(1) : w.slice(1, oIdx)
+        if (beforeO.includes('c')) {
+          seenC = true
+        }
+        if (oIdx === w.length - 1) {
+          i += 1
+        }
+        continue
       }
-      if (!/^[-+]/.test(w)) {
-        // The script operand: every word after it is the script's.
-        return undefined
+      if (/^\+[A-Za-z]*[oO]$/.test(w)) {
+        i += 1
       }
     }
     return undefined
