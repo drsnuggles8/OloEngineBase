@@ -701,6 +701,9 @@ namespace OloEngine
         // Entity ID for picking (editor support)
         i32 entityID = -1;
 
+        // Preparation only. Slot in this view's far-field candidate list.
+        i32 farFieldCandidate = -1;
+
         // Shader handle (for asset tracking — shaderRendererID lives in PODMaterialData)
         AssetHandle shaderHandle = 0;
 
@@ -770,6 +773,9 @@ namespace OloEngine
         u32 transformBufferOffset = 0;              // Offset into FrameDataBuffer for instance transforms
         u32 prevTransformBufferOffset = UINT32_MAX; // Offset into FrameDataBuffer for previous-frame per-instance transforms; UINT32_MAX = alias current (no motion)
         u32 transformCount = 0;                     // Number of instance transforms
+        // Nonzero for a merged rigid HLOD. One indexed draw addresses
+        // transformCount records by vertex index, not hardware instance.
+        u32 farFieldVertexShift = 0;
 
         // Shader handle (for asset tracking — shaderRendererID lives in PODMaterialData)
         AssetHandle shaderHandle = 0;

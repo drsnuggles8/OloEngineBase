@@ -10352,7 +10352,8 @@ namespace OloEngine::MCP
             {
                 return Schema::Object()
                     .Prop("live", Schema::Int().Min(0).Desc("Records with a live key this frame."))
-                    .Prop("slots", Schema::Int().Min(0).Desc("Slots ever allocated: live + freeSlots + retiringSlots + exhaustedSlots."))
+                    .Prop("slots", Schema::Int().Min(0).Desc("CPU slots in this registry, including free, retiring and exhausted slots."))
+                    .Prop("publishedSlots", Schema::Int().Min(0).Desc("GPU index bound including interior holes. Vulkan omits trailing instance tombstones."))
                     .Prop("bufferCapacity", Schema::Int().Min(0).Desc("Records the GPU buffer holds before it must grow."))
                     .Prop("freeSlots", Schema::Int().Min(0).Desc("Holes ready for reuse (the free list)."))
                     .Prop("retiringSlots", Schema::Int().Min(0).Desc("Killed slots waiting for their buffered frames to finish before reuse."))
@@ -10362,7 +10363,7 @@ namespace OloEngine::MCP
                     .Prop("capacityBytes", Schema::Int().Min(0))
                     .Prop("liveBytes", Schema::Int().Min(0))
                     .Prop("occupancy", Schema::Raw(Json{ { "type", Json::array({ "number", "null" }) } }).Desc("live / bufferCapacity; null before the table has a buffer."))
-                    .Required({ "live", "slots", "bufferCapacity", "freeSlots", "retiringSlots", "exhaustedSlots", "uploadBytes", "occupancy" });
+                    .Required({ "live", "slots", "publishedSlots", "bufferCapacity", "freeSlots", "retiringSlots", "exhaustedSlots", "uploadBytes", "occupancy" });
             };
 
             ToolDef tool;
@@ -10380,7 +10381,7 @@ namespace OloEngine::MCP
                 "foliage and animated-surface censuses. 'recent' sums uploads over the profiler's frame ring (up "
                 "to 1024 frames) because an edit uploads on one frame that a single sample has usually moved past: "
                 "recent.uploadFrames.lights counts the frames that uploaded lights on either backend (edits in one "
-                "frame share one; uploadRecords is backend-shaped: Vulkan republishes every slot on any edit). Use it to "
+                "frame share one). Vulkan republishes the addressable range on any edit. Use it to "
                 "confirm a scene's materials, lights and environment reached the registry and that an edit reached "
                 "the GPU. olo_rt_scene_stats.gpuScene carries only the live counts. Everything outside 'recent' "
                 "comes from one finalized profiler frame; 'invariantViolations' lists any slot or upload identity "
@@ -10416,9 +10417,9 @@ namespace OloEngine::MCP
                                         .Prop("frames", Schema::Int().Min(0))
                                         .Prop("framesWithUploads", Schema::Int().Min(0))
                                         .Prop("bufferGrowthEvents", Schema::Int().Min(0))
-                                        .Prop("uploadFrames", Schema::Object().Desc("Per kind, frames that uploaded it, the same on both backends. Edits applied in one frame share one upload frame; buffer growth and GPU initialisation upload too."))
+                                        .Prop("uploadFrames", Schema::Object().Desc("Frames with nonzero upload bytes per kind. Removing the last instance writes a tombstone on OpenGL and publishes an empty range on Vulkan."))
                                         .Prop("uploadBytes", Schema::Object())
-                                        .Prop("uploadRecords", Schema::Object().Desc("uploadBytes / recordBytes per kind. On OpenGL the dirty records; on Vulkan any edit republishes every slot of the table (live, free and retiring), so one edit counts all of them.")))
+                                        .Prop("uploadRecords", Schema::Object().Desc("uploadBytes / recordBytes per kind. OpenGL writes dirty records. Vulkan republishes all publishedSlots on any edit.")))
                     .Prop("memory", Schema::Object()
                                         .Prop("capacityBytes", Schema::Int().Min(0))
                                         .Prop("liveBytes", Schema::Int().Min(0)))

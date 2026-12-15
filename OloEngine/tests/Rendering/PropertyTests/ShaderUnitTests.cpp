@@ -1885,4 +1885,30 @@ namespace OloEngine::Tests
         }
     }
 
+    TEST(ShaderUnitFarFieldLODTest, ResolvesBlockBoundariesAndLeavesOrdinaryInstancesAlone)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto shader = ComputeShader::Create("assets/shaders/tests/ShaderUnit_FarFieldLOD.glsl");
+        ASSERT_TRUE(shader && shader->IsValid());
+
+        std::array<glm::ivec4, 17> results{};
+        ScopedBuffer buffer(sizeof(results), GL_DYNAMIC_STORAGE_BIT | GL_MAP_READ_BIT);
+        shader->Bind();
+        ::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, buffer);
+        ::glDispatchCompute(static_cast<GLuint>(results.size()), 1, 1);
+        ::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
+        ::glGetNamedBufferSubData(buffer, 0, sizeof(results), results.data());
+        ::glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, 0);
+        ::glUseProgram(0);
+        i32 vertex = 0;
+        for (const auto& result : results)
+        {
+            EXPECT_EQ(result.x, 5);
+            EXPECT_EQ(result.y, vertex / 4);
+            EXPECT_EQ(result.z, vertex / 8);
+            EXPECT_EQ(result.w, 7);
+            ++vertex;
+        }
+    }
+
 } // namespace OloEngine::Tests

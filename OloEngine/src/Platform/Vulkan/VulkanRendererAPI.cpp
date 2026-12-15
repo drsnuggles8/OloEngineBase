@@ -6,6 +6,7 @@
 
 #if OLO_WITH_VULKAN
 
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
 #include "OloEngine/Renderer/RHI/RHIResources.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
@@ -2613,6 +2614,9 @@ namespace OloEngine
     {
         // Called immediately after a vkCmdDraw*: the shader is still bound, and
         // reaching here is the only thing that means "this draw issued".
+        // The profiler stages worker increments until recording joins. Count
+        // one API call even for a multi-draw, exactly as the GL backend does.
+        RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::DrawCalls);
         const auto* shader = VulkanShader::GetCurrentlyBound();
         CensusDraw(shader != nullptr ? shader->GetName() : std::string{ "<no shader bound>" }, true);
     }
@@ -3112,7 +3116,7 @@ namespace OloEngine
             ctx.RootScratch.data(), ctx.RootScratch.size(), 16, VulkanFrameArenaConsumer::RootData);
         if (!rootAllocation.IsValid())
         {
-            return false; // arena overflow — dropped work, counted by the arena
+            return false; // No root data was supplied.
         }
 
         return PushRootDataAddress(rootAllocation.Gpu);
@@ -3840,8 +3844,7 @@ namespace OloEngine
         if (!AssembleAndPushRootData(layout, shader->GetName().c_str(), nullptr,
                                      /*commandOrderedBufferReads=*/false))
         {
-            // Arena overflow drops the dispatch. Counted by the arena, but it
-            // was invisible per-shader until now (#1171).
+            // Count root assembly failures per shader (#1171).
             census(&ComputeDispatchCensusEntry::Dropped);
             return;
         }
@@ -4967,7 +4970,7 @@ namespace OloEngine
         const auto allocation =
             VulkanFrameArena::Get().Push(data, size, 16, VulkanFrameArenaConsumer::DispatchStaging);
         if (!allocation.IsValid())
-            return false; // the arena's overflow reporter says so once per frame; the caller names itself
+            return false;
         auto& bindingState = VulkanBindingState::Get();
         // An object occupant wins over a raw address (see the root-data
         // writer), so the point's object is cleared first.

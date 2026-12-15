@@ -44,8 +44,10 @@
 //     its last generation on the tombstone, so a consumer tests the record's
 //     Active flag as well as the generation it holds.
 //   * An owner-token change (scene reload, backend switch) resets every kind
-//     at once: every live slot is tombstoned and retired, every texture heap
-//     offset is dropped with the record, and the next extraction re-resolves.
+//     at once. Live slots are tombstoned and retired, or for a GPU-backed
+//     Vulkan instance table the entire version retires and a new table
+//     starts above all prior generations (#2041). Every texture heap offset
+//     is dropped with the record, and the next extraction re-resolves.
 //
 // Parity with GLSL is pinned twice: the static_assert blocks below (mechanism
 // A) and the SPIRV-Cross reflection test over include/GPUScene.glsl
@@ -670,6 +672,8 @@ namespace OloEngine
         u32 m_BufferCapacity = 0;
         u32 m_FreeSlots = 0;
         u32 m_RetiredSlots = 0;
+        // CPU tombstones beyond the last shader-addressable slot (#2041).
+        u32 m_UnpublishedTailSlots = 0;
         u64 m_UploadBytes = 0;
     };
 

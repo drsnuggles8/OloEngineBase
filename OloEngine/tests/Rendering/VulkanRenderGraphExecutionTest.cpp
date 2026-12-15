@@ -80,6 +80,7 @@ TEST(VulkanRenderGraphExecution, SkipsWhenNotCompiledIn)
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <stdexcept>
 #include <memory>
 
 namespace
@@ -526,12 +527,48 @@ TEST_F(VulkanRenderGraphExecution, FrameArenaAllocatesMappedDeviceAddressableRan
     arena.BeginFrame(0);
     EXPECT_EQ(arena.GetCurrentSlotUsedBytes(), 0u) << "BeginFrame(slot) resets that slot's cursor";
 
-    // Overflow is a counted sentinel, not UB.
-    const auto tooBig = arena.Allocate(arena.GetSlotCapacityBytes() + 1);
-    EXPECT_FALSE(tooBig.IsValid());
-    EXPECT_GE(arena.GetOverflowCount(), 1u);
+    // Both an oversized write and an ordinary write past the fixed cursor
+    // need addressable storage. Neither may displace a prior claim (#2040).
+    const u64 failures = arena.GetOverflowCount();
+    const u64 bytes = arena.GetSlotCapacityBytes() + 1;
+    const auto large = arena.Allocate(bytes, 256, VulkanFrameArenaConsumer::StorageSnapshot);
+    ASSERT_TRUE(large.IsValid());
+    EXPECT_EQ(arena.GetCurrentSlotUsedBytes(), 0u);
+    EXPECT_EQ(arena.GetConsumerBytesThisFrame(VulkanFrameArenaConsumer::StorageSnapshot), bytes);
+    ASSERT_TRUE(arena.Allocate(arena.GetSlotCapacityBytes()).IsValid());
+    const auto root = arena.Allocate(256, 256);
+    ASSERT_TRUE(root.IsValid());
+    VkBuffer buffer = VK_NULL_HANDLE;
+    u64 offset = 0;
+    ASSERT_TRUE(arena.ResolveAddress(large.Gpu + bytes - 1, buffer, offset));
+    EXPECT_NE(buffer, arena.GetSlotBuffer(0));
+    EXPECT_EQ(offset, large.Offset + bytes - 1);
+    EXPECT_TRUE(arena.ResolveAddress(root.Gpu, buffer, offset));
+    EXPECT_NE(buffer, arena.GetSlotBuffer(0));
+    EXPECT_EQ(offset, root.Offset);
+    EXPECT_EQ(root.Offset % 256u, 0u);
+    EXPECT_EQ(arena.GetAllocationCountThisFrame(), 3u);
+    EXPECT_EQ(arena.GetOverflowCount(), failures);
+    arena.BeginFrame(1);
+    EXPECT_TRUE(arena.ResolveAddress(large.Gpu, buffer, offset));
+    arena.BeginFrame(0);
+    EXPECT_FALSE(arena.ResolveAddress(large.Gpu, buffer, offset));
+    EXPECT_FALSE(arena.ResolveAddress(root.Gpu, buffer, offset));
 
     EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u);
+}
+
+TEST_F(VulkanRenderGraphExecution, FrameArenaRejectsImpossibleBufferBeforeRecordingADraw)
+{
+    ScopedVulkanApiSelection vulkanSelected;
+    auto& arena = VulkanFrameArena::Get();
+    arena.BeginFrame(0);
+    const u64 failures = arena.GetOverflowCount();
+    EXPECT_THROW((void)arena.Allocate(std::numeric_limits<u64>::max()), std::runtime_error);
+    EXPECT_EQ(arena.GetOverflowCount(), failures + 1);
+    EXPECT_EQ(arena.GetAllocationCountThisFrame(), 0u);
+    EXPECT_EQ(arena.GetCurrentSlotUsedBytes(), 0u);
+    EXPECT_TRUE(arena.Allocate(64).IsValid());
 }
 
 // -----------------------------------------------------------------------------

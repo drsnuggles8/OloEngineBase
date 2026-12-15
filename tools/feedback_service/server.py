@@ -9,12 +9,12 @@ import os
 import re
 import sqlite3
 import ssl
-import subprocess
 import sys
 import time
 import zlib
 from collections import deque
 from contextlib import closing
+from functools import cache
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -196,34 +196,115 @@ class PrivateStorage:
             return 200 if previous == digest else 409
 
 
+# Owner Rights, LocalSystem and BUILTIN\Administrators may hold access besides the current user.
+PRIVATE_ACL_SIDS = ("S-1-3-4", "S-1-5-18", "S-1-5-32-544")
+# ACCESS_DENIED_ACE_TYPE and its object, callback and callback-object forms only take access away.
+DENY_ACE_TYPES = {1, 6, 10, 12}
+ACCESS_ALLOWED_ACE_TYPE = 0
+
+
+@cache
+def _windows_security_api():
+    """Bind the advapi32 calls the ACL check uses, in-process (no child process, no timeout)."""
+    import ctypes
+    from ctypes import wintypes
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    void_p = ctypes.c_void_p
+    signatures = {
+        (advapi32, "GetNamedSecurityInfoW"): (wintypes.DWORD, [
+            wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(void_p),
+            ctypes.POINTER(void_p), ctypes.POINTER(void_p), ctypes.POINTER(void_p),
+            ctypes.POINTER(void_p),
+        ]),
+        (advapi32, "GetAce"): (wintypes.BOOL, [void_p, wintypes.DWORD, ctypes.POINTER(void_p)]),
+        (advapi32, "IsValidSid"): (wintypes.BOOL, [void_p]),
+        (advapi32, "ConvertSidToStringSidW"): (wintypes.BOOL, [void_p, ctypes.POINTER(wintypes.LPWSTR)]),
+        (advapi32, "OpenProcessToken"): (wintypes.BOOL, [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]),
+        (advapi32, "GetTokenInformation"): (wintypes.BOOL, [
+            wintypes.HANDLE, ctypes.c_int, void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+        ]),
+        (kernel32, "GetCurrentProcess"): (wintypes.HANDLE, []),
+        (kernel32, "CloseHandle"): (wintypes.BOOL, [wintypes.HANDLE]),
+        (kernel32, "LocalFree"): (void_p, [void_p]),
+    }
+    for (library, name), (restype, argtypes) in signatures.items():
+        function = getattr(library, name)
+        function.restype, function.argtypes = restype, argtypes
+    return ctypes, wintypes, advapi32, kernel32
+
+
+def _sid_string(ctypes, wintypes, advapi32, kernel32, sid):
+    if not sid or not advapi32.IsValidSid(sid):
+        raise ValueError("storage ACL holds an invalid SID")
+    text = wintypes.LPWSTR()
+    if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return text.value
+    finally:
+        kernel32.LocalFree(text)
+
+
+def _current_user_sid(ctypes, wintypes, advapi32, kernel32):
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = wintypes.DWORD()
+        advapi32.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser
+        buffer = ctypes.create_string_buffer(size.value)
+        if not advapi32.GetTokenInformation(token, 1, buffer, size, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # TOKEN_USER starts with SID_AND_ATTRIBUTES, whose first field is the PSID.
+        sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p)).contents.value
+        return _sid_string(ctypes, wintypes, advapi32, kernel32, sid)
+    finally:
+        kernel32.CloseHandle(token)
+
+
 def require_private_windows_acl(path):
-    """Refuse an existing Windows path shared with another account."""
-    script = """
-$ErrorActionPreference = 'Stop'
-$resource = $env:OLO_FEEDBACK_STORAGE_ACL_PATH
-if ([IO.Directory]::Exists($resource)) {
-    $acl = [IO.Directory]::GetAccessControl($resource)
-} else {
-    $acl = [IO.File]::GetAccessControl($resource)
-}
-$sid = [Security.Principal.SecurityIdentifier]
-$current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$allowed = @($current, 'S-1-3-4', 'S-1-5-18', 'S-1-5-32-544')
-$descriptor = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
-if ($null -eq $descriptor.DiscretionaryAcl) { exit 1 }
-if ($acl.GetOwner($sid).Value -notin $allowed) { exit 1 }
-foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
-    if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $allowed) { exit 1 }
-}
-"""
-    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    result = subprocess.run(
-        [powershell, "-NoProfile", "-NonInteractive", "-Command", script],
-        env={**os.environ, "OLO_FEEDBACK_STORAGE_ACL_PATH": str(path.resolve())},
-        creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=10,
-    )
-    if result.returncode:
-        raise ValueError("storage directory and files must be private")
+    """Refuse an existing Windows path shared with another account.
+
+    Fails closed: a missing DACL, an owner or Allow ACE for any other account, an ACE type it cannot
+    read, or any API failure raises ValueError.
+    """
+    try:
+        api = _windows_security_api()
+        ctypes, wintypes, advapi32, kernel32 = api
+        allowed = {_current_user_sid(*api), *PRIVATE_ACL_SIDS}
+        owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+        # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+        error = advapi32.GetNamedSecurityInfoW(
+            str(path.resolve()), 1, 0x1 | 0x4, ctypes.byref(owner), None, ctypes.byref(dacl), None,
+            ctypes.byref(descriptor),
+        )
+        if error:
+            raise ctypes.WinError(error)
+        try:
+            if not dacl.value:
+                raise ValueError("storage has no DACL, so every account may access it")
+            if _sid_string(*api, owner.value) not in allowed:
+                raise ValueError("storage is owned by another account")
+            # ACL header: BYTE AclRevision, BYTE Sbz1, WORD AclSize, WORD AceCount, WORD Sbz2.
+            ace_count = ctypes.cast(dacl, ctypes.POINTER(ctypes.c_uint16))[2]
+            for index in range(ace_count):
+                ace = ctypes.c_void_p()
+                if not advapi32.GetAce(dacl, index, ctypes.byref(ace)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                ace_type = ctypes.cast(ace, ctypes.POINTER(ctypes.c_ubyte))[0]
+                if ace_type in DENY_ACE_TYPES:
+                    continue
+                if ace_type != ACCESS_ALLOWED_ACE_TYPE:
+                    raise ValueError(f"storage ACL holds an unsupported ACE type {ace_type}")
+                # ACCESS_ALLOWED_ACE: 4-byte ACE_HEADER, 4-byte mask, then the SID.
+                if _sid_string(*api, ace.value + 8) not in allowed:
+                    raise ValueError("storage grants access to another account")
+        finally:
+            kernel32.LocalFree(descriptor)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"storage directory and files must be private: {path}: {error}") from error
 
 
 class IntakeServer(HTTPServer):

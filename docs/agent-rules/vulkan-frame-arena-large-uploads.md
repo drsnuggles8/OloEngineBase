@@ -1,0 +1,17 @@
+# Vulkan frame uploads and GPU Scene retirement
+
+Rules for frame-arena upload storage (`VulkanFrameArena`, `VulkanStorageBuffer`) and Vulkan GPU Scene instance-table retirement across world changes (`GPUScene`, `SaveGameSerializer`; postmortem of #2040 and #2041).
+
+## Rules
+
+1. **Give any upload that cannot fit in the remaining 16 MiB frame-arena slot its own mapped backing for that slot's lifetime, and fail recording instead of dropping root data if allocation fails.** Keep `kSlotCapacityBytes` at 16 MiB. Check the remaining space after alignment as well as the request size so small writes still succeed after a large upload. Serialize slow-path backing creation inside the arena without publishing RHI handles, and count a successful extra allocation as ordinary consumer byte demand. [Details](vulkan-frame-arena-large-uploads-details.md#1-frame-owned-backing-for-large-uploads-2040)
+2. **Use the allocation's `Gpu` address for shaders, its `Buffer` and `Offset` together for transfers, and its `FlushAllocation` for `FlushWrite`.** Keep the whole `VulkanFrameArenaAllocation` when rewriting an unconsumed `VulkanStorageBuffer` snapshot in place, because the current slot's fixed buffer may be unrelated to those bytes. Once a draw has consumed a snapshot, stage a new range; compute and ray-query consumers still read the persistent version of a GPU Scene table. [Details](vulkan-frame-arena-large-uploads-details.md#2-address-flush-and-lifetime-rules)
+3. **Recycle a slot's additional buffers only after its fence in `BeginFrame(slot)`, and enqueue them to `VulkanDeferredReclaim` on teardown.** Apply the same tracked VMA allocation, cross-queue sharing and non-coherent flush rules as the fixed slot buffer. [Details](vulkan-frame-arena-large-uploads-details.md#2-address-flush-and-lifetime-rules)
+4. **Within a world, bound Vulkan GPU Scene instance uploads and every GPU reader by one past the highest live slot (`PublishedCount`).** Preserve interior tombstones and the CPU generation and retirement history; counting live records alone truncates a live entry above an interior hole, while publishing the full CPU high-water mark re-uploads trailing tombstones on every edit. [Details](vulkan-frame-arena-large-uploads-details.md#3-bounding-published-instances-and-retiring-the-table-on-restore-2041)
+5. **On a committed Vulkan checkpoint restore, switch extraction to the incoming staging scene's owner token so the replacement world starts a fresh instance table above all prior generations.** Retire the old `VkBuffer` through deferred reclaim, size replacement Vulkan instance buffers to the live published bound rather than the old world's high-water capacity, and leave the token unchanged when restore validation fails. [Details](vulkan-frame-arena-large-uploads-details.md#3-bounding-published-instances-and-retiring-the-table-on-restore-2041)
+6. **Verify checkpoint retirement with a moving non-crowd object after restore.** A static restored frame uploads zero bytes on both backends and hides trailing-tombstone republication; compare live count, CPU slot count, published slot bound and upload bytes while an unrelated entity moves. [Details](vulkan-frame-arena-large-uploads-details.md#4-regression-checks)
+
+---
+
+Full text, with the failures that taught these rules, the measurements and the regression checks:
+[vulkan-frame-arena-large-uploads-details.md](vulkan-frame-arena-large-uploads-details.md).
