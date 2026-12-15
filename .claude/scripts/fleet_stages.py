@@ -311,17 +311,33 @@ class Decision:
     text: str = ""                # the event prose a stage D goal carries, or the report line
 
 
-def failed_attempt(pr: dict, names: list[str] | None = None) -> str:
-    """The newest start time among the failed checks (or `names`): a re-run of a failed job
-    (fleet.py ci rerun-infra, `gh run rerun`) starts a new check, so a second failure at the same
-    head is a new red-CI event and not one already handled. Only failed items (or items with no
+def failed_items(pr: dict, names: list[str] | None = None) -> list[str]:
+    """The failed checks (or `names`) as sorted `name@startedAt` items, the identity a red-CI event
+    is keyed on. A re-run of a failed job (fleet.py ci rerun-infra, `gh run rerun`) starts a new
+    check, so a second failure at the same head is a new item. Only failed items (or items with no
     conclusion) count: a cancelled, stale or green item sharing the name (one job name in two
-    workflows) does not move the key."""
+    workflows) adds none. A failed name the rollup cannot place, and an item with no start time,
+    is `name@`: the same name failing twice without a time is one item."""
     failed = set((pr.get("checks") or {}).get("failed") or [] if names is None else names)
-    starts = [item.get("startedAt") or "" for item in pr.get("rollup") or []
-              if (item.get("name") or item.get("context")) in failed
-              and (item.get("conclusion") or item.get("state") or "").upper() in NOT_A_CANCEL | {""}]
-    return max(starts, default="")
+    items, placed = set(), set()
+    for item in pr.get("rollup") or []:
+        name = item.get("name") or item.get("context")
+        if name in failed and (item.get("conclusion") or item.get("state") or "").upper() in NOT_A_CANCEL | {""}:
+            items.add(f"{name}@{item.get('startedAt') or ''}")
+            placed.add(name)
+    return sorted(items | {f"{name}@" for name in failed - placed})
+
+
+CI_ITEM_SEP = "|"  # between the items of a `ci:<head>:` key; a name holding it only costs an extra round
+
+
+def new_failures(items: list[str], handled: set[str], head: str) -> bool:
+    """Some failed item at this head is in no handled `ci:` key of the head. Keying on the items
+    and not on a newest time: a re-run that passes drops its item and leaves only handled ones, and
+    a new failure (a later re-run, or a check that was green) brings an item no round saw."""
+    prefix = f"ci:{head}:"
+    seen = {i for k in handled if k.startswith(prefix) for i in k[len(prefix):].split(CI_ITEM_SEP)}
+    return bool(set(items) - seen)
 
 
 NOT_A_CANCEL = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"}  # a failure a session triages
@@ -361,10 +377,10 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     if not (gpu_grant and holds_gpu):
         return []
     text = (f"your GPU claim `{claim}` on the owner's PC is granted. First run `fleet.py gpu ack {claim}`: if it "
-            "exits 1 (the claim does not hold the GPU), the box moved on after the dispatcher read it: run no cell "
-            "and write STATE.md with `status: blocked` and that answer. If `fleet.py gpu status` shows less time left "
-            f"on it than the cells need, `fleet.py gpu extend {claim} --minutes N` first; if that is refused, release it "
-            "and write `status: blocked`. Then run the GPU cells STATE.md owes, "
+            "exits 1 (the claim does not hold the GPU), the box moved on after the dispatcher read it: run no cell, "
+            "write STATE.md with `status: blocked` and that answer, and stop. If `fleet.py gpu status` shows less time "
+            f"left on it than the cells need, `fleet.py gpu extend {claim} --minutes N` first; if that is refused, release "
+            "it, write `status: blocked` with the refusal, and stop. Otherwise run the GPU cells STATE.md owes, "
             f"then `fleet.py gpu release {claim}` at once and write `holds: none`")
     if return_to and has_pr:
         text += (f". Push the evidence once, update the PR body's matrix rows, and write STATE.md with `stage: D`, "
@@ -437,16 +453,10 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
     checks = pr.get("checks") or {}
     cancelled, _ = cancelled_checks(pr)
     failed = [n for n in checks.get("failed") or [] if n not in cancelled]
-    attempt = failed_attempt(pr, failed)
-    # The key never falls at one head: a re-run that passes can drop the newest failure's row, and
-    # the older failure left behind was handled with the round that saw both. A new failure at the
-    # head is a re-run that started after that round, so its key is above every handled one. A key
-    # with no start time (an item without `startedAt`) gets no floor: one round too many beats a
-    # failure never launched.
-    seen = [k.split(":", 2)[2] for k in handled if k.startswith(f"ci:{head}:")]
-    if failed and not checks.get("pending") and not (attempt and any(s >= attempt for s in seen)):
+    items = failed_items(pr, failed)
+    if failed and not checks.get("pending") and new_failures(items, handled, head):
         also = f" (cancelled, not failed: {', '.join(cancelled)})" if cancelled else ""
-        out.append((f"ci:{head}:{attempt}", f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
+        out.append((f"ci:{head}:{CI_ITEM_SEP.join(items)}", f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
     out += gpu_event(gpu_grant, holds_gpu, claim=claim)

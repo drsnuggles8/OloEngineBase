@@ -134,6 +134,7 @@ class GoalTest(unittest.TestCase):
         self.assertIn("do not push", text)
         self.assertIn("unless the event says not to push", text)
         self.assertIn("`next: D` (or the `next:` the event names", text)
+        self.assertIn("the PR body (when a PR exists)", text)  # a pre-PR round has no PR body to keep
 
     def test_stage_d_without_an_event_is_refused(self):
         with self.assertRaises(ValueError):
@@ -276,7 +277,7 @@ class DispatchTest(unittest.TestCase):
         red = pr(checks={"failed": ["Windows"], "pending": []},
                  rollup=[{"name": "Windows", "startedAt": "2026-12-14T20:00:00Z"}, {"name": "Linux", "startedAt": "2026-12-14T21:00:00Z"}])
         d = decide(self.c_done, pr=red)
-        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["ci:0123456789ab:2026-12-14T20:00:00Z"]))
+        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["ci:0123456789ab:Windows@2026-12-14T20:00:00Z"]))
         self.assertIn("Windows", d.text)
 
     def test_cancelled_checks_are_reported_not_given_a_session(self):
@@ -308,21 +309,21 @@ class DispatchTest(unittest.TestCase):
                    rollup=[{"name": "UBSan", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"},
                            {"name": "Steam", "conclusion": "CANCELLED", "startedAt": "2026-12-15T09:00:00Z"}])
         d = decide(self.c_done, pr=mixed)
-        self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:2026-12-15T08:00:00Z"]))
+        self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:UBSan@2026-12-15T08:00:00Z"]))
         self.assertIn("these failed: UBSan (cancelled, not failed: Steam)", d.text)
         # One name in two workflows, one cancelled and one failed: the failure is not hidden.
         shared = pr(checks={"failed": ["build"], "pending": []},
                     rollup=[{"name": "build", "conclusion": "CANCELLED", "startedAt": "2026-12-15T09:00:00Z"},
                             {"name": "build", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"}])
         d = decide(self.c_done, pr=shared)
-        self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:2026-12-15T08:00:00Z"]))
+        self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:build@2026-12-15T08:00:00Z"]))
         self.assertNotIn("cancelled, not failed", d.text)
         # The cancelled twin finishing later does not re-key the failure already handled, nor a stale one.
-        self.assertEqual(decide(self.c_done, pr=shared, handled={"ci:0123456789ab:2026-12-15T08:00:00Z"}).action, "wait")
+        self.assertEqual(decide(self.c_done, pr=shared, handled={"ci:0123456789ab:build@2026-12-15T08:00:00Z"}).action, "wait")
         stale = pr(checks=shared["checks"], rollup=[{**shared["rollup"][0], "conclusion": "STALE"}, shared["rollup"][1]])
-        self.assertEqual(decide(self.c_done, pr=stale, handled={"ci:0123456789ab:2026-12-15T08:00:00Z"}).action, "wait")
+        self.assertEqual(decide(self.c_done, pr=stale, handled={"ci:0123456789ab:build@2026-12-15T08:00:00Z"}).action, "wait")
         # Once the failure's event is handled, the cancel beside it is not reported as "none failed".
-        d = decide(self.c_done, pr=mixed, handled={"ci:0123456789ab:2026-12-15T08:00:00Z"})
+        d = decide(self.c_done, pr=mixed, handled={"ci:0123456789ab:UBSan@2026-12-15T08:00:00Z"})
         self.assertEqual(d.action, "wait")
         # A failed name the rollup cannot place still counts as failed.
         unplaced = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[])
@@ -330,28 +331,38 @@ class DispatchTest(unittest.TestCase):
 
     def test_a_failed_rerun_at_the_same_head_is_a_new_event(self):
         rerun = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[{"name": "Windows", "startedAt": "2026-12-14T23:00:00Z"}])
-        d = decide(self.c_done, pr=rerun, handled={"ci:0123456789ab:2026-12-14T20:00:00Z"})
-        self.assertEqual(d.events, ["ci:0123456789ab:2026-12-14T23:00:00Z"])
+        d = decide(self.c_done, pr=rerun, handled={"ci:0123456789ab:Windows@2026-12-14T20:00:00Z"})
+        self.assertEqual(d.events, ["ci:0123456789ab:Windows@2026-12-14T23:00:00Z"])
 
     def test_a_passing_rerun_of_the_newest_failure_does_not_relaunch_the_older_one(self):
-        # A fails at 08:00 and B at 09:00; the round keyed 09:00 handled both. B is re-run and passes,
-        # its failed row drops out of the rollup, and the key would fall to A's 08:00.
+        # A fails at 08:00 and B at 09:00; one round handled both. B is re-run and passes, its failed
+        # row drops out of the rollup: what is left was handled (a newest-time key fell to 08:00).
         both = pr(checks={"failed": ["A", "B"], "pending": []},
                   rollup=[{"name": "A", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"},
                           {"name": "B", "conclusion": "FAILURE", "startedAt": "2026-12-15T09:00:00Z"}])
-        self.assertEqual(decide(self.c_done, pr=both).events, ["ci:0123456789ab:2026-12-15T09:00:00Z"])
-        handled = {"ci:0123456789ab:2026-12-15T09:00:00Z"}
+        self.assertEqual(decide(self.c_done, pr=both).events, ["ci:0123456789ab:A@2026-12-15T08:00:00Z|B@2026-12-15T09:00:00Z"])
+        handled = {"ci:0123456789ab:A@2026-12-15T08:00:00Z|B@2026-12-15T09:00:00Z"}
         a_left = pr(checks={"failed": ["A"], "pending": []}, rollup=[both["rollup"][0]])
         self.assertEqual(decide(self.c_done, pr=a_left, handled=handled).action, "wait")
         # A failure that starts after the handled round is still a new event at the same head.
         again = pr(checks={"failed": ["A"], "pending": []},
                    rollup=[{"name": "A", "conclusion": "FAILURE", "startedAt": "2026-12-15T10:00:00Z"}])
-        self.assertEqual(decide(self.c_done, pr=again, handled=handled).events, ["ci:0123456789ab:2026-12-15T10:00:00Z"])
-        # A failure with no start time has nothing to compare: it launches rather than wait forever.
-        untimed = pr(checks={"failed": ["sonar"], "pending": []},
-                     rollup=[{"__typename": "StatusContext", "context": "sonar", "state": "ERROR"}])
-        self.assertEqual(decide(self.c_done, pr=untimed, handled=handled).events, ["ci:0123456789ab:"])
-        # The floor is per head: the same start time at a new head is its own event.
+        self.assertEqual(decide(self.c_done, pr=again, handled=handled).events, ["ci:0123456789ab:A@2026-12-15T10:00:00Z"])
+        # A failure with no start time is an item of its own: new while no round saw it, handled after.
+        sonar = {"__typename": "StatusContext", "context": "sonar", "state": "ERROR"}
+        untimed = pr(checks={"failed": ["sonar"], "pending": []}, rollup=[sonar])
+        self.assertEqual(decide(self.c_done, pr=untimed, handled=handled).events, ["ci:0123456789ab:sonar@"])
+        # ... and it does not hide behind a timed failure still red beside it, nor re-launch once that one passes.
+        a_and_sonar = pr(checks={"failed": ["A", "sonar"], "pending": []}, rollup=[both["rollup"][0], sonar])
+        self.assertEqual(decide(self.c_done, pr=a_and_sonar, handled=handled).events, ["ci:0123456789ab:A@2026-12-15T08:00:00Z|sonar@"])
+        handled_both = {"ci:0123456789ab:A@2026-12-15T08:00:00Z|sonar@"}
+        self.assertEqual(decide(self.c_done, pr=untimed, handled=handled_both).action, "wait")
+        # Any unseen item counts, wherever it sorts: A re-run and failing beside B's handled failure.
+        a_again_b = pr(checks={"failed": ["A", "B"], "pending": []},
+                       rollup=[{"name": "A", "conclusion": "FAILURE", "startedAt": "2026-12-15T10:00:00Z"}, both["rollup"][1]])
+        self.assertEqual(decide(self.c_done, pr=a_again_b, handled=handled).events,
+                         ["ci:0123456789ab:A@2026-12-15T10:00:00Z|B@2026-12-15T09:00:00Z"])
+        # The items are per head: the same start time at a new head is its own event.
         self.assertEqual(decide({**self.c_done, "head": "fedcba9876543210"}, pr=pr(head="fedcba9876543210", **{
             k: a_left[k] for k in ("checks", "rollup")}), handled=handled).action, "launch")
 
@@ -389,6 +400,9 @@ class DispatchTest(unittest.TestCase):
         # A grant dispatched late can have less time left than the cells need.
         self.assertLess(text.index("`fleet.py gpu extend x-check --minutes N`"), text.index("run the GPU cells"))
         self.assertIn("run no cell", text)
+        # Each refusal ends the round: nothing after it tells the session to run the cells anyway.
+        for refusal in ("that answer, and stop", "with the refusal, and stop"):
+            self.assertLess(text.index(refusal), text.index("Otherwise run the GPU cells"), refusal)
         early = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, gpu_claim="x-check")
         self.assertIn("`fleet.py gpu release x-check`", early.text)
 
