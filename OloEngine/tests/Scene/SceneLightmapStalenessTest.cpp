@@ -98,20 +98,18 @@ namespace OloEngine::Tests
     {
         StalenessFixture f = MakeFixture();
         const SceneLightmapSettings settings = f.World->GetLightmapSettings();
-        const u64 original = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
+        const LightmapBakeSignature original = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
 
         auto& transform = f.StaticWall.GetComponent<TransformComponent>();
         const glm::vec3 originalPos = transform.Translation;
         transform.Translation = originalPos + glm::vec3(0.5f, 0.0f, 0.0f);
-        const u64 moved = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
-        EXPECT_NE(moved, original) << "moving baked geometry MUST stale the bake";
+        const LightmapBakeSignature moved = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(original, moved))
+            << "moving baked geometry MUST stale the bake";
 
-        // Exact restoration must restore the key bit-exactly — the key hashes
-        // raw float bits, so an entity moved back to precisely its baked pose
-        // legitimately un-stales the bake.
         transform.Translation = originalPos;
-        const u64 restored = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
-        EXPECT_EQ(restored, original);
+        const LightmapBakeSignature restored = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(original, restored));
     }
 
     TEST(SceneLightmapStaleness, MovingADynamicEntityDoesNotChangeTheKey)
@@ -130,19 +128,21 @@ namespace OloEngine::Tests
     {
         StalenessFixture f = MakeFixture();
         const SceneLightmapSettings settings = f.World->GetLightmapSettings();
-        const u64 original = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
+        const LightmapBakeSignature original = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
 
         // The bake consumes the light's world position (ReferenceSceneBuilder
         // parity, Scene::GetLocalLightWorldPose); for this root light that is
-        // its Translation, bit for bit.
+        // its Translation.
         auto& transform = f.Light.GetComponent<TransformComponent>();
         const glm::vec3 originalPos = transform.Translation;
         transform.Translation = originalPos + glm::vec3(0.0f, 1.0f, 0.0f);
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), original)
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            original, SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings)))
             << "the bake integrated this light from its position; moving it must stale the bake";
 
         transform.Translation = originalPos;
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), original);
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+            original, SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings)));
     }
 
     TEST(SceneLightmapStaleness, NonContributingLightIsInvisibleToTheKey)
@@ -173,7 +173,7 @@ namespace OloEngine::Tests
     {
         StalenessFixture f = MakeFixture();
         const SceneLightmapSettings settings = f.World->GetLightmapSettings();
-        const u64 original = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
+        const LightmapBakeSignature original = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
 
         Entity sphere = f.World->CreateEntity("Sphere Light");
         sphere.GetComponent<TransformComponent>().Translation = { 2.0f, 3.0f, 1.0f };
@@ -181,20 +181,24 @@ namespace OloEngine::Tests
         area.m_Intensity = 5.0f;
         area.m_Range = 12.0f;
         area.m_Radius = 0.5f;
-        const u64 added = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
-        EXPECT_NE(added, original) << "the bake integrates sphere area lights; adding one must stale it";
+        const LightmapBakeSignature added = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(original, added))
+            << "the bake integrates sphere area lights; adding one must stale it";
 
         sphere.GetComponent<TransformComponent>().Translation.x += 1.0f;
-        const u64 moved = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
-        EXPECT_NE(moved, added) << "moving a baked sphere area light must stale the bake";
+        const LightmapBakeSignature moved = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(added, moved))
+            << "moving a baked sphere area light must stale the bake";
 
         area.m_Radius = 1.0f;
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), moved)
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            moved, SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings)))
             << "the emitter radius shapes the baked light; it is a key input";
 
         area.m_Intensity = 0.0f;
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), original)
-            << "a sphere area light the bake rejects must be invisible to the key";
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+            original, SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings)))
+            << "a sphere area light the bake rejects must be invisible to the signature";
     }
 
     TEST(SceneLightmapStaleness, LightAndMaterialChangesChangeTheKey)
@@ -285,17 +289,19 @@ namespace OloEngine::Tests
         StalenessFixture f = MakeFixture();
         Entity rocks = MakeInstancedBatch(*f.World, 4);
         const SceneLightmapSettings settings = f.World->GetLightmapSettings();
-        const u64 original = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
+        const LightmapBakeSignature original = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
 
         auto& instances = rocks.GetComponent<InstancedMeshComponent>().Instances;
         const glm::mat4 saved = instances[2].Transform;
         instances[2].Transform = glm::translate(saved, glm::vec3(0.0f, 4.0f, 0.0f));
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), original)
-            << "an instance moved out of the region baked for it and the key did not notice";
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            original, SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings)))
+            << "an instance moved out of the region baked for it and the signature did not notice";
 
         instances[2].Transform = saved;
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), original)
-            << "the key must be a pure function of the state, so restoring it restores the key";
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+            original, SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings)))
+            << "restoring an instance to its baked pose must restore signature match";
     }
 
     // An instance's colour multiplies what the bake bounces off it (issue
@@ -464,10 +470,11 @@ namespace OloEngine::Tests
             ASSERT_TRUE(PrepareReceiverForBake(r));
 
         SceneLightmapSettings settings = scene->GetLightmapSettings();
-        const u64 keyBefore = SceneLightmapRuntime::ComputeBakeKey(*scene, settings);
-        ASSERT_NE(keyBefore, 0u);
+        const LightmapBakeSignature sigBefore = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        ASSERT_NE(sigBefore.Key, 0u);
+        ASSERT_FALSE(sigBefore.Positions.IsEmpty());
 
-        // Attach a minimal valid LightmapAsset stamped with keyBefore and verify
+        // Attach a minimal valid LightmapAsset stamped with sigBefore and verify
         // SceneLightmapRuntime::Resolve stays fresh across rebases.
         TArray<f32> texels;
         texels.SetNumZeroed(4 * 4 * 4);
@@ -478,8 +485,9 @@ namespace OloEngine::Tests
         entry.Page = 0;
         entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
         entries.Add(entry);
-        Ref<LightmapAsset> lightmapAsset =
-            Ref<LightmapAsset>::Create(4u, 4u, 1u, keyBefore, std::move(texels), std::move(entries));
+        Ref<LightmapAsset> lightmapAsset = Ref<LightmapAsset>::Create(
+            4u, 4u, 1u, sigBefore.Key, std::move(texels), std::move(entries),
+            TArray<LightmapBakePosition>(sigBefore.Positions));
         const AssetHandle lightmapHandle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(lightmapAsset);
         ASSERT_NE(static_cast<u64>(lightmapHandle), 0u);
         settings.LightmapAsset = lightmapHandle;
@@ -490,75 +498,91 @@ namespace OloEngine::Tests
         ASSERT_FALSE(runtime->IsStale());
         ASSERT_EQ(runtime->GetAtlasSize(), 4u);
 
-        // Rebase to origin, then perform a second hop. The bake key must stay
-        // bit-identical and Resolve must never treat the bake as stale.
+        // Rebase to origin, then perform a second hop. The signature must keep
+        // matching and Resolve must never treat the bake as stale.
         scene->RebaseOrigin(-kFarCenter);
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "rebasing the scene changed the lightmap bake key";
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "rebasing the scene invalidated the lightmap bake signature";
         runtime->Invalidate();
         runtime->Resolve(*scene);
         EXPECT_FALSE(runtime->IsStale()) << "SceneLightmapRuntime marked a valid bake stale after RebaseOrigin";
         EXPECT_EQ(runtime->GetAtlasSize(), 4u);
 
         scene->RebaseOrigin(glm::vec3{ -2048.0f, 0.0f, 1024.0f });
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "a second rebase changed the lightmap bake key";
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "a second rebase invalidated the lightmap bake signature";
 
-        // Genuine edits AFTER rebase must still invalidate the key, and undoing
-        // them must restore the exact pre-rebase key.
+        // Genuine edits AFTER rebase must still invalidate the signature, and
+        // undoing them must restore validity.
         {
             auto& wallTx = wall.GetComponent<TransformComponent>();
             wallTx.Translation.x += 0.5f;
             scene->PropagateWorldTransforms();
-            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
             wallTx.Translation.x -= 0.5f;
             scene->PropagateWorldTransforms();
-            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
         }
         {
             inlineImc.Instances[0].Transform[3].x += 0.5f;
-            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
             inlineImc.Instances[0].Transform[3].x -= 0.5f;
-            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
         }
         {
             placementAsset->GetInstances()[0].Transform[3].x += 0.5f;
-            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
             placementAsset->GetInstances()[0].Transform[3].x -= 0.5f;
-            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
         }
         {
             inlineImc.Instances[0].Color = glm::vec4(0.9f, 0.2f, 0.2f, 1.0f);
-            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
             inlineImc.Instances[0].Color = glm::vec4(1.0f);
-            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
         }
         {
             auto& spotTx = spotLight.GetComponent<TransformComponent>();
             spotTx.Translation.y += 1.0f;
             scene->PropagateWorldTransforms();
-            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
             spotTx.Translation.y -= 1.0f;
             scene->PropagateWorldTransforms();
-            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
         }
         {
             auto& sphereTx = sphereLight.GetComponent<TransformComponent>();
             sphereTx.Translation.z += 1.0f;
             scene->PropagateWorldTransforms();
-            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
             sphereTx.Translation.z -= 1.0f;
             scene->PropagateWorldTransforms();
-            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
         }
         {
             auto& ptTx = pointLight.GetComponent<TransformComponent>();
             ptTx.Translation.x += 1.0f;
             scene->PropagateWorldTransforms();
-            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
             ptTx.Translation.x -= 1.0f;
             scene->PropagateWorldTransforms();
-            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+                sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)));
         }
     }
 
@@ -569,11 +593,12 @@ namespace OloEngine::Tests
         auto& wallTx = f.StaticWall.GetComponent<TransformComponent>();
         wallTx.Translation = glm::vec3(-0.0f, 2.0f, 0.0f);
         f.World->PropagateWorldTransforms();
-        const u64 withNegZero = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
+        const LightmapBakeSignature withNegZero = SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings);
 
         f.World->RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), withNegZero)
-            << "signed zero (-0.0f vs +0.0f) must not cause a spurious bake key mismatch across rebase";
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+            withNegZero, SceneLightmapRuntime::ComputeBakeSignature(*f.World, settings)))
+            << "signed zero (-0.0f vs +0.0f) must not cause a spurious bake signature mismatch across rebase";
     }
 
     TEST(SceneLightmapStaleness, RebaseOriginPreservesBakeKeyForNonDyadicCoordinatesAndRotatedParents)
@@ -666,8 +691,9 @@ namespace OloEngine::Tests
             ASSERT_TRUE(PrepareReceiverForBake(r));
 
         SceneLightmapSettings settings = scene->GetLightmapSettings();
-        const u64 keyBefore = SceneLightmapRuntime::ComputeBakeKey(*scene, settings);
-        ASSERT_NE(keyBefore, 0u);
+        const LightmapBakeSignature sigBefore = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        ASSERT_NE(sigBefore.Key, 0u);
+        ASSERT_FALSE(sigBefore.Positions.IsEmpty());
 
         TArray<f32> texels;
         texels.SetNumZeroed(4 * 4 * 4);
@@ -678,8 +704,9 @@ namespace OloEngine::Tests
         entry.Page = 0;
         entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
         entries.Add(entry);
-        Ref<LightmapAsset> lightmapAsset =
-            Ref<LightmapAsset>::Create(4u, 4u, 1u, keyBefore, std::move(texels), std::move(entries));
+        Ref<LightmapAsset> lightmapAsset = Ref<LightmapAsset>::Create(
+            4u, 4u, 1u, sigBefore.Key, std::move(texels), std::move(entries),
+            TArray<LightmapBakePosition>(sigBefore.Positions));
         const AssetHandle lightmapHandle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(lightmapAsset);
         ASSERT_NE(static_cast<u64>(lightmapHandle), 0u);
         settings.LightmapAsset = lightmapHandle;
@@ -689,24 +716,27 @@ namespace OloEngine::Tests
         runtime->Resolve(*scene);
         ASSERT_FALSE(runtime->IsStale());
 
-        // Plain 1 km rebase: non-dyadic coordinates must keep the exact bake key
-        // and Resolve must not falsely mark the bake stale.
+        // Plain 1 km rebase: non-dyadic coordinates must keep the signature
+        // valid and Resolve must not falsely mark the bake stale.
         scene->RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "1024 m rebase changed the lightmap bake key for non-dyadic coordinates";
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "1024 m rebase invalidated the lightmap signature for non-dyadic coordinates";
         runtime->Invalidate();
         runtime->Resolve(*scene);
         EXPECT_FALSE(runtime->IsStale()) << "Resolve falsely marked a valid bake stale after 1024 m rebase";
 
         // Second hop along Z (default 2048 m rebase threshold).
         scene->RebaseOrigin(glm::vec3{ 0.0f, 0.0f, -2048.0f });
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "2048 m rebase changed the lightmap bake key for non-dyadic coordinates";
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "2048 m rebase invalidated the lightmap signature for non-dyadic coordinates";
 
-        // A real 1 cm edit after the rebase still invalidates the key.
+        // A real 1 cm edit after the rebase still invalidates the signature.
         inlineImc.Instances[0].Transform[3].x += 0.01f;
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "1 cm edit after rebase failed to invalidate the bake key";
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "1 cm edit after rebase failed to invalidate the bake signature";
     }
 
     TEST(SceneLightmapStaleness, ComputeBakeKeyDetectsOneMeterEditAtLargeWorldOrigin)
@@ -722,8 +752,10 @@ namespace OloEngine::Tests
             cubeSource = cube->GetMeshSource();
         ASSERT_TRUE(cubeSource);
 
-        // Push m_WorldOrigin to 2^24 (16777216.0f), where f32 ULP is 2.0f and
-        // `1.0f + 16777216.0f == 16777216.0f` in single precision.
+        // Push m_WorldOrigin to 2^24 (16777216.0f), where f32 ULP is 2.0f:
+        //  - `+1.0f + 16777216.0f == 16777216.0f` in single precision;
+        //  - `-1.0f - 16777216.0f == -16777216.0f` in single precision (which
+        //    pins the asset-backed HasCanonicalWorldPosition path on subtraction).
         constexpr f32 kLargeOriginX = 16777216.0f;
         scene->RebaseOrigin(glm::vec3{ -kLargeOriginX, 0.0f, 0.0f });
         ASSERT_NEAR(scene->GetWorldOrigin().x, kLargeOriginX, 1e-3f);
@@ -769,39 +801,273 @@ namespace OloEngine::Tests
         pl.m_Range = 20.0f;
 
         scene->PropagateWorldTransforms();
-        const SceneLightmapSettings settings = scene->GetLightmapSettings();
-        const u64 keyBefore = SceneLightmapRuntime::ComputeBakeKey(*scene, settings);
+        for (const LightmapReceiver& r : GatherLightmapReceivers(*scene))
+            ASSERT_TRUE(PrepareReceiverForBake(r));
 
-        // 1 m edit on static mesh near rebased origin must change the key.
+        SceneLightmapSettings settings = scene->GetLightmapSettings();
+        const LightmapBakeSignature sigBefore = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        ASSERT_NE(sigBefore.Key, 0u);
+
+        TArray<f32> texels;
+        texels.SetNumZeroed(4 * 4 * 4);
+        TArray<LightmapEntityEntry> entries;
+        LightmapEntityEntry entry;
+        entry.EntityUUID = static_cast<u64>(wall.GetUUID());
+        entry.SubKey = 0;
+        entry.Page = 0;
+        entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        entries.Add(entry);
+        Ref<LightmapAsset> lightmapAsset = Ref<LightmapAsset>::Create(
+            4u, 4u, 1u, sigBefore.Key, std::move(texels), std::move(entries),
+            TArray<LightmapBakePosition>(sigBefore.Positions));
+        const AssetHandle lightmapHandle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(lightmapAsset);
+        ASSERT_NE(static_cast<u64>(lightmapHandle), 0u);
+        settings.LightmapAsset = lightmapHandle;
+        scene->SetLightmapSettings(settings);
+
+        auto runtime = Ref<SceneLightmapRuntime>::Create();
+        runtime->Resolve(*scene);
+        ASSERT_FALSE(runtime->IsStale());
+
+        // 1 m edit on static mesh near rebased origin must stale the bake.
         wall.GetComponent<TransformComponent>().Translation.x = 1.0f;
         scene->PropagateWorldTransforms();
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "1 m static mesh edit at worldOrigin = 2^24 did not change the bake key";
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "1 m static mesh edit at worldOrigin = 2^24 did not stale the bake signature";
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_TRUE(runtime->IsStale()) << "Resolve did not stale on 1 m static mesh edit at worldOrigin = 2^24";
         wall.GetComponent<TransformComponent>().Translation.x = 0.0f;
         scene->PropagateWorldTransforms();
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale());
 
-        // 1 m edit on inline instance near rebased origin must change the key.
+        // 1 m edit on inline instance near rebased origin must stale the bake.
         inlineImc.Instances[0].Transform[3].x = 1.0f;
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "1 m inline instance edit at worldOrigin = 2^24 did not change the bake key";
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "1 m inline instance edit at worldOrigin = 2^24 did not stale the bake signature";
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_TRUE(runtime->IsStale()) << "Resolve did not stale on 1 m inline instance edit at worldOrigin = 2^24";
         inlineImc.Instances[0].Transform[3].x = 0.0f;
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale());
 
-        // 1 m edit on asset-backed instance at worldOrigin = 2^24 must change the key.
-        placementAsset->GetInstances()[0].Transform[3].x = 1.0f;
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "1 m asset-backed instance edit at worldOrigin = 2^24 did not change the bake key";
+        // 1 m edit on asset-backed instance at worldOrigin = 2^24 in the -X
+        // direction (`-1.0f - 2^24 == -2^24` in f32) pins HasCanonicalWorldPosition:
+        // removing that path makes subtraction collapse both 0.0f and -1.0f to -2^24.
+        placementAsset->GetInstances()[0].Transform[3].x = -1.0f;
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "1 m asset-backed instance edit (-1 m) at worldOrigin = 2^24 did not stale the bake signature";
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_TRUE(runtime->IsStale()) << "Resolve did not stale on -1 m asset-backed edit at worldOrigin = 2^24";
         placementAsset->GetInstances()[0].Transform[3].x = 0.0f;
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale());
 
-        // 1 m edit on point light near rebased origin must change the key.
+        // 1 m edit on point light near rebased origin must stale the bake.
         light.GetComponent<TransformComponent>().Translation.x = 1.0f;
         scene->PropagateWorldTransforms();
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
-            << "1 m point light edit at worldOrigin = 2^24 did not change the bake key";
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "1 m point light edit at worldOrigin = 2^24 did not stale the bake signature";
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_TRUE(runtime->IsStale()) << "Resolve did not stale on 1 m point light edit at worldOrigin = 2^24";
         light.GetComponent<TransformComponent>().Translation.x = 0.0f;
         scene->PropagateWorldTransforms();
-        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale());
+    }
+
+    // Regression for PR #2053 review defect #1: any fixed-grid position hash
+    // breaks rebase invariance at grid half-boundaries and on large rebase hops.
+    // All four concrete review scenarios must keep Resolve() valid, while a 5 cm
+    // edit at origin must stale it (including on steady-state throttled Resolve
+    // without calling Invalidate()).
+    TEST(SceneLightmapStaleness, RebaseOriginPreservesValidityAcrossHalfMillimeterBoundariesAndLargeHops)
+    {
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("lightmap-rebase-boundaries"), "LightmapBoundaries"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
+
+        Ref<MeshSource> cubeSource;
+        if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+            cubeSource = cube->GetMeshSource();
+        ASSERT_TRUE(cubeSource);
+
+        auto attachBakedAsset = [&](Scene& scene, Entity receiverEntity) -> Ref<SceneLightmapRuntime>
+        {
+            scene.PropagateWorldTransforms();
+            for (const LightmapReceiver& r : GatherLightmapReceivers(scene))
+                EXPECT_TRUE(PrepareReceiverForBake(r));
+
+            SceneLightmapSettings settings = scene.GetLightmapSettings();
+            const LightmapBakeSignature sig = SceneLightmapRuntime::ComputeBakeSignature(scene, settings);
+            EXPECT_NE(sig.Key, 0u);
+
+            TArray<f32> texels;
+            texels.SetNumZeroed(4 * 4 * 4);
+            TArray<LightmapEntityEntry> entries;
+            LightmapEntityEntry entry;
+            entry.EntityUUID = static_cast<u64>(receiverEntity.GetUUID());
+            entry.SubKey = 0;
+            entry.Page = 0;
+            entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+            entries.Add(entry);
+            Ref<LightmapAsset> asset = Ref<LightmapAsset>::Create(
+                4u, 4u, 1u, sig.Key, std::move(texels), std::move(entries),
+                TArray<LightmapBakePosition>(sig.Positions));
+            const AssetHandle handle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(asset);
+            EXPECT_NE(static_cast<u64>(handle), 0u);
+            settings.LightmapAsset = handle;
+            scene.SetLightmapSettings(settings);
+
+            auto runtime = Ref<SceneLightmapRuntime>::Create();
+            runtime->Resolve(scene);
+            EXPECT_FALSE(runtime->IsStale());
+            return runtime;
+        };
+
+        auto resolveAfterThrottle = [](SceneLightmapRuntime& runtime, Scene& scene)
+        {
+            // Advance past kResolveRecheckIntervalFrames (15) without calling
+            // Invalidate(), exercising the steady-state Resolve fast path.
+            for (u32 i = 0; i < 20; ++i)
+                runtime.Resolve(scene);
+        };
+
+        // Scenario 1: Positive half-mm coordinate (x = 0.0005f) + 1024 m rebase.
+        {
+            Ref<Scene> scene = Ref<Scene>::Create();
+            Entity wall = scene->CreateEntity("HalfMmPos");
+            wall.GetComponent<TransformComponent>().Translation = glm::vec3(0.0005f, 1.0f, 0.0f);
+            auto& mesh = wall.AddComponent<MeshComponent>();
+            mesh.m_MeshSource = cubeSource;
+            mesh.m_LightmapStatic = true;
+
+            auto runtime = attachBakedAsset(*scene, wall);
+            const u64 genBefore = runtime->GetResolveGeneration();
+            scene->RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
+            resolveAfterThrottle(*runtime, *scene);
+            EXPECT_FALSE(runtime->IsStale()) << "Scenario 1: steady-state Resolve staled on x = 0.0005f + (-1024 m)";
+            EXPECT_EQ(runtime->GetResolveGeneration(), genBefore)
+                << "pure rebase should stay on the steady-state Resolve fast path";
+            runtime->Invalidate();
+            runtime->Resolve(*scene);
+            EXPECT_FALSE(runtime->IsStale()) << "Scenario 1: x = 0.0005f + (-1024 m) rebase falsely staled bake";
+
+            // 5 cm edit at origin must stale the bake even without Invalidate(),
+            // and moving the wall back must un-stale it on the next recheck.
+            scene->RebaseOrigin(glm::vec3{ 1024.0f, 0.0f, 0.0f });
+            wall.GetComponent<TransformComponent>().Translation.x += 0.05f;
+            scene->PropagateWorldTransforms();
+            resolveAfterThrottle(*runtime, *scene);
+            EXPECT_TRUE(runtime->IsStale()) << "5 cm edit at origin failed to stale steady-state Resolve";
+            runtime->Invalidate();
+            runtime->Resolve(*scene);
+            EXPECT_TRUE(runtime->IsStale()) << "5 cm edit at origin failed to stale after Invalidate";
+
+            wall.GetComponent<TransformComponent>().Translation.x = 0.0005f;
+            scene->PropagateWorldTransforms();
+            resolveAfterThrottle(*runtime, *scene);
+            EXPECT_FALSE(runtime->IsStale()) << "restoring wall to baked position failed to un-stale Resolve";
+        }
+
+        // Scenario 2: Negative half-mm coordinate (x = -0.0005f) + 2048 m rebase.
+        {
+            Ref<Scene> scene = Ref<Scene>::Create();
+            Entity wall = scene->CreateEntity("HalfMmNeg");
+            wall.GetComponent<TransformComponent>().Translation = glm::vec3(-0.0005f, 1.0f, 0.0f);
+            auto& mesh = wall.AddComponent<MeshComponent>();
+            mesh.m_MeshSource = cubeSource;
+            mesh.m_LightmapStatic = true;
+
+            auto runtime = attachBakedAsset(*scene, wall);
+            scene->RebaseOrigin(glm::vec3{ -2048.0f, 0.0f, 0.0f });
+            resolveAfterThrottle(*runtime, *scene);
+            EXPECT_FALSE(runtime->IsStale()) << "Scenario 2: steady-state Resolve staled on x = -0.0005f + (-2048 m)";
+            runtime->Invalidate();
+            runtime->Resolve(*scene);
+            EXPECT_FALSE(runtime->IsStale()) << "Scenario 2: x = -0.0005f + (-2048 m) rebase falsely staled bake";
+        }
+
+        // Scenario 3: RotatedChildPointLight + (+4096 m) rebase.
+        {
+            Ref<Scene> scene = Ref<Scene>::Create();
+            Entity wall = scene->CreateEntity("Wall");
+            wall.GetComponent<TransformComponent>().Translation = glm::vec3(0.3f, 1.7f, -0.1f);
+            auto& mesh = wall.AddComponent<MeshComponent>();
+            mesh.m_MeshSource = cubeSource;
+            mesh.m_LightmapStatic = true;
+
+            Entity parent = scene->CreateEntity("RotatedParent");
+            auto& parentTx = parent.GetComponent<TransformComponent>();
+            parentTx.Translation = glm::vec3(1.2f, 0.3f, -0.7f);
+            parentTx.SetRotationEuler(glm::vec3(0.0f, glm::radians(37.0f), 0.0f));
+
+            Entity childPoint = scene->CreateEntity("RotatedChildPointLight");
+            childPoint.GetComponent<TransformComponent>().Translation = glm::vec3(-1.3f, 2.1f, 0.9f);
+            auto& pl = childPoint.AddComponent<PointLightComponent>();
+            pl.m_Intensity = 6.0f;
+            pl.m_Range = 15.0f;
+            childPoint.SetParent(parent);
+
+            auto runtime = attachBakedAsset(*scene, wall);
+            scene->RebaseOrigin(glm::vec3{ 4096.0f, 0.0f, 0.0f });
+            resolveAfterThrottle(*runtime, *scene);
+            EXPECT_FALSE(runtime->IsStale())
+                << "Scenario 3: steady-state Resolve staled on RotatedChildPointLight + (+4096 m)";
+            runtime->Invalidate();
+            runtime->Resolve(*scene);
+            EXPECT_FALSE(runtime->IsStale())
+                << "Scenario 3: RotatedChildPointLight + (+4096 m) rebase falsely staled bake";
+        }
+
+        // Scenario 4: Large 50 km rebase at x = 0.1f.
+        {
+            Ref<Scene> scene = Ref<Scene>::Create();
+            Entity wall = scene->CreateEntity("FarHopWall");
+            wall.GetComponent<TransformComponent>().Translation = glm::vec3(0.1f, 1.0f, 0.0f);
+            auto& mesh = wall.AddComponent<MeshComponent>();
+            mesh.m_MeshSource = cubeSource;
+            mesh.m_LightmapStatic = true;
+
+            auto runtime = attachBakedAsset(*scene, wall);
+            scene->RebaseOrigin(glm::vec3{ -50000.0f, 0.0f, 0.0f });
+            resolveAfterThrottle(*runtime, *scene);
+            EXPECT_FALSE(runtime->IsStale()) << "Scenario 4: steady-state Resolve staled on x = 0.1f + (-50000 m)";
+            runtime->Invalidate();
+            runtime->Resolve(*scene);
+            EXPECT_FALSE(runtime->IsStale()) << "Scenario 4: x = 0.1f + (-50000 m) rebase falsely staled bake";
+        }
+
+        // Direct 5 cm edit at origin (no prior rebase) must stale Resolve().
+        {
+            Ref<Scene> scene = Ref<Scene>::Create();
+            Entity wall = scene->CreateEntity("OriginFiveCmWall");
+            wall.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 1.0f, 0.0f);
+            auto& mesh = wall.AddComponent<MeshComponent>();
+            mesh.m_MeshSource = cubeSource;
+            mesh.m_LightmapStatic = true;
+
+            auto runtime = attachBakedAsset(*scene, wall);
+            wall.GetComponent<TransformComponent>().Translation.x = 0.05f;
+            scene->PropagateWorldTransforms();
+            resolveAfterThrottle(*runtime, *scene);
+            EXPECT_TRUE(runtime->IsStale()) << "5 cm edit at origin failed to stale steady-state Resolve";
+            runtime->Invalidate();
+            runtime->Resolve(*scene);
+            EXPECT_TRUE(runtime->IsStale()) << "5 cm edit at origin failed to stale Resolve";
+        }
     }
 } // namespace OloEngine::Tests

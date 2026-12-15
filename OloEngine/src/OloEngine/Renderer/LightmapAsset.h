@@ -75,6 +75,30 @@ namespace OloEngine
     static_assert(offsetof(LightmapEntityEntry, Pad1) == 24);
     static_assert(offsetof(LightmapEntityEntry, ScaleOffset) == 32);
 
+    // Canonical un-rebased position of one baked receiver or positional light
+    // (issue #2039). Stored alongside the non-positional bake key in the
+    // `.olmap` PositionTable section so SceneLightmapRuntime::Resolve can
+    // compare live vs baked positions with an f32 ULP tolerance derived from
+    // the larger of the two rebased magnitudes rather than requiring bit-equal
+    // position hashes across floating-origin rebases.
+    //
+    // Written verbatim into the `.olmap` PositionTable section, so the layout
+    // is on-disk ABI — see the static_asserts below and
+    // Serialization/LightmapBinaryFormat.h.
+    struct LightmapBakePosition
+    {
+        glm::dvec3 CanonicalPosition{ 0.0 }; // f64 canonical un-rebased world position
+        f32 RebasedMagnitude = 0.0f;         // max(|x|,|y|,|z|) in rebased frame at capture (0 when already canonical)
+        u32 Pad0 = 0;                        // explicit padding — keeps wire layout deterministic (32 bytes)
+    };
+
+    static_assert(std::is_trivially_copyable_v<LightmapBakePosition>);
+    static_assert(std::is_standard_layout_v<LightmapBakePosition>);
+    static_assert(sizeof(LightmapBakePosition) == 32);
+    static_assert(offsetof(LightmapBakePosition, CanonicalPosition) == 0);
+    static_assert(offsetof(LightmapBakePosition, RebasedMagnitude) == 24);
+    static_assert(offsetof(LightmapBakePosition, Pad0) == 28);
+
     // Baked GI lightmap atlas (issue #439).
     //
     // Texels store INDIRECT IRRADIANCE E in the reference path tracer's
@@ -97,9 +121,11 @@ namespace OloEngine
         // straight in, so the first Serialize already writes real data (the
         // serializer refuses an empty/invalid asset by design).
         LightmapAsset(u32 width, u32 height, u32 pageCount, u64 bakeKey,
-                      TArray<f32>&& texelData, TArray<LightmapEntityEntry>&& entries)
+                      TArray<f32>&& texelData, TArray<LightmapEntityEntry>&& entries,
+                      TArray<LightmapBakePosition>&& bakePositions = {})
             : m_Width(width), m_Height(height), m_PageCount(pageCount), m_BakeKey(bakeKey),
-              m_TexelData(std::move(texelData)), m_Entries(std::move(entries))
+              m_TexelData(std::move(texelData)), m_Entries(std::move(entries)),
+              m_BakePositions(std::move(bakePositions))
         {
         }
         ~LightmapAsset() override = default;
@@ -168,6 +194,19 @@ namespace OloEngine
         void SetEntries(TArray<LightmapEntityEntry>&& entries)
         {
             m_Entries = std::move(entries);
+        }
+
+        [[nodiscard]] const TArray<LightmapBakePosition>& GetBakePositions() const noexcept
+        {
+            return m_BakePositions;
+        }
+        [[nodiscard]] TArray<LightmapBakePosition>& GetBakePositions() noexcept
+        {
+            return m_BakePositions;
+        }
+        void SetBakePositions(TArray<LightmapBakePosition>&& bakePositions)
+        {
+            m_BakePositions = std::move(bakePositions);
         }
 
         // Number of f32s a consistent texel buffer must hold:
@@ -251,6 +290,20 @@ namespace OloEngine
                     return false;
                 }
             }
+            for (const auto& pos : m_BakePositions)
+            {
+                for (glm::length_t c = 0; c < 3; ++c)
+                {
+                    if (!std::isfinite(pos.CanonicalPosition[c]))
+                    {
+                        return false;
+                    }
+                }
+                if (!std::isfinite(pos.RebasedMagnitude) || pos.RebasedMagnitude < 0.0f)
+                {
+                    return false;
+                }
+            }
             return true;
         }
 
@@ -258,10 +311,13 @@ namespace OloEngine
         u32 m_Width = 0;     // atlas width in texels (square, pow2 expected but not enforced here)
         u32 m_Height = 0;    // atlas height in texels
         u32 m_PageCount = 1; // number of atlas pages (v1 bakes always produce 1)
-        u64 m_BakeKey = 0;   // FNV-1a hash of the baked scene state; 0 = unset
+        u64 m_BakeKey = 0;   // FNV-1a hash of the baked scene's non-positional state; 0 = unset
 
         // Raw RGBA f32, PageCount*Width*Height*4 floats, linear irradiance E.
         TArray<f32> m_TexelData;
         TArray<LightmapEntityEntry> m_Entries;
+        // Canonical f64 positions + rebased magnitudes for every receiver and
+        // positional light in deterministic order (issue #2039).
+        TArray<LightmapBakePosition> m_BakePositions;
     };
 } // namespace OloEngine

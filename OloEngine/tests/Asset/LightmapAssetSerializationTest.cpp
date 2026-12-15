@@ -105,6 +105,12 @@ namespace
                               glm::vec4(0.125f, 0.125f, 0.75f, 0.875f)));
         lightmap->SetEntries(std::move(entries));
 
+        TArray<LightmapBakePosition> positions;
+        positions.Add(LightmapBakePosition{ glm::dvec3(0.0005, 1.7, -0.1), 1.7f, 0u });
+        positions.Add(LightmapBakePosition{ glm::dvec3(16777217.0, 2.5, -4096.25), 0.0f, 0u });
+        positions.Add(LightmapBakePosition{ glm::dvec3(-50000.125, 3.0, 2048.5), 50000.125f, 0u });
+        lightmap->SetBakePositions(std::move(positions));
+
         return lightmap;
     }
 
@@ -229,6 +235,12 @@ TEST_F(LightmapAssetSerializationTest, DiskRoundTripIsBitExact)
         EXPECT_EQ(0, std::memcmp(&a.ScaleOffset, &b.ScaleOffset, sizeof(glm::vec4)))
             << "entry " << i << " ScaleOffset did not round-trip bit-exactly";
     }
+
+    // Position table: bit-exact canonical f64 positions and rebased magnitudes.
+    ASSERT_EQ(loaded->GetBakePositions().Num(), source->GetBakePositions().Num());
+    EXPECT_EQ(0, std::memcmp(loaded->GetBakePositions().GetData(), source->GetBakePositions().GetData(),
+                             static_cast<sizet>(source->GetBakePositions().Num()) * sizeof(LightmapBakePosition)))
+        << "Bake position table did not round-trip bit-exactly";
 }
 
 // -----------------------------------------------------------------------------
@@ -272,7 +284,7 @@ TEST_F(LightmapAssetSerializationTest, VersionAboveCurrentIsRejected)
 TEST_F(LightmapAssetSerializationTest, VersionBelowMinSupportedIsRejected)
 {
     static_assert(OLmapFormat::MinSupportedVersion > 1,
-                  "this test patches a v1 header; if v1 became supported again it must be rewritten");
+                  "this test patches a prior format version header");
 
     auto source = MakeBakedLightmap();
     LightmapSerializer serializer;
@@ -282,7 +294,7 @@ TEST_F(LightmapAssetSerializationTest, VersionBelowMinSupportedIsRejected)
     {
         std::fstream file(AbsolutePath(), std::ios::in | std::ios::out | std::ios::binary);
         ASSERT_TRUE(file.is_open());
-        constexpr u32 legacyVersion = 1;
+        constexpr u32 legacyVersion = OLmapFormat::MinSupportedVersion - 1;
         file.seekp(static_cast<std::streamoff>(offsetof(OLmapFormat::FileHeader, Version)), std::ios::beg);
         file.write(reinterpret_cast<const char*>(&legacyVersion), sizeof(legacyVersion));
         ASSERT_FALSE(file.fail());
@@ -290,7 +302,7 @@ TEST_F(LightmapAssetSerializationTest, VersionBelowMinSupportedIsRejected)
 
     Ref<Asset> loadedAsset;
     EXPECT_FALSE(serializer.TryLoadData(m_Metadata, loadedAsset))
-        << "A pre-#867 v1 file must be rejected, not read with the wrong entry stride";
+        << "A prior-version .olmap file must be rejected outright";
     EXPECT_FALSE(loadedAsset) << "Rejection must not return a partially-populated asset";
 }
 
@@ -468,5 +480,82 @@ TEST_F(LightmapAssetSerializationTest, HostileUncompressedSizeClaimIsRejected)
     Ref<LightmapAsset> loaded;
     EXPECT_FALSE(LightmapSerializer::DecodeFromBytes(bytes.data(), bytes.size(), loaded, "hostile-size-claim"))
         << "An implausible uncompressed-size claim must be rejected";
+    EXPECT_FALSE(loaded);
+}
+
+// -----------------------------------------------------------------------------
+// 4b. Non-finite canonical positions or negative rebased magnitudes are refused
+//     at serialize time and rejected by Validate().
+// -----------------------------------------------------------------------------
+TEST_F(LightmapAssetSerializationTest, SerializeRefusesInvalidBakePositions)
+{
+    {
+        auto source = MakeBakedLightmap();
+        source->GetBakePositions()[0].CanonicalPosition.x = std::numeric_limits<f64>::quiet_NaN();
+        EXPECT_FALSE(source->Validate());
+        EXPECT_FALSE(LightmapSerializer::SerializeToFile(AbsolutePath(), source));
+        EXPECT_FALSE(fs::exists(AbsolutePath()));
+    }
+    {
+        auto source = MakeBakedLightmap();
+        source->GetBakePositions()[0].RebasedMagnitude = -1.0f;
+        EXPECT_FALSE(source->Validate());
+        EXPECT_FALSE(LightmapSerializer::SerializeToFile(AbsolutePath(), source));
+        EXPECT_FALSE(fs::exists(AbsolutePath()));
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 5d. Hostile PositionTable ByteCount: a PositionTable frame claiming
+//     MaxPositionCount entries with zero payload bytes remaining must be
+//     rejected before allocating the positions buffer.
+// -----------------------------------------------------------------------------
+TEST_F(LightmapAssetSerializationTest, HostilePositionTableByteCountIsRejected)
+{
+    constexpr u32 kTinyDim = 2;
+    std::vector<u8> payload;
+
+    OLmapFormat::SectionFrame infoFrame;
+    infoFrame.SectionId = std::to_underlying(OLmapFormat::SectionType::Info);
+    infoFrame.ByteCount = sizeof(OLmapFormat::InfoSection);
+    AppendRaw(payload, &infoFrame, sizeof(infoFrame));
+
+    OLmapFormat::InfoSection info;
+    info.Width = kTinyDim;
+    info.Height = kTinyDim;
+    info.PageCount = 1;
+    info.BakeKey = kBakeKey;
+    AppendRaw(payload, &info, sizeof(info));
+
+    u64 const texelBytes = static_cast<u64>(info.PageCount) * info.Width * info.Height * 4u * sizeof(f32);
+    OLmapFormat::SectionFrame texelFrame;
+    texelFrame.SectionId = std::to_underlying(OLmapFormat::SectionType::Texels);
+    texelFrame.ByteCount = texelBytes;
+    AppendRaw(payload, &texelFrame, sizeof(texelFrame));
+    std::vector<u8> const zeroTexels(static_cast<sizet>(texelBytes), 0);
+    AppendRaw(payload, zeroTexels.data(), zeroTexels.size());
+
+    OLmapFormat::SectionFrame tableFrame;
+    tableFrame.SectionId = std::to_underlying(OLmapFormat::SectionType::EntityTable);
+    tableFrame.ByteCount = sizeof(OLmapFormat::EntityTableHeader);
+    AppendRaw(payload, &tableFrame, sizeof(tableFrame));
+    OLmapFormat::EntityTableHeader tableHeader;
+    tableHeader.EntryCount = 0;
+    AppendRaw(payload, &tableHeader, sizeof(tableHeader));
+
+    u64 const claimedPositionBytes = static_cast<u64>(OLmapFormat::MaxPositionCount) * sizeof(LightmapBakePosition);
+    OLmapFormat::SectionFrame posFrame;
+    posFrame.SectionId = std::to_underlying(OLmapFormat::SectionType::PositionTable);
+    posFrame.ByteCount = sizeof(OLmapFormat::PositionTableHeader) + claimedPositionBytes;
+    AppendRaw(payload, &posFrame, sizeof(posFrame));
+    OLmapFormat::PositionTableHeader posHeader;
+    posHeader.PositionCount = OLmapFormat::MaxPositionCount;
+    AppendRaw(payload, &posHeader, sizeof(posHeader));
+
+    auto const bytes = WrapUncompressedPayload(payload);
+
+    Ref<LightmapAsset> loaded;
+    EXPECT_FALSE(LightmapSerializer::DecodeFromBytes(bytes.data(), bytes.size(), loaded, "hostile-position-table"))
+        << "A position table claiming more bytes than the file holds must be rejected";
     EXPECT_FALSE(loaded);
 }

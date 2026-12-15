@@ -474,7 +474,10 @@ namespace OloEngine::Tests
             // recomputes the key against the POST-unwrap meshes at sample time. A
             // key computed before Prepare can never match — the runtime would
             // (correctly) refuse the bake as stale.
-            bakeSettings.BakeKey = SceneLightmapRuntime::ComputeBakeKey(scene, lmSettings, { receivers.GetData(), static_cast<sizet>(receivers.Num()) });
+            LightmapBakeSignature bakeSignature = SceneLightmapRuntime::ComputeBakeSignature(
+                scene, lmSettings, { receivers.GetData(), static_cast<sizet>(receivers.Num()) });
+            bakeSettings.BakeKey = bakeSignature.Key;
+            bakeSettings.BakePositions = std::move(bakeSignature.Positions);
 
             // ── The reference world, from the SAME receiver list the bake is
             // about to consume (issue #867). AddScene's MeshComponent predicate
