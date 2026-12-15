@@ -438,7 +438,7 @@ class DispatchTest(unittest.TestCase):
         # An unreadable build lock (`gpu status` WARNING) is no proof the builds ended: like WAITING.
         self.assertTrue(c.startswith(this + ", and the line says WAITING or `gpu status` prints a WARNING that it "
                                             "cannot tell whether builds still run"), c)
-        self.assertIn("run no cell; `fleet.py gpu release x-check`, then queue the claim again", c)
+        self.assertIn("run no cell; `fleet.py gpu release x-check` at once, and queue the claim again", c)
         self.assertTrue(d_.startswith(this + ", with neither, and less time left than the cells need"), d_)
         self.assertTrue(e.startswith(this + ", with neither, and the time the cells need: run the GPU cells"), e)
         self.assertIn("`fleet.py gpu extend x-check --minutes N`", d_)
@@ -446,8 +446,8 @@ class DispatchTest(unittest.TestCase):
         # no-cell exit that still holds the claim under this grant releases it before queuing again:
         # a re-claim by the holder renews it under the handled grant, and no round would follow.
         self.assertIn("Exit 0: read `fleet.py gpu status` again and take the branch it matches now", d_)
-        self.assertIn("(d) a second time runs no cell, `fleet.py gpu release x-check`, then queue the claim again", d_)
-        self.assertIn("Exit 4 (refused): run no cell, `fleet.py gpu release x-check`, then queue the claim again", d_)
+        self.assertIn("(d) a second time runs no cell, `fleet.py gpu release x-check` at once, and queue the claim again", d_)
+        self.assertIn("Exit 4 (refused): run no cell, `fleet.py gpu release x-check` at once, and queue the claim again", d_)
         self.assertIn("Exit 1 (the claim is already gone): run no cell, queue the claim again", d_)
         self.assertIn("`fleet.py gpu release x-check` at once", e)
         # The claim is queued again last, without --wait: a grant taken early would idle and expire
@@ -458,7 +458,7 @@ class DispatchTest(unittest.TestCase):
                       "without `--wait`", tail)
         # A timing run that no longer fits before 08:00 is refused without --not-before (exit 4).
         self.assertIn("if it exits 4 (a timing run that no longer fits before 08:00), add `--not-before 23:00`", tail)
-        self.assertIn("A claim this round still holds under its grant is released before that", tail)
+        self.assertIn("An unusable claim is released at once, before the round's other work", tail)
         # Every no-cell branch keeps the hold, (b) too, which queues nothing: the hold brings the next grant.
         self.assertTrue(tail.endswith(". After any branch that ran no cell, keep `holds:` and leave the cells owed"), tail)
         self.assertNotIn("holds: none", tail)
@@ -930,11 +930,15 @@ class DispatchOneTest(unittest.TestCase):
             (Path(tmp) / st.STATE_FILE).write_text(state, encoding="utf-8")
             live = {"stages": {"x": [{"stage": "C", "provider": "claude", "events": ["stage:C:0123456789ab"]}]}}
             held = {"stages": {}, "holds": {"x": {"note": "rework"}}}
-            for ledger in (live, held):
-                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp,
-                                                                         "open_pr": None},
-                                          ledger, [], {}, {}, False, None, 0.0, [], {"prs": {}})
-                self.assertEqual(d.action, "wait", ledger)
+            busy = {"session": {"status": "busy"}}
+            # Both guards (STATE.md's PR missing from the view, and an open PR missing from it), each behind
+            # every kind of liveness: an unended run, a busy session, a hold.
+            for open_pr in (None, 7):
+                for ledger, extra in ((live, {}), ({"stages": {}}, busy), (held, {})):
+                    d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp,
+                                                                             "open_pr": open_pr, **extra},
+                                              ledger, [], {}, {}, False, None, 0.0, [], {"prs": {}})
+                    self.assertEqual(d.action, "wait", (open_pr, ledger, extra))
 
     def test_the_advance_to_c_keeps_the_findings_it_advanced_on(self):
         # The second decide() after an advance gets the same findings_ready: without it, C would go back to B.

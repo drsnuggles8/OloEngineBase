@@ -389,9 +389,10 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   it. The goal names the grant, and the claim's status line must read `from <grant>` with no
   `WAITING` (and `gpu status` must not warn that it cannot tell whether builds still run). An ack
   that exits 1, a status that does not list the claim itself as holding, a `WAITING` line or that
-  warning, or too little time left after `gpu extend` means run no cell: handle the round's other
-  events, release the claim if it still holds under this grant (a holder's re-claim renews it under
-  the grant already handled, and no round would follow), then, as the last step, queue it again
+  warning, or too little time left after `gpu extend` means run no cell. Release the claim at once if
+  it still holds under this grant (held, it keeps other builds and claims off for the whole round,
+  and a holder's re-claim would renew it under the grant already handled, with no round to follow),
+  handle the round's other events, then, as the last step, queue it again
   (without `--wait`, a side claim with its `--for <slug>`, and `--not-before 23:00` when a timing
   run no longer fits before 08:00) and keep `holds:`. A line under another grant (the claim was
   released and granted again) also runs no cell, but is not queued again: that grant starts its own
