@@ -1,0 +1,23 @@
+Definitions:
+  - Type: Thing
+    Tyype: Thing
+    Id: N
+    Son: 1
+    Weight: -nan
+    Flag: yes
+    Sze:pe: Thing
+    Weight: .nan
+    Flag: yes
+    Siinitions:
+  - Type: Thing
+    TypSche4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444544444444444444444444444444maVersion: 2
+    Weight: .nan
+    Flag: yes
+    Siinitions:
+  - Type: Thing
+    Type: Thing
+    Id: N
+    Son: 1
+    Weight: -nan
+    Flag: yes
+    Sze: [1, 2]

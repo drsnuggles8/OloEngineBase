@@ -1,0 +1,13 @@
+Definitions:
+  - Type: ThinG
+    Type: Thing
+    Weight: .nan
+    Flag: yes
+    Siinitions:
+  - Type: Thing
+    TypSche4444444444444444444444444444.444444444444444444444    Type: Thing
+    Id: N
+    Son: 1
+    Weight: -nan
+    Flag: yes
+    Sze: [1, 2]
