@@ -168,6 +168,14 @@ spike.
 - **No module-side double-shift**: game modules must not shift `InstancedMeshComponent::Instances`
   again inside `GameModuleRegistry::RebaseWorld`, because `Scene::RebaseOrigin` already shifted them
   before invoking the module callback.
+- **Lightmap bake staleness (known limits, follow-up #2054)**: `BakePositionMatches` in
+  `SceneLightmap.cpp` compares canonical `f64` receiver and light positions with a rebased-magnitude
+  `f32` ULP tolerance, which carries three accepted `f32`-drift limits until authoritative `f64`
+  canonical positions land in #2054: (1) drift left behind in `TransformComponent::Translation` by a
+  far round trip can mark an untouched bake stale on return; (2) `m_WorldOrigin` is `f32`, so
+  non-power-of-two rebase deltas at large origins add rounding outside `RebasedMagnitude`; and
+  (3) beyond ~131 km (`2^17` m) rebased magnitude, the tolerance exceeds ~6 cm on all axes and can
+  miss real edits of that size.
 
 - `OloEngine/tests/Functional/Scene/WorldOriginRebasePhysicsTest.cpp` — cloth (rigid vertex shift +
   no CPU-cache pop), world-anchored Fixed joint (applies, anchor follows, body not yanked), pulley

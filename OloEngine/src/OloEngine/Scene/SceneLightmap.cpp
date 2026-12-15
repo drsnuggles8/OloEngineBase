@@ -113,6 +113,16 @@ namespace OloEngine
             return static_cast<f64>(next) - static_cast<f64>(magnitude);
         }
 
+        // Known limits of comparing f32-rebased positions with a ULP tolerance
+        // (accepted here; follow-up: #2054 for authoritative f64 canonical positions):
+        // - Far round trip: f32 quantisation drift incurred at a distant origin stays in
+        //   TransformComponent::Translation after returning, while live RebasedMagnitude
+        //   shrinks back near zero and can mark an untouched bake stale.
+        // - Non-power-of-two rebase deltas at large worldOrigin: m_WorldOrigin is f32,
+        //   so its own rounding error is not bounded by RebasedMagnitude and can mark an
+        //   untouched bake stale.
+        // - Beyond ~131 km (2^17 m) rebased magnitude: the 4 * ULP scalar margin exceeds
+        //   ~6 cm on every axis, so real ~6 cm edits can go undetected.
         [[nodiscard]] bool BakePositionMatches(const LightmapBakePosition& baked,
                                                const LightmapBakePosition& live) noexcept
         {
