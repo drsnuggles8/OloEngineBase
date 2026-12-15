@@ -45,6 +45,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -58,6 +59,131 @@ namespace OloEngine::Tests
 
         using MountainEvidence::ChangedPixels;
         using MountainEvidence::PathName;
+
+        struct FrameCullCheckResult
+        {
+            bool AllExpectedSlotsActive = true;
+            bool ReadbackSucceeded = true;
+            bool Dropped = false;
+            u32 MainSubmitted = 0u;
+            u32 ShadowSubmitted = 0u;
+        };
+
+        template<typename IsActiveFn, typename ReadbackFn, typename CapacityFn>
+        [[nodiscard]] FrameCullCheckResult VerifyCutFrameCullViews(
+            u32 layerCount, u32 expectedShadowSlots, IsActiveFn&& isViewActive, ReadbackFn&& readbackCull,
+            CapacityFn&& getCapacity)
+        {
+            FrameCullCheckResult result;
+            const u32 clampedShadowSlots = std::min(expectedShadowSlots, FoliageGPUCuller::kMaxShadowViews);
+            for (u32 layer = 0u; layer < layerCount; ++layer)
+            {
+                for (u32 slot = 0u; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
+                {
+                    const bool isMain = slot == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main);
+                    const bool expectedActive = isMain || slot <= clampedShadowSlots;
+                    if (!isViewActive(layer, slot))
+                    {
+                        if (expectedActive)
+                        {
+                            result.AllExpectedSlotsActive = false;
+                            if (isMain)
+                                ADD_FAILURE() << "main cull absent for layer " << layer;
+                            else
+                                ADD_FAILURE() << "expected CSM shadow cull slot " << slot << " absent for layer "
+                                              << layer;
+                        }
+                        continue;
+                    }
+                    FoliageGPUCuller::Readback rows{};
+                    if (!readbackCull(layer, static_cast<FoliageGPUCuller::ViewSlot>(slot), rows))
+                    {
+                        result.ReadbackSucceeded = false;
+                        ADD_FAILURE() << "ReadbackCull failed for layer " << layer << " slot " << slot;
+                        continue;
+                    }
+                    const auto capacity = getCapacity(layer, slot);
+                    result.Dropped |= rows.Reserved > capacity.List || rows.Visible != rows.Submitted ||
+                                      rows.ListDemand > 0u || rows.MeshDemand > 0u;
+                    if (isMain)
+                        result.MainSubmitted += rows.Submitted;
+                    else
+                        result.ShadowSubmitted += rows.Submitted;
+                }
+            }
+            return result;
+        }
+
+        struct SavedTileCanopy
+        {
+            i32 GridX = 0;
+            i32 GridZ = 0;
+            Ref<TerrainData> Terrain;
+            Ref<Texture2D> Canopy;
+        };
+
+        [[nodiscard]] std::vector<SavedTileCanopy> SnapshotTileCanopies(
+            const TArray<Ref<TerrainTile>>& tiles, const ForestCanopy& canopy)
+        {
+            std::vector<SavedTileCanopy> snapshot;
+            snapshot.reserve(static_cast<sizet>(tiles.Num()));
+            for (const auto& tile : tiles)
+            {
+                Ref<TerrainData> data = tile ? tile->GetTerrainData() : nullptr;
+                snapshot.push_back(SavedTileCanopy{
+                    .GridX = tile ? tile->GridX : 0,
+                    .GridZ = tile ? tile->GridZ : 0,
+                    .Terrain = data,
+                    .Canopy = data ? canopy.Find(data.get()) : nullptr,
+                });
+            }
+            return snapshot;
+        }
+
+        template<typename FindCanopyFn>
+        [[nodiscard]] bool VerifyTileCanopiesRetainedWithLookup(
+            const std::vector<SavedTileCanopy>& expected, FindCanopyFn&& findCanopy)
+        {
+            if (expected.empty())
+            {
+                ADD_FAILURE() << "Expected tile canopy snapshot is empty";
+                return false;
+            }
+            bool allRetained = true;
+            for (sizet i = 0; i < expected.size(); ++i)
+            {
+                const auto& saved = expected[i];
+                if (!saved.Terrain || !saved.Canopy)
+                {
+                    ADD_FAILURE() << "Tile (" << saved.GridX << ", " << saved.GridZ << ") at index " << i
+                                  << " had no canopy before interior cut";
+                    allRetained = false;
+                    continue;
+                }
+                const auto current = findCanopy(saved.Terrain.get());
+                if (!current)
+                {
+                    ADD_FAILURE() << "Tile (" << saved.GridX << ", " << saved.GridZ << ") at index " << i
+                                  << " canopy was evicted after interior cut";
+                    allRetained = false;
+                }
+                else if (current != saved.Canopy)
+                {
+                    ADD_FAILURE() << "Tile (" << saved.GridX << ", " << saved.GridZ << ") at index " << i
+                                  << " canopy texture was replaced after interior cut";
+                    allRetained = false;
+                }
+            }
+            return allRetained;
+        }
+
+        [[nodiscard]] bool VerifyTileCanopiesRetained(
+            const std::vector<SavedTileCanopy>& expected, const ForestCanopy& canopy)
+        {
+            return VerifyTileCanopiesRetainedWithLookup(
+                expected, [&](const TerrainData* terrain)
+                { return canopy.Find(terrain); });
+        }
 
         struct SavedForestInstance
         {
@@ -114,6 +240,14 @@ namespace OloEngine::Tests
             std::sort(actual.begin(), actual.end(), [](const FoliageInstanceRecord* a, const FoliageInstanceRecord* b)
                       { return PlacementKeyLess(a->m_Key, b->m_Key); });
 
+            std::unordered_set<FoliageInstanceId> preCutIds;
+            preCutIds.reserve(expected.size());
+            for (const auto& saved : expected)
+                preCutIds.insert(saved.OriginalId);
+
+            std::unordered_set<FoliageInstanceId> seenRestoredIds;
+            seenRestoredIds.reserve(expected.size());
+
             for (sizet i = 0; i < expected.size(); ++i)
             {
                 const auto& saved = expected[i];
@@ -131,19 +265,118 @@ namespace OloEngine::Tests
                                   << restored.m_Position.z << ")";
                     return false;
                 }
+                if (restored.m_Id == kInvalidFoliageInstanceId)
+                {
+                    ADD_FAILURE() << "Restored instance has invalid id at sorted index " << i;
+                    return false;
+                }
                 if (!saved.InsideCut && restored.m_Id != saved.OriginalId)
                 {
                     ADD_FAILURE() << "Untouched instance outside cleared corridor lost its id at sorted index " << i
                                   << ": expected " << saved.OriginalId << ", got " << restored.m_Id;
                     return false;
                 }
-                if (saved.InsideCut && restored.m_Id == saved.OriginalId)
+                if (saved.InsideCut && preCutIds.contains(restored.m_Id))
                 {
-                    ADD_FAILURE() << "Restored instance inside cleared corridor reused retired id " << saved.OriginalId;
+                    ADD_FAILURE() << "Restored instance inside cleared corridor reused pre-cut id " << restored.m_Id
+                                  << " at sorted index " << i;
+                    return false;
+                }
+                if (!seenRestoredIds.insert(restored.m_Id).second)
+                {
+                    ADD_FAILURE() << "Restored instances share duplicate id " << restored.m_Id
+                                  << " at sorted index " << i;
                     return false;
                 }
             }
             return true;
+        }
+
+        void RunForestUndoInstanceVerificationAndNegativeControls(
+            const std::vector<SavedForestInstance>& savedInstances,
+            const TArray<FoliageInstanceRecord>& restoredRecords,
+            std::span<const ForestCorridor> cuts,
+            bool* outRanNegativeControls = nullptr)
+        {
+            if (outRanNegativeControls)
+                *outRanNegativeControls = false;
+            ASSERT_TRUE(VerifyForestUndoRestoresInstances(savedInstances, restoredRecords));
+            if (outRanNegativeControls)
+                *outRanNegativeControls = true;
+
+            // Negative controls: same instance count with moved position, changed placement key,
+            // churned survivor ID, swapped retired corridor IDs, invalid restored ID, or duplicate
+            // restored ID must all fail verification.
+            TArray<FoliageInstanceRecord> shifted = restoredRecords;
+            shifted[0].m_Position.x += 1.0f;
+            bool verified = true;
+            EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, shifted), "position mismatch");
+            EXPECT_FALSE(verified);
+
+            TArray<FoliageInstanceRecord> rekeyed = restoredRecords;
+            rekeyed[0].m_Key.m_CellX += 100000u;
+            verified = true;
+            EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, rekeyed), "placement key mismatch");
+            EXPECT_FALSE(verified);
+
+            TArray<FoliageInstanceRecord> churnedSurvivor = restoredRecords;
+            for (auto& record : churnedSurvivor)
+            {
+                if (!IsForestCleared(cuts, { record.m_Position.x, record.m_Position.z }))
+                {
+                    record.m_Id += 999999u;
+                    break;
+                }
+            }
+            verified = true;
+            EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, churnedSurvivor),
+                                    "lost its id");
+            EXPECT_FALSE(verified);
+
+            std::vector<i32> insideIndices;
+            for (i32 i = 0; i < restoredRecords.Num(); ++i)
+            {
+                if (IsForestCleared(cuts, { restoredRecords[i].m_Position.x, restoredRecords[i].m_Position.z }))
+                    insideIndices.push_back(i);
+            }
+            ASSERT_GE(insideIndices.size(), 2u);
+
+            auto findSavedOriginalId = [&](const FoliagePlacementKey& key) -> std::optional<FoliageInstanceId>
+            {
+                for (const auto& saved : savedInstances)
+                {
+                    if (saved.PlacementKey == key)
+                        return saved.OriginalId;
+                }
+                return std::nullopt;
+            };
+            const auto firstRetiredId = findSavedOriginalId(restoredRecords[insideIndices[0]].m_Key);
+            const auto secondRetiredId = findSavedOriginalId(restoredRecords[insideIndices[1]].m_Key);
+            ASSERT_TRUE(firstRetiredId.has_value());
+            ASSERT_TRUE(secondRetiredId.has_value());
+            ASSERT_NE(*firstRetiredId, *secondRetiredId);
+
+            TArray<FoliageInstanceRecord> swappedRetired = restoredRecords;
+            swappedRetired[insideIndices[0]].m_Id = *secondRetiredId;
+            swappedRetired[insideIndices[1]].m_Id = *firstRetiredId;
+            verified = true;
+            EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, swappedRetired),
+                                    "reused pre-cut id");
+            EXPECT_FALSE(verified);
+
+            TArray<FoliageInstanceRecord> invalidRestored = restoredRecords;
+            invalidRestored[insideIndices[0]].m_Id = kInvalidFoliageInstanceId;
+            verified = true;
+            EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, invalidRestored),
+                                    "invalid id");
+            EXPECT_FALSE(verified);
+
+            TArray<FoliageInstanceRecord> duplicateFresh = restoredRecords;
+            duplicateFresh[insideIndices[1]].m_Id = duplicateFresh[insideIndices[0]].m_Id;
+            verified = true;
+            EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, duplicateFresh),
+                                    "duplicate id");
+            EXPECT_FALSE(verified);
         }
 
         [[nodiscard]] bool VerifyCanopyCorridorRestored(
@@ -318,6 +551,7 @@ namespace OloEngine::Tests
                     EXPECT_FALSE(counters.Overflowed(GPUStatFlag::FoliageCullOutput));
                 }
             };
+            ASSERT_GT(renderer.GetLayerCount(), 0u);
             ReplayStrategyCuts([&](const StrategyPose& pose)
                                {
                 SCOPED_TRACE(std::format("{} frame {}", pose.Name, frames));
@@ -326,26 +560,18 @@ namespace OloEngine::Tests
                 // Inspect the actual streams this frame, including the first
                 // frame after each cut. The asynchronous stats ring can skip
                 // captures when full, so its latest sample alone is insufficient.
-                bool dropped = false;
-                for (u32 layer = 0; layer < renderer.GetLayerCount(); ++layer)
-                    for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
-                    {
-                        FoliageGPUCuller::Readback rows;
-                        if (!renderer.IsCullViewActive(layer, slot))
-                        {
-                            EXPECT_NE(slot, 0u) << "main cull absent";
-                            continue;
-                        }
-                        ASSERT_TRUE(renderer.ReadbackCull(layer, static_cast<FoliageGPUCuller::ViewSlot>(slot), rows));
-                        const auto capacity = renderer.GetCullStreamCapacity(layer, slot);
-                        dropped |= rows.Reserved > capacity.List || rows.Visible != rows.Submitted ||
-                                   rows.ListDemand > 0u || rows.MeshDemand > 0u;
-                        if (slot == 0)
-                            submitted += rows.Submitted;
-                        else
-                            shadows += rows.Submitted;
-                    }
-                overflow += dropped;
+                const auto frameCull = VerifyCutFrameCullViews(
+                    renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
+                    [&](u32 layer, u32 slot)
+                    { return renderer.IsCullViewActive(layer, slot); },
+                    [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+                    { return renderer.ReadbackCull(layer, slot, rows); },
+                    [&](u32 layer, u32 slot)
+                    { return renderer.GetCullStreamCapacity(layer, slot); });
+                ASSERT_TRUE(frameCull.ReadbackSucceeded);
+                overflow += frameCull.Dropped;
+                submitted += frameCull.MainSubmitted;
+                shadows += frameCull.ShadowSubmitted;
                 stats(); });
             for (u32 i = 0; i <= GPUReadbackStats::kRingSlots; ++i)
             {
@@ -453,7 +679,10 @@ namespace OloEngine::Tests
         Look(overhead, 24);
         std::vector<u8> before;
         ASSERT_NO_FATAL_FAILURE(Save("ValleyBefore", before));
-        const auto neighbour = renderer.GetCanopy().Find(tiles[0]->GetTerrainData().get());
+        const auto neighbourCanopies = SnapshotTileCanopies(tiles, renderer.GetCanopy());
+        ASSERT_EQ(neighbourCanopies.size(), 48u);
+        for (const auto& entry : neighbourCanopies)
+            ASSERT_TRUE(entry.Canopy);
         const auto published = renderer.GetPublishedRebuildSerial();
         const auto oldCanopy = renderer.GetCanopy().Find(surface.m_TerrainData.get());
         const auto savedInstances = SnapshotForestInstances(renderer.GetInstanceRegistry().GetRecords(), cuts);
@@ -514,7 +743,7 @@ namespace OloEngine::Tests
         EXPECT_LT(renderer.GetTotalInstanceCount(), initial);
         for (const auto& tree : renderer.GetInstanceRegistry().GetRecords())
             ASSERT_FALSE(cuts[0].Contains({ tree.m_Position.x, tree.m_Position.z }));
-        EXPECT_EQ(renderer.GetCanopy().Find(tiles[0]->GetTerrainData().get()), neighbour);
+        EXPECT_TRUE(VerifyTileCanopiesRetained(neighbourCanopies, renderer.GetCanopy()));
         const auto clearedCanopy = renderer.GetCanopy().Find(surface.m_TerrainData.get());
         ASSERT_TRUE(clearedCanopy);
         Look(overhead, 23);
@@ -1889,48 +2118,183 @@ namespace OloEngine::Tests
         const auto restoredCanopy = renderer->GetCanopy().Find(centre.get());
         ASSERT_TRUE(restoredCanopy);
 
-        EXPECT_TRUE(VerifyForestUndoRestoresInstances(savedInstances, renderer->GetInstanceRegistry().GetRecords()));
+        bool ranNegativeControls = false;
+        ASSERT_NO_FATAL_FAILURE(RunForestUndoInstanceVerificationAndNegativeControls(
+            savedInstances, renderer->GetInstanceRegistry().GetRecords(), cuts, &ranNegativeControls));
+        EXPECT_TRUE(ranNegativeControls);
         RunInFrame([&]()
                    { EXPECT_TRUE(VerifyCanopyCorridorRestored(beforeCanopy, clearedCanopy, restoredCanopy,
                                                               { dimensions.x, dimensions.y }, cuts)); });
 
-        // Negative controls: same instance count with moved position, changed placement key,
-        // churned survivor ID, or unrestored cleared canopy must all fail verification.
-        TArray<FoliageInstanceRecord> shifted = renderer->GetInstanceRegistry().GetRecords();
-        shifted[0].m_Position.x += 1.0f;
-        bool verified = true;
-        EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, shifted), "position mismatch");
-        EXPECT_FALSE(verified);
-
-        TArray<FoliageInstanceRecord> rekeyed = renderer->GetInstanceRegistry().GetRecords();
-        rekeyed[0].m_Key.m_CellX += 100000u;
-        verified = true;
-        EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, rekeyed), "placement key mismatch");
-        EXPECT_FALSE(verified);
-
-        TArray<FoliageInstanceRecord> churnedSurvivor = renderer->GetInstanceRegistry().GetRecords();
-        for (auto& record : churnedSurvivor)
-        {
-            if (!IsForestCleared(cuts, { record.m_Position.x, record.m_Position.z }))
-            {
-                record.m_Id += 999999u;
-                break;
-            }
-        }
-        verified = true;
-        EXPECT_NONFATAL_FAILURE(verified = VerifyForestUndoRestoresInstances(savedInstances, churnedSurvivor),
-                                "lost its id");
-        EXPECT_FALSE(verified);
-
         const auto staleClearedCopy = Ref<StubReadbackTexture2D>::Create(8u, 8u, true, 256u, 0u);
         const auto stubBefore = Ref<StubReadbackTexture2D>::Create(8u, 8u, true, 256u, 200u);
         const auto stubCleared = Ref<StubReadbackTexture2D>::Create(8u, 8u, true, 256u, 0u);
-        verified = true;
+        bool verified = true;
         EXPECT_NONFATAL_FAILURE(
             verified = VerifyCanopyCorridorRestored(stubBefore, stubCleared, staleClearedCopy,
                                                     { dimensions.x, dimensions.y }, cuts),
             "corridor texel");
         EXPECT_FALSE(verified);
+
+        // Fatal positive-check contract: if undo returns no records, verification stops fatally
+        // with the original count-mismatch diagnostic before executing negative controls.
+        bool ranNegativeControlsOnEmpty = false;
+        ::testing::TestPartResultArray emptyUndoResults;
+        {
+            ::testing::ScopedFakeTestPartResultReporter reporter(
+                ::testing::ScopedFakeTestPartResultReporter::INTERCEPT_ONLY_CURRENT_THREAD, &emptyUndoResults);
+            TArray<FoliageInstanceRecord> emptyRecords;
+            RunForestUndoInstanceVerificationAndNegativeControls(
+                savedInstances, emptyRecords, cuts, &ranNegativeControlsOnEmpty);
+        }
+        EXPECT_FALSE(ranNegativeControlsOnEmpty);
+        bool sawFatalFailure = false;
+        bool sawCountMismatch = false;
+        for (int i = 0; i < emptyUndoResults.size(); ++i)
+        {
+            const auto& part = emptyUndoResults.GetTestPartResult(i);
+            sawFatalFailure |= part.fatally_failed();
+            if (part.message() && std::string_view(part.message()).find("Restored instance count mismatch") != std::string_view::npos)
+                sawCountMismatch = true;
+        }
+        EXPECT_TRUE(sawFatalFailure);
+        EXPECT_TRUE(sawCountMismatch);
+    }
+
+    TEST_F(ForestContract, VerifyCutFrameCullViewsRequiresExpectedCsmSlotsAndAllowsZeroSurvivors)
+    {
+        constexpr u32 kLayers = 2u;
+        constexpr u32 kExpectedShadows = ShadowMap::MAX_CSM_CASCADES;
+        const auto capacityFn = [](u32, u32) -> FoliageRenderer::CullStreamCapacity
+        { return { .List = 100u, .Mesh = 50u }; };
+
+        // All expected slots active, with zero survivors on shadow cascades: must pass cleanly.
+        const auto zeroSurvivorResult = VerifyCutFrameCullViews(
+            kLayers, kExpectedShadows,
+            [](u32, u32)
+            { return true; },
+            [](u32, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+            {
+                rows = {};
+                if (slot == FoliageGPUCuller::ViewSlot::Main)
+                {
+                    rows.Reserved = 10u;
+                    rows.Visible = 10u;
+                    rows.Submitted = 10u;
+                }
+                return true;
+            },
+            capacityFn);
+        EXPECT_TRUE(zeroSurvivorResult.AllExpectedSlotsActive);
+        EXPECT_TRUE(zeroSurvivorResult.ReadbackSucceeded);
+        EXPECT_FALSE(zeroSurvivorResult.Dropped);
+        EXPECT_EQ(zeroSurvivorResult.MainSubmitted, 20u);
+        EXPECT_EQ(zeroSurvivorResult.ShadowSubmitted, 0u);
+
+        // Missing expected CSM cascade slot 2 on layer 1: must fail even when other cascades succeed.
+        FrameCullCheckResult missingCascadeResult;
+        EXPECT_NONFATAL_FAILURE(
+            missingCascadeResult = VerifyCutFrameCullViews(
+                kLayers, kExpectedShadows,
+                [](u32 layer, u32 slot)
+                { return !(layer == 1u && slot == FoliageGPUCuller::ShadowSlot(1u)); },
+                [](u32, FoliageGPUCuller::ViewSlot, FoliageGPUCuller::Readback& rows)
+                {
+                    rows = { .Visible = 5u, .Reserved = 5u, .Submitted = 5u };
+                    return true;
+                },
+                capacityFn),
+            "expected CSM shadow cull slot 2 absent");
+        EXPECT_FALSE(missingCascadeResult.AllExpectedSlotsActive);
+
+        // Missing main slot 0 on layer 0: must fail.
+        FrameCullCheckResult missingMainResult;
+        EXPECT_NONFATAL_FAILURE(
+            missingMainResult = VerifyCutFrameCullViews(
+                kLayers, kExpectedShadows,
+                [](u32 layer, u32 slot)
+                { return !(layer == 0u && slot == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main)); },
+                [](u32, FoliageGPUCuller::ViewSlot, FoliageGPUCuller::Readback& rows)
+                {
+                    rows = { .Visible = 5u, .Reserved = 5u, .Submitted = 5u };
+                    return true;
+                },
+                capacityFn),
+            "main cull absent");
+        EXPECT_FALSE(missingMainResult.AllExpectedSlotsActive);
+
+        // Active cascade with overflow demand: must report Dropped.
+        const auto overflowResult = VerifyCutFrameCullViews(
+            1u, kExpectedShadows,
+            [](u32, u32)
+            { return true; },
+            [](u32, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+            {
+                rows = { .Visible = 5u, .Reserved = 5u, .Submitted = 5u };
+                if (static_cast<u32>(slot) == FoliageGPUCuller::ShadowSlot(2u))
+                    rows.ListDemand = 12u;
+                return true;
+            },
+            capacityFn);
+        EXPECT_TRUE(overflowResult.AllExpectedSlotsActive);
+        EXPECT_TRUE(overflowResult.ReadbackSucceeded);
+        EXPECT_TRUE(overflowResult.Dropped);
+    }
+
+    TEST_F(ForestContract, VerifyTileCanopiesRetainedCatchesNonFirstTileEvictionOrReplacement)
+    {
+        auto terrain0 = Ref<TerrainData>::Create();
+        auto terrain1 = Ref<TerrainData>::Create();
+        auto terrain2 = Ref<TerrainData>::Create();
+        const auto tex0 = Ref<StubReadbackTexture2D>::Create(4u, 4u, true, 64u, 200u);
+        const auto tex1 = Ref<StubReadbackTexture2D>::Create(4u, 4u, true, 64u, 200u);
+        const auto tex2 = Ref<StubReadbackTexture2D>::Create(4u, 4u, true, 64u, 200u);
+        const auto replacedTex1 = Ref<StubReadbackTexture2D>::Create(4u, 4u, true, 64u, 200u);
+
+        const std::vector<SavedTileCanopy> snapshot{
+            { .GridX = -1, .GridZ = 0, .Terrain = terrain0, .Canopy = tex0 },
+            { .GridX = 1, .GridZ = 0, .Terrain = terrain1, .Canopy = tex1 },
+            { .GridX = 0, .GridZ = 1, .Terrain = terrain2, .Canopy = tex2 },
+        };
+
+        // All tiles retained: passes.
+        EXPECT_TRUE(VerifyTileCanopiesRetainedWithLookup(snapshot, [&](const TerrainData* t) -> Ref<Texture2D>
+                                                         {
+            if (t == terrain0.get())
+                return tex0;
+            if (t == terrain1.get())
+                return tex1;
+            if (t == terrain2.get())
+                return tex2;
+            return nullptr; }));
+
+        // Non-first tile evicted while tiles[0] stays intact: must fail.
+        bool retained = true;
+        EXPECT_NONFATAL_FAILURE(
+            retained = VerifyTileCanopiesRetainedWithLookup(snapshot, [&](const TerrainData* t) -> Ref<Texture2D>
+                                                            {
+                if (t == terrain0.get())
+                    return tex0;
+                if (t == terrain1.get())
+                    return tex1;
+                return nullptr; }),
+            "evicted");
+        EXPECT_FALSE(retained);
+
+        // Non-first tile replaced with a new texture while tiles[0] stays intact: must fail.
+        retained = true;
+        EXPECT_NONFATAL_FAILURE(
+            retained = VerifyTileCanopiesRetainedWithLookup(snapshot, [&](const TerrainData* t) -> Ref<Texture2D>
+                                                            {
+                if (t == terrain0.get())
+                    return tex0;
+                if (t == terrain1.get())
+                    return replacedTex1;
+                if (t == terrain2.get())
+                    return tex2;
+                return nullptr; }),
+            "replaced");
+        EXPECT_FALSE(retained);
     }
 
     TEST_F(ForestContract, VerifyHorizonTexelClearedRejectsUnchangedReupload)
