@@ -293,6 +293,10 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(decide({**self.c_done, "next": "done"}, pr=pr(gate=True)).action, "wait")
 
     def test_closing_needs_a_green_view_of_the_handoff_head(self):
+        for missing in ("", None):
+            d = decide({**self.c_done, "head": missing}, pr=pr(gate=True))
+            self.assertEqual(d.action, "report")
+            self.assertIn("missing `head:`", d.text)
         for stale in ("0123456789abffff", "", None):
             d = decide(self.c_done, pr=pr(gate=True, head=stale))
             self.assertEqual(d.action, "report")
@@ -942,6 +946,12 @@ class DispatchOneTest(unittest.TestCase):
                 decision, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, ledger, [], {}, {}, False, None,
                                                  0.0, [], {"prs": {}})
         return decision
+
+    def test_an_absent_or_incomplete_handoff_never_reaches_launch(self):
+        for state in ("", "stage: A\nstatus: done\nnext: B\n", "stage: D\nstatus: done\nnext: D\n"):
+            d = self.decision(state)
+            self.assertEqual(d.action, "report")
+            self.assertIn("missing `head:`" if state else "without writing STATE.md", d.text)
 
     def test_a_worktree_without_a_gpu_hold_is_decided(self):
         d = self.decision("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: none\n")

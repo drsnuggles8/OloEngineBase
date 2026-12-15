@@ -528,13 +528,17 @@ class GrantScopedCommandsTest(unittest.TestCase):
         new = fleet.grant_of(gpu["holder"])
         self.assertEqual(first["since"], gpu["holder"]["since"])
         self.assertNotEqual(old, new)
+        previous = {"holder": first, "queue": []}
+        self.assertNotEqual(fleet.holder_slugs(previous), fleet.holder_slugs(gpu))
+        self.assertEqual(fleet.gpu_events(previous, gpu),
+                         ["gpu-released x (correctness)", "gpu-claimed x: correctness, 30 min"])
         self.assertNotEqual(fleet.build_check_key(first), fleet.build_check_key(gpu["holder"]))
         self.assertIn(f"grant {new}", fleet.gpu_lines(gpu, now)[0])
         self.assertEqual(fleet.gpu_extend(gpu, "x", 45, now, grant=old)[0], fleet.GPU_NO_CLAIM)
         self.assertEqual(fleet.gpu_release(gpu, "x", now, grant=old)[0], fleet.GPU_NO_CLAIM)
         self.assertIn(f"under grant {new}", fleet.gpu_claim(gpu, "x", "correctness", 30, now, after_grant=old)[1])
         fleet.gpu_claim(gpu, "x", "correctness", 40, now)
-        fleet.gpu_extend(gpu, "x", 50, now, grant=new)
+        self.assertEqual(fleet.gpu_extend(gpu, "x", 50, now, grant=new)[0], fleet.GPU_GRANTED)
         view = fleet.gpu_claim_view("base", gpu, "x", {f"gpu:{old}"}, now)
         self.assertEqual(view["gpu_grant"], new)
         self.assertEqual(fleet.st.gpu_event(view["gpu_grant"], True)[0][0], f"gpu:{new}")
@@ -565,6 +569,33 @@ class GrantScopedCommandsTest(unittest.TestCase):
                 self.assertNotIn("acked_at", saved["holder"])
             _, _, _, saved = fleet.gpu_transaction(fdir, mock.Mock(gpu_cmd="status", no_ack=False), now, {}, "x")
             self.assertIn("acked_at", saved["holder"])
+            # Start again with both promotions unseen. An extension acknowledges only its own grant.
+            fleet.save_ledger(fdir, {"gpu": gpu})
+            args = mock.Mock(gpu_cmd="extend", slug="x-side", grant=side, minutes=45)
+            code, _, _, saved = fleet.gpu_transaction(fdir, args, now, {}, "x")
+            self.assertEqual(code, fleet.GPU_GRANTED)
+            self.assertIn("acked_at", saved["co_holder"])
+            self.assertNotIn("acked_at", saved["holder"])
+
+    def test_scoped_ack_leaves_a_reserved_promotion_unseen(self):
+        gpu, now = fleet.empty_gpu(), at(12)
+        fleet.gpu_claim(gpu, "y", "correctness", 30, now)
+        fleet.gpu_claim(gpu, "x", "correctness", 30, now)
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            fleet.save_ledger(fdir, {"gpu": gpu})
+            release = mock.Mock(gpu_cmd="release", slug="y", grant=fleet.grant_of(gpu["holder"]), hold_for=None)
+            code, _, notes, saved = fleet.gpu_transaction(fdir, release, now, {}, "y")
+            self.assertEqual(code, 0)
+            self.assertIn("promoted: x now holds the GPU", notes)
+            grant = fleet.grant_of(saved["holder"])
+            self.assertEqual(fleet.gpu_release(saved, "x", now, hold_for=5)[0], 0)
+            fleet.save_ledger(fdir, {"gpu": saved})
+            ack = mock.Mock(gpu_cmd="ack", slug="x", grant=grant)
+            code, message, _, saved = fleet.gpu_transaction(fdir, ack, now, {}, "x")
+            self.assertEqual(code, fleet.GPU_NO_CLAIM)
+            self.assertIn("reserved between runs", message)
+            self.assertNotIn("acked_at", saved["holder"])
 
     def test_extend_and_release_leave_a_replacement_grant_untouched(self):
         gpu, old, new = self.replaced()
