@@ -433,7 +433,7 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("run no cell; queue the claim again", a)
         self.assertTrue(b.startswith(f"The ack exits 0 and the status lists `x-check` as holding, but its line does not "
                                      f"read `from {grant}`"), b)
-        self.assertIn("run no cell and do not queue it again", b)  # that grant brings its own round
+        self.assertIn("run no cell, and neither release nor queue it again", b)  # that grant brings its own round
         this = f"The ack exits 0 and `x-check`'s status line reads `from {grant}`"
         # An unreadable build lock (`gpu status` WARNING) is no proof the builds ended: like WAITING.
         self.assertTrue(c.startswith(this + ", and the line says WAITING or `gpu status` prints a WARNING that it "
@@ -458,7 +458,9 @@ class DispatchTest(unittest.TestCase):
                       "without `--wait`", tail)
         # A timing run that no longer fits before 08:00 is refused without --not-before (exit 4).
         self.assertIn("if it exits 4 (a timing run that no longer fits before 08:00), add `--not-before 23:00`", tail)
-        self.assertIn("An unusable claim is released at once, before the round's other work", tail)
+        # Scoped to this round's own grant: a release in (b) would drop the replacement grant's claim.
+        self.assertIn("A claim this round still holds under its own grant and cannot use is released at once, before "
+                      "the round's other work", tail)
         # Every no-cell branch keeps the hold, (b) too, which queues nothing: the hold brings the next grant.
         self.assertTrue(tail.endswith(". After any branch that ran no cell, keep `holds:` and leave the cells owed"), tail)
         self.assertNotIn("holds: none", tail)
