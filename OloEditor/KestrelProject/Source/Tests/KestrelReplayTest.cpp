@@ -7,8 +7,9 @@
 //
 // One recorded trace is replayed under every way of running a world that must not
 // change it (constitution principle 5, G-17, D-4): every speed, the wall-clock step
-// budget, a moving camera, the rendering presets, and the editor's fixed-step path
-// against the headless one. Each variant must reach the recorded digest at every
+// budget, a moving camera, the rendering presets, the editor's fixed-step path
+// against the headless one, and the guest crowd presenting every frame with the
+// camera still and moving (#1863: render proxies on and off). Each variant must reach the recorded digest at every
 // checkpoint. run_headless.py replays the same trace in a separate OloServer
 // process, which is the interactive-versus-headless check across processes.
 //
@@ -23,8 +24,10 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/KestrelModule.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -123,7 +126,7 @@ namespace Kestrel::Tests
         Construction::PlacementCommand LiftLine(const Scene& scene, std::string_view type, f32 x, f32 z, f32 length)
         {
             const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + length } };
-            auto command = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(type), 0, line, 1.0f);
+            auto command = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(type), 0, line, kLiftCorridor);
             command.QuotedCost = Construction::QuotePlacement(scene, command).Cost;
             return command;
         }
@@ -281,7 +284,7 @@ namespace Kestrel::Tests
         }
 
         // Lifts (#1743): a rope tow and a T-bar built, tested, opened and registered,
-        // the test-only staffing policy, mixed-skill demand, the lifts opening at
+        // a second T-bar built by the lift tool's one command (#1741), the test-only staffing policy, mixed-skill demand, the lifts opening at
         // 08:30, a closure and reopening, the skill disruption switched off, and an
         // advance past closing time while the last queue is served. Hourly
         // checkpoints cover the queues, riders on the line and the running costs.
@@ -333,15 +336,26 @@ namespace Kestrel::Tests
             frames(2);
             Submit(*scene, kEditLift, Link{ 501, 1, 2, 180, 100, tow });
             Submit(*scene, kEditLift, Link{ 502, 3, 4, 300, 200, tBar });
+            // The lift tool's T-bar: record, stations, segment and operated lift in one
+            // command, its network IDs the next free ones after the hand-made lines.
+            Submit(*scene, LiftTool::kBuildCommand, LiftLine(*scene, "kestrel.lift.t_bar", 150.0f, 20.0f, 200.0f));
+            frames(2);
+            const u64 toolLift = Construction::Find(*scene)->Records.Last().Id;
+            const auto built = LiftTool::FindBuilt(*scene, toolLift);
+            EXPECT_TRUE(built.has_value()) << "the lift tool built its stations and segment";
+            Submit(*scene, Construction::kTest, Construction::ObjectCommand{ toolLift });
             // The test runs take the site's TestDurationSeconds.
             frames(8);
-            for (const u64 object : { tow, tBar })
+            frames(8);
+            for (const u64 object : { tow, tBar, toolLift })
                 Submit(*scene, Construction::kOpen, Construction::ObjectCommand{ object });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.rope_tow"), tow, 150, 0 });
             Submit(*scene, Lifts::kRegisterCommand, Lifts::RegisterLiftCommand{ 502, ContentRef::FromId("kestrel.lift.t_bar"), tBar, 220, 0 });
             frames(2);
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 501, 800, 40, 30 });
             Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ 502, 1'100, 20, 50 });
+            if (built)
+                Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ built->Segment, 700, 30, 40 });
             frames(5);
 
             advance(10 * 3'600);
@@ -359,7 +373,8 @@ namespace Kestrel::Tests
             Submit(*scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 0, 0 });
             advance(17 * 3'600);
             const auto* lifts = Lifts::Find(*scene);
-            EXPECT_TRUE(lifts && lifts->Operated.Num() == 2 && lifts->Operated[1].BoardedToday > 0) << "the T-bar carried riders";
+            EXPECT_TRUE(lifts && lifts->Operated.Num() == 3 && lifts->Operated[1].BoardedToday > 0) << "the T-bar carried riders";
+            EXPECT_TRUE(lifts && lifts->Operated.Num() == 3 && lifts->Operated[2].BoardedToday > 0) << "the tool-built T-bar carried riders";
             advance(19 * 3'600);
 
             auto trace = recorder->Finish(*scene, &error);
@@ -1036,6 +1051,8 @@ namespace Kestrel::Tests
             bool MovingCamera = false;
             std::optional<QualityPreset> Preset;
             bool EditorSteps = false;
+            // Guests on screen (#1863): the crowd presentation runs every frame.
+            bool GuestCrowd = false;
         };
 
         // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
@@ -1054,6 +1071,8 @@ namespace Kestrel::Tests
             { "PresetLow", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, QualityPreset::Low },
             { "PresetUltra", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, QualityPreset::Ultra },
             { "EditorFixedStep", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, true },
+            { "GuestCrowd", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, true },
+            { "GuestCrowdMovingCamera", GameReplayPace::AsFastAsPossible, 0, std::nullopt, true, std::nullopt, false, true },
         };
 
         // The renderer's tier knobs, put back after a preset variant.
@@ -1136,13 +1155,32 @@ namespace Kestrel::Tests
                 ++frame;
             };
         }
+        // The guest crowd presents before every step (the editor presents once per
+        // displayed frame), on top of whatever the variant already does there.
+        sizet mostDrawn = 0;
+        if (variant.GuestCrowd)
+        {
+            options.BeforeStep = [before = options.BeforeStep, &mostDrawn](Scene& stepped)
+            {
+                if (before)
+                    before(stepped);
+                GuestCrowd::Present(stepped, kFixedStep, false);
+                sizet drawn = 0;
+                for (const auto& members : GuestCrowd::Members(stepped))
+                    drawn += members.size();
+                mostDrawn = std::max(mostDrawn, drawn);
+            };
+        }
 
         const auto report = ReplayGameTrace(*scene, trace, options);
         scene->OnRuntimeStop();
         ASSERT_TRUE(report.Matched) << scenario.Name << " / " << variant.Name << ":\n"
                                     << Describe(report);
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
+        if (variant.GuestCrowd && std::string_view(scenario.Name) == "Guests")
+            EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
         RecordProperty("checkpoints", std::to_string(report.CheckpointsCompared));
+        RecordProperty("most_guests_drawn", std::to_string(mostDrawn));
         RecordProperty("engine_steps", std::to_string(report.EngineSteps));
     }
 
@@ -1399,9 +1437,10 @@ namespace Kestrel::Tests
         // v4 added snowpack 1 (#1737).
         // v5 stores sector wind and drainage in snowpack 2 (#1737).
         // v6 adds needs, incidents and satisfaction in guests 2 (#1746).
+        // v7 changed construction to 6 (#1741).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 5 },
+            { "KestrelConstructionComponent", 6 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
@@ -1413,7 +1452,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 6u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 7u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

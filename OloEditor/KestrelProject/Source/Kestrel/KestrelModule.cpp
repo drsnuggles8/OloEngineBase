@@ -6,9 +6,11 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -47,12 +49,14 @@ namespace OloEngine
         Kestrel::Construction::Register(registry);
         Kestrel::Research::Register(registry);
         Kestrel::Lifts::Register(registry);
+        Kestrel::LiftTool::Register(registry);
         Kestrel::PisteNetwork::RegisterNetwork(registry);
         Kestrel::GeoReference::Register(registry);
         Kestrel::Weather::Register(registry);
         Kestrel::Snow::Register(registry);
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
+        Kestrel::GuestCrowd::Register(registry);
         registry.SetWorldStart([](Scene& scene)
                                {
                                    Kestrel::Construction::StartWorld(scene);
@@ -60,6 +64,7 @@ namespace OloEngine
         registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
                                 {
                                     Kestrel::Construction::RebaseWorld(scene, shift);
+                                    Kestrel::GuestCrowd::RebaseWorld(scene, shift);
                                     Kestrel::Weather::RefreshCloudDeck(scene); });
 
         // The digest of everything above that is authoritative state, and the

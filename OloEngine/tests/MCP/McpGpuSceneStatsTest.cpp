@@ -56,6 +56,24 @@ namespace
         EXPECT_TRUE(report.at("invariantViolations").empty());
     }
 
+    TEST(McpGpuSceneStats, CapacityCoversInteriorHolesButNotTheUnpublishedTail)
+    {
+        auto snapshot = ReadySnapshot();
+        auto& instances = snapshot.Stats.m_Instances;
+        instances.m_Live = 1u;
+        instances.m_SlotCount = 5u;
+        instances.m_RetiredSlots = 4u;
+        instances.m_UnpublishedTailSlots = 2u;
+        instances.m_BufferCapacity = 3u;
+        const auto report = GpuSceneStats::BuildReport(snapshot);
+        EXPECT_EQ(report.at("kinds").at("instances").at("publishedSlots").get<u32>(), 3u);
+        EXPECT_TRUE(report.at("invariantViolations").empty());
+        instances.m_BufferCapacity = 2u;
+        EXPECT_EQ(GpuSceneStats::BuildReport(snapshot).at("invariantViolations").size(), 1u);
+        instances.m_UnpublishedTailSlots = 5u;
+        EXPECT_EQ(GpuSceneStats::BuildReport(snapshot).at("invariantViolations").size(), 1u);
+    }
+
     TEST(McpGpuSceneStats, TheRecentWindowCountsEachEditAsOneUploadFrame)
     {
         // Idle, two light edits, idle. A single-frame sample taken after the

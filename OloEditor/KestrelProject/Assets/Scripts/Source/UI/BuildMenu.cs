@@ -50,13 +50,15 @@ namespace Kestrel.UI
         public string Name { get; }
         public long BaseCost { get; }
         public long CostPerMetre { get; }
+        public long CostPerTower { get; }
 
-        public LiftOffer(string id, string name, long baseCost, long costPerMetre)
+        public LiftOffer(string id, string name, long baseCost, long costPerMetre, long costPerTower = 0)
         {
             Id = id;
             Name = name;
             BaseCost = baseCost;
             CostPerMetre = costPerMetre;
+            CostPerTower = costPerTower;
         }
     }
 
@@ -81,7 +83,7 @@ namespace Kestrel.UI
             var lifts = new List<LiftOffer>(ids.Length);
             foreach (string id in ids)
                 lifts.Add(new LiftOffer(id, GameContent.GetString(id, "Name"), GameContent.GetInteger(id, "BaseCost"),
-                                        GameContent.GetInteger(id, "CostPerMetre")));
+                                        GameContent.GetInteger(id, "CostPerMetre"), GameContent.GetInteger(id, "CostPerTower")));
             lifts.Sort((a, b) => a.BaseCost != b.BaseCost ? a.BaseCost.CompareTo(b.BaseCost) : string.CompareOrdinal(a.Id, b.Id));
             return lifts.ToArray();
         }
@@ -94,9 +96,6 @@ namespace Kestrel.UI
     /// </summary>
     public static class BuildMenuModel
     {
-        /// <summary>Lift construction needs the lift tool, which is not in the game yet (#1741).</summary>
-        public const string LiftToolMissing = "Lifts are built with the lift tool, which is not in the game yet";
-
         public static string TabName(BuildMenuTab tab) => tab switch
         {
             BuildMenuTab.Buildings => "Buildings",
@@ -128,17 +127,21 @@ namespace Kestrel.UI
             return rows;
         }
 
-        /// <summary>The lift types with their prices. None can be chosen until the lift tool
-        /// exists; a locked one is hidden like a locked building.</summary>
-        internal static BuildMenuRow[] Lifts(LiftOffer[] lifts, IBuildAvailability availability)
+        /// <summary>The lift types with their prices: the base, per metre of line and per tower (#1741).
+        /// Choosing one selects the lift tool for it. A locked one is hidden like a locked building; one
+        /// whose base price the funds cannot pay is greyed out with the reason (the line's own price,
+        /// towers and length included, is the tool's preview).</summary>
+        internal static BuildMenuRow[] Lifts(LiftOffer[] lifts, IBuildAvailability availability, long? cash = null, string selected = null)
         {
             var rows = new List<BuildMenuRow>(lifts.Length);
             foreach (LiftOffer lift in lifts)
             {
                 if (availability.LockedReason(lift.Id) != null)
                     continue;
-                string price = $"{KestrelMoney.FormatMoney(lift.BaseCost)} + {KestrelMoney.FormatMoney(lift.CostPerMetre)}/m";
-                rows.Add(new BuildMenuRow(lift.Id, lift.Name, price, false, false, LiftToolMissing, "-"));
+                string price = $"{KestrelMoney.FormatMoney(lift.BaseCost)} + {KestrelMoney.FormatMoney(lift.CostPerMetre)}/m + " +
+                               $"{KestrelMoney.FormatMoney(lift.CostPerTower)}/tower";
+                string reason = Unaffordable(lift.BaseCost, cash);
+                rows.Add(new BuildMenuRow(lift.Id, lift.Name, price, reason == null, lift.Id == selected, reason, reason == null ? "" : "$"));
             }
             return rows.ToArray();
         }

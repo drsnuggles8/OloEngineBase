@@ -63,7 +63,7 @@ namespace Kestrel::StateDigest
             "Records:u32[Id:u64,Asset:u64,Kind:u8,Definition:string,Points:u32[f32[2]],HalfWidth:f32,TargetHeight:f32,"
             "Center:f32[3],Size:f32[3],Paid:i64,Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
             "TerrainX0:u32,TerrainZ0:u32,TerrainWidth:u32,TerrainDepth:u32,TerrainOffsets:u32[f32],ForestSamples:u32[u32],"
-            "BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
+            "Supports:u32[Distance:f32,Ground:f32,Height:f32],BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
             "Kestrel.Guests:DayPassPrice:i64,NextSerial:u64,UnpostedRevenue:i64,ArrivedToday:u64,DeclinedToday:u64,LeftToday:u64[7],"
             "RunsToday:u64,RidesToday:u64,DivertedToday:u64,ReroutedToday:u64,TurnedAwayToday:u64,RevenueToday:i64,PeakToday:u32,RecoveredOvernight:u64,"
             "UnpostedFood:i64,DepartedMood:u64,Crashes:u64,Meals:u64,FoodRevenue:i64,Complaints:u64[9],"

@@ -7431,6 +7431,11 @@ namespace OloEngine
         // In the editor's CPU-scope table (#1533): the once-per-frame half of a runtime
         // frame, beside the per-tick System:: scopes the gameplay schedule reports.
         OLO_PERF_SCOPE_AUTO("Scene::RenderRuntime");
+        // The active game module's once-per-displayed-frame presentation (#1863),
+        // render state built from its simulation state, which it only reads. A
+        // throttled frame renders nothing, so it builds nothing either.
+        if (const auto* module = GameModuleHost::GetActive(); module && m_RenderingEnabled)
+            module->PresentFrame(*this, ts.GetSeconds());
         // Advance video playback once per displayed frame at the display rate
         // (frozen while paused). This is a presentation concern moved out of the
         // fixed-step sim body so it runs exactly once per frame instead of 0..N
@@ -19054,7 +19059,7 @@ namespace OloEngine
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
         Renderer3D::BeginScene(camera);
-        Renderer3D::BeginGPUSceneExtraction(static_cast<u64>(m_GPUSceneOwnerToken));
+        Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken());
 
         // Time-of-day drive (issue #633): compute the ephemeris and write the
         // directional light BEFORE the sky bake below and the light gather in
@@ -19673,7 +19678,7 @@ namespace OloEngine
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
         Renderer3D::BeginScene(camera, cameraTransform);
-        Renderer3D::BeginGPUSceneExtraction(static_cast<u64>(m_GPUSceneOwnerToken));
+        Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken());
 
         glm::vec3 cameraPosition = glm::vec3(cameraTransform[3]);
         glm::mat4 viewMatrix = glm::inverse(cameraTransform);

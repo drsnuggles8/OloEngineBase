@@ -231,6 +231,8 @@ namespace Kestrel
         // ── The lift fixture (#1743, AUD-21 scale evidence) ─────────────────
 
         constexpr u32 kMaxFixtureLifts = 96;
+        // Every lift type's corridor fits in it (CorridorHalfWidthMetres, #1741).
+        constexpr f32 kFixtureLiftCorridor = 3.5f;
         constexpr u64 kLiftSegmentBase = 1'000;
         // Every 1950-65 lift type, in the order the fixture's lifts cycle through.
         constexpr std::array<std::string_view, 4> kFixtureLiftTypes = { "kestrel.lift.rope_tow", "kestrel.lift.t_bar",
@@ -307,7 +309,7 @@ namespace Kestrel
                 const f32 lineX = 20.0f + 12.0f * static_cast<f32>(i);
                 const std::array<glm::vec2, 2> line{ glm::vec2{ lineX, 20.0f }, glm::vec2{ lineX, 20.0f + static_cast<f32>(FixtureLiftLength(i)) } };
                 auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(kFixtureLiftTypes[i % kFixtureLiftTypes.size()]),
-                                                          0, line, 0.5f);
+                                                          0, line, kFixtureLiftCorridor);
                 construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
                 ApplyNetworkEdit(scene, Construction::kPlace, construction);
                 objects.Add(Construction::Find(scene)->Records.Last().Id);
@@ -420,16 +422,16 @@ namespace Kestrel
 
         // One ski segment, its own named piste of `rank`.
         void AddRun(Scene& scene, PisteNetwork::Id id, PisteNetwork::Id from, PisteNetwork::Point a, i32 heightA, PisteNetwork::Id to,
-                    PisteNetwork::Point b, i32 heightB, u32 travel, u32 rank, i32 bend)
+                    PisteNetwork::Point b, i32 heightB, u32 travel, u32 rank, i32 bend, u32 width = 3'000)
         {
             using namespace PisteNetwork;
             CorridorEdit corridor;
             corridor.Edge = { id, from, to, travel, 200 };
             corridor.SampleCount = 3;
-            corridor.Samples[0] = { a, heightA, 3'000 };
+            corridor.Samples[0] = { a, heightA, width };
             // Parallel runs between the same stations bend apart in the middle.
-            corridor.Samples[1] = { { (a.X + b.X) / 2 + bend, (a.Z + b.Z) / 2 }, (heightA + heightB) / 2, 3'000 };
-            corridor.Samples[2] = { b, heightB, 3'000 };
+            corridor.Samples[1] = { { (a.X + b.X) / 2 + bend, (a.Z + b.Z) / 2 }, (heightA + heightB) / 2, width };
+            corridor.Samples[2] = { b, heightB, width };
             ApplyNetworkEdit(scene, kEditCorridor, corridor);
             PisteEdit piste;
             piste.Key = id;
@@ -465,7 +467,7 @@ namespace Kestrel
             for (const auto& [key, value] : config.items())
             {
                 if (key != "visitors" && key != "groups" && key != "beginner_percent" && key != "intermediate_percent" && key != "min_peak" &&
-                    key != "speed" && key != "warm_to_minute" && key != "restaurant")
+                    key != "speed" && key != "warm_to_minute" && key != "restaurant" && key != "slope_percent")
                     throw std::invalid_argument("unexpected field in the KESTREL guest configuration: " + key);
             }
             const u32 visitors = ReadUnsigned(config, "visitors", 1, Guests::kMaxVisitorsPerDay);
@@ -474,6 +476,12 @@ namespace Kestrel
             const u32 intermediates = ReadUnsigned(config, "intermediate_percent", 0, 100 - beginners);
             const u32 speed = config.contains("speed") ? ReadUnsigned(config, "speed", 0, Clock::kMaxSpeed) : 0;
             const u32 warmTo = config.contains("warm_to_minute") ? ReadUnsigned(config, "warm_to_minute", 0, 1'439) : 0;
+            // Optional, for looking at the region (#1863): every height on one plane
+            // rising slope_percent along +Z, so a drawn slope can lie under the runs.
+            // Absent, the ladder's own heights stand and its digests do not move.
+            const u32 slope = config.contains("slope_percent") ? ReadUnsigned(config, "slope_percent", 1, 100) : 0;
+            const auto height = [slope](PisteNetwork::Point at, i32 authored)
+            { return slope > 0 ? static_cast<i32>(static_cast<i64>(at.Z) * slope / 100) : authored; };
 
             auto* clock = Clock::Find(scene);
             if (!clock || !Ledger::Find(scene) || !Ledger::FindBook(*Ledger::Find(scene), kBook))
@@ -498,7 +506,7 @@ namespace Kestrel
                 const f32 x = 20.0f + 12.0f * static_cast<f32>(i % kGuestLinesPerRow);
                 const f32 z = 20.0f + 850.0f * static_cast<f32>(i / kGuestLinesPerRow);
                 const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + static_cast<f32>(liftLength(i)) } };
-                auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, 0.5f);
+                auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, kFixtureLiftCorridor);
                 construction.QuotedCost = Construction::QuotePlacement(scene, construction).Cost;
                 ApplyNetworkEdit(scene, Construction::kPlace, construction);
                 objects.Add(Construction::Find(scene)->Records.Last().Id);
@@ -506,10 +514,12 @@ namespace Kestrel
             }
 
             // Optional control for #1746. Keep the #1745 ladder unchanged,
-            // then repeat with lunch near the first lift, at the same load.
+            // then repeat with lunch near the first lift, at the same load. The
+            // 20 x 16 m restaurant ends at z = 16, clear of the lifts' corridors
+            // (kFixtureLiftCorridor past their stations at z = 20).
             if (config.contains("restaurant") && ReadUnsigned(config, "restaurant", 0, 1))
             {
-                auto restaurant = Construction::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 40.0f, 10.0f);
+                auto restaurant = Construction::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 40.0f, 8.0f);
                 restaurant.QuotedCost = Construction::QuotePlacement(scene, restaurant).Cost;
                 ApplyNetworkEdit(scene, Construction::kPlace, restaurant);
                 objects.Add(Construction::Find(scene)->Records.Last().Id);
@@ -517,7 +527,12 @@ namespace Kestrel
             }
 
             using namespace PisteNetwork;
-            ApplyNetworkEdit(scene, kEditNode, Node{ kGuestAccessNode, { 0, -50'000 }, NodeKind::Access });
+            // On the slope the access node stands level with the first base station
+            // and each upper lift's bottom level with its mid station, so the walks
+            // between them are flat instead of uphill runs.
+            const Point accessAt = slope > 0 ? Point{ -5'000, 0 } : Point{ 0, -50'000 };
+            const i32 upperBottomZ = slope > 0 ? 150'000 : 155'000;
+            ApplyNetworkEdit(scene, kEditNode, Node{ kGuestAccessNode, accessAt, NodeKind::Access });
             const auto bottom = [](u32 group)
             { return kGuestNodeBase + 10 * static_cast<Id>(group); };
             for (u32 g = 0; g < groups; ++g)
@@ -526,7 +541,7 @@ namespace Kestrel
                 const Id base = bottom(g);
                 ApplyNetworkEdit(scene, kEditNode, Node{ base, { x, 0 }, NodeKind::LiftStation });
                 ApplyNetworkEdit(scene, kEditNode, Node{ base + 1, { x, 150'000 }, NodeKind::LiftStation });
-                ApplyNetworkEdit(scene, kEditNode, Node{ base + 2, { x + 5'000, 155'000 }, NodeKind::LiftStation });
+                ApplyNetworkEdit(scene, kEditNode, Node{ base + 2, { x + 5'000, upperBottomZ }, NodeKind::LiftStation });
                 ApplyNetworkEdit(scene, kEditNode, Node{ base + 3, { x + 5'000, 300'000 }, NodeKind::LiftStation });
             }
             for (u32 g = 0; g < groups; ++g)
@@ -536,21 +551,25 @@ namespace Kestrel
                 ApplyNetworkEdit(scene, kEditLift, Link{ kGuestLiftBase + 2 * g, base, base + 1, 360, 200, objects[static_cast<i32>(2 * g)] });
                 ApplyNetworkEdit(scene, kEditLift, Link{ kGuestLiftBase + 2 * g + 1, base + 2, base + 3, 300, 200, objects[static_cast<i32>(2 * g + 1)] });
                 const Id run = kGuestRunBase + 16 * static_cast<Id>(g);
-                const Point access{ 0, -50'000 }, b{ x, 0 }, m{ x, 150'000 }, u{ x + 5'000, 155'000 }, top{ x + 5'000, 300'000 };
-                AddRun(scene, run + 0, kGuestAccessNode, access, 10'000, base, b, 9'000, 60, 1, 0);
-                AddRun(scene, run + 1, base, b, 9'000, kGuestAccessNode, access, 8'000, 60, 1, 2'000);
-                AddRun(scene, run + 2, base + 1, m, 60'000, base + 2, u, 59'000, 30, 1, 0);
-                AddRun(scene, run + 3, base + 2, u, 59'000, base + 1, m, 58'000, 30, 1, 1'000);
-                AddRun(scene, run + 4, base + 3, top, 110'000, base + 2, u, 59'000, 420, 1, -4'000);
-                AddRun(scene, run + 5, base + 3, top, 110'000, base + 2, u, 59'000, 300, 2, 0);
-                AddRun(scene, run + 6, base + 3, top, 110'000, base + 2, u, 59'000, 200, 3, 4'000);
-                AddRun(scene, run + 7, base + 1, m, 60'000, base, b, 9'000, 480, 1, -6'000);
-                AddRun(scene, run + 8, base + 1, m, 60'000, base, b, 9'000, 360, 2, -2'000);
-                AddRun(scene, run + 9, base + 1, m, 60'000, base, b, 9'000, 240, 3, 2'000);
+                const Point access = accessAt, b{ x, 0 }, m{ x, 150'000 }, u{ x + 5'000, upperBottomZ }, top{ x + 5'000, 300'000 };
+                const Point nextBase{ static_cast<i32>((g + 1) % groups) * 40'000, 0 };
+                // On the slope the walks run along it: narrow, so a guest off their
+                // centre line is not far above or below the slope.
+                const u32 walk = slope > 0 ? 600u : 3'000u;
+                AddRun(scene, run + 0, kGuestAccessNode, access, height(access, 10'000), base, b, height(b, 9'000), 60, 1, 0, walk);
+                AddRun(scene, run + 1, base, b, height(b, 9'000), kGuestAccessNode, access, height(access, 8'000), 60, 1, 2'000, walk);
+                AddRun(scene, run + 2, base + 1, m, height(m, 60'000), base + 2, u, height(u, 59'000), 30, 1, 0, walk);
+                AddRun(scene, run + 3, base + 2, u, height(u, 59'000), base + 1, m, height(m, 58'000), 30, 1, 1'000, walk);
+                AddRun(scene, run + 4, base + 3, top, height(top, 110'000), base + 2, u, height(u, 59'000), 420, 1, -4'000);
+                AddRun(scene, run + 5, base + 3, top, height(top, 110'000), base + 2, u, height(u, 59'000), 300, 2, 0);
+                AddRun(scene, run + 6, base + 3, top, height(top, 110'000), base + 2, u, height(u, 59'000), 200, 3, 4'000);
+                AddRun(scene, run + 7, base + 1, m, height(m, 60'000), base, b, height(b, 9'000), 480, 1, -6'000);
+                AddRun(scene, run + 8, base + 1, m, height(m, 60'000), base, b, height(b, 9'000), 360, 2, -2'000);
+                AddRun(scene, run + 9, base + 1, m, height(m, 60'000), base, b, height(b, 9'000), 240, 3, 2'000);
                 if (groups > 1)
                 {
                     const u32 next = (g + 1) % groups;
-                    AddRun(scene, run + 10, base + 1, m, 60'000, bottom(next), { static_cast<i32>(next) * 40'000, 0 }, 9'000, 420, 2, 6'000);
+                    AddRun(scene, run + 10, base + 1, m, height(m, 60'000), bottom(next), nextBase, height(nextBase, 9'000), 420, 2, 6'000);
                 }
             }
 

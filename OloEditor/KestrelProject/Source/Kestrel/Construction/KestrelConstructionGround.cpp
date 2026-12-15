@@ -868,6 +868,47 @@ namespace Kestrel::Construction
         return height;
     }
 
+    GameCommandVerdict WithGroundHeights(const Scene& scene, const KestrelConstructionComponent& site, TerrainRead read,
+                                         const std::function<void(const GroundHeightQuery&, const GroundCellCrossings&)>& body)
+    {
+        return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
+                          {
+            const auto overlay = MakeOverlay(site, ground, 0);
+            const GroundHeightQuery query = [&](glm::vec2 point) -> std::optional<f32>
+            {
+                if (!parcel.Uv(point))
+                    return std::nullopt;
+                const f32 value = parcel.WorldHeight(overlay, point);
+                return std::isfinite(value) ? std::optional(value) : std::nullopt;
+            };
+            const GroundCellCrossings cells = [&](glm::dvec2 from, glm::dvec2 to, TArray<f64>& distances)
+            {
+                const f64 length = glm::length(to - from);
+                if (!(length > 0.0) || parcel.Resolution < 2)
+                    return;
+                const glm::dvec2 a(parcel.LocalUv(glm::vec2(from)));
+                const glm::dvec2 b(parcel.LocalUv(glm::vec2(to)));
+                const auto lines = static_cast<f64>(parcel.Resolution - 1);
+                for (int axis = 0; axis < 2; ++axis)
+                {
+                    const f64 start = a[axis] * lines;
+                    const f64 end = b[axis] * lines;
+                    if (!std::isfinite(start) || !std::isfinite(end) || std::abs(end - start) < 1.0e-12)
+                        continue;
+                    const f64 low = std::ceil(std::min(start, end));
+                    const f64 high = std::floor(std::max(start, end));
+                    for (f64 cell = low; cell <= high; cell += 1.0)
+                    {
+                        const f64 t = (cell - start) / (end - start);
+                        if (t > 0.0 && t < 1.0)
+                            distances.Add(t * length);
+                    }
+                }
+            };
+            body(query, cells);
+            return Verdict::Accept(); });
+    }
+
     bool ReadForestCleared(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
     {
         bool cleared = false;

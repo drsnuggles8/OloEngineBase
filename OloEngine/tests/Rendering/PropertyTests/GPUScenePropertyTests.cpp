@@ -3,8 +3,10 @@
 #include "OloEnginePCH.h"
 
 #include <gtest/gtest.h>
+#include <initializer_list>
 
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
+#include "../ScopedRendererApi.h"
 
 namespace OloEngine::Tests
 {
@@ -21,6 +23,43 @@ namespace OloEngine::Tests
         EXPECT_EQ(GPUSceneAllocationPolicy::RetirementReadyFrame(10), 12u);
         EXPECT_EQ(GPUSceneAllocationPolicy::RetirementReadyFrame(maxGeneration),
                   static_cast<u64>(maxGeneration) + GPUSceneAllocationPolicy::RetirementFrameCount);
+    }
+
+    TEST(GPUScene, VulkanInstanceBoundsKeepInteriorHolesButExcludeDeadTails)
+    {
+        const ScopedVulkanApiSelection vulkan;
+        GPUScene scene;
+        const auto key = [](u64 id)
+        { return GPUSceneInstanceKey{ .m_EntityId = id }; };
+        const auto extract = [&](std::initializer_list<u64> ids)
+        {
+            scene.BeginExtraction(1, {});
+            for (const u64 id : ids)
+                scene.ExtractInstance(key(id), {});
+            (void)scene.EndExtraction();
+        };
+        extract({ 1, 2, 3, 4 });
+        const auto survivor = scene.FindInstance(key(3));
+        const auto removed = scene.FindInstance(key(4));
+        ASSERT_EQ(survivor.m_Index, 2u);
+        extract({ 3 });
+        EXPECT_EQ(scene.GetInstanceSlotCount(), 3u);
+        EXPECT_TRUE(scene.IsInstanceHandleLive(survivor));
+        EXPECT_FALSE(scene.IsInstanceHandleLive(removed));
+        EXPECT_EQ(scene.GetLiveInstanceRecordBySlot(1), nullptr);
+        EXPECT_EQ(scene.GetLastFrameUpdate().m_Stats.m_Instances.m_RetiredSlots, 3u);
+        EXPECT_EQ(scene.GetLastFrameUpdate().m_Stats.m_Instances.m_UnpublishedTailSlots, 1u);
+        extract({});
+        EXPECT_EQ(scene.GetInstanceSlotCount(), 0u);
+        extract({ 5 });
+        EXPECT_EQ(scene.GetInstanceSlotCount(), 1u);
+        EXPECT_FALSE(scene.IsInstanceHandleLive(survivor));
+        extract({ 5, 6, 7, 8 });
+        EXPECT_EQ(scene.GetInstanceSlotCount(), 4u);
+        EXPECT_EQ(scene.FindInstance(key(8)).m_Index, removed.m_Index);
+        EXPECT_FALSE(scene.IsInstanceHandleLive(removed));
+        scene.Reset();
+        EXPECT_EQ(scene.GetInstanceSlotCount(), 0u);
     }
 
     TEST(GPUScene, InstanceHandlesStayStableAndRejectReusedSlotsAfterFrameSafeRetirement)

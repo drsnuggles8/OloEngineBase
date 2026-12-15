@@ -268,6 +268,33 @@ namespace OloEngine
             m_LoadPresentation(scene);
     }
 
+    void GameModuleRegistry::SetFramePresentation(GameFramePresentationFn present)
+    {
+        if (!present || m_FramePresentation)
+        {
+            RecordError("a module must register a valid frame presentation callback at most once");
+            return;
+        }
+        m_FramePresentation = present;
+    }
+
+    void GameModuleRegistry::PresentFrame(Scene& scene, f32 frameSeconds) const
+    {
+        if (m_FramePresentation)
+            m_FramePresentation(scene, frameSeconds);
+    }
+
+    void GameModuleRegistry::AddPackagedContent(std::string path)
+    {
+        if (path.empty())
+        {
+            RecordError("packaged content needs a path");
+            return;
+        }
+        if (std::ranges::find(m_PackagedContent, path) == m_PackagedContent.end())
+            m_PackagedContent.push_back(std::move(path));
+    }
+
     void GameModuleRegistry::SetNewWorld(GameNewWorldFn newWorld)
     {
         if (!newWorld || m_NewWorld)

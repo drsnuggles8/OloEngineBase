@@ -82,6 +82,8 @@ add_executable(OloEngine-Tests
 		PrecipitationSystemTest.cpp
 		CoreUtilitiesTest.cpp
 		MathTest.cpp
+		CatenaryTest.cpp
+		PortableMathTest.cpp
 		# Issue #1019: every type compared whole-object through Math::BitwiseEqual
 		# must have no padding bytes.
 		BitwiseEqualLayoutTest.cpp
@@ -287,6 +289,7 @@ add_executable(OloEngine-Tests
 		Rendering/TerrainGPUQuadtreeTest.cpp
 		Rendering/TerrainGPUPickerLayoutTest.cpp
 		Rendering/LODTest.cpp
+		Rendering/FarFieldHLODTest.cpp
 		Rendering/MeshOptimizationTest.cpp
 		Rendering/SubmeshMaterialResolveTest.cpp
 		Rendering/VirtualSkinnedBoundsTest.cpp
@@ -1286,6 +1289,7 @@ add_executable(OloEngine-Tests
 		Terrain/TerrainGeneratorTest.cpp
 		Terrain/TerrainLayerTextureContractTest.cpp
 		Terrain/TerrainLodMetricTest.cpp
+		Terrain/TerrainProfileTest.cpp
 		Terrain/TerrainShadowLodTest.cpp
 		Terrain/TerrainDataOverlayTest.cpp
 		Rendering/DecalReceiverFacingContractTest.cpp
@@ -1869,6 +1873,7 @@ add_executable(OloEngine-Tests
 		Functional/AnimationPhysics/FluidCouplingTest.cpp
 		Functional/AnimationPhysics/AnimationKeepsTickingUnderPhysicsLoadTest.cpp
 		Functional/SaveGame/SceneRoundTripAfterTickTest.cpp
+		Functional/SaveGame/CrowdRestoreTest.cpp
 		Functional/Networking/PhysicsTransformReplicationTest.cpp
 		Functional/Networking/ServerAuthoritativeLoopTest.cpp
 		Functional/Networking/InterpolatedComponentsSmoothOnRemoteClientTest.cpp

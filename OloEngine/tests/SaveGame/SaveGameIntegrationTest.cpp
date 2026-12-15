@@ -11,6 +11,7 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/SaveGame/SaveGameTypes.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ModelImporter.h"
@@ -132,6 +133,52 @@ TEST_F(SaveGameIntegrationTest, ContinueRetainsTheLoadedGeometryForMatchingAutho
     ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, payload));
     EXPECT_NE(m_Scene->GetEntityByUUID(towerID).GetComponent<ModelComponent>().m_Model, model);
     EXPECT_NE(m_Scene->GetEntityByUUID(bulbID).GetComponent<MeshComponent>().m_MeshSource, sphere);
+}
+
+// A primitive on an entity the authored scene does not have (spawned at
+// runtime) comes back with its mesh: the restore rebuilds it from the primitive
+// the save carries, as a scene file does (#1863: it used to draw nothing).
+TEST_F(SaveGameIntegrationTest, ASpawnedPrimitiveComesBackWithItsMesh)
+{
+    auto spawned = m_Scene->CreateEntity("Spawned slope");
+    const UUID spawnedID = spawned.GetUUID();
+    spawned.AddComponent<MeshComponent>().m_Primitive = MeshPrimitive::Cube;
+    const auto payload = SaveGameSerializer::CaptureSceneState(*m_Scene);
+
+    Ref<Scene> loaded = Ref<Scene>::Create();
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, payload));
+    const auto restored = loaded->GetEntityByUUID(spawnedID);
+    ASSERT_TRUE(restored);
+    const auto& mesh = restored.GetComponent<MeshComponent>();
+    EXPECT_EQ(mesh.m_Primitive, MeshPrimitive::Cube);
+    ASSERT_TRUE(mesh.m_MeshSource);
+    EXPECT_FALSE(mesh.m_MeshSource->GetSubmeshes().IsEmpty());
+}
+
+// An instanced batch saves its primitive but not its mesh: a spawned primitive
+// batch is rebuilt from the primitive, and an authored batch takes the loaded
+// scene's mesh. Both came back with no mesh before (#1863).
+TEST_F(SaveGameIntegrationTest, InstancedBatchesComeBackWithTheirMesh)
+{
+    auto authored = m_Scene->CreateEntity("Authored scatter");
+    const UUID authoredID = authored.GetUUID();
+    const auto rock = Ref<MeshSource>::Create();
+    authored.AddComponent<InstancedMeshComponent>().MeshSource = rock;
+    auto spawned = m_Scene->CreateEntity("Spawned scatter");
+    const UUID spawnedID = spawned.GetUUID();
+    spawned.AddComponent<InstancedMeshComponent>().Primitive = MeshPrimitive::Sphere;
+    const auto payload = SaveGameSerializer::CaptureSceneState(*m_Scene);
+
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, payload));
+    EXPECT_EQ(m_Scene->GetEntityByUUID(authoredID).GetComponent<InstancedMeshComponent>().MeshSource, rock);
+
+    Ref<Scene> elsewhere = Ref<Scene>::Create();
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*elsewhere, payload));
+    const auto& batch = elsewhere->GetEntityByUUID(spawnedID).GetComponent<InstancedMeshComponent>();
+    ASSERT_TRUE(batch.MeshSource);
+    EXPECT_FALSE(batch.MeshSource->GetSubmeshes().IsEmpty());
+    EXPECT_FALSE(elsewhere->GetEntityByUUID(authoredID).GetComponent<InstancedMeshComponent>().MeshSource)
+        << "control: no authored mesh to take and no primitive to rebuild";
 }
 
 TEST_F(SaveGameIntegrationTest, ContinuePreservesTheAuthoredMeshSourceHandle)

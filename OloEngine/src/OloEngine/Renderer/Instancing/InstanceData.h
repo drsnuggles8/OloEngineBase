@@ -65,7 +65,9 @@ namespace OloEngine
         glm::uvec4 GPUSceneRef = glm::uvec4(GPUSceneDrawRefUnlinked);
         // Current and previous frame addresses (+1) in this SSBO's clip atlas,
         // packed UNORM16 interpolation weights (current low), and bone count.
-        // Zero addresses select the conventional animation UBOs.
+        // Zero addresses select the conventional animation UBOs. On a
+        // merged rigid HLOD only, (0, 0, vertexShift, 0) in record zero
+        // selects each source by vertex block (FarFieldLOD.glsl).
         glm::uvec4 CrowdPose{ 0u };
 
         // Before classification both addresses are zero. The fourth lane then

@@ -47,6 +47,7 @@ layout(std140, binding = 0) uniform CameraMatrices {
 // validation interface warning).
 #define OLO_INSTANCE_NO_FORWARD 1
 #include "include/InstanceBlock_Vertex.glsl"
+#include "include/FarFieldLOD.glsl"
 
 // ROUTE PARITY, not a bindless conversion (issue #691, glsl-shaders §7a-bis).
 // This shader declares no samplers, so it has nothing to convert and would
@@ -62,14 +63,14 @@ invariant gl_Position;
 
 void main()
 {
+    int instanceIndex = oloRigidInstanceIndex(instances[0].CrowdPose, gl_InstanceIndex, gl_VertexIndex);
 #ifdef OLO_PULLED_VERTEX
     int vertBase = gl_VertexIndex * 8;
     vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);
 #endif
-    OLO_INSTANCE_FORWARD();
     // Same association as PBR_MultiLight / PBR_GBuffer: world position first,
     // then view-projection — required for invariant depth between the passes.
-    vec3 worldPos = vec3(instances[gl_InstanceIndex].Transform * vec4(a_Position, 1.0));
+    vec3 worldPos = vec3(instances[instanceIndex].Transform * vec4(a_Position, 1.0));
     gl_Position = u_ViewProjection * vec4(worldPos, 1.0);
 }
 

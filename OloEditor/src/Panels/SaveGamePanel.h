@@ -5,7 +5,9 @@
 #include "OloEngine/SaveGame/SaveGameManager.h"
 #include "OloEngine/Scene/Scene.h"
 
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace OloEngine
@@ -15,10 +17,10 @@ namespace OloEngine
       public:
         SaveGamePanel() = default;
 
-        void SetContext(const Ref<Scene>& scene, const Ref<Framebuffer>& framebuffer)
+        void SetContext(const Ref<Scene>& scene, std::function<Ref<Framebuffer>()> viewportTarget)
         {
             m_Scene = scene;
-            m_Framebuffer = framebuffer;
+            m_ViewportTarget = std::move(viewportTarget);
         }
 
         void OnImGuiRender(bool* p_open = nullptr);
@@ -29,13 +31,14 @@ namespace OloEngine
 
       private:
         void DrawSaveSection();
+        [[nodiscard]] std::vector<u8> CaptureThumbnail() const;
         void DrawLoadSection();
         static void DrawSettingsSection();
         void RefreshSaveList();
         void FormatTimestamp(i64 timestamp, char* buffer, sizet bufferSize) const;
 
         Ref<Scene> m_Scene;
-        Ref<Framebuffer> m_Framebuffer;
+        std::function<Ref<Framebuffer>()> m_ViewportTarget;
 
         // Save list cache
         std::vector<SaveFileInfo> m_SaveFiles;

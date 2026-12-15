@@ -183,6 +183,10 @@ namespace OloEngine
         static Ref<Scene> Create();
         // Synchronous GPU readback for capture tools, outside the timed interval.
         [[nodiscard]] CrowdVisibilityCounts ReadCrowdVisibilityCounts() const;
+        [[nodiscard]] u64 GetGPUSceneOwnerToken() const
+        {
+            return static_cast<u64>(m_GPUSceneOwnerToken);
+        }
         static Ref<Scene> Copy(Ref<Scene>& other);
 
         // Release the process-wide render defaults Scene.cpp caches lazily (currently
@@ -1876,6 +1880,8 @@ namespace OloEngine
         // Durable identity for the GPU-scene extraction owner. A pointer is not
         // sufficient: an allocator may reuse a destroyed Scene's address and
         // accidentally carry temporal history into the replacement scene.
+        // Vulkan also starts a new table when a checkpoint replaces the
+        // registry in place. The incoming staging scene supplies its token.
         UUID m_GPUSceneOwnerToken;
         std::unique_ptr<CrowdRenderer> m_CrowdRenderer;
 
