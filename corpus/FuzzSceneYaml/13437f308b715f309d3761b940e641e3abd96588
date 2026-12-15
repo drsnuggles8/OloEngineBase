@@ -1,0 +1,7 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - ÿÿÿÿs:
+  - Entity: 1236
+    FoliageCompty: 1236
+    PerceptibleComponent

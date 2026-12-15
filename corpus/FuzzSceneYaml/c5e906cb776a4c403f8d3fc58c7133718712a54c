@@ -1,0 +1,16 @@
+Scene: Wi)Fudzz
+Version: 2
+Entities:
+  - Entity: 2351
+    Mate2ialComprnent:
+      E    1235
+    MaterialComponent:
+    a  W   Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ugdisc|paemAmponent:
+      E   rs:
+      abled: true
+      Layers:
+       - Name:

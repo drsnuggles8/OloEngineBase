@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    I.KTargetComponent:
+      Enabled: true
+    liageCëípnt:
+      úna‘‘‘‘‘‘‘‘‘‘‘‘–ue
+    TransmissionDistortionliageCëípnt:
+      únabled: true
+  
+  - Entity: 1236
+    UIInputFieldComponent:  123‘‘‘‘geC am

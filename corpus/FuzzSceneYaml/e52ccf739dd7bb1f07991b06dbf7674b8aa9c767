@@ -1,0 +1,18 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    nÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabl  MaterL a  WindDebugdisc|paemempity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+       mempeme?mponent:
+    Eb an led: true6
+    CinematicComponent:
+      Enable;d: true
+    :bugdisc|paememponent:
+      En ity: 1236
+    Fes:
+  - Entity: 1236
+    Rigidbody2DComponent

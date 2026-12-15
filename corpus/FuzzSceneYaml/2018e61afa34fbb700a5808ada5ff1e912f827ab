@@ -1,0 +1,48 @@
+Scene: Wind-¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 2472
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡UI¨rogressBarComponent‡‡‡  ‡‡ities:
+  - Entity: 1218
+ 
+    UICanvasCompoComponeEntity: 1235
+    SpotLightComponent:
+    0  Enabled: true
+    liaÔÔÔÔÔÔÔÔÔnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ IKTargetComponeEntity: 12;5
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty  Itity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡UIXrogressBarComponent‡‡‡  ‡‡ities:
+  - Entity: 1218
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡…‡      EnabledÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    LightProbeVolumeComponent:
+      œnabÌled: true
+  
+  - En‹tity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿies:
+  - Entity: 4561
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡.‡‡‡‡‡‡‡‡‡  ng}

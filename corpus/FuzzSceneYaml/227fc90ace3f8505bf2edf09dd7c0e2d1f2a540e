@@ -1,0 +1,7 @@
+Scene: Wz
+Version: 2
+s:
+     rsion: 2
+Entities:
+  - Entity   : 1236
+    StreamingVolumeComponent: true

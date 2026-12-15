@@ -1,0 +1,14 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ed: truo
+    Entities:
+  - Entity: 1235
+    PhaseComponent:
+      E   y  & L a  WindDebugdisc|paememp2
+Entities:
+  - Entity: 1235
+    MaterialCobs:
+  - Entity: 1235
+    

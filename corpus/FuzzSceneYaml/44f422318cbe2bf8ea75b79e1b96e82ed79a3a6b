@@ -1,0 +1,98 @@
+Scene: WinUIImageComponentdFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent  ties:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeCompo    Enabled: true
+      Layers:
+        - TilemapoliageComponent:
+      Enabled::
+        - TilemapComponent  ties:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeCompo    Enabled: true
+      Layers:
+        - TilemapoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeCompo    - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      bled: true
+      Layers:
+        - TilemapComponent  ties:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponeXt:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeCompo    Enabled: true
+      Layers:
+        - TilemapoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+      Enabled::
+      EEnabled: true
+      Layers:
+        - NamegeCompo    Enabled: true
+      Layers:
+        - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      bled: true
+      Layers:
+        - TilemapComponent  ties:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeCompo    Enabled: true
+      Layers:
+        - TilemapoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+      Enab  Layers:
+        - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeCompo    Enabled: true
+      Layers:
+        - Ti: {ing}

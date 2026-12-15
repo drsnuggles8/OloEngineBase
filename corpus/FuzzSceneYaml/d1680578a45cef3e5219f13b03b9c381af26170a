@@ -1,0 +1,31 @@
+Scene: WindFÿÿz
+Version: 2
+Entities:
+  - En’iRo0ughnessty: 1#236
+    FoliageCom@onent:
+            Wan   La//////////////////////////////ties:
+  - Entity: 0027
+    Materúÿÿÿomponent:
+      E     Lay    WindDebug:}
+  - EntityNamty: 36
+    AudioListenerCompities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{{ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt:
+      Enabled: true
+    Entities:
+  - Entity: 0027
+    Materúÿÿÿomponent:
+      E     Lay    WindDebug:}
+  - EntityNamty: 36
+    AudioListenerCompities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:Ýtrÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 1235
+    GroomSimulationComponent:
+      Enabled: true
+      Layÿÿÿÿ///////leComponent:
+    PlayerRigCoÿÿÿümponenÿ`ÿÿÿÿÿÿers:ÿÿÿÿ  Lay   /@ne: {ing}
