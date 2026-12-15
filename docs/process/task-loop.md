@@ -150,7 +150,9 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
   Phase 6 gate (MERGEABLE, every check `SUCCESS`, no open thread). That closing D confirms items
   4–7, runs Phase 7 and sets `next: done`, after which nothing more starts.
 
-Several events at once go to one D session (5c: one push). It never launches twice for the same
+Several events at once go to one D session (5c: one push). An automatic launch starts only on the
+`STATE.md` the pass decided on: any write since (a hand edit to `status: blocked` keeps the head)
+defers it with its event unhandled. It never launches twice for the same
 event, into a worktree with a live session or a hold, past the Claude capacity cap, or on a
 provider whose meter is over 90 % of its five-hour or 95 % of its weekly quota. Each launch is a row
 in the ledger (model, effort, wall hours, tokens, quota moved), which is how the staged loop's cost

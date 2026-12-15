@@ -2695,10 +2695,15 @@ def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: d
     return st.review_provider(a_provider, usable, b_provider)
 
 
+STALE_HANDOFF = 3  # launch_stage's exit when STATE.md changed after the dispatch pass read it
+
+
 def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, provider: str, model: str | None,
                  effort: str | None, events: list[str], event_text: str | None, meters: list[st.Meter],
-                 dry_run: bool, head: str | None = None) -> int:
-    """Start one stage session and record it in the ledger's `stages` list (the per-PR ledger)."""
+                 dry_run: bool, head: str | None = None, *, expect_stamp: str | None = None) -> int:
+    """Start one stage session and record it in the ledger's `stages` list (the per-PR ledger).
+    `expect_stamp` is the STATE.md stamp an automatic launch was decided on: any write since (a
+    direct edit to `status: blocked` keeps the head) starts nothing and returns STALE_HANDOFF."""
     exes = stage_exes()
     if provider not in exes:
         print(f"refused: the {provider} CLI is not installed (no {provider} on PATH)", file=sys.stderr)
@@ -2732,6 +2737,9 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     print("  " + " ".join(shown) + (f" < {cmd.stdin}" if cmd.stdin else "") + (f" > {cmd.stdout}" if cmd.stdout else ""))
     found = head_findings(runs, head) if stage == "C" and not dry_run else None
     state, _, stamp = state_snapshot(worktree)
+    if expect_stamp is not None and stamp != expect_stamp:
+        print(f"deferred: STATE.md changed since this pass selected stage {stage}", file=sys.stderr)
+        return STALE_HANDOFF
     if stage == "C" and (state or {}).get("head") != head:
         print(f"refused: STATE.md changed since selecting stage C for {head}", file=sys.stderr)
         return 1
@@ -3072,6 +3080,9 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
             if state_stamp(rec["path"]) != stamp:
                 return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
             path.write_text(st.set_state(path.read_text(encoding="utf-8"), values), encoding="utf-8", newline="\n")
+            written, _, stamp = state_snapshot(rec["path"])  # the launch below checks against this write
+            if written != {**state, **values}:
+                return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed during the advance"), 0.0
         state = {**state, **values}
         decision = st.decide(slug, state, held=False, live=False, findings_ready=ready, pr=pr, newest_review=newest,
                              handled=handled, newest_reply=reply, **gpu)
@@ -3102,7 +3113,11 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
     code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
-                        decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"])
+                        decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"],
+                        expect_stamp=stamp)
+    if code == STALE_HANDOFF:  # not launched, so the event stays unhandled: the next pass decides afresh
+        return st.Decision(slug, "wait", decision.stage, decision.events,
+                           "deferred: STATE.md changed after this pass read it"), 0.0
     if code not in (0, 2):
         return st.Decision(slug, "report", decision.stage, decision.events, f"launch failed (exit {code})"), 0.0
     return decision, weight

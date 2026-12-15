@@ -1154,9 +1154,9 @@ class DispatchOneTest(unittest.TestCase):
                       mock.patch.object(fleet, "fleet_dir", lambda base: Path(tmp)),
                       mock.patch.object(fleet, "sessions", lambda: []),
                       mock.patch.object(fleet, "gather_usage", lambda fdir: []),
-                      mock.patch.object(fleet, "stage_provider", lambda *a: "claude"),
+                      mock.patch.object(fleet, "stage_provider", lambda *a, **k: "claude"),
                       mock.patch.object(fleet, "findings_ready", lambda runs, head: reviewed and head == "a" * 40),
-                      mock.patch.object(fleet, "launch_stage", lambda *a: calls.append(a) or 0),
+                      mock.patch.object(fleet, "launch_stage", lambda *a, **k: calls.append(a) or 0),
                       mock.patch("sys.stderr", io.StringIO()) as err):
                     self.assertEqual(fleet.launch_stage_locked(args, "base", "o/r"), expect, err.getvalue())
             self.assertEqual(len(calls), 1)
@@ -1230,6 +1230,80 @@ class DispatchOneTest(unittest.TestCase):
             launch.assert_not_called()
             self.assertEqual(path.read_text(encoding="utf-8"), blocked)
 
+    def test_the_advance_hands_its_own_write_s_stamp_to_the_c_launch(self):
+        # The pass's own B->C write changes the stamp: C is checked against that write, not deferred by it.
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                   "holds: none\n", encoding="utf-8")
+            runs = [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"},
+                    {"stage": "B", "provider": "codex", "events": ["stage:B:0123456789ab"], "ended": "t"}]
+            seen = []
+            with (mock.patch.object(fleet, "findings_ready", return_value=True),
+                  mock.patch.object(fleet, "handover_worker", lambda p: None),
+                  mock.patch.object(fleet, "launch_stage",
+                                    lambda *a, **k: seen.append((a[4], k["expect_stamp"], fleet.state_stamp(tmp))) or 0)):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
+                                          {"stages": {"x": runs}}, [], {}, {"claude": "claude"}, True, None, 0.0, [],
+                                          {"prs": {}})
+            self.assertEqual((d.action, d.stage), ("launch", "C"), d.text)
+            self.assertEqual(len(seen), 1)
+            stage, expected, actual = seen[0]
+            self.assertEqual((stage, expected), ("C", actual))
+            self.assertEqual(fleet.read_state(tmp)["next"], "C")
+
+    def test_a_handoff_edited_after_the_pass_read_it_is_not_launched(self):
+        # CodeRabbit on #2050 (PRRT_kwDOGiS2f87ErSpK): a direct edit to `status: blocked` keeps the head,
+        # so the launch's head check passed it. Every automatic launch checks the stamp the pass decided on.
+        import io
+        import tempfile
+        from unittest import mock
+        real_launch = fleet.launch_stage
+        for stage, state, runs in (
+                ("B", "stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: none\n",
+                 [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"}]),
+                ("D", "stage: D\nstatus: done\nnext: D\nhead: 0123456789abcdef\npr: 7\nholds: none\n",
+                 [{"stage": "A", "provider": "claude", "model": "claude-opus-5-5", "effort": "high",
+                   "events": ["stage:A"], "ended": "t"},
+                  {"stage": "D", "provider": "claude", "events": ["review:t0"], "ended": "t"}])):
+            for edit, launched in ((True, False), (False, True)):
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / st.STATE_FILE
+                    path.write_text(state, encoding="utf-8")
+                    (Path(tmp) / "ledger.json").write_text(json.dumps({"stages": {"x": runs}}), encoding="utf-8")
+                    spawned, seen = [], []
+
+                    def launch(*a, **k):
+                        seen.append(k.get("expect_stamp"))
+                        if edit:  # the direct edit lands between the pass's read and the launch
+                            path.write_text(state.replace("status: done", "status: blocked"), encoding="utf-8")
+                        return real_launch(*a, **k)
+                    pr = {"number": 7, "threads": 1, "checks": [], "mergeable": "MERGEABLE"}
+                    with (mock.patch.object(fleet, "launch_stage", launch),
+                          mock.patch.object(fleet, "newest_coderabbit_review", lambda repo, n: "t1"),
+                          mock.patch.object(fleet, "newest_open_reply", lambda *a: None),
+                          mock.patch.object(fleet, "stage_exes", lambda: {"claude": "claude", "codex": "codex"}),
+                          mock.patch.object(fleet, "handover_worker", lambda p: None),
+                          mock.patch.object(fleet, "spawn_detached", lambda cmd, cwd: spawned.append(cmd) or 4242),
+                          mock.patch.object(fleet, "process_start", lambda pid: "t"),
+                          mock.patch.object(fleet, "start_claude_bg", lambda argv, cwd: spawned.append(argv) or (0, "s", None, "started")),
+                          mock.patch.object(fleet, "report_bg_state", lambda *a: 0),
+                          mock.patch.object(fleet, "ensure_mcp_approval", lambda *a: ""),
+                          mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+                        d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x",
+                                                  {"kind": "feature", "path": tmp, "open_pr": 7 if stage == "D" else None},
+                                                  {"stages": {"x": runs}}, [], {}, {"claude": "claude", "codex": "codex"},
+                                                  True, None, 0.0, [], {"prs": {"7": pr} if stage == "D" else {}})
+                    self.assertEqual(d.stage, stage)
+                    self.assertTrue(seen and seen[0], (stage, d))  # the pass's own stamp went to the launch
+                    self.assertEqual(bool(spawned), launched, (stage, edit, d))
+                    self.assertEqual(d.action, "launch" if launched else "wait", (stage, edit, d.text))
+                    if not launched:
+                        self.assertIn("STATE.md changed", d.text)
+                        self.assertEqual(json.loads((Path(tmp) / "ledger.json").read_text(encoding="utf-8")),
+                                         {"stages": {"x": runs}})  # the event stays unhandled
+
     def test_state_set_cannot_write_inside_an_applied_dispatch(self):
         import io
         import tempfile
@@ -1263,7 +1337,7 @@ class DispatchOneTest(unittest.TestCase):
                      "started": "2026-12-15T12:00:00"}]
             ledger = {"stages": {"x": runs}}
             with (mock.patch.object(fleet, "findings_ready", lambda r, h: True),
-                  mock.patch.object(fleet, "stage_provider", lambda *a: None)):  # every provider over its line
+                  mock.patch.object(fleet, "stage_provider", lambda *a, **k: None)):  # every provider over its line
                 for _ in range(2):  # the applied pass that advances, then the pass after the deferred C
                     d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger,
                                               [], {}, {}, True, None, 0.0, [], {"prs": {}})
@@ -1276,7 +1350,7 @@ class DispatchOneTest(unittest.TestCase):
             path = Path(tmp) / st.STATE_FILE
             path.write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: none\n", encoding="utf-8")
             with (mock.patch.object(fleet, "findings_ready", lambda r, h: True),
-                  mock.patch.object(fleet, "stage_provider", lambda *a: None)):
+                  mock.patch.object(fleet, "stage_provider", lambda *a, **k: None)):
                 fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
                                    {"stages": {"x": runs[:2]}}, [], {}, {}, True, None, 0.0, [], {"prs": {}})
             self.assertEqual(st.parse_state(path.read_text(encoding="utf-8"))["stage"], "B")
