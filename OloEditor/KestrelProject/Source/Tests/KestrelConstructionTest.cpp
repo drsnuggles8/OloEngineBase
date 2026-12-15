@@ -15,6 +15,7 @@
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
@@ -1105,6 +1106,88 @@ namespace Kestrel::Tests
         ASSERT_EQ(C::Find(*m_Scene)->Records.Last().Kind, C::Kind::Trail);
         EXPECT_EQ(Cash(*m_Scene), cash - 30'000);
         run("CheckTrailView");
+    }
+
+    TEST_F(KestrelConstructionScript, TrailShortcutsIgnoreKeysHeldThroughNamingAndViewportReentry)
+    {
+        SetupConstructionSite(*m_Scene);
+        struct ResetInputGuard
+        {
+            ~ResetInputGuard()
+            {
+                SyntheticInput::Reset();
+                Input::EndScriptTick();
+                Input::Update();
+                Input::Update();
+            }
+        } resetInput;
+
+        ScriptClass checks("Kestrel", "BuildModeChecks");
+        const auto run = [&](const char* name)
+        {
+            MonoMethod* method = checks.GetMethod(name, 0);
+            ASSERT_NE(method, nullptr);
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, method, nullptr, &threw);
+            EXPECT_FALSE(threw) << name;
+        };
+
+        // Mirror the engine loop: Input::Update() snapshots physical/synthetic keys
+        // before the script tick, and Input::EndScriptTick() clears tick latches after.
+        const auto runTick = [&](const char* name)
+        {
+            Input::Update();
+            run(name);
+            Input::EndScriptTick();
+        };
+
+        // 1. Holding R while closing the name field must not change the advertised rating.
+        SyntheticInput::Reset();
+        Input::EndScriptTick();
+        Input::Update();
+        Input::Update();
+
+        Input::OnKeyAction(Key::F2, true);
+        Input::OnKeyAction(Key::F2, false);
+        runTick("BeginTrailHoldRThroughNaming");
+
+        SyntheticInput::SetKey(Key::R, true);
+        for (const char c : std::string_view("Ridge"))
+            Input::OnCharTyped(static_cast<u32>(c));
+        Input::OnKeyAction(Key::Enter, true);
+        Input::OnKeyAction(Key::Enter, false);
+        runTick("CloseTrailNamingWhileHoldingR");
+
+        // R is still physically held on the first eligible tick after naming closes.
+        runTick("VerifyTrailHeldRDidNotCycleRating");
+
+        SyntheticInput::SetKey(Key::R, false);
+        runTick("ReleaseTrailHeldR");
+
+        SyntheticInput::SetKey(Key::R, true);
+        runTick("VerifyTrailFreshRPressCyclesRating");
+        SyntheticInput::SetKey(Key::R, false);
+        Input::Update();
+        Input::EndScriptTick();
+
+        // 2. Holding Enter outside the viewport and moving back in must not buy a trail.
+        SyntheticInput::SetKey(Key::Enter, true);
+        runTick("BeginTrailHoldEnterOutsideViewport");
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 0u);
+
+        // Pointer re-enters viewport while Enter is still physically held.
+        runTick("VerifyTrailHeldEnterAcrossViewportReentryDoesNotBuild");
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 0u);
+
+        SyntheticInput::SetKey(Key::Enter, false);
+        runTick("ReleaseTrailHeldEnter");
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 0u);
+
+        // A fresh tap between ticks (latched only, already released) still submits BuildTrail.
+        Input::OnKeyAction(Key::Enter, true);
+        Input::OnKeyAction(Key::Enter, false);
+        runTick("VerifyTrailFreshEnterTapBuilds");
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
     }
 #endif
 } // namespace Kestrel::Tests

@@ -61,6 +61,11 @@ namespace Kestrel
         internal string Refusal => EditRefusal ?? m_CommandRefusal ?? m_PreviewRefusal;
         private Command m_Quote;
         private int m_Age;
+        private static readonly KeyCode[] s_TrackedKeys =
+        {
+            KeyCode.R, KeyCode.X, KeyCode.LeftBracket, KeyCode.RightBracket,
+            KeyCode.Delete, KeyCode.Enter, KeyCode.F2
+        };
         private readonly bool[] m_Held = new bool[(int)KeyCode.F2 + 1];
         private const int RefreshTicks = 15;
         public ulong Rating { get; private set; }
@@ -264,8 +269,6 @@ namespace Kestrel
                 m_Input = null;
             else if (finish == '\r')
             {
-                // Do not also build from this Enter if it is still held.
-                m_Held[(int)KeyCode.Enter] = true;
                 if (!string.IsNullOrWhiteSpace(m_Input))
                 {
                     m_Name = m_Input.Trim();
@@ -278,11 +281,11 @@ namespace Kestrel
         public string Update(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
             string status = UpdateSketch(cursor, click, active, request);
-            // A key can be released while its action is unavailable, e.g.
-            // Enter after naming a sketch with fewer than two points.
-            for (int i = 0; i < m_Held.Length; ++i)
-                if (m_Held[i] && !Input.IsKeyDown((KeyCode)i))
-                    m_Held[i] = false;
+            // Sample every tracked shortcut key on every tick so a key held
+            // while naming or outside the viewport cannot fire as a new press
+            // when its action becomes eligible.
+            foreach (KeyCode key in s_TrackedKeys)
+                m_Held[(int)key] = Input.IsKeyDown(key);
             return status;
         }
 

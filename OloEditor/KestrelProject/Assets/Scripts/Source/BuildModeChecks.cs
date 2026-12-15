@@ -372,6 +372,9 @@ namespace Kestrel
         }
 
         private static TrailTool s_NamingSketch;
+        private static TrailTool s_HeldSketch;
+        private static BuildRequest s_HeldRequest;
+        private static ulong s_HeldInitialRating;
 
         // Two ticks: F2 opens the field over the viewport, then the pointer
         // leaves it while the name is typed and confirmed.
@@ -392,6 +395,87 @@ namespace Kestrel
                     $"an open name field consumes text and Enter off the viewport, got '{status}'");
             s_NamingSketch.Cancel();
             s_NamingSketch = null;
+        }
+
+        // PR #2034 review: holding R while closing the name field must not
+        // cycle the advertised rating on the first post-naming tick.
+        public static void BeginTrailHoldRThroughNaming()
+        {
+            s_HeldSketch?.Cancel();
+            s_HeldSketch = new TrailTool();
+            s_HeldSketch.Start();
+            s_HeldInitialRating = s_HeldSketch.Rating;
+            s_HeldRequest = new BuildRequest();
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldSketch.Naming, "F2 opens the name field before R is held");
+        }
+
+        public static void CloseTrailNamingWhileHoldingR()
+        {
+            string status = s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(!s_HeldSketch.Naming && status == "Ridge",
+                    $"Enter closes the name field while R is held, got '{status}'");
+        }
+
+        public static void VerifyTrailHeldRDidNotCycleRating()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldSketch.Rating == s_HeldInitialRating,
+                    "holding R across naming close must not change the advertised rating");
+        }
+
+        public static void ReleaseTrailHeldR()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldSketch.Rating == s_HeldInitialRating,
+                    "releasing R does not change the advertised rating");
+        }
+
+        public static void VerifyTrailFreshRPressCyclesRating()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldSketch.Rating != s_HeldInitialRating,
+                    "a fresh R press after releasing R cycles the advertised rating");
+            s_HeldSketch.Cancel();
+            s_HeldSketch = null;
+            s_HeldRequest = null;
+        }
+
+        // PR #2034 review: holding Enter outside the viewport and moving the
+        // pointer back in must not submit Kestrel.BuildTrail.
+        public static void BeginTrailHoldEnterOutsideViewport()
+        {
+            s_HeldSketch?.Cancel();
+            s_HeldSketch = new TrailTool();
+            s_HeldSketch.Start();
+            s_HeldSketch.Place(new Vector3(30, 0, 100), 0, false);
+            s_HeldSketch.Place(new Vector3(130, 0, 100), 0, false);
+            s_HeldRequest = new BuildRequest();
+            s_HeldSketch.Update(null, false, false, s_HeldRequest);
+            Require(!s_HeldRequest.IsPending, "holding Enter outside the viewport does not build");
+        }
+
+        public static void VerifyTrailHeldEnterAcrossViewportReentryDoesNotBuild()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(!s_HeldRequest.IsPending,
+                    "re-entering the viewport while still holding Enter must not submit BuildTrail");
+        }
+
+        public static void ReleaseTrailHeldEnter()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(!s_HeldRequest.IsPending, "releasing Enter does not submit BuildTrail");
+        }
+
+        public static void VerifyTrailFreshEnterTapBuilds()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldRequest.IsPending,
+                    "a fresh Enter tap after releasing Enter submits BuildTrail");
+            s_HeldSketch.Cancel();
+            s_HeldSketch = null;
+            s_HeldRequest = null;
         }
 
         public static void SubmitTrail()
