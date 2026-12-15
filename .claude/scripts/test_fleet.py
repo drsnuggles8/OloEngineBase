@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import ExitStack
 from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -479,6 +480,7 @@ def offline_status_patches(fdir: Path, gather):
     """Every outside call cmd_status makes, replaced: the temp dir is the fleet dir, never the real one."""
     return (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
             mock.patch.object(fleet, "gather_remote", gather),
+            mock.patch.object(fleet, "gather_usage", lambda fdir: []),
             mock.patch.object(fleet, "sessions", lambda: []),
             mock.patch.object(fleet, "common_dir", Path),
             mock.patch.object(fleet, "builds_running", lambda cdir: 0),
@@ -493,9 +495,9 @@ def remote_snapshot(taken_at: str | None = None) -> dict:
 def run_cmd_status(fdir: Path, gather, **kw) -> tuple[dict, str]:
     args = mock.Mock(**{"max_age": None, "no_save": False, "json": True, **kw})
     out, err = io.StringIO(), io.StringIO()
-    patches = offline_status_patches(fdir, gather)
-    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], \
-            mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+    with ExitStack() as stack, mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+        for patch in offline_status_patches(fdir, gather):
+            stack.enter_context(patch)
         fleet.cmd_status(args, "C:/repos/Base", "o/r")
     return json.loads(out.getvalue()), err.getvalue()
 
@@ -512,6 +514,7 @@ class StatusNoSaveIsReadOnlyTest(unittest.TestCase):
                                               encoding="utf-8")
             before = (fdir / "ledger.json").read_bytes()
             payload, _ = run_cmd_status(fdir, lambda *a, **k: remote_snapshot(), no_save=True)
+            self.assertEqual(payload["usage"], [])
             self.assertEqual((fdir / "ledger.json").read_bytes(), before, "--no-save rewrote ledger.json")
             self.assertFalse((fdir / "snapshot.json").exists(), "--no-save wrote snapshot.json")
             self.assertTrue(payload["gpu"][0].startswith("holder pso: correctness"), payload["gpu"])
