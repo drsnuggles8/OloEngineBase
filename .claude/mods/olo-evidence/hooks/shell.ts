@@ -97,12 +97,13 @@ export function tokenize(text: string): string[] {
     if (c === '#' && !started) {
       break
     }
-    if (/\s/.test(c)) {
+    // Bash's &> and &>> can abut the executable or a filter. Only split outside quotes.
+    if (/\s/.test(c) || (c === '&' && text[i + 1] === '>')) {
       if (started) {
         words.push(word)
       }
-      word = ''
-      started = false
+      word = c === '&' ? '&' : ''
+      started = c === '&'
       continue
     }
     word += c

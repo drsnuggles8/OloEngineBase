@@ -155,6 +155,8 @@ test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {
   expect(multiline.slice(multiSpan!.start, multiSpan!.end)).toBe('run.log')
   expect(multiSpan!.end).toBeLessThan(multiline.lastIndexOf('#'))
   // Bash combined-stream redirects (&> and &>>).
+  expect(parseInvocations('cmake --build build --target Tests&>build.log')[0]?.scope).toBe('build Tests')
+  expect(redirectTarget('ctest | Out-File -LiteralPath:"test log"')).toBe('test log')
   expect(redirectTarget('ctest -C Debug &> run.log')).toBe('run.log')
   expect(redirectTarget('ctest -C Debug &>> run.log')).toBe('run.log')
   expect(redirectTarget('ctest -C Debug &> /dev/null')).toBeNull()
@@ -252,6 +254,9 @@ test('an agent that cannot record image views names the PNG in the body instead'
   expect(prProblems(green, capture, shader, 'See `capture.png.md`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
   expect(prProblems(green, capture, shader, 'See `foo (bar.png).md`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
   expect(prProblems(green, capture, shader, 'See `.png`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  for (const pattern of ['frame-*.png', 'Get-ChildItem *.png', 'frame-?.png', 'frame-[12].png', '*/frame.png']) {
+    expect(prProblems(green, capture, shader, 'See `' + pattern + '`', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  }
   expect(prProblems(green, [], shader, 'Looked at `Frame (left).png`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
   // Claude Code's default is unchanged: naming a PNG is not reading it.
   expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png.').map(p => p.rule)).toEqual(['visual-evidence'])

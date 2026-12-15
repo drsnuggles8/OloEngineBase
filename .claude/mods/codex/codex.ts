@@ -31,6 +31,7 @@ import {
   type RedirectSpan,
   redirectTarget,
   redirectTargetSpan,
+  redirectTargetSpans,
   sameLogPath,
 } from '../olo-evidence/hooks/ledger.ts'
 import {
@@ -154,7 +155,7 @@ function storeFor(deps: Deps, mod: string): Store {
  * whose best-effort recording swallows its own store errors, so a record it could not read would
  * lose an entry silently. Read here, the failure throws to the caller, which reports it.
  */
-async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine) => Promise<T>, options: { eager?: boolean } = {}): Promise<T> {
+async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine, store: Store) => Promise<T>, options: { eager?: boolean } = {}): Promise<T> {
   const store = storeFor(deps, mod)
   if (mod === 'olo-evidence') {
     forgetIdentity() // its cached checkout belongs to whichever call came before
@@ -162,7 +163,7 @@ async function withMod<T>(deps: Deps, mod: string, cwd: string, work: ($: Engine
   if (options.eager === true) {
     store.read()
   }
-  return work(engineFor(deps, mod, cwd, store))
+  return work(engineFor(deps, mod, cwd, store), store)
 }
 
 async function gitTop(deps: Deps, cwd: string): Promise<string | undefined> {
@@ -289,7 +290,7 @@ export function backgrounds(command: string): boolean {
 
 /** The pipeline appends to its log (`>>`, `&>>`, `tee -a`, `-Append`) instead of overwriting it. */
 export function appendsToLog(pipeline: string): boolean {
-  return /(?:^|[^0-9&>*])(?:[*&]|[12])?>>/.test(pipeline) || /\|\s*tee\s+-a\b/i.test(pipeline) || /\s-Append\b/i.test(pipeline)
+  return redirectTargetSpan(pipeline)?.append ?? false
 }
 
 /** The command's PR statement carries the user's approval in its own trailing comment, as olo-evidence reads it. */
@@ -304,7 +305,7 @@ export function divertsOutput(pipeline: string): boolean {
   if (/\|\s*(?:tee|Tee-Object)\b/i.test(code)) {
     return false
   }
-  if (/(?:^|[^0-9&>])[*&]>>?\s*(?:"[^"]+"|'[^']+'|[^\s"'|;&<>]+)/.test(code)) {
+  if (/(?:(?<!&)&|(?<![0-9&>])\*)>>?\s*(?:"[^"]+"|'[^']+'|[^\s"'|;&<>]+)/.test(code)) {
     return true
   }
   let stdoutAt: number | undefined
@@ -1406,7 +1407,7 @@ async function readPending(deps: Deps): Promise<Record<string, PendingRun>> {
   return ((await storeFor(deps, PENDING_MOD).get('runs')) as Record<string, PendingRun> | undefined) ?? {}
 }
 
-type LedgerKeyLookup = { kind: 'ok'; key: string } | { kind: 'outside-repo' } | { kind: 'error'; why: string }
+type LedgerKeyLookup = { kind: 'ok'; key: string; branch: string } | { kind: 'outside-repo' } | { kind: 'error'; why: string }
 
 const NOT_A_GIT_REPO = /not a git repository/i
 
@@ -1419,7 +1420,7 @@ async function lookupLedgerKey(deps: Deps, cwd: string, knownCheckout = false): 
   if (top.length > 0) {
     const branch = branchRes.exitCode === 0 ? branchRes.stdout.trim() : ''
     if (branch.length > 0) {
-      return { kind: 'ok', key: ledgerKey(top, branch) }
+      return { kind: 'ok', key: ledgerKey(top, branch), branch }
     }
     const detail = branchRes.stderr.trim()
     return {
@@ -1441,11 +1442,6 @@ async function lookupLedgerKey(deps: Deps, cwd: string, knownCheckout = false): 
   return { kind: 'outside-repo' }
 }
 
-async function currentLedgerKey(deps: Deps, cwd: string): Promise<string | undefined> {
-  const lookup = await lookupLedgerKey(deps, cwd)
-  return lookup.kind === 'ok' ? lookup.key : undefined
-}
-
 /**
  * Runs the PR gate on a view of this branch's ledger in which unstarted runs show as unknown. The
  * view lives only in the `$` handed to the gate: nothing hidden is ever written, so a run still in
@@ -1456,11 +1452,20 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
   // The gate sees only the PR statement: a build or test run elsewhere in the command must not be
   // frozen here, before recordLoggedRuns has cleared the runs that never started.
   const command = prStatement(fullCommand)?.text ?? fullCommand
-  const key = await currentLedgerKey(deps, cwd)
-  const original = key === undefined ? undefined : ((await $.store.get(key)) as EvidenceLedger | undefined)
+  const identity = await lookupLedgerKey(deps, cwd)
+  if (identity.kind === 'outside-repo') {
+    return {}
+  }
+  if (identity.kind === 'error') {
+    return prApproved(command)
+      ? { note: `olo codex adapter: ${identity.why}; the user approved this PR.` }
+      : { refusal: `olo-evidence refused this: ${identity.why}. Check Git and retry.` }
+  }
+  const { key } = identity
+  const original = (await $.store.get(key)) as EvidenceLedger | undefined
   const scope = evidenceScope(deps)
-  if (key === undefined || original === undefined || !Array.isArray(original.runs)) {
-    return { refusal: await beforeCall($ as never, command, scope) }
+  if (original === undefined || !Array.isArray(original.runs)) {
+    return { refusal: await beforeCall($ as never, command, scope, { identity }) }
   }
   let pending: Record<string, PendingRun>
   try {
@@ -1486,20 +1491,68 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
       set: async (k, v) => $.store.set(k, k === key ? { ...(v as EvidenceLedger), runs: (v as EvidenceLedger).runs.map(run => hidden.get(run.id) ?? run) } : v),
     },
   }
-  return { refusal: await beforeCall(view as never, command, scope) }
+  return { refusal: await beforeCall(view as never, command, scope, { identity }) }
 }
 
-/** Pending bases still referenced by any ledger run, plus all ledger keys in the evidence store. */
-function readEvidenceOverview(deps: Deps): { referenced: Set<string>; ledgerKeys: string[] } {
+// Include every file the pipeline writes, even when only the last one supplies its result.
+// A short run with an unresolved target is recorded by PostToolUse under the raw name.
+function writtenLogs(command: string, cwd: string): string[] {
+  return pipelines(command).flatMap(p =>
+    parseInvocations(p).length === 0 ? [] : redirectTargetSpans(p).map(({ target }) => logFile(target, cwd) ?? target),
+  )
+}
+
+/** Freeze the previous owners before adding any new runs, including those on this branch. */
+function freezeLogs(
+  ledgers: Record<string, unknown>,
+  logs: readonly string[],
+  pending: Record<string, PendingRun>,
+  deps: Deps,
+  cwd: string,
+): Map<string, unknown> {
+  const staged = new Map<string, unknown>()
+  const tails = new Map<string, string | undefined>()
+  for (const [key, value] of Object.entries(ledgers)) {
+    const ledger = value as EvidenceLedger | undefined
+    if (!Array.isArray(ledger?.runs)) {
+      continue
+    }
+    const runs = ledger.runs.map(run => {
+      const path = run.logPath
+      if (path === null || !logs.some(log => sameLogPath(path, log, deps.caseInsensitivePaths))) {
+        return run
+      }
+      if (notStarted(run.id, pending, logState)) {
+        return { ...run, logPath: null, captured: NOT_STARTED }
+      }
+      const base = PRE_RUN.exec(run.id)?.[1]
+      const append = base === undefined ? undefined : pending[base]?.append
+      if (append !== undefined) {
+        return evaluateAppendedRun(run, append, true, deps.openRead)
+      }
+      if (!tails.has(path)) {
+        tails.set(path, readLogTail(isAbsolute(path) ? path : resolve(cwd, path), deps.openRead))
+      }
+      const tail = tails.get(path)
+      const outcome = tail === undefined ? undefined : outcomeOf(run.kind, tail)
+      return { ...run, logPath: null, captured: outcome !== undefined && outcome.state !== 'unknown' ? outcome : run.captured }
+    })
+    if (runs.some((run, i) => run !== ledger.runs[i])) {
+      staged.set(key, { ...ledger, runs })
+    }
+  }
+  return staged
+}
+
+/** Pending bases still referenced by any ledger run. */
+function referencedBases(deps: Deps): Set<string> {
   const referenced = new Set<string>()
-  const ledgerKeys: string[] = []
   const all = storeFor(deps, 'olo-evidence').read()
-  for (const [k, value] of Object.entries(all)) {
+  for (const value of Object.values(all)) {
     const runs = (value as Partial<EvidenceLedger> | undefined)?.runs
     if (!Array.isArray(runs)) {
       continue
     }
-    ledgerKeys.push(k)
     for (const r of runs) {
       if (r.logPath !== null) {
         const base = PRE_RUN.exec(r.id)?.[1]
@@ -1509,7 +1562,7 @@ function readEvidenceOverview(deps: Deps): { referenced: Set<string>; ledgerKeys
       }
     }
   }
-  return { referenced, ledgerKeys }
+  return referenced
 }
 
 /**
@@ -1606,7 +1659,6 @@ async function recordLoggedRuns(
   knownCheckout = false,
 ): Promise<void> {
   const same = (a: string, b: string) => sameLogPath(a, b, deps.caseInsensitivePaths)
-  const scope = evidenceScope(deps)
   const lookup = await lookupLedgerKey(deps, cwd, knownCheckout)
   if (lookup.kind === 'outside-repo') {
     return
@@ -1615,7 +1667,7 @@ async function recordLoggedRuns(
     throw new Error(lookup.why)
   }
   const key = lookup.key
-  const { referenced, ledgerKeys } = readEvidenceOverview(deps)
+  const referenced = referencedBases(deps)
   const bases = runs.map((_, i) => `${toolUseId}-${i}${PRE_ID}`)
   const snapshots = runs.map(run => snapshotLog(run.log, appendsToLog(run.pipeline), deps.openRead))
   await withMod(deps, PENDING_MOD, cwd, async $ => {
@@ -1630,18 +1682,15 @@ async function recordLoggedRuns(
     )
     await $.store.set('runs', { ...kept, ...added })
   })
-  const pending = await readPending(deps)
-  const unattributable = unattributableRuns(command, cwd, runs, deps.caseInsensitivePaths)
-  const otherKeys = ledgerKeys.filter(k => k !== key)
   try {
+    const pending = await readPending(deps)
+    const unattributable = unattributableRuns(command, cwd, runs, deps.caseInsensitivePaths)
     await withMod(
       deps,
       'olo-evidence',
       cwd,
-      async $ => {
-        // Stage every ledger update for this call in memory and commit once at the end, so a failed
-        // write (e.g. ENOSPC) can never leave partial or un-marked mixed/shared entries behind.
-        const staged = new Map<string, unknown>()
+      async ($, store) => {
+        const staged = freezeLogs(store.read(), writtenLogs(command, cwd), pending, deps, cwd)
         const tx: Engine = {
           ...$,
           store: {
@@ -1651,7 +1700,6 @@ async function recordLoggedRuns(
             },
           },
         }
-        const mine = (id: string) => bases.some(base => id.startsWith(`${base}-`))
         for (const [i, run] of runs.entries()) {
           // An earlier call's run on this log that has not written it yet may still be running: if it
           // writes later, this run's log would change and this run would take that output. Such a
@@ -1663,69 +1711,8 @@ async function recordLoggedRuns(
           const shared = Object.entries(pending).some(
             ([base, p]) => !bases.includes(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && same(p.log, run.log) && unchanged(p, logState),
           )
-          // Freeze or clear runs on OTHER branch ledgers that still depend on this log path before
-          // permitting reuse, keeping every result on its original branch.
-          let frozenOtherLog: string | undefined | null = null
-          for (const otherKey of otherKeys) {
-            const other = (await tx.store.get(otherKey)) as EvidenceLedger | undefined
-            if (other === undefined || !Array.isArray(other.runs) || !other.runs.some(r => r.logPath !== null && same(r.logPath, run.log))) {
-              continue
-            }
-            await tx.store.set(otherKey, {
-              ...other,
-              runs: other.runs.map(r => {
-                if (r.logPath === null || !same(r.logPath, run.log)) {
-                  return r
-                }
-                if (notStarted(r.id, pending, logState)) {
-                  return { ...r, logPath: null, captured: NOT_STARTED }
-                }
-                const base = PRE_RUN.exec(r.id)?.[1]
-                const append = base === undefined ? undefined : pending[base]?.append
-                if (append !== undefined) {
-                  return evaluateAppendedRun(r, append, true, deps.openRead)
-                }
-                if (frozenOtherLog === null) {
-                  frozenOtherLog = readLogTail(run.log, deps.openRead)
-                }
-                const outcome = frozenOtherLog === undefined ? undefined : outcomeOf(r.kind, frozenOtherLog)
-                return { ...r, logPath: null, captured: outcome !== undefined && outcome.state !== 'unknown' ? outcome : r.captured }
-              }),
-            })
-          }
-          const ledger = (await tx.store.get(key)) as EvidenceLedger | undefined
-          if (ledger !== undefined && Array.isArray(ledger.runs)) {
-            // An earlier call's run waiting on this log that has not started (unchanged log since it
-            // was recorded) is marked unknown before freezing can hand it the older result. Runs from
-            // this call sharing one log are never split: unattributableRuns marks all of them unknown.
-            const stale = (r: EvidenceLedger['runs'][number]) =>
-              r.logPath !== null && !mine(r.id) && same(r.logPath, run.log) && notStarted(r.id, pending, logState)
-            const appendedEarlier = (r: EvidenceLedger['runs'][number]) => {
-              if (r.logPath === null || !same(r.logPath, run.log) || mine(r.id) || stale(r)) {
-                return undefined
-              }
-              const base = PRE_RUN.exec(r.id)?.[1]
-              return base === undefined ? undefined : pending[base]?.append
-            }
-            if (ledger.runs.some(r => stale(r) || appendedEarlier(r) !== undefined)) {
-              await tx.store.set(key, {
-                ...ledger,
-                runs: ledger.runs.map(r => {
-                  if (stale(r)) {
-                    return { ...r, logPath: null, captured: NOT_STARTED }
-                  }
-                  const append = appendedEarlier(r)
-                  return append !== undefined ? evaluateAppendedRun(r, append, true, deps.openRead) : r
-                }),
-              })
-            }
-          }
-          // The log this run will write (or append to): earlier runs judged from it keep what it says
-          // now, as olo-evidence freezes on any redirect in Claude Code. Not this call's own runs:
-          // they have not run, so the freeze sees a ledger without them.
-          await beforeCall(withoutRuns(tx, key, mine) as never, run.pipeline, scope, { propagateErrors: true })
           const id = bases[i] ?? toolUseId
-          await afterCall(tx as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true }, { propagateErrors: true })
+          await afterCall(tx as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true }, { propagateErrors: true, identity: lookup })
           const forcedOutcome = shared ? SHARED_LOG : snapshots[i]?.unreadableAppend === true ? UNATTRIBUTABLE_APPEND : undefined
           if (forcedOutcome !== undefined) {
             const next = (await tx.store.get(key)) as EvidenceLedger | undefined
@@ -1752,13 +1739,8 @@ async function recordLoggedRuns(
             }
           }
         }
-        // Commit frozen other-branch ledgers before this branch's new runs.
-        const ordered = [...staged.entries()].sort(([a], [b]) => (a === key ? 1 : b === key ? -1 : 0))
-        for (const [k, v] of ordered) {
-          await $.store.set(k, v)
-        }
+        await store.setMany(staged)
       },
-      { eager: true },
     )
   } catch (error) {
     // This logged call will be refused and will not run: remove the pending entries just written so
@@ -1775,32 +1757,6 @@ async function recordLoggedRuns(
       // Never mask the original recording failure.
     }
     throw error
-  }
-}
-
-/**
- * A `$` whose ledger `key` hides the runs `hide` selects. A write puts them back where they were,
- * after the others: this call's runs are the newest, so their order is kept.
- */
-function withoutRuns($: Engine, key: string | undefined, hide: (id: string) => boolean): Engine {
-  if (key === undefined) {
-    return $
-  }
-  let hidden: EvidenceLedger['runs'] = []
-  return {
-    ...$,
-    store: {
-      get: async k => {
-        const value = await $.store.get(k)
-        if (k !== key || value === undefined || !Array.isArray((value as EvidenceLedger).runs)) {
-          return value
-        }
-        const ledger = value as EvidenceLedger
-        hidden = ledger.runs.filter(r => hide(r.id))
-        return { ...ledger, runs: ledger.runs.filter(r => !hide(r.id)) }
-      },
-      set: async (k, v) => $.store.set(k, k === key ? { ...(v as EvidenceLedger), runs: [...(v as EvidenceLedger).runs, ...hidden] } : v),
-    },
   }
 }
 
@@ -1911,42 +1867,12 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
       )
     }
   }
-  // A run whose log path this hook cannot resolve (`> $LOG`) is not recorded here, but it still
-  // overwrites that log: freeze the runs recorded against the same raw path across ledgers.
-  const unresolved = denials.length === 0 ? unresolvedLoggedPipelines(command, cwd) : []
-  if (unresolved.length > 0) {
+  // With no resolved log, PostToolUse records the run. Freeze prior owners here too.
+  if (denials.length === 0 && logged.length === 0 && unresolvedLoggedPipelines(command, cwd).length > 0) {
     try {
-      const currentKey = await currentLedgerKey(deps, cwd)
-      const { ledgerKeys } = readEvidenceOverview(deps)
-      const otherKeys = ledgerKeys.filter(k => k !== currentKey)
-      await withMod(deps, 'olo-evidence', cwd, async $ => {
-        for (const pipeline of unresolved) {
-          const target = redirectTarget(pipeline)
-          if (target !== null) {
-            let frozenLog: string | undefined | null = null
-            for (const otherKey of otherKeys) {
-              const other = (await $.store.get(otherKey)) as EvidenceLedger | undefined
-              if (other === undefined || !Array.isArray(other.runs) || !other.runs.some(r => r.logPath !== null && sameLogPath(r.logPath, target, deps.caseInsensitivePaths))) {
-                continue
-              }
-              await $.store.set(otherKey, {
-                ...other,
-                runs: other.runs.map(r => {
-                  if (r.logPath === null || !sameLogPath(r.logPath, target, deps.caseInsensitivePaths)) {
-                    return r
-                  }
-                  if (frozenLog === null) {
-                    frozenLog = readLogTail(isAbsolute(target) ? target : resolve(cwd, target), deps.openRead)
-                  }
-                  const outcome = frozenLog === undefined ? undefined : outcomeOf(r.kind, frozenLog)
-                  return { ...r, logPath: null, captured: outcome !== undefined && outcome.state !== 'unknown' ? outcome : r.captured }
-                }),
-              })
-            }
-          }
-          await beforeCall($ as never, pipeline, evidenceScope(deps), { propagateErrors: true })
-        }
-      }, { eager: true })
+      const store = storeFor(deps, 'olo-evidence')
+      const pending = await readPending(deps)
+      await store.setMany(freezeLogs(store.read(), writtenLogs(command, cwd), pending, deps, cwd))
     } catch (error) {
       notes.push(`olo codex adapter: olo-evidence could not freeze the runs this command's log replaces (${String(error)}).`)
     }

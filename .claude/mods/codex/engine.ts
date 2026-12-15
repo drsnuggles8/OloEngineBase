@@ -15,7 +15,7 @@ export type RunResult = { exitCode: number; stdout: string; stderr: string }
 
 export type RunOptions = { timeoutMs?: number; cwd?: string; stdin?: string; env?: Record<string, string> }
 
-export type Store = Pick<RecordStore, 'read' | 'get' | 'set'>
+export type Store = Pick<RecordStore, 'read' | 'get' | 'set' | 'setMany'>
 
 export type Engine = {
   process: { run(argv: readonly string[], options?: RunOptions): Promise<RunResult> }
@@ -423,10 +423,17 @@ export class RecordStore {
   }
 
   async set(key: string, value: unknown): Promise<void> {
+    await this.setMany(new Map([[key, value]]))
+  }
+
+  /** Publish all changed keys in one record. A failed rename leaves every branch untouched. */
+  async setMany(values: ReadonlyMap<string, unknown>): Promise<void> {
     const entries = this.load()
     const stamp = this.stamper()
     const wanted = new Map<string, Shape>()
-    shapes(value, [key], wanted)
+    for (const [key, value] of values) {
+      shapes(value, [key], wanted)
+    }
     const changes: Entry[] = []
     for (const [id, shape] of wanted) {
       const current = entries.get(id)
@@ -439,7 +446,7 @@ export class RecordStore {
       changes.push({ path: shape.path, kind: shape.kind, ...leaf, stamp: at, created: same ? current.created : at })
     }
     for (const [id, current] of entries) {
-      if (current.path[0] === key && current.kind !== 'deleted' && !wanted.has(id)) {
+      if (values.has(current.path[0]!) && current.kind !== 'deleted' && !wanted.has(id)) {
         changes.push({ path: current.path, kind: 'deleted', stamp: stamp(), created: current.created })
       }
     }

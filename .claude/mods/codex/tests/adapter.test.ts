@@ -887,6 +887,124 @@ test('a failed ledger-key lookup inside a checkout refuses the logged test; outs
   void base
 })
 
+const prCheck = 'gh pr create --title t --body "Tests pass."'
+const greenCtest = '100% tests passed, 0 tests failed out of 1\n'
+const redCtest = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n  1 - ScopeA (Failed)\n'
+const gitTimeout = { exitCode: 124, stdout: '', stderr: 'timeout' }
+
+test('a logged call uses one branch lookup even if subsequent lookups would time out', async () => {
+  let lookups = 0
+  const { top, deps } = setup({ respond: argv => argv.includes('--abbrev-ref') && ++lookups > 1 ? gitTimeout : undefined })
+  assert.equal(denial(await preToolUse(bash(top, 'ctest -C Debug -R A > run.log 2>&1'), deps)), undefined)
+  assert.equal(ledgerRuns(deps)[0]?.logPath, abs(top, 'run.log'))
+  assert.equal(lookups, 1)
+})
+
+test('a transient branch failure at the PR gate cannot expose an unstarted run to an old pass', async () => {
+  let failNext = false
+  const { top, deps } = setup({ respond: argv => {
+    if (argv.includes('--abbrev-ref') && failNext) {
+      failNext = false
+      return gitTimeout
+    }
+    return codeChanged(argv)
+  } })
+  writeFileSync(join(top, 'run.log'), greenCtest)
+  assert.equal(denial(await preToolUse(bash(top, 'ctest -R A > run.log'), deps)), undefined)
+  failNext = true
+  assert.match(denial(await preToolUse(bash(top, prCheck), deps)) ?? '', /rev-parse --abbrev-ref HEAD/)
+  assert.match(denial(await preToolUse(bash(top, prCheck), deps)) ?? '', /no recorded build or test run has a known outcome/)
+})
+
+for (const [redirect, selected] of [
+  ['> run.log 2> err.log', 'err.log'],
+  ['| Out-File -LiteralPath run.log', 'run.log'],
+  ['| Tee-Object -LiteralPath run.log', 'run.log'],
+  ['| Out-File -LiteralPath:run.log', 'run.log'],
+] as const) {
+  test(`cross-branch reuse freezes every output of ${redirect}`, async () => {
+    let branch = 'a'
+    const { top, deps } = setup({ respond: argv => argv.includes('--abbrev-ref') ? ok(branch) : codeChanged(argv) })
+    assert.equal(denial(await preToolUse(bash(top, 'ctest -R A > run.log 2>&1'), deps)), undefined)
+    writeFileSync(join(top, 'run.log'), redCtest)
+    branch = 'b'
+    assert.equal(denial(await preToolUse(bash(top, `ctest -R B ${redirect}`, { tool_use_id: 'b' }), deps)), undefined)
+    writeFileSync(join(top, 'run.log'), greenCtest)
+    branch = 'a'
+    assert.match(denial(await preToolUse(bash(top, prCheck), deps)) ?? '', /ScopeA/)
+    const ledgers = storeOf(deps, 'olo-evidence') as Record<string, EvidenceLedger>
+    assert.equal(ledgers[`ledger:${top.toLowerCase()}|b`]?.runs[0]?.logPath, abs(top, selected))
+  })
+}
+
+test('a failed pending reread refuses the call without poisoning the retry', async () => {
+  const { top, deps } = setup()
+  let reads = 0
+  deps.openStore = mod => {
+    const store = new RecordStore(join(deps.stateDir, mod))
+    const get = store.get.bind(store)
+    store.get = async key => {
+      if (mod === 'olo-codex-pending' && ++reads === 2) {
+        throw new Error('EIO')
+      }
+      return get(key)
+    }
+    return store
+  }
+  const cmd = 'ctest -R A > run.log'
+  assert.match(denial(await preToolUse(bash(top, cmd), deps)) ?? '', /could not record this run.*EIO/)
+  assert.equal(denial(await preToolUse(bash(top, cmd, { tool_use_id: 'retry' }), deps)), undefined)
+  assert.equal(ledgerRuns(deps)[0]?.logPath, abs(top, 'run.log'))
+})
+
+test('a refused cross-branch reuse preserves the queued original until it completes', async () => {
+  let branch = 'a'
+  const { top, deps } = setup({ respond: argv => argv.includes('--abbrev-ref') ? ok(branch) : codeChanged(argv) })
+  assert.equal(denial(await preToolUse(bash(top, 'ctest -R A > run.log'), deps)), undefined)
+  const before = storeOf(deps, 'olo-evidence')
+  branch = 'b'
+  deps.openStore = mod => {
+    const store = new RecordStore(join(deps.stateDir, mod))
+    const setMany = store.setMany.bind(store)
+    store.setMany = async values => {
+      if ([...values.keys()].some(key => key.endsWith('|b'))) {
+        throw new Error('ENOSPC')
+      }
+      return setMany(values)
+    }
+    return store
+  }
+  assert.match(denial(await preToolUse(bash(top, 'ctest -R B > run.log', { tool_use_id: 'b' }), deps)) ?? '', /ENOSPC/)
+  assert.deepEqual(storeOf(deps, 'olo-evidence'), before)
+  branch = 'a'
+  writeFileSync(join(top, 'run.log'), greenCtest)
+  assert.equal(denial(await preToolUse(bash(top, prCheck), deps)), undefined)
+})
+
+test('adjacent Bash combined redirects keep the same scope and append mode after digits', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  await preToolUse(bash(top, 'ctest -R A > run.log'), deps)
+  writeFileSync(join(top, 'run.log'), redCtest)
+  assert.equal(denial(await preToolUse(bash(top, 'ctest -R A&>run.log', { tool_use_id: 'retry' }), deps)), undefined)
+  writeFileSync(join(top, 'run.log'), greenCtest)
+  assert.equal(denial(await preToolUse(bash(top, prCheck), deps)), undefined)
+  assert.equal(loggedRuns('ctest -j4&>>run.log', top)[0]?.log, abs(top, 'run.log'))
+  assert.equal(appendsToLog('ctest -j4&>>run.log'), true)
+})
+
+test('only the selected log determines append mode', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  writeFileSync(join(top, 'run.log'), redCtest)
+  assert.equal(denial(await preToolUse(bash(top, 'ctest -R A 2>>errors.log > run.log'), deps)), undefined)
+  writeFileSync(join(top, 'run.log'), greenCtest)
+  assert.equal(denial(await preToolUse(bash(top, prCheck), deps)), undefined)
+  assert.equal(appendsToLog('ctest &>run.log # used to be &>>'), false)
+  assert.equal(appendsToLog('ctest 2>errors.log >>run.log'), true)
+  assert.equal(appendsToLog('ctest | Out-File run.log -Append'), true)
+  assert.equal(appendsToLog('pwsh -Command "ctest | Out-File run.log -Append"'), true)
+  assert.equal(appendsToLog('ctest | tee -a first.log > second.log'), false)
+})
+
 test('reusing a log path on branch B freezes branch A evidence on branch A (failed, unstarted, and appended)', async () => {
   const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
   const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - ScopeA (Failed)\n'
@@ -1923,17 +2041,15 @@ test('a failed ledger write for mixed runs leaves no attributable entries behind
           if (mod !== 'olo-evidence') {
             return inner
           }
-          return {
-            read: () => inner.read(),
-            get: key => inner.get(key),
-            set: async (key, value) => {
-              writes += 1
-              if (writes >= failAt) {
-                throw new Error('ENOSPC: no space left on device')
-              }
-              return inner.set(key, value)
-            },
+          const setMany = inner.setMany.bind(inner)
+          inner.setMany = async values => {
+            writes += 1
+            if (writes >= failAt) {
+              throw new Error('ENOSPC: no space left on device')
+            }
+            return setMany(values)
           }
+          return inner
         },
       },
     }
@@ -2084,13 +2200,10 @@ test('a readable evidence store that rejects writes is reported on every Codex p
       if (mod !== 'olo-evidence') {
         return inner
       }
-      return {
-        read: () => inner.read(),
-        get: key => inner.get(key),
-        set: async () => {
-          throw new Error('EACCES: read-only evidence store')
-        },
+      inner.setMany = async () => {
+        throw new Error('EACCES: read-only evidence store')
       }
+      return inner
     },
   }
   const bashOut = await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=C.*'), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, readOnlyDeps)

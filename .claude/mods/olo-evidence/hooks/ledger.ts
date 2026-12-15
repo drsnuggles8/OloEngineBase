@@ -53,7 +53,7 @@ export function parseInvocations(command: string): Invocation[] {
       const tree = (words[2] ?? '').replace(/\\/g, '/').replace(/\/$/, '').split('/').pop() ?? ''
       const at = words.indexOf('--target')
       const targets: string[] = []
-      for (let i = at + 1; at >= 0 && i < words.length && !(words[i] ?? '-').startsWith('-'); i += 1) {
+      for (let i = at + 1; at >= 0 && i < words.length && !/^(?:-|(?:[12*&])?>)/.test(words[i] ?? '-'); i += 1) {
         targets.push(words[i] ?? '')
       }
       out.push({ kind: 'build', config: config(flagValue(words, '--config')), scope: `${tree}${targets.length > 0 ? ` ${targets.join(' ')}` : ''}` })
@@ -75,7 +75,7 @@ export function parseInvocations(command: string): Invocation[] {
   return out
 }
 
-export type RedirectSpan = { target: string; start: number; end: number; quoted: boolean }
+export type RedirectSpan = { target: string; start: number; end: number; quoted: boolean; append: boolean }
 
 /**
  * Compares two log paths using the filesystem's case rules: case-insensitive for Windows drive
@@ -89,32 +89,35 @@ export function sameLogPath(a: string, b: string, caseInsensitive?: boolean): bo
   return fold ? na.toLowerCase() === nb.toLowerCase() : na === nb
 }
 
-/** Where a command sends its output: the last file redirect or tee target and its span in `command`. */
-export function redirectTargetSpan(command: string): RedirectSpan | null {
+/** All output files in command order. A secondary stream can overwrite an earlier run's evidence. */
+export function redirectTargetSpans(command: string): RedirectSpan[] {
   const code = stripComment(command)
-  const found: (RedirectSpan & { order: number })[] = []
-  const collect = (pattern: RegExp) => {
+  const found: RedirectSpan[] = []
+  const collect = (pattern: RegExp, sink = false) => {
     for (const m of code.matchAll(pattern)) {
-      const target = m[1] ?? m[2] ?? m[3] ?? ''
+      const target = m[2] ?? m[3] ?? m[4] ?? ''
       if (target.length === 0 || /^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)) {
         continue
       }
-      const matchStart = m.index ?? 0
-      const matchEnd = matchStart + m[0].length
-      const quoted = m[1] !== undefined || m[2] !== undefined
+      const quoted = m[2] !== undefined || m[3] !== undefined
+      const matchEnd = (m.index ?? 0) + m[0].length
       const end = quoted ? matchEnd - 1 : matchEnd
-      found.push({ target, start: end - target.length, end, quoted, order: matchStart })
+      const prefix = m[1]!
+      // PowerShell switches may also follow the path, but only on the same pipeline stage.
+      const append = sink
+        ? /\s(?:-a|-Append)(?=\s|["']|$)/i.test(prefix + (code.slice(matchEnd).split(/[|;&\r\n]/, 1)[0] ?? ''))
+        : prefix.endsWith('>>')
+      found.push({ target, start: end - target.length, end, quoted, append })
     }
   }
-  // A target is a quoted path (which may hold spaces) or a bare word.
-  collect(/(?:^|[^0-9&>*])(?:[*&]|[12])?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)
-  collect(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/gi)
-  if (found.length === 0) {
-    return null
-  }
-  found.sort((a, b) => a.order - b.order)
-  const last = found[found.length - 1]!
-  return { target: last.target, start: last.start, end: last.end, quoted: last.quoted }
+  collect(/((?:(?<!&)&|(?<![0-9&>*])(?:\*|[12])?)>>?)\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)
+  collect(/(\|\s*(?:tee(?:\s+-a)?\s+|(?:Tee-Object|Out-File)(?:\s+-(?:Append|Force|NoClobber|NoNewline|(?:Width|Encoding)\s+\S+))*\s+(?:-(?:FilePath|LiteralPath)(?:\s+|:\s*))?))(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/gi, true)
+  return found.sort((a, b) => a.start - b.start)
+}
+
+/** The last file redirect or tee target is the one judged for this run. */
+export function redirectTargetSpan(command: string): RedirectSpan | null {
+  return redirectTargetSpans(command).at(-1) ?? null
 }
 
 /** Where a command sends its output: the last file redirect or tee target. */
@@ -370,7 +373,7 @@ function namesAPng(body: string): boolean {
   const { spans, outside } = extractCodeSpans(body)
   for (const span of spans) {
     const base = span.trim().split(/[\\/]/).pop() ?? ''
-    if (PNG_SPAN_BASENAME.test(base)) {
+    if (!/[*?\[\]]/.test(span) && PNG_SPAN_BASENAME.test(base)) {
       return true
     }
   }

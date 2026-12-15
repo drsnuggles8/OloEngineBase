@@ -78,7 +78,10 @@ export const register: Register = on => {
 /** One tool call as the ledger records it. The Codex adapter (`../../codex/`) builds the same shape from Codex's hook input. */
 export type RecordedCall = { tool: string; command: string; filePath?: string; toolUseId: string }
 
-export type CallOptions = { propagateErrors?: boolean }
+// Codex has already looked up the branch to filter pending runs. Keep the gate and the
+// recording on that exact ledger, even if a second Git lookup would fail or change branches.
+type LedgerIdentity = { key: string; branch: string }
+export type CallOptions = { propagateErrors?: boolean; identity?: LedgerIdentity }
 
 /**
  * Before a tool call runs: the PR gate's refusal, if any; otherwise freezes earlier runs whose
@@ -87,7 +90,7 @@ export type CallOptions = { propagateErrors?: boolean }
  */
 export async function beforeCall($: EngineInterface, command: string, scope?: EvidenceScope, options?: CallOptions): Promise<string | undefined> {
   if (command.length > 0) {
-    const refusal = await prGate($, command, scope)
+    const refusal = await prGate($, command, scope, options?.identity)
     if (refusal !== undefined) {
       $.ui.toast('olo-evidence: the PR is not backed by the record yet', { timeoutMs: 8000 })
       return refusal
@@ -147,7 +150,7 @@ export async function afterCall($: EngineInterface, call: RecordedCall, ran: { t
               }),
             ),
           ].slice(-KEEP_RUNS),
-        }))
+        }), options?.identity)
       }
     },
     options?.propagateErrors,
@@ -166,7 +169,7 @@ async function settle($: EngineInterface, work: () => Promise<void>, propagate =
   }
 }
 
-async function prGate($: EngineInterface, command: string, scope?: EvidenceScope): Promise<string | undefined> {
+async function prGate($: EngineInterface, command: string, scope?: EvidenceScope, known?: LedgerIdentity): Promise<string | undefined> {
   const statement = prStatement(command)
   if (statement === undefined) {
     return undefined
@@ -175,7 +178,7 @@ async function prGate($: EngineInterface, command: string, scope?: EvidenceScope
   if (markers.includes(APPROVAL_MARKER)) {
     return undefined
   }
-  const id = await identity($)
+  const id = known ?? await identity($)
   if (id === undefined) {
     return undefined
   }
@@ -275,8 +278,8 @@ async function load($: EngineInterface, key: string): Promise<EvidenceLedger> {
 }
 
 /** Applies `change` to this branch's ledger, stamping new entries with the time. */
-async function record($: EngineInterface, change: (ledger: EvidenceLedger) => EvidenceLedger): Promise<void> {
-  const id = await identity($)
+async function record($: EngineInterface, change: (ledger: EvidenceLedger) => EvidenceLedger, known?: LedgerIdentity): Promise<void> {
+  const id = known ?? await identity($)
   if (id === undefined) {
     return
   }
