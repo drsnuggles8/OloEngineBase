@@ -521,7 +521,7 @@ class GrantScopedCommandsTest(unittest.TestCase):
         before = json.dumps(gpu, sort_keys=True)
         code, message = fleet.gpu_claim(gpu, "x", "correctness", 30, at(23, 5), after_grant=old)
         self.assertEqual(code, fleet.GPU_NO_CLAIM)
-        self.assertIn("a requeue never renews another grant", message)
+        self.assertIn(f"a requeue never renews a holder: x holds the GPU under grant {new}, not {old}", message)
         # Still held under the round's own grant: released first, not renewed under a handled grant.
         code, message = fleet.gpu_claim(gpu, "x", "correctness", 30, at(23, 5), after_grant=new)
         self.assertEqual(code, fleet.GPU_NO_CLAIM)
@@ -532,11 +532,73 @@ class GrantScopedCommandsTest(unittest.TestCase):
 
     def test_a_requeue_of_a_released_claim_queues_as_before(self):
         gpu = fleet.empty_gpu()
-        fleet.gpu_claim(gpu, "y", "correctness", 30, at(12))
-        fleet.gpu_claim(gpu, "x", "correctness", 30, at(12, 1))
-        fleet.promote(gpu, at(12, 1))
-        code, _ = fleet.gpu_claim(gpu, "x", "correctness", 30, at(12, 2), after_grant="2026-11-29T11:00:00+01:00")
+        fleet.gpu_claim(gpu, "x", "correctness", 30, at(12))
+        grant = fleet.grant_of(gpu["holder"])
+        fleet.gpu_release(gpu, "x", at(12, 5), grant=grant)  # the round releases its own grant at once
+        fleet.gpu_claim(gpu, "y", "correctness", 30, at(12, 6))  # the box goes on to y
+        code, _ = fleet.gpu_claim(gpu, "x", "correctness", 45, at(12, 30), after_grant=grant)
         self.assertEqual(code, fleet.GPU_QUEUED)
+        self.assertEqual([(e["slug"], e["minutes"]) for e in gpu["queue"]], [("x", 45)])
+        # With the box free, the requeue is granted at once: a new grant, its own round.
+        free = fleet.empty_gpu()
+        fleet.gpu_claim(free, "x", "correctness", 30, at(12))
+        grant = fleet.grant_of(free["holder"])
+        fleet.gpu_release(free, "x", at(12, 5), grant=grant)
+        self.assertEqual(fleet.gpu_claim(free, "x", "correctness", 30, at(12, 30), after_grant=grant)[0], fleet.GPU_GRANTED)
+        self.assertNotEqual(fleet.grant_of(free["holder"]), grant)
+
+    def test_a_requeue_leaves_a_claim_someone_else_queued(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "x", "correctness", 30, at(12))
+        grant = fleet.grant_of(gpu["holder"])
+        fleet.gpu_release(gpu, "x", at(12, 5), grant=grant)
+        fleet.gpu_claim(gpu, "y", "correctness", 30, at(12, 6))
+        fleet.gpu_claim(gpu, "x", "timing", 60, at(12, 7), not_before_at=at(23))  # queued by another session
+        before = json.dumps(gpu, sort_keys=True)
+        code, message = fleet.gpu_claim(gpu, "x", "correctness", 30, at(12, 30), after_grant=grant)
+        self.assertEqual(code, fleet.GPU_QUEUED)
+        self.assertIn("already queued", message)
+        self.assertEqual(json.dumps(gpu, sort_keys=True), before, "its kind and --not-before stay")
+
+    def test_grant_scoped_commands_leave_a_reservation_alone(self):
+        # Codex on #2050's fix: `release --hold-for` keeps the grant, but the box is a chain's next run.
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "x", "timing", 40, at(23))
+        grant = fleet.grant_of(gpu["holder"])
+        fleet.gpu_release(gpu, "x", at(23, 10), hold_for=10)
+        before = json.dumps(gpu, sort_keys=True)
+        for code, message in (fleet.gpu_extend(gpu, "x", 20, at(23, 11), grant=grant),
+                              fleet.gpu_release(gpu, "x", at(23, 11), grant=grant),
+                              fleet.gpu_claim(gpu, "x", "timing", 40, at(23, 11), after_grant=grant)):
+            self.assertEqual(code, fleet.GPU_NO_CLAIM, message)
+            self.assertIn("reserved between runs", message)
+        self.assertEqual(json.dumps(gpu, sort_keys=True), before)
+        # Negative control: unscoped, the chain's own extend ends the reservation as before.
+        self.assertEqual(fleet.gpu_extend(gpu, "x", 20, at(23, 11))[0], fleet.GPU_GRANTED)
+        self.assertNotIn("reserved_at", gpu["holder"])
+
+    def test_a_refused_grant_scoped_command_does_not_acknowledge_a_replacement(self):
+        # Codex on #2050's fix: a stale `release x --grant OLD` from x's worktree acknowledged the
+        # replacement grant its worker had not seen.
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "y", "correctness", 30, at(12))
+            fleet.gpu_claim(gpu, "x", "correctness", 30, at(12, 1))
+            fleet.gpu_release(gpu, "y", at(12, 2))  # promotes x: a replacement grant, not yet acknowledged
+            self.assertTrue(gpu["holder"].get("promoted_at"))
+            (fdir / "ledger.json").write_text(json.dumps({"gpu": gpu}), encoding="utf-8")
+            old = "2026-11-29T11:00:00+01:00"
+            with mock.patch.object(fleet, "process_alive", lambda pid, start: True):
+                for args in (mock.Mock(gpu_cmd="release", slug="x", hold_for=None, grant=old),
+                             mock.Mock(gpu_cmd="extend", slug="x", minutes=10, grant=old)):
+                    code, _, notes, saved = fleet.gpu_transaction(fdir, args, at(12, 3), {}, "x")
+                    self.assertEqual(code, fleet.GPU_NO_CLAIM)
+                    self.assertNotIn("acked_at", saved["holder"])
+                    self.assertEqual(notes, [])
+                # Negative control: an unscoped command from the worktree acknowledges, as before.
+                _, _, notes, saved = fleet.gpu_transaction(fdir, mock.Mock(gpu_cmd="status"), at(12, 3), {}, "x")
+                self.assertIn("acknowledged: x holds the GPU", notes)
 
     def test_the_cli_passes_the_grant(self):
         gpu, old, _ = self.replaced()

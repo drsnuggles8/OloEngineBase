@@ -472,8 +472,8 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("Exit 0: read `fleet.py gpu status` again and take the branch it matches now", e)
         self.assertIn(f"(e) a second time runs no cell, {rel} at once, and queue the claim again", e)
         self.assertIn(f"Exit 4 (refused): run no cell, {rel} at once, and queue the claim again", e)
-        self.assertIn("Exit 1 (the claim is gone, or holds under another grant, which the extension left untouched): "
-                      "run no cell, queue the claim again", e)
+        self.assertIn("Exit 1 (the claim is gone, holds under another grant, or is reserved between runs, which the "
+                      "extension left untouched): run no cell, queue the claim again", e)
         self.assertIn(f"{rel} at once", f)
         # CodeRabbit on #2050: every extend and release names the grant, so neither acts on a
         # replacement grant of the same slug; no bare one is left in the text.
@@ -491,11 +491,13 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(text.count("fleet.py gpu claim"), text.count(f"--after-grant {grant}`"))
         # A timing run that no longer fits before 08:00 is refused without --not-before (exit 4).
         self.assertIn("if it exits 4 (a timing run that no longer fits before 08:00), add `--not-before 23:00`", tail)
-        self.assertIn("if it exits 1, the slug holds the box again under another grant, which `--after-grant` leaves "
-                      "untouched: queue nothing", tail)
-        # Scoped to this round's own grant: a release in (b) would drop the replacement grant's claim.
-        self.assertIn("A claim this round still holds under its own grant and cannot use is released at once, before "
-                      "the round's other work", tail)
+        # The requeue's exit 1 is read by its message: this grant still held is released first.
+        self.assertIn(f"if it exits 1, read its message: the slug still holds this grant, then {rel} and queue it "
+                      "again; it holds under another grant or is reserved between runs, then queue nothing", tail)
+        # Scoped to this round's own grant, and not to a reservation (branch (c)): a release in (b)
+        # would drop the replacement grant's claim, one in (c) the chain's reservation.
+        self.assertIn("A claim this round still holds under its own grant, not reserved, and cannot use is released at "
+                      "once, before the round's other work", tail)
         # Every no-cell branch keeps the hold, (b) too, which queues nothing: the hold brings the next grant.
         self.assertTrue(tail.endswith(". After any branch that ran no cell, keep `holds:` and leave the cells owed"), tail)
         self.assertNotIn("holds: none", tail)
@@ -1002,6 +1004,12 @@ class DispatchOneTest(unittest.TestCase):
     def test_a_replacement_pr_the_view_does_not_show_is_reported(self):
         # CodeRabbit on #2050: STATE.md names PR 8, a cached view still shows PR 7 open for the branch.
         import tempfile
+        from unittest import mock
+        offline = (mock.patch.object(fleet, "newest_coderabbit_review", lambda repo, n: None),
+                   mock.patch.object(fleet, "newest_open_reply", lambda repo, n, since: None))
+        for patcher in offline:  # the open PR in the view would otherwise ask GitHub for its reviews
+            patcher.start()
+            self.addCleanup(patcher.stop)
         with tempfile.TemporaryDirectory() as tmp:
             state = "stage: D\nstatus: done\nnext: D\nhead: 0123456789abcdef\npr: 8\nholds: none\n"
             (Path(tmp) / st.STATE_FILE).write_text(state, encoding="utf-8")
@@ -1033,6 +1041,9 @@ class DispatchOneTest(unittest.TestCase):
         self.assertEqual((d.action, d.stage), ("report", "B"))
         self.assertIn("STATE.md names head 0123456789ab, but the worktree is at fedcba987654", d.text)
         self.assertIn("`fleet.py state x --set head=HEAD`", d.text)
+        # A head too short to name the commit the event key records is not taken as a match.
+        d = self.decision("stage: A\nstatus: done\nnext: B\nhead: 0123\nholds: none\n")
+        self.assertEqual((d.action, d.stage), ("report", "B"))
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / st.STATE_FILE).write_text("stage: B\nstatus: done\nnext: C\nhead: 0123456789abcdef\n"
@@ -1043,6 +1054,24 @@ class DispatchOneTest(unittest.TestCase):
                 d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
                                           {"stages": {"x": runs}}, [], {}, {}, False, None, 0.0, [], {"prs": {}})
         self.assertEqual((d.action, d.stage), ("report", "C"))
+
+    def test_a_launch_reviews_the_head_its_event_key_records(self):
+        # Codex on #2050's fix: a manual `launch --stage B` keys the run on the checked-out HEAD; the
+        # goal reviewed STATE.md's (older) head, and the review was later accepted for the new one.
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: " + "a" * 40 + "\n"
+                                                   "holds: none\n", encoding="utf-8")
+            out = io.StringIO()
+            with (mock.patch.object(fleet, "stage_exes", lambda: {"codex": "codex"}),
+                  mock.patch.object(fleet, "handover_worker", lambda path: None), mock.patch("sys.stdout", out)):
+                code = fleet.launch_stage("base", Path(tmp), "x", tmp, "B", "codex", None, None,
+                                          ["stage:B:" + "b" * 12], None, [], dry_run=True)
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("review `git diff origin/master..." + "b" * 12 + "`", out.getvalue())
+        self.assertNotIn("a" * 12, out.getvalue())
 
     def test_an_advance_after_a_gpu_round_keeps_its_handover_readable(self):
         # CodeRabbit on #2050: a pre-PR GPU round D returned to B for a head whose findings exist; the

@@ -103,9 +103,17 @@ def grant_of(entry: dict) -> str:
     return entry.get("since") or entry.get("promoted_at") or "held"
 
 
-def _other_grant(slug: str, h: dict | None, grant: str) -> str:
-    held = f"holds the GPU under grant {grant_of(h)}" if h else "holds no GPU grant"
-    return f"{slug} {held}, not {grant}: left untouched (another grant has a round of its own)"
+def _other_grant(slug: str, h: dict | None, grant: str) -> str | None:
+    """Why a command scoped to `grant` leaves `slug`'s claim alone, or None when `h` holds under it
+    and is not reserved. A reservation (`release --hold-for`) keeps its grant but is a chain's next
+    run, not the round's: a grant-scoped extend would end it, a grant-scoped release free it."""
+    if h is None:
+        return f"{slug} holds no GPU grant, not {grant}: left untouched"
+    if grant_of(h) != grant:
+        return f"{slug} holds the GPU under grant {grant_of(h)}, not {grant}: left untouched (another grant has a round of its own)"
+    if is_reserved(h):
+        return f"{slug} is reserved between runs under grant {grant}: left untouched (the reservation is a chain's next run)"
+    return None
 
 
 def max_minutes(entry: dict) -> int:
@@ -312,7 +320,8 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     `after_grant`: a round that held that grant queues its claim again. Such a requeue never
     renews a holder (GPU_NO_CLAIM, nothing changed): a renewal keeps the holder's grant, so the
     round's own grant would come back already handled, and a replacement grant of the same slug
-    would take the old round's kind and time."""
+    would take the old round's kind and time. Nor does it rewrite a queued claim of the slug that
+    someone else queued after the round released it."""
     if kind not in GPU_KINDS:
         raise ValueError(f"kind must be one of {GPU_KINDS}")
     if minutes <= 0:
@@ -323,12 +332,15 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
         raise ValueError("only a correctness claim can be shareable")
     renewing = next((key for key in ("holder", "co_holder") if (gpu.get(key) or {}).get("slug") == slug), None)
     if renewing and after_grant is not None:
-        h = gpu[renewing]
-        if grant_of(h) == after_grant:
+        why = _other_grant(slug, gpu[renewing], after_grant)
+        if why is None:
             return GPU_NO_CLAIM, (f"{slug} still holds grant {after_grant}: `fleet.py gpu release {slug} --grant "
-                                  f"{after_grant}` first; nothing was queued")
-        return GPU_NO_CLAIM, (f"{slug} holds the GPU under grant {grant_of(h)}, not {after_grant}: a requeue never "
-                              "renews another grant; nothing changed (that grant has a round of its own)")
+                                  f"{after_grant}` first, then queue it again; nothing was queued")
+        return GPU_NO_CLAIM, f"a requeue never renews a holder: {why}; nothing was queued"
+    if after_grant is not None and any(e["slug"] == slug for e in gpu.get("queue", [])):
+        # Someone queued this slug after the round released it: that entry is theirs, kind and
+        # --not-before included, and the requeue's purpose (a queued claim) already holds.
+        return GPU_QUEUED, f"{slug} is already queued: the requeue after grant {after_grant} changed nothing"
     if renewing:
         # A holder's renewal changes its claim NOW: a --not-before cannot defer it, and it must not
         # break a share (the other holder stays on the box).
@@ -437,10 +449,12 @@ def _keep_for(gpu: dict, h: dict, minutes: int, now: datetime, what: str) -> tup
 def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime, grant: str | None = None) -> tuple[int, str]:
     """Mutates gpu. The holder keeps the box `minutes` more from now, with its kind and flags
     (#1920 item 2: chained runs without a gap). Ends a reservation: the box is in use again.
-    `grant`: only the holder under that grant (GPU_NO_CLAIM and nothing changed otherwise)."""
+    `grant`: only the holder under that grant, and not reserved (GPU_NO_CLAIM and nothing changed
+    otherwise)."""
     h = next((h for h in holders(gpu) if h["slug"] == slug), None)
-    if grant is not None and (h is None or grant_of(h) != grant):
-        return GPU_NO_CLAIM, _other_grant(slug, h, grant) + "; nothing extended"
+    why = _other_grant(slug, h, grant) if grant is not None else None
+    if why:
+        return GPU_NO_CLAIM, why + "; nothing extended"
     if h is None:
         return GPU_NO_CLAIM, f"{slug} does not hold the GPU; nothing to extend (`fleet.py gpu claim` it)"
     refusal = _keep_for(gpu, h, minutes, now, "extending")
@@ -463,12 +477,12 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
     and a timing claim still holds other worktrees' builds off. Its next `gpu claim` (or `gpu
     extend`) takes the box straight back; with neither, expire() releases it at the end.
 
-    `grant`: only the holder under that grant; a replacement grant of the same slug, or its queued
-    claim, is left untouched (GPU_NO_CLAIM)."""
+    `grant`: only the holder under that grant, and not reserved; a replacement grant of the same
+    slug, its queued claim, or a reservation is left untouched (GPU_NO_CLAIM)."""
     if grant is not None:
-        h = next((h for h in holders(gpu) if h["slug"] == slug), None)
-        if h is None or grant_of(h) != grant:
-            return GPU_NO_CLAIM, _other_grant(slug, h, grant) + "; nothing was released"
+        why = _other_grant(slug, next((h for h in holders(gpu) if h["slug"] == slug), None), grant)
+        if why:
+            return GPU_NO_CLAIM, why + "; nothing was released"
     if hold_for is not None:
         if not 0 < hold_for <= HOLD_FOR_MAX_MINUTES:
             raise ValueError(f"--hold-for must be 1-{HOLD_FOR_MAX_MINUTES} min: a reservation bridges chained runs")

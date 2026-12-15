@@ -397,8 +397,10 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   run: released, extended or queued by nobody in this round), or too little time left after `gpu
   extend` means run no cell. Every `gpu extend` and `gpu release` of the round carries `--grant
   <grant>` and the requeue `--after-grant <grant>`: each then leaves a replacement grant of the same
-  slug untouched (exit 1), and a requeue never renews a holder. Release the claim at once if
-  it still holds under this grant (held, it keeps other builds and claims off for the whole round,
+  slug untouched (exit 1), and so does a grant-scoped extend or release of a reservation; a requeue
+  never renews a holder (exit 1 names why: still this grant, so release it first, or another grant
+  or a reservation, so queue nothing) nor rewrites a claim someone else queued. Release the claim at
+  once if it still holds under this grant, not reserved, (held, it keeps other builds and claims off for the whole round,
   and a holder's re-claim would renew it under the grant already handled, with no round to follow),
   handle the round's other events, then, as the last step, queue it again
   (without `--wait`, a side claim with its `--for <slug>`, and `--not-before 23:00` when a timing

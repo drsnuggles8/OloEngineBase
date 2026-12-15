@@ -2298,7 +2298,12 @@ def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None) -
             code, message = gpu_command(gpu, args, now, kw)
         except ValueError as err:
             code, message = 1, f"refused: {err}"
-        if me and gpu_ack(gpu, me, now):  # any `gpu` command from the holder's own worktree acknowledges
+        scoped = (args.gpu_cmd in ("release", "extend") and getattr(args, "grant", None)) or \
+            (args.gpu_cmd == "claim" and getattr(args, "after_grant", None))
+        # Any `gpu` command from the holder's own worktree acknowledges, except a GPU round's
+        # grant-scoped one: it speaks for its own grant, and the holder may be a replacement whose
+        # worker has not seen it yet.
+        if me and not scoped and gpu_ack(gpu, me, now):
             out.append(f"acknowledged: {me} holds the GPU")
         for slug, since in holder_slugs(gpu):
             if (slug, since) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
@@ -2703,8 +2708,9 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
                                        engine=st.engine_work(changed))
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         head = None
-        if stage in ("B", "C"):  # the head the run is recorded for (`stage:B:<head>`), as dispatch keys it
-            head = (state_snapshot(worktree)[0] or {}).get("head") or worktree_head(worktree)
+        if stage in ("B", "C"):  # the head the run is recorded for: its own event key (`stage:B:<head>`)
+            head = next((e.split(":", 2)[2] for e in events if e.startswith(f"stage:{stage}:")), None) \
+                or (state_snapshot(worktree)[0] or {}).get("head") or worktree_head(worktree)
         goal = st.goal_text(goals, stage, provider, slug, event_text, head)
         doc = Path(worktree) / st.LOOP_DOC
         goal = st.loop_doc_for(goal, doc.read_text(encoding="utf-8") if doc.is_file() else None,
@@ -3020,7 +3026,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         # (by hand, or a round that did not update STATE.md) would be reviewed under the wrong key,
         # or fixed from findings about another commit.
         actual = worktree_head(rec["path"])
-        if not actual or not actual.startswith(state["head"]):
+        if len(state["head"]) < 12 or not actual.startswith(state["head"]):  # the event key's 12 characters at least
             return st.Decision(slug, "report", decision.stage, decision.events,
                                f"STATE.md names head {state['head'][:12]}, but the worktree is at "
                                f"{actual[:12] or 'an unreadable HEAD'}: not routed to stage {decision.stage}. Write "
