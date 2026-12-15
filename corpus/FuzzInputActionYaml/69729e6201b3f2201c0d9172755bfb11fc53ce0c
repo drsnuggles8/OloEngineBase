@@ -1,0 +1,12 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+        Actions:
+        - Name: {nsted: thi}
+          Bindings:
