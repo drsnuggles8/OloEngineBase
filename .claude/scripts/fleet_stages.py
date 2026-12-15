@@ -149,12 +149,19 @@ NON_CLAUDE_PREAMBLE = (
 )
 
 
-def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event: str | None = None) -> str:
+def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event: str | None = None,
+              head: str | None = None) -> str:
     """The prompt a stage session starts with. Claude gets it as a `/goal` (the evaluator keeps the
-    session going until the stage's exit condition) except stage B, a one-shot `claude -p`."""
+    session going until the stage's exit condition) except stage B, a one-shot `claude -p`. `head`
+    (B and C) is the commit the run is recorded for: B reviews it and C fixes its findings, even if
+    HEAD moves after the launch."""
     if stage not in goals:
         raise ValueError(f"no `## {stage}` goal in {GOALS_FILE}")
     body = goals[stage].replace("{slug}", slug)
+    if "{head}" in body:
+        if not head:
+            raise ValueError(f"a stage {stage} session needs the head it is recorded for")
+        body = body.replace("{head}", head)
     if stage == "D":
         if not event:
             raise ValueError("a stage D session needs its event")
@@ -388,37 +395,46 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     The dispatcher read the grant from a ledger a `gpu release` may have changed since, so the
     session confirms it before any cell runs: `gpu ack` (exit 1: the claim holds nothing), and the
     claim's `gpu status` line, which must carry this grant's own time (`from <grant>`: a claim of
-    the same slug released and granted again is another grant, with its own round) and no WAITING
-    (builds that started before the grant still run). A claim it cannot use is queued again the 2c
-    way by the session itself, not handed to a person; the round's other events are handled either way."""
+    the same slug released and granted again is another grant, with its own round), no reservation
+    and no WAITING (builds that started before the grant still run). Every `gpu extend` and `gpu
+    release` names the grant (`--grant`) and the requeue `--after-grant`, so none of them acts on a
+    replacement grant of the same slug that took over between the round's own commands. A claim it
+    cannot use is queued again the 2c way by the session itself, not handed to a person; the round's
+    other events are handled either way."""
     if not (gpu_grant and holds_gpu):
         return []
     side = f" --for {owner}" if owner and owner != claim else ""
-    line = f"the ack exits 0 and `{claim}`'s status line reads `from {gpu_grant}`"
-    text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{gpu_grant}`). Run `fleet.py gpu ack {claim}` "
+    g = gpu_grant
+    line = f"The ack exits 0 and `{claim}`'s status line reads `from {g}`"
+    release = f"`fleet.py gpu release {claim} --grant {g}`"
+    text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{g}`). Run `fleet.py gpu ack {claim}` "
             f"and then `fleet.py gpu status`, and take exactly one branch. (a) The ack exits 1, or the status does not "
             f"list `{claim}` itself as holding (the box moved on after the dispatcher read it; another claim of this "
             f"worktree does not count): run no cell; queue the claim again. (b) The ack exits 0 and the status lists "
-            f"`{claim}` as holding, but its line does not read `from {gpu_grant}` (the claim was released and granted "
+            f"`{claim}` as holding, but its line does not read `from {g}` (the claim was released and granted "
             f"again after the dispatcher read it): run no cell, and neither release nor queue it again: that grant "
-            f"starts its own round once it is usable. (c) {line[0].upper() + line[1:]}, and the line says WAITING or `gpu status` "
-            f"prints a WARNING that it cannot tell whether builds still run (builds that started before the grant may "
-            f"still run): run no cell; `fleet.py gpu release {claim}` at once, and queue the claim again. (d) "
-            f"{line[0].upper() + line[1:]}, with neither, and less time left than the cells need: "
-            f"`fleet.py gpu extend {claim} --minutes N`. Exit 0: read `fleet.py gpu status` again and take the branch "
-            f"it matches now; (d) a second time runs no cell, `fleet.py gpu release {claim}` at once, and queue the "
-            f"claim again. Exit 4 (refused): run no cell, `fleet.py gpu release {claim}` at once, and queue the claim "
-            f"again. Exit 1 "
-            f"(the claim is already gone): run no cell, queue the claim again. (e) {line[0].upper() + line[1:]}, with "
-            f"neither, and the time the cells need: run the GPU cells STATE.md owes, then `fleet.py gpu release "
-            f"{claim}` at once and write `holds: none`. Handle this round's other events in every branch. Queuing the "
-            f"claim again is the round's last step, the task-loop 2c way: `fleet.py gpu claim {claim}{side} --on pc "
-            f"--kind <the kind `holds:` names> --minutes <N>` without `--wait`, so its grant starts the next round; if "
-            f"it exits 4 (a timing run that no longer fits before 08:00), add `--not-before 23:00`. A claim this round "
-            f"still holds under its own grant and cannot use is released at once, before the round's other work, so it holds no other build or claim off; and never "
-            f"left held to the end, where a re-claim would renew it under a grant already handled and no round would "
-            f"come. After any branch that ran no cell, keep `holds:` and leave the cells "
-            f"owed")
+            f"starts its own round once it is usable. (c) {line}, and the line says `reserved between runs` (a "
+            f"`gpu release --hold-for` kept the box for a chain's next run): run no cell, and release, extend or "
+            f"queue nothing: the reservation is not this round's; say so in STATE.md. (d) {line}, and the line says "
+            f"WAITING or `gpu status` prints a WARNING that it cannot tell whether builds still run (builds that "
+            f"started before the grant may still run): run no cell; {release} at once, and queue the claim again. "
+            f"(e) {line}, with none of these, and less time left than the cells need: "
+            f"`fleet.py gpu extend {claim} --grant {g} --minutes N`. Exit 0: read `fleet.py gpu status` again and "
+            f"take the branch it matches now; (e) a second time runs no cell, {release} at once, and queue the claim "
+            f"again. Exit 4 (refused): run no cell, {release} at once, and queue the claim again. Exit 1 (the claim "
+            f"is gone, or holds under another grant, which the extension left untouched): run no cell, queue the "
+            f"claim again. (f) {line}, with none of these, and the time the cells need: run the GPU cells STATE.md "
+            f"owes, then {release} at once and write `holds: none`. Handle this round's other events in every "
+            f"branch. Queuing the claim again is the round's last step, the task-loop 2c way: `fleet.py gpu claim "
+            f"{claim}{side} --on pc --kind <the kind `holds:` names> --minutes <N> --after-grant {g}` without "
+            f"`--wait`, so its grant starts the next round; if it exits 4 (a timing run that no longer fits before "
+            f"08:00), add `--not-before 23:00`; if it exits 1, the slug holds the box again under another grant, "
+            f"which `--after-grant` leaves untouched: queue nothing, that grant has its own round. Every `gpu "
+            f"extend` and `gpu release` of this round carries `--grant {g}`, so it never touches a replacement "
+            f"grant of the same slug. A claim this round still holds under its own grant and cannot use is released "
+            f"at once, before the round's other work, so it holds no other build or claim off; and never left held "
+            f"to the end, where a re-claim would renew it under a grant already handled and no round would come. "
+            f"After any branch that ran no cell, keep `holds:` and leave the cells owed")
     if return_to and has_pr:
         text += (f". Push what this round committed, if anything, once; update the PR body's matrix rows for the "
                  f"cells that ran; and write STATE.md with `stage: D`, `status: done`, `holds:` as above, the new head "

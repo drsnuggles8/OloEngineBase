@@ -172,7 +172,9 @@ the exclusions are partial).
   at 00:47 UTC (task-loop.md §2c). Never write "GPU timing only at night" for a server run.
   `fleet.py gpu claim <slug> --on pc --kind timing|correctness --minutes MAX
   [--estimate N] [--pid P] [--not-before HH:MM] [--shareable] [--for SLUG] [--wait]`,
-  `gpu release [--hold-for MIN]`, `gpu extend`, `gpu ack`, `gpu status`. It runs from any
+  `gpu release [--hold-for MIN] [--grant G]`, `gpu extend [--grant G]`, `gpu ack`, `gpu status`
+  (`--grant`, and `claim --after-grant`, are for a GPU round: they never touch a replacement grant
+  of the same slug). It runs from any
   directory, a checkout or not. Workers claim for themselves
   ([task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)).
   You read the holder and queue in the tick's `GPU` section, and the `olo-fleet` status line shows

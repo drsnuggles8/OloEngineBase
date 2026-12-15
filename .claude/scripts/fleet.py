@@ -561,7 +561,7 @@ def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
 from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
-    TIMING_START_HOUR, active_window, builds_ahead, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_claim,
+    TIMING_START_HOUR, active_window, builds_ahead, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
     next_timing_start, open_window, owner, parse_time, promote, server_run_message, timing_allowed,
 )
@@ -2263,11 +2263,11 @@ def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str
 def gpu_command(gpu: dict, args, now: datetime, kw: dict) -> tuple[int, str | None]:
     """The one subcommand's change to the GPU state (status and queue change nothing)."""
     if args.gpu_cmd == "claim":
-        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, **kw)
+        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, after_grant=args.after_grant, **kw)
     if args.gpu_cmd == "release":
-        return gpu_release(gpu, args.slug, now, args.hold_for)
+        return gpu_release(gpu, args.slug, now, args.hold_for, grant=args.grant)
     if args.gpu_cmd == "extend":
-        return gpu_extend(gpu, args.slug, args.minutes, now)
+        return gpu_extend(gpu, args.slug, args.minutes, now, grant=args.grant)
     if args.gpu_cmd == "ack":
         if gpu_ack(gpu, args.slug, now):
             return 0, f"acknowledged: {args.slug} holds the GPU"
@@ -2702,7 +2702,10 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
                                        engine=st.engine_work(changed))
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
-        goal = st.goal_text(goals, stage, provider, slug, event_text)
+        head = None
+        if stage in ("B", "C"):  # the head the run is recorded for (`stage:B:<head>`), as dispatch keys it
+            head = (state_snapshot(worktree)[0] or {}).get("head") or worktree_head(worktree)
+        goal = st.goal_text(goals, stage, provider, slug, event_text, head)
         doc = Path(worktree) / st.LOOP_DOC
         goal = st.loop_doc_for(goal, doc.read_text(encoding="utf-8") if doc.is_file() else None,
                                (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix())
@@ -2854,6 +2857,11 @@ def newest_open_reply(repo: str, number: int, since: str | None) -> str | None:
         after = info["endCursor"]
 
 
+def worktree_head(worktree: str) -> str:
+    """The worktree's checked-out commit, read now; "" when git cannot tell."""
+    return ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout.strip()
+
+
 def findings_ready(runs: list[dict], head: str | None) -> bool:
     """The newest stage B run launched for this head (`stage:B:<head>`) has ended and wrote a
     findings file of its own, which finalize_runs copied to FINDINGS.md. Reading the run's own file
@@ -2991,6 +2999,14 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                                                     "open PR for the branch (a view read before the PR opened, or "
                                                     "the PR is closed): not decided; a fresh view decides it, or "
                                                     f"check `gh pr view {state['pr']}`"), 0.0
+        if (state or {}).get("pr") and rec.get("open_pr") and str(state["pr"]) != str(rec["open_pr"]) \
+                and state.get("next") != "done":
+            # A replacement PR opened inside the view's --max-age: deciding on the old PR's checks,
+            # reviews and threads could emit its gate for the branch while the new PR's still run.
+            return st.Decision(slug, "report", text=f"STATE.md names PR #{state['pr']}, but the fleet view shows PR "
+                                                    f"#{rec['open_pr']} for the branch (a view read before a "
+                                                    "replacement PR opened, or a STATE.md not updated for it): not "
+                                                    "decided; a fresh view decides it, or fix STATE.md's `pr:`"), 0.0
     handled = {k for r in runs for k in r.get("events", [])}
     gpu = gpu_claim_view(base, ledger.get("gpu") or empty_gpu(), slug, handled, local_now()) \
         if state and st.holds_gpu_claim(state) else {"gpu_grant": None}
@@ -2999,12 +3015,27 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     decision = st.decide(slug, state, held=held, live=live,
                          findings_ready=ready, pr=pr, newest_review=newest,
                          handled=handled, interrupted=interrupted, newest_reply=reply, **gpu)
+    if decision.action == "advance" or (decision.action == "launch" and decision.stage in ("B", "C")):
+        # B reviews, and C fixes the findings of, the head STATE.md names: a commit made after it
+        # (by hand, or a round that did not update STATE.md) would be reviewed under the wrong key,
+        # or fixed from findings about another commit.
+        actual = worktree_head(rec["path"])
+        if not actual or not actual.startswith(state["head"]):
+            return st.Decision(slug, "report", decision.stage, decision.events,
+                               f"STATE.md names head {state['head'][:12]}, but the worktree is at "
+                               f"{actual[:12] or 'an unreadable HEAD'}: not routed to stage {decision.stage}. Write "
+                               f"STATE.md's `head:` for the commit to review (`fleet.py state {slug} --set head=HEAD`), "
+                               "or check it out"), 0.0
     if decision.action == "advance":
+        # Only `next:` moves: the stage that wrote STATE.md stays named, so its run still reads as
+        # handed over if C is then deferred (a pre-PR GPU round D that returned to B with this head's
+        # findings already written would otherwise read as a D that never wrote STATE.md).
+        values = {"status": "done", "next": "C"} if runs and runs[-1].get("stage") != "B" \
+            else {"stage": "B", "status": "done", "next": "C"}
         if apply:
             path = Path(rec["path"]) / st.STATE_FILE
-            path.write_text(st.set_state(path.read_text(encoding="utf-8"), {"stage": "B", "status": "done", "next": "C"}),
-                            encoding="utf-8", newline="\n")
-        state = {**state, "stage": "B", "status": "done", "next": "C"}
+            path.write_text(st.set_state(path.read_text(encoding="utf-8"), values), encoding="utf-8", newline="\n")
+        state = {**state, **values}
         decision = st.decide(slug, state, held=False, live=False, findings_ready=ready, pr=pr, newest_review=newest,
                              handled=handled, newest_reply=reply, **gpu)
     if decision.action != "launch":
@@ -3070,7 +3101,7 @@ def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: date
         return {"gpu_grant": None, "gpu_claim": queued["slug"] if queued else None,
                 "gpu_pending": "queued" if queued else None}
     view = {"gpu_grant": None, "gpu_claim": holder["slug"]}
-    grant = holder.get("since") or holder.get("promoted_at") or "held"
+    grant = grant_of(holder)
     if f"gpu:{grant}" in handled:
         return {**view, "gpu_grant": grant}
     if is_reserved(holder):
@@ -3353,13 +3384,18 @@ def main() -> int:
                    help="block until the claim holds the box and, for timing, no other worktree's build still runs; "
                         "exit 3 on a timeout: queued after --minutes, or holding after 45 min of builds")
     g.add_argument("--poll", type=float, default=15.0, metavar="SECONDS", help="--wait's poll interval (default 15)")
+    g.add_argument("--after-grant", metavar="GRANT",
+                   help="a requeue by the round that held GRANT (`from <GRANT>` in `gpu status`): never renews a holder "
+                        "of this slug; exit 1 and nothing changed if it holds the box")
     g = gsub.add_parser("release")
     g.add_argument("slug")
+    g.add_argument("--grant", metavar="GRANT", help="only the holder under GRANT; a replacement grant is left untouched (exit 1)")
     g.add_argument("--hold-for", type=int, metavar="MIN",
                    help=f"the next run of a chain starts within MIN (1-{HOLD_FOR_MAX_MINUTES}) min: keep the box reserved, "
                         "idle, so no other worktree builds or claims in the gap")
     g = gsub.add_parser("extend", help="the holder keeps the box N more minutes from now, same kind and flags")
     g.add_argument("slug")
+    g.add_argument("--grant", metavar="GRANT", help="only the holder under GRANT; a replacement grant is left untouched (exit 1)")
     g.add_argument("--minutes", "--max", dest="minutes", type=int, required=True)
     g = gsub.add_parser("ack", help="the holder's worker has seen it holds the box (any `gpu` command from its worktree does too)")
     g.add_argument("slug")

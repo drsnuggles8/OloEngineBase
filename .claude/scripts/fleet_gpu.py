@@ -97,6 +97,17 @@ def is_reserved(entry: dict | None) -> bool:
     return bool(entry and entry.get("reserved_at"))
 
 
+def grant_of(entry: dict) -> str:
+    """A held claim's grant: when it started holding, which `gpu status` prints as `from <grant>`.
+    The same slug released and granted again holds under another grant, with a round of its own."""
+    return entry.get("since") or entry.get("promoted_at") or "held"
+
+
+def _other_grant(slug: str, h: dict | None, grant: str) -> str:
+    held = f"holds the GPU under grant {grant_of(h)}" if h else "holds no GPU grant"
+    return f"{slug} {held}, not {grant}: left untouched (another grant has a round of its own)"
+
+
 def max_minutes(entry: dict) -> int:
     return int(entry["minutes"])
 
@@ -290,12 +301,18 @@ def _refusal(kind_minutes: int, start_at: datetime, window: dict | None, label: 
 
 def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, estimate: int | None = None,
               not_before_at: datetime | None = None, pid: int | None = None, pid_start: str | None = None,
-              shareable: bool = False, for_slug: str | None = None, inferred_for: str | None = None) -> tuple[int, str]:
+              shareable: bool = False, for_slug: str | None = None, inferred_for: str | None = None,
+              after_grant: str | None = None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). `minutes` is the max; `estimate` (<= max) is what
     the queue estimates use. A holder's re-claim sets its time left from now, keeping its start, and
     ends a `release --hold-for` reservation: the next run of a chain. `for_slug` names the worktree
     a side claim belongs to (#1920 item 5); `inferred_for` is the caller's guess from its worktree,
-    applied only to a claim that has no owner yet, so it never replaces an explicit --for."""
+    applied only to a claim that has no owner yet, so it never replaces an explicit --for.
+
+    `after_grant`: a round that held that grant queues its claim again. Such a requeue never
+    renews a holder (GPU_NO_CLAIM, nothing changed): a renewal keeps the holder's grant, so the
+    round's own grant would come back already handled, and a replacement grant of the same slug
+    would take the old round's kind and time."""
     if kind not in GPU_KINDS:
         raise ValueError(f"kind must be one of {GPU_KINDS}")
     if minutes <= 0:
@@ -305,6 +322,13 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     if shareable and kind != "correctness":
         raise ValueError("only a correctness claim can be shareable")
     renewing = next((key for key in ("holder", "co_holder") if (gpu.get(key) or {}).get("slug") == slug), None)
+    if renewing and after_grant is not None:
+        h = gpu[renewing]
+        if grant_of(h) == after_grant:
+            return GPU_NO_CLAIM, (f"{slug} still holds grant {after_grant}: `fleet.py gpu release {slug} --grant "
+                                  f"{after_grant}` first; nothing was queued")
+        return GPU_NO_CLAIM, (f"{slug} holds the GPU under grant {grant_of(h)}, not {after_grant}: a requeue never "
+                              "renews another grant; nothing changed (that grant has a round of its own)")
     if renewing:
         # A holder's renewal changes its claim NOW: a --not-before cannot defer it, and it must not
         # break a share (the other holder stays on the box).
@@ -410,10 +434,13 @@ def _keep_for(gpu: dict, h: dict, minutes: int, now: datetime, what: str) -> tup
     return None
 
 
-def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime) -> tuple[int, str]:
+def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime, grant: str | None = None) -> tuple[int, str]:
     """Mutates gpu. The holder keeps the box `minutes` more from now, with its kind and flags
-    (#1920 item 2: chained runs without a gap). Ends a reservation: the box is in use again."""
+    (#1920 item 2: chained runs without a gap). Ends a reservation: the box is in use again.
+    `grant`: only the holder under that grant (GPU_NO_CLAIM and nothing changed otherwise)."""
     h = next((h for h in holders(gpu) if h["slug"] == slug), None)
+    if grant is not None and (h is None or grant_of(h) != grant):
+        return GPU_NO_CLAIM, _other_grant(slug, h, grant) + "; nothing extended"
     if h is None:
         return GPU_NO_CLAIM, f"{slug} does not hold the GPU; nothing to extend (`fleet.py gpu claim` it)"
     refusal = _keep_for(gpu, h, minutes, now, "extending")
@@ -425,7 +452,8 @@ def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime) -> tuple[int, 
     return GPU_GRANTED, f"extended: {slug} holds the GPU ({h['kind']}) until ~{claim_end(h):%H:%M}"
 
 
-def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None) -> tuple[int, str]:
+def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None,
+                grant: str | None = None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). The holder releasing hands the box to the next
     allowed claim. A slug with no claim is an error (GPU_NO_CLAIM): a typo would otherwise leave the
     real claim held while its worker believes it let the box go (#1890).
@@ -433,7 +461,14 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
     `hold_for` (#1920 item 2): the run is over but the next one in the chain starts within that
     many minutes. The holder keeps the box, idle and marked reserved, until then: the queue waits
     and a timing claim still holds other worktrees' builds off. Its next `gpu claim` (or `gpu
-    extend`) takes the box straight back; with neither, expire() releases it at the end."""
+    extend`) takes the box straight back; with neither, expire() releases it at the end.
+
+    `grant`: only the holder under that grant; a replacement grant of the same slug, or its queued
+    claim, is left untouched (GPU_NO_CLAIM)."""
+    if grant is not None:
+        h = next((h for h in holders(gpu) if h["slug"] == slug), None)
+        if h is None or grant_of(h) != grant:
+            return GPU_NO_CLAIM, _other_grant(slug, h, grant) + "; nothing was released"
     if hold_for is not None:
         if not 0 < hold_for <= HOLD_FOR_MAX_MINUTES:
             raise ValueError(f"--hold-for must be 1-{HOLD_FOR_MAX_MINUTES} min: a reservation bridges chained runs")

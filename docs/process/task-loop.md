@@ -90,7 +90,11 @@ an interrupted D round is not hidden behind its already-handled event; the launc
 mtime and hash, so the previous round's write in the same second does not pass for this one's. A relaunch is `launch <slug> --stage X`; a D
 relaunch passes the original `--event`, and an A relaunch is allowed into the worktree its
 interrupted A left dirty: the new A keeps those edits. Stage B writes no `STATE.md`: it cannot write
-at all, so the dispatcher marks it done when `FINDINGS.md` appears and starts C.
+at all, so the dispatcher marks it done when `FINDINGS.md` appears and starts C. That mark moves
+only `next:` when the newest run was not B (a GPU round D handed back to B for a head whose findings
+exist), so a C deferred for quota does not make that D read as one that never wrote `STATE.md`.
+B reviews, and C fixes the findings of, the head `STATE.md` names (`{head}` in their goals): the
+dispatcher routes neither while the worktree is checked out at another commit, and reports it.
 
 ### Evidence across sessions
 
@@ -122,8 +126,8 @@ The dispatcher launches B after A (never on A's provider: a hand-run `launch --s
 --provider` naming it is refused), C once the B run for the current head has written its findings
 (copied to `FINDINGS.md`; a `next: C` at a head no review wrote findings for, after a GPU round
 committed, starts B for that head first), and one D per **new** event. A worktree whose `STATE.md`
-names a PR the fleet view does not have open (a view read before the PR opened) is reported, not
-decided on that view:
+names a PR the fleet view does not have open (a view read before the PR opened), or another PR
+than the one the view shows for the branch (a replacement PR), is reported, not decided on that view:
 
 - a CodeRabbit review on the PR while threads are open;
 - a CodeRabbit answer that leaves its thread open: it has the last word on an unresolved thread,
@@ -389,7 +393,11 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   it. The goal names the grant, and the claim's status line must read `from <grant>` with no
   `WAITING` (and `gpu status` must not warn that it cannot tell whether builds still run). An ack
   that exits 1, a status that does not list the claim itself as holding, a `WAITING` line or that
-  warning, or too little time left after `gpu extend` means run no cell. Release the claim at once if
+  warning, a line `reserved between runs` (a `gpu release --hold-for` kept the box for a chain's next
+  run: released, extended or queued by nobody in this round), or too little time left after `gpu
+  extend` means run no cell. Every `gpu extend` and `gpu release` of the round carries `--grant
+  <grant>` and the requeue `--after-grant <grant>`: each then leaves a replacement grant of the same
+  slug untouched (exit 1), and a requeue never renews a holder. Release the claim at once if
   it still holds under this grant (held, it keeps other builds and claims off for the whole round,
   and a holder's re-claim would renew it under the grant already handled, with no round to follow),
   handle the round's other events, then, as the last step, queue it again
