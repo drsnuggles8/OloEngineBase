@@ -2301,9 +2301,9 @@ def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None) -
         scoped = (args.gpu_cmd in ("release", "extend") and getattr(args, "grant", None) is not None) or \
             (args.gpu_cmd == "claim" and getattr(args, "after_grant", None) is not None)
         # Any `gpu` command from the holder's own worktree acknowledges, except a GPU round's
-        # grant-scoped one that was refused: the holder it left alone may be a replacement whose
+        # grant-scoped one that was refused (exit 1 or 4): the holder it left alone may be a replacement whose
         # worker has not seen it yet.
-        if me and not (scoped and code == GPU_NO_CLAIM) and gpu_ack(gpu, me, now):
+        if me and not (scoped and code not in (GPU_GRANTED, GPU_QUEUED)) and gpu_ack(gpu, me, now):
             out.append(f"acknowledged: {me} holds the GPU")
         for slug, since in holder_slugs(gpu):
             if (slug, since) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
@@ -2820,7 +2820,15 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
     if not provider:
         print("refused: no provider other than stage A's is installed and under its quota line", file=sys.stderr)
         return 1
-    key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{tree.head[:12]}"])
+    state_head = (state_snapshot(tree.path)[0] or {}).get("head")
+    if args.stage == "C" and not (state_head and findings_ready(runs, state_head)):
+        # C fixes the findings of STATE.md's head: dispatch starts it only once that head's B run wrote
+        # them, and a hand launch is held to the same.
+        print(f"refused: no stage B review of STATE.md's head ({(state_head or 'none')[:12]}) wrote findings: "
+              f"`fleet.py launch {args.slug} --stage B` first", file=sys.stderr)
+        return 1
+    head = state_head if args.stage == "C" else tree.head  # C is keyed on the head its findings reviewed
+    key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{head[:12]}"])
     code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model, args.effort, key,
                         args.event, meters, args.dry_run)
     if code == 0 and args.stage == "A" and not args.dry_run:
@@ -3067,7 +3075,8 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if not apply:
         return decision, 0.0
     grant = gpu.get("gpu_grant")
-    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(base, fdir, slug, gpu.get("gpu_claim"), grant):
+    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(base, fdir, slug, gpu.get("gpu_claim"), grant,
+                                                                             st.held_gpu_kind(state)):
         # Not launched, so the event stays unhandled: the next pass decides on the ledger as it is then.
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
@@ -3078,7 +3087,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     return decision, weight
 
 
-def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant: str) -> bool:
+def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant: str, kind: str | None = None) -> bool:
     """The grant a dispatch pass decided on still holds in the ledger as it is now: the same claim
     (two shareable claims of one worktree promoted together share their grant time) at the same
     grant. The pass reads the ledger once, and a `gpu release` (which promotes the next claim) may
@@ -3089,7 +3098,7 @@ def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant
         gpu = load(fdir / "ledger.json", {}).get("gpu") or empty_gpu()
     now = local_now()
     expire(gpu, now, process_alive)  # in memory only: this check saves nothing
-    view = gpu_claim_view(base, gpu, slug, set(), now)
+    view = gpu_claim_view(base, gpu, slug, set(), now, kind)  # a renewal as another kind keeps the grant
     return (view.get("gpu_claim"), view.get("gpu_grant")) == (claim, grant)
 
 

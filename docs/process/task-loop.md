@@ -89,7 +89,8 @@ writing `STATE.md` (the file unchanged since its launch, or naming another stage
 an interrupted D round is not hidden behind its already-handled event; the launch records the file's
 mtime and hash, so the previous round's write in the same second does not pass for this one's. A relaunch is `launch <slug> --stage X`; a D
 relaunch passes the original `--event`, and an A relaunch is allowed into the worktree its
-interrupted A left dirty: the new A keeps those edits. Stage B writes no `STATE.md`: it cannot write
+interrupted A left dirty: the new A keeps those edits. A hand-launched C is refused until a B run for
+`STATE.md`'s head wrote findings, and is keyed on that head. Stage B writes no `STATE.md`: it cannot write
 at all, so the dispatcher marks it done when `FINDINGS.md` appears and starts C. That mark moves
 only `next:` when the newest run was not B (a GPU round D handed back to B for a head whose findings
 exist), so a C deferred for quota does not make that D read as one that never wrote `STATE.md`.

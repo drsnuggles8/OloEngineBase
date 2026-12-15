@@ -497,6 +497,10 @@ class DispatchTest(unittest.TestCase):
         # The requeue's exit 1 is read by its message: this grant still held is released first.
         self.assertIn(f"if it exits 1, read its message: the slug still holds this grant, then {rel} and queue it "
                       "again; it holds under another grant or is reserved between runs, then queue nothing", tail)
+        # Any scoped command refused for a reservation (a release in (d) too, not only the extension)
+        # ends the GPU part: a requeue would find the grant held once the chain resumes, and release it.
+        self.assertIn("Any `--grant` command that exits 1 because the claim is reserved between runs ends this round's "
+                      "GPU part as (c) does: no cell, nothing queued", tail)
         # Scoped to this round's own grant, and not to a reservation (branch (c)): a release in (b)
         # would drop the replacement grant's claim, one in (c) the chain's reservation.
         self.assertIn("A claim this round still holds under its own grant, not reserved, and cannot use is released at "
@@ -1089,6 +1093,33 @@ class DispatchOneTest(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("FINDINGS.md reviewed commit " + "a" * 40, out.getvalue())
 
+    def test_a_hand_launched_c_needs_findings_for_states_head_and_is_keyed_on_it(self):
+        # Codex on #2050's fix: a manual C keyed on a moved HEAD consumed that head's C event, and one
+        # at a head no review covered (a GPU round's commit) was told FINDINGS.md reviewed it.
+        import argparse
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: D\nstatus: done\nnext: C\nhead: " + "a" * 40 + "\n"
+                                                   "holds: none\n", encoding="utf-8")
+            tree = fleet.ws.Worktree(path=tmp, head="b" * 40, branch="feature/x")
+            calls = []
+            args = argparse.Namespace(slug="x", stage="C", provider=None, model=None, effort=None, event=None,
+                                      dry_run=True, ignore_hold=False)
+            for reviewed, expect in ((False, 1), (True, 0)):
+                with (mock.patch.object(fleet.ws, "list_worktrees", lambda base: [tree]),
+                      mock.patch.object(fleet, "fleet_dir", lambda base: Path(tmp)),
+                      mock.patch.object(fleet, "sessions", lambda: []),
+                      mock.patch.object(fleet, "gather_usage", lambda fdir: []),
+                      mock.patch.object(fleet, "stage_provider", lambda *a: "claude"),
+                      mock.patch.object(fleet, "findings_ready", lambda runs, head: reviewed and head == "a" * 40),
+                      mock.patch.object(fleet, "launch_stage", lambda *a: calls.append(a) or 0),
+                      mock.patch("sys.stderr", io.StringIO()) as err):
+                    self.assertEqual(fleet.launch_stage_locked(args, "base", "o/r"), expect, err.getvalue())
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][8], ["stage:C:" + "a" * 12])  # STATE.md's head, not the checked-out one
+
     def test_an_advance_after_a_gpu_round_keeps_its_handover_readable(self):
         # CodeRabbit on #2050: a pre-PR GPU round D returned to B for a head whose findings exist; the
         # advance wrote `stage: B` over D's handoff, C was deferred, and the next pass read D as a
@@ -1138,6 +1169,20 @@ class GpuClaimViewTest(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(fleet, "live_holder_waits", lambda base, g: waits):
             return fleet.gpu_claim_view("base", gpu, "x", set(handled), self.now, kind)
+
+    def test_the_last_check_before_a_launch_compares_the_kind_too(self):
+        # Codex on #2050's fix: a renewal as another kind keeps the grant time.
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            (fdir / "ledger.json").write_text(json.dumps({"gpu": {"holder": self.holder(kind="correctness"), "queue": []}}),
+                                              encoding="utf-8")
+            with (mock.patch.object(fleet, "live_holder_waits", lambda base, g: ({}, None)),
+                  mock.patch.object(fleet, "local_now", lambda: self.now)):
+                grant = "2026-12-14T23:00:00+01:00"
+                self.assertFalse(fleet.gpu_grant_current("base", fdir, "x", "x-check", grant, "timing"))
+                self.assertTrue(fleet.gpu_grant_current("base", fdir, "x", "x-check", grant, "correctness"))
 
     def test_a_claim_of_another_kind_than_the_hold_is_reported(self):
         # Codex on #2050's fix: a correctness claim someone queued for a timing hold would run the

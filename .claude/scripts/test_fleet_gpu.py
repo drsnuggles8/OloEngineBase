@@ -478,6 +478,19 @@ class ChainedRunsTest(unittest.TestCase):
         self.assertEqual(fleet.gpu_events(prev, gpu), ["gpu-reserved groom: between runs until 23:20"])
 
 
+class WorktreeAckTest(unittest.TestCase):
+    def test_a_worktree_acknowledges_every_promotion_of_its_claims(self):
+        # Codex on #2050's fix: `x-check --for x` and `x`, sharing, both promoted: acknowledging x only
+        # marked the first and printed that x was acknowledged.
+        gpu = {"holder": {"slug": "x-check", "for": "x", "kind": "correctness", "minutes": 30, "shareable": True,
+                          "since": at(12).isoformat(), "promoted_at": at(12).isoformat()},
+               "co_holder": {"slug": "x", "kind": "correctness", "minutes": 30, "shareable": True,
+                             "since": at(12, 3).isoformat(), "promoted_at": at(12, 3).isoformat()}, "queue": []}
+        self.assertTrue(fleet.gpu_ack(gpu, "x", at(12, 4)))
+        self.assertTrue(gpu["holder"].get("acked_at") and gpu["co_holder"].get("acked_at"))
+        self.assertFalse(fleet.gpu_ack(gpu, "x", at(12, 5)), "once")
+
+
 class GrantScopedCommandsTest(unittest.TestCase):
     """CodeRabbit on #2050: a GPU round's `gpu extend`, `gpu release` and requeue act only on the grant
     the round checked. The same slug released and granted again between two of its commands holds
@@ -607,6 +620,15 @@ class GrantScopedCommandsTest(unittest.TestCase):
                 code, _, notes, saved = fleet.gpu_transaction(fdir, args, at(12, 3), {}, "x")
                 self.assertEqual(code, fleet.GPU_GRANTED)
                 self.assertIn("acknowledged: x holds the GPU", notes)
+                (fdir / "ledger.json").write_text(json.dumps({"gpu": gpu}), encoding="utf-8")
+                # A scoped command refused with exit 4 (a timing extension past 08:00) does not acknowledge either.
+                late = {"holder": {"slug": "x", "kind": "timing", "minutes": 10, "since": at(7, 42, day=30).isoformat(),
+                                   "promoted_at": at(7, 42, day=30).isoformat()}, "queue": []}
+                (fdir / "ledger.json").write_text(json.dumps({"gpu": late}), encoding="utf-8")
+                args = mock.Mock(gpu_cmd="extend", slug="x", minutes=20, grant=at(7, 42, day=30).isoformat())
+                code, _, notes, saved = fleet.gpu_transaction(fdir, args, at(7, 44, day=30), {}, "x")
+                self.assertEqual(code, fleet.GPU_REFUSED)
+                self.assertNotIn("acked_at", saved["holder"])
                 (fdir / "ledger.json").write_text(json.dumps({"gpu": gpu}), encoding="utf-8")
                 # Negative control: an unscoped command from the worktree acknowledges, as before.
                 _, _, notes, saved = fleet.gpu_transaction(fdir, mock.Mock(gpu_cmd="status"), at(12, 3), {}, "x")
