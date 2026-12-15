@@ -111,6 +111,17 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   write folds them into one record and deletes the ones it folded. A record that cannot be read
   makes the step that needed it fail, the context says so, and the file is left as it is.
 
+### Known limits: the guard catches mistakes, not deliberate evasion
+
+These shell-obfuscation edge cases are intentionally out of scope for the command parser:
+
+- Double-quote escape edge cases (`\\"` in bash, trailing `\"` in PowerShell paths such as `"C:\dir\"`, and odd PowerShell `` `" `` escapes) can flip quote tracking and hide a following redirect.
+- GNU `env --default-signal` / `--block-signal` / `--ignore-signal` without `=SIG` consumes the next word, skipping the wrapped command.
+- Double-quoted backtick command substitutions (`` "`...`" ``) are not recursively scanned for redirects or wrappers.
+- POSIX noclobber redirects (`>|`) are not parsed as redirect targets by the unresolved-redirect scanner.
+- PowerShell path parameter aliases and shortened prefixes on `Out-File` / `Tee-Object` / `Set-Content` (`-File:`, `-lp`, `-pspath`) are not recognised by the unresolved-redirect scanner.
+- Windows PowerShell slash-prefixed options (`/e`, `/EncodedCommand`) are not parsed as PowerShell flags.
+
 ## Changing it
 
 - **Put a rule change in the mod.** It goes in the mod's exported function (`guardCommand`,

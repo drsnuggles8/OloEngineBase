@@ -1419,6 +1419,278 @@ test('NEVER SPLIT: review-2045d findings fail closed and legitimate single runs 
   await assertAttributable('r2045d-7i-bash-single-wrapped', "bash -c 'ctest -C Debug -R A' > a.log 2>&1", [['test', 'a.log']])
 })
 
+test('NEVER SPLIT: review-2045e findings 1-6 (realistic agent commands)', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const buildPass = '[build-lock] released (pid=1)\n'
+
+  const assertUnattributable = async (id: string, command: string, logName = 'run.log') => {
+    const { top, deps } = setup({ respond: codeChanged })
+    writeFileSync(join(top, logName), ctestPass)
+    await preToolUse({ ...bash(top, command), tool_use_id: id }, deps)
+    writeFileSync(join(top, logName), ctestPass)
+    const runs = ledgerRuns(deps)
+    assert.ok(runs.length >= 1, `${id}: expected at least one recorded run`)
+    for (const r of runs) {
+      assert.equal(r.logPath, null, `${id}: expected logPath=null for ${r.kind}`)
+      assert.equal(r.captured?.state, 'unknown', `${id}: expected unknown state for ${r.kind}`)
+      assert.match(r.captured?.detail ?? '', /own log/, `${id}: expected UNATTRIBUTABLE_SAME_LOG detail`)
+    }
+    const refused = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+    assert.match(refused ?? '', /no recorded build or test run has a known outcome/, `${id}: PR gate must refuse`)
+  }
+
+  const assertAttributable = async (id: string, command: string, expectedLogs: Array<['build' | 'test', string]>) => {
+    const { top, deps } = setup({ respond: codeChanged })
+    await preToolUse({ ...bash(top, command), tool_use_id: id }, deps)
+    assert.deepEqual(
+      ledgerRuns(deps).map(r => [r.kind, r.logPath, r.captured]),
+      expectedLogs.map(([kind, rel]) => [kind, abs(top, rel), null]),
+      `${id}: expected attributable run(s)`,
+    )
+    for (const [kind, rel] of expectedLogs) {
+      writeFileSync(join(top, rel), kind === 'build' ? buildPass : ctestPass)
+    }
+    assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)), undefined, `${id}: PR gate must allow`)
+  }
+
+  // Finding 1: tee / Tee-Object followed by a display filter stays attributable; downstream redirects/sinks still fail closed.
+  await assertAttributable('r2045e-1a-tee-tail', 'ctest --test-dir build --output-on-failure 2>&1 | tee test.log | tail -n 50', [['test', 'test.log']])
+  await assertAttributable('r2045e-1b-tee-object-select', 'cmake --build build --config Debug 2>&1 | Tee-Object -FilePath build.log | Select-Object -Last 40', [['build', 'build.log']])
+  await assertUnattributable('r2045e-1c-tee-downstream-redir', 'ctest --test-dir build --output-on-failure 2>&1 | tee test.log | tail -n 50 > run.log')
+  await assertUnattributable('r2045e-1d-tee-downstream-tee', 'ctest --test-dir build --output-on-failure 2>&1 | tee test.log | tee run.log')
+  await assertUnattributable('r2045e-1e-outfile-downstream', 'ctest --test-dir build --output-on-failure 2>&1 | Out-File -FilePath run.log | Select-Object -Last 10')
+
+  // Finding 2: read-only mentions of $PWD / $env:TEMP / %TEMP% / ~ stay attributable; assignments still fail closed.
+  await assertAttributable('r2045e-2a-pwd-readonly', 'ctest --test-dir "$PWD/build" --output-on-failure > "$PWD/test.log" 2>&1', [['test', 'test.log']])
+  const withEnv = async (overrides: Record<string, string>, fn: () => Promise<void>) => {
+    const saved = Object.fromEntries(Object.keys(overrides).map(k => [k, process.env[k]]))
+    try {
+      Object.assign(process.env, overrides)
+      await fn()
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) {
+          delete process.env[k]
+        } else {
+          process.env[k] = v
+        }
+      }
+    }
+  }
+  {
+    const { top: topTemp, deps: depsTemp } = setup({ respond: codeChanged })
+    mkdirSync(join(topTemp, 'olo-logs'), { recursive: true })
+    await withEnv({ TEMP: topTemp }, async () => {
+      await preToolUse(
+        { ...bash(topTemp, 'New-Item -ItemType Directory -Force $env:TEMP\\olo-logs | Out-Null; ctest --test-dir build --output-on-failure > $env:TEMP\\olo-logs\\test.log 2>&1'), tool_use_id: 'r2045e-2b-temp-readonly' },
+        depsTemp,
+      )
+    })
+    assert.deepEqual(
+      ledgerRuns(depsTemp).map(r => [r.kind, r.logPath, r.captured]),
+      [['test', abs(topTemp, 'olo-logs/test.log'), null]],
+    )
+    writeFileSync(join(topTemp, 'olo-logs', 'test.log'), ctestPass)
+    assert.equal(denial(await preToolUse(bash(topTemp, 'gh pr create --title t --body "Tests pass."'), depsTemp)), undefined)
+  }
+  {
+    // %TEMP% read-only mention stays attributable.
+    const { top: topCmdTemp, deps: depsCmdTemp } = setup({ respond: codeChanged })
+    mkdirSync(join(topCmdTemp, 'olo-logs'), { recursive: true })
+    await withEnv({ TEMP: topCmdTemp }, async () => {
+      await preToolUse(
+        { ...bash(topCmdTemp, 'if not exist %TEMP%\\olo-logs mkdir %TEMP%\\olo-logs && ctest --test-dir build --output-on-failure > %TEMP%\\olo-logs\\test.log 2>&1'), tool_use_id: 'r2045e-2c-cmd-temp-readonly' },
+        depsCmdTemp,
+      )
+    })
+    assert.deepEqual(
+      ledgerRuns(depsCmdTemp).map(r => [r.kind, r.logPath, r.captured]),
+      [['test', abs(topCmdTemp, 'olo-logs/test.log'), null]],
+    )
+  }
+  {
+    // ~ log target with "-R Home" filter stays attributable, while HOME=/other assignment fails closed.
+    const { top: topHome, deps: depsHome } = setup({ respond: codeChanged })
+    await withEnv({ HOME: topHome, USERPROFILE: topHome }, async () => {
+      await preToolUse({ ...bash(topHome, 'ctest --test-dir build -R Home > ~/test.log 2>&1'), tool_use_id: 'r2045e-2d-tilde-home-word' }, depsHome)
+    })
+    const homeRuns = ledgerRuns(depsHome)
+    assert.equal(homeRuns.length, 1)
+    assert.equal(homeRuns[0]?.logPath, abs(topHome, 'test.log'), 'r2045e-2d: ~/test.log with -R Home must stay attributable')
+    assert.equal(homeRuns[0]?.captured, null)
+    writeFileSync(join(topHome, 'test.log'), ctestPass)
+    assert.equal(denial(await preToolUse(bash(topHome, 'gh pr create --title t --body "Tests pass."'), depsHome)), undefined)
+
+    const { top: topHomeMut, deps: depsHomeMut } = setup({ respond: codeChanged })
+    await withEnv({ HOME: topHomeMut, USERPROFILE: topHomeMut }, async () => {
+      await preToolUse({ ...bash(topHomeMut, 'HOME=/other ctest --test-dir build -R Home > ~/test.log 2>&1'), tool_use_id: 'r2045e-2e-tilde-home-mut' }, depsHomeMut)
+    })
+    assert.deepEqual(ledgerRuns(depsHomeMut).map(r => [r.logPath, r.captured?.state]), [[null, 'unknown']])
+
+    // A harmless wrapped command earlier in the call must not short-circuit a later env-var assignment.
+    const { top: topLateMut, deps: depsLateMut } = setup({ respond: codeChanged })
+    await withEnv({ HOME: topLateMut, USERPROFILE: topLateMut }, async () => {
+      await preToolUse({ ...bash(topLateMut, "bash -c 'echo prep'; HOME=/other ctest --test-dir build -R Home > ~/test.log 2>&1"), tool_use_id: 'r2045e-2f-wrapped-then-mut' }, depsLateMut)
+    })
+    assert.deepEqual(ledgerRuns(depsLateMut).map(r => [r.logPath, r.captured?.state]), [[null, 'unknown']])
+  }
+
+  // Finding 3: Tee-Object / Out-File with no-space >$null / 2>$null stays attributable; >$p still fails closed.
+  await assertAttributable('r2045e-3a-tee-nospace-null', 'ctest --test-dir build --output-on-failure 2>&1 | Tee-Object -FilePath test.log >$null', [['test', 'test.log']])
+  await assertAttributable('r2045e-3b-outfile-nospace-2null', 'ctest --test-dir build --output-on-failure 2>&1 | Out-File -FilePath test.log 2>$null', [['test', 'test.log']])
+  await assertUnattributable('r2045e-3c-tee-nospace-var', 'ctest --test-dir build --output-on-failure > run.log 2>&1; echo fake | Tee-Object -FilePath other.log >$p')
+
+  // Finding 4: env -u<VAR> where VAR contains S stays attributable.
+  await assertAttributable('r2045e-4-env-u-with-s', 'env -uSOURCE_DATE_EPOCH ctest --test-dir build --output-on-failure > test.log 2>&1', [['test', 'test.log']])
+
+  // Finding 5: grouped commands (...) > log and & { ... } > log with more than one statement inside are unattributable.
+  await assertUnattributable('r2045e-5a-subshell-group', '(cmake --build build && ctest --test-dir build --output-on-failure ) > run.log 2>&1')
+  await assertUnattributable('r2045e-5b-pwsh-scriptblock', '& { cmake --build build; ctest --test-dir build --output-on-failure } > run.log 2>&1')
+  await assertUnattributable('r2045e-5c-subshell-tee', '(cmake --build build; ctest --test-dir build --output-on-failure) 2>&1 | tee run.log')
+
+  // Finding 6: cmd `if exist X cd X && ...` is a dir change (unattributable); `if not exist logs mkdir logs` is not.
+  await assertUnattributable('r2045e-6a-cmd-if-exist-cd', 'if exist build cd build && ctest --output-on-failure > test.log 2>&1', 'test.log')
+  await assertUnattributable('r2045e-6b-cmd-if-not-defined-cd', 'if not defined SKIP cd build && ctest --output-on-failure > test.log 2>&1', 'test.log')
+  await assertUnattributable('r2045e-6c-cmd-if-eq-cd', 'if /i "a"=="a" cd build && ctest --output-on-failure > test.log 2>&1', 'test.log')
+  await assertUnattributable('r2045e-6d-cmd-if-equ-cd', 'if 1 equ 1 pushd build && ctest --output-on-failure > test.log 2>&1', 'test.log')
+  await assertAttributable('r2045e-6e-cmd-if-mkdir', 'if not exist logs mkdir logs && ctest --test-dir build --output-on-failure > test.log 2>&1', [['test', 'test.log']])
+})
+
+test('everyday agent commands stay attributable (regression suite)', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const buildPass = '[build-lock] released (pid=1)\n'
+  const savedTemp = process.env.TEMP
+  const savedHome = process.env.HOME
+  const savedUserProfile = process.env.USERPROFILE
+  try {
+    const cases: Array<{ id: string; command: (top: string) => string; logs: Array<['build' | 'test', string]> }> = [
+      {
+        id: 'everyday-01-ctest-redir',
+        command: () => 'ctest --test-dir build-cached -C Debug --output-on-failure > test.log 2>&1',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-02-gtest-tee',
+        command: () => 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Scene.* 2>&1 | tee test.log',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-03-ctest-tee-tail',
+        command: () => 'ctest --test-dir build-cached -C Debug --output-on-failure 2>&1 | tee test.log | tail -n 50',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-04-build-lock-tee-select',
+        command: () => 'pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command "cmake --build build-cached --target OloEngine-Tests --config Debug --parallel 6" 2>&1 | Tee-Object -FilePath build.log | Select-Object -Last 40',
+        logs: [['build', 'build.log']],
+      },
+      {
+        id: 'everyday-05-tee-object-null',
+        command: () => 'ctest --test-dir build-cached -C Debug --output-on-failure 2>&1 | Tee-Object -FilePath test.log >$null',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-06-outfile-2null',
+        command: () => 'ctest --test-dir build-cached -C Debug --output-on-failure 2>&1 | Out-File -FilePath test.log 2>$null',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-07-env-temp-mkdir-and-log',
+        command: () => 'New-Item -ItemType Directory -Force $env:TEMP\\olo-logs | Out-Null; ctest --test-dir build-cached -C Debug --output-on-failure > $env:TEMP\\olo-logs\\test.log 2>&1',
+        logs: [['test', 'olo-logs/test.log']],
+      },
+      {
+        id: 'everyday-08-pwd-dir-and-log',
+        command: () => 'ctest --test-dir "$PWD/build-cached" -C Debug --output-on-failure > "$PWD/test.log" 2>&1',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-09-build-then-test-distinct-logs',
+        command: () => 'pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command "cmake --build build-cached --target OloEngine-Tests --config Debug --parallel 6" > build.log 2>&1 && build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Core.* > test.log 2>&1',
+        logs: [['build', 'build.log'], ['test', 'test.log']],
+      },
+      {
+        id: 'everyday-10-pwsh-noprofile-command-outer-log',
+        command: () => 'pwsh -NoProfile -Command "ctest --test-dir build-cached -C Debug --output-on-failure" > test.log 2>&1',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-11-pwsh-noprofile-command-inner-tee-select',
+        command: () => 'pwsh -NoProfile -Command "ctest --test-dir build-cached -C Debug --output-on-failure 2>&1 | Tee-Object -FilePath test.log | Select-Object -Last 30"',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-12-env-unset-source-date-epoch',
+        command: () => 'env -uSOURCE_DATE_EPOCH ctest --test-dir build-cached -C Debug --output-on-failure > test.log 2>&1',
+        logs: [['test', 'test.log']],
+      },
+      {
+        id: 'everyday-13-cmd-temp-log',
+        command: () => 'if not exist %TEMP%\\olo-logs mkdir %TEMP%\\olo-logs && ctest --test-dir build-cached -C Debug --output-on-failure > %TEMP%\\olo-logs\\test.log 2>&1',
+        logs: [['test', 'olo-logs/test.log']],
+      },
+      {
+        id: 'everyday-14-tilde-home-filter',
+        command: () => 'ctest --test-dir build-cached -C Debug -R Home > ~/test.log 2>&1',
+        logs: [['test', 'test.log']],
+      },
+    ]
+
+    for (const c of cases) {
+      // Create the temp worktree before overriding TEMP/HOME/USERPROFILE so os.tmpdir() does not nest.
+      const { top, deps } = setup({ respond: codeChanged })
+      mkdirSync(join(top, 'olo-logs'), { recursive: true })
+      try {
+        process.env.TEMP = top
+        process.env.HOME = top
+        process.env.USERPROFILE = top
+        await preToolUse({ ...bash(top, c.command(top)), tool_use_id: c.id }, deps)
+      } finally {
+        if (savedTemp === undefined) {
+          delete process.env.TEMP
+        } else {
+          process.env.TEMP = savedTemp
+        }
+        if (savedHome === undefined) {
+          delete process.env.HOME
+        } else {
+          process.env.HOME = savedHome
+        }
+        if (savedUserProfile === undefined) {
+          delete process.env.USERPROFILE
+        } else {
+          process.env.USERPROFILE = savedUserProfile
+        }
+      }
+      const runs = ledgerRuns(deps)
+      assert.equal(runs.length, c.logs.length, `${c.id}: expected ${c.logs.length} run(s)`)
+      for (const [idx, [kind, rel]] of c.logs.entries()) {
+        assert.equal(runs[idx]?.kind, kind, `${c.id}[${idx}]: kind`)
+        assert.equal(runs[idx]?.captured, null, `${c.id}[${idx}]: must remain attributable (captured === null)`)
+        assert.equal(runs[idx]?.logPath, abs(top, rel), `${c.id}[${idx}]: logPath`)
+        writeFileSync(join(top, rel), kind === 'build' ? buildPass : ctestPass)
+      }
+      assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)), undefined, `${c.id}: PR gate must allow`)
+    }
+  } finally {
+    if (savedTemp === undefined) {
+      delete process.env.TEMP
+    } else {
+      process.env.TEMP = savedTemp
+    }
+    if (savedHome === undefined) {
+      delete process.env.HOME
+    } else {
+      process.env.HOME = savedHome
+    }
+    if (savedUserProfile === undefined) {
+      delete process.env.USERPROFILE
+    } else {
+      process.env.USERPROFILE = savedUserProfile
+    }
+  }
+})
+
 test('a failed ledger write for mixed runs leaves no attributable entries behind', async () => {
   const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
   const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - Suite.B (Failed)\n'
