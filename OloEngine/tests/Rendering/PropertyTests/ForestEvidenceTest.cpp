@@ -946,6 +946,89 @@ namespace OloEngine::Tests
                 std::this_thread::yield();
             }
         }
+
+        enum class ShadowSurvivorCountStatus : u8
+        {
+            Ok,
+            DispatchFailed,
+            ReadbackFailed,
+        };
+
+        struct ShadowSurvivorCountResult
+        {
+            ShadowSurvivorCountStatus Status = ShadowSurvivorCountStatus::DispatchFailed;
+            std::optional<u32> Count;
+        };
+
+        template<typename DispatchFn, typename ReadbackFn>
+        ShadowSurvivorCountResult MeasureShadowSurvivors(DispatchFn&& dispatch, ReadbackFn&& readback)
+        {
+            if (!dispatch())
+            {
+                ADD_FAILURE() << "DispatchShadowViewCulling failed";
+                return { .Status = ShadowSurvivorCountStatus::DispatchFailed, .Count = std::nullopt };
+            }
+            FoliageGPUCuller::Readback result{};
+            if (!readback(result))
+            {
+                ADD_FAILURE() << "ReadbackCull failed for shadow view";
+                return { .Status = ShadowSurvivorCountStatus::ReadbackFailed, .Count = std::nullopt };
+            }
+            return { .Status = ShadowSurvivorCountStatus::Ok, .Count = result.Submitted };
+        }
+
+        ShadowSurvivorCountResult CountShadowSurvivors(FoliageRenderer& renderer, u32 layerIndex,
+                                                       const glm::mat4& shadowVP, const glm::vec3& viewPos,
+                                                       const std::function<void(const std::function<void()>&)>& runInFrame)
+        {
+            const auto shadowInputs = renderer.MakeCullInputs(shadowVP, viewPos);
+            return MeasureShadowSurvivors(
+                [&]()
+                {
+                    bool dispatched = false;
+                    runInFrame([&]()
+                               {
+                                   renderer.ResetShadowViewCulling();
+                                   dispatched = renderer.DispatchShadowViewCulling(0u, shadowInputs); });
+                    return dispatched;
+                },
+                [&](FoliageGPUCuller::Readback& readback)
+                {
+                    return renderer.ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Shadow, readback);
+                });
+        }
+
+        template<typename PendingCountFn, typename ProcessFn>
+        bool PumpPendingLoadsToCompletion(PendingCountFn&& pendingCount, ProcessFn&& processCompleted,
+                                          std::chrono::steady_clock::duration timeout = std::chrono::seconds(10))
+        {
+            const auto deadline = std::chrono::steady_clock::now() + timeout;
+            while (pendingCount() > 0u)
+            {
+                processCompleted();
+                if (pendingCount() == 0u)
+                    return true;
+                if (std::chrono::steady_clock::now() >= deadline)
+                    return false;
+                std::this_thread::yield();
+            }
+            return true;
+        }
+
+        bool PumpStreamerLoadsToCompletion(TerrainStreamer& streamer,
+                                           const std::function<void(const std::function<void()>&)>& runInFrame,
+                                           std::chrono::steady_clock::duration timeout = std::chrono::seconds(10))
+        {
+            return PumpPendingLoadsToCompletion(
+                [&]()
+                { return streamer.GetLoadingTileCount(); },
+                [&]()
+                {
+                    runInFrame([&]()
+                               { streamer.ProcessCompletedLoads(); });
+                },
+                timeout);
+        }
     } // namespace
 
     TEST_F(ForestContract, ReadTextureAlphaDistinguishesReadbackFailureFromZeroAlpha)
@@ -974,6 +1057,110 @@ namespace OloEngine::Tests
         EXPECT_EQ(*alpha, 0u);
     }
 
+    TEST_F(ForestContract, MeasureShadowSurvivorsReportsDispatchAndReadbackFailuresSeparately)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        bool readbackCalled = false;
+        ShadowSurvivorCountResult dispatchFailure;
+        EXPECT_NONFATAL_FAILURE(
+            dispatchFailure = MeasureShadowSurvivors(
+                []()
+                { return false; },
+                [&](FoliageGPUCuller::Readback&)
+                {
+                    readbackCalled = true;
+                    return true;
+                }),
+            "DispatchShadowViewCulling failed");
+        EXPECT_FALSE(readbackCalled);
+        EXPECT_EQ(dispatchFailure.Status, ShadowSurvivorCountStatus::DispatchFailed);
+        EXPECT_FALSE(dispatchFailure.Count.has_value());
+
+        ShadowSurvivorCountResult readbackFailure;
+        EXPECT_NONFATAL_FAILURE(
+            readbackFailure = MeasureShadowSurvivors(
+                []()
+                { return true; },
+                [](FoliageGPUCuller::Readback&)
+                { return false; }),
+            "ReadbackCull failed");
+        EXPECT_EQ(readbackFailure.Status, ShadowSurvivorCountStatus::ReadbackFailed);
+        EXPECT_FALSE(readbackFailure.Count.has_value());
+
+        const auto measuredZero = MeasureShadowSurvivors(
+            []()
+            { return true; },
+            [](FoliageGPUCuller::Readback& out)
+            {
+                out.Submitted = 0u;
+                return true;
+            });
+        EXPECT_EQ(measuredZero.Status, ShadowSurvivorCountStatus::Ok);
+        ASSERT_TRUE(measuredZero.Count.has_value());
+        EXPECT_EQ(*measuredZero.Count, 0u);
+
+        const auto measuredPositive = MeasureShadowSurvivors(
+            []()
+            { return true; },
+            [](FoliageGPUCuller::Readback& out)
+            {
+                out.Submitted = 37u;
+                return true;
+            });
+        EXPECT_EQ(measuredPositive.Status, ShadowSurvivorCountStatus::Ok);
+        ASSERT_TRUE(measuredPositive.Count.has_value());
+        EXPECT_EQ(*measuredPositive.Count, 37u);
+
+        // Real FoliageRenderer paths: dispatch failure on an empty renderer, readback failure on an
+        // inactive layer, and a valid measured zero when the shadow frustum misses the forest.
+        const auto runInFrame = [&](const auto& fn)
+        { RunInFrame(fn); };
+        const glm::mat4 onTerrainShadowVP =
+            glm::ortho(-200.0f, 200.0f, -200.0f, 200.0f, -2000.0f, 2000.0f) *
+            glm::lookAt(glm::vec3(64.0f, 1500.0f, 64.0f), glm::vec3(64.0f, 750.0f, 64.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+        auto emptyRenderer = Ref<FoliageRenderer>::Create();
+        ShadowSurvivorCountResult realDispatchFailure;
+        EXPECT_NONFATAL_FAILURE(
+            realDispatchFailure =
+                CountShadowSurvivors(*emptyRenderer, 0u, onTerrainShadowVP, glm::vec3(64.0f, 750.0f, 64.0f), runInFrame),
+            "DispatchShadowViewCulling failed");
+        EXPECT_EQ(realDispatchFailure.Status, ShadowSurvivorCountStatus::DispatchFailed);
+        EXPECT_FALSE(realDispatchFailure.Count.has_value());
+
+        auto centre = MakeContractRecipeTerrain(TempDir("shadow-survivor-status"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies(0.04f));
+        layers[0].ViewDistance = 120.0f;
+        layers[0].FadeStartDistance = 95.0f;
+        layers[0].CastShadows = true;
+
+        auto renderer = Ref<FoliageRenderer>::Create();
+        RunInFrame([&]()
+                   { ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, nullptr, dimensions.x, dimensions.y,
+                                                          dimensions.z, nullptr, true)); });
+
+        ShadowSurvivorCountResult realReadbackFailure;
+        EXPECT_NONFATAL_FAILURE(
+            realReadbackFailure =
+                CountShadowSurvivors(*renderer, 1u, onTerrainShadowVP, glm::vec3(64.0f, 750.0f, 64.0f), runInFrame),
+            "ReadbackCull failed");
+        EXPECT_EQ(realReadbackFailure.Status, ShadowSurvivorCountStatus::ReadbackFailed);
+        EXPECT_FALSE(realReadbackFailure.Count.has_value());
+
+        const glm::mat4 offTerrainShadowVP =
+            glm::ortho(-50.0f, 50.0f, -50.0f, 50.0f, -200.0f, 200.0f) *
+            glm::lookAt(glm::vec3(10000.0f, 1500.0f, 10000.0f), glm::vec3(10000.0f, 750.0f, 10000.0f),
+                        glm::vec3(0.0f, 0.0f, -1.0f));
+        const auto realZero =
+            CountShadowSurvivors(*renderer, 0u, offTerrainShadowVP, glm::vec3(10000.0f, 750.0f, 10000.0f), runInFrame);
+        EXPECT_EQ(realZero.Status, ShadowSurvivorCountStatus::Ok);
+        ASSERT_TRUE(realZero.Count.has_value());
+        EXPECT_EQ(*realZero.Count, 0u);
+    }
+
     TEST_F(ForestContract, CasterDistancePublishesWithGenerationAndRetainsOldRangeOnFailure)
     {
         OLO_ENSURE_GPU_OR_SKIP();
@@ -989,23 +1176,14 @@ namespace OloEngine::Tests
         layers[0].CastShadows = true;
 
         auto renderer = Ref<FoliageRenderer>::Create();
-        const auto countShadowSurvivors = [&]() -> u32
+        const auto countShadowSurvivors = [&]() -> ShadowSurvivorCountResult
         {
             const glm::mat4 shadowVP = glm::ortho(-200.0f, 200.0f, -200.0f, 200.0f, -2000.0f, 2000.0f) *
                                        glm::lookAt(glm::vec3(64.0f, 1500.0f, 64.0f), glm::vec3(64.0f, 750.0f, 64.0f),
                                                    glm::vec3(0.0f, 0.0f, -1.0f));
-            const auto shadowInputs = renderer->MakeCullInputs(shadowVP, glm::vec3(64.0f, 750.0f, 64.0f));
-            bool dispatched = false;
-            RunInFrame([&]()
-                       {
-                           renderer->ResetShadowViewCulling();
-                           dispatched = renderer->DispatchShadowViewCulling(0u, shadowInputs); });
-            if (!dispatched)
-                return 0u;
-            FoliageGPUCuller::Readback readback{};
-            if (!renderer->ReadbackCull(0u, FoliageGPUCuller::ViewSlot::Shadow, readback))
-                return 0u;
-            return readback.Submitted;
+            return CountShadowSurvivors(*renderer, 0u, shadowVP, glm::vec3(64.0f, 750.0f, 64.0f),
+                                        [&](const auto& fn)
+                                        { RunInFrame(fn); });
         };
 
         RunInFrame([&]()
@@ -1013,8 +1191,10 @@ namespace OloEngine::Tests
                                                           dimensions.z, nullptr, true)); });
         const u64 published = renderer->GetPublishedRebuildSerial();
         const u64 initialShadowRev = renderer->GetShadowRevision();
-        const u32 wideCasters = countShadowSurvivors();
-        ASSERT_GT(wideCasters, 0u);
+        const auto wideCasters = countShadowSurvivors();
+        ASSERT_EQ(wideCasters.Status, ShadowSurvivorCountStatus::Ok);
+        ASSERT_TRUE(wideCasters.Count.has_value());
+        ASSERT_GT(*wideCasters.Count, 0u);
 
         ASSERT_TRUE(centre->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 16.0f }));
         renderer->RefuseForestLayerForTesting(0);
@@ -1029,14 +1209,24 @@ namespace OloEngine::Tests
                        ASSERT_TRUE(request());
                        ASSERT_TRUE(renderer->IsRebuilding()); });
         EXPECT_EQ(renderer->GetShadowRevision(), initialShadowRev);
-        EXPECT_EQ(countShadowSurvivors(), wideCasters);
+        {
+            const auto duringRebuild = countShadowSurvivors();
+            ASSERT_EQ(duringRebuild.Status, ShadowSurvivorCountStatus::Ok);
+            ASSERT_TRUE(duringRebuild.Count.has_value());
+            EXPECT_EQ(*duringRebuild.Count, *wideCasters.Count);
+        }
 
         PumpRebuildToCompletion(*renderer, [&](const auto& fn)
                                 { RunInFrame(fn); });
         ASSERT_FALSE(renderer->IsRebuilding());
         EXPECT_EQ(renderer->GetPublishedRebuildSerial(), published);
         EXPECT_EQ(renderer->GetShadowRevision(), initialShadowRev);
-        EXPECT_EQ(countShadowSurvivors(), wideCasters);
+        {
+            const auto afterFailure = countShadowSurvivors();
+            ASSERT_EQ(afterFailure.Status, ShadowSurvivorCountStatus::Ok);
+            ASSERT_TRUE(afterFailure.Count.has_value());
+            EXPECT_EQ(*afterFailure.Count, *wideCasters.Count);
+        }
 
         RunInFrame([&]()
                    {
@@ -1048,9 +1238,11 @@ namespace OloEngine::Tests
         ASSERT_FALSE(renderer->IsRebuilding());
         EXPECT_GT(renderer->GetPublishedRebuildSerial(), published);
         EXPECT_NE(renderer->GetShadowRevision(), initialShadowRev);
-        const u32 narrowCasters = countShadowSurvivors();
-        EXPECT_GT(narrowCasters, 0u);
-        EXPECT_LT(narrowCasters, wideCasters);
+        const auto narrowCasters = countShadowSurvivors();
+        ASSERT_EQ(narrowCasters.Status, ShadowSurvivorCountStatus::Ok);
+        ASSERT_TRUE(narrowCasters.Count.has_value());
+        EXPECT_GT(*narrowCasters.Count, 0u);
+        EXPECT_LT(*narrowCasters.Count, *wideCasters.Count);
     }
 
     TEST_F(ForestContract, FailedWarmForestMaskRemovalInvalidatesRequestedSourceForRetry)
@@ -1260,12 +1452,11 @@ namespace OloEngine::Tests
         streamerConfig.TileDirectory = FString(TempDir("canopy-horizon-history").string());
         auto streamer = Ref<TerrainStreamer>::Create();
         streamer->Initialize(streamerConfig);
-        streamer->Update(glm::vec3(64.0f, 0.0f, 64.0f), 1u);
-        const auto streamDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (streamer->GetLoadingTileCount() > 0u && std::chrono::steady_clock::now() < streamDeadline)
-            std::this_thread::yield();
         RunInFrame([&]()
-                   { streamer->ProcessCompletedLoads(); });
+                   { streamer->Update(glm::vec3(64.0f, 0.0f, 64.0f), 1u); });
+        ASSERT_TRUE(PumpStreamerLoadsToCompletion(*streamer, [&](const auto& fn)
+                                                  { RunInFrame(fn); }))
+            << "TerrainStreamer still had " << streamer->GetLoadingTileCount() << " pending tile loads after deadline";
         TArray<Ref<TerrainTile>> readyTiles;
         streamer->GetReadyTiles(readyTiles);
         ASSERT_FALSE(readyTiles.IsEmpty());
@@ -1304,5 +1495,67 @@ namespace OloEngine::Tests
             ASSERT_TRUE(history.has_value());
             EXPECT_FALSE(history->Valid);
         }
+    }
+
+    TEST_F(ForestContract, PumpStreamerLoadsToCompletionProcessesInsideLoopAndEnforcesDeadline)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        // 1. A finished load is only removed by ProcessCompletedLoads(); the loop must call it on
+        //    each poll rather than burning the full deadline first.
+        u32 pending = 1u;
+        u32 processCalls = 0u;
+        const auto syntheticStart = std::chrono::steady_clock::now();
+        const bool syntheticDrained = PumpPendingLoadsToCompletion(
+            [&]()
+            { return pending; },
+            [&]()
+            {
+                ++processCalls;
+                pending = 0u;
+            },
+            std::chrono::seconds(2));
+        const auto syntheticElapsed = std::chrono::steady_clock::now() - syntheticStart;
+        EXPECT_TRUE(syntheticDrained);
+        EXPECT_EQ(processCalls, 1u);
+        EXPECT_LT(syntheticElapsed, std::chrono::milliseconds(500));
+
+        // 2. If loads remain pending when the deadline expires, the helper reports failure.
+        u32 stuckProcessCalls = 0u;
+        const bool stuckDrained = PumpPendingLoadsToCompletion(
+            []()
+            { return 1u; },
+            [&]()
+            { ++stuckProcessCalls; },
+            std::chrono::milliseconds(20));
+        EXPECT_FALSE(stuckDrained);
+        EXPECT_GE(stuckProcessCalls, 1u);
+
+        // 3. Real TerrainStreamer tiles drain promptly without waiting out a multi-second deadline.
+        TerrainStreamerConfig streamerConfig;
+        streamerConfig.TileWorldSize = 128.0f;
+        streamerConfig.HeightScale = 1500.0f;
+        streamerConfig.TileResolution = 65u;
+        streamerConfig.LoadRadius = 1u;
+        streamerConfig.MaxLoadedTiles = 9u;
+        streamerConfig.TileDirectory = FString(TempDir("streamer-pump-contract").string());
+        auto streamer = Ref<TerrainStreamer>::Create();
+        streamer->Initialize(streamerConfig);
+        RunInFrame([&]()
+                   { streamer->Update(glm::vec3(64.0f, 0.0f, 64.0f), 1u); });
+
+        const auto realStart = std::chrono::steady_clock::now();
+        const bool realDrained = PumpStreamerLoadsToCompletion(
+            *streamer,
+            [&](const auto& fn)
+            { RunInFrame(fn); },
+            std::chrono::seconds(5));
+        const auto realElapsed = std::chrono::steady_clock::now() - realStart;
+        EXPECT_TRUE(realDrained);
+        EXPECT_EQ(streamer->GetLoadingTileCount(), 0u);
+        EXPECT_LT(realElapsed, std::chrono::seconds(3));
+        TArray<Ref<TerrainTile>> readyTiles;
+        streamer->GetReadyTiles(readyTiles);
+        EXPECT_FALSE(readyTiles.IsEmpty());
     }
 } // namespace OloEngine::Tests
