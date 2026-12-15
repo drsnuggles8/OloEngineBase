@@ -141,7 +141,7 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
 - a merge conflict;
 - a GPU claim granted to a worktree whose `STATE.md` holds for it, inside the claim's window and,
   for a timing claim, once the builds that started before its promotion have ended. A claim whose
-  window ran out first is reported for rescheduling;
+  window ran out first, or that holds as another kind than `holds:` names, is reported;
 - once nothing else is pending and `STATE.md` holds for no GPU claim, the machine half of the
   Phase 6 gate (MERGEABLE, every check `SUCCESS`, no open thread). That closing D confirms items
   4–7, runs Phase 7 and sets `next: done`, after which nothing more starts.
@@ -431,7 +431,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
 - **A promotion reaches you without polling,** if you are watching. When a release makes you the
   holder, the olo-fleet status line reads `GPU: YOURS` and a toast says so; a session busy with
   other work misses both (#1893 sat 13 min on a 10-min claim), which is what `--wait` is for. Your next `gpu` command from your worktree
-  acknowledges it (or `gpu ack <slug>`); a promotion unacknowledged for 10 min becomes a
+  acknowledges it (or `gpu ack <slug>`), except a `--grant` / `--after-grant` command that was
+  refused; a promotion unacknowledged for 10 min becomes a
   `gpu-unacked` row for the orchestrator.
 - **One holder at a time** (two only when both claims are `--shareable`). Release as soon as you
   finish. To run longer, `gpu extend <slug> --minutes N` (or claim again): the new minutes count

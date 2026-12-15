@@ -472,8 +472,11 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("Exit 0: read `fleet.py gpu status` again and take the branch it matches now", e)
         self.assertIn(f"(e) a second time runs no cell, {rel} at once, and queue the claim again", e)
         self.assertIn(f"Exit 4 (refused): run no cell, {rel} at once, and queue the claim again", e)
-        self.assertIn("Exit 1 (the claim is gone, holds under another grant, or is reserved between runs, which the "
-                      "extension left untouched): run no cell, queue the claim again", e)
+        # An extension refused for a reservation queues nothing, as (c): a requeue while the chain runs
+        # would find this grant held and release the chain's run.
+        self.assertIn("Exit 1, the extension left the claim untouched: run no cell; if its message says reserved "
+                      "between runs, queue nothing, as in (c); otherwise (the claim is gone, or holds under another "
+                      "grant) queue the claim again", e)
         self.assertIn(f"{rel} at once", f)
         # CodeRabbit on #2050: every extend and release names the grant, so neither acts on a
         # replacement grant of the same slug; no bare one is left in the text.
@@ -1072,6 +1075,19 @@ class DispatchOneTest(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("review `git diff origin/master..." + "b" * 12 + "`", out.getvalue())
         self.assertNotIn("a" * 12, out.getvalue())
+        # C fixes the findings of the head they reviewed, STATE.md's, whatever a manual launch keyed on:
+        # its HEAD check then blocks a C started past it.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: B\nstatus: done\nnext: C\nhead: " + "a" * 40 + "\n"
+                                                   "holds: none\n", encoding="utf-8")
+            out = io.StringIO()
+            with (mock.patch.object(fleet, "stage_exes", lambda: {"claude": "claude"}),
+                  mock.patch.object(fleet, "handover_worker", lambda path: None),
+                  mock.patch.object(fleet, "ensure_mcp_approval", lambda base, wt: ""), mock.patch("sys.stdout", out)):
+                code = fleet.launch_stage("base", Path(tmp), "x", tmp, "C", "claude", "claude-opus-5-5", "high",
+                                          ["stage:C:" + "b" * 12], None, [], dry_run=True)
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("FINDINGS.md reviewed commit " + "a" * 40, out.getvalue())
 
     def test_an_advance_after_a_gpu_round_keeps_its_handover_readable(self):
         # CodeRabbit on #2050: a pre-PR GPU round D returned to B for a head whose findings exist; the
@@ -1118,10 +1134,22 @@ class GpuClaimViewTest(unittest.TestCase):
     """What the dispatcher passes decide() for a worktree's GPU claim."""
     now = datetime.fromisoformat("2026-12-14T23:30:00+01:00")
 
-    def view(self, gpu, handled=frozenset(), waits=({}, None)):
+    def view(self, gpu, handled=frozenset(), waits=({}, None), kind=None):
         from unittest import mock
         with mock.patch.object(fleet, "live_holder_waits", lambda base, g: waits):
-            return fleet.gpu_claim_view("base", gpu, "x", set(handled), self.now)
+            return fleet.gpu_claim_view("base", gpu, "x", set(handled), self.now, kind)
+
+    def test_a_claim_of_another_kind_than_the_hold_is_reported(self):
+        # Codex on #2050's fix: a correctness claim someone queued for a timing hold would run the
+        # timing cells under it, in the daytime and past running builds.
+        v = self.view({"holder": self.holder(kind="correctness"), "queue": []}, kind="timing")
+        self.assertIsNone(v["gpu_grant"])
+        self.assertIn("holds the box as correctness, but STATE.md holds for a timing run", v["gpu_problem"])
+        self.assertEqual(self.view({"holder": self.holder(), "queue": []}, kind="timing")["gpu_grant"],
+                         "2026-12-14T23:00:00+01:00")
+        self.assertEqual([st.held_gpu_kind({"holds": h}) for h in ("gpu pc timing", "gpu pc correctness (x-check)",
+                                                                   "gpu", "none")],
+                         ["timing", "correctness", None, None])
 
     def holder(self, **kw):
         return {"slug": "x-check", "for": "x", "kind": "timing", "minutes": 60, "since": "2026-12-14T23:00:00+01:00", **kw}

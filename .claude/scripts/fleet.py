@@ -2298,12 +2298,12 @@ def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None) -
             code, message = gpu_command(gpu, args, now, kw)
         except ValueError as err:
             code, message = 1, f"refused: {err}"
-        scoped = (args.gpu_cmd in ("release", "extend") and getattr(args, "grant", None)) or \
-            (args.gpu_cmd == "claim" and getattr(args, "after_grant", None))
+        scoped = (args.gpu_cmd in ("release", "extend") and getattr(args, "grant", None) is not None) or \
+            (args.gpu_cmd == "claim" and getattr(args, "after_grant", None) is not None)
         # Any `gpu` command from the holder's own worktree acknowledges, except a GPU round's
-        # grant-scoped one: it speaks for its own grant, and the holder may be a replacement whose
+        # grant-scoped one that was refused: the holder it left alone may be a replacement whose
         # worker has not seen it yet.
-        if me and not scoped and gpu_ack(gpu, me, now):
+        if me and not (scoped and code == GPU_NO_CLAIM) and gpu_ack(gpu, me, now):
             out.append(f"acknowledged: {me} holds the GPU")
         for slug, since in holder_slugs(gpu):
             if (slug, since) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
@@ -2708,9 +2708,11 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
                                        engine=st.engine_work(changed))
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         head = None
-        if stage in ("B", "C"):  # the head the run is recorded for: its own event key (`stage:B:<head>`)
-            head = next((e.split(":", 2)[2] for e in events if e.startswith(f"stage:{stage}:")), None) \
+        if stage == "B":  # the head the review is recorded for: its own event key (`stage:B:<head>`)
+            head = next((e.split(":", 2)[2] for e in events if e.startswith("stage:B:")), None) \
                 or (state_snapshot(worktree)[0] or {}).get("head") or worktree_head(worktree)
+        elif stage == "C":  # the head FINDINGS.md reviewed: STATE.md's, whatever a manual launch keyed on
+            head = (state_snapshot(worktree)[0] or {}).get("head") or worktree_head(worktree)
         goal = st.goal_text(goals, stage, provider, slug, event_text, head)
         doc = Path(worktree) / st.LOOP_DOC
         goal = st.loop_doc_for(goal, doc.read_text(encoding="utf-8") if doc.is_file() else None,
@@ -3014,7 +3016,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                                                     "replacement PR opened, or a STATE.md not updated for it): not "
                                                     "decided; a fresh view decides it, or fix STATE.md's `pr:`"), 0.0
     handled = {k for r in runs for k in r.get("events", [])}
-    gpu = gpu_claim_view(base, ledger.get("gpu") or empty_gpu(), slug, handled, local_now()) \
+    gpu = gpu_claim_view(base, ledger.get("gpu") or empty_gpu(), slug, handled, local_now(), st.held_gpu_kind(state)) \
         if state and st.holds_gpu_claim(state) else {"gpu_grant": None}
     interrupted = st.interrupted_run(runs, state, state_mtime, stamp)
     ready = findings_ready(runs, (state or {}).get("head"))
@@ -3095,12 +3097,15 @@ def fleet_gpu_owner(entry: dict) -> str:
     return entry.get("for") or entry.get("slug", "")
 
 
-def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: datetime) -> dict:
+def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: datetime,
+                   kind: str | None = None) -> dict:
     """This worktree's GPU claim as st.decide takes it (gpu_grant, gpu_claim, gpu_pending,
     gpu_problem). A held claim is a usable grant only inside its window and, for a timing claim,
     once every build that started before its promotion has ended: the check `gpu claim --wait`
     makes, since the build lock holds off only new builds. A queued or reserved claim is pending.
-    A grant whose round already ran (its key handled) is passed through: decide() skips it."""
+    A grant whose round already ran (its key handled) is passed through: decide() skips it. `kind`
+    is the kind STATE.md holds for: a held claim of another kind (a correctness claim someone queued
+    for a timing hold) is no grant for those cells, and is reported."""
     holder = next((h for h in holders(gpu) if fleet_gpu_owner(h) == slug), None)
     if holder is None:
         queued = next((e for e in gpu.get("queue", []) if fleet_gpu_owner(e) == slug), None)
@@ -3112,6 +3117,10 @@ def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: date
         return {**view, "gpu_grant": grant}
     if is_reserved(holder):
         return {**view, "gpu_pending": "reserved between runs"}
+    if kind and holder.get("kind") != kind:
+        return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` holds the box as {holder.get('kind')}, but "
+                                       f"STATE.md holds for a {kind} run: its cells do not run under it. Release it "
+                                       f"(`fleet.py gpu release {holder['slug']}`) and claim as {kind}, or fix `holds:`"}
     if holder.get("since") and claim_end(holder) <= now:
         return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` ran out at {claim_end(holder):%H:%M} before a "
                                        f"round could run its cells: `fleet.py gpu release {holder['slug']}`, then "

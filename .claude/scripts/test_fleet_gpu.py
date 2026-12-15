@@ -596,6 +596,18 @@ class GrantScopedCommandsTest(unittest.TestCase):
                     self.assertEqual(code, fleet.GPU_NO_CLAIM)
                     self.assertNotIn("acked_at", saved["holder"])
                     self.assertEqual(notes, [])
+                # An empty --grant is still a scoped command (refused, so no acknowledgement).
+                code, _, _, saved = fleet.gpu_transaction(fdir, mock.Mock(gpu_cmd="release", slug="x", hold_for=None,
+                                                                          grant=""), at(12, 3), {}, "x")
+                self.assertEqual(code, fleet.GPU_NO_CLAIM)
+                self.assertNotIn("acked_at", saved["holder"])
+                # A scoped command that succeeds is the holder's own worker at work: it acknowledges.
+                grant = fleet.grant_of(saved["holder"])
+                args = mock.Mock(gpu_cmd="extend", slug="x", minutes=10, grant=grant)
+                code, _, notes, saved = fleet.gpu_transaction(fdir, args, at(12, 3), {}, "x")
+                self.assertEqual(code, fleet.GPU_GRANTED)
+                self.assertIn("acknowledged: x holds the GPU", notes)
+                (fdir / "ledger.json").write_text(json.dumps({"gpu": gpu}), encoding="utf-8")
                 # Negative control: an unscoped command from the worktree acknowledges, as before.
                 _, _, notes, saved = fleet.gpu_transaction(fdir, mock.Mock(gpu_cmd="status"), at(12, 3), {}, "x")
                 self.assertIn("acknowledged: x holds the GPU", notes)

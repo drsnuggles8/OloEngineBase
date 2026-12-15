@@ -98,6 +98,13 @@ def holds_gpu_claim(state: dict) -> bool:
     return "gpu" in (state.get("holds") or "")
 
 
+def held_gpu_kind(state: dict) -> str | None:
+    """The claim kind `holds:` names (`holds: gpu pc timing`), or None when it names none."""
+    if not holds_gpu_claim(state):
+        return None
+    return next((w for w in re.split(r"[\s,;()]+", state.get("holds") or "") if w in ("timing", "correctness")), None)
+
+
 def pre_pr_gpu_round(state: dict) -> bool:
     """A stage D that ran a GPU grant before the PR existed (task-loop 2c) and handed the loop back
     to the stage it interrupted: `next: B` or `C`, no PR yet. Any other stage D needs its PR."""
@@ -421,9 +428,9 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
             f"(e) {line}, with none of these, and less time left than the cells need: "
             f"`fleet.py gpu extend {claim} --grant {g} --minutes N`. Exit 0: read `fleet.py gpu status` again and "
             f"take the branch it matches now; (e) a second time runs no cell, {release} at once, and queue the claim "
-            f"again. Exit 4 (refused): run no cell, {release} at once, and queue the claim again. Exit 1 (the claim "
-            f"is gone, holds under another grant, or is reserved between runs, which the extension left untouched): "
-            f"run no cell, queue the claim again. (f) {line}, with none of these, and the time the cells need: run the GPU cells STATE.md "
+            f"again. Exit 4 (refused): run no cell, {release} at once, and queue the claim again. Exit 1, the "
+            f"extension left the claim untouched: run no cell; if its message says reserved between runs, queue "
+            f"nothing, as in (c); otherwise (the claim is gone, or holds under another grant) queue the claim again. (f) {line}, with none of these, and the time the cells need: run the GPU cells STATE.md "
             f"owes, then {release} at once and write `holds: none`. Handle this round's other events in every "
             f"branch. Queuing the claim again is the round's last step, the task-loop 2c way: `fleet.py gpu claim "
             f"{claim}{side} --on pc --kind <the kind `holds:` names> --minutes <N> --after-grant {g}` without "
