@@ -383,8 +383,9 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   a stage D session with the grant as its event; that session runs the cells and releases. Before
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
   `gpu ack <claim>`: a `gpu release` can hand the box on after the dispatcher read it. Exit 1, or
-  too little time left on the claim and a refused `gpu extend`, means run no cell: queue the claim
-  again (without `--wait`), keep `holds:` and handle the round's other events. A grant for a stage before the PR (A) goes first,
+  too little time left on the claim and a refused `gpu extend` (then `gpu release` it), means run
+  no cell: handle the round's other events, then, as the last step, queue the claim again (without
+  `--wait`) and keep `holds:`. A grant for a stage before the PR (A) goes first,
   without a PR: that D commits without pushing and writes `stage: D` with the `next:` it found (B or
   C; an A's `next: D` goes back to B), which is the one stage D state valid without a `pr:`, so the
   interrupted loop carries on where it stopped. With an open PR sent back to B or C, the grant also

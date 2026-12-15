@@ -410,14 +410,24 @@ class DispatchTest(unittest.TestCase):
         # A grant dispatched late can have less time left than the cells need.
         self.assertLess(text.index("`fleet.py gpu extend x-check --minutes N`"), text.index("run the GPU cells"))
         self.assertIn("run no cell", text)
-        # A refusal runs no cell and queues the claim again (no person needed); the round's other events
-        # still get handled. The one instruction to run the cells comes after both refusals.
-        self.assertEqual(text.count("run no cell"), 2)
+        # Three exclusive branches after `gpu ack`; only (c), or a granted extension in (b), runs the cells.
         self.assertEqual(text.count("run the GPU cells"), 1)
-        self.assertLess(text.rindex("run no cell"), text.index("Otherwise run the GPU cells"))
-        self.assertIn("queue the claim again the task-loop 2c way", text)
+        head, rest = text.split(" (a) ", 1)
+        a, rest = rest.split(" (b) ", 1)
+        b, rest = rest.split(" (c) ", 1)
+        c, tail = rest.split(" Handle this round's other events in every branch. ")
+        self.assertIn("`fleet.py gpu ack x-check`, then take exactly one branch", head)
+        self.assertIn("exits 1", a)
+        self.assertIn("run no cell", a)
+        self.assertIn("`fleet.py gpu extend x-check --minutes N`", b)
+        self.assertIn("if that is granted, go on as in (c); if it is refused, `fleet.py gpu release x-check` and run no cell", b)
+        self.assertIn("run the GPU cells", c)
+        self.assertIn("`fleet.py gpu release x-check` at once", c)
+        # The claim is queued again last, without --wait: a grant taken early would idle and expire
+        # while this round still works on its other events. No person is needed for that.
+        self.assertIn("After (a) or a refused (b), as the round's last step, queue the claim again", tail)
+        self.assertIn("`fleet.py gpu claim` without `--wait`", tail)
         self.assertNotIn("status: blocked", text)
-        self.assertIn("Any other event of this round is handled either way", text)
         early = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, gpu_claim="x-check")
         self.assertIn("`fleet.py gpu release x-check`", early.text)
 
@@ -462,13 +472,14 @@ class DispatchTest(unittest.TestCase):
             self.assertIn(f"`next: {back}`", d.text)  # without a PR, `next: D` would wait for an event forever
             self.assertEqual(d.text.count("`next: "), 1, d.text)  # one instruction, not "write X, not X"
             self.assertIn("do not push", d.text)
+            self.assertIn("the evidence, if cells ran", d.text)  # a round that ran no cell has none
         for nxt in ("B", "C"):  # an open PR sent back to B or C: the grant still goes first, and it may push
             d = decide({**self.c_done, "next": nxt, "holds": "gpu pc correctness"}, pr=pr(), gpu_grant=grant)
             self.assertEqual((d.action, d.stage, d.events), ("launch", "D", [f"gpu:{grant}"]), nxt)
             self.assertIn(f"`next: {nxt}`", d.text)
             self.assertNotIn("No PR exists", d.text)
             self.assertNotIn("do not push", d.text)
-            self.assertIn("Push what you committed once", d.text)
+            self.assertIn("Push what this round committed, if anything, once", d.text)
         after = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, handled={f"gpu:{grant}"})
         self.assertEqual((after.action, after.stage), ("launch", "B"))  # the grant handled: back on the route
         self.assertEqual(decide({**self.a_done, "next": "D"}, gpu_grant=grant).action, "report")  # no hold: no grant

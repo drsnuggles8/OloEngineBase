@@ -390,22 +390,23 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     by the session itself, not handed to a person; the round's other events are handled either way."""
     if not (gpu_grant and holds_gpu):
         return []
-    text = (f"your GPU claim `{claim}` on the owner's PC is granted. First run `fleet.py gpu ack {claim}`. If it "
-            "exits 1 (the claim does not hold the GPU: the box moved on after the dispatcher read it), run no cell: "
-            "queue the claim again the task-loop 2c way (`fleet.py gpu claim` without `--wait`), keep `holds:` and "
-            f"leave the cells owed. If `fleet.py gpu status` shows less time left on it than the cells need, "
-            f"`fleet.py gpu extend {claim} --minutes N`; if that is refused, run no cell: release it and queue it again "
-            "the same way. Otherwise run the GPU cells STATE.md owes, "
-            f"then `fleet.py gpu release {claim}` at once and write `holds: none`. Any other event of this round is "
-            "handled either way")
+    text = (f"your GPU claim `{claim}` on the owner's PC is granted. Run `fleet.py gpu ack {claim}`, then take "
+            "exactly one branch. (a) It exits 1 (the claim does not hold the GPU: the box moved on after the "
+            "dispatcher read it): run no cell. (b) It exits 0, but `fleet.py gpu status` shows less time left on the "
+            f"claim than the cells need: `fleet.py gpu extend {claim} --minutes N`; if that is granted, go on as in "
+            f"(c); if it is refused, `fleet.py gpu release {claim}` and run no cell. (c) Otherwise: run the GPU cells "
+            f"STATE.md owes, then `fleet.py gpu release {claim}` at once and write `holds: none`. Handle this round's "
+            "other events in every branch. After (a) or a refused (b), as the round's last step, queue the claim "
+            "again the task-loop 2c way (`fleet.py gpu claim` without `--wait`, so its grant starts the next round), "
+            "keep `holds:` and leave the cells owed")
     if return_to and has_pr:
-        text += (f". Push what you committed once, update the PR body's matrix rows, and write STATE.md with "
-                 f"`stage: D`, `status: done`, `holds:` as above, the new head and `next: {return_to}` (the stage this "
-                 "claim interrupted)")
+        text += (f". Push what this round committed, if anything, once; update the PR body's matrix rows for the "
+                 f"cells that ran; and write STATE.md with `stage: D`, `status: done`, `holds:` as above, the new head "
+                 f"and `next: {return_to}` (the stage this claim interrupted)")
     elif return_to:
-        text += (f". No PR exists yet: commit the evidence but do not push, and write STATE.md with `stage: D`, "
-                 f"`status: done`, `holds:` as above, the new head and `next: {return_to}` (the stage this claim "
-                 "interrupted; with no PR there is no D event to wait for)")
+        text += (f". No PR exists yet: commit what this round produced (the evidence, if cells ran) but do not push, "
+                 f"and write STATE.md with `stage: D`, `status: done`, `holds:` as above, the new head and "
+                 f"`next: {return_to}` (the stage this claim interrupted; with no PR there is no D event to wait for)")
     return [(f"gpu:{gpu_grant}", text)]
 
 
