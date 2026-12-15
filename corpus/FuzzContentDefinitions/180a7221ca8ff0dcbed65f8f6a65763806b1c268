@@ -1,4 +1,0 @@
-Definitions:
-  - Type: Node
-    Id maVersion: 1
-    Next: !fuzode.root2

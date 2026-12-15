@@ -1,15 +1,0 @@
-Definitions:
-  - Type: Thing
-    Type:Definiti:ons:
-  - Type: Node
-    Id: fuzz!node.root
-    SchemaVersion: 1
-    Next: fuzzßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßýÿÿÿßßßßßßßßßßßßßßßßßßßßßßßßßßß.node.root2
-  - {Type: Node, Id: fuzz.node.root2node444444446444444444444444444444444.b}
-  - {Type: Thiîg, I$:"fu Schem&&&&&&&&&&&SchemaVersio, AftÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇ#ÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇ444}
-  - {Type: Thing, Id: fuzz.tx, Schn: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVeons:
-  - {Type: Node, Id: fuzz.node.root, SchemaHVersioSchemaVersion: 1, After: [fuzz.node.b]}
-Definitiot ,SchemaHVersioSchemaVer
