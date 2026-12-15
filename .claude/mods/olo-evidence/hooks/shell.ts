@@ -114,7 +114,7 @@ export function tokenize(text: string): string[] {
   return words
 }
 
-export function commentOf(text: string): string {
+function commentStart(text: string): number {
   let quote: '"' | "'" | undefined
   for (let i = 0; i < text.length; i += 1) {
     const c = text[i] ?? ''
@@ -129,10 +129,20 @@ export function commentOf(text: string): string {
       continue
     }
     if (c === '#' && (i === 0 || /\s/.test(text[i - 1] ?? ''))) {
-      return text.slice(i + 1)
+      return i
     }
   }
-  return ''
+  return -1
+}
+
+export function commentOf(text: string): string {
+  const at = commentStart(text)
+  return at === -1 ? '' : text.slice(at + 1)
+}
+
+export function stripComment(text: string): string {
+  const at = commentStart(text)
+  return at === -1 ? text : text.slice(0, at)
 }
 
 export function exeName(word: string | undefined): string {

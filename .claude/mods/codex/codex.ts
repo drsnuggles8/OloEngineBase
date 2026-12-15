@@ -13,22 +13,34 @@
 //   PostToolUse `additionalContext`; Stop `decision: "block"` with a reason, which continues the
 //   turn with that reason as the prompt.
 
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { fallbackVerdict, guardCommand } from '../olo-command-guards/hooks/register.ts'
 import type { EvidenceLedger } from '../olo-evidence/types'
-import { APPROVAL_MARKER, markersOf, parseInvocations, prStatement, redirectTarget } from '../olo-evidence/hooks/ledger.ts'
-import { splitStatements } from '../olo-evidence/hooks/shell.ts'
+import {
+  APPROVAL_MARKER,
+  type EvidenceScope,
+  markersOf,
+  outcomeOf,
+  parseInvocations,
+  prStatement,
+  type RedirectSpan,
+  redirectTarget,
+  redirectTargetSpan,
+  sameLogPath,
+} from '../olo-evidence/hooks/ledger.ts'
+import { splitStatements, stripComment } from '../olo-evidence/hooks/shell.ts'
 import { afterCall, beforeCall, forgetIdentity, ledgerKey } from '../olo-evidence/hooks/register.ts'
 import { formatTraps, matchTraps, type Trap } from '../olo-known-traps/hooks/traps.ts'
 import { REPEAT_WINDOW_MS as TRAP_WINDOW_MS } from '../olo-known-traps/hooks/register.ts'
 import { analyze, type Finding, formatFindings, normalize } from '../olo-output-truth/hooks/analyze.ts'
 import { REPEAT_WINDOW_MS as FINDING_WINDOW_MS } from '../olo-output-truth/hooks/register.ts'
 import { ancestors, DOCS, gateFor, guessRoot, newTestFileNotes, normPath, readGateMessage, relativeTo, resolvePath } from '../olo-read-gates/hooks/gates.ts'
-import { type Engine, makeEngine, RecordStore, type RunOptions, type RunResult, runProcess, stateDir } from './engine.ts'
+import { type Engine, makeEngine, RecordStore, type RunOptions, type RunResult, runProcess, stateDir, type Store } from './engine.ts'
 import { parsePatch } from './patch.ts'
 
 export type HookEvent = 'pre-tool-use' | 'post-tool-use' | 'stop'
@@ -55,6 +67,10 @@ export type Deps = {
   stateDir: string
   /** `.claude/mods`: the mods this adapter loads. */
   modsRoot: string
+  /** Override filesystem case sensitivity for log-path comparison (defaults to platform/path rules). */
+  caseInsensitivePaths?: boolean
+  /** Override store creation (defaults to a RecordStore under `stateDir`). */
+  openStore?: (mod: string) => Store
 }
 
 export function defaultDeps(): Deps {
@@ -110,12 +126,12 @@ function cwdOf(input: HookInput): string {
   return typeof input.cwd === 'string' && input.cwd.length > 0 ? input.cwd : process.cwd()
 }
 
-function engineFor(deps: Deps, mod: string, cwd: string, store: RecordStore): Engine {
+function engineFor(deps: Deps, mod: string, cwd: string, store: Store): Engine {
   return makeEngine({ cwd, pluginRoot: join(deps.modsRoot, mod), store, now: deps.now, run: deps.run })
 }
 
-function storeFor(deps: Deps, mod: string): RecordStore {
-  return new RecordStore(join(deps.stateDir, mod))
+function storeFor(deps: Deps, mod: string): Store {
+  return deps.openStore?.(mod) ?? new RecordStore(join(deps.stateDir, mod))
 }
 
 /**
@@ -268,9 +284,36 @@ function prApproved(command: string): boolean {
   return statement !== undefined && markersOf(statement).includes(APPROVAL_MARKER)
 }
 
-/** How two spellings of one file compare (Windows paths are case-insensitive), as olo-evidence compares log paths. */
-function samePath(a: string, b: string): boolean {
-  return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
+/** True when the pipeline diverts both stdout and stderr away from the shell response (not stderr-only or tee). */
+export function divertsOutput(pipeline: string): boolean {
+  const code = stripComment(pipeline)
+  if (/\|\s*(?:tee|Tee-Object)\b/i.test(code)) {
+    return false
+  }
+  if (/(?:^|[^0-9&>])[*&]>>?\s*(?:"[^"]+"|'[^']+'|[^\s"'|;&<>]+)/.test(code)) {
+    return true
+  }
+  let stdoutAt: number | undefined
+  for (const m of code.matchAll(/(?:^|[^0-9&>*])1?>>?\s*(?:"[^"]+"|'[^']+'|(?!&)[^\s"'|;&<>]+)/g)) {
+    stdoutAt = m.index
+  }
+  const outFileAt = /\|\s*Out-File\b/i.exec(code)?.index
+  if (stdoutAt !== undefined && /1?>&2/.test(code.slice(stdoutAt))) {
+    stdoutAt = undefined
+  }
+  if (stdoutAt === undefined && outFileAt === undefined) {
+    return false
+  }
+  if (/(?:^|[^0-9&>])2>>?\s*(?:"[^"]+"|'[^']+'|(?!&)[^\s"'|;&<>]+)/.test(code)) {
+    return true
+  }
+  for (const m of code.matchAll(/2>&1/g)) {
+    const at = m.index ?? -1
+    if ((stdoutAt !== undefined && at > stdoutAt) || (outFileAt !== undefined && at < outFileAt)) {
+      return true
+    }
+  }
+  return false
 }
 
 /**
@@ -280,18 +323,16 @@ function samePath(a: string, b: string): boolean {
  */
 export function loggedRuns(command: string, cwd: string): LoggedRun[] {
   return pipelines(command).flatMap(p => {
-    const target = parseInvocations(p).length > 0 ? redirectTarget(p) : null
-    const log = target === null ? undefined : logFile(target, cwd)
-    return target === null || log === undefined ? [] : [{ pipeline: withTarget(p, target, log), log }]
+    const span = parseInvocations(p).length > 0 ? redirectTargetSpan(p) : null
+    const log = span === null ? undefined : logFile(span.target, cwd)
+    return span === null || log === undefined ? [] : [{ pipeline: withTarget(p, span, log), log }]
   })
 }
 
-/** `pipeline` with its redirect target `target` replaced by `log` (quoted if it needs to be). */
-function withTarget(pipeline: string, target: string, log: string): string {
-  const at = pipeline.lastIndexOf(target)
-  const quoted = at > 0 && /["']/.test(pipeline[at - 1] ?? '')
-  const text = quoted || !/\s/.test(log) ? log : `"${log}"`
-  return `${pipeline.slice(0, at)}${text}${pipeline.slice(at + target.length)}`
+/** `pipeline` with its parsed redirect target `span` replaced by `log` (quoted if it needs to be). */
+function withTarget(pipeline: string, span: RedirectSpan, log: string): string {
+  const text = span.quoted || !/\s/.test(log) ? log : `"${log}"`
+  return `${pipeline.slice(0, span.start)}${text}${pipeline.slice(span.end)}`
 }
 
 /** Build or test pipelines with a redirect whose file this hook cannot resolve (an unseen shell variable). */
@@ -334,10 +375,15 @@ const PENDING_KEEP_MS = 7 * 24 * 60 * 60 * 1000
 // a full build and test run takes, shorter than a day of leftovers.
 const QUEUED_WINDOW_MS = 3 * 60 * 60 * 1000
 
+const APPEND_SAMPLE = 64 * 1024
+const APPEND_TAIL_BYTES = 3_000_000
+
 /** What a log file looked like when its run was recorded, before the run started: null when it did not exist. */
 export type LogState = { mtimeMs: number; size: number } | null
+/** Prefix fingerprint of an existing log before an appending run, to isolate its output range. */
+export type LogPrefix = { offset: number; hash: string }
 /** One pipeline recorded at PreToolUse, by its id base. */
-export type PendingRun = { log: string; before: LogState; at: number; done?: boolean }
+export type PendingRun = { log: string; before: LogState; at: number; done?: boolean; append?: LogPrefix }
 
 function logState(path: string): LogState {
   try {
@@ -345,6 +391,86 @@ function logState(path: string): LogState {
     return { mtimeMs: st.mtimeMs, size: st.size }
   } catch {
     return null
+  }
+}
+
+function readChunk(fd: number, offset: number, length: number): Buffer {
+  const buf = Buffer.alloc(length)
+  let total = 0
+  while (total < length) {
+    const n = readSync(fd, buf, total, length - total, offset + total)
+    if (n === 0) {
+      break
+    }
+    total += n
+  }
+  return total === length ? buf : buf.subarray(0, total)
+}
+
+function hashPrefixFromFd(fd: number, size: number): string {
+  if (size <= 0) {
+    return ''
+  }
+  const hash = createHash('sha1')
+  if (size <= FS_READ_LIMIT) {
+    hash.update(readChunk(fd, 0, size))
+  } else {
+    hash.update(readChunk(fd, 0, APPEND_SAMPLE))
+    hash.update(readChunk(fd, size - APPEND_SAMPLE, APPEND_SAMPLE))
+    hash.update(`:${size}`)
+  }
+  return hash.digest('hex')
+}
+
+function snapshotLog(path: string, recordAppend: boolean): { before: LogState; append?: LogPrefix } {
+  let fd: number | undefined
+  try {
+    fd = openSync(path, 'r')
+    const st = fstatSync(fd)
+    const before = { mtimeMs: st.mtimeMs, size: st.size }
+    if (!recordAppend || st.size <= 0) {
+      return { before }
+    }
+    return { before, append: { offset: st.size, hash: hashPrefixFromFd(fd, st.size) } }
+  } catch {
+    return { before: null }
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd)
+      } catch {
+        // Ignore close errors.
+      }
+    }
+  }
+}
+
+type AppendedSlice = { kind: 'missing' } | { kind: 'unattributable' } | { kind: 'slice'; text: string }
+
+function readAppendedSlice(path: string, append: LogPrefix): AppendedSlice {
+  let fd: number | undefined
+  try {
+    fd = openSync(path, 'r')
+    const st = fstatSync(fd)
+    if (!st.isFile()) {
+      return { kind: 'missing' }
+    }
+    if (st.size < append.offset || hashPrefixFromFd(fd, append.offset) !== append.hash) {
+      return { kind: 'unattributable' }
+    }
+    const start = Math.max(append.offset, st.size - APPEND_TAIL_BYTES)
+    const len = st.size - start
+    return { kind: 'slice', text: len === 0 ? '' : readChunk(fd, start, len).toString('utf8') }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'missing' } : { kind: 'unattributable' }
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd)
+      } catch {
+        // Ignore close errors.
+      }
+    }
   }
 }
 
@@ -368,6 +494,13 @@ const SHARED_LOG = {
   ran: 0,
   skipped: 0,
 }
+const UNATTRIBUTABLE_APPEND = {
+  state: 'unknown' as const,
+  detail: 'its appended output could not be separated from the rest of the log: give each run its own log and run it again',
+  failed: [],
+  ran: 0,
+  skipped: 0,
+}
 const NOT_STARTED = { state: 'unknown' as const, detail: 'its log is unchanged since the run was recorded: it has not run yet, or never ran', failed: [], ran: 0, skipped: 0 }
 
 /**
@@ -377,7 +510,42 @@ const NOT_STARTED = { state: 'unknown' as const, detail: 'its log is unchanged s
  * to the gate, which finds that run unknown anyway; a run recorded after it ran is never touched.
  */
 export function hideUnstartedRuns(ledger: EvidenceLedger, pending: Readonly<Record<string, PendingRun>>, stateOf: (path: string) => LogState): EvidenceLedger {
-  return { ...ledger, runs: ledger.runs.map(run => (notStarted(run.id, pending, stateOf) ? { ...run, logPath: null, captured: NOT_STARTED } : run)) }
+  return {
+    ...ledger,
+    runs: ledger.runs.map(run => (run.logPath !== null && notStarted(run.id, pending, stateOf) ? { ...run, logPath: null, captured: NOT_STARTED } : run)),
+  }
+}
+
+function evaluateAppendedRun(run: EvidenceLedger['runs'][number], append: LogPrefix, freeze: boolean): EvidenceLedger['runs'][number] {
+  const slice = readAppendedSlice(run.logPath!, append)
+  if (slice.kind === 'missing') {
+    return freeze ? { ...run, logPath: null } : run
+  }
+  if (slice.kind === 'unattributable') {
+    return { ...run, logPath: null, captured: UNATTRIBUTABLE_APPEND }
+  }
+  const outcome = outcomeOf(run.kind, slice.text)
+  if (outcome.state !== 'unknown') {
+    return { ...run, logPath: null, captured: outcome }
+  }
+  return freeze
+    ? { ...run, logPath: null }
+    : { ...run, logPath: null, captured: { state: 'unknown', detail: 'no result in its output', failed: [], ran: 0, skipped: 0 } }
+}
+
+/** Evaluates any active appended run from only its appended byte range, without mutating the stored ledger. */
+function evaluateAppendedRuns(ledger: EvidenceLedger, pending: Readonly<Record<string, PendingRun>>): EvidenceLedger {
+  return {
+    ...ledger,
+    runs: ledger.runs.map(run => {
+      if (run.logPath === null) {
+        return run
+      }
+      const base = PRE_RUN.exec(run.id)?.[1]
+      const append = base === undefined ? undefined : pending[base]?.append
+      return append === undefined ? run : evaluateAppendedRun(run, append, false)
+    }),
+  }
 }
 
 async function readPending(deps: Deps): Promise<Record<string, PendingRun>> {
@@ -404,8 +572,9 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
   const command = prStatement(fullCommand)?.text ?? fullCommand
   const key = await currentLedgerKey(deps, cwd)
   const original = key === undefined ? undefined : ((await $.store.get(key)) as EvidenceLedger | undefined)
+  const scope = evidenceScope(deps)
   if (key === undefined || original === undefined || !Array.isArray(original.runs)) {
-    return { refusal: await beforeCall($ as never, command, CODEX_EVIDENCE_SCOPE) }
+    return { refusal: await beforeCall($ as never, command, scope) }
   }
   let pending: Record<string, PendingRun>
   try {
@@ -421,7 +590,7 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
         `Fix or move the file named above (under ${join(deps.stateDir, PENDING_MOD)}), then retry.`,
     }
   }
-  const shown = hideUnstartedRuns(original, pending, logState)
+  const shown = evaluateAppendedRuns(hideUnstartedRuns(original, pending, logState), pending)
   const hidden = new Map(original.runs.filter((run, i) => shown.runs[i] !== run).map(run => [run.id, run]))
   const view: Engine = {
     ...$,
@@ -431,7 +600,68 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
       set: async (k, v) => $.store.set(k, k === key ? { ...(v as EvidenceLedger), runs: (v as EvidenceLedger).runs.map(run => hidden.get(run.id) ?? run) } : v),
     },
   }
-  return { refusal: await beforeCall(view as never, command, CODEX_EVIDENCE_SCOPE) }
+  return { refusal: await beforeCall(view as never, command, scope) }
+}
+
+/** Pending bases still referenced by any ledger run that reads from a log file. */
+function referencedPendingBases(deps: Deps): Set<string> {
+  const referenced = new Set<string>()
+  const all = storeFor(deps, 'olo-evidence').read()
+  for (const value of Object.values(all)) {
+    const runs = (value as Partial<EvidenceLedger> | undefined)?.runs
+    if (!Array.isArray(runs)) {
+      continue
+    }
+    for (const r of runs) {
+      if (r.logPath !== null) {
+        const base = PRE_RUN.exec(r.id)?.[1]
+        if (base !== undefined) {
+          referenced.add(base)
+        }
+      }
+    }
+  }
+  return referenced
+}
+
+/**
+ * Pipelines in one call that share a log via append (no truncation between them) and run the same
+ * invocation kind: neither run's output range can be separated from the other's.
+ */
+function sameCallMixedKinds(runs: readonly LoggedRun[], caseInsensitive?: boolean): Set<string> {
+  const mixed = new Set<string>()
+  const activeByLog: { log: string; indices: number[] }[] = []
+  for (const [i, run] of runs.entries()) {
+    const truncates = !appendsToLog(run.pipeline)
+    let group = activeByLog.find(g => sameLogPath(g.log, run.log, caseInsensitive))
+    if (truncates || group === undefined) {
+      group = { log: run.log, indices: [] }
+      activeByLog.push(group)
+    }
+    group.indices.push(i)
+  }
+  for (const group of activeByLog) {
+    if (group.indices.length < 2) {
+      continue
+    }
+    const byKind = new Map<string, number[]>()
+    for (const idx of group.indices) {
+      const kinds = new Set(parseInvocations(runs[idx]!.pipeline).map(inv => inv.kind))
+      for (const kind of kinds) {
+        const list = byKind.get(kind) ?? []
+        list.push(idx)
+        byKind.set(kind, list)
+      }
+    }
+    for (const [kind, indices] of byKind) {
+      if (indices.length > 1) {
+        for (const idx of indices) {
+          mixed.add(`${idx}|${kind}`)
+        }
+      }
+    }
+  }
+  return mixed
 }
 
 /**
@@ -441,16 +671,30 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
  * log cannot hand it the older run's result. Then the log is frozen for the runs it does back.
  */
 async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRun[], toolUseId: string): Promise<void> {
+  const same = (a: string, b: string) => sameLogPath(a, b, deps.caseInsensitivePaths)
+  const scope = evidenceScope(deps)
+  const referenced = referencedPendingBases(deps)
   const bases = runs.map((_, i) => `${toolUseId}-${i}${PRE_ID}`)
+  const snapshots = runs.map((run, i) => {
+    const truncates = !appendsToLog(run.pipeline)
+    const truncatedEarlier = runs.slice(0, i).some(earlier => same(earlier.log, run.log) && !appendsToLog(earlier.pipeline))
+    return snapshotLog(run.log, !truncates && !truncatedEarlier)
+  })
   await withMod(deps, PENDING_MOD, cwd, async $ => {
     const now = deps.now()
     const stored = ((await $.store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
-    const kept = Object.fromEntries(Object.entries(stored).filter(([, p]) => now - p.at < PENDING_KEEP_MS))
-    const added = Object.fromEntries(runs.map((run, i) => [bases[i], { log: run.log, before: logState(run.log), at: now }]))
+    const kept = Object.fromEntries(Object.entries(stored).filter(([base, p]) => now - p.at < PENDING_KEEP_MS || referenced.has(base)))
+    const added = Object.fromEntries(
+      runs.map((run, i) => {
+        const snap = snapshots[i]!
+        return [bases[i], { log: run.log, before: snap.before, at: now, ...(snap.append === undefined ? {} : { append: snap.append }) }]
+      }),
+    )
     await $.store.set('runs', { ...kept, ...added })
   })
   const pending = await readPending(deps)
   const key = await currentLedgerKey(deps, cwd)
+  const mixed = sameCallMixedKinds(runs, deps.caseInsensitivePaths)
   await withMod(
     deps,
     'olo-evidence',
@@ -471,31 +715,62 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
             // it); from this call, if this run overwrites the log its output would go to. An
             // earlier pipeline of this call that this run only appends after keeps its log.
             const stale = (r: EvidenceLedger['runs'][number]) =>
-              r.logPath !== null && samePath(r.logPath, run.log) && (mine(r.id) ? truncates : notStarted(r.id, pending, logState))
+              r.logPath !== null && same(r.logPath, run.log) && (mine(r.id) ? truncates : notStarted(r.id, pending, logState))
+            const appendedEarlier = (r: EvidenceLedger['runs'][number]) => {
+              if (r.logPath === null || !same(r.logPath, run.log) || mine(r.id) || stale(r)) {
+                return undefined
+              }
+              const base = PRE_RUN.exec(r.id)?.[1]
+              return base === undefined ? undefined : pending[base]?.append
+            }
             // From the pending record, not the ledger: an earlier run already cleared (no log path)
             // may be queued all the same. Any other call's pipeline on this log whose log is still
             // exactly as it was then has not written it yet.
             const now = deps.now()
             shared = Object.entries(pending).some(
-              ([base, p]) => !bases.includes(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && samePath(p.log, run.log) && unchanged(p, logState),
+              ([base, p]) => !bases.includes(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && same(p.log, run.log) && unchanged(p, logState),
             )
-            if (ledger.runs.some(stale)) {
-              await $.store.set(key, { ...ledger, runs: ledger.runs.map(r => (stale(r) ? { ...r, logPath: null, captured: NOT_STARTED } : r)) })
+            if (ledger.runs.some(r => stale(r) || appendedEarlier(r) !== undefined)) {
+              await $.store.set(key, {
+                ...ledger,
+                runs: ledger.runs.map(r => {
+                  if (stale(r)) {
+                    return { ...r, logPath: null, captured: NOT_STARTED }
+                  }
+                  const append = appendedEarlier(r)
+                  return append !== undefined ? evaluateAppendedRun(r, append, true) : r
+                }),
+              })
             }
           }
         }
         // The log this run will write (or append to): earlier runs judged from it keep what it says
         // now, as olo-evidence freezes on any redirect in Claude Code. Not this call's own runs:
         // they have not run, so the freeze sees a ledger without them.
-        await beforeCall(withoutRuns($, key, mine) as never, run.pipeline, CODEX_EVIDENCE_SCOPE)
+        await beforeCall(withoutRuns($, key, mine) as never, run.pipeline, scope, { propagateErrors: true })
         const id = bases[i] ?? toolUseId
-        await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true })
+        await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true }, { propagateErrors: true })
         if (shared && key !== undefined) {
           const ledger = (await $.store.get(key)) as EvidenceLedger
           await $.store.set(key, {
             ...ledger,
             runs: ledger.runs.map(r => (r.id.startsWith(`${id}-`) ? { ...r, logPath: null, captured: SHARED_LOG } : r)),
           })
+        }
+      }
+      if (mixed.size > 0 && key !== undefined) {
+        const ledger = (await $.store.get(key)) as EvidenceLedger | undefined
+        if (ledger !== undefined && Array.isArray(ledger.runs)) {
+          const isMixed = (r: EvidenceLedger['runs'][number]) => {
+            const idx = bases.findIndex(base => r.id.startsWith(`${base}-`))
+            return idx >= 0 && r.logPath !== null && mixed.has(`${idx}|${r.kind}`)
+          }
+          if (ledger.runs.some(isMixed)) {
+            await $.store.set(key, {
+              ...ledger,
+              runs: ledger.runs.map(r => (isMixed(r) ? { ...r, logPath: null, captured: UNATTRIBUTABLE_APPEND } : r)),
+            })
+          }
         }
       }
     },
@@ -530,7 +805,9 @@ function withoutRuns($: Engine, key: string | undefined, hide: (id: string) => b
 }
 
 /** Codex fires no hook for its image viewer (`view_image`), so olo-evidence cannot see a PNG it looked at. */
-const CODEX_EVIDENCE_SCOPE = { imageViewsRecorded: false }
+function evidenceScope(deps: Deps): EvidenceScope {
+  return deps.caseInsensitivePaths === undefined ? { imageViewsRecorded: false } : { imageViewsRecorded: false, caseInsensitivePaths: deps.caseInsensitivePaths }
+}
 
 export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
   if (input.tool_name === 'apply_patch') {
@@ -637,7 +914,7 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
     try {
       await withMod(deps, 'olo-evidence', cwd, async $ => {
         for (const pipeline of unresolved) {
-          await beforeCall($ as never, pipeline, CODEX_EVIDENCE_SCOPE)
+          await beforeCall($ as never, pipeline, evidenceScope(deps), { propagateErrors: true })
         }
       }, { eager: true })
     } catch (error) {
@@ -873,9 +1150,13 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
   if (isMcp) {
     // An olo_* MCP capture or check is a visual record when its result is not an error.
     await attempt('olo-evidence recording', () =>
-      withMod(deps, 'olo-evidence', cwdOf(input), $ => afterCall($ as never, { tool, command: '', toolUseId }, { text, isError: mcpFailed(input.tool_response) }), {
-        eager: true,
-      }),
+      withMod(
+        deps,
+        'olo-evidence',
+        cwdOf(input),
+        $ => afterCall($ as never, { tool, command: '', toolUseId }, { text, isError: mcpFailed(input.tool_response) }, { propagateErrors: true }),
+        { eager: true },
+      ),
     )
   } else if (tool === 'Bash') {
     // Codex reports no exit status for a shell call, so its outcome is unknown: `isError: true`
@@ -894,13 +1175,14 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
             // such as a build-lock wrapper's build and test): a failure in one would mark them all,
             // and a run the shell skipped would take the other's pass. Each then stays unknown and
             // the PR gate asks for it to be re-run (or logged); a lone run keeps the whole output.
-            // Count every run whose output reaches the response: the unlogged ones, and a logged one
-            // that tees its output (`| tee`, `Tee-Object`). One redirected only to a file adds none.
-            const teed = pipelines(command).filter(p => /\|\s*(?:tee|Tee-Object)\b/i.test(p) && redirectTarget(p) !== null)
-            const reaching = [...runs, ...teed].reduce((n, p) => n + parseInvocations(p).length, 0)
+            // Count every run whose output reaches the response: unlogged runs, tee pipelines, and
+            // redirects that leave stdout or stderr on the console (such as `2>err.log`).
+            const reaching = pipelines(command)
+              .filter(p => parseInvocations(p).length > 0 && (runs.includes(p) || !divertsOutput(p)))
+              .reduce((n, p) => n + parseInvocations(p).length, 0)
             const own = reaching === 1 ? text : ''
             for (const [i, pipeline] of runs.entries()) {
-              await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text: own, isError: true })
+              await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text: own, isError: true }, { propagateErrors: true })
             }
           },
           { eager: true },

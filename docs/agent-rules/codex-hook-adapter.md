@@ -67,7 +67,9 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   can only add context (`updatedMCPToolOutput` applies to MCP tools only).
 - **`olo-output-truth` on background-task notifications**: Codex sends no such notification.
 - **`/evidence`**: hooks cannot add a Codex command. The ledger is in
-  `%LOCALAPPDATA%/olo-mods/codex/olo-evidence/`, apart from Claude Code's store.
+  `%LOCALAPPDATA%/olo-mods/codex/olo-evidence/` on Windows, or
+  `~/.local/state/olo-mods/codex/olo-evidence/` when `LOCALAPPDATA` is unset (such as on Linux),
+  overridden by `OLO_CODEX_STATE_DIR`, apart from Claude Code's store.
 
 ## Limits
 
@@ -95,7 +97,8 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and
   `olo-evidence` fail open as in Claude Code, but the context names what did not run.
 - **The stores are separate.** Each mod has a directory of record files under
-  `%LOCALAPPDATA%/olo-mods/codex/` (`OLO_CODEX_STATE_DIR` overrides it). Parallel tool calls run
+  `%LOCALAPPDATA%/olo-mods/codex/` on Windows, or `~/.local/state/olo-mods/codex/` when
+  `LOCALAPPDATA` is unset (`OLO_CODEX_STATE_DIR` overrides either). Parallel tool calls run
   parallel hook processes, so no hook rewrites a shared file and nothing is locked. Each write adds
   a record file of its own with only the entries it changed: a uniquely named temp file, renamed
   into place. A read merges every record. For one entry (one ledger run, one read guide) the later

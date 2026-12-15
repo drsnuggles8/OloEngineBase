@@ -1,6 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { sameLogPath } from '../hooks/ledger'
+import { afterCall, beforeCall, forgetIdentity } from '../hooks/register'
+
 // Beneath the plugin: git answers for a feature branch that changed a shader, a store in
 // memory, and a tool layer that "runs" whatever it is asked.
 function world(on: On, stdoutFor: (argv: string) => string) {
@@ -119,4 +122,79 @@ test('a failure while recording never re-runs or fails the call it records', asy
   const r = await $.tool.call({ tool: 'Bash', command: 'cmake --build build-cached --config Debug' })
   expect(r.text).toBe('ok')
   expect(calls).toBe(1)
+})
+
+test('sameLogPath keeps run.log and RUN.log distinct on case-sensitive paths, and freezeRunsOn respects it', async () => {
+  expect(sameLogPath('/t/run.log', '/t/RUN.log', false)).toBe(false)
+  expect(sameLogPath('C:/t/run.log', 'C:/t/RUN.log', true)).toBe(true)
+
+  forgetIdentity()
+  const store = new Map<string, unknown>()
+  const fakeEngine = {
+    process: {
+      run: async (argv: readonly string[]) => {
+        const line = argv.join(' ')
+        if (line.includes('--show-toplevel')) return { exitCode: 0, stdout: '/repos/x\n', stderr: '' }
+        if (line.includes('--abbrev-ref')) return { exitCode: 0, stdout: 'feature/x\n', stderr: '' }
+        return { exitCode: 0, stdout: '', stderr: '' }
+      },
+    },
+    fs: {
+      stat: async () => ({ kind: 'file' as const, size: FAILED_TESTS.length }),
+      read: async () => FAILED_TESTS,
+      exists: async () => true,
+    },
+    store: {
+      get: async (k: string) => store.get(k),
+      set: async (k: string, v: unknown) => {
+        store.set(k, v)
+      },
+    },
+    clock: { now: async () => 1000 },
+    ui: { toast: () => undefined },
+    plugin: { root: '' },
+  }
+  await afterCall(
+    fakeEngine as never,
+    { tool: 'Bash', command: 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Water.* > /t/run.log 2>&1', toolUseId: 't1' },
+    { text: '', isError: false },
+    { propagateErrors: true },
+  )
+  // On a case-sensitive filesystem, redirecting to /t/RUN.log must not freeze /t/run.log.
+  await beforeCall(
+    fakeEngine as never,
+    'build-cached/OloEngine/tests/Release/OloEngine-Tests.exe --gtest_filter=Water.* > /t/RUN.log 2>&1',
+    { imageViewsRecorded: false, caseInsensitivePaths: false },
+    { propagateErrors: true },
+  )
+  const ledger = [...store.values()][0] as { runs: { logPath: string | null }[] }
+  expect(ledger.runs[0]?.logPath).toBe('/t/run.log')
+
+  // With propagateErrors, a store write failure throws; without it, Claude Code's best-effort path swallows it.
+  const failingEngine = {
+    ...fakeEngine,
+    store: {
+      get: async (k: string) => store.get(k),
+      set: async () => {
+        throw new Error('disk full')
+      },
+    },
+  }
+  let threw = false
+  try {
+    await afterCall(
+      failingEngine as never,
+      { tool: 'Bash', command: 'cmake --build build-cached --config Debug', toolUseId: 't2' },
+      { text: 'ninja: no work to do.', isError: false },
+      { propagateErrors: true },
+    )
+  } catch (error) {
+    threw = String(error).includes('disk full')
+  }
+  expect(threw).toBe(true)
+  await afterCall(
+    failingEngine as never,
+    { tool: 'Bash', command: 'cmake --build build-cached --config Debug', toolUseId: 't3' },
+    { text: 'ninja: no work to do.', isError: false },
+  )
 })

@@ -14,6 +14,8 @@ import {
   prProblems,
   prStatement,
   redirectTarget,
+  redirectTargetSpan,
+  sameLogPath,
   summaryMarkdown,
   testOutcome,
   unwaived,
@@ -125,6 +127,14 @@ test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {
   expect(redirectTarget("x > 'test results.log' 2>&1")).toBe('test results.log')
   expect(redirectTarget('x 2>&1 | tee "C:/t/my run.log"')).toBe('C:/t/my run.log')
   expect(redirectTarget('x')).toBeNull()
+  // Span points to the redirect target itself, ignoring a duplicate filename in a trailing comment.
+  const commented = 'ctest -C Debug > "run results.log" # keep run results.log'
+  const span = redirectTargetSpan(commented)
+  expect(span).not.toBeNull()
+  expect(commented.slice(span!.start, span!.end)).toBe('run results.log')
+  expect(span!.end).toBeLessThan(commented.indexOf('#'))
+  expect(sameLogPath('/tmp/run.log', '/tmp/RUN.log', false)).toBe(false)
+  expect(sameLogPath('C:/tmp/run.log', 'C:/tmp/RUN.log', true)).toBe(true)
   expect(backgroundOutputPath('Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output')).toBe('C:\\T\\tasks\\b1.output')
 })
 
@@ -204,7 +214,10 @@ test('an agent that cannot record image views names the PNG in the body instead'
   expect(prProblems(green, [], shader, 'Looked at SkinDiffusion_GL_Forward.png.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
   // The whole name must end in .png, and a full stop or a link bracket may follow it.
   expect(prProblems(green, capture, shader, 'See capture.png.md.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'See frame.png+notes', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'See frame.png~', codex).map(p => p.rule)).toEqual(['visual-evidence'])
   expect(prProblems(green, capture, shader, 'Looked at [the frame](X_GL_Forward.png).', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'Looked at `docs/visual/X_GL_Forward.png`.', codex)).toEqual([])
   // Claude Code's default is unchanged: naming a PNG is not reading it.
   expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png.').map(p => p.rule)).toEqual(['visual-evidence'])
 })

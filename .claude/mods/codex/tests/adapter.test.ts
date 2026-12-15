@@ -670,10 +670,36 @@ test('an unstarted run on an absolute log path is cleared, not frozen, when a la
 
 test('in one call, an earlier pipeline on the same log is not frozen with the older result', async () => {
   const { top, deps } = setup()
+  const ciDeps: Deps = { ...deps, caseInsensitivePaths: true }
   writeFileSync(join(top, 'run.log'), PASSED_LOG) // an older run's pass
-  await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > RUN.log 2>&1'), deps)
-  // The build is recorded and has not run: the test (same file, other spelling) will overwrite the log.
-  assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.captured?.state ?? null]), [['build', 'unknown'], ['test', null]])
+  await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > RUN.log 2>&1'), ciDeps)
+  // On a case-insensitive filesystem, run.log and RUN.log alias one file, so the test overwrites the build's log.
+  assert.deepEqual(ledgerRuns(ciDeps).map(r => [r.kind, r.captured?.state ?? null]), [['build', 'unknown'], ['test', null]])
+})
+
+test('on a case-sensitive filesystem, run.log and RUN.log stay separate files', async () => {
+  const { top, deps } = setup()
+  const csDeps: Deps = { ...deps, caseInsensitivePaths: false }
+  writeFileSync(join(top, 'run.log'), PASSED_LOG)
+  // Same call: RUN.log does not detach or clear run.log.
+  await preToolUse(
+    { ...bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > RUN.log 2>&1'), tool_use_id: 'same' },
+    csDeps,
+  )
+  assert.deepEqual(
+    ledgerRuns(csDeps).map(r => [r.kind, r.logPath, r.captured]),
+    [['build', abs(top, 'run.log'), null], ['test', abs(top, 'RUN.log'), null]],
+  )
+  // Separate calls: a later call writing RUN.log neither clears nor freezes an earlier call's run.log.
+  const { top: top2, deps: deps2 } = setup()
+  const csDeps2: Deps = { ...deps2, caseInsensitivePaths: false }
+  await preToolUse({ ...bash(top2, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=A.* > run.log 2>&1'), tool_use_id: 'a' }, csDeps2)
+  writeFileSync(join(top2, 'run.log'), PASSED_LOG)
+  await preToolUse({ ...bash(top2, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=B.* > RUN.log 2>&1'), tool_use_id: 'b' }, csDeps2)
+  assert.deepEqual(
+    ledgerRuns(csDeps2).map(r => [r.logPath, r.captured]),
+    [[abs(top2, 'run.log'), null], [abs(top2, 'RUN.log'), null]],
+  )
 })
 
 test("an appending pipeline leaves this call's earlier runs on the log alone, and still freezes or clears earlier calls' runs", async () => {
@@ -757,10 +783,81 @@ test('an unlogged run beside a logged one does not take the logged run\'s output
   const command = 'OloEngine-Tests.exe --gtest_filter=A.* | tee a.log || OloEngine-Tests.exe --gtest_filter=B.*'
   await postToolUse({ ...bash(top, command), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
   assert.deepEqual(ledgerRuns(deps).map(r => r.captured), [null])
+  // A stderr-only redirect still sends A's stdout to the response: B must not take A's passing summary.
+  const { top: topErr, deps: depsErr } = setup()
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  await postToolUse(
+    { ...bash(topErr, 'ctest -C Debug -R A 2>err.log || ctest -C Debug -R B'), hook_event_name: 'PostToolUse', tool_response: ctestPass },
+    depsErr,
+  )
+  assert.deepEqual(ledgerRuns(depsErr).map(r => r.captured), [null])
   // A build redirected only to a file sends nothing here: the test keeps the whole output.
   const { top: top2, deps: deps2 } = setup()
   await postToolUse({ ...bash(top2, 'cmake --build build-cached --target OloEngine-Tests > build.log 2>&1 ; OloEngine-Tests.exe --gtest_filter=X.*'), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps2)
   assert.equal(ledgerRuns(deps2).at(-1)?.captured?.state, 'passed')
+})
+
+test('a redirect target repeated in a trailing comment still gets its absolute path in the ledger', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  const command = 'ctest -C Debug > "run results.log" # keep run results.log'
+  await preToolUse(bash(top, command), deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => r.logPath), [abs(top, 'run results.log')])
+  writeFileSync(join(top, 'run results.log'), '100% tests passed, 0 tests failed out of 1\n')
+  mkdirSync(join(top, 'sub'))
+  assert.equal(denial(await preToolUse(bash(join(top, 'sub'), 'gh pr create --title t --body "Tests pass."'), deps)), undefined)
+})
+
+test('pending-record cleanup keeps a snapshot while a ledger run still depends on it', async () => {
+  const { top, deps, advance } = setup({ respond: codeChanged })
+  const log = join(top, 'run.log')
+  writeFileSync(log, PASSED_LOG)
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  utimesSync(log, yesterday, yesterday)
+  // Declined rerun on an existing passing log: log stays unchanged.
+  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), tool_use_id: 'declined' }, deps)
+  // Over 7 days later, an unrelated logged run triggers pending cleanup.
+  advance(8 * 24 * 60 * 60 * 1000)
+  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Other.* > other.log 2>&1'), tool_use_id: 'other' }, deps)
+  writeFileSync(join(top, 'other.log'), PASSED_LOG)
+  // The declined rerun must still be unknown at the PR gate, never credited with the old pass.
+  const out = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+  assert.match(out ?? '', /X\.\*.*no known outcome/)
+})
+
+test('an appended log is judged only from the current run\'s appended output', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  const log = join(top, 'run.log')
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - Suite.B (Failed)\n'
+  // Call 1 passes and writes run.log.
+  await preToolUse({ ...bash(top, 'ctest -C Debug -R A > run.log 2>&1'), tool_use_id: 'a' }, deps)
+  writeFileSync(log, ctestPass)
+  await postToolUse({ ...bash(top, 'ctest -C Debug -R A > run.log 2>&1'), hook_event_name: 'PostToolUse', tool_response: '', tool_use_id: 'a' }, deps)
+  // Call 2 appends a failing summary to the same log.
+  await preToolUse({ ...bash(top, 'ctest -C Debug -R B >> run.log 2>&1'), tool_use_id: 'b' }, deps)
+  writeFileSync(log, ctestPass + ctestFail)
+  // The PR gate must see B as failed, not passed from A's summary at the top of run.log.
+  const refused = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+  assert.match(refused ?? '', /Suite\.B/)
+  // Freezing B when Call 3 writes to run.log must also freeze B as failed, not passed.
+  await preToolUse({ ...bash(top, 'ctest -C Debug -R C > run.log 2>&1'), tool_use_id: 'c' }, deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'passed'], [true, 'failed'], [false, null]])
+})
+
+test('same-call same-kind appends or rewritten appended prefixes stay unknown and ask for a separate log', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  // Two test runs in one call appending to one log: neither output range can be attributed.
+  await preToolUse({ ...bash(top, 'ctest -C Debug -R A > combo.log 2>&1 ; ctest -C Debug -R B >> combo.log 2>&1'), tool_use_id: 'combo' }, deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [true, 'unknown']])
+  // Rewriting/truncating an appended log's prefix leaves the appended run unknown.
+  const { top: top2, deps: deps2 } = setup({ respond: codeChanged })
+  const log2 = join(top2, 'append.log')
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  writeFileSync(log2, `${ctestPass}extra padding so prefix is longer than replacement\n`)
+  await preToolUse({ ...bash(top2, 'ctest -C Debug -R B >> append.log 2>&1'), tool_use_id: 'b' }, deps2)
+  writeFileSync(log2, ctestPass) // shrank / replaced instead of appended
+  const refused = denial(await preToolUse(bash(top2, 'gh pr create --title t --body "Tests pass."'), deps2))
+  assert.match(refused ?? '', /no recorded build or test run has a known outcome/)
 })
 
 test('a run recorded on a log an earlier call may still be writing is unknown too', async () => {
@@ -846,6 +943,39 @@ test('a store that cannot be read is reported and never replaced', async () => {
   const out = await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=C.*'), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, deps)
   assert.match(contextOf(out) ?? '', /olo-evidence recording/)
   assert.equal(readFileSync(file, 'utf8'), '{ not json')
+})
+
+test('a readable evidence store that rejects writes is reported on every Codex path', async () => {
+  const { top, deps } = setup()
+  // Seed a run on raw `$LOG` first so the unresolved-log freeze path attempts a store write.
+  await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=A.* > $LOG'), hook_event_name: 'PostToolUse', tool_response: '' }, deps)
+  const readOnlyDeps: Deps = {
+    ...deps,
+    openStore: mod => {
+      const inner = new RecordStore(join(deps.stateDir, mod))
+      if (mod !== 'olo-evidence') {
+        return inner
+      }
+      return {
+        read: () => inner.read(),
+        get: key => inner.get(key),
+        set: async () => {
+          throw new Error('EACCES: read-only evidence store')
+        },
+      }
+    },
+  }
+  const bashOut = await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=C.*'), hook_event_name: 'PostToolUse', tool_response: PASSED_LOG }, readOnlyDeps)
+  assert.match(contextOf(bashOut) ?? '', /olo-evidence recording.*EACCES/)
+  const mcpOut = await postToolUse(
+    { hook_event_name: 'PostToolUse', cwd: top, session_id: 's1', tool_name: 'mcp__oloeditor-7__olo_screenshot', tool_input: {}, tool_response: { content: [] }, tool_use_id: 'm1' },
+    readOnlyDeps,
+  )
+  assert.match(contextOf(mcpOut) ?? '', /olo-evidence recording.*EACCES/)
+  const loggedOut = await preToolUse(bash(top, 'OloEngine-Tests.exe --gtest_filter=D.* > run.log 2>&1'), readOnlyDeps)
+  assert.match(contextOf(loggedOut) ?? '', /could not record this run.*EACCES/)
+  const freezeOut = await preToolUse(bash(top, 'OloEngine-Tests.exe --gtest_filter=E.* > $LOG'), readOnlyDeps)
+  assert.match(contextOf(freezeOut) ?? '', /could not freeze.*EACCES/)
 })
 
 test('a known trap in the output gets its recorded fix', async () => {
@@ -936,17 +1066,76 @@ test('a capture log that cannot be written never costs Codex its verdict', () =>
   assert.match(r.stderr, /could not append to OLO_CODEX_HOOK_LOG/)
 })
 
-test('a timed-out process tree is ended, so the hook process itself can exit', () => {
+test('a timed-out process tree is ended, so the hook process itself can exit', async () => {
   // A hook process whose child starts a grandchild that holds the pipes for 20 s: the hook must
-  // still exit soon after its 500 ms timeout, not when the grandchild lets go.
-  const grandchild = "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'inherit' }); setTimeout(() => {}, 20000)"
+  // still exit soon after its timeout, AND the grandchild itself must be terminated (not merely
+  // unreferenced while still running).
+  const { base } = setup()
+  const pidFile = join(base, 'grandchild.pid')
+  const grandchildScript = join(base, 'grandchild.cjs')
+  const childScript = join(base, 'child.cjs')
+  writeFileSync(grandchildScript, 'require("node:fs").writeFileSync(process.env.OLO_PID_FILE, String(process.pid)); setTimeout(() => {}, 20000);\n')
+  writeFileSync(childScript, 'require("node:child_process").spawn(process.execPath, [process.env.OLO_GRANDCHILD], { stdio: "inherit" }); setTimeout(() => {}, 20000);\n')
   const hook = `import { runProcess } from ${JSON.stringify(pathToFileURL(join(HERE, '..', 'engine.ts')).href)}
-const r = await runProcess([process.execPath, '-e', ${JSON.stringify(grandchild)}], { timeoutMs: 500 })
+const r = await runProcess([process.execPath, ${JSON.stringify(childScript)}], { timeoutMs: 1500 })
 console.log(r.exitCode)`
   const started = Date.now()
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', hook], { encoding: 'utf8', env: childEnv(), timeout: 30_000 })
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', hook], {
+    encoding: 'utf8',
+    env: childEnv({ OLO_PID_FILE: pidFile, OLO_GRANDCHILD: grandchildScript }),
+    timeout: 30_000,
+  })
   assert.equal(r.stdout.trim(), '124', r.stderr)
   assert.ok(Date.now() - started < 8000, `the hook process lived ${Date.now() - started} ms`)
+  const pid = Number(readFileSync(pidFile, 'utf8').trim())
+  assert.ok(Number.isInteger(pid) && pid > 0, `expected grandchild pid in ${pidFile}`)
+  const isAlive = (p: number) => {
+    try {
+      process.kill(p, 0)
+      return true
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'EPERM'
+    }
+  }
+  const deadline = Date.now() + 5000
+  try {
+    while (isAlive(pid) && Date.now() < deadline) {
+      await new Promise(done => setTimeout(done, 50))
+    }
+    assert.equal(isAlive(pid), false, `grandchild ${pid} stayed alive after timeout`)
+  } finally {
+    if (isAlive(pid)) {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {
+        // Already exited.
+      }
+    }
+  }
+})
+
+test('a failed taskkill spawn on timeout does not crash the hook or lose the timeout result', () => {
+  const { base } = setup()
+  const engineUrl = pathToFileURL(join(HERE, '..', 'engine.ts')).href
+  // Portable check (Windows + Linux): spawning a missing taskkill helper handles async ENOENT without crashing.
+  const portable = `import { killTree } from ${JSON.stringify(engineUrl)}
+killTree(999999, { platform: 'win32', taskkill: ${JSON.stringify(join(base, 'no-such-taskkill'))} })
+setTimeout(() => console.log('alive'), 150)`
+  const p = spawnSync(process.execPath, ['--input-type=module', '-e', portable], { encoding: 'utf8', env: childEnv(), timeout: 15_000 })
+  assert.equal(p.status, 0, p.stderr)
+  assert.equal(p.stdout.trim(), 'alive', p.stderr)
+  assert.match(p.stderr, /failed to kill timed-out process tree/)
+  if (process.platform === 'win32') {
+    const env = Object.fromEntries(Object.entries(childEnv()).filter(([k]) => k.toLowerCase() !== 'path'))
+    env.PATH = base
+    const hook = `import { runProcess } from ${JSON.stringify(engineUrl)}
+const r = await runProcess([process.execPath, '-e', 'setTimeout(() => {}, 1500)'], { timeoutMs: 150 })
+console.log(r.exitCode)`
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', hook], { encoding: 'utf8', env, timeout: 15_000 })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout.trim(), '124', r.stderr)
+    assert.match(r.stderr, /failed to kill timed-out process tree/)
+  }
 })
 
 // ------------------------------------------------------------------- installer ---

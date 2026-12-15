@@ -2,7 +2,7 @@
 // outcome from a log, and judging a branch's evidence against what a PR claims.
 
 import type { EvidenceLedger, EvidenceOutcome, EvidenceRun, EvidenceRunKind, EvidenceVisual } from '../types'
-import { commandWords, commentOf, exeName, innerCommand, splitStatements, type Statement } from './shell'
+import { commandWords, commentOf, exeName, innerCommand, splitStatements, stripComment, type Statement } from './shell'
 
 // ------------------------------------------------------------ invocations ---
 
@@ -75,18 +75,51 @@ export function parseInvocations(command: string): Invocation[] {
   return out
 }
 
+export type RedirectSpan = { target: string; start: number; end: number; quoted: boolean }
+
+/**
+ * Compares two log paths using the filesystem's case rules: case-insensitive for Windows drive
+ * paths or on Windows/macOS, case-sensitive on Linux unless overridden.
+ */
+export function sameLogPath(a: string, b: string, caseInsensitive?: boolean): boolean {
+  const na = a.replace(/\\/g, '/')
+  const nb = b.replace(/\\/g, '/')
+  const platform = (globalThis as { process?: { platform?: string } }).process?.platform
+  const fold = caseInsensitive ?? (/^[A-Za-z]:\//.test(na) || /^[A-Za-z]:\//.test(nb) || platform === 'win32' || platform === 'darwin')
+  return fold ? na.toLowerCase() === nb.toLowerCase() : na === nb
+}
+
+/** Where a command sends its output: the last file redirect or tee target and its span in `command`. */
+export function redirectTargetSpan(command: string): RedirectSpan | null {
+  const code = stripComment(command)
+  const found: (RedirectSpan & { order: number })[] = []
+  const collect = (pattern: RegExp) => {
+    for (const m of code.matchAll(pattern)) {
+      const target = m[1] ?? m[2] ?? m[3] ?? ''
+      if (target.length === 0 || /^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)) {
+        continue
+      }
+      const matchStart = m.index ?? 0
+      const matchEnd = matchStart + m[0].length
+      const quoted = m[1] !== undefined || m[2] !== undefined
+      const end = quoted ? matchEnd - 1 : matchEnd
+      found.push({ target, start: end - target.length, end, quoted, order: matchStart })
+    }
+  }
+  // A target is a quoted path (which may hold spaces) or a bare word.
+  collect(/(?:^|[^0-9&>])(?:\*|[12])?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)
+  collect(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/gi)
+  if (found.length === 0) {
+    return null
+  }
+  found.sort((a, b) => a.order - b.order)
+  const last = found[found.length - 1]!
+  return { target: last.target, start: last.start, end: last.end, quoted: last.quoted }
+}
+
 /** Where a command sends its output: the last file redirect or tee target. */
 export function redirectTarget(command: string): string | null {
-  const targets: string[] = []
-  // A target is a quoted path (which may hold spaces) or a bare word.
-  for (const m of command.matchAll(/(?:^|[^0-9&>])(?:\*|[12])?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)) {
-    targets.push(m[1] ?? m[2] ?? m[3] ?? '')
-  }
-  for (const m of command.matchAll(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/gi)) {
-    targets.push(m[1] ?? m[2] ?? m[3] ?? '')
-  }
-  const real = targets.filter(t => t.length > 0 && !/^(?:&\d|\/dev\/null|\$null|nul)$/i.test(t))
-  return real.length === 0 ? null : real[real.length - 1]!
+  return redirectTargetSpan(command)?.target ?? null
 }
 
 /** A backgrounded shell command's output file, from the tool's own reply. */
@@ -280,13 +313,22 @@ export type PrProblem = { rule: string; message: string; waivedBy: string[] }
  * unknown), `changed` the files the branch changes against master.
  */
 /** What the agent's hooks can see. Codex fires no hook for its image viewer (`view_image`), so a PNG it looked at is never recorded. */
-export type EvidenceScope = { imageViewsRecorded: boolean }
+export type EvidenceScope = { imageViewsRecorded: boolean; caseInsensitivePaths?: boolean }
 
 // A PNG file named in the PR body: in an agent whose image views cannot be recorded, naming the
 // evidence PNG looked at stands in for the record, as "could not inspect a frame" stands in for none.
-// The whole file name must end in `.png`: `capture.png.md` is no PNG. A sentence's full stop or a
-// Markdown link's bracket may follow it.
-const NAMES_A_PNG = /[\w.-]+\.png(?![\w-]|\.[\w-])/i
+// Extract each complete filename token before checking its extension: `capture.png.md` and
+// `frame.png+notes` are not PNGs, while trailing sentence punctuation and Markdown link wrappers stay valid.
+function namesAPng(body: string): boolean {
+  for (const raw of body.split(/[\s()[\]<>"'`]+/)) {
+    const clean = raw.replace(/[.,;:!?]+$/, '').replace(/^\*+|\*+$/g, '').replace(/[.,;:!?]+$/, '')
+    const base = clean.split(/[\\/]/).pop() ?? ''
+    if (/^[\w.+-]*[\w][\w.+-]*\.png$/i.test(base)) {
+      return true
+    }
+  }
+  return false
+}
 
 export function prProblems(
   judged: readonly Judged[],
@@ -359,7 +401,7 @@ export function prProblems(
         ? visuals.some(v => v.kind === 'png-viewed')
           ? ''
           : 'no evidence PNG was looked at (Read it)'
-        : NAMES_A_PNG.test(body)
+        : namesAPng(body)
           ? ''
           : 'the PR body names no evidence PNG that was looked at (this agent cannot record an image view, so name the file)',
       visuals.some(v => v.kind === 'live-capture') ? '' : 'no live editor capture (olo_screenshot / olo_render_capture_target)',

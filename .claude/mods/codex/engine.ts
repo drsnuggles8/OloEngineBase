@@ -15,6 +15,8 @@ export type RunResult = { exitCode: number; stdout: string; stderr: string }
 
 export type RunOptions = { timeoutMs?: number; cwd?: string; stdin?: string; env?: Record<string, string> }
 
+export type Store = Pick<RecordStore, 'read' | 'get' | 'set'>
+
 export type Engine = {
   process: { run(argv: readonly string[], options?: RunOptions): Promise<RunResult> }
   fs: {
@@ -91,18 +93,39 @@ export function runProcess(argv: readonly string[], options: RunOptions = {}): P
 }
 
 /** Ends a process and everything it started. */
-function killTree(pid: number | undefined): void {
+export function killTree(
+  pid: number | undefined,
+  options: { platform?: NodeJS.Platform; taskkill?: string; onError?: (error: Error) => void } = {},
+): void {
   if (pid === undefined) {
     return
   }
+  const platform = options.platform ?? process.platform
+  const report = (error: unknown) => {
+    const err = error instanceof Error ? error : new Error(String(error))
+    if (options.onError !== undefined) {
+      options.onError(err)
+      return
+    }
+    try {
+      process.stderr.write(`olo codex adapter: failed to kill timed-out process tree ${pid}: ${err.message}\n`)
+    } catch {
+      // Ignore stderr write errors during cleanup.
+    }
+  }
   try {
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).unref()
+    if (platform === 'win32') {
+      const killer = spawn(options.taskkill ?? 'taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      killer.on('error', report)
+      killer.unref()
     } else {
       process.kill(-pid, 'SIGKILL')
     }
-  } catch {
-    // Already gone.
+  } catch (error) {
+    if (platform === 'win32') {
+      report(error)
+    }
+    // On POSIX, ESRCH means already gone.
   }
 }
 
@@ -478,7 +501,7 @@ export type EngineOptions = {
   cwd: string
   /** The mod's directory, for `$.plugin.root`. */
   pluginRoot: string
-  store: RecordStore
+  store: Store
   now?: () => number
   run?: (argv: readonly string[], options: RunOptions) => Promise<RunResult>
 }

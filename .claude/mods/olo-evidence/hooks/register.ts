@@ -17,6 +17,7 @@ import {
   prProblems,
   prStatement,
   redirectTarget,
+  sameLogPath,
   summaryMarkdown,
   unwaived,
   visualFrom,
@@ -77,12 +78,14 @@ export const register: Register = on => {
 /** One tool call as the ledger records it. The Codex adapter (`../../codex/`) builds the same shape from Codex's hook input. */
 export type RecordedCall = { tool: string; command: string; filePath?: string; toolUseId: string }
 
+export type CallOptions = { propagateErrors?: boolean }
+
 /**
  * Before a tool call runs: the PR gate's refusal, if any; otherwise freezes earlier runs whose
  * log this command is about to overwrite. Claude Code's hook above and the Codex adapter's
  * PreToolUse both call it.
  */
-export async function beforeCall($: EngineInterface, command: string, scope?: EvidenceScope): Promise<string | undefined> {
+export async function beforeCall($: EngineInterface, command: string, scope?: EvidenceScope, options?: CallOptions): Promise<string | undefined> {
   if (command.length > 0) {
     const refusal = await prGate($, command, scope)
     if (refusal !== undefined) {
@@ -95,7 +98,7 @@ export async function beforeCall($: EngineInterface, command: string, scope?: Ev
   if (redirect !== null) {
     // The new run is about to overwrite this log: earlier runs judged from it keep the
     // outcome it holds NOW, or they would be judged by the new run's output.
-    await settle($, () => freezeRunsOn($, redirect))
+    await settle($, () => freezeRunsOn($, redirect, scope?.caseInsensitivePaths), options?.propagateErrors)
   }
   return undefined
 }
@@ -104,53 +107,61 @@ export async function beforeCall($: EngineInterface, command: string, scope?: Ev
  * After a tool call ran (and was not refused): records its builds, test runs and visual checks.
  * `isError` is true when the call failed or its outcome is unknown (Codex reports no exit status
  * for a shell call); only the visual record reads it.
- * Claude Code's hook above and the Codex adapter's PostToolUse both call it. Best effort: it
- * never throws, because the tool has already run.
+ * Claude Code's hook above and the Codex adapter's PostToolUse both call it. Best effort by default:
+ * it never throws in Claude Code, because the tool has already run; Codex passes `propagateErrors`
+ * so a write failure is reported rather than silently lost.
  */
-export async function afterCall($: EngineInterface, call: RecordedCall, ran: { text: string; isError: boolean }): Promise<void> {
+export async function afterCall($: EngineInterface, call: RecordedCall, ran: { text: string; isError: boolean }, options?: CallOptions): Promise<void> {
   const { command } = call
   const invocations = command.length > 0 ? parseInvocations(command) : []
   const redirect = invocations.length > 0 ? redirectTarget(command) : null
-  await settle($, async () => {
-    if (MOVES_HEAD.test(command)) {
-      identityCache = undefined
-    }
-    const visual = visualFrom(call.tool, { file_path: call.filePath, command })
-    if (visual !== null && !ran.isError) {
-      await record($, ledger => ({
-        ...ledger,
-        visuals: [...ledger.visuals, { at: 0, kind: visual, what: call.tool === 'Read' ? (call.filePath ?? '') : command.slice(0, 200) }].slice(-KEEP_VISUALS),
-      }))
-    }
-    if (invocations.length > 0) {
-      const logPath = backgroundOutputPath(ran.text) ?? redirect
-      await record($, ledger => ({
-        ...ledger,
-        runs: [
-          ...ledger.runs,
-          ...invocations.map(
-            (inv, i): EvidenceRun => ({
-              id: `${call.toolUseId}-${i}`,
-              at: 0,
-              kind: inv.kind,
-              command: command.slice(0, 300),
-              config: inv.config,
-              scope: inv.scope,
-              logPath,
-              captured: carriesResult(inv.kind, ran.text) ? outcomeOf(inv.kind, ran.text) : null,
-            }),
-          ),
-        ].slice(-KEEP_RUNS),
-      }))
-    }
-  })
+  await settle(
+    $,
+    async () => {
+      if (MOVES_HEAD.test(command)) {
+        identityCache = undefined
+      }
+      const visual = visualFrom(call.tool, { file_path: call.filePath, command })
+      if (visual !== null && !ran.isError) {
+        await record($, ledger => ({
+          ...ledger,
+          visuals: [...ledger.visuals, { at: 0, kind: visual, what: call.tool === 'Read' ? (call.filePath ?? '') : command.slice(0, 200) }].slice(-KEEP_VISUALS),
+        }))
+      }
+      if (invocations.length > 0) {
+        const logPath = backgroundOutputPath(ran.text) ?? redirect
+        await record($, ledger => ({
+          ...ledger,
+          runs: [
+            ...ledger.runs,
+            ...invocations.map(
+              (inv, i): EvidenceRun => ({
+                id: `${call.toolUseId}-${i}`,
+                at: 0,
+                kind: inv.kind,
+                command: command.slice(0, 300),
+                config: inv.config,
+                scope: inv.scope,
+                logPath,
+                captured: carriesResult(inv.kind, ran.text) ? outcomeOf(inv.kind, ran.text) : null,
+              }),
+            ),
+          ].slice(-KEEP_RUNS),
+        }))
+      }
+    },
+    options?.propagateErrors,
+  )
 }
 
-/** Runs best-effort work; a failure is swallowed so the tool call it rides on is unaffected. */
-async function settle($: EngineInterface, work: () => Promise<void>): Promise<void> {
+/** Runs best-effort work; swallows failures by default so the tool call it rides on is unaffected. */
+async function settle($: EngineInterface, work: () => Promise<void>, propagate = false): Promise<void> {
   try {
     await work()
-  } catch {
+  } catch (error) {
+    if (propagate) {
+      throw error
+    }
     // The record misses one entry; the session goes on.
   }
 }
@@ -186,12 +197,12 @@ async function prGate($: EngineInterface, command: string, scope?: EvidenceScope
 }
 
 /** Earlier runs that read their outcome from `path` take what it says now, and stop reading it. */
-async function freezeRunsOn($: EngineInterface, path: string): Promise<void> {
+async function freezeRunsOn($: EngineInterface, path: string, caseInsensitive?: boolean): Promise<void> {
   const id = await identity($)
   if (id === undefined) {
     return
   }
-  const same = (p: string | null) => p !== null && p.replace(/\\/g, '/').toLowerCase() === path.replace(/\\/g, '/').toLowerCase()
+  const same = (p: string | null) => p !== null && sameLogPath(p, path, caseInsensitive)
   const ledger = await load($, id.key)
   if (!ledger.runs.some(r => same(r.logPath))) {
     return
