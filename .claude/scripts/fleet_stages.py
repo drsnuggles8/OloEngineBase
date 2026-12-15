@@ -392,13 +392,14 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
         return []
     text = (f"your GPU claim `{claim}` on the owner's PC is granted. Run `fleet.py gpu ack {claim}` and then "
             f"`fleet.py gpu status`, and take exactly one branch. (a) The ack exits 1, or the status does not list "
-            f"`{claim}` itself as holding (the box moved on after the dispatcher read it; a side claim `--for` this "
-            f"worktree is not `{claim}`): run no cell. (b) The ack exits 0 and the status lists `{claim}` as holding, "
-            f"with less time left than the cells need: `fleet.py gpu extend {claim} --minutes N`; if that is granted, "
-            f"go on as in (c); if it is refused, `fleet.py gpu release {claim}` and run no cell. (c) The ack exits 0 "
+            f"`{claim}` itself as holding (the box moved on after the dispatcher read it; another claim of this "
+            f"worktree does not count): run no cell. (b) The ack exits 0 and the status lists `{claim}` as holding, "
+            f"with less time left than the cells need: `fleet.py gpu extend {claim} --minutes N`; if it exits 0, go "
+            f"on as in (c); otherwise run no cell (after exit 4, refused, `fleet.py gpu release {claim}` first; exit 1 "
+            "means the claim is already gone). (c) The ack exits 0 "
             f"and the status lists `{claim}` as holding with the time the cells need: run the GPU cells "
             f"STATE.md owes, then `fleet.py gpu release {claim}` at once and write `holds: none`. Handle this round's "
-            "other events in every branch. After (a) or a refused (b), as the round's last step, queue the claim "
+            "other events in every branch. After a branch that ran no cell, as the round's last step, queue the claim "
             "again the task-loop 2c way (`fleet.py gpu claim` without `--wait`, so its grant starts the next round), "
             "keep `holds:` and leave the cells owed")
     if return_to and has_pr:

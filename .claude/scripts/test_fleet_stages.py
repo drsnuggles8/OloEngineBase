@@ -423,17 +423,20 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("run no cell", a)
         holding = "The ack exits 0 and the status lists `x-check` as holding"
         self.assertTrue(b.startswith(holding + ", with less time left than the cells need"), b)
-        self.assertTrue(c.startswith(holding + " with the time the cells need"), c)
+        self.assertTrue(c.startswith(holding + " with the time the cells need: run the GPU cells"), c)  # nothing widens it
+        self.assertIn("another claim of this worktree does not count", a)
         self.assertIn("`fleet.py gpu extend x-check --minutes N`", b)
-        self.assertIn("if that is granted, go on as in (c); if it is refused, `fleet.py gpu release x-check` and run no cell", b)
+        self.assertIn("if it exits 0, go on as in (c); otherwise run no cell (after exit 4, refused, "
+                      "`fleet.py gpu release x-check` first; exit 1 means the claim is already gone)", b)
         self.assertIn("run the GPU cells", c)
         self.assertIn("`fleet.py gpu release x-check` at once", c)
         # The claim is queued again last, without --wait: a grant taken early would idle and expire
         # while this round still works on its other events. No person is needed for that.
-        self.assertIn("After (a) or a refused (b), as the round's last step, queue the claim again", tail)
+        self.assertIn("After a branch that ran no cell, as the round's last step, queue the claim again", tail)
         self.assertIn("`fleet.py gpu claim` without `--wait`", tail)
         self.assertTrue(tail.endswith("keep `holds:` and leave the cells owed"), tail)  # the hold brings the next grant
         self.assertNotIn("holds: none", tail)
+        self.assertNotIn("{", text)  # every placeholder filled
         self.assertNotIn("status: blocked", text)
         early = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, gpu_claim="x-check")
         self.assertIn("`fleet.py gpu release x-check`", early.text)
