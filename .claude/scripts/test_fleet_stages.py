@@ -249,6 +249,38 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["ci:0123456789ab:2026-12-14T20:00:00Z"]))
         self.assertIn("Windows", d.text)
 
+    def test_cancelled_checks_are_reported_not_given_a_session(self):
+        # #2050 at 84042309a: ten checks cancelled together at 09:22:02Z, none failed; the red-CI
+        # event launched a whole stage D to find that out.
+        url = "https://github.com/o/r/actions/runs/{}/job/{}"
+        cancelled = pr(checks={"failed": ["ASan 2/4", "Steam"], "pending": []},
+                       rollup=[{"name": "ASan 2/4", "conclusion": "CANCELLED", "startedAt": "2026-12-15T08:34:26Z",
+                                "detailsUrl": url.format(111, 1)},
+                               {"name": "Steam", "conclusion": "CANCELLED", "startedAt": "2026-12-15T08:40:00Z",
+                                "detailsUrl": url.format(222, 2)}])
+        d = decide(self.c_done, pr=cancelled)
+        self.assertEqual(d.action, "report")
+        self.assertIn("none failed: ASan 2/4, Steam", d.text)
+        self.assertIn("gh run rerun --failed 111", d.text)
+        self.assertIn("gh run rerun --failed 222", d.text)
+        # Still running: the picture is not complete, so neither a report nor a launch.
+        running = pr(checks={"failed": ["Steam"], "pending": ["Linux"]}, rollup=cancelled["rollup"])
+        self.assertEqual(decide(self.c_done, pr=running).action, "wait")
+        # A cancel does not hold back another event: a review still gets its session.
+        d = decide(self.c_done, pr={**cancelled, "threads": 2}, newest_review="2026-12-15T09:00:00Z")
+        self.assertEqual((d.action, d.events), ("launch", ["review:2026-12-15T09:00:00Z"]))
+
+    def test_a_real_failure_beside_a_cancel_is_keyed_on_the_failure(self):
+        mixed = pr(checks={"failed": ["UBSan", "Steam"], "pending": []},
+                   rollup=[{"name": "UBSan", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"},
+                           {"name": "Steam", "conclusion": "CANCELLED", "startedAt": "2026-12-15T09:00:00Z"}])
+        d = decide(self.c_done, pr=mixed)
+        self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:2026-12-15T08:00:00Z"]))
+        self.assertIn("these failed: UBSan (cancelled, not failed: Steam)", d.text)
+        # A failed name the rollup cannot place still counts as failed.
+        unplaced = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[])
+        self.assertEqual(decide(self.c_done, pr=unplaced).action, "launch")
+
     def test_a_failed_rerun_at_the_same_head_is_a_new_event(self):
         rerun = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[{"name": "Windows", "startedAt": "2026-12-14T23:00:00Z"}])
         d = decide(self.c_done, pr=rerun, handled={"ci:0123456789ab:2026-12-14T20:00:00Z"})

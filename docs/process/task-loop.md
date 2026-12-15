@@ -50,7 +50,7 @@ Which rules each stage runs:
 | 3 `/code-review` + spec-reviewer | B (another provider runs the same review against [REVIEW.md](../../REVIEW.md) and the spec); C folds the findings in; D reviews its own new commits (Phase 6 item 4) |
 | 4 commit, push, PR body | C; the staging and commit rules bind every committing stage |
 | 5a complete picture | the dispatcher: a red-CI round starts only once every check is terminal |
-| 5b classify failures | D (red CI); infrastructure re-runs stay with `fleet.py ci rerun-infra` |
+| 5b classify failures | D (red CI); infrastructure re-runs stay with `fleet.py ci rerun-infra`, and an all-cancelled picture is reported, not given a D |
 | 5c batch, push once | D: one push per round |
 | 5d CI mechanics, conflicts | D (conflict); the `ci-full-checks` label goes on in C |
 | 5e review threads | D (CodeRabbit round) |
@@ -127,7 +127,10 @@ The dispatcher launches B after A (never on A's provider: a hand-run `launch --s
   after someone else's reply, since the newest `review` or `reply` round started. A hand-run
   `--event` round does not move that floor, since its goal may be about something else. These
   answers are not reviews, so the review event never sees them;
-- red CI, once every check is terminal;
+- red CI, once every check is terminal and at least one check failed rather than being cancelled.
+  A picture where every red check is `CANCELLED` starts no session: a cancel needs no code, so
+  `dispatch` reports it with the `gh run rerun --failed <run>` lines for a person or the
+  orchestrator. `ci rerun-infra` does not see cancels, because it reads failed logs;
 - a merge conflict;
 - a GPU claim granted to a worktree whose `STATE.md` holds for it, inside the claim's window and,
   for a timing claim, once the builds that started before its promotion have ended. A claim whose

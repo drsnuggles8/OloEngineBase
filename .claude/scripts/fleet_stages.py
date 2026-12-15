@@ -311,14 +311,31 @@ class Decision:
     text: str = ""                # the event prose a stage D goal carries, or the report line
 
 
-def failed_attempt(pr: dict) -> str:
-    """The newest start time among the failed checks: a re-run of a failed job (fleet.py ci
-    rerun-infra, `gh run rerun`) starts a new check, so a second failure at the same head is a new
-    red-CI event and not one already handled."""
-    failed = set((pr.get("checks") or {}).get("failed") or [])
+def failed_attempt(pr: dict, names: list[str] | None = None) -> str:
+    """The newest start time among the failed checks (or `names`): a re-run of a failed job
+    (fleet.py ci rerun-infra, `gh run rerun`) starts a new check, so a second failure at the same
+    head is a new red-CI event and not one already handled."""
+    failed = set((pr.get("checks") or {}).get("failed") or [] if names is None else names)
     starts = [item.get("startedAt") or "" for item in pr.get("rollup") or []
               if (item.get("name") or item.get("context")) in failed]
     return max(starts, default="")
+
+
+def cancelled_checks(pr: dict) -> tuple[list[str], list[str]]:
+    """The failed checks the rollup says were CANCELLED, and the run ids to re-run them. A cancel
+    is not a failure: no code fixes it, and `ci rerun-infra` does not see it (it reads failed logs),
+    so it is reported for a person or the orchestrator to re-run instead of starting a session.
+    A failed name the rollup cannot place keeps counting as failed."""
+    failed = set((pr.get("checks") or {}).get("failed") or [])
+    names, runs = [], []
+    for item in pr.get("rollup") or []:
+        name = item.get("name") or item.get("context")
+        if name in failed and (item.get("conclusion") or "").upper() == "CANCELLED" and name not in names:
+            names.append(name)
+            match = re.search(r"/actions/runs/(\d+)/", item.get("detailsUrl") or "")
+            if match and match.group(1) not in runs:
+                runs.append(match.group(1))
+    return names, runs
 
 
 def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None,
@@ -396,8 +413,11 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
                                              f"open ({threads} unresolved): read its follow-up, then fix or rebut "
                                              "(task-loop 5e), push once"))
     checks = pr.get("checks") or {}
-    if checks.get("failed") and not checks.get("pending"):
-        out.append((f"ci:{head}:{failed_attempt(pr)}", f"every check is terminal at {head} and these failed: {', '.join(checks['failed'])}. "
+    cancelled, _ = cancelled_checks(pr)
+    failed = [n for n in checks.get("failed") or [] if n not in cancelled]
+    if failed and not checks.get("pending"):
+        also = f" (cancelled, not failed: {', '.join(cancelled)})" if cancelled else ""
+        out.append((f"ci:{head}:{failed_attempt(pr, failed)}", f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
     out += gpu_event(gpu_grant, holds_gpu, claim=claim)
@@ -469,6 +489,13 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         if gpu and not gpu_grant and not gpu_pending:
             return Decision(slug, "report", text="STATE.md holds for a GPU claim the ledger does not have: queue "
                                                  "it again (`fleet.py gpu claim`), or write `holds: none` with the reason")
+        checks = pr.get("checks") or {}
+        cancelled, runs = cancelled_checks(pr)
+        if cancelled and not checks.get("pending"):
+            rerun = "; ".join(f"`gh run rerun --failed {r}`" for r in runs) or "`gh run rerun --failed <run>`"
+            return Decision(slug, "report", text=f"checks cancelled at {head}, none failed: {', '.join(cancelled)}. "
+                                                 f"No session is launched for a cancel: re-run them ({rerun}) "
+                                                 "once whoever cancelled them is done, or push")
         return Decision(slug, "wait", text="no new event" + (f"; GPU claim {gpu_pending}" if gpu and gpu_pending else ""))
     return _gated(Decision(slug, "launch", "D", [k for k, _ in events], "; ".join(t for _, t in events)), quota_ok)
 
