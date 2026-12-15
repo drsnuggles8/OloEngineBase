@@ -501,6 +501,13 @@ const UNATTRIBUTABLE_APPEND = {
   ran: 0,
   skipped: 0,
 }
+const UNATTRIBUTABLE_SAME_LOG = {
+  state: 'unknown' as const,
+  detail: 'its output could not be separated from another run of the same kind in this log: give each run its own log and run it again',
+  failed: [],
+  ran: 0,
+  skipped: 0,
+}
 const NOT_STARTED = { state: 'unknown' as const, detail: 'its log is unchanged since the run was recorded: it has not run yet, or never ran', failed: [], ran: 0, skipped: 0 }
 
 /**
@@ -625,32 +632,36 @@ function referencedPendingBases(deps: Deps): Set<string> {
 }
 
 /**
- * Pipelines in one call that share a log via append (no truncation between them) and run the same
- * invocation kind: neither run's output range can be separated from the other's.
+ * Runs in one call that share a log without truncation between them and have the same invocation
+ * kind (across pipelines or within one wrapped pipeline): their output ranges cannot be separated.
  */
 function sameCallMixedKinds(runs: readonly LoggedRun[], caseInsensitive?: boolean): Set<string> {
   const mixed = new Set<string>()
-  const activeByLog: { log: string; indices: number[] }[] = []
+  const groups: { log: string; indices: number[] }[] = []
   for (const [i, run] of runs.entries()) {
     const truncates = !appendsToLog(run.pipeline)
-    let group = activeByLog.find(g => sameLogPath(g.log, run.log, caseInsensitive))
-    if (truncates || group === undefined) {
+    let group: { log: string; indices: number[] } | undefined
+    if (!truncates) {
+      for (let j = groups.length - 1; j >= 0; j -= 1) {
+        if (sameLogPath(groups[j]!.log, run.log, caseInsensitive)) {
+          group = groups[j]
+          break
+        }
+      }
+    }
+    if (group === undefined) {
       group = { log: run.log, indices: [] }
-      activeByLog.push(group)
+      groups.push(group)
     }
     group.indices.push(i)
   }
-  for (const group of activeByLog) {
-    if (group.indices.length < 2) {
-      continue
-    }
+  for (const group of groups) {
     const byKind = new Map<string, number[]>()
     for (const idx of group.indices) {
-      const kinds = new Set(parseInvocations(runs[idx]!.pipeline).map(inv => inv.kind))
-      for (const kind of kinds) {
-        const list = byKind.get(kind) ?? []
+      for (const inv of parseInvocations(runs[idx]!.pipeline)) {
+        const list = byKind.get(inv.kind) ?? []
         list.push(idx)
-        byKind.set(kind, list)
+        byKind.set(inv.kind, list)
       }
     }
     for (const [kind, indices] of byKind) {
@@ -768,7 +779,7 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
           if (ledger.runs.some(isMixed)) {
             await $.store.set(key, {
               ...ledger,
-              runs: ledger.runs.map(r => (isMixed(r) ? { ...r, logPath: null, captured: UNATTRIBUTABLE_APPEND } : r)),
+              runs: ledger.runs.map(r => (isMixed(r) ? { ...r, logPath: null, captured: UNATTRIBUTABLE_SAME_LOG } : r)),
             })
           }
         }

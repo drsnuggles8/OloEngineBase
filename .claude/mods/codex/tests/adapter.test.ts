@@ -860,6 +860,53 @@ test('same-call same-kind appends or rewritten appended prefixes stay unknown an
   assert.match(refused ?? '', /no recorded build or test run has a known outcome/)
 })
 
+test('same-call overwrite followed by same-kind append groups with the latest overwrite, not an earlier one', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  const log = join(top, 'run.log')
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - Suite.B (Failed)\n'
+  // Build writes run.log, CTest A overwrites it, CTest B appends to it: A and B share the post-overwrite log.
+  const cmd =
+    'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; ' +
+    'ctest -C Debug -R A > run.log 2>&1 ; ' +
+    'ctest -C Debug -R B >> run.log 2>&1'
+  await preToolUse({ ...bash(top, cmd), tool_use_id: 'overwrite-append' }, deps)
+  writeFileSync(log, ctestPass + ctestFail)
+  assert.deepEqual(
+    ledgerRuns(deps).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['build', true, 'unknown'], ['test', true, 'unknown'], ['test', true, 'unknown']],
+  )
+  assert.match(ledgerRuns(deps)[1]?.captured?.detail ?? '', /own log/)
+  assert.match(ledgerRuns(deps)[2]?.captured?.detail ?? '', /own log/)
+  // Neither CTest run may inherit A's passing summary from run.log.
+  const refused = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+  assert.match(refused ?? '', /no recorded build or test run has a known outcome/)
+
+  // Wrapped single pipeline with two same-kind runs redirected to one log also stays unknown.
+  const { top: top2, deps: deps2 } = setup({ respond: codeChanged })
+  await preToolUse({ ...bash(top2, 'pwsh -Command "ctest -C Debug -R A; ctest -C Debug -R B" > wrapped.log 2>&1'), tool_use_id: 'wrap' }, deps2)
+  writeFileSync(join(top2, 'wrapped.log'), ctestPass + ctestFail)
+  assert.deepEqual(
+    ledgerRuns(deps2).map(r => [r.logPath === null, r.captured?.state ?? null]),
+    [[true, 'unknown'], [true, 'unknown']],
+  )
+  assert.match(ledgerRuns(deps2)[0]?.captured?.detail ?? '', /own log/)
+  assert.match(ledgerRuns(deps2)[1]?.captured?.detail ?? '', /own log/)
+
+  // Negative control: test A is overwritten by build, then test B appends — test B groups with build
+  // (the latest overwrite), not with the overwritten test A, so both build and test B keep the log.
+  const { top: top3, deps: deps3 } = setup()
+  const mixedKinds =
+    'ctest -C Debug -R A > run.log 2>&1 ; ' +
+    'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; ' +
+    'ctest -C Debug -R B >> run.log 2>&1'
+  await preToolUse({ ...bash(top3, mixedKinds), tool_use_id: 'diff-kinds' }, deps3)
+  assert.deepEqual(
+    ledgerRuns(deps3).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['test', true, 'unknown'], ['build', false, null], ['test', false, null]],
+  )
+})
+
 test('a run recorded on a log an earlier call may still be writing is unknown too', async () => {
   const { top, deps } = setup()
   writeFileSync(join(top, 'run.log'), PASSED_LOG)
