@@ -191,36 +191,38 @@ export function commandWords(words: readonly string[]): string[] {
         // env -S '<string>' [more]: the string is split into env's own arguments, and may
         // itself start with env options (`env -S '-i gh pr merge 1'` runs `gh pr merge 1`), so
         // the expanded words go back through env, not straight to the command.
-        const split =
-          flag === '-S' || flag === '--split-string'
-            ? { value: rest[i + 1] ?? '', after: i + 2 }
-            : flag.startsWith('--split-string=')
-              ? { value: flag.slice('--split-string='.length), after: i + 1 }
-              : /^-[A-Za-z0]*S/.test(flag)
-                ? (() => {
-                    const sIdx = flag.indexOf('S')
-                    const attached = flag.slice(sIdx + 1)
-                    return attached.length > 0 ? { value: attached, after: i + 1 } : { value: rest[i + 1] ?? '', after: i + 2 }
-                  })()
-                : undefined
-        if (split !== undefined) {
-          rest = [w, ...rest.slice(1, i), ...tokenize(split.value), ...rest.slice(split.after)]
-          i = -1
-          break
-        }
         if (flag.startsWith('--')) {
+          if (flag === '--split-string' || flag.startsWith('--split-string=')) {
+            const value = flag === '--split-string' ? (rest[i + 1] ?? '') : flag.slice('--split-string='.length)
+            const after = flag === '--split-string' ? i + 2 : i + 1
+            rest = [w, ...rest.slice(1, i), ...tokenize(value), ...rest.slice(after)]
+            i = -1
+            break
+          }
           i += launcher.withValue.includes(flag) ? 2 : 1
           continue
         }
-        // Short-flag cluster (e.g. `-iC sub`, `-iu FOO`, `-Csub`): an option-taking letter at the
-        // end of the cluster consumes the next word; trailing chars are its attached value.
+        // Short-flag cluster (e.g. `-iC sub`, `-iu FOO`, `-uSOURCE_DATE_EPOCH`, `-iS'...'`):
+        // scan left to right so an option-taking letter (`-u`/`-C`/`-P`/`-a`) consumes any
+        // trailing characters as its value instead of matching a later `S` as `-S`.
         let takesNext = false
         for (let k = 1; k < flag.length; k += 1) {
           const ch = flag[k]!
+          if (ch === 'S') {
+            const attached = flag.slice(k + 1)
+            const value = attached.length > 0 ? attached : (rest[i + 1] ?? '')
+            const after = attached.length > 0 ? i + 1 : i + 2
+            rest = [w, ...rest.slice(1, i), ...tokenize(value), ...rest.slice(after)]
+            i = -1
+            break
+          }
           if (ch === 'u' || ch === 'C' || ch === 'P' || ch === 'a') {
             takesNext = k === flag.length - 1
             break
           }
+        }
+        if (i === -1) {
+          break
         }
         i += takesNext ? 2 : 1
         continue

@@ -115,6 +115,9 @@ test('the PR statement is found through prefixes and shell wrappers', () => {
   expect(parseInvocations("bash -xoc 'ctest -C Debug -R A'")).toEqual([])
   expect(parseInvocations('pwsh -NoProfile -Com "ctest -C Debug -R A"')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
   expect(parseInvocations('env -iC sub ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations('env -uSOURCE_DATE_EPOCH ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations('env -iuSHLVL ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations('env -CSubDir ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
 })
 
 test('words after a script operand are the script arguments, not a command', () => {

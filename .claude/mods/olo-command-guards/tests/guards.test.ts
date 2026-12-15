@@ -158,6 +158,9 @@ test('prefixes and shell wrappers do not hide a command from the rules', () => {
   expect(rules("env --split-string='-i git reset --hard'")).toEqual(['reset-hard'])
   expect(rules('env -iC sub git reset --hard')).toEqual(['reset-hard'])
   expect(rules('env -iu HOME git reset --hard')).toEqual(['reset-hard'])
+  expect(rules('env -uSOURCE_DATE_EPOCH git reset --hard')).toEqual(['reset-hard'])
+  expect(rules('env -iuSHLVL git reset --hard')).toEqual(['reset-hard'])
+  expect(rules('env -CSubDir git reset --hard')).toEqual(['reset-hard'])
   expect(rules("env -iS'-i git reset --hard'")).toEqual(['reset-hard'])
   // Words after a script operand belong to the script, not to the shell.
   expect(rules("bash deploy.sh -c 'git reset --hard'")).toEqual([])
