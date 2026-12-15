@@ -14,7 +14,10 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from fixture import fixture_certificate
-from server import MAX_BODY, PNG_SIGNATURE, DeadlineReader, PrivateStorage, create_server, validate_report
+from server import (
+    MAX_BODY, PNG_SIGNATURE, DeadlineReader, PrivateStorage, create_server, require_private_windows_acl,
+    validate_report,
+)
 
 
 def report(**changes):
@@ -96,6 +99,41 @@ class StoragePermissions(unittest.TestCase):
                 path.chmod(0o755)
             with self.assertRaisesRegex(ValueError, "must be private"):
                 PrivateStorage(path)
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL check")
+    def test_windows_acl_check_runs_in_process(self):
+        # CI run 49380010723: the check spawned powershell.exe with a 10 s timeout, and a cold
+        # PowerShell start on a loaded runner raised TimeoutExpired. It must start no process.
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "reports"
+            PrivateStorage(path)
+            refuse = Mock(side_effect=AssertionError("the ACL check started a process"))
+            with patch("subprocess.Popen", refuse), patch("os.system", refuse):
+                self.assertEqual(PrivateStorage(path).path, path / "reports.sqlite3")
+                require_private_windows_acl(path / "reports.sqlite3")
+            refuse.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL check")
+    def test_windows_acl_refuses_shared_file_and_allows_deny_rules(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "reports"
+            database = PrivateStorage(path).path
+            # A Deny rule for another account takes access away, so the storage stays private.
+            icacls(database, "/deny", "*S-1-5-7:(W)")
+            require_private_windows_acl(database)
+            icacls(database, "/grant", "*S-1-1-0:(R)")
+            with self.assertRaisesRegex(ValueError, "must be private.*another account"):
+                PrivateStorage(path)
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL check")
+    def test_windows_acl_check_fails_closed_when_unreadable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaisesRegex(ValueError, "must be private"):
+                require_private_windows_acl(Path(temporary) / "missing")
+
+
+def icacls(path, *arguments):
+    subprocess.run(["icacls.exe", path, *arguments], check=True, capture_output=True)
 
 
 class ReadDeadline(unittest.TestCase):
