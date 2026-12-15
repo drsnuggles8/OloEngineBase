@@ -78,7 +78,7 @@ ticked when all of them close. Draft lines nobody has confirmed stay out until t
 - [ ] Real terrain import: Copernicus GLO-30 elevation data turned into a full-scale terrain for one real mountain (about 10×10 km), with the attribution line (#1732)
 - [ ] The mountain at strategy-camera distance within budget
   - [x] [Terrain level of detail and horizon streaming](../guides/terrain-at-scale.md) (#1733, [RX 5600 XT measurements](https://github.com/drsnuggles8/OloEngineBase/actions/runs/48978262177))
-  - [ ] Distant forest (#1734)
+  - [x] [Distant forest](../guides/terrain-at-scale.md#forest-at-strategy-distance) (#1734, [RX 5600 XT measurements](https://github.com/drsnuggles8/OloEngineBase/actions/runs/49250237772))
 - [ ] Seasons and climate: a full year, weather drawn from the location's climate (#1735, #1736)
 - [ ] Snowpack simulation: depth and quality from snowfall, melt, rain, wind and skier traffic; grooming; snowmaking that depends on cold, dry air; avalanche risk with occasional visible avalanche incidents, patrol response and consequences, never damaging lifts or buildings ([AUD-24](../../OloEditor/KestrelProject/docs/gameplay/snow-and-weather.md#aud-24)); opening and closing runs (#1737, #1738, #1739, #1858)
 - [ ] Strategy camera and build tools: lifts with terrain-following towers, a piste network of corridors, junctions and named pistes, trails cut through forest and graded, buildings, cost previews, a red/yellow/green lifecycle with transaction-safe undo (#1740, #1850, #1845, #1741, #1742, #1855, #1930)

@@ -237,6 +237,25 @@ namespace OloEngine::Tests
         Entity m_TerrainEntity;
     };
 
+    TEST_F(FoliageAuthoredMeshEvidenceTest, UntexturedMeshAndCardBindWhite)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& foliage = m_TerrainEntity.GetComponent<FoliageComponent>();
+        for (auto& layer : foliage.m_Layers)
+            layer.AlbedoPath.Empty();
+        foliage.m_NeedsRebuild = true;
+        std::vector<u8> pixels;
+        Capture({ 128.0f, 12.0f, 150.0f }, 0.0f, 0.12f, pixels);
+        ASSERT_TRUE(foliage.m_Renderer);
+        const auto draws = foliage.m_Renderer->GetActiveLayerDrawInfo();
+        ASSERT_GE(draws.Num(), 2u);
+        ASSERT_TRUE(Renderer3D::GetWhiteTexture());
+        const auto white = Renderer3D::GetWhiteTexture()->GetRHIHandle();
+        ASSERT_TRUE(white.IsValid());
+        for (const auto& draw : draws)
+            EXPECT_EQ(draw.AlbedoTextureID, white);
+    }
+
     TEST_F(FoliageAuthoredMeshEvidenceTest, AuthoredMeshDrawsUpCloseAndHandsBackToTheCard)
     {
         OLO_ENSURE_GPU_OR_SKIP();

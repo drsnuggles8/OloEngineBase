@@ -377,7 +377,7 @@ namespace OloEngine::Tests
         const auto draws = foliage.m_Renderer->GetActiveLayerDrawInfo();
         ASSERT_FALSE(draws.IsEmpty());
         ASSERT_TRUE(std::ranges::all_of(std::span(draws.GetData(), static_cast<sizet>(draws.Num())), [](const auto& draw)
-                                        { return draw.InstanceCount > 0 && !draw.AlbedoTextureID.IsValid(); }));
+                                        { return draw.InstanceCount > 0 && draw.AlbedoTextureID == Renderer3D::GetWhiteTexture()->GetRHIHandle(); }));
 
         GLStateGuard guard("MissingAlbedoShadow", GLStateGuard::Policy::Restore);
         FramebufferSpecification spec;

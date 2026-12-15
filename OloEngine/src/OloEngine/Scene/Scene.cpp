@@ -15489,12 +15489,12 @@ namespace OloEngine
                         Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::FoliageWorld);
                         if (foliage.m_NeedsRebuild && terrain.m_TerrainData)
                         {
-                            foliage.m_Renderer->RequestRebuild(
+                            foliage.m_NeedsRebuild = !foliage.m_Renderer->RequestRebuild(
                                 foliage.m_Layers,
                                 *terrain.m_TerrainData,
                                 terrain.m_Material.get(),
-                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
-                            foliage.m_NeedsRebuild = false;
+                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
                         }
 
                         foliage.m_Renderer->AdvanceRebuild();
@@ -15671,6 +15671,13 @@ namespace OloEngine
                     if ((terrain.m_StreamingEnabled || withHorizon) && terrain.m_Streamer)
                         terrain.m_Streamer->GetReadyTiles(readyTiles);
 
+                    const ForestCanopy* canopy = nullptr;
+                    if (auto* plants = m_Registry.try_get<FoliageComponent>(entity);
+                        plants && plants->m_Enabled && !plants->m_Layers.IsEmpty() && plants->m_Renderer && !terrain.m_StreamingEnabled && terrain.m_TerrainData)
+                    {
+                        canopy = &plants->m_Renderer->GetCanopy();
+                    }
+
                     // Per-tile collision (issue #469): when physics is live, keep a static
                     // height-field body per ready tile in step with the visual load/unload.
                     // Collision disabled at runtime → tear down any tiles we still own.
@@ -15715,7 +15722,7 @@ namespace OloEngine
                         // by: the size of the main view's own terrain triangles.
                         const f32 targetTrianglePixels = SanitizedTargetTriangleSize(terrain.m_TargetTriangleSize);
                         const f32 viewportHeight = static_cast<f32>(m_ViewportHeight);
-                        auto submitChunkPackets = [&terrain, &terrainFrame, &splatmapID, &splatmap1ID,
+                        auto submitChunkPackets = [canopy, &terrain, &terrainFrame, &splatmapID, &splatmap1ID,
                                                    &albedoArrayID, &normalArrayID, &armArrayID,
                                                    &hasMaterial, &terrainShader, &entityID,
                                                    &hasActiveShadows, &cullCameraPosition, &cullViewProjection, casterInstanceKey,
@@ -15831,6 +15838,13 @@ namespace OloEngine
                                     macroMapID = macroMap->GetRHIHandle();
                             }
                             terrainUBOData.MacroParams = TerrainSurfaceShading::PackMacroParams(macroMapID.IsValid());
+                            // A forest recipe supplies its own macro surface, after
+                            // the VT resolve. No extra descriptor or VT pages.
+                            if (const auto crowns = canopy ? canopy->Find(terrainData) : nullptr)
+                            {
+                                macroMapID = crowns->GetRHIHandle();
+                                terrainUBOData.MacroParams = canopy->Parameters(horizon);
+                            }
 
                             // Virtual texturing (issue #715). PER TERRAIN, not per
                             // tile: slice 1's virtual image covers one terrain's UV
