@@ -367,7 +367,7 @@ namespace OloEngine
         struct SourceAsset
         {
             std::filesystem::path Path;
-            bool IsLooseTexture;
+            bool IsLooseFile;
         };
         std::error_code ec;
         std::vector<SourceAsset> assets;
@@ -377,8 +377,9 @@ namespace OloEngine
             // Inspect matching assets only. Content definitions are already
             // cooked into the pack; just their notices need a loose copy.
             const std::string extension = LowerExtension(it->path());
-            const bool looseTexture = textureExtensions.contains(extension);
-            if (!looseTexture && extension != ".olocontent")
+            const bool looseFile = textureExtensions.contains(extension) ||
+                                   (extension == ".ololocale" && it->path().parent_path() == projectAssetsDir / "localization");
+            if (!looseFile && extension != ".olocontent")
             {
                 continue;
             }
@@ -391,7 +392,7 @@ namespace OloEngine
             }
             if (isRegularFile)
             {
-                assets.push_back({ it->path(), looseTexture });
+                assets.push_back({ it->path(), looseFile });
             }
         }
         if (ec)
@@ -406,7 +407,7 @@ namespace OloEngine
         std::unordered_map<std::string, std::filesystem::path> stagedNotices;
         if (!CollectStagedNotices(outputRoot, outputAssetsDir, stagedNotices, errorMessage))
             return false;
-        for (const auto& [source, looseTexture] : assets)
+        for (const auto& [source, looseFile] : assets)
         {
             const auto relative = std::filesystem::relative(source, projectAssetsDir, ec);
             if (ec || relative.empty() || relative.generic_string().starts_with(".."))
@@ -416,12 +417,12 @@ namespace OloEngine
             }
 
             const auto destination = outputAssetsDir / relative;
-            if (looseTexture)
+            if (looseFile)
             {
                 std::filesystem::create_directories(destination.parent_path(), ec);
                 if (ec)
                 {
-                    errorMessage = "Failed to create runtime texture directory: " + ec.message();
+                    errorMessage = "Failed to create runtime asset directory: " + ec.message();
                     return false;
                 }
 
@@ -429,7 +430,7 @@ namespace OloEngine
                                            std::filesystem::copy_options::overwrite_existing, ec);
                 if (ec)
                 {
-                    errorMessage = "Failed to copy loose runtime texture " + relative.generic_string() + ": " + ec.message();
+                    errorMessage = "Failed to copy loose runtime asset " + relative.generic_string() + ": " + ec.message();
                     return false;
                 }
                 ++copiedCount;
@@ -1372,6 +1373,10 @@ namespace OloEngine
         packSettings.m_CompressAssets = settings.CompressAssets;
         packSettings.m_IncludeScriptModule = settings.IncludeScriptModule;
         packSettings.m_ValidateAssets = settings.ValidateAssets;
+        // The pack lives under Assets/. Its standalone locale side channel
+        // would create Assets/assets/localization. Stage once with the other
+        // loose project files so failures propagate to Build Game.
+        packSettings.m_IncludeLocalizationFiles = false;
 
         // The pack builder reports 0.0-1.0 progress; we map it to 0.05-0.60
         std::atomic<f32> packProgress = 0.0f;
@@ -1955,13 +1960,13 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        sizet copiedTextureCount = 0;
+        sizet copiedFileCount = 0;
         if (!StageProjectRuntimeAssets(Project::GetAssetDirectory(), outputDir / "Assets",
-                                       copiedTextureCount, errorMessage))
+                                       copiedFileCount, errorMessage))
         {
             return false;
         }
-        OLO_CORE_INFO("[GameBuild] Copied {} loose runtime texture file(s)", copiedTextureCount);
+        OLO_CORE_INFO("[GameBuild] Copied {} loose runtime file(s)", copiedFileCount);
 
         const std::filesystem::path inputActionsSrc = Project::GetInputActionMapPath();
         std::error_code existsEc;

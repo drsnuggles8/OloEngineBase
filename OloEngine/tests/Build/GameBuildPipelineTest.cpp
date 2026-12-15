@@ -414,6 +414,20 @@ TEST(GameBuildPipelineTest, WindowsStagesEveryDynamicLibraryBesideTheRuntime)
     EXPECT_FALSE(std::filesystem::exists(outputDir / "unshipped.dll.LICENSE.txt"));
 }
 
+TEST(GameBuildPipelineTest, LocaleTablesReachThePlayerAssetDirectory)
+{
+    const auto assets = OloEngine::Tests::TempDir("locale-source");
+    const auto output = OloEngine::Tests::TempDir("package") / "Assets";
+    std::filesystem::create_directories(assets / "localization");
+    std::ofstream(assets / "localization/en.ololocale") << "locale: en\nstrings:\n  hud: 'Time {value}'\n";
+    sizet count = 0;
+    std::string error;
+    ASSERT_TRUE(StageProjectRuntimeAssets(assets, output, count, error)) << error;
+    EXPECT_EQ(count, 1u);
+    EXPECT_TRUE(std::filesystem::is_regular_file(output / "localization/en.ololocale"));
+    EXPECT_FALSE(std::filesystem::exists(output / "assets/localization"));
+}
+
 TEST(GameBuildPipelineTest, LooseRuntimeTexturesPreserveTheirProjectRelativePaths)
 {
     const auto projectAssets = OloEngine::Tests::TempDir("project-assets");
