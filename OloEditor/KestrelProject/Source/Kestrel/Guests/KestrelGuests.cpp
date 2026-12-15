@@ -931,6 +931,7 @@ namespace Kestrel::Guests
             {
                 owed = 0;
                 reported = false;
+                Economy::RefreshDistressRecovery(scene);
                 return;
             }
             if (!std::exchange(reported, true))
@@ -1822,6 +1823,8 @@ namespace Kestrel::Guests
             ++result.Admitted;
             PushWake(guests, guest);
         }
+        if (result.Revenue > 0)
+            Economy::RefreshDistressRecovery(scene);
         ++guests.Revision;
         return result;
     }
@@ -1911,8 +1914,9 @@ namespace Kestrel::Guests
 
     Clock::SceneListener ClockListener()
     {
-        // Joining a queue writes the lifts' channel and the pass revenue the
-        // ledger's, both already declared on the clock system by their listeners.
+        // Joining a queue writes the lifts' channel, pass/food revenue writes
+        // the ledger's, and revenue recovery refreshes the economy's; all three
+        // are already declared on the clock system by their listeners.
         static constexpr std::array writes{ kStateChannel };
         static constexpr std::array domains{ RngDomain::Guests };
         return {

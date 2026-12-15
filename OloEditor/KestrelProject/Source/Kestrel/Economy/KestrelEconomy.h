@@ -147,6 +147,11 @@ namespace Kestrel::Economy
     void EvaluateMonthCloseDistress(OloEngine::Scene& scene, Ledger::LedgerMonth closingMonth,
                                     bool* outEnteredRestructuring = nullptr);
 
+    // Refreshes stored distress recovery (Illiquid/Restructuring -> Healthy) after
+    // any ledger posting that may have restored cash or solvency, without
+    // escalating distress. Safe to call when the scene has no economy component.
+    void RefreshDistressRecovery(OloEngine::Scene& scene);
+
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     [[nodiscard]] Clock::SceneListener ClockListener();
     void Register(OloEngine::GameModuleRegistry& registry);

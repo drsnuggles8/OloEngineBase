@@ -2892,4 +2892,335 @@ namespace Kestrel::Tests
             Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.distress_restructuring"), 100'000 });
         }
     }
+
+    TEST_F(KestrelEconomy, MissingReferencePriceFallsBackToDefaultPriceNotPlayerPrice)
+    {
+        // Build a valid ContentDatabase whose PassProduct schema omits ReferencePrice,
+        // so day and season PassProduct definitions carry DefaultPrice and
+        // ElasticityBasisPoints without ReferencePrice.
+        TArray<ContentTypeSchema> schemas = Content::MakeSchemas();
+        bool removedRefField = false;
+        for (ContentTypeSchema& schema : schemas)
+        {
+            if (schema.Type.ToView() != Content::kPassProduct)
+                continue;
+            for (i32 i = 0; i < schema.Fields.Num(); ++i)
+            {
+                if (schema.Fields[i].Name.ToView() == "ReferencePrice")
+                {
+                    schema.Fields.RemoveAt(i, 1, EAllowShrinking::No);
+                    removedRefField = true;
+                    break;
+                }
+            }
+        }
+        ASSERT_TRUE(removedRefField);
+
+        std::vector<ContentSource> sources;
+        const std::filesystem::path contentDir = ProjectDirectory() / "Assets" / "Content";
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(contentDir))
+        {
+            if (!entry.is_regular_file() || entry.path().extension() != ".olocontent")
+                continue;
+            const auto text = ReadTextFile(entry.path());
+            ASSERT_TRUE(text.has_value()) << entry.path().string();
+            std::string body = *text;
+            if (entry.path().filename() == "Economy.olocontent")
+            {
+                YAML::Node doc = YAML::Load(body);
+                for (YAML::Node def : doc["Definitions"])
+                {
+                    const std::string type = def["Type"].as<std::string>();
+                    if (type == "PassProduct")
+                    {
+                        def.remove("ReferencePrice");
+                    }
+                    else if (type == "EconomyModel")
+                    {
+                        def["DailyNoisePoints"] = 0;
+                        def["BaseDailyCandidates"] = 200;
+                        def["SeasonPassCandidates"] = 60;
+                        def["NoVisitUtility"] = 12;
+                        def["BaseVisitUtility"] = 18;
+                        def["MatchedTerrainUtility"] = 10;
+                        def["CapacityUtilityMax"] = 16;
+                        def["WeekdayDemandBp"] = 10000;
+                        def["FridayDemandBp"] = 10000;
+                        def["SaturdayDemandBp"] = 10000;
+                        def["SundayDemandBp"] = 10000;
+                        def["EarlySeasonDemandBp"] = 10000;
+                        def["PeakSeasonDemandBp"] = 10000;
+                        def["SpringSeasonDemandBp"] = 10000;
+                    }
+                }
+                body = YAML::Dump(doc);
+            }
+            sources.push_back(ContentSource{
+                FString(std::filesystem::relative(entry.path(), ProjectDirectory()).generic_string()),
+                FString(body),
+            });
+        }
+
+        const auto built = ContentDatabase::Build(
+            Content::kScheme,
+            std::span<const ContentTypeSchema>(schemas.GetData(), static_cast<sizet>(schemas.Num())),
+            sources);
+        ASSERT_TRUE(built.Succeeded()) << (built.Errors.IsEmpty() ? std::string("unknown error") : built.Errors[0].Format());
+        const ContentDefinition* dayDef = built.Database->Find("kestrel.pass.day_pass");
+        const ContentDefinition* seasonDef = built.Database->Find("kestrel.pass.season_pass");
+        ASSERT_NE(dayDef, nullptr);
+        ASSERT_NE(seasonDef, nullptr);
+        ASSERT_FALSE(dayDef->GetInteger("ReferencePrice").has_value());
+        ASSERT_FALSE(seasonDef->GetInteger("ReferencePrice").has_value());
+        const Ledger::Money dayDefault = dayDef->GetInteger("DefaultPrice").value_or(0);
+        const Ledger::Money seasonDefault = seasonDef->GetInteger("DefaultPrice").value_or(0);
+        ASSERT_GT(dayDefault, 0);
+        ASSERT_GT(seasonDefault, 0);
+        ASSERT_GT(dayDef->GetInteger("ElasticityBasisPoints").value_or(0), 0);
+        ASSERT_GT(seasonDef->GetInteger("ElasticityBasisPoints").value_or(0), 0);
+
+        struct Outcome
+        {
+            u64 DayVisitors = 0;
+            u64 DayDemandTravelers = 0;
+            u64 DeclinedToday = 0;
+            u64 SeasonPassesSold = 0;
+            Ledger::Money PublishedDayRef = -1;
+            Ledger::Money PublishedSeasonRef = -1;
+        };
+
+        auto runDay = [&](Ledger::Money dayPrice, Ledger::Money seasonPrice, Outcome& out)
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 12, .StartDay = 15, .Seed = 1759 });
+            BuildThreeTierResort(*world);
+
+            auto contentState = Ref<GameContentState>::Create();
+            contentState->Database = built.Database;
+            contentState->SourceCount = static_cast<u32>(sources.size());
+            contentState->Revision = 1;
+            world->GetGameState().Content = contentState;
+
+            Apply(*world, E::kSetPassPriceCommand, E::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), dayPrice });
+            Apply(*world, E::kSetPassPriceCommand, E::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.season_pass"), seasonPrice });
+
+            const u64 dayStart = Clock::Now(*world) - Clock::Now(*world) % kSecondsPerDay;
+            RunUntil(*world, dayStart + 18 * kHour);
+
+            const auto* economy = E::Find(*world);
+            const auto* guests = G::Find(*world);
+            ASSERT_NE(economy, nullptr);
+            ASSERT_NE(guests, nullptr);
+            out.DayVisitors = economy->VisitingToday - economy->SeasonPassVisitorsToday;
+            out.DeclinedToday = guests->DeclinedToday;
+            // Admitted day visitors plus gate budget declines equals the exact traveler count
+            // selected by Economy's demand curve before individual guest budget filtering.
+            out.DayDemandTravelers = out.DayVisitors + out.DeclinedToday;
+            out.SeasonPassesSold = economy->ActiveSeasonPassHolders;
+
+            const auto& views = world->GetGameState().Views;
+            const auto keys = views.GetColumn<u64>(E::kPassProductsView, "ProductKey");
+            const auto refs = views.GetColumn<i64>(E::kPassProductsView, "ReferencePrice");
+            ASSERT_EQ(keys.size(), refs.size());
+            const u64 dayKey = ContentRef::FromId("kestrel.pass.day_pass").Value;
+            const u64 seasonKey = ContentRef::FromId("kestrel.pass.season_pass").Value;
+            for (sizet i = 0; i < keys.size(); ++i)
+            {
+                if (keys[i] == dayKey)
+                    out.PublishedDayRef = refs[i];
+                else if (keys[i] == seasonKey)
+                    out.PublishedSeasonRef = refs[i];
+            }
+        };
+
+        Outcome atDefault;
+        Outcome atHighPrice;
+        ASSERT_NO_FATAL_FAILURE(runDay(dayDefault, seasonDefault, atDefault));
+        ASSERT_NO_FATAL_FAILURE(runDay(dayDefault * 2, seasonDefault * 100, atHighPrice));
+
+        EXPECT_EQ(atDefault.PublishedDayRef, dayDefault);
+        EXPECT_EQ(atHighPrice.PublishedDayRef, dayDefault);
+        EXPECT_EQ(atDefault.PublishedSeasonRef, seasonDefault);
+        EXPECT_EQ(atHighPrice.PublishedSeasonRef, seasonDefault);
+
+        EXPECT_GT(atDefault.DayDemandTravelers, 0u);
+        EXPECT_LT(atHighPrice.DayDemandTravelers, atDefault.DayDemandTravelers)
+            << "Missing ReferencePrice on day PassProduct must fall back to DefaultPrice so raising the player price reduces day demand";
+        EXPECT_GT(atDefault.SeasonPassesSold, 0u);
+        EXPECT_LT(atHighPrice.SeasonPassesSold, atDefault.SeasonPassesSold)
+            << "Missing ReferencePrice on season PassProduct must fall back to DefaultPrice so raising the player price reduces season-pass sales";
+    }
+
+    TEST_F(KestrelEconomy, NonPassCashRecoverySyncsPublishedDistressMonthsAndPreventsRestructuringSnapback)
+    {
+        const ScopedSyntheticProject restore;
+        const std::filesystem::path dir = FreshTempDir("EconomyNonPassDistressRecovery");
+        LoadSyntheticProject(dir);
+        const std::filesystem::path economyPath = dir / "Assets" / "Content" / "Economy.olocontent";
+        YAML::Node doc = YAML::LoadFile(economyPath.string());
+        for (YAML::Node def : doc["Definitions"])
+        {
+            if (def["Id"].as<std::string>() == "kestrel.economy.slice_1950s")
+            {
+                def["BaseDailyCandidates"] = 0;
+                def["SeasonPassCandidates"] = 0;
+            }
+        }
+        WriteTextFile(economyPath, YAML::Dump(doc));
+        ASSERT_TRUE(ActivateSyntheticProject(dir)) << Project::GetLastLoadError();
+
+        // 1. Direct ledger cash recovery (bypassing pass sales): published DistressStage and ConsecutiveDistressMonths must agree.
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 11, .StartDay = 25, .OpeningCapitalWhole = 100'000, .Seed = 761 });
+            const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
+
+            const Ledger::Money cashNow = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash;
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 11 },
+                                                     Ledger::ExpenseCategory::Maintenance, cashNow + 50'000)));
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 1, 0, cfg));
+            ASSERT_EQ(E::Find(*world)->Stage, E::DistressStage::Illiquid);
+            ASSERT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 1u);
+            ASSERT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Illiquid));
+            ASSERT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "ConsecutiveDistressMonths")[0], 1u);
+
+            ASSERT_TRUE(Posted(Ledger::RecordRevenue(Ledger::Ensure(*world), C::kBook, { 1958, 12 },
+                                                     Ledger::RevenueCategory::FoodAndBeverage, 100'000)));
+            world->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Healthy));
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "ConsecutiveDistressMonths")[0], 0u)
+                << "Published ConsecutiveDistressMonths must be 0 whenever published DistressStage is Healthy";
+        }
+
+        // 2. Food revenue posted via KestrelGuests clears Restructuring/ConsecutiveDistressMonths so a later cash dip enters Illiquid, not Restructuring.
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 10, .StartDay = 25, .OpeningCapitalWhole = 100'000, .Seed = 762 });
+            BuildThreeTierResort(*world);
+            const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
+
+            const Ledger::Money cashNow = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash;
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 10 },
+                                                     Ledger::ExpenseCategory::Maintenance, cashNow + 250'000)));
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 1, 0, cfg));
+            ASSERT_EQ(E::Find(*world)->Stage, E::DistressStage::Restructuring);
+            ASSERT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 2u);
+            ASSERT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Restructuring));
+            ASSERT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "ConsecutiveDistressMonths")[0], 2u);
+
+            // Guests::PostRevenue commits FoodAndBeverage on the next clock tick, restoring Cash >= 0 with Loans == 0 and TotalEquity > 0.
+            G::Ensure(*world).UnpostedFood = 300'000;
+            RunUntil(*world, Clock::Now(*world) + cfg.TickSeconds);
+            ASSERT_EQ(G::Find(*world)->UnpostedFood, 0);
+            ASSERT_GE(Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash, 0);
+            EXPECT_EQ(E::Find(*world)->Stage, E::DistressStage::Healthy);
+            EXPECT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 0u);
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Healthy));
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "ConsecutiveDistressMonths")[0], 0u);
+
+            // A subsequent dip to Cash == -1 before month-close must enter Illiquid (0 months), NOT snap back to Restructuring.
+            const Ledger::Money cashAfterFood = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash;
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 12 },
+                                                     Ledger::ExpenseCategory::Maintenance, cashAfterFood + 1)));
+            world->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Illiquid))
+                << "After food-revenue recovery from Restructuring, a minor cash dip must enter Illiquid, not snap back to Restructuring";
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "ConsecutiveDistressMonths")[0], 0u);
+            Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 100'000 });
+        }
+
+        // 3. Construction demolition refund clears Restructuring/ConsecutiveDistressMonths and prevents Restructuring snap-back.
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 9, .StartDay = 25, .OpeningCapitalWhole = 100'000, .Seed = 763 });
+            const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
+
+            // Configure a zero-cost demolition with 50% salvage recovery and build + open a hut.
+            auto siteView = world->GetAllEntitiesWith<KestrelConstructionComponent>();
+            ASSERT_FALSE(siteView.empty());
+            auto& site = siteView.get<KestrelConstructionComponent>(*siteView.begin());
+            site.DemolitionCost = 0;
+            site.RecoveryBasisPoints = 5'000;
+            const auto hut = BuildAndOpenHut(*world, 120.0f, 120.0f);
+            ASSERT_TRUE(hut.has_value());
+            const Ledger::Money hutCost = ContentInteger("kestrel.building.hut", "Cost");
+            const Ledger::Money salvage = hutCost / 2;
+            ASSERT_GT(salvage, 5'000);
+
+            // Three consecutive negative-cash months (Sep, Oct, Nov; > DistressGraceMonths = 2) enter
+            // Restructuring with Cash = -5 000 (< salvage), Loans == 0, TotalEquity > 0.
+            const Ledger::Money cashNow = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash;
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 9 },
+                                                     Ledger::ExpenseCategory::Maintenance, cashNow + 5'000)));
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 1, 0, cfg));
+            ASSERT_EQ(E::Find(*world)->Stage, E::DistressStage::Restructuring);
+            ASSERT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 3u);
+            ExpectRefused(*world, E::kDrawLoanCommand,
+                          E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 100'000 },
+                          "frozen while the resort is in restructuring");
+
+            // Demolish the hut to recover salvage proceeds and restore Cash >= 0.
+            Apply(*world, C::kDemolish, C::ObjectCommand{ *hut });
+            ASSERT_GE(Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash, 0);
+            EXPECT_EQ(E::Find(*world)->Stage, E::DistressStage::Healthy);
+            EXPECT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 0u);
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Healthy));
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "ConsecutiveDistressMonths")[0], 0u);
+
+            // A subsequent dip to Cash == -1 must enter Illiquid (0 months), NOT snap back to Restructuring.
+            const Ledger::Money cashAfterDemo = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook)).Cash;
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 12 },
+                                                     Ledger::ExpenseCategory::Maintenance, cashAfterDemo + 1)));
+            world->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Illiquid))
+                << "After demolition-refund recovery from Restructuring, a minor cash dip must enter Illiquid, not snap back to Restructuring";
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "ConsecutiveDistressMonths")[0], 0u);
+            Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 100'000 });
+        }
+
+        // 4. Negative control: food revenue bringing Cash >= 0 while TotalEquity < 0 and Loans > 0 must keep Restructuring and its month count.
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 11, .StartDay = 25, .OpeningCapitalWhole = 100'000, .Seed = 764 });
+            BuildThreeTierResort(*world);
+            const CalendarConfig cfg = Clock::ConfigOf(*Clock::Find(*world));
+
+            Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.mountain_development"), 6'000'000 });
+            Apply(*world, E::kDrawLoanCommand, E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 1'500'000 });
+            const Ledger::BalanceSheet beforeDrain = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook));
+            ASSERT_GT(beforeDrain.Loans, beforeDrain.NetFixedAssets + 500'000);
+            ASSERT_TRUE(Posted(Ledger::RecordExpense(Ledger::Ensure(*world), C::kBook, { 1958, 11 },
+                                                     Ledger::ExpenseCategory::Maintenance, beforeDrain.Cash + 220'000)));
+            RunUntil(*world, Calendar::SecondsOf(1958, 12, 1, 0, cfg));
+            ASSERT_EQ(E::Find(*world)->Stage, E::DistressStage::Restructuring);
+            ASSERT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 1u);
+
+            G::Ensure(*world).UnpostedFood = 250'000;
+            RunUntil(*world, Clock::Now(*world) + cfg.TickSeconds);
+            const Ledger::BalanceSheet afterFood = Ledger::GetBalanceSheet(*Ledger::FindBook(*Ledger::Find(*world), C::kBook));
+            ASSERT_GE(afterFood.Cash, 0);
+            ASSERT_LT(afterFood.TotalEquity, 0);
+            ASSERT_GT(afterFood.Loans, 0);
+            EXPECT_EQ(E::Find(*world)->Stage, E::DistressStage::Restructuring);
+            EXPECT_EQ(E::Find(*world)->ConsecutiveDistressMonths, 1u);
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "DistressStage")[0],
+                      static_cast<u32>(E::DistressStage::Restructuring));
+            EXPECT_EQ(world->GetGameState().Views.GetColumn<u32>(E::kDemandView, "ConsecutiveDistressMonths")[0], 1u);
+            ExpectRefused(*world, E::kDrawLoanCommand,
+                          E::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 100'000 },
+                          "frozen while the resort is in restructuring");
+        }
+    }
 } // namespace Kestrel::Tests

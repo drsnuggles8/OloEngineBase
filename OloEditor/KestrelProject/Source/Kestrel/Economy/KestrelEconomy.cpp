@@ -288,6 +288,12 @@ namespace Kestrel::Economy
             return passDef.GetInteger("DefaultPrice").value_or(0);
         }
 
+        [[nodiscard]] Ledger::Money ReferencePriceFrom(const ContentDefinition& passDef)
+        {
+            const Ledger::Money defaultPrice = passDef.GetInteger("DefaultPrice").value_or(0);
+            return passDef.GetInteger("ReferencePrice").value_or(defaultPrice);
+        }
+
         // Exact floor(a * b / d) and (a * b) % d for 0 <= a < d and d > 0, never overflowing u64.
         constexpr void MulDivRemU64(u64 a, u64 b, u64 d, u64& outQuot, u64& outRem) noexcept
         {
@@ -523,55 +529,58 @@ namespace Kestrel::Economy
             return sheet.Cash >= 0 && !overdue && (sheet.TotalEquity >= 0 || sheet.Loans == 0);
         }
 
-        // Live distress stage shared by ValidateDrawLoan and Kestrel.Demand publication
-        // so the published view and loan-command rules never disagree after cash changes.
-        [[nodiscard]] DistressStage EffectiveDistressStage(const Scene& scene, const Component& economy)
+        struct EffectiveDistressState
         {
-            if (ModeOf(economy) == DistressMode::Off)
-                return DistressStage::Healthy;
-            const auto* ledger = Ledger::Find(scene);
-            const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
-            if (!book)
-                return DistressStage::Healthy;
-            const Ledger::BalanceSheet sheet = Ledger::GetBalanceSheet(*book);
-            const bool overdue = HasOverdueLoan(economy);
-            if (economy.Stage == DistressStage::Restructuring)
-                return RecoveredFromRestructuring(sheet, overdue) ? DistressStage::Healthy : DistressStage::Restructuring;
-            if (sheet.Cash < 0 || overdue)
-                return DistressStage::Illiquid;
-            return DistressStage::Healthy;
-        }
+            DistressStage Stage = DistressStage::Healthy;
+            u32 ConsecutiveMonths = 0;
+        };
 
-        // Refreshes stored distress state after positive revenue commits into the ledger,
-        // applying the same recovery rules as RefreshDistressInstant / ValidateDrawLoan
-        // without escalating distress on a positive sale.
-        void RefreshDistressRecovery(const Scene& scene, Component& economy)
+        // Live distress stage and consecutive-month count shared by ValidateDrawLoan,
+        // RefreshDistressRecovery, and Kestrel.Demand publication so stored state,
+        // the published pair, and loan-command rules never disagree after cash changes.
+        [[nodiscard]] EffectiveDistressState EffectiveDistress(const Scene& scene, const Component& economy)
         {
             if (ModeOf(economy) == DistressMode::Off)
-            {
-                economy.Stage = DistressStage::Healthy;
-                economy.ConsecutiveDistressMonths = 0;
-                return;
-            }
+                return { DistressStage::Healthy, 0 };
             const auto* ledger = Ledger::Find(scene);
             const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
             if (!book)
-                return;
+                return { DistressStage::Healthy, 0 };
             const Ledger::BalanceSheet sheet = Ledger::GetBalanceSheet(*book);
             const bool overdue = HasOverdueLoan(economy);
             if (economy.Stage == DistressStage::Restructuring)
             {
                 if (RecoveredFromRestructuring(sheet, overdue))
+                    return { DistressStage::Healthy, 0 };
+                return { DistressStage::Restructuring, economy.ConsecutiveDistressMonths };
+            }
+            if (sheet.Cash < 0 || overdue)
+                return { DistressStage::Illiquid, economy.ConsecutiveDistressMonths };
+            return { DistressStage::Healthy, 0 };
+        }
+
+        // Refreshes stored distress state after ledger postings that may restore
+        // liquidity or solvency, applying the same recovery predicate as
+        // EffectiveDistress / RefreshDistressInstant without escalating distress.
+        void RefreshDistressRecovery(const Scene& scene, Component& economy)
+        {
+            const DistressStage priorStage = economy.Stage;
+            const u32 priorMonths = economy.ConsecutiveDistressMonths;
+            if (ModeOf(economy) == DistressMode::Off)
+            {
+                economy.Stage = DistressStage::Healthy;
+                economy.ConsecutiveDistressMonths = 0;
+            }
+            else if (const auto* ledger = Ledger::Find(scene); ledger && Ledger::FindBook(*ledger, kBook))
+            {
+                if (EffectiveDistress(scene, economy).Stage == DistressStage::Healthy)
                 {
                     economy.Stage = DistressStage::Healthy;
                     economy.ConsecutiveDistressMonths = 0;
                 }
             }
-            else if (economy.Stage == DistressStage::Illiquid && sheet.Cash >= 0 && !overdue)
-            {
-                economy.Stage = DistressStage::Healthy;
-                economy.ConsecutiveDistressMonths = 0;
-            }
+            if (economy.Stage != priorStage || economy.ConsecutiveDistressMonths != priorMonths)
+                ++economy.Revision;
         }
 
         // Updates distress stage after an instant cash or mode change (not a month close).
@@ -904,8 +913,6 @@ namespace Kestrel::Economy
                         record->RevenueToday += res.Revenue;
                     }
                 }
-                if (res.Revenue > 0)
-                    RefreshDistressRecovery(ctx.World, ctx.Economy);
             }
 
             ctx.Economy.CandidatesToday += candidatesNow;
@@ -983,7 +990,7 @@ namespace Kestrel::Economy
             const ContentDefinition* dayPassDef = PrimaryPassOfKind(*content, PassKind::Day);
             const ContentDefinition* seasonPassDef = PrimaryPassOfKind(*content, PassKind::Season);
             const Ledger::Money dayPrice = dayPassDef ? EffectivePriceFrom(economy, *dayPassDef) : 0;
-            const Ledger::Money dayRefPrice = dayPassDef ? dayPassDef->GetInteger("ReferencePrice").value_or(dayPrice) : 0;
+            const Ledger::Money dayRefPrice = dayPassDef ? ReferencePriceFrom(*dayPassDef) : 0;
             const i64 dayElasticityBp = dayPassDef ? dayPassDef->GetInteger("ElasticityBasisPoints").value_or(0) : 0;
 
             Guests::RefreshRouting(scene, economy->Routing, overlapFrom);
@@ -1073,7 +1080,7 @@ namespace Kestrel::Economy
                         }
                     }
                     const Ledger::Money seasonPrice = EffectivePriceFrom(economy, *seasonPassDef);
-                    const Ledger::Money seasonRef = seasonPassDef->GetInteger("ReferencePrice").value_or(seasonPrice);
+                    const Ledger::Money seasonRef = ReferencePriceFrom(*seasonPassDef);
                     const i64 seasonElasticity = seasonPassDef->GetInteger("ElasticityBasisPoints").value_or(0);
                     const i32 seasonUtility = openUtilitySum / std::max(1, openBands) + economy->SnowModifierPoints +
                                               economy->WeatherModifierPoints +
@@ -1613,7 +1620,7 @@ namespace Kestrel::Economy
                 keys[r] = ContentRef::FromId(def.Id.ToView()).Value;
                 kinds[r] = static_cast<u32>(PassKindOf(def));
                 defaults[r] = defaultPrice;
-                references[r] = def.GetInteger("ReferencePrice").value_or(defaultPrice);
+                references[r] = ReferencePriceFrom(def);
                 effective[r] = record && record->HasCustomPrice ? record->Price : defaultPrice;
                 custom[r] = record && record->HasCustomPrice ? 1u : 0u;
                 visits[r] = static_cast<u32>(def.GetInteger("ExpectedVisitsPerSeason").value_or(1));
@@ -1631,7 +1638,7 @@ namespace Kestrel::Economy
                 return false;
             const Component empty;
             const Component& economy = found ? *found : empty;
-            const DistressStage publishedStage = found ? EffectiveDistressStage(scene, *found) : DistressStage::Healthy;
+            const EffectiveDistressState publishedDistress = found ? EffectiveDistress(scene, *found) : EffectiveDistressState{};
             const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
             const Ledger::Money limit = maybeModel ? maybeModel->SoftDistressCreditLimit : 0;
             const Ledger::Money remaining = std::max<Ledger::Money>(0, limit - economy.DistressAssistanceUsed);
@@ -1674,8 +1681,8 @@ namespace Kestrel::Economy
             weekdayBp[0] = economy.WeekdayBasisPoints;
             seasonBp[0] = economy.SeasonBasisPoints;
             distressMode[0] = found ? static_cast<u32>(ModeOf(economy)) : 0u;
-            distressStage[0] = static_cast<u32>(publishedStage);
-            distressMonths[0] = economy.ConsecutiveDistressMonths;
+            distressStage[0] = static_cast<u32>(publishedDistress.Stage);
+            distressMonths[0] = publishedDistress.ConsecutiveMonths;
             assistUsed[0] = economy.DistressAssistanceUsed;
             assistRem[0] = found ? remaining : 0;
             unpostedSeason[0] = economy.UnpostedSeasonRevenue;
@@ -1730,10 +1737,14 @@ namespace Kestrel::Economy
             if (economy)
             {
                 const auto publishedStage = views.GetColumn<u32>(kDemandView, "DistressStage");
-                const u32 liveStage = static_cast<u32>(EffectiveDistressStage(scene, *economy));
-                const bool stageMatches = publishedStage.size() == 1 && publishedStage[0] == liveStage;
+                const auto publishedMonths = views.GetColumn<u32>(kDemandView, "ConsecutiveDistressMonths");
+                const EffectiveDistressState liveDistress = EffectiveDistress(scene, *economy);
+                const bool distressMatches = publishedStage.size() == 1 &&
+                                             publishedStage[0] == static_cast<u32>(liveDistress.Stage) &&
+                                             publishedMonths.size() == 1 &&
+                                             publishedMonths[0] == liveDistress.ConsecutiveMonths;
                 if (economy->PublishedRevision == economy->Revision && economy->PublishedContent == contentKey &&
-                    views.GetVersion(kDemandView) != 0 && stageMatches)
+                    views.GetVersion(kDemandView) != 0 && distressMatches)
                     return;
             }
             else if (views.GetVersion(kDemandView) != 0)
@@ -1998,7 +2009,7 @@ namespace Kestrel::Economy
         const DistressMode mode = ModeOf(effective);
         const bool isDistress = product->GetString("Availability").value_or("Standard") == "Distress";
 
-        const DistressStage effectiveStage = EffectiveDistressStage(scene, effective);
+        const DistressStage effectiveStage = EffectiveDistress(scene, effective).Stage;
 
         if (!isDistress)
         {
@@ -2291,6 +2302,12 @@ namespace Kestrel::Economy
         }
 
         ++economy->Revision;
+    }
+
+    void RefreshDistressRecovery(Scene& scene)
+    {
+        if (Component* economy = Find(scene))
+            RefreshDistressRecovery(scene, *economy);
     }
 
     void Digest(const Scene& scene, CanonicalHasher& hasher)
