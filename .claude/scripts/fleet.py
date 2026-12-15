@@ -2661,8 +2661,11 @@ def stop_finished_session(slug: str, run: dict, live: list[dict], worktree: str 
     if status != "done":
         return [f"left {slug}: finished {run['stage']} session {run['session_id']} idle (STATE.md status "
                 f"{status or 'unreadable'}); `claude stop {run['session_id']}` once it is no longer needed"]
-    result = subprocess.run([claude_exe(), "stop", run["session_id"]], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace")
+    try:  # dispatch.lock is held: a hung stop must not hold up the fleet
+        result = subprocess.run([claude_exe(), "stop", run["session_id"]], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return [f"warning {slug}: finished session {run['session_id']} not stopped ({type(err).__name__}: {err})"]
     if result.returncode != 0:
         return [f"warning {slug}: finished session {run['session_id']} not stopped "
                 f"(claude stop failed, exit {result.returncode}: {result.stderr.strip()[:200]})"]
@@ -2717,15 +2720,17 @@ def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: d
         return None if stage == "B" and wanted == a_provider else wanted
     if stage == "D":
         pinned = next((r["provider"] for r in reversed(runs) if r.get("pinned_provider") and r.get("stage") != "B"), None)
+        if state_provider and state_provider not in st.PROVIDERS and notes is not None:
+            notes.append(f"STATE.md's `provider: {state_provider}` is not one of {', '.join(st.PROVIDERS)}: ignored")
         named, source = (state_provider, "STATE.md's `provider:`") if state_provider in st.PROVIDERS \
-            else (pinned, "the last `launch --provider`")
+            else (pinned, "the last `launch --provider` of A, C or D")
         if named and named != a_provider:
             meter = {m.name: m for m in meters if not m.error}.get(stage_meter(stage, named, runs, worktree))
             why = "not installed" if named not in exes else "over its quota line" if meter and meter.over() else None
             if not why:
                 return named
             if notes is not None:
-                notes.append(f"{source} names {named}, which is {why}: stage D runs on A's provider {a_provider}")
+                notes.append(f"{source} names {named}, which is {why}: stage D falls back to A's provider {a_provider}")
         return a_provider
     if stage != "B":
         return a_provider
@@ -2780,7 +2785,13 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")
     print("  " + " ".join(shown) + (f" < {cmd.stdin}" if cmd.stdin else "") + (f" > {cmd.stdout}" if cmd.stdout else ""))
     found = head_findings(runs, head) if stage == "C" and not dry_run else None
-    state, _, stamp = state_snapshot(worktree)
+    try:
+        state, _, stamp = state_snapshot(worktree)
+    except RuntimeError as err:
+        if expect_stamp is None:
+            print(f"refused: {err}", file=sys.stderr)
+            return 1
+        state, stamp = None, None  # still being written: not the STATE.md this pass decided on
     if expect_stamp is not None and stamp != expect_stamp:
         print(f"deferred: STATE.md changed since this pass selected stage {stage}", file=sys.stderr)
         return STALE_HANDOFF
@@ -3128,10 +3139,16 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
             else {"stage": "B", "status": "done", "next": "C"}
         if apply:
             path = Path(rec["path"]) / st.STATE_FILE
-            if state_stamp(rec["path"]) != stamp:
-                return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
-            path.write_text(st.set_state(path.read_text(encoding="utf-8"), values), encoding="utf-8", newline="\n")
-            written, _, stamp = state_snapshot(rec["path"])  # the launch below checks against this write
+            try:
+                # Read, then check, then write: an edit before the check defers. A hand edit takes no
+                # lock, so one landing between the check and the write is the only window left.
+                text = path.read_text(encoding="utf-8")
+                if state_stamp(rec["path"]) != stamp:
+                    return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
+                path.write_text(st.set_state(text, values), encoding="utf-8", newline="\n")
+                written, _, stamp = state_snapshot(rec["path"])  # the launch below checks against this write
+            except RuntimeError:
+                written = None  # still being written by someone else
             if written != {**state, **values}:
                 return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed during the advance"), 0.0
         state = {**state, **values}

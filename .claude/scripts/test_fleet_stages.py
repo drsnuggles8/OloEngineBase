@@ -196,6 +196,14 @@ class ProviderTest(unittest.TestCase):
                                 {"stage": "D", "provider": "claude"}]
         self.assertEqual(fleet.stage_provider("D", pinned, [], exes, None), "codex")
         self.assertEqual(fleet.stage_provider("D", pinned, [], exes, None, state_provider="claude"), "claude")
+        b_pinned = a_on_claude + [{"stage": "B", "provider": "codex", "pinned_provider": True}]
+        self.assertEqual(fleet.stage_provider("D", b_pinned, [], exes, None), "claude")  # a review never pins D
+        notes = []
+        self.assertEqual(fleet.stage_provider("D", pinned, over, exes, None, notes=notes), "claude")
+        self.assertIn("`launch --provider` of A, C or D names codex, which is over its quota line", notes[0])
+        notes = []
+        self.assertEqual(fleet.stage_provider("D", pinned, [], exes, None, state_provider="gpt", notes=notes), "codex")
+        self.assertIn("`provider: gpt` is not one of", notes[0])  # said, then the pinned one
 
     def test_an_unknown_state_provider_is_a_state_problem(self):
         base = {"stage": "D", "status": "done", "next": "D", "head": "a" * 40, "pr": "1"}
@@ -933,6 +941,18 @@ class RunLifecycleTest(unittest.TestCase):
         self.assertTrue(any(line.startswith("left s:") and "blocked" in line for line in lines), lines)
         with mock.patch.object(fleet.subprocess, "run", lambda *a, **k: self.fail("a gone session is not stopped")):
             fleet.finalize_runs({"stages": {"s": [dict(self.run)]}}, [], [], {"s": str(self.root)})
+            self.assertEqual(fleet.stop_finished_session("s", {"stage": "B", "pid": 1}, idle, str(self.root)), [])
+            self.assertIn("unreadable", fleet.stop_finished_session("s", self.run, idle, None)[0])
+            with mock.patch.object(fleet, "state_snapshot", mock.Mock(side_effect=RuntimeError("torn"))):
+                self.assertIn("unreadable", fleet.stop_finished_session("s", self.run, idle, str(self.root))[0])
+        # Neon on #2050's fix: dispatch.lock is held, so a hung or missing `claude` is said, not raised.
+        (self.root / st.STATE_FILE).write_text("stage: D\nstatus: done\nhead: d\n", encoding="utf-8")
+        for err in (subprocess.TimeoutExpired("claude", 60), FileNotFoundError("claude")):
+            with (mock.patch.object(fleet, "claude_exe", lambda: "claude"),
+                  mock.patch.object(fleet.subprocess, "run", mock.Mock(side_effect=err)) as run):
+                lines = fleet.stop_finished_session("s", self.run, idle, str(self.root))
+            self.assertIn("not stopped", lines[0])
+            self.assertEqual(run.call_args.kwargs["timeout"], 60)
 
 
 class DispatchPassTest(unittest.TestCase):
@@ -1217,6 +1237,55 @@ class DispatchOneTest(unittest.TestCase):
             self.assertEqual(calls[0][8], ["stage:C:" + "a" * 12])  # STATE.md's head, not the checked-out one
             self.assertEqual(calls[0][-1], "a" * 40)
 
+    def test_a_hand_launch_reads_state_md_s_provider_and_pins_a_named_one(self):
+        # Neon on #2050's fix: nothing pinned `launch_stage_locked`'s wiring to the provider choice.
+        import argparse
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: D\nstatus: done\nnext: D\nhead: " + "a" * 40 + "\npr: 7\n"
+                                                   "holds: none\nprovider: codex\n", encoding="utf-8")
+            tree = fleet.ws.Worktree(path=tmp, head="a" * 40, branch="feature/x")
+            for wanted in (None, "agy"):
+                seen, launched = [], []
+                args = argparse.Namespace(slug="x", stage="D", provider=wanted, model=None, effort=None, event="e",
+                                          dry_run=True, ignore_hold=False)
+                with (mock.patch.object(fleet.ws, "list_worktrees", lambda base: [tree]),
+                      mock.patch.object(fleet, "fleet_dir", lambda base: Path(tmp)),
+                      mock.patch.object(fleet, "sessions", lambda: []),
+                      mock.patch.object(fleet, "gather_usage", lambda fdir: []),
+                      mock.patch.object(fleet, "stage_exes", lambda: {"claude": "c", "codex": "x", "agy": "a"}),
+                      mock.patch.object(fleet, "stage_provider",
+                                        lambda *a, **k: seen.append(k.get("state_provider")) or (a[4] or "codex")),
+                      mock.patch.object(fleet, "launch_stage", lambda *a, **k: launched.append((a[5], k)) or 0),
+                      mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+                    self.assertEqual(fleet.launch_stage_locked(args, "base", "o/r"), 0)
+                self.assertEqual(seen, ["codex"])
+                self.assertEqual(launched, [(wanted or "codex", {"pinned": bool(wanted)})])
+            # and launch_stage records the pin in the ledger row
+            with (mock.patch.object(fleet, "stage_exes", lambda: {"codex": "codex"}),
+                  mock.patch.object(fleet, "handover_worker", lambda path: None),
+                  mock.patch.object(fleet, "spawn_detached", lambda cmd, cwd: 4242),
+                  mock.patch.object(fleet, "process_start", lambda pid: "t"),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+                for pinned in (True, False):
+                    self.assertEqual(fleet.launch_stage("base", Path(tmp), "x", tmp, "D", "codex", "gpt-6.3-astra", "high",
+                                                        ["manual:t"], "e", [], dry_run=False, head="a" * 40,
+                                                        pinned=pinned), 0)
+            rows = json.loads((Path(tmp) / "ledger.json").read_text(encoding="utf-8"))["stages"]["x"]
+            self.assertEqual([r.get("pinned_provider") for r in rows], [True, None])
+            # Neon on #2050's fix: a torn read at launch is a deferral for dispatch, a refusal by hand.
+            with (mock.patch.object(fleet, "stage_exes", lambda: {"codex": "codex"}),
+                  mock.patch.object(fleet, "handover_worker", lambda path: None),
+                  mock.patch.object(fleet, "state_snapshot", mock.Mock(side_effect=RuntimeError("kept changing"))),
+                  mock.patch.object(fleet, "spawn_detached", lambda cmd, cwd: self.fail("started")),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+                for expect_stamp, code in (("s", fleet.STALE_HANDOFF), (None, 1)):
+                    self.assertEqual(fleet.launch_stage("base", Path(tmp), "x", tmp, "D", "codex", "gpt-6.3-astra",
+                                                        "high", ["manual:t"], "e", [], dry_run=False, head="a" * 40,
+                                                        expect_stamp=expect_stamp), code)
+
     def test_c_fixes_the_findings_of_its_own_head(self):
         # Codex on #2050's fix: FINDINGS.md is shared, and a later B for another head overwrote it; C
         # gets its head's findings back from that B run's own file, or is not started.
@@ -1306,6 +1375,43 @@ class DispatchOneTest(unittest.TestCase):
             stage, expected, actual = seen[0]
             self.assertEqual((stage, expected), ("C", actual))
             self.assertEqual(fleet.read_state(tmp)["next"], "C")
+            # Neon on #2050's fix: an advance whose write does not read back as itself, or that reads
+            # torn, defers C instead of launching on another STATE.md.
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                   "holds: none\n", encoding="utf-8")
+            torn = mock.Mock(side_effect=[fleet.state_snapshot(tmp), RuntimeError("kept changing")])
+            for patch in (mock.patch.object(fleet.st, "set_state", lambda text, values: text.replace("done", "blocked")),
+                          mock.patch.object(fleet, "state_snapshot", torn)):
+                (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                       "holds: none\n", encoding="utf-8")
+                with (patch, mock.patch.object(fleet, "findings_ready", return_value=True),
+                      mock.patch.object(fleet, "handover_worker", lambda p: None),
+                      mock.patch.object(fleet, "launch_stage", lambda *a, **k: self.fail("launched"))):
+                    d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
+                                              {"stages": {"x": runs}}, [], {}, {"claude": "claude"}, True, None, 0.0,
+                                              [], {"prs": {}})
+                self.assertEqual((d.action, d.text), ("wait", "deferred: STATE.md changed during the advance"))
+
+    def test_the_watcher_starts_d_on_state_md_s_provider(self):
+        # The orchestrator on #2050: `watch` started D on claude (A's) although STATE.md said codex.
+        import tempfile
+        from unittest import mock
+        runs = [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"},
+                {"stage": "D", "provider": "claude", "events": ["review:t0"], "ended": "t"}]
+        pr = {"number": 7, "threads": 1, "checks": [], "mergeable": "MERGEABLE"}
+        for line, expect in (("provider: codex\n", "codex"), ("", "claude")):
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / st.STATE_FILE).write_text("stage: D\nstatus: done\nnext: D\nhead: 0123456789abcdef\n"
+                                                       "pr: 7\nholds: none\n" + line, encoding="utf-8")
+                launched = []
+                with (mock.patch.object(fleet, "newest_coderabbit_review", lambda repo, n: "t1"),
+                      mock.patch.object(fleet, "newest_open_reply", lambda *a: None),
+                      mock.patch.object(fleet, "handover_worker", lambda p: None),
+                      mock.patch.object(fleet, "launch_stage", lambda *a, **k: launched.append(a[5]) or 0)):
+                    d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp, "open_pr": 7},
+                                              {"stages": {"x": runs}}, [], {}, {"claude": "claude", "codex": "codex"},
+                                              True, None, 0.0, [], {"prs": {"7": pr}})
+            self.assertEqual((d.action, d.stage, launched), ("launch", "D", [expect]), d.text)
 
     def test_a_handoff_edited_after_the_pass_read_it_is_not_launched(self):
         # CodeRabbit on #2050 (PRRT_kwDOGiS2f87ErSpK): a direct edit to `status: blocked` keeps the head,
