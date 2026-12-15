@@ -168,7 +168,12 @@ namespace OloEngine
         const auto prepared = PrepareLayer(registry, layerIndex, instanceCount, profile);
         if (!BeginLayerUpload(out, prepared))
             return refuse();
-        out.LayerBuffer->SetData(prepared.Words.GetData(), static_cast<u32>(prepared.Words.Num() * sizeof(u32)), 0);
+        if (!RenderCommand::TryUploadBufferSubData(out.LayerBuffer->GetRHIHandle(), 0,
+                                                   static_cast<u64>(prepared.Words.Num()) * sizeof(u32), prepared.Words.GetData()))
+        {
+            OLO_CORE_ERROR("FoliageGPUCuller: failed to upload layer {}. Using uncompacted draws for this generation.", layerIndex);
+            return refuse();
+        }
         return true;
     }
 
@@ -288,7 +293,15 @@ namespace OloEngine
             return false;
         try
         {
-            out.LayerBuffer = StorageBuffer::Create(static_cast<u32>(bytes), kLayerBinding, StorageBufferUsage::DynamicDraw);
+            // The immutable group tables of a large forest together exceed
+            // Vulkan's whole frame arena. Upload into the persistent SSBO in
+            // command order, including when a rebuild spans multiple frames.
+            // GL uploads are ordered already. Keep the resident draw hint:
+            // a streaming hint made every Navi 10 cull read about 5x slower.
+            const auto usage = RendererAPI::GetAPI() == RendererAPI::API::Vulkan
+                                   ? StorageBufferUsage::StreamCommandOrdered
+                                   : StorageBufferUsage::DynamicDraw;
+            out.LayerBuffer = StorageBuffer::Create(static_cast<u32>(bytes), kLayerBinding, usage);
         }
         catch (const std::exception& error)
         {
@@ -541,7 +554,9 @@ namespace OloEngine
         // group bounds, each of which already carries the deformation padding,
         // so it can only reject a layer the per-instance test would reject
         // entirely.
-        const bool layerVisible = inputs.ViewFrustum.IsBoundingBoxVisible(layer.LocalBounds);
+        const auto nearest = glm::clamp(inputs.DistanceOrigin, layer.LocalBounds.Min, layer.LocalBounds.Max);
+        const bool layerVisible = glm::distance(inputs.DistanceOrigin, nearest) <= inputs.MaxDistance &&
+                                  inputs.ViewFrustum.IsBoundingBoxVisible(layer.LocalBounds);
 
         // Write-after-READ. This slot's buffers may still be the source of a
         // draw recorded earlier in the frame -- the shadow regions run one after
@@ -712,8 +727,21 @@ namespace OloEngine
         // A whole-layer rejection writes new indirect counts and leaves the
         // header from the previous dispatch. Read the commands in both cases.
         FoliageCullStateHeader header{};
-        if (view.Dispatched && !ReadStaged(view.State->GetRHIHandle(), 0, static_cast<u32>(sizeof(header)), &header))
-            return false;
+        if (view.Dispatched)
+        {
+            if (!ReadStaged(view.State->GetRHIHandle(), 0, static_cast<u32>(sizeof(header)), &header))
+                return false;
+        }
+        else
+        {
+            // The counters describe an older view, but the demand pair is
+            // cumulative until this slot grows, even across a rejected layer.
+            FoliageCullDemand demand{};
+            if (!ReadStaged(view.State->GetRHIHandle(), kFoliageCullSeededHeaderBytes, sizeof(demand), &demand))
+                return false;
+            header.ListDemand = demand.List;
+            header.MeshDemand = demand.Mesh;
+        }
 
         // The all-survivor list's count is on any part that does NOT draw the
         // mesh region (#1533); a mesh part's count is the region's.
@@ -738,6 +766,8 @@ namespace OloEngine
         out.GroupsVisible = header.GroupsVisible;
         out.Visible = header.VisibleCount;
         out.Reserved = header.ReserveCursor;
+        out.ListDemand = header.ListDemand;
+        out.MeshDemand = header.MeshDemand;
         out.Submitted = card ? card->InstanceCount : std::min(header.VisibleCount, header.OutputCapacity);
         out.MeshSubmitted = mesh ? mesh->InstanceCount : 0u;
         if (!view.Dispatched)

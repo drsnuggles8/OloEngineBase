@@ -501,6 +501,10 @@ namespace OloEngine
             u32 Reserved = 0;  // total card slots requested before the capacity cut
             u32 Submitted = 0; // what the indirect draw draws
             u32 MeshSubmitted = 0;
+            // Lasting overflow evidence, including a mesh-only truncation
+            // that leaves the all-survivor count unchanged.
+            u32 ListDemand = 0;
+            u32 MeshDemand = 0;
             TArray<u32> SourceRows;
             TArray<u32> MeshSourceRows;
             TArray<FoliageInstanceData> Compacted;
