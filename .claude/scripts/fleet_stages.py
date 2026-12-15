@@ -349,16 +349,26 @@ def cancelled_checks(pr: dict) -> tuple[list[str], list[str]]:
 
 
 def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None,
-              claim: str = "<claim>") -> list[tuple[str, str]]:
+              claim: str = "<claim>", has_pr: bool = True) -> list[tuple[str, str]]:
     """A granted GPU claim for a worktree whose STATE.md holds for it. `claim` is the claim's own
     slug, which `gpu release` takes (a side claim `<slug>-check --for <slug>` is not the worktree's
-    slug). `return_to` is the stage (B or C) a claim queued before the PR interrupted (A queues a
-    claim, task-loop 2c): that session runs the cells, pushes nothing and hands the loop back to it."""
+    slug). `return_to` is the stage (B or C) the claim interrupted (A queues a claim, task-loop 2c,
+    or an open PR sent back to B): that session runs the cells and hands the loop back to it.
+    `has_pr` says whether it may push: before the PR it commits and pushes nothing.
+
+    The dispatcher read the grant from a ledger a `gpu release` may have changed since, so the
+    session confirms it with `gpu ack` (exit 1: the claim holds nothing) before any cell runs."""
     if not (gpu_grant and holds_gpu):
         return []
-    text = (f"your GPU claim `{claim}` on the owner's PC is granted: run the GPU cells STATE.md owes, then "
-            f"`fleet.py gpu release {claim}` at once and write `holds: none`")
-    if return_to:
+    text = (f"your GPU claim `{claim}` on the owner's PC is granted. First run `fleet.py gpu ack {claim}`: if it "
+            "exits 1 (the claim does not hold the GPU), the box moved on after the dispatcher read it: run no cell "
+            "and write STATE.md with `status: blocked` and that answer. Otherwise run the GPU cells STATE.md owes, "
+            f"then `fleet.py gpu release {claim}` at once and write `holds: none`")
+    if return_to and has_pr:
+        text += (f". Push the evidence once, update the PR body's matrix rows, and write STATE.md with `stage: D`, "
+                 f"`status: done`, `holds: none`, the new head and `next: {return_to}` (the stage this claim "
+                 "interrupted)")
+    elif return_to:
         text += (f". No PR exists yet: commit the evidence but do not push, and write STATE.md with `stage: D`, "
                  f"`status: done`, `holds: none`, the new head and `next: {return_to}` (the stage this claim "
                  "interrupted; with no PR there is no D event to wait for)")
@@ -425,9 +435,14 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
     checks = pr.get("checks") or {}
     cancelled, _ = cancelled_checks(pr)
     failed = [n for n in checks.get("failed") or [] if n not in cancelled]
-    if failed and not checks.get("pending"):
+    attempt = failed_attempt(pr, failed)
+    # The key never falls at one head: a re-run that passes can drop the newest failure's row, and
+    # the older failure left behind was handled with the round that saw both. A new failure at the
+    # head is a re-run that started after that round, so its key is above every handled one.
+    seen = [k.split(":", 2)[2] for k in handled if k.startswith(f"ci:{head}:")]
+    if failed and not checks.get("pending") and not any(s >= attempt for s in seen):
         also = f" (cancelled, not failed: {', '.join(cancelled)})" if cancelled else ""
-        out.append((f"ci:{head}:{failed_attempt(pr, failed)}", f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
+        out.append((f"ci:{head}:{attempt}", f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
     out += gpu_event(gpu_grant, holds_gpu, claim=claim)
@@ -481,7 +496,8 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         return Decision(slug, "report", text=gpu_problem)
     if nxt != "done" and (nxt != "D" or not pr):  # a claim queued before the PR: its grant goes first
         # and hands back to B or C; an A that wrote `next: D` before any PR exists goes back to B.
-        early = [e for e in gpu_event(gpu_grant, gpu, nxt if nxt in ("B", "C") else "B", claim) if e[0] not in handled]
+        early = [e for e in gpu_event(gpu_grant, gpu, nxt if nxt in ("B", "C") else "B", claim, has_pr=bool(pr))
+                 if e[0] not in handled]
         if early:
             return _gated(Decision(slug, "launch", "D", [k for k, _ in early], early[0][1]), quota_ok)
     if nxt == "B":

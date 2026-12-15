@@ -52,11 +52,13 @@ from pathlib import Path
 
 # Paths a finished task-loop worktree is normally dirty with. They are test or handover
 # output (HANDOVER.md, and the staged loop's STATE.md and FINDINGS.md handoff files), so they do
-# not make a worktree "work in progress". Anything else does.
+# not make a worktree "work in progress". Anything else does. The exact names end in \Z, not $:
+# `--porcelain -z` hands names over unquoted, and `$` also matches before a final newline, so an
+# untracked `STATE.md\n` would count as the handoff file.
 DISPOSABLE = (
-    re.compile(r"^HANDOVER\.md$"),
-    re.compile(r"^STATE\.md$"),
-    re.compile(r"^FINDINGS\.md$"),
+    re.compile(r"^HANDOVER\.md\Z"),
+    re.compile(r"^STATE\.md\Z"),
+    re.compile(r"^FINDINGS\.md\Z"),
     re.compile(r"^OloEditor/assets/tests/visual/"),
     re.compile(r"^OloEditor/SupportedTargetTestGame/"),
 )

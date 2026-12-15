@@ -380,10 +380,14 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   night a timing claim goes ahead of queued correctness claims.
 - **In a stage session, queue the claim without `--wait`** (with `--not-before` for a timing run),
   write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
-  a stage D session with the grant as its event; that session runs the cells and releases. A grant
-  for a stage before the PR (A) goes first, without a PR: that D commits without pushing and writes
-  `stage: D` with the `next:` it found (B or C; an A's `next: D` goes back to B), which is the one
-  stage D state valid without a `pr:`, so the interrupted loop carries on where it stopped.
+  a stage D session with the grant as its event; that session runs the cells and releases. Before
+  the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
+  `gpu ack <claim>`: a `gpu release` can hand the box on after the dispatcher read it, and exit 1
+  means run no cell and write `status: blocked`. A grant for a stage before the PR (A) goes first,
+  without a PR: that D commits without pushing and writes `stage: D` with the `next:` it found (B or
+  C; an A's `next: D` goes back to B), which is the one stage D state valid without a `pr:`, so the
+  interrupted loop carries on where it stopped. With an open PR sent back to B or C, the grant also
+  goes first, and that D pushes its evidence before it writes the same `next:`.
 - **In a whole-loop session, claim with `--wait` and start the run when it returns.** It blocks until you hold the box and,
   for a timing claim, until every other worktree's build that started before your promotion has
   ended (the build lock holds new ones off, but a running build keeps compiling into your run). It

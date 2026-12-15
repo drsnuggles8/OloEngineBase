@@ -53,7 +53,9 @@ class GateTest(unittest.TestCase):
         # #2048: a merged worktree holding only its STATE.md read as incomplete-dirty (#2042's).
         for name in ("HANDOVER.md", "STATE.md", "FINDINGS.md"):
             self.assertTrue(any(p.search(name) for p in ws.DISPOSABLE), name)
-        for name in ("notes/STATE.md", "STATE.md.bak", "src/FINDINGS.md"):
+        # A trailing newline: `--porcelain -z` passes the name unquoted, and `$` matches before it.
+        for name in ("notes/STATE.md", "STATE.md.bak", "src/FINDINGS.md", "STATE.md\n", "HANDOVER.md\n",
+                     "FINDINGS.md\n"):
             self.assertFalse(any(p.search(name) for p in ws.DISPOSABLE), name)
 
     def test_dirty_beats_everything(self):

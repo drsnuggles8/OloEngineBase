@@ -3009,11 +3009,28 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                                f"deferred: Claude capacity is full (load {load_now:g} + {weight:g} > {CAPACITY_CAP:g})"), 0.0
     if not apply:
         return decision, 0.0
+    grant = gpu.get("gpu_grant")
+    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(base, fdir, slug, grant):
+        # Not launched, so the event stays unhandled: the next pass decides on the ledger as it is then.
+        return st.Decision(slug, "wait", decision.stage, decision.events,
+                           "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
     code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
                         decision.text if decision.stage == "D" else None, meters, dry_run=False)
     if code not in (0, 2):
         return st.Decision(slug, "report", decision.stage, decision.events, f"launch failed (exit {code})"), 0.0
     return decision, weight
+
+
+def gpu_grant_current(base: str, fdir: Path, slug: str, grant: str) -> bool:
+    """The grant a dispatch pass decided on still holds in the ledger as it is now. The pass reads
+    the ledger once, and a `gpu release` (which promotes the next claim) may have run since. A
+    holder whose process ended counts as gone, as `expire` would make it. The window between this
+    check and the launch is closed by the session itself: its goal runs `gpu ack` before any cell."""
+    with ledger_lock(fdir):
+        gpu = load(fdir / "ledger.json", {}).get("gpu") or empty_gpu()
+    now = local_now()
+    expire(gpu, now, process_alive)  # in memory only: this check saves nothing
+    return gpu_claim_view(base, gpu, slug, set(), now).get("gpu_grant") == grant
 
 
 def fleet_gpu_owner(entry: dict) -> str:
