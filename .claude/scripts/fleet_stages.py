@@ -6,7 +6,8 @@ A task runs as short sessions per stage instead of one long one (docs/process/ta
   A  implement + verify       -> STATE.md (stage A, next B)
   B  review, read-only, by another provider than A -> FINDINGS.md
   C  fix the findings + open the PR, a fresh session -> STATE.md (stage C, next D)
-  D  one short session per event: a CodeRabbit review, red CI, a merge conflict, a GPU grant
+  D  one short session per event: a CodeRabbit review or open-thread answer, red CI, a merge
+     conflict, a GPU grant
 
 No model waits: `fleet.py watch` runs `dispatch --apply`, which reads each worktree's STATE.md,
 its PR and the ledger and starts the next session. Everything here is pure or takes its I/O as
@@ -15,6 +16,7 @@ arguments, so test_fleet_stages.py pins it offline; fleet.py does the calls.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -83,9 +85,15 @@ def state_problems(state: dict) -> list[str]:
         problems.append(f"status `{state['status']}` is not one of {', '.join(STATUSES)}")
     if state.get("next") and state["next"] not in NEXTS:
         problems.append(f"next `{state['next']}` is not one of {', '.join(NEXTS)}")
-    if state.get("stage") in ("C", "D") and not state.get("pr"):
+    if state.get("stage") in ("C", "D") and not state.get("pr") and not pre_pr_gpu_round(state):
         problems.append(f"stage {state['stage']} has no `pr:` number")
     return problems
+
+
+def pre_pr_gpu_round(state: dict) -> bool:
+    """A stage D that ran a GPU grant before the PR existed (task-loop 2c) and handed the loop back
+    to the stage it interrupted: `next: B` or `C`, no PR yet. Any other stage D needs its PR."""
+    return state.get("stage") == "D" and state.get("next") in ("B", "C")
 
 
 def set_state(text: str, values: dict) -> str:
@@ -306,23 +314,59 @@ def failed_attempt(pr: dict) -> str:
 
 
 def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None) -> list[tuple[str, str]]:
-    """A granted GPU claim for a worktree whose STATE.md holds for it. `return_to` is the `next:` of
-    a stage the claim interrupted before its PR existed (A queues a claim, task-loop 2c): that
-    session runs the cells, keeps `next:` and pushes nothing."""
+    """A granted GPU claim for a worktree whose STATE.md holds for it. `return_to` is the stage
+    (B or C) a claim queued before the PR interrupted (A queues a claim, task-loop 2c): that session
+    runs the cells, pushes nothing and hands the loop back to it."""
     if not (gpu_grant and holds_gpu):
         return []
     text = "your GPU claim on the owner's PC is granted: run the GPU cells STATE.md owes, then `fleet.py gpu release` at once"
     if return_to:
         text += (f". No PR exists yet: commit the evidence but do not push, and write STATE.md with `stage: D`, "
-                 f"`status: done`, `holds: none` and `next: {return_to}` (the stage this claim interrupted), "
-                 "not `next: D`")
+                 f"`status: done`, `holds: none`, the new head and `next: {return_to}` (the stage this claim "
+                 "interrupted; with no PR there is no D event to wait for)")
     return [(f"gpu:{gpu_grant}", text)]
 
 
-def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str]) -> list[tuple[str, str]]:
+def newest_open_reply(threads: list[dict], bots: set[str], since: str | None) -> str | None:
+    """The newest time CodeRabbit answered someone on a thread it leaves open: an unresolved thread
+    whose last comment is the bot's and an earlier one is not (a thread holding only the review's own
+    comment is the review event, not a reply). Only answers at or after `since`, the start of the
+    newest round told to work the threads (`thread_round_start`): an older one was there for it. The reviews API carries these
+    replies as empty reviews, which `review_times` drops, so without this a "not addressed" answer
+    to a round's fix would wait for the next full review."""
+    floor = datetime.fromisoformat(since.replace("Z", "+00:00")) if since else None
+    newest = None
+    for thread in threads:
+        comments = [c for c in ((thread.get("comments") or {}).get("nodes") or []) if c.get("createdAt")]
+        if thread.get("isResolved") or len(comments) < 2:
+            continue
+        authors = [(c.get("author") or {}).get("login") for c in comments]
+        if authors[-1] not in bots or all(a in bots for a in authors[:-1]):
+            continue
+        at = comments[-1]["createdAt"]
+        if floor and datetime.fromisoformat(at.replace("Z", "+00:00")) < floor:
+            continue
+        newest = max(newest or at, at)
+    return newest
+
+
+THREAD_EVENTS = ("review", "reply", "manual")  # rounds told to read the open threads (a person's --event may be)
+
+
+def thread_round_start(runs: list[dict]) -> str | None:
+    """When the newest round that was told to work the review threads started: the floor for
+    `newest_open_reply`. A red-CI, conflict or GPU round in between is not told about threads, so an
+    answer that came before it is still unread."""
+    return next((r.get("started") for r in reversed(runs)
+                 if any(k.split(":", 1)[0] in THREAD_EVENTS for k in r.get("events") or [])), None)
+
+
+def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str],
+              newest_reply: str | None = None) -> list[tuple[str, str]]:
     """The not-yet-handled events on a PR, as (key, prose). A red-CI event waits for every check to
-    be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round and a conflict go at
-    once (a push of review fixes does not wait for running CI)."""
+    be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round, a CodeRabbit answer
+    that leaves its thread open (`newest_open_reply`) and a conflict go at once (a push of review
+    fixes does not wait for running CI)."""
     out: list[tuple[str, str]] = []
     head = (pr.get("head") or "")[:12]
     if pr.get("mergeable") == "CONFLICTING":
@@ -332,6 +376,10 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
     if newest_review and threads:
         out.append((f"review:{newest_review}", f"CodeRabbit reviewed at {newest_review}; {threads} unresolved review "
                                                "thread(s): fix or rebut each (task-loop 5e), push once"))
+    if newest_reply and threads:
+        out.append((f"reply:{newest_reply}", f"CodeRabbit answered a reply at {newest_reply} and left the thread "
+                                             f"open ({threads} unresolved): read its follow-up, then fix or rebut "
+                                             "(task-loop 5e), push once"))
     checks = pr.get("checks") or {}
     if checks.get("failed") and not checks.get("pending"):
         out.append((f"ci:{head}:{failed_attempt(pr)}", f"every check is terminal at {head} and these failed: {', '.join(checks['failed'])}. "
@@ -349,7 +397,7 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
 
 def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_ready: bool = False,
            pr: dict | None, newest_review: str | None, gpu_grant: str | None, handled: set[str],
-           quota_ok: bool = True, interrupted: str | None = None) -> Decision:
+           quota_ok: bool = True, interrupted: str | None = None, newest_reply: str | None = None) -> Decision:
     """What the dispatcher does for one worktree on the staged loop. Stage A is launched by the
     orchestrator (`launch --stage A`, under its capacity rule); this picks B, C and D. It never
     launches into a worktree with a live stage session, a hold, an unreadable STATE.md or a provider
@@ -377,7 +425,8 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
     nxt = state["next"]
     holds_gpu = "gpu" in (state.get("holds") or "")
     if nxt != "done" and (nxt != "D" or not pr):  # a claim queued before the PR: its grant goes first
-        early = [e for e in gpu_event(gpu_grant, holds_gpu, nxt) if e[0] not in handled]
+        # and hands back to B or C; an A that wrote `next: D` before any PR exists goes back to B.
+        early = [e for e in gpu_event(gpu_grant, holds_gpu, nxt if nxt in ("B", "C") else "B") if e[0] not in handled]
         if early:
             return _gated(Decision(slug, "launch", "D", [k for k, _ in early], early[0][1]), quota_ok)
     if nxt == "B":
@@ -390,7 +439,7 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         return Decision(slug, "wait", text="done: the Phase 6 gate was met; merging is the owner's")
     if not pr:
         return Decision(slug, "report", text=f"next {nxt} but no open PR for the branch")
-    events = pr_events(pr, newest_review, gpu_grant, holds_gpu, handled)
+    events = pr_events(pr, newest_review, gpu_grant, holds_gpu, handled, newest_reply)
     if not events:
         return Decision(slug, "wait", text="no new event")
     return _gated(Decision(slug, "launch", "D", [k for k, _ in events], "; ".join(t for _, t in events)), quota_ok)
@@ -608,16 +657,36 @@ def _ts(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def interrupted_run(runs: list[dict], state: dict | None, state_mtime: float | None) -> str | None:
-    """The newest stage run, if it ended without handing over: a background stage (A, C, D) that
-    left STATE.md unwritten since its start or naming another stage. Its events stay handled, so
-    without this the dispatcher would wait on a round that never finished. Stage B writes no
-    STATE.md: `decide` sees a missing FINDINGS.md through its handled event."""
+def state_stamp(data: bytes, mtime_ns: int) -> str:
+    """What identifies one write of STATE.md: its mtime in nanoseconds and a hash of its bytes. A
+    launch records it (`state_before`); a different stamp later means the file was written since."""
+    return f"{mtime_ns}:{hashlib.sha256(data).hexdigest()[:16]}"
+
+
+def handed_over(run: dict, state: dict | None, state_mtime: float | None, stamp: str | None) -> bool:
+    """STATE.md was written after this run was launched and names the run's stage. A run launched
+    with `state_before` compares stamps, so a write by the previous round in the same second as
+    this launch is not taken for this one's (`started` has whole seconds). An older run without it
+    compares the file's mtime with its start."""
+    if not state or state.get("stage") != run.get("stage"):
+        return False
+    if "state_before" in run:
+        return stamp is not None and stamp != run["state_before"]
+    if state_mtime is None or not run.get("started"):
+        return False
+    return state_mtime >= datetime.fromisoformat(run["started"]).timestamp()
+
+
+def interrupted_run(runs: list[dict], state: dict | None, state_mtime: float | None,
+                    stamp: str | None = None) -> str | None:
+    """The newest stage run, if it ended without handing over (`handed_over`): a background stage
+    (A, C, D) that left STATE.md unwritten since its launch or naming another stage. Its events stay
+    handled, so without this the dispatcher would wait on a round that never finished. Stage B
+    writes no STATE.md: `decide` sees a missing FINDINGS.md through its handled event."""
     last = runs[-1] if runs else None
     if not last or not last.get("ended") or last.get("stage") == "B" or not last.get("started"):
         return None
-    started = datetime.fromisoformat(last["started"]).timestamp()
-    if state and state.get("stage") == last["stage"] and state_mtime is not None and state_mtime >= started:
+    if handed_over(last, state, state_mtime, stamp):
         return None
     return (f"stage {last['stage']} ({', '.join(last.get('events') or []) or 'no event'}) ended without writing "
             f"STATE.md: read its log, then relaunch it (stage D: with the same --event) or write its STATE.md by hand "

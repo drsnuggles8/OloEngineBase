@@ -275,15 +275,78 @@ class DispatchTest(unittest.TestCase):
 
     def test_a_gpu_grant_before_the_pr_goes_first_and_keeps_next(self):
         grant = "2026-12-14T23:05:00+01:00"
-        for nxt in ("B", "C", "D"):  # A stopped for the box (task-loop 2c): no PR yet, whatever it set next to
+        for nxt, back in (("B", "B"), ("C", "C"), ("D", "B")):  # A stopped for the box (task-loop 2c), no PR yet
             a_waiting = {**self.a_done, "next": nxt, "holds": "gpu pc correctness"}
             d = decide(a_waiting, gpu_grant=grant)
             self.assertEqual((d.action, d.stage, d.events), ("launch", "D", [f"gpu:{grant}"]), nxt)
-            self.assertIn(f"`next: {nxt}`", d.text)
+            self.assertIn(f"`next: {back}`", d.text)  # without a PR, `next: D` would wait for an event forever
+            self.assertEqual(d.text.count("`next: "), 1, d.text)  # one instruction, not "write X, not X"
             self.assertIn("do not push", d.text)
         after = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, handled={f"gpu:{grant}"})
         self.assertEqual((after.action, after.stage), ("launch", "B"))  # the grant handled: back on the route
         self.assertEqual(decide({**self.a_done, "next": "D"}, gpu_grant=grant).action, "report")  # no hold: no grant
+
+    def test_the_state_a_pre_pr_gpu_round_writes_is_valid_and_resumes_the_route(self):
+        grant = "2026-12-14T23:05:00+01:00"
+        for back in ("B", "C"):  # what the round above was told to write: stage D, no PR, the stage it interrupted
+            written = {"stage": "D", "status": "done", "next": back, "head": "fedcba9876543210", "holds": "none"}
+            self.assertEqual(st.state_problems(written), [], back)
+            d = decide(written, gpu_grant=grant, handled={f"gpu:{grant}", "stage:B:0123456789ab"})
+            self.assertEqual((d.action, d.stage, d.events), ("launch", back, [f"stage:{back}:fedcba987654"]), back)
+        for nxt in ("D", "done"):  # any other stage D still needs its PR
+            self.assertIn("stage D has no `pr:` number",
+                          st.state_problems({"stage": "D", "status": "done", "next": nxt, "head": "a"}), nxt)
+        self.assertIn("stage C has no `pr:` number", st.state_problems({"stage": "C", "status": "done", "next": "B", "head": "a"}))
+
+    def test_a_coderabbit_answer_that_leaves_its_thread_open_is_an_event(self):
+        bots = {"coderabbitai", "coderabbitai[bot]"}
+
+        def thread(*comments, resolved=False):
+            return {"isResolved": resolved, "comments": {"nodes": [{"author": {"login": a}, "createdAt": t} for a, t in comments]}}
+        answered = thread(("coderabbitai", "2026-12-14T23:10:46Z"), ("drsnuggles8", "2026-12-14T23:18:46Z"),
+                          ("coderabbitai", "2026-12-14T23:24:01Z"))
+        threads = [
+            answered,
+            thread(("coderabbitai", "2026-12-14T23:10:46Z"), ("drsnuggles8", "2026-12-14T23:19:07Z"),
+                   ("coderabbitai", "2026-12-14T23:23:55Z")),
+            thread(("coderabbitai", "2026-12-14T23:30:00Z")),  # the review's own comment: the review event
+            thread(("coderabbitai", "2026-12-14T23:10:46Z"), ("drsnuggles8", "2026-12-14T23:19:00Z"),
+                   ("coderabbitai", "2026-12-14T23:40:00Z"), resolved=True),  # answered and resolved
+            thread(("coderabbitai", "2026-12-14T23:10:46Z"), ("drsnuggles8", "2026-12-14T23:45:00Z")),  # our word last
+        ]
+        since = "2026-12-14T23:00:00+00:00"  # the last D round started before the answers
+        self.assertEqual(st.newest_open_reply(threads, bots, since), "2026-12-14T23:24:01Z")
+        self.assertIsNone(st.newest_open_reply(threads, bots, "2026-12-14T23:25:00+00:00"))  # that round saw them
+        self.assertIsNone(st.newest_open_reply([threads[2]], bots, None))
+        d = decide(self.c_done, pr=pr(threads=2), newest_review="2026-12-14T23:10:46Z",
+                   newest_reply="2026-12-14T23:24:01Z", handled={"review:2026-12-14T23:10:46Z"})
+        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["reply:2026-12-14T23:24:01Z"]))
+        self.assertIn("left the thread open", d.text)
+        again = decide(self.c_done, pr=pr(threads=2), newest_reply="2026-12-14T23:24:01Z",
+                       handled={"reply:2026-12-14T23:24:01Z"})
+        self.assertEqual(again.action, "wait")  # never twice for the same answer
+        self.assertEqual(decide(self.c_done, pr=pr(threads=0), newest_reply="2026-12-14T23:24:01Z").action, "wait")
+
+    def test_the_reply_floor_is_the_newest_round_told_to_work_the_threads(self):
+        runs = [{"stage": "C", "events": ["stage:C:0123"], "started": "2026-12-14T21:00:00+00:00"},
+                {"stage": "D", "events": ["review:2026-12-14T23:10:46Z"], "started": "2026-12-14T23:12:10+00:00"},
+                {"stage": "D", "events": ["ci:0123:x"], "started": "2026-12-14T23:40:00+00:00"}]
+        self.assertEqual(st.thread_round_start(runs), "2026-12-14T23:12:10+00:00")  # the CI round read no thread
+        self.assertEqual(st.thread_round_start(runs + [{"stage": "D", "events": ["manual:t"], "started": "t"}]), "t")
+        self.assertIsNone(st.thread_round_start(runs[:1]))
+
+    def test_consecutive_rounds_in_the_same_second_are_told_apart(self):
+        # `started` has whole seconds: D1 wrote STATE.md at 22:00:00.3, D2 was launched at 22:00:00.8.
+        d1_write = st.state_stamp(b"stage: D\nstatus: done\n", 1797285600_300000000)
+        d2 = {"stage": "D", "events": ["reply:x"], "started": "2026-12-14T22:00:00+00:00",
+              "ended": "2026-12-14T22:20:00+00:00", "state_before": d1_write}
+        d_state = {**self.c_done, "stage": "D"}
+        mtime = datetime.fromisoformat(d2["started"]).timestamp() + 0.3  # by mtime alone, D1's write passes for D2's
+        self.assertIn("stage D (reply:x) ended without writing STATE.md", st.interrupted_run([d2], d_state, mtime, d1_write))
+        d2_write = st.state_stamp(b"stage: D\nstatus: done\n", 1797286800_000000000)  # same bytes, a later write
+        self.assertIsNone(st.interrupted_run([d2], d_state, mtime, d2_write))
+        self.assertIsNotNone(st.interrupted_run([{**d2, "state_before": None}], d_state, None, None))  # never written
+        self.assertIsNone(st.interrupted_run([{**d2, "state_before": None}], d_state, mtime, d2_write))  # first write
 
     def test_a_round_that_ended_without_writing_state_needs_a_look(self):
         started = "2026-12-14T22:00:00+00:00"
@@ -410,6 +473,15 @@ class RunLifecycleTest(unittest.TestCase):
             self.assertFalse(fleet.run_alive(self.run, idle, str(self.root)), status)
         self.assertTrue(fleet.run_alive(self.run, [{"id": "abc12345", "status": "busy"}], str(self.root)))
         self.assertFalse(fleet.run_alive(self.run, [], str(self.root)))  # gone
+
+    def test_an_idle_round_is_not_finished_by_the_previous_rounds_write(self):
+        idle = [{"id": "abc12345", "status": "idle", "state": "idle"}]
+        state = self.root / st.STATE_FILE
+        state.write_text("stage: D\nstatus: done\n", encoding="utf-8")  # the previous D round's hand-off
+        run = {**self.run, "started": fleet.now_iso(), "state_before": fleet.state_stamp(str(self.root))}
+        self.assertTrue(fleet.run_alive(run, idle, str(self.root)))  # same second, same stage: still not this run's
+        state.write_text("stage: D\nstatus: done\nhead: b\n", encoding="utf-8")
+        self.assertFalse(fleet.run_alive(run, idle, str(self.root)))
 
     def test_a_finished_review_hands_its_findings_to_the_worktree(self):
         base = str(self.root / "runs-s-B-1")

@@ -85,8 +85,9 @@ provider: claude | codex | agy
 status=done next=D head=HEAD pr=2050` writes it. A stage that cannot finish writes
 `status: blocked` and the reason under *Notes*: the dispatcher never relaunches a blocked or
 unfinished stage, it reports it to the orchestrator. It reports a stage run that ended without
-writing `STATE.md` (no write since its start naming its stage) the same way, so an interrupted D
-round is not hidden behind its already-handled event. A relaunch is `launch <slug> --stage X`; a D
+writing `STATE.md` (the file unchanged since its launch, or naming another stage) the same way, so
+an interrupted D round is not hidden behind its already-handled event; the launch records the file's
+mtime and hash, so the previous round's write in the same second does not pass for this one's. A relaunch is `launch <slug> --stage X`; a D
 relaunch passes the original `--event`, and an A relaunch is allowed into the worktree its
 interrupted A left dirty: the new A keeps those edits. Stage B writes no `STATE.md`: it cannot write
 at all, so the dispatcher marks it done when `FINDINGS.md` appears and starts C.
@@ -118,7 +119,11 @@ for the session it was given in, so a later stage asks again.
     python .claude/scripts/fleet.py usage                         # the three providers' quota meters
 
 The dispatcher launches B after A, C once `FINDINGS.md` exists, and one D per **new** event: a
-CodeRabbit review on the PR while threads are open, red CI once every check is terminal, a merge
+CodeRabbit review on the PR while threads are open, a CodeRabbit answer that leaves its thread open
+(it has the last word on an unresolved thread, after someone else's reply, since the newest round
+told to work the threads started; these replies are not reviews, so the review event never sees
+them), red CI once every
+check is terminal, a merge
 conflict, a GPU claim granted to a worktree whose `STATE.md` holds for it, and, once nothing else
 is pending, the machine half of the Phase 6 gate holding (MERGEABLE, every check `SUCCESS`, no
 open thread): that closing D confirms items 4–7, runs Phase 7 and sets `next: done`, after which
@@ -365,7 +370,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
   a stage D session with the grant as its event; that session runs the cells and releases. A grant
   for a stage before the PR (A) goes first, without a PR: that D commits without pushing and writes
-  back the `next:` it found, so the interrupted loop carries on where it stopped.
+  `stage: D` with the `next:` it found (B or C; an A's `next: D` goes back to B), which is the one
+  stage D state valid without a `pr:`, so the interrupted loop carries on where it stopped.
 - **In a whole-loop session, claim with `--wait` and start the run when it returns.** It blocks until you hold the box and,
   for a timing claim, until every other worktree's build that started before your promotion has
   ended (the build lock holds new ones off, but a running build keeps compiling into your run). It

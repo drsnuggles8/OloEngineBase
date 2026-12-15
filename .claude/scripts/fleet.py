@@ -2536,6 +2536,15 @@ def gather_usage(fdir: Path, max_age: int = USAGE_MAX_AGE, refresh: bool = False
     return meters
 
 
+def state_stamp(worktree: str) -> str | None:
+    """STATE.md's stamp (st.state_stamp) in this worktree, None when it has none."""
+    path = Path(worktree) / st.STATE_FILE
+    try:
+        return st.state_stamp(path.read_bytes(), path.stat().st_mtime_ns)
+    except FileNotFoundError:
+        return None
+
+
 def weekly_snapshot(meters: list[st.Meter]) -> dict:
     return {m.name: m.weekly for m in meters if not m.error}
 
@@ -2556,9 +2565,8 @@ def run_alive(run: dict, live: list[dict], worktree: str | None = None) -> bool:
         path = Path(worktree) / st.STATE_FILE if worktree else None
         if not (path and path.is_file()):
             return True
-        started = datetime.fromisoformat(run["started"]).timestamp()
         state = st.parse_state(path.read_text(encoding="utf-8", errors="replace")) or {}
-        handed_over = (path.stat().st_mtime >= started and state.get("stage") == run.get("stage")
+        handed_over = (st.handed_over(run, state, path.stat().st_mtime, state_stamp(worktree))
                        and state.get("status") in ("done", "blocked"))
         return not handed_over
     return bool(run.get("pid")) and process_alive(run["pid"], run.get("pid_start"))
@@ -2690,7 +2698,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     Path(run_base + ".goal.txt").write_text(goal, encoding="utf-8")
     run = {"stage": stage, "provider": provider, "model": model, "effort": effort, "events": events,
            "started": now_iso(), "log": run_base, "meter": st.meter_for(provider, model),
-           "usage_before": weekly_snapshot(meters)}
+           "usage_before": weekly_snapshot(meters), "state_before": state_stamp(worktree)}
     if provider == "claude":
         print(ensure_mcp_approval(base, Path(worktree)))
     if cmd.background:
@@ -2784,6 +2792,35 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
 def newest_coderabbit_review(repo: str, number: int) -> str | None:
     times = coderabbit_reviews(repo, number)
     return times[-1] if times else None
+
+
+REPLIES_QUERY = (
+    "query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){pullRequest(number:$n)"
+    "{reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor}"
+    "nodes{isResolved comments(last:30){nodes{author{login} createdAt}}}}}}}"
+)
+
+
+def newest_open_reply(repo: str, number: int, since: str | None) -> str | None:
+    """When CodeRabbit last answered on a thread it left open, at or after `since` (st.newest_open_reply)."""
+    owner, name = repo.split("/", 1)
+    threads, after = [], None
+    while True:
+        args = ["api", "graphql", "-f", f"query={REPLIES_QUERY}", "-F", f"o={owner}", "-F", f"r={name}", "-F", f"n={number}"]
+        if after:
+            args += ["-f", f"after={after}"]
+        data = gh_call(args)
+        page = (((data.get("data") or {}).get("repository") or {}).get("pullRequest") or {}).get("reviewThreads") \
+            if isinstance(data, dict) and not data.get("errors") else None
+        if not isinstance(page, dict):
+            raise RuntimeError(f"review threads of #{number}: no pullRequest.reviewThreads in the reply")
+        threads += page.get("nodes") or []
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            return st.newest_open_reply(threads, set(ci.CODERABBIT_LOGINS), since)
+        if not info.get("endCursor") or info["endCursor"] == after:
+            raise RuntimeError(f"review threads of #{number}: hasNextPage without a new cursor")
+        after = info["endCursor"]
 
 
 def findings_ready(worktree: str, runs: list[dict]) -> bool:
@@ -2887,22 +2924,28 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if not state and not runs:
         return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
     pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
-    newest = None
+    newest = reply = None
     if pr and state and state.get("next") in ("D", "done"):
         try:
             newest = newest_coderabbit_review(repo, rec["open_pr"])
         except RuntimeError as err:
             log.append(f"warning: CodeRabbit reviews of #{rec['open_pr']} unknown: {err}")
+        if pr.get("threads"):
+            try:
+                reply = newest_open_reply(repo, rec["open_pr"], st.thread_round_start(runs))
+            except RuntimeError as err:
+                log.append(f"warning: CodeRabbit replies on #{rec['open_pr']} unknown: {err}")
     busy = (rec.get("session") or {}).get("status") in ("busy", "blocked")
     held = slug in ledger.get("holds", {}) and slug not in cur.get("ready_to_launch", [])
     grant = next((h.get("since") or h.get("promoted_at") or "held" for h in holders(ledger.get("gpu") or empty_gpu())
                   if fleet_gpu_owner(h) == slug), None)
     handled = {k for r in runs for k in r.get("events", [])}
     state_path = Path(rec["path"]) / st.STATE_FILE
-    interrupted = st.interrupted_run(runs, state, state_path.stat().st_mtime if state_path.is_file() else None)
+    interrupted = st.interrupted_run(runs, state, state_path.stat().st_mtime if state_path.is_file() else None,
+                                     state_stamp(rec["path"]))
     decision = st.decide(slug, state, held=held, live=busy or any(not r.get("ended") for r in runs),
                          findings_ready=findings_ready(rec["path"], runs), pr=pr, newest_review=newest,
-                         gpu_grant=grant, handled=handled, interrupted=interrupted)
+                         gpu_grant=grant, handled=handled, interrupted=interrupted, newest_reply=reply)
     if decision.action == "advance":
         if apply:
             path = Path(rec["path"]) / st.STATE_FILE
@@ -2910,7 +2953,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                             encoding="utf-8", newline="\n")
         state = {**state, "stage": "B", "status": "done", "next": "C"}
         decision = st.decide(slug, state, held=False, live=False, pr=pr, newest_review=newest, gpu_grant=grant,
-                             handled=handled)
+                             handled=handled, newest_reply=reply)
     if decision.action != "launch":
         return decision, 0.0
     provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"], b_provider)
