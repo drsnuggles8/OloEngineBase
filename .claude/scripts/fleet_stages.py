@@ -377,31 +377,42 @@ def cancelled_checks(pr: dict) -> tuple[list[str], list[str]]:
 
 
 def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None,
-              claim: str = "<claim>", has_pr: bool = True) -> list[tuple[str, str]]:
+              claim: str = "<claim>", has_pr: bool = True, owner: str | None = None) -> list[tuple[str, str]]:
     """A granted GPU claim for a worktree whose STATE.md holds for it. `claim` is the claim's own
     slug, which `gpu release` takes (a side claim `<slug>-check --for <slug>` is not the worktree's
-    slug). `return_to` is the stage (B or C) the claim interrupted (A queues a claim, task-loop 2c,
-    or an open PR sent back to B): that session runs the cells and hands the loop back to it.
-    `has_pr` says whether it may push: before the PR it commits and pushes nothing.
+    slug); `owner` is the worktree's slug, which a side claim queued again keeps with `--for`.
+    `return_to` is the stage (B or C) the claim interrupted (A queues a claim, task-loop 2c, or an
+    open PR sent back to B): that session runs the cells and hands the loop back to it. `has_pr`
+    says whether it may push: before the PR it commits and pushes nothing.
 
     The dispatcher read the grant from a ledger a `gpu release` may have changed since, so the
-    session confirms it with `gpu ack` (exit 1: the claim holds nothing) before any cell runs. A
-    claim it cannot use (gone, or too little time left and no extension) is queued again the 2c way
-    by the session itself, not handed to a person; the round's other events are handled either way."""
+    session confirms it before any cell runs: `gpu ack` (exit 1: the claim holds nothing), and the
+    claim's `gpu status` line, which must carry this grant's own time (`from <grant>`: a claim of
+    the same slug released and granted again is another grant, with its own round) and no WAITING
+    (builds that started before the grant still run). A claim it cannot use is queued again the 2c
+    way by the session itself, not handed to a person; the round's other events are handled either way."""
     if not (gpu_grant and holds_gpu):
         return []
-    text = (f"your GPU claim `{claim}` on the owner's PC is granted. Run `fleet.py gpu ack {claim}` and then "
-            f"`fleet.py gpu status`, and take exactly one branch. (a) The ack exits 1, or the status does not list "
-            f"`{claim}` itself as holding (the box moved on after the dispatcher read it; another claim of this "
-            f"worktree does not count): run no cell. (b) The ack exits 0 and the status lists `{claim}` as holding, "
-            f"with less time left than the cells need: `fleet.py gpu extend {claim} --minutes N`; if it exits 0, go "
-            f"on as in (c); otherwise run no cell (after exit 4, refused, `fleet.py gpu release {claim}` first; exit 1 "
-            "means the claim is already gone). (c) The ack exits 0 "
-            f"and the status lists `{claim}` as holding with the time the cells need: run the GPU cells "
-            f"STATE.md owes, then `fleet.py gpu release {claim}` at once and write `holds: none`. Handle this round's "
-            "other events in every branch. After a branch that ran no cell, as the round's last step, queue the claim "
-            "again the task-loop 2c way (`fleet.py gpu claim` without `--wait`, so its grant starts the next round), "
-            "keep `holds:` and leave the cells owed")
+    side = f" --for {owner}" if owner and owner != claim else ""
+    line = f"the ack exits 0 and `{claim}`'s status line reads `from {gpu_grant}`"
+    text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{gpu_grant}`). Run `fleet.py gpu ack {claim}` "
+            f"and then `fleet.py gpu status`, and take exactly one branch. (a) The ack exits 1, or the status does not "
+            f"list `{claim}` itself as holding (the box moved on after the dispatcher read it; another claim of this "
+            f"worktree does not count): run no cell; queue the claim again. (b) The ack exits 0 and the status lists "
+            f"`{claim}` as holding, but its line does not read `from {gpu_grant}` (the claim was released and granted "
+            f"again after the dispatcher read it): run no cell and do not queue it again: that grant starts its own "
+            f"round once it is usable. (c) {line[0].upper() + line[1:]} and says WAITING (builds that started before "
+            f"the grant still run): run no cell; `fleet.py gpu release {claim}`, then queue the claim again. "
+            f"(d) {line[0].upper() + line[1:]}, no WAITING, with less time left than the cells need: "
+            f"`fleet.py gpu extend {claim} --minutes N`; if it exits 0, read `fleet.py gpu status` again and take the "
+            f"branch its line matches now ((d) a second time runs no cell and queues it again); otherwise run no cell "
+            f"and queue it again (after exit 4, refused, `fleet.py gpu release {claim}` first; exit 1 means the claim "
+            f"is already gone). (e) {line[0].upper() + line[1:]}, no WAITING, with the time the cells need: run the "
+            f"GPU cells STATE.md owes, then `fleet.py gpu release {claim}` at once and write `holds: none`. Handle this "
+            f"round's other events in every branch. Queuing the claim again is the round's last step, the task-loop 2c "
+            f"way: `fleet.py gpu claim {claim}{side} --on pc --kind <the kind `holds:` names> --minutes <N>` without "
+            f"`--wait`, so its grant starts the next round. After any branch that ran no cell, keep `holds:` and leave the "
+            "cells owed")
     if return_to and has_pr:
         text += (f". Push what this round committed, if anything, once; update the PR body's matrix rows for the "
                  f"cells that ran; and write STATE.md with `stage: D`, `status: done`, `holds:` as above, the new head "
@@ -451,7 +462,8 @@ def thread_round_start(runs: list[dict]) -> str | None:
 
 
 def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str],
-              newest_reply: str | None = None, claim: str = "<claim>") -> list[tuple[str, str]]:
+              newest_reply: str | None = None, claim: str = "<claim>",
+              owner: str | None = None) -> list[tuple[str, str]]:
     """The not-yet-handled events on a PR, as (key, prose). A red-CI event waits for every check to
     be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round, a CodeRabbit answer
     that leaves its thread open (`newest_open_reply`) and a conflict go at once (a push of review
@@ -479,7 +491,7 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
         out.append((ci_key(head, items), f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
-    out += gpu_event(gpu_grant, holds_gpu, claim=claim)
+    out += gpu_event(gpu_grant, holds_gpu, claim=claim, owner=owner)
     if pr.get("gate") and not out and not holds_gpu:
         # The happy path: green, MERGEABLE, no open thread. Someone still owes Phase 6 items 4-7
         # (re-review, matrix, bug accounting, design validation) and Phase 7, then `next: done`.
@@ -530,7 +542,8 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         return Decision(slug, "report", text=gpu_problem)
     if nxt != "done" and (nxt != "D" or not pr):  # a claim queued before the PR: its grant goes first
         # and hands back to B or C; an A that wrote `next: D` before any PR exists goes back to B.
-        early = [e for e in gpu_event(gpu_grant, gpu, nxt if nxt in ("B", "C") else "B", claim, has_pr=bool(pr))
+        early = [e for e in gpu_event(gpu_grant, gpu, nxt if nxt in ("B", "C") else "B", claim, has_pr=bool(pr),
+                                      owner=slug)
                  if e[0] not in handled]
         if early:
             return _gated(Decision(slug, "launch", "D", [k for k, _ in early], early[0][1]), quota_ok)
@@ -539,12 +552,15 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
             return Decision(slug, "advance", "C", text="FINDINGS.md written: stage B done")
         return _gated(Decision(slug, "launch", "B", [f"stage:B:{head}"], "stage A done"), quota_ok, handled)
     if nxt == "C":
+        if not findings_ready:  # a round (a GPU round's commit) or a person moved HEAD past the reviewed head
+            return _gated(Decision(slug, "launch", "B", [f"stage:B:{head}"], f"no stage B review of {head} wrote "
+                                   "findings: review this head before C fixes them"), quota_ok, handled)
         return _gated(Decision(slug, "launch", "C", [f"stage:C:{head}"], "review findings ready"), quota_ok, handled)
     if nxt == "done":
         return Decision(slug, "wait", text="done: the Phase 6 gate was met; merging is the owner's")
     if not pr:
         return Decision(slug, "report", text=f"next {nxt} but no open PR for the branch")
-    events = pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim)
+    events = pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim, owner=slug)
     if not events:
         if gpu and not gpu_grant and not gpu_pending:
             return Decision(slug, "report", text="STATE.md holds for a GPU claim the ledger does not have: queue "

@@ -120,7 +120,10 @@ for the session it was given in, so a later stage asks again.
 
 The dispatcher launches B after A (never on A's provider: a hand-run `launch --stage B
 --provider` naming it is refused), C once the B run for the current head has written its findings
-(copied to `FINDINGS.md`), and one D per **new** event:
+(copied to `FINDINGS.md`; a `next: C` at a head no review wrote findings for, after a GPU round
+committed, starts B for that head first), and one D per **new** event. A worktree whose `STATE.md`
+names a PR the fleet view does not have open (a view read before the PR opened) is reported, not
+decided on that view:
 
 - a CodeRabbit review on the PR while threads are open;
 - a CodeRabbit answer that leaves its thread open: it has the last word on an unresolved thread,
@@ -383,10 +386,13 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   a stage D session with the grant as its event; that session runs the cells and releases. Before
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
   `gpu ack <claim>` and `gpu status`: a `gpu release` can hand the box on after the dispatcher read
-  it. An ack that exits 1, a status that does not list the claim itself as holding, or too little
-  time left and a refused `gpu extend` (then `gpu release` it) means run no cell: handle the
-  round's other events, then, as the last step, queue the claim again (without `--wait`) and keep
-  `holds:`. A grant for a stage before the PR (A) goes first,
+  it. The goal names the grant, and the claim's status line must read `from <grant>` with no
+  `WAITING`. An ack that exits 1, a status that does not list the claim itself as holding, a line
+  that says `WAITING` (then `gpu release` it), or too little time left and a refused `gpu extend`
+  (exit 4: `gpu release` it first) means run no cell: handle the round's other events, then, as the
+  last step, queue the claim again (without `--wait`, a side claim with its `--for <slug>`) and keep
+  `holds:`. A line under another grant (the claim was released and granted again) also runs no
+  cell, but is not queued again: that grant starts its own round. A grant for a stage before the PR (A) goes first,
   without a PR: that D commits without pushing and writes `stage: D` with the `next:` it found (B or
   C; an A's `next: D` goes back to B), which is the one stage D state valid without a `pr:`, so the
   interrupted loop carries on where it stopped. With an open PR sent back to B or C, the grant also

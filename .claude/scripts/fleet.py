@@ -2968,6 +2968,13 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         # told not to push, a D told there is no PR): say so instead.
         return st.Decision(slug, "report", text=f"PR #{rec['open_pr']} is open but not in the fleet view (it reads "
                                                 f"the newest {OPEN_PR_LIMIT} open PRs): decide this worktree by hand"), 0.0
+    if (state or {}).get("pr") and not rec.get("open_pr") and state.get("next") != "done":
+        # The view may predate the PR (an applied pass reuses one for --max-age): a GPU round would be
+        # told not to push, a D that there is no PR. Not decided on a view that contradicts STATE.md.
+        return st.Decision(slug, "report", text=f"STATE.md names PR #{state['pr']}, but the fleet view has no open PR "
+                                                "for the branch (a view read before the PR opened, or the PR is "
+                                                "closed): not decided; a fresh view decides it, or check "
+                                                f"`gh pr view {state['pr']}`"), 0.0
     newest = reply = None
     if pr and state and state.get("next") in ("D", "done"):
         try:
@@ -2985,8 +2992,9 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     gpu = gpu_claim_view(base, ledger.get("gpu") or empty_gpu(), slug, handled, local_now()) \
         if state and st.holds_gpu_claim(state) else {"gpu_grant": None}
     interrupted = st.interrupted_run(runs, state, state_mtime, stamp)
+    ready = findings_ready(runs, (state or {}).get("head"))
     decision = st.decide(slug, state, held=held, live=busy or any(not r.get("ended") for r in runs),
-                         findings_ready=findings_ready(runs, (state or {}).get("head")), pr=pr, newest_review=newest,
+                         findings_ready=ready, pr=pr, newest_review=newest,
                          handled=handled, interrupted=interrupted, newest_reply=reply, **gpu)
     if decision.action == "advance":
         if apply:
@@ -2994,7 +3002,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
             path.write_text(st.set_state(path.read_text(encoding="utf-8"), {"stage": "B", "status": "done", "next": "C"}),
                             encoding="utf-8", newline="\n")
         state = {**state, "stage": "B", "status": "done", "next": "C"}
-        decision = st.decide(slug, state, held=False, live=False, pr=pr, newest_review=newest,
+        decision = st.decide(slug, state, held=False, live=False, findings_ready=ready, pr=pr, newest_review=newest,
                              handled=handled, newest_reply=reply, **gpu)
     if decision.action != "launch":
         return decision, 0.0

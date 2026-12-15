@@ -253,8 +253,14 @@ class DispatchTest(unittest.TestCase):
         # Findings from a review of another head (`state --set next=B head=HEAD` after new commits) do not count.
         d = decide(self.a_done, findings_ready=True, handled={"stage:B:fedcba987654"})
         self.assertEqual((d.action, d.stage), ("launch", "B"))
-        d = decide({**self.a_done, "stage": "B", "next": "C"})
+        d = decide({**self.a_done, "stage": "B", "next": "C"}, findings_ready=True)
         self.assertEqual((d.action, d.stage), ("launch", "C"))
+        # `next: C` at a head no review wrote findings for (a GPU round committed): B reviews it first,
+        # and `next: C` stays, so C follows once that review is in.
+        d = decide({**self.a_done, "stage": "D", "next": "C"})
+        self.assertEqual((d.action, d.stage, d.events), ("launch", "B", ["stage:B:0123456789ab"]))
+        self.assertEqual(decide({**self.a_done, "stage": "D", "next": "C"}, handled={"stage:B:0123456789ab"}).action,
+                         "report")  # that review ran and wrote nothing: not launched again
 
     def test_unfinished_or_blocked_stages_need_a_person(self):
         self.assertEqual(decide({**self.c_done, "status": "working"}).action, "report")
@@ -410,32 +416,48 @@ class DispatchTest(unittest.TestCase):
         # A grant dispatched late can have less time left than the cells need.
         self.assertLess(text.index("`fleet.py gpu extend x-check --minutes N`"), text.index("run the GPU cells"))
         self.assertIn("run no cell", text)
-        # Three exclusive branches after `gpu ack`; only (c), or a granted extension in (b), runs the cells.
+        # Five exclusive branches after `gpu ack` and `gpu status`; only (e), or (d) after an extension, runs the cells.
         self.assertEqual(text.count("run the GPU cells"), 1)
         head, rest = text.split(" (a) ", 1)
         a, rest = rest.split(" (b) ", 1)
         b, rest = rest.split(" (c) ", 1)
-        c, tail = rest.split(" Handle this round's other events in every branch. ")
+        c, rest = rest.split(" (d) ", 1)
+        d_, rest = rest.split(" (e) ", 1)
+        e, tail = rest.split(" Handle this round's other events in every branch. ")
         self.assertIn("`fleet.py gpu ack x-check` and then `fleet.py gpu status`, and take exactly one branch", head)
-        # The conditions are exclusive: (a) a failed ack or the claim itself not holding; (b) and (c)
-        # both need the ack and the claim holding, and differ only in the time left.
+        self.assertIn(f"granted (grant `{grant}`)", head)
+        # (a) a failed ack or the claim itself not holding; (b) holding under another grant (released and
+        # granted again: the same slug is not the same grant); (c)-(e) this grant, by WAITING and time left.
         self.assertIn("The ack exits 1, or the status does not list `x-check` itself as holding", a)
-        self.assertIn("run no cell", a)
-        holding = "The ack exits 0 and the status lists `x-check` as holding"
-        self.assertTrue(b.startswith(holding + ", with less time left than the cells need"), b)
-        self.assertTrue(c.startswith(holding + " with the time the cells need: run the GPU cells"), c)  # nothing widens it
         self.assertIn("another claim of this worktree does not count", a)
-        self.assertIn("`fleet.py gpu extend x-check --minutes N`", b)
-        self.assertIn("if it exits 0, go on as in (c); otherwise run no cell (after exit 4, refused, "
-                      "`fleet.py gpu release x-check` first; exit 1 means the claim is already gone)", b)
-        self.assertIn("run the GPU cells", c)
-        self.assertIn("`fleet.py gpu release x-check` at once", c)
+        self.assertIn("run no cell; queue the claim again", a)
+        self.assertTrue(b.startswith(f"The ack exits 0 and the status lists `x-check` as holding, but its line does not "
+                                     f"read `from {grant}`"), b)
+        self.assertIn("run no cell and do not queue it again", b)  # that grant brings its own round
+        this = f"The ack exits 0 and `x-check`'s status line reads `from {grant}`"
+        self.assertTrue(c.startswith(this + " and says WAITING"), c)
+        self.assertIn("run no cell; `fleet.py gpu release x-check`, then queue the claim again", c)
+        self.assertTrue(d_.startswith(this + ", no WAITING, with less time left than the cells need"), d_)
+        self.assertTrue(e.startswith(this + ", no WAITING, with the time the cells need: run the GPU cells"), e)
+        self.assertIn("`fleet.py gpu extend x-check --minutes N`", d_)
+        # After the extension the grant is checked again, not assumed: the status line decides.
+        self.assertIn("if it exits 0, read `fleet.py gpu status` again and take the branch its line matches now", d_)
+        self.assertIn("(d) a second time runs no cell", d_)
+        self.assertIn("otherwise run no cell and queue it again (after exit 4, refused, `fleet.py gpu release x-check` "
+                      "first; exit 1 means the claim is already gone)", d_)
+        self.assertIn("`fleet.py gpu release x-check` at once", e)
         # The claim is queued again last, without --wait: a grant taken early would idle and expire
-        # while this round still works on its other events. No person is needed for that.
-        self.assertIn("After a branch that ran no cell, as the round's last step, queue the claim again", tail)
-        self.assertIn("`fleet.py gpu claim` without `--wait`", tail)
-        self.assertTrue(tail.endswith("keep `holds:` and leave the cells owed"), tail)  # the hold brings the next grant
+        # while this round still works on its other events. No person is needed for that. A side
+        # claim keeps its worktree (`--for x`), or dispatch would no longer see it as this worktree's.
+        self.assertIn("Queuing the claim again is the round's last step", tail)
+        self.assertIn("`fleet.py gpu claim x-check --for x --on pc --kind <the kind `holds:` names> --minutes <N>` "
+                      "without `--wait`", tail)
+        # Every no-cell branch keeps the hold, (b) too, which queues nothing: the hold brings the next grant.
+        self.assertTrue(tail.endswith(". After any branch that ran no cell, keep `holds:` and leave the cells owed"), tail)
         self.assertNotIn("holds: none", tail)
+        own = decide(holding, pr=pr(), gpu_grant=grant).text  # the worktree's own claim needs no --for
+        self.assertIn("`fleet.py gpu claim x --on pc", own)
+        self.assertNotIn("--for", own)
         self.assertNotIn("{", text)  # every placeholder filled
         self.assertNotIn("status: blocked", text)
         early = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, gpu_claim="x-check")
@@ -500,7 +522,12 @@ class DispatchTest(unittest.TestCase):
             written = {"stage": "D", "status": "done", "next": back, "head": "fedcba9876543210", "holds": "none"}
             self.assertEqual(st.state_problems(written), [], back)
             d = decide(written, gpu_grant=grant, handled={f"gpu:{grant}", "stage:B:0123456789ab"})
-            self.assertEqual((d.action, d.stage, d.events), ("launch", back, [f"stage:{back}:fedcba987654"]), back)
+            # The round committed: the findings were for 0123456789ab, so C waits for B on the new head.
+            self.assertEqual((d.action, d.stage, d.events), ("launch", "B", ["stage:B:fedcba987654"]), back)
+            d = decide(written, gpu_grant=grant, findings_ready=True,
+                       handled={f"gpu:{grant}", "stage:B:0123456789ab", "stage:B:fedcba987654"})
+            self.assertEqual((d.action, d.stage, d.events),
+                             ("advance", "C", []) if back == "B" else ("launch", "C", ["stage:C:fedcba987654"]), back)
         for nxt in ("D", "done"):  # any other stage D still needs its PR
             self.assertIn("stage D has no `pr:` number",
                           st.state_problems({"stage": "D", "status": "done", "next": nxt, "head": "a"}), nxt)
@@ -867,6 +894,37 @@ class DispatchOneTest(unittest.TestCase):
                                       {"stages": {}}, [], {}, {}, False, None, 0.0, [], {"prs": {}})
         self.assertEqual(d.action, "report")
         self.assertIn("PR #7 is open but not in the fleet view", d.text)
+
+    def test_a_pr_named_in_state_but_missing_from_the_view_is_reported(self):
+        # A view cached before the PR opened: decide() would take the no-PR branch (a GPU round told not to push).
+        import tempfile
+        state = "stage: D\nstatus: done\nnext: B\nhead: 0123456789abcdef\npr: 7\nholds: gpu pc correctness\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text(state, encoding="utf-8")
+            d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp, "open_pr": None},
+                                      {"stages": {}}, [], {}, {}, False, None, 0.0, [], {"prs": {}})
+            self.assertEqual(d.action, "report")
+            self.assertIn("STATE.md names PR #7, but the fleet view has no open PR", d.text)
+            # A worktree whose STATE.md names no PR is still decided on the view.
+            (Path(tmp) / st.STATE_FILE).write_text(state.replace("pr: 7\n", ""), encoding="utf-8")
+            d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp, "open_pr": None},
+                                      {"stages": {"x": [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"}]}},
+                                      [], {}, {}, False, None, 0.0, [], {"prs": {}})
+            self.assertNotIn("names PR", d.text or "")
+
+    def test_the_advance_to_c_keeps_the_findings_it_advanced_on(self):
+        # The second decide() after an advance gets the same findings_ready: without it, C would go back to B.
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                   "holds: none\n", encoding="utf-8")
+            runs = [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"},
+                    {"stage": "B", "provider": "codex", "events": ["stage:B:0123456789ab"], "ended": "t", "log": "b.log"}]
+            with mock.patch.object(fleet, "findings_ready", lambda r, h: True):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
+                                          {"stages": {"x": runs}}, [], {}, {}, False, None, 0.0, [], {"prs": {}})
+        self.assertEqual((d.stage, d.events), ("C", ["stage:C:0123456789ab"]))
 
     def test_a_held_claim_reaches_decide_as_a_grant(self):
         holder = {"slug": "x", "kind": "correctness", "minutes": 600, "since": fleet.local_now().isoformat()}
