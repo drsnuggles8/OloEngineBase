@@ -34,6 +34,9 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstructionShape.h
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h
+        Kestrel/Economy/KestrelEconomy.cpp
+        Kestrel/Economy/KestrelEconomy.h
+        Kestrel/Economy/KestrelEconomyComponent.h
         Kestrel/Guests/KestrelGuestRouting.cpp
         Kestrel/Guests/KestrelGuests.cpp
         Kestrel/Guests/KestrelGuests.h
@@ -120,6 +123,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelContentTest.cpp
+        Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h
         Tests/KestrelLedgerRulesTest.cpp
         Tests/KestrelLedgerSeasonTest.cpp

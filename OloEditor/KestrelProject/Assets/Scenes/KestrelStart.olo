@@ -183,6 +183,11 @@ Entities:
       Parcel: 173000000000003
       RightHolder: 1
       OpeningCapital: 10000
+  - Entity: 175100000000001
+    TagComponent:
+      Tag: Resort Economy
+    KestrelEconomyComponent:
+      DistressSetting: 1
   - Entity: 173000000000004
     TagComponent:
       Tag: Sun

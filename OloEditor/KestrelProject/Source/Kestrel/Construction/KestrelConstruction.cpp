@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstructionShape.h"
 
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -709,21 +710,25 @@ namespace Kestrel::Construction
         class Transaction
         {
           public:
-            Transaction(Site& site, KestrelLedgerComponent& ledger)
-                : Draft(site), LedgerDraft(ledger), m_Site(site), m_Ledger(ledger) {}
+            Transaction(Scene& scene, Site& site, KestrelLedgerComponent& ledger)
+                : Draft(site), LedgerDraft(ledger), m_Scene(scene), m_Site(site), m_Ledger(ledger) {}
 
             void Commit()
             {
+                const bool ledgerChanged = LedgerDraft.PostingCount != m_Ledger.PostingCount;
                 ++Draft.Revision;
                 Draft.EffectStamp = NextEffectStamp();
                 m_Site = std::move(Draft);
                 m_Ledger = std::move(LedgerDraft);
+                if (ledgerChanged)
+                    Economy::RefreshDistressRecovery(m_Scene);
             }
 
             Site Draft;
             KestrelLedgerComponent LedgerDraft;
 
           private:
+            Scene& m_Scene;
             Site& m_Site;
             KestrelLedgerComponent& m_Ledger;
         };
@@ -913,7 +918,7 @@ namespace Kestrel::Construction
             Quote quote;
             if (const auto verdict = ValidatePlacement(scene, command, true, quote); !verdict.Accepted)
                 return verdict;
-            Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
+            Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
             Record& record = *FindRecord(transaction.Draft, command.Object);
             const auto month = Month(scene);
             if (const auto verdict = Retire(transaction, record, month, transaction.Draft.RecoveryBasisPoints); !verdict.Accepted)
@@ -1000,7 +1005,7 @@ namespace Kestrel::Construction
 
         Verdict ApplyFinancialAction(Scene& scene, Site& site, u64 id, Action action, const Quote& quote)
         {
-            Transaction transaction(site, *Ledger::Find(scene));
+            Transaction transaction(scene, site, *Ledger::Find(scene));
             Record& record = *FindRecord(transaction.Draft, id);
             std::optional<PisteNetwork::TrailDraft> network;
             if (record.Trail.Piste && action != Action::Test)
@@ -1642,7 +1647,7 @@ namespace Kestrel::Construction
         Quote quote;
         if (const auto verdict = ValidatePlacement(scene, command, false, quote); !verdict.Accepted)
             return verdict;
-        Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
+        Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
         Record record;
         record.Id = transaction.Draft.NextId++;
         if (const auto verdict = DraftPlacement(transaction, record, quote, command.Uses, Month(scene), Clock::Now(scene), failure); !verdict.Accepted)
@@ -1729,7 +1734,7 @@ namespace Kestrel::Construction
             TrailPlacement draft;
             if (const auto result = PrepareTrail(scene, command, draft, false); !result.Accepted)
                 return result;
-            Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
+            Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
             if (const auto result = DraftPlacement(transaction, draft.Row, draft.Price, draft.Price.Required, Month(scene),
                                                    Clock::Now(scene), FailureAt::None);
                 !result.Accepted)

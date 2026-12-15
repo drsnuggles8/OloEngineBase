@@ -9,6 +9,11 @@ namespace Kestrel
 {
 	internal static partial class InternalCalls
 	{
+		#region KestrelEconomyComponent
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern uint KestrelEconomyComponent_GetDistressSetting(ulong entityID);
+		#endregion
+
 		#region KestrelLedgerComponent
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern ulong KestrelLedgerComponent_GetPostingCount(ulong entityID);

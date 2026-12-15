@@ -3,6 +3,7 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
@@ -38,6 +39,7 @@ namespace Kestrel::StateDigest
     {
         constexpr std::string_view kClockSection = "Kestrel.Clock";
         constexpr std::string_view kConstructionSection = "Kestrel.Construction";
+        constexpr std::string_view kEconomySection = Economy::kDigestSection;
         constexpr std::string_view kGuestsSection = "Kestrel.Guests";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kLiftsSection = "Kestrel.Lifts";
@@ -65,6 +67,20 @@ namespace Kestrel::StateDigest
             "TerrainX0:u32,TerrainZ0:u32,TerrainWidth:u32,TerrainDepth:u32,TerrainOffsets:u32[f32],ForestSamples:u32[u32],"
             "Piste:u64,if(Piste)[Name:string,Advertised:string,From:u64,To:u64,FromOwner:u64,ToOwner:u64,FirstNode:u64,FirstSegment:u64,WidthsCm:u32[u32]],"
             "Supports:u32[Distance:f32,Ground:f32,Height:f32],BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
+            "Kestrel.Economy:Present:u8,DistressSetting:u32,NextLoanId:u64,ActiveSeasonPassHolders:u64,"
+            "SeasonHolderParticipationCredit:u64,SeasonPassPurchaseCredit:u64,ReturningPool:u64,ReturningCandidatesToday:u64,"
+            "RegionalCandidatesByTier:u64[3],ReturningCandidatesByTier:u64[3],SeasonHolderCandidatesByTier:u64[3],"
+            "RegionalTierCredit:i64[3],ReturningTierCredit:i64[3],SeasonHolderTierCredit:i64[3],"
+            "UnpostedSeasonRevenue:i64,UnpostedSeasonRevenueMonthIndex:i32,EvaluatedDayStart:u64,"
+            "SeasonPassEvaluatedDayStart:u64,DailyNoise:i32,"
+            "CandidateCredit:u64[3],VisitCredit:u64[3],ReturningCandidateCredit:u64[3],ReturningVisitCredit:u64[3],"
+            "SeasonHolderCredit:u64[3],SeasonVisitCredit:u64[3],"
+            "CandidatesToday:u64,VisitingToday:u64,ChoseNotToVisitToday:u64,ReturningVisitorsToday:u64,SeasonPassVisitorsToday:u64,"
+            "SnowModifierPoints:i32,WeatherModifierPoints:i32,WeekdayBasisPoints:u32,SeasonBasisPoints:u32,"
+            "Stage:u8,ConsecutiveDistressMonths:u32,DistressAssistanceUsed:i64,"
+            "Passes:u64[ProductId:string,Price:i64,HasCustomPrice:u8,SoldToday:u64,RevenueToday:i64],"
+            "Loans:u64[LoanId:u64,ProductId:string,Principal:i64,OriginalPrincipal:i64,AnnualInterestBasisPoints:u32,"
+            "TermMonths:u32,MonthsElapsed:u32,OriginatedMonthIndex:i32,InterestRemainder:i64,DistressFacility:u8];"
             "Kestrel.Guests:DayPassPrice:i64,NextSerial:u64,UnpostedRevenue:i64,ArrivedToday:u64,DeclinedToday:u64,LeftToday:u64[7],"
             "RunsToday:u64,RidesToday:u64,DivertedToday:u64,ReroutedToday:u64,TurnedAwayToday:u64,RevenueToday:i64,PeakToday:u32,RecoveredOvernight:u64,"
             "UnpostedFood:i64,DepartedMood:u64,Crashes:u64,Meals:u64,FoodRevenue:i64,Complaints:u64[9],"
@@ -106,12 +122,13 @@ namespace Kestrel::StateDigest
             "Conditions[TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,"
             "WindDirection:u8,GustMetresPerSecond:f32][2];");
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kSnowSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kSnowSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 12> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 13> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
+            { "KestrelEconomyComponent", kEconomySection, {} },
             { "KestrelGeoReferenceComponent", kWeatherSection, {} },
             { "KestrelGuestsComponent", kGuestsSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
@@ -392,6 +409,7 @@ namespace Kestrel::StateDigest
         constexpr std::array kSectionWriters = {
             SectionWriter{ kClockSection, &DigestClock },
             SectionWriter{ kConstructionSection, &Construction::Digest },
+            SectionWriter{ kEconomySection, &Economy::Digest },
             SectionWriter{ kGuestsSection, &Guests::Digest },
             SectionWriter{ kLedgerSection, &DigestLedger },
             SectionWriter{ kLiftsSection, &Lifts::Digest },

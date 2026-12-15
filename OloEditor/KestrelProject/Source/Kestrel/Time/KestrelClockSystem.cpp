@@ -2,6 +2,7 @@
 
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -759,10 +760,12 @@ namespace Kestrel
     {
         std::span<const SceneListener> ListenerRegistry()
         {
-            // Lifts after the ledger, whose month close they post into after; guests
-            // after the lifts, so the riders a lift tick hands back are taken in the
-            // same tick (KestrelLiftsComponent::GuestHandoffs).
-            static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(), Guests::ClockListener(), Snow::ClockListener() };
+            // Lifts after the ledger, whose month close they post into after; economy
+            // before guests so midnight harvests yesterday's satisfied visitors before
+            // Guests resets them and morning demand admissions run in the same tick;
+            // guests after lifts so riders handed back are taken in the same tick.
+            static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
+                                               Economy::ClockListener(), Guests::ClockListener(), Snow::ClockListener() };
             return listeners;
         }
 
