@@ -2628,7 +2628,9 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
                 continue
             run["ended"] = now_iso()
             found = Path(st.run_findings(run["log"])) if run.get("stage") == "B" and run.get("log") else None
-            if found and slug in paths and found.is_file() and found.stat().st_size:
+            fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
+            if found and slug in paths and found.is_file() and found.stat().st_size and not fixing:
+                # A running C fixes the findings its launch put in place: a late B is not copied over them.
                 if publish:
                     shutil.copyfile(found, Path(paths[slug]) / st.FINDINGS_FILE)  # B is read-only: hand its answer over
                 lines.append(f"findings {slug}: {found.name} -> {st.FINDINGS_FILE}")
@@ -2832,9 +2834,9 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
     if args.stage == "C" and not (state_head and findings_ready(runs, state_head)):
         # C fixes the findings of STATE.md's head: dispatch starts it only once that head's B run wrote
         # them, and a hand launch is held to the same.
-        print(f"refused: no stage B review of STATE.md's head ({(state_head or 'none')[:12]}) wrote findings: "
-              f"`fleet.py launch {args.slug} --stage B` first (a B run that has finished counts once a "
-              f"`fleet.py dispatch --apply` pass closes it in the ledger)", file=sys.stderr)
+        print(f"refused: no closed stage B review of STATE.md's head ({(state_head or 'none')[:12]}) wrote "
+              f"findings. If a B run for it has finished, `fleet.py dispatch --apply` closes it in the ledger; "
+              f"otherwise `fleet.py launch {args.slug} --stage B` first", file=sys.stderr)
         return 1
     head = state_head if args.stage == "C" else tree.head  # C is keyed on the head its findings reviewed
     key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{head[:12]}"])
@@ -3137,14 +3139,16 @@ def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: date
                 "gpu_pending": "queued" if queued else None}
     view = {"gpu_grant": None, "gpu_claim": holder["slug"]}
     grant = grant_of(holder)
+    if kind and holder.get("kind") != kind and not is_reserved(holder):
+        # Before the handled pass-through: a renewal as another kind keeps a handled grant's time,
+        # and would otherwise wait unreported.
+        return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` holds the box as {holder.get('kind')}, but "
+                                       f"STATE.md holds for a {kind} run: its cells do not run under it. Release it "
+                                       f"(`fleet.py gpu release {holder['slug']}`) and claim as {kind}, or fix `holds:`"}
     if f"gpu:{grant}" in handled:
         return {**view, "gpu_grant": grant}
     if is_reserved(holder):
         return {**view, "gpu_pending": "reserved between runs"}
-    if kind and holder.get("kind") != kind:
-        return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` holds the box as {holder.get('kind')}, but "
-                                       f"STATE.md holds for a {kind} run: its cells do not run under it. Release it "
-                                       f"(`fleet.py gpu release {holder['slug']}`) and claim as {kind}, or fix `holds:`"}
     if holder.get("since") and claim_end(holder) <= now:
         return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` ran out at {claim_end(holder):%H:%M} before a "
                                        f"round could run its cells: `fleet.py gpu release {holder['slug']}`, then "

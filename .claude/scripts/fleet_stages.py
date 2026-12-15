@@ -415,7 +415,7 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     line = f"The ack exits 0 and `{claim}`'s status line reads `from {g}`"
     release = f"`fleet.py gpu release {claim} --grant {g}`"
     text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{g}`). Run `fleet.py gpu ack {claim}` "
-            f"and then `fleet.py gpu status`, and take exactly one branch. (a) The ack exits 1, or the status does not "
+            f"and then `fleet.py gpu status`, and take the first branch, in this order, that matches. (a) The ack exits 1, or the status does not "
             f"list `{claim}` itself as holding (the box moved on after the dispatcher read it; another claim of this "
             f"worktree does not count): run no cell; queue the claim again. (b) The ack exits 0 and the status lists "
             f"`{claim}` as holding, but its line does not read `from {g}` (the claim was released and granted "

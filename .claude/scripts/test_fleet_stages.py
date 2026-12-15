@@ -442,7 +442,9 @@ class DispatchTest(unittest.TestCase):
         d_, rest = rest.split(" (e) ", 1)
         e, rest = rest.split(" (f) ", 1)
         f, tail = rest.split(" Handle this round's other events in every branch. ")
-        self.assertIn("`fleet.py gpu ack x-check` and then `fleet.py gpu status`, and take exactly one branch", head)
+        # First match in order: a kind change with a WAITING line is (b), not also (d).
+        self.assertIn("`fleet.py gpu ack x-check` and then `fleet.py gpu status`, and take the first branch, in this "
+                      "order, that matches", head)
         self.assertIn(f"granted (grant `{grant}`)", head)
         # (a) a failed ack or the claim itself not holding; (b) holding under another grant (released and
         # granted again: the same slug is not the same grant); (c) reserved; (d)-(f) this grant, by
@@ -848,6 +850,23 @@ class RunLifecycleTest(unittest.TestCase):
         self.assertTrue(any(line.startswith("findings s:") for line in lines))
 
 
+    def test_a_late_review_is_not_copied_over_a_running_fix(self):
+        # Codex on #2050's fix: C restored its head's findings; a B for another head finalised while C
+        # ran would overwrite FINDINGS.md under it.
+        from unittest import mock
+        base = str(self.root / "runs-s-B-2")
+        Path(st.run_findings(base)).write_text("### other head\n", encoding="utf-8")
+        (self.root / "s").mkdir()
+        (self.root / "s" / st.FINDINGS_FILE).write_text("### this head\n", encoding="utf-8")
+        fix = {"stage": "C", "provider": "claude", "session_id": "c", "started": "2026-12-14T22:30:00+00:00"}
+        ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base,
+                                    "started": "2026-12-14T22:00:00+00:00"}, fix]}}
+        with mock.patch.object(fleet, "run_alive", lambda run, live, path: run is fix):
+            fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})
+        self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"), "### this head\n")
+        self.assertTrue(ledger["stages"]["s"][0].get("ended"))  # the review is still closed
+
+
 class DispatchPassTest(unittest.TestCase):
     """An applied dispatch pass promotes a due `--not-before` GPU claim, so its grant can start D."""
 
@@ -1217,6 +1236,14 @@ class GpuClaimViewTest(unittest.TestCase):
                 grant = "2026-12-14T23:00:00+01:00"
                 self.assertFalse(fleet.gpu_grant_current("base", fdir, "x", "x-check", grant, "timing"))
                 self.assertTrue(fleet.gpu_grant_current("base", fdir, "x", "x-check", grant, "correctness"))
+
+    def test_a_kind_change_under_a_handled_grant_is_reported_not_waited_on(self):
+        # Codex on #2050's fix: a renewal as another kind keeps the handled grant's time; passed through,
+        # decide() would wait on it forever.
+        grant = "2026-12-14T23:00:00+01:00"
+        v = self.view({"holder": self.holder(kind="correctness"), "queue": []}, handled={f"gpu:{grant}"}, kind="timing")
+        self.assertIsNone(v["gpu_grant"])
+        self.assertIn("holds the box as correctness", v["gpu_problem"])
 
     def test_a_claim_of_another_kind_than_the_hold_is_reported(self):
         # Codex on #2050's fix: a correctness claim someone queued for a timing hold would run the
