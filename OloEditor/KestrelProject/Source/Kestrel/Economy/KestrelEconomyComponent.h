@@ -125,11 +125,36 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u64 ActiveSeasonPassHolders = 0;
 
+        // Fractional daily season-pass participation remainder (< 10 000 basis-point units),
+        // carried across days so small holder counts still produce visits; cleared on SkiSeasonClose.
+        OLO_SERIALIZE(Skip)
+        u64 SeasonHolderParticipationCredit = 0;
+
         OLO_SERIALIZE(Skip)
         u64 ReturningPool = 0;
 
         OLO_SERIALIZE(Skip)
         u64 ReturningCandidatesToday = 0;
+
+        // Apportioned daily candidates per routing tier (reset at midnight) and carried
+        // zero-sum tier-allocation credits across days so small pools rotate across tiers.
+        OLO_SERIALIZE(Skip)
+        std::array<u64, 3> RegionalCandidatesByTier{};
+
+        OLO_SERIALIZE(Skip)
+        std::array<u64, 3> ReturningCandidatesByTier{};
+
+        OLO_SERIALIZE(Skip)
+        std::array<u64, 3> SeasonHolderCandidatesByTier{};
+
+        OLO_SERIALIZE(Skip)
+        std::array<i64, 3> RegionalTierCredit{};
+
+        OLO_SERIALIZE(Skip)
+        std::array<i64, 3> ReturningTierCredit{};
+
+        OLO_SERIALIZE(Skip)
+        std::array<i64, 3> SeasonHolderTierCredit{};
 
         OLO_SERIALIZE(Skip)
         Ledger::Money UnpostedSeasonRevenue = 0;

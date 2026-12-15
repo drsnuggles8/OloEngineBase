@@ -235,6 +235,8 @@ namespace Kestrel::Guests
         u64 WindowFrom = 0;
         u64 WindowTo = 0;
         i32 AccountingMonthIndex = -1;
+        // Optional cap for tests; clamped to kMaxGuests.
+        u32 MaxActiveGuests = kMaxGuests;
     };
 
     struct DemandArrivalResult

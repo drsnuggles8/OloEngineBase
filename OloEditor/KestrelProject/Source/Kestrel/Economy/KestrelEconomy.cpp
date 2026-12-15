@@ -334,29 +334,60 @@ namespace Kestrel::Economy
             outRem = rem;
         }
 
-        // Deterministic largest-remainder (Hamilton) apportionment of `total` across
-        // 3 buckets proportionally to `weights`: conserves `total` (when sum(weights) > 0)
-        // and never allocates a candidate to a zero-weight bucket.
-        [[nodiscard]] std::array<u64, 3> ApportionPool(u64 total, const std::array<u64, 3>& weights) noexcept
+        // Deterministic multi-bucket error-diffusion apportionment of `total` across 3
+        // buckets proportionally to `weights` with carried zero-sum credit: conserves
+        // `total` exactly every day (when sum(weights) > 0), never allocates to a
+        // zero-weight bucket, and rotates fractional allocations across days so small
+        // or sparse pools reflect `weights` over time.
+        [[nodiscard]] std::array<u64, 3> ApportionPoolWithCredit(u64 total, const std::array<u64, 3>& weights,
+                                                                 std::array<i64, 3>& credit) noexcept
         {
             std::array<u64, 3> result{};
             const u64 weightSum = weights[0] + weights[1] + weights[2];
-            if (total == 0 || weightSum == 0)
+            if (weightSum == 0)
+            {
+                credit = {};
+                return result;
+            }
+            if (total == 0)
                 return result;
 
-            std::array<u64, 3> remainders{};
+            const i64 wSigned = static_cast<i64>(weightSum);
+            bool validCredit = (credit[0] + credit[1] + credit[2] == 0);
+            for (u32 i = 0; i < 3 && validCredit; ++i)
+            {
+                if (weights[i] == 0 && credit[i] != 0)
+                    validCredit = false;
+                if (credit[i] <= -wSigned || credit[i] >= wSigned)
+                    validCredit = false;
+            }
+            if (!validCredit)
+                credit = {};
+
+            const u64 q = total / weightSum;
+            const u64 r = total % weightSum;
+            std::array<i64, 3> remainders{};
             u64 assigned = 0;
             for (u32 i = 0; i < 3; ++i)
             {
                 if (weights[i] == 0)
                     continue;
-                const u64 q = total / weightSum;
-                const u64 r = total % weightSum;
                 u64 extra = 0;
-                u64 rem = 0;
-                MulDivRemU64(r, weights[i], weightSum, extra, rem);
+                u64 remU = 0;
+                MulDivRemU64(r, weights[i], weightSum, extra, remU);
+                i64 combinedRem = credit[i] + static_cast<i64>(remU);
+                if (combinedRem >= wSigned)
+                {
+                    ++extra;
+                    combinedRem -= wSigned;
+                }
+                else if (combinedRem < 0 && extra > 0)
+                {
+                    --extra;
+                    combinedRem += wSigned;
+                }
                 result[i] = q * weights[i] + extra;
-                remainders[i] = rem;
+                remainders[i] = combinedRem;
                 assigned += result[i];
             }
 
@@ -379,10 +410,23 @@ namespace Kestrel::Economy
                 if (best < 0)
                     break;
                 ++result[static_cast<u32>(best)];
+                remainders[static_cast<u32>(best)] -= wSigned;
                 used[static_cast<u32>(best)] = true;
                 --leftover;
             }
+            credit = remainders;
             return result;
+        }
+
+        [[nodiscard]] bool ValidTierCredit(const std::array<i64, 3>& credit) noexcept
+        {
+            constexpr i64 kMaxTierCredit = 1'000'000'000;
+            for (const i64 c : credit)
+            {
+                if (c < -kMaxTierCredit || c > kMaxTierCredit)
+                    return false;
+            }
+            return credit[0] + credit[1] + credit[2] == 0;
         }
 
         // Exact routing-tier population weights (tiers 1..3) derived from the configured
@@ -895,6 +939,10 @@ namespace Kestrel::Economy
                 EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 2, dayRotation),
             };
 
+            const u32 expertSharePercent = 100 - model.BeginnerSharePercent - model.IntermediateSharePercent;
+            const std::array<u32, 3> sharesPercent{ model.BeginnerSharePercent, model.IntermediateSharePercent, expertSharePercent };
+            const std::array<u64, 3> tierWeights = TierWeightsFromBandShares(sharesPercent);
+
             const bool firstSliceOfDay = economy->EvaluatedDayStart != dayStart;
             if (firstSliceOfDay)
             {
@@ -932,6 +980,12 @@ namespace Kestrel::Economy
                 {
                     economy->ReturningCandidatesToday = 0;
                 }
+
+                const u64 regionalPool = static_cast<u64>(model.BaseDailyCandidates) * economy->WeekdayBasisPoints / 10'000 *
+                                         economy->SeasonBasisPoints / 10'000;
+                economy->RegionalCandidatesByTier = ApportionPoolWithCredit(regionalPool, tierWeights, economy->RegionalTierCredit);
+                economy->ReturningCandidatesByTier =
+                    ApportionPoolWithCredit(economy->ReturningCandidatesToday, tierWeights, economy->ReturningTierCredit);
             }
             else
             {
@@ -940,6 +994,9 @@ namespace Kestrel::Economy
             }
 
             // Season-pass purchases on the first viable operating slice of the day (E-03, G-03).
+            // Post paid fees directly into the ledger before committing holders or counters so a
+            // refused posting never leaves unpostable revenue that stalls month close.
+            u64 newlySoldSeasonPasses = 0;
             const bool anyBandOpen = offers[0].Open || offers[1].Open || offers[2].Open;
             if (economy->SeasonPassEvaluatedDayStart != dayStart && anyBandOpen && seasonPassDef)
             {
@@ -973,49 +1030,130 @@ namespace Kestrel::Economy
                         const u64 acceptedBuyers = std::min<u64>((shoppers * buyShareBp) / 10'000, remainingSlots);
                         if (acceptedBuyers > 0)
                         {
-                            const Ledger::Money revenue = seasonPrice > 0
-                                                              ? static_cast<Ledger::Money>(std::min<u64>(
-                                                                    acceptedBuyers, static_cast<u64>(std::numeric_limits<Ledger::Money>::max() / seasonPrice))) *
-                                                                    seasonPrice
-                                                              : 0;
-                            const Ledger::LedgerMonth saleMonth{ date.Year, date.Month };
-                            const bool queueBlocked = revenue > 0 &&
-                                                      ((economy->UnpostedSeasonRevenue > 0 &&
-                                                        economy->UnpostedSeasonRevenueMonthIndex >= 0 &&
-                                                        economy->UnpostedSeasonRevenueMonthIndex != saleMonth.ToIndex()) ||
-                                                       economy->UnpostedSeasonRevenue > std::numeric_limits<Ledger::Money>::max() - revenue);
-                            if (!queueBlocked)
+                            u64 committedBuyers = 0;
+                            Ledger::Money committedRevenue = 0;
+                            if (seasonPrice == 0)
                             {
-                                economy->ActiveSeasonPassHolders += acceptedBuyers;
+                                committedBuyers = acceptedBuyers;
+                            }
+                            else
+                            {
+                                const Ledger::LedgerMonth saleMonth{ date.Year, date.Month };
+                                auto* ledger = Ledger::Find(scene);
+                                if (!ledger || !saleMonth.IsValid())
+                                {
+                                    if (!std::exchange(economy->RevenueErrorReported, true))
+                                    {
+                                        OLO_ERROR("[Kestrel.Economy] The ledger could not record season-pass revenue; {} paid season pass(es) were not issued.",
+                                                  acceptedBuyers);
+                                    }
+                                }
+                                else
+                                {
+                                    const u64 maxSingleBatch = static_cast<u64>(std::numeric_limits<Ledger::Money>::max() / seasonPrice);
+                                    const bool fitsMoney = acceptedBuyers <= maxSingleBatch;
+                                    const Ledger::PostingError batchError =
+                                        fitsMoney ? Ledger::RecordRevenue(*ledger, kBook, saleMonth,
+                                                                          Ledger::RevenueCategory::PassSales,
+                                                                          static_cast<Ledger::Money>(acceptedBuyers) * seasonPrice)
+                                                  : Ledger::PostingError::Overflow;
+                                    if (batchError == Ledger::PostingError::None)
+                                    {
+                                        committedBuyers = acceptedBuyers;
+                                        committedRevenue = static_cast<Ledger::Money>(acceptedBuyers) * seasonPrice;
+                                        economy->RevenueErrorReported = false;
+                                    }
+                                    else if (batchError == Ledger::PostingError::Overflow)
+                                    {
+                                        u64 remaining = acceptedBuyers;
+                                        u64 step = fitsMoney ? acceptedBuyers / 2 : maxSingleBatch;
+                                        Ledger::PostingError lastError = batchError;
+                                        while (remaining > 0 && step > 0)
+                                        {
+                                            if (step > remaining)
+                                                step = remaining;
+                                            const Ledger::Money chunk = static_cast<Ledger::Money>(step) * seasonPrice;
+                                            const auto error = Ledger::RecordRevenue(*ledger, kBook, saleMonth,
+                                                                                     Ledger::RevenueCategory::PassSales, chunk);
+                                            if (error == Ledger::PostingError::None)
+                                            {
+                                                committedBuyers += step;
+                                                committedRevenue += chunk;
+                                                remaining -= step;
+                                            }
+                                            else
+                                            {
+                                                lastError = error;
+                                                if (error != Ledger::PostingError::Overflow)
+                                                    break;
+                                                step /= 2;
+                                            }
+                                        }
+                                        if (committedBuyers < acceptedBuyers && !std::exchange(economy->RevenueErrorReported, true))
+                                        {
+                                            OLO_ERROR("[Kestrel.Economy] The ledger refused season-pass revenue for {:04}-{:02} ({}); {} paid season pass(es) were not issued.",
+                                                      saleMonth.Year, saleMonth.Month, Ledger::Describe(lastError),
+                                                      acceptedBuyers - committedBuyers);
+                                        }
+                                    }
+                                    else if (!std::exchange(economy->RevenueErrorReported, true))
+                                    {
+                                        OLO_ERROR("[Kestrel.Economy] The ledger refused season-pass revenue for {:04}-{:02} ({}); {} paid season pass(es) were not issued.",
+                                                  saleMonth.Year, saleMonth.Month, Ledger::Describe(batchError), acceptedBuyers);
+                                    }
+                                }
+                            }
+
+                            if (committedBuyers > 0)
+                            {
+                                economy->ActiveSeasonPassHolders += committedBuyers;
                                 const Ledger::Money defaultSeasonPrice = seasonPassDef->GetInteger("DefaultPrice").value_or(0);
                                 if (PassPriceRecord* record = TryEnsurePassRecord(*economy, seasonPassDef->Id.ToView(), defaultSeasonPrice))
                                 {
-                                    record->SoldToday += acceptedBuyers;
-                                    record->RevenueToday += revenue;
+                                    record->SoldToday += committedBuyers;
+                                    record->RevenueToday += committedRevenue;
                                 }
-                                if (revenue > 0)
-                                {
-                                    if (economy->UnpostedSeasonRevenue == 0)
-                                        economy->UnpostedSeasonRevenueMonthIndex = saleMonth.ToIndex();
-                                    economy->UnpostedSeasonRevenue += revenue;
-                                    RetrySeasonRevenue(scene, *economy, overlapFrom, config);
-                                }
+                                newlySoldSeasonPasses = committedBuyers;
                             }
                         }
                     }
                 }
             }
 
-            const u32 expertSharePercent = 100 - model.BeginnerSharePercent - model.IntermediateSharePercent;
-            const std::array<u32, 3> sharesPercent{ model.BeginnerSharePercent, model.IntermediateSharePercent, expertSharePercent };
-            const std::array<u64, 3> tierWeights = TierWeightsFromBandShares(sharesPercent);
+            if (firstSliceOfDay)
+            {
+                if (economy->ActiveSeasonPassHolders > 0 && model.SeasonPassDailyVisitBasisPoints > 0)
+                {
+                    const u64 numer = economy->ActiveSeasonPassHolders * model.SeasonPassDailyVisitBasisPoints +
+                                      economy->SeasonHolderParticipationCredit;
+                    const u64 holderCandidates = numer / 10'000;
+                    economy->SeasonHolderParticipationCredit = numer % 10'000;
+                    economy->SeasonHolderCandidatesByTier =
+                        ApportionPoolWithCredit(holderCandidates, tierWeights, economy->SeasonHolderTierCredit);
+                }
+                else
+                {
+                    economy->SeasonHolderCandidatesByTier = {};
+                }
+            }
+            else if (newlySoldSeasonPasses > 0 && model.SeasonPassDailyVisitBasisPoints > 0)
+            {
+                const u64 numer = newlySoldSeasonPasses * model.SeasonPassDailyVisitBasisPoints +
+                                  economy->SeasonHolderParticipationCredit;
+                const u64 extraCandidates = numer / 10'000;
+                economy->SeasonHolderParticipationCredit = numer % 10'000;
+                if (extraCandidates > 0)
+                {
+                    const std::array<u64, 3> extraByTier =
+                        ApportionPoolWithCredit(extraCandidates, tierWeights, economy->SeasonHolderTierCredit);
+                    for (u32 t = 0; t < 3; ++t)
+                        economy->SeasonHolderCandidatesByTier[t] += extraByTier[t];
+                }
+            }
 
-            const u64 regionalPool = static_cast<u64>(model.BaseDailyCandidates) * economy->WeekdayBasisPoints / 10'000 *
-                                     economy->SeasonBasisPoints / 10'000;
-            const u64 holderPool = economy->ActiveSeasonPassHolders * model.SeasonPassDailyVisitBasisPoints / 10'000;
-            const std::array<u64, 3> regionalByTier = ApportionPool(regionalPool, tierWeights);
-            const std::array<u64, 3> returningByTier = ApportionPool(economy->ReturningCandidatesToday, tierWeights);
-            const std::array<u64, 3> holderByTier = ApportionPool(holderPool, tierWeights);
+            const std::array<u64, 3>& regionalByTier = economy->RegionalCandidatesByTier;
+            const std::array<u64, 3>& returningByTier = economy->ReturningCandidatesByTier;
+            const std::array<u64, 3>& holderByTier = economy->SeasonHolderCandidatesByTier;
             const u64 windowLen = windowEnd - windowOpen;
             const u64 dt = overlapTo - overlapFrom;
             const i32 dayPricePoints = PriceUtilityDelta(dayPrice, dayRefPrice, dayElasticityBp);
@@ -1105,6 +1243,9 @@ namespace Kestrel::Economy
             if (event.Class == ClockEventClass::SkiSeasonClose)
             {
                 economy->ActiveSeasonPassHolders = 0;
+                economy->SeasonHolderParticipationCredit = 0;
+                economy->SeasonHolderCandidatesByTier = {};
+                economy->SeasonHolderTierCredit = {};
                 economy->SeasonVisitCredit = {};
                 ++economy->Revision;
                 return;
@@ -1153,6 +1294,9 @@ namespace Kestrel::Economy
             }
 
             economy->ReturningCandidatesToday = 0;
+            economy->RegionalCandidatesByTier = {};
+            economy->ReturningCandidatesByTier = {};
+            economy->SeasonHolderCandidatesByTier = {};
             economy->CandidateCredit = {};
             economy->ReturningCandidateCredit = {};
             economy->SeasonHolderCredit = {};
@@ -1206,8 +1350,21 @@ namespace Kestrel::Economy
                 return;
             }
 
-            ar << economy.DistressSetting << economy.NextLoanId << economy.ActiveSeasonPassHolders << economy.ReturningPool
-               << economy.ReturningCandidatesToday << economy.UnpostedSeasonRevenue << economy.UnpostedSeasonRevenueMonthIndex
+            ar << economy.DistressSetting << economy.NextLoanId << economy.ActiveSeasonPassHolders
+               << economy.SeasonHolderParticipationCredit << economy.ReturningPool << economy.ReturningCandidatesToday;
+            for (u64& c : economy.RegionalCandidatesByTier)
+                ar << c;
+            for (u64& c : economy.ReturningCandidatesByTier)
+                ar << c;
+            for (u64& c : economy.SeasonHolderCandidatesByTier)
+                ar << c;
+            for (i64& c : economy.RegionalTierCredit)
+                ar << c;
+            for (i64& c : economy.ReturningTierCredit)
+                ar << c;
+            for (i64& c : economy.SeasonHolderTierCredit)
+                ar << c;
+            ar << economy.UnpostedSeasonRevenue << economy.UnpostedSeasonRevenueMonthIndex
                << economy.EvaluatedDayStart << economy.SeasonPassEvaluatedDayStart << economy.DailyNoise;
             for (u64& c : economy.CandidateCredit)
                 ar << c;
@@ -1285,6 +1442,12 @@ namespace Kestrel::Economy
                 problem = "next loan id is zero";
             else if (economy.ActiveSeasonPassHolders > kMaxSeasonHolders || economy.ReturningPool > kMaxReturningPool)
                 problem = "returning or season-pass pool exceeds supported bounds";
+            else if (economy.SeasonHolderParticipationCredit >= 10'000)
+                problem = "season-pass participation remainder is outside 0..9999";
+            else if (!ValidTierCredit(economy.RegionalTierCredit) ||
+                     !ValidTierCredit(economy.ReturningTierCredit) ||
+                     !ValidTierCredit(economy.SeasonHolderTierCredit))
+                problem = "tier allocation credits are out of range or not zero-sum";
             else if (economy.UnpostedSeasonRevenue < 0 || economy.DistressAssistanceUsed < 0)
                 problem = "negative revenue queue or distress assistance";
             else if (economy.UnpostedSeasonRevenue == 0 && economy.UnpostedSeasonRevenueMonthIndex != -1)
@@ -1770,6 +1933,7 @@ namespace Kestrel::Economy
             if (mode != DistressMode::Soft)
                 return Verdict::Refuse("Emergency restructuring credit is only active when sandbox distress handling is set to Soft.");
             const bool liveHealthy = effective.Stage == DistressStage::Healthy ||
+                                     (effective.Stage == DistressStage::Illiquid && sheet.Cash >= 0 && !overdue) ||
                                      (effective.Stage == DistressStage::Restructuring && recovered);
             if (sheet.Cash >= 0 && liveHealthy && !overdue)
                 return Verdict::Refuse("Emergency restructuring credit is only offered when the resort is illiquid or restructuring.");
@@ -2063,8 +2227,21 @@ namespace Kestrel::Economy
         hasher.WriteU32(economy->DistressSetting);
         hasher.WriteU64(economy->NextLoanId);
         hasher.WriteU64(economy->ActiveSeasonPassHolders);
+        hasher.WriteU64(economy->SeasonHolderParticipationCredit);
         hasher.WriteU64(economy->ReturningPool);
         hasher.WriteU64(economy->ReturningCandidatesToday);
+        for (const u64 c : economy->RegionalCandidatesByTier)
+            hasher.WriteU64(c);
+        for (const u64 c : economy->ReturningCandidatesByTier)
+            hasher.WriteU64(c);
+        for (const u64 c : economy->SeasonHolderCandidatesByTier)
+            hasher.WriteU64(c);
+        for (const i64 c : economy->RegionalTierCredit)
+            hasher.WriteI64(c);
+        for (const i64 c : economy->ReturningTierCredit)
+            hasher.WriteI64(c);
+        for (const i64 c : economy->SeasonHolderTierCredit)
+            hasher.WriteI64(c);
         hasher.WriteI64(economy->UnpostedSeasonRevenue);
         hasher.WriteI32(economy->UnpostedSeasonRevenueMonthIndex);
         hasher.WriteU64(economy->EvaluatedDayStart);

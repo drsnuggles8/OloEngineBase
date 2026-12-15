@@ -1567,6 +1567,18 @@ namespace Kestrel::Guests
             return result;
         Component& guests = Ensure(scene);
         guests.DayPassPrice = batch.DayPassPrice;
+        const u32 presentCount = static_cast<u32>(guests.Present.Num());
+        const u32 activeBefore = presentCount > guests.Departed ? presentCount - guests.Departed : 0u;
+        const u32 capacityLimit = std::min(batch.MaxActiveGuests, kMaxGuests);
+        const u32 remainingCapacity = activeBefore < capacityLimit ? capacityLimit - activeBefore : 0u;
+        if (remainingCapacity == 0)
+        {
+            // Capacity fast-path: once no guest slots remain, decline the full batch
+            // without allocating, constructing guests, or advancing the guest RNG.
+            guests.DeclinedToday += batch.Count;
+            ++guests.Revision;
+            return result;
+        }
         const u32 inWindow = static_cast<u32>(batch.WindowTo - batch.WindowFrom);
         const u32 tier = std::clamp(batch.Tier, 1u, 3u);
         if (guests.FirstNewThisTick == 0)
@@ -1661,11 +1673,19 @@ namespace Kestrel::Guests
         };
 
         std::vector<Guest> pending;
-        pending.reserve(batch.Count);
-        const u32 activeBefore = static_cast<u32>(guests.Present.Num()) - guests.Departed;
+        pending.reserve(std::min(batch.Count, remainingCapacity));
 
         for (u32 i = 0; i < batch.Count; ++i)
         {
+            if (static_cast<u32>(pending.size()) >= remainingCapacity)
+            {
+                // Capacity fast-path: once all remaining guest slots are filled, decline
+                // the rest of the batch in O(1) without constructing guests or advancing
+                // the guest RNG (deterministic because tick order and active counts are fixed).
+                guests.DeclinedToday += batch.Count - i;
+                break;
+            }
+
             Guest guest;
             guest.Skill = drawTierSkill();
             guest.Challenge = static_cast<i16>(static_cast<i32>(rng.UniformU32(2 * Tuning::kChallengeSpread + 1)) - Tuning::kChallengeSpread);
@@ -1677,12 +1697,10 @@ namespace Kestrel::Guests
             guest.Lateral = static_cast<i8>(static_cast<i32>(rng.UniformU32(256)) - 128);
             const u64 at = batch.WindowFrom + rng.UniformU32(inWindow);
 
-            const bool full = activeBefore + static_cast<u32>(pending.size()) >= kMaxGuests;
-            if (full || (!batch.SeasonPassHolder && guest.Budget < batch.DayPassPrice))
+            if (!batch.SeasonPassHolder && guest.Budget < batch.DayPassPrice)
             {
                 ++guests.DeclinedToday;
-                if (!batch.SeasonPassHolder && guest.Budget < batch.DayPassPrice)
-                    ++result.DeclinedBudget;
+                ++result.DeclinedBudget;
                 continue;
             }
 
