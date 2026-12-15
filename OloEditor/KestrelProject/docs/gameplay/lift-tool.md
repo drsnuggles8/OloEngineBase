@@ -94,7 +94,7 @@ much. The order is the order they are checked:
 | gradient | the top station is lower than the bottom one; a surface lift's ground is steeper than `MaxGradientPercent` over a 10 m baseline; an aerial lift's line, or one of its spans, climbs more steeply |
 | span | a stretch longer than `MaxSpanMetres` has nowhere a tower may stand, or a pinned tower cannot stand where it was put |
 | clearance | no tower height keeps the rope's clearance over some sample (named with the clearance it would have), or the towers cannot be raised as far as asked |
-| crossing | the 3D check against another lift fails (below) |
+| crossing | the 3D check against another lift or a named trail fails (below) |
 | cost | the ledger cannot pay the price (the construction transaction's check) |
 
 ## Crossings (AUD-23)
@@ -120,6 +120,18 @@ conservative:
 The reason says by how much it misses ("with 1.8 m between the upper line's carriers and the lower line;
 a crossing needs 3.0 m"). A pinned tower beside the crossing and raised towers are how a player makes
 one pass.
+
+A [named trail](piste-network.md#building-a-named-trail) uses the same check in both build orders.
+The wider end of a span bounds the search. The final overlap uses the tapered sides and round ends
+of the trail. Over the overlapping length of the cable, the four vertex heights bound each bilinear
+terrain cell that can touch both bands, including peaks between the centre lines. An aerial lift must
+leave its required gap above a provisional 2 m skier height (EXP-05). A tower inside the trail,
+a surface lift crossing, unreadable terrain or missing cell boundaries cause a refusal.
+
+A trail can leave a joined station directly away from the lift or at right angles to it. Only the
+station approach is exempt from the vertical gap. Its proposed length (EXP-05) is half the default
+24 m piste width plus the lift's swept half width. Check every tower and the other station even there.
+Beyond the approach a wide departure must clear the cable like any other crossing.
 
 ## Price
 

@@ -636,6 +636,24 @@ namespace OloEngine::Tests
         Entity reloaded{ *view2.begin(), second.get() };
         const TerrainComponent& b = reloaded.GetComponent<TerrainComponent>();
         EXPECT_TRUE(a == b) << "the terrain changed on save / reload";
+        ASSERT_TRUE(authored.HasComponent<FoliageComponent>());
+        ASSERT_TRUE(reloaded.HasComponent<FoliageComponent>());
+        const auto& forest = authored.GetComponent<FoliageComponent>();
+        ASSERT_EQ(forest.m_Layers.Num(), 3);
+        EXPECT_TRUE(forest == reloaded.GetComponent<FoliageComponent>());
+        auto benchmark = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(benchmark).Deserialize(ProjectDir() / "Benchmarks" / "Forest.olo"));
+        auto plants = benchmark->GetAllEntitiesWith<FoliageComponent>();
+        ASSERT_EQ(plants.size(), 1u);
+        Entity fixture{ *plants.begin(), benchmark.get() };
+        auto copy = fixture.GetComponent<FoliageComponent>();
+        for (auto& layer : copy.m_Layers)
+        {
+            const std::filesystem::path mesh(layer.MeshPath.ToStdString());
+            ASSERT_EQ(*mesh.begin(), "KestrelProject");
+            layer.MeshPath = mesh.lexically_relative("KestrelProject").generic_string();
+        }
+        EXPECT_TRUE(forest == copy) << "the benchmark no longer represents the start scene";
         EXPECT_EQ(b.m_HeightmapPath, r.HeightmapContentPath);
         EXPECT_FLOAT_EQ(reloaded.GetComponent<TransformComponent>().Translation.x, static_cast<f32>(-0.5 * r.Import.ExtentEastMetres));
 
@@ -820,6 +838,12 @@ namespace OloEngine::Tests
         const auto packaged = TerrainRecipe::Read(package / r.HeightmapContentPath);
         ASSERT_TRUE(packaged);
         ASSERT_EQ(packaged->Radius, 3);
+        ASSERT_TRUE(packaged->Forest);
+        EXPECT_EQ(packaged->Forest->Seed, 1734u);
+        EXPECT_NEAR(packaged->Forest->Weight({ 5000, 5000 }), 0.0f, 1e-6f);
+        EXPECT_GT(packaged->Forest->CasterDistance, 0.0f);
+        for (const auto& layer : only["Entities"][0]["FoliageComponent"]["Layers"])
+            EXPECT_TRUE(fs::is_regular_file(package / layer["MeshPath"].as<std::string>()));
         for (i32 z = -3; z <= 3; ++z)
             for (i32 x = -3; x <= 3; ++x)
             {

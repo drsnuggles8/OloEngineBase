@@ -362,9 +362,29 @@ namespace OloEngine::FoliagePlacement
                              normalizedHeight, upDot);
     }
 
-    MaskSnapshot SnapshotMasks(const TerrainMaterial* material)
+    void ApplyExclusion(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights)
+    {
+        const i32 count = weights.Num();
+        if (channel >= 8 || !count || static_cast<u64>(count) != static_cast<u64>(masks.Resolution) * masks.Resolution)
+            return;
+        auto& plane = masks.Planes[channel / 4];
+        if (plane.Num() / 4 != count)
+            return;
+        const auto lane = static_cast<i32>(channel % 4);
+        for (i32 i = 0; i < count; ++i)
+            plane[4 * i + lane] = std::max(plane[4 * i + lane], weights[i]);
+    }
+
+    MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain)
     {
         MaskSnapshot snapshot;
+        if (terrain)
+        {
+            if (const auto& recipe = terrain->GetRecipe())
+                snapshot.Forest = recipe->Forest;
+            for (const auto& corridor : terrain->GetForestClearings())
+                snapshot.Clearings.Add(corridor);
+        }
         if (material && material->HasCPUSplatmaps())
         {
             snapshot.Resolution = material->GetSplatmapResolution();
@@ -489,6 +509,13 @@ namespace OloEngine::FoliagePlacement
                     if (rules.m_ClumpStrength > 0.0f)
                         suitability *= glm::mix(1.0f, clump, rules.m_ClumpStrength);
                 }
+
+                const glm::vec2 root{ worldX, worldZ };
+                if (masks.Forest)
+                    suitability *= masks.Forest->Weight(root);
+                if (!masks.Clearings.IsEmpty() &&
+                    IsForestCleared({ masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) }, root))
+                    continue;
 
                 if (suitability < 1.0f)
                 {

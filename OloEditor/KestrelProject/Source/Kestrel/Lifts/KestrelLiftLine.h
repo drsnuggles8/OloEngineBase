@@ -31,6 +31,7 @@
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Terrain/TerrainProfile.h"
+#include "OloEngine/Terrain/CorridorMask.h"
 
 #include <glm/glm.hpp>
 
@@ -212,6 +213,29 @@ namespace Kestrel::LiftLine
     // without them, since its riders' ground cannot then be bounded.
     [[nodiscard]] std::optional<std::string> CheckCrossing(const CrossingLine& line, const CrossingLine& other, std::string_view otherName,
                                                            const OloEngine::TerrainProfile::HeightQuery& ground, const Breaks& breaks = {});
+
+    // One linear section of a trail, with independent half widths at its ends.
+    struct TrailSpan
+    {
+        OloEngine::CorridorMask::Knot From;
+        OloEngine::CorridorMask::Knot To;
+        enum class Join : u8
+        {
+            None,
+            Bottom,
+            Top
+        };
+        Join Station = Join::None;
+
+        // A capsule or a disc (a == b) against the tapered corridor.
+        [[nodiscard]] bool Overlaps(glm::dvec2 a, glm::dvec2 b, f64 radius) const;
+    };
+
+    // Upper bound on ground height in the intersection of the swept lift
+    // band and the trail. No value means clearance cannot be proved.
+    using BandCeiling = std::function<std::optional<f64>(glm::dvec2, glm::dvec2, f64, const TrailSpan&)>;
+    [[nodiscard]] std::optional<std::string> CheckCrossing(const CrossingLine& lift, const TrailSpan& trail,
+                                                           const Breaks& breaks, const BandCeiling& ceiling);
 } // namespace Kestrel::LiftLine
 
 namespace OloEngine

@@ -35,6 +35,9 @@ namespace Kestrel::Content
     inline constexpr std::string_view kWork = "Work";
     inline constexpr std::string_view kPisteRule = "PisteRule";
     inline constexpr std::string_view kTechNode = "TechNode";
+    inline constexpr std::string_view kPassProduct = "PassProduct";
+    inline constexpr std::string_view kLoanProduct = "LoanProduct";
+    inline constexpr std::string_view kEconomyModel = "EconomyModel";
     inline constexpr std::string_view kClimateMonth = "ClimateMonth";
     inline constexpr std::string_view kClimateStation = "ClimateStation";
 

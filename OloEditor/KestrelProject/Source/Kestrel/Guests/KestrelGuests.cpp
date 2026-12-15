@@ -3,6 +3,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -28,6 +29,7 @@
 #include <format>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <queue>
 #include <string>
 #include <tuple>
@@ -929,6 +931,7 @@ namespace Kestrel::Guests
             {
                 owed = 0;
                 reported = false;
+                Economy::RefreshDistressRecovery(scene);
                 return;
             }
             if (!std::exchange(reported, true))
@@ -1025,7 +1028,7 @@ namespace Kestrel::Guests
             // The guests admitted this tick are on the mountain from their own
             // arrival second, which their first wake marks: the peak is taken in
             // time order, arrivals and departures as they happen.
-            const u64 firstNew = guests->NextSerial;
+            const u64 firstNew = guests->FirstNewThisTick != 0 ? std::exchange(guests->FirstNewThisTick, 0) : guests->NextSerial;
             Arrive(context, start, seconds);
             TArray<u8>& arrived = guests->ScratchArrived;
             arrived.Reset();
@@ -1110,8 +1113,12 @@ namespace Kestrel::Guests
 
         // ── Commands ────────────────────────────────────────────────────────
 
-        Verdict ValidatePrice(const Scene&, const SetDayPassPriceCommand& command)
+        Verdict ValidatePrice(const Scene& scene, const SetDayPassPriceCommand& command)
         {
+            static_assert(kMaxDayPassPrice == Economy::kMaxPassPrice, "day pass price limits stay aligned");
+            const Component* existing = Find(scene);
+            if (Economy::Find(scene) && (!existing || existing->Sources.IsEmpty()))
+                return Economy::ValidateLegacyDayPassPrice(scene, command.Price);
             return command.Price >= 0 && command.Price <= kMaxDayPassPrice
                        ? Verdict::Accept()
                        : Verdict::Refuse(std::format("A day pass costs 0 to {} minor units.", kMaxDayPassPrice));
@@ -1353,20 +1360,17 @@ namespace Kestrel::Guests
         // ── View ────────────────────────────────────────────────────────────
 
         // Whether the published Kestrel.Guests row is the one a world without
-        // guests publishes.
-        // Whether the published Kestrel.Guests row is the one a world without
         // guests publishes. Only these columns can differ when nobody is out and
         // nobody arrived today: the rest follow from them.
         template<typename Views>
-        bool PublishedIsDefault(const Views& views)
+        bool PublishedIsDefault(const Views& views, i64 expectedDayPassPrice)
         {
             if (views.template GetColumn<u32>(kView, "Present").size() != 1)
                 return false;
-            const Component none;
             return views.template GetColumn<u32>(kView, "Present")[0] == 0 && views.template GetColumn<u64>(kView, "ArrivedToday")[0] == 0 &&
                    views.template GetColumn<u64>(kView, "DeclinedToday")[0] == 0 &&
                    views.template GetColumn<u64>(kView, "RecoveredLastNight")[0] == 0 &&
-                   views.template GetColumn<i64>(kView, "DayPassPrice")[0] == none.DayPassPrice &&
+                   views.template GetColumn<i64>(kView, "DayPassPrice")[0] == expectedDayPassPrice &&
                    views.template GetColumn<i64>(kView, "UnpostedFood")[0] == 0 &&
                    views.template GetColumn<i64>(kView, "UnpostedRevenue")[0] == 0;
         }
@@ -1378,11 +1382,19 @@ namespace Kestrel::Guests
             // A world without guests has none: the view says 0, not unavailable.
             static Component s_None;
             Component& guests = found ? *found : s_None;
-            if (found && guests.PublishedRevision == guests.Revision && views.GetVersion(kView) != 0)
+            i64 effectiveDayPassPrice = guests.DayPassPrice;
+            if (Economy::Find(scene) && (!found || found->Sources.IsEmpty()))
+            {
+                if (const auto economyPrice = Economy::PrimaryDayPassPrice(scene))
+                    effectiveDayPassPrice = *economyPrice;
+            }
+            const auto publishedPrice = views.GetColumn<i64>(kView, "DayPassPrice");
+            const bool priceMatches = publishedPrice.size() == 1 && publishedPrice[0] == effectiveDayPassPrice;
+            if (found && guests.PublishedRevision == guests.Revision && views.GetVersion(kView) != 0 && priceMatches)
                 return;
             // Without a component the row is the default one: skip only when every
             // column already holds it (the row may be what a removed component left).
-            if (!found && views.GetVersion(kView) != 0 && PublishedIsDefault(views))
+            if (!found && views.GetVersion(kView) != 0 && PublishedIsDefault(views, effectiveDayPassPrice))
                 return;
             auto row = views.BeginPublish(kView, 1);
             if (!row.IsValid())
@@ -1410,7 +1422,7 @@ namespace Kestrel::Guests
             row.Column<u64>("ReroutedToday")[0] = guests.ReroutedToday;
             row.Column<u64>("TurnedAwayToday")[0] = guests.TurnedAwayToday;
             row.Column<u32>("AverageMood")[0] = census.Present > 0 ? static_cast<u32>(census.MoodSum / census.Present) : 0;
-            row.Column<i64>("DayPassPrice")[0] = guests.DayPassPrice;
+            row.Column<i64>("DayPassPrice")[0] = effectiveDayPassPrice;
             row.Column<i64>("RevenueToday")[0] = guests.RevenueToday;
             row.Column<i64>("UnpostedRevenue")[0] = guests.UnpostedRevenue;
             row.Column<u64>("RecoveredLastNight")[0] = guests.RecoveredOvernight;
@@ -1549,6 +1561,274 @@ namespace Kestrel::Guests
         guests.Departed = static_cast<u32>(guests.Present.Num()) - census.Present;
     }
 
+    DemandArrivalResult AdmitDemandVisitors(Scene& scene, KestrelRng& rng, const DemandArrivalBatch& batch)
+    {
+        DemandArrivalResult result;
+        if (batch.Count == 0 || batch.WindowFrom >= batch.WindowTo)
+            return result;
+        Component& guests = Ensure(scene);
+        if (!batch.SeasonPassHolder)
+            guests.DayPassPrice = batch.DayPassPrice;
+        const u32 presentCount = static_cast<u32>(guests.Present.Num());
+        const u32 activeBefore = presentCount > guests.Departed ? presentCount - guests.Departed : 0u;
+        const u32 capacityLimit = std::min(batch.MaxActiveGuests, kMaxGuests);
+        const u32 remainingCapacity = activeBefore < capacityLimit ? capacityLimit - activeBefore : 0u;
+        if (remainingCapacity == 0)
+        {
+            // Capacity fast-path: once no guest slots remain, decline the full batch
+            // without allocating, constructing guests, or advancing the guest RNG.
+            guests.DeclinedToday += batch.Count;
+            ++guests.Revision;
+            return result;
+        }
+        const u32 inWindow = static_cast<u32>(batch.WindowTo - batch.WindowFrom);
+        const u32 tier = std::clamp(batch.Tier, 1u, 3u);
+        if (guests.FirstNewThisTick == 0)
+            guests.FirstNewThisTick = guests.NextSerial;
+
+        // Partition each ability band's skill interval to the exact sub-interval that
+        // routes at `tier` under TierOf(skill), weighted by the configured ability mix.
+        std::array<u32, 3> subLo{};
+        std::array<u32, 3> subHi{};
+        std::array<u64, 3> bandWidths{};
+        for (u32 b = 0; b < 3; ++b)
+        {
+            const u32 lo = Tuning::kSkillBands[b];
+            const u32 hi = Tuning::kSkillBands[b + 1];
+            bandWidths[b] = hi - lo;
+            u32 first = hi;
+            u32 last = lo;
+            for (u32 s = lo; s < hi; ++s)
+            {
+                if (TierOf(s) == tier)
+                {
+                    if (first == hi)
+                        first = s;
+                    last = s + 1;
+                }
+            }
+            if (first < last)
+            {
+                subLo[b] = first;
+                subHi[b] = last;
+            }
+        }
+        std::array<u64, 3> subWeights{};
+        for (u32 b = 0; b < 3; ++b)
+        {
+            const u64 count = subHi[b] > subLo[b] ? static_cast<u64>(subHi[b] - subLo[b]) : 0;
+            if (count == 0 || batch.BandSharesPercent[b] == 0)
+                continue;
+            u64 w = static_cast<u64>(batch.BandSharesPercent[b]) * count;
+            for (u32 other = 0; other < 3; ++other)
+            {
+                if (other != b)
+                    w *= bandWidths[other];
+            }
+            subWeights[b] = w;
+        }
+        u64 totalSubWeight = subWeights[0] + subWeights[1] + subWeights[2];
+        if (totalSubWeight == 0)
+        {
+            for (u32 b = 0; b < 3; ++b)
+            {
+                subWeights[b] = subHi[b] > subLo[b] ? static_cast<u64>(subHi[b] - subLo[b]) : 0;
+                totalSubWeight += subWeights[b];
+            }
+        }
+        if (const u64 g = std::gcd(subWeights[0], std::gcd(subWeights[1], subWeights[2])); g > 1)
+        {
+            for (u64& w : subWeights)
+                w /= g;
+            totalSubWeight /= g;
+        }
+        u32 activeSubBands = 0;
+        u32 singleSubBand = 0;
+        for (u32 b = 0; b < 3; ++b)
+        {
+            if (subWeights[b] > 0)
+            {
+                ++activeSubBands;
+                singleSubBand = b;
+            }
+        }
+
+        const auto drawTierSkill = [&]() -> u16
+        {
+            u32 chosenBand = singleSubBand;
+            if (activeSubBands > 1)
+            {
+                u64 pick = rng.UniformU32(static_cast<u32>(totalSubWeight));
+                for (u32 b = 0; b < 3; ++b)
+                {
+                    if (pick < subWeights[b])
+                    {
+                        chosenBand = b;
+                        break;
+                    }
+                    pick -= subWeights[b];
+                }
+            }
+            const u32 lo = subLo[chosenBand];
+            const u32 span = subHi[chosenBand] - lo;
+            return static_cast<u16>(lo + rng.UniformU32(span));
+        };
+
+        std::vector<Guest> pending;
+        pending.reserve(std::min(batch.Count, remainingCapacity));
+
+        for (u32 i = 0; i < batch.Count; ++i)
+        {
+            if (static_cast<u32>(pending.size()) >= remainingCapacity)
+            {
+                // Capacity fast-path: once all remaining guest slots are filled, decline
+                // the rest of the batch in O(1) without constructing guests or advancing
+                // the guest RNG (deterministic because tick order and active counts are fixed).
+                guests.DeclinedToday += batch.Count - i;
+                break;
+            }
+
+            Guest guest;
+            guest.Skill = drawTierSkill();
+            guest.Challenge = static_cast<i16>(static_cast<i32>(rng.UniformU32(2 * Tuning::kChallengeSpread + 1)) - Tuning::kChallengeSpread);
+            guest.Patience = static_cast<u16>(Tuning::kPatienceMin + rng.UniformU32(Tuning::kPatienceMax - Tuning::kPatienceMin + 1));
+            guest.Variety = static_cast<u16>(rng.UniformU32(Tuning::kVarietyMax + 1));
+            guest.StaminaSeconds = Tuning::kStaminaMin + rng.UniformU32(Tuning::kStaminaMax - Tuning::kStaminaMin + 1);
+            guest.Mood = static_cast<u16>(Tuning::kMoodMin + rng.UniformU32(Tuning::kMoodMax - Tuning::kMoodMin + 1));
+            guest.Budget = Tuning::kBudgetMin + rng.UniformU32(Tuning::kBudgetMax - Tuning::kBudgetMin + 1);
+            guest.Lateral = static_cast<i8>(static_cast<i32>(rng.UniformU32(256)) - 128);
+            const u64 at = batch.WindowFrom + rng.UniformU32(inWindow);
+
+            if (!batch.SeasonPassHolder && guest.Budget < batch.DayPassPrice)
+            {
+                ++guests.DeclinedToday;
+                ++result.DeclinedBudget;
+                continue;
+            }
+
+            if (!batch.SeasonPassHolder)
+            {
+                const i64 originalBudget = guest.Budget;
+                guest.Budget -= batch.DayPassPrice;
+
+                i32 priceLoss = 0;
+                if (guest.Budget < batch.DayPassPrice)
+                {
+                    priceLoss += 40 + static_cast<i32>(80 * (batch.DayPassPrice - guest.Budget) / std::max<i64>(1, originalBudget));
+                }
+                if (batch.DayPassPrice > batch.ReferenceDayPrice && batch.PriceMoodPenaltyPerReference > 0)
+                {
+                    const i64 markup = batch.DayPassPrice - batch.ReferenceDayPrice;
+                    const i64 ref = std::max<i64>(1, batch.ReferenceDayPrice);
+                    const i64 loss = markup * static_cast<i64>(batch.PriceMoodPenaltyPerReference) / ref;
+                    priceLoss += static_cast<i32>(std::min<i64>(loss, 500));
+                }
+                if (priceLoss > 0)
+                {
+                    guest.Day.Complaints = ReasonBit(Reason::Price);
+                    guest.Mood = static_cast<u16>(std::max<i32>(0, static_cast<i32>(guest.Mood) - priceLoss));
+                }
+            }
+
+            guest.Home = batch.AccessNode;
+            guest.Where = batch.AccessNode;
+            guest.Since = at;
+            guest.WakeAt = at;
+            pending.push_back(guest);
+        }
+
+        // Post demand-driven day-pass revenue directly into its accounting month before
+        // committing paid admissions so a refused posting can never spill into a later month.
+        u32 commitCount = static_cast<u32>(pending.size());
+        if (!batch.SeasonPassHolder && batch.DayPassPrice > 0 && commitCount > 0)
+        {
+            Ledger::LedgerMonth accountingMonth;
+            if (batch.AccountingMonthIndex >= 0)
+            {
+                accountingMonth = Ledger::LedgerMonth::FromIndex(batch.AccountingMonthIndex);
+            }
+            else
+            {
+                const auto* clock = Clock::Find(scene);
+                const CalendarDate date = Calendar::DateOf(batch.WindowFrom, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
+                accountingMonth = { date.Year, date.Month };
+            }
+            auto* ledger = Ledger::Find(scene);
+            if (!ledger || !accountingMonth.IsValid())
+            {
+                if (!std::exchange(guests.RevenueErrorReported, true))
+                {
+                    OLO_ERROR("[Kestrel.Guests] The ledger could not record day-pass revenue; {} paid admission(s) were not committed.",
+                              commitCount);
+                }
+                guests.DeclinedToday += commitCount;
+                commitCount = 0;
+            }
+            else
+            {
+                const bool fitsMoney = commitCount <= static_cast<u64>(std::numeric_limits<Ledger::Money>::max() / batch.DayPassPrice);
+                const Ledger::PostingError batchError =
+                    fitsMoney ? Ledger::RecordRevenue(*ledger, Construction::kBook, accountingMonth,
+                                                      Ledger::RevenueCategory::PassSales,
+                                                      static_cast<Ledger::Money>(commitCount) * batch.DayPassPrice)
+                              : Ledger::PostingError::Overflow;
+                if (batchError == Ledger::PostingError::None)
+                {
+                    guests.RevenueErrorReported = false;
+                }
+                else
+                {
+                    u32 posted = 0;
+                    Ledger::PostingError lastError = batchError;
+                    for (; posted < commitCount; ++posted)
+                    {
+                        const auto error = Ledger::RecordRevenue(*ledger, Construction::kBook, accountingMonth,
+                                                                 Ledger::RevenueCategory::PassSales, batch.DayPassPrice);
+                        if (error != Ledger::PostingError::None)
+                        {
+                            lastError = error;
+                            break;
+                        }
+                    }
+                    if (posted < commitCount)
+                    {
+                        const u32 refused = commitCount - posted;
+                        guests.DeclinedToday += refused;
+                        if (!std::exchange(guests.RevenueErrorReported, true))
+                        {
+                            OLO_ERROR("[Kestrel.Guests] The ledger refused day-pass revenue for {:04}-{:02} ({}); {} paid admission(s) were not committed.",
+                                      accountingMonth.Year, accountingMonth.Month, Ledger::Describe(lastError), refused);
+                        }
+                    }
+                    commitCount = posted;
+                }
+            }
+        }
+
+        for (u32 k = 0; k < commitCount; ++k)
+        {
+            Guest& guest = pending[k];
+            if (!batch.SeasonPassHolder)
+            {
+                guests.RevenueToday += batch.DayPassPrice;
+                result.Revenue += batch.DayPassPrice;
+                if ((guest.Day.Complaints & ReasonBit(Reason::Price)) != 0)
+                    ++guests.Day.Complaints[static_cast<u32>(Reason::Price)];
+            }
+            guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+            guests.Present.Add(guest);
+            ++guests.Active[static_cast<u32>(Activity::Deciding)];
+            guests.MoodSum += guest.Mood;
+            ++guests.ArrivedToday;
+            ++result.Admitted;
+            PushWake(guests, guest);
+        }
+        if (result.Revenue > 0)
+            Economy::RefreshDistressRecovery(scene);
+        ++guests.Revision;
+        return result;
+    }
+
     const KestrelGuestsComponent* Find(const Scene& scene)
     {
         const Component* found = nullptr;
@@ -1634,8 +1914,9 @@ namespace Kestrel::Guests
 
     Clock::SceneListener ClockListener()
     {
-        // Joining a queue writes the lifts' channel and the pass revenue the
-        // ledger's, both already declared on the clock system by their listeners.
+        // Joining a queue writes the lifts' channel, pass/food revenue writes
+        // the ledger's, and revenue recovery refreshes the economy's; all three
+        // are already declared on the clock system by their listeners.
         static constexpr std::array writes{ kStateChannel };
         static constexpr std::array domains{ RngDomain::Guests };
         return {
@@ -1654,12 +1935,19 @@ namespace Kestrel::Guests
         registry.AddSystem(std::string(kPublishSystem), &Publish)
             .Before("Scripts") // The managed HUD reads the guests published for this tick.
             .Reads(kStateChannel)
+            .Reads(Economy::kStateChannel)
             .Reads(Clock::kClockChannel)
             .Writes("Kestrel.GuestsView");
         registry.AddCommand<SetDayPassPriceCommand>(std::string(kSetDayPassPriceCommand), &ValidatePrice, [](Scene& scene, const SetDayPassPriceCommand& command)
                                                     {
                                                         if (!ValidatePrice(scene, command).Accepted)
                                                             return;
+                                                        const Component* existing = Find(scene);
+                                                        if (Economy::Find(scene) && (!existing || existing->Sources.IsEmpty()))
+                                                        {
+                                                            (void)Economy::ApplyLegacyDayPassPrice(scene, command.Price);
+                                                            return;
+                                                        }
                                                         Component& guests = Ensure(scene);
                                                         guests.DayPassPrice = command.Price;
                                                         ++guests.Revision; });

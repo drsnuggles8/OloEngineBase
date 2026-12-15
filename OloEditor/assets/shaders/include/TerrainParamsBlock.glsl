@@ -63,6 +63,8 @@ layout(std140, binding = 10) uniform TerrainParams {
     // The macro map (issue #1721): x = bound (0/1), y = tint scale, z = wet
     // albedo factor, w = wet roughness. All zero with no map, and the macro
     // step is then skipped. Packed by TerrainSurfaceShading::PackMacroParams.
+    // A forest recipe instead binds premultiplied canopy coverage. In that
+    // mode x = -1, yz = fade distances in metres, w = horizon flag.
     vec4 u_TerrainMacroParams;
     vec4 u_TerrainPatchMorph;
 };

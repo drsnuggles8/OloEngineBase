@@ -261,8 +261,10 @@ namespace OloEngine
                                 const glm::vec3& rotationEuler, const glm::vec3& scale);
         // Game-thread request for an ordinary tinted unit cube. A nonzero ID
         // restores a previously destroyed placement after the destroy drains.
+        // The rotation (Euler radians) applies before the box is first visible.
         [[nodiscard]] UUID ScriptCreateBuildBox(UUID id, std::string_view name, const glm::vec3& position,
-                                                const glm::vec3& size, const glm::vec4& color, bool runtimeOwned = false);
+                                                const glm::vec3& size, const glm::vec4& color, bool runtimeOwned = false,
+                                                const glm::vec3& rotationEuler = glm::vec3(0.0f));
         void ScriptDestroyEntity(UUID entityID);
         // Game-thread request to show `texture` as the terrain data overlay on the
         // terrain `terrainID`, or to hide it (null texture), at the next drain

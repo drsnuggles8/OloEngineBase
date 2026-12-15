@@ -9,6 +9,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "OloEngine/Terrain/Foliage/FoliageGeneration.h"
+#include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
 #include "OloEngine/Renderer/Model.h"
@@ -34,6 +35,7 @@ namespace OloEngine
     class IndexBuffer;
     class Shader;
     class TerrainData;
+    class TerrainStreamer;
     class TerrainMaterial;
     class Frustum;
 
@@ -588,8 +590,11 @@ namespace OloEngine
         // Warm authored edits retain the complete published generation until
         // CPU preparation and staged uploads finish. Cold/source-height changes
         // use the synchronous path to keep roots coherent with the terrain.
-        void RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
-                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+        bool RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                            const TerrainStreamer* streamer = nullptr, bool synchronous = false);
+        // Per-scene, derived exclusion. Empty weights restore the painted mask.
+        void SetExclusion(u32 channel, TArray<u8> weights);
         void AdvanceRebuild();
         [[nodiscard]] bool HasTerrainSourceChanges(const TerrainData& terrainData, const TerrainMaterial* material,
                                                    f32 worldSizeX, f32 worldSizeZ, f32 heightScale) const;
@@ -597,6 +602,20 @@ namespace OloEngine
         [[nodiscard]] bool IsRebuilding() const
         {
             return m_Rebuild.has_value();
+        }
+        // One-shot negative control for publication tests.
+        void RefuseNextCanopyUploadForTesting(bool throwException = false)
+        {
+            m_RefuseCanopyUpload = true;
+            m_ThrowCanopyUpload = throwException;
+        }
+        void RefuseForestLayerForTesting(i32 layer)
+        {
+            m_RefuseForestLayer = layer;
+        }
+        [[nodiscard]] const ForestCanopy& GetCanopy() const
+        {
+            return m_Canopy;
         }
         [[nodiscard]] u64 GetPublishedRebuildSerial() const
         {
@@ -827,6 +846,7 @@ namespace OloEngine
 
         // Read one layer's cull result back to the CPU. STALLS -- see
         // FoliageGPUCuller::Readback. False when that slot has no live cull.
+        [[nodiscard]] bool IsCullViewActive(u32 layerIndex, u32 slot) const;
         [[nodiscard]] bool ReadbackCull(u32 layerIndex, FoliageGPUCuller::ViewSlot slot,
                                         FoliageGPUCuller::Readback& out) const;
 
@@ -1002,6 +1022,8 @@ namespace OloEngine
             u32 UploadOffset = 0;
             u32 CullUploadOffset = 0;
             bool Launched = false;
+            bool Synchronous = false;
+            bool ClearingChanged = false;
             std::chrono::steady_clock::time_point Started;
         };
         std::optional<FRebuildState> m_Rebuild;
@@ -1114,13 +1136,39 @@ namespace OloEngine
         bool m_WarnedTooManyParts = false;
         bool m_WarnedCullBracketSkipped = false;
         glm::mat4 m_TerrainTransform{ 1.0f };
-        // Non-owning identity tokens, never dereferenced. Compare the last
-        // requested snapshot, so unchanged input does not cancel a running task.
-        const TerrainData* m_RequestedTerrain = nullptr;
-        const TerrainMaterial* m_RequestedMaterial = nullptr;
-        u64 m_RequestedHeightRevision = 0;
-        u64 m_RequestedSplatmapRevision = 0;
-        glm::vec3 m_RequestedTerrainSize{ 0.0f };
+        // The retry gate must compare exactly the inputs that dirty placement.
+        // TerrainData is keyed by its process-unique runtime ID; Material is a non-owning identity token.
+        struct TerrainSource
+        {
+            u64 TerrainId = 0;
+            const TerrainMaterial* Material = nullptr;
+            glm::vec3 Dimensions{};
+            u64 HeightRevision = 0;
+            u64 ClearingRevision = 0;
+            u64 SplatmapRevision = 0;
+            u64 ExclusionRevision = 0;
+            std::optional<ForestMask> Forest;
+
+            TerrainSource() = default;
+            TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions, u64 exclusionRevision);
+            bool operator==(const TerrainSource& other) const;
+        };
+        TerrainSource m_RequestedSource;
+        TerrainSource m_RetrySource;
+        u32 m_ExclusionChannel = 0;
+        TArray<u8> m_ExclusionWeights;
+        u64 m_ExclusionRevision = 0;
+        TArray<FoliageLayer> m_RetryLayers;
+        void GeneratePreparedInstances(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                                       const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                                       const FoliagePlacement::MaskSnapshot& masks,
+                                       std::chrono::steady_clock::time_point requestStarted, f64 terrainSnapshotMs);
+        ForestCanopy m_Canopy;
+        bool m_RefuseCanopyUpload = false;
+        bool m_ThrowCanopyUpload = false;
+        i32 m_RefuseForestLayer = -1;
+        u32 m_CanopyRetryFrames = 0;
+        f32 m_CasterDistance = 0.0f;
         void RecordTerrainSources(const TerrainData& terrainData, const TerrainMaterial* material,
                                   f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
         // The interaction boxes CollectVsmInvalidations submitted last frame:

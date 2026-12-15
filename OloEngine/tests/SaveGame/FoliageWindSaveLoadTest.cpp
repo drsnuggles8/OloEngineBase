@@ -76,29 +76,18 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(loaded.m_Layers[0].WindLeafWeight, 1.0f);
     }
 
-    TEST(FoliageWindSaveLoad, SceneYamlAndCookedSceneBlobPreserveWind)
+    static void CheckFoliageCook(Ref<Scene> scene, FoliageComponent expected)
     {
-        auto scene = Scene::Create();
-        auto entity = scene->CreateEntity("WindPlant");
-        auto& foliage = entity.AddComponent<FoliageComponent>();
-        FoliageLayer layer;
-        layer.WindStiffness = 0.375f;
-        layer.WindBranchWeight = 0.625f;
-        layer.WindLeafWeight = 0.8125f;
-        layer.WindDebugDisplacement = true;
-        foliage.m_Layers.Add(layer);
         const auto yaml = SceneSerializer(scene).SerializeToYAML();
         auto restored = Scene::Create();
         ASSERT_TRUE(SceneSerializer(restored).DeserializeFromYAML(yaml));
-        const auto check = [&layer](Ref<Scene> result)
+        const auto check = [&expected](Ref<Scene> result)
         {
             sizet found = 0;
             for (auto id : result->GetAllEntitiesWith<FoliageComponent>())
             {
                 Entity e{ id, result.get() };
-                const auto& layers = e.GetComponent<FoliageComponent>().m_Layers;
-                ASSERT_EQ(layers.Num(), 1u);
-                EXPECT_TRUE(layers[0] == layer);
+                EXPECT_TRUE(e.GetComponent<FoliageComponent>() == expected);
                 ++found;
             }
             EXPECT_EQ(found, 1u);
@@ -138,6 +127,33 @@ namespace OloEngine::Tests
         auto packed = serializer.DeserializeSceneFromAssetPack(reader, info);
         ASSERT_TRUE(packed);
         check(packed);
+    }
+
+    TEST(FoliageWindSaveLoad, SceneYamlAndCookedSceneBlobPreserveWind)
+    {
+        auto scene = Scene::Create();
+        auto entity = scene->CreateEntity("WindPlant");
+        auto& foliage = entity.AddComponent<FoliageComponent>();
+        FoliageLayer layer;
+        layer.WindStiffness = 0.375f;
+        layer.WindBranchWeight = 0.625f;
+        layer.WindLeafWeight = 0.8125f;
+        layer.WindDebugDisplacement = true;
+        foliage.m_Layers.Add(layer);
+        CheckFoliageCook(scene, foliage);
+    }
+
+    TEST(ForestPersistence, SpeciesSurviveYamlCookAndSave)
+    {
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "KestrelProject/Benchmarks/Forest.olo"));
+        const auto plants = scene->GetAllEntitiesWith<FoliageComponent>();
+        ASSERT_EQ(plants.size(), 1u);
+        Entity terrain{ *plants.begin(), scene.get() };
+        const auto authored = terrain.GetComponent<FoliageComponent>();
+        ASSERT_EQ(authored.m_Layers.Num(), 3);
+        EXPECT_TRUE(Read(Write(authored)) == authored);
+        CheckFoliageCook(scene, authored);
     }
 
     TEST(FoliageWindSaveLoad, SceneFuzzSeedCannotPublishNonFiniteWind)

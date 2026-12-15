@@ -461,6 +461,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         m_Groups.Reset();
+        m_GroupMemberBytes = 0;
 
         std::unordered_map<GroupKey, u32, GroupKeyHash> groupLookup;
         groupLookup.reserve(m_Records.Num() / 8 + 1);
@@ -511,6 +512,7 @@ namespace OloEngine
             group.m_RecordIndices.Reserve(group.m_Instances.Num());
             for (const FoliageInstanceId id : group.m_Instances)
                 group.m_RecordIndices.Add(m_ById.at(id));
+            m_GroupMemberBytes += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
         }
 
         RecomputeWorldBounds();
@@ -541,6 +543,7 @@ namespace OloEngine
         m_ById.clear();
         m_ByPlacement.clear();
         m_Groups.Reset();
+        m_GroupMemberBytes = 0;
         m_BufferRows.Reset();
         m_Previous.clear();
         m_Generating = false;

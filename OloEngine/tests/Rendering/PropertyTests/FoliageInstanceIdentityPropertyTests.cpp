@@ -160,6 +160,28 @@ namespace OloEngine::Tests
 {
     // ── Regeneration ─────────────────────────────────────────────────────
 
+    TEST(FoliageArrayAccounting, GroupMembershipBytesFollowRegenerationAndClear)
+    {
+        FoliageInstanceRegistry registry;
+        const auto check = [&]()
+        {
+            u64 measured = registry.GetRecords().GetAllocatedSize() + registry.GetGroups().GetAllocatedSize();
+            for (const auto& group : registry.GetGroups())
+                measured += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
+            EXPECT_EQ(registry.GetCanonicalArrayBytes(), measured);
+        };
+        check();
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeLayer("Forest"));
+        Regenerate(registry, layers, FlatField(0.5f));
+        ASSERT_GT(registry.GetGroups().Num(), 1);
+        check();
+        Regenerate(registry, layers, HalfSteepField());
+        check();
+        registry.Clear();
+        check();
+    }
+
     TEST(FoliageInstanceIdentity, PreparedGenerationMatchesTheRealSynchronousGeneratorAndKeepsIds)
     {
         auto previous = Ref<FFoliageCanonicalState>::Create();

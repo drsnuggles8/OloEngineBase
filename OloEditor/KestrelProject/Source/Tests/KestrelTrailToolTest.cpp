@@ -1,0 +1,454 @@
+// OLO_TEST_LAYER: Functional
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+
+#include <gtest/gtest.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string_view>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    using namespace ConstructionFixture;
+    namespace Trails = PisteNetwork;
+    using KestrelTrails = KestrelSceneTest;
+
+    namespace
+    {
+        Trails::TrailCommand DrawRun(const Scene& scene)
+        {
+            Trails::TrailCommand trail;
+            trail.Work = ContentRef::FromId("kestrel.work.trail");
+            trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+            trail.Count = 4;
+            trail.Points = { Trails::Point{ 4000, 10000 }, { 9000, 10000 }, { 17000, 10000 }, { 22000, 10000 } };
+            trail.WidthsCm = { 600, 800, 1200, 1600 };
+            std::ranges::copy(std::string_view("East Ridge"), trail.Name.begin());
+            trail.QuotedCost = C::GetTrailPreview(scene, trail).Cost;
+            return trail;
+        }
+
+        Trails::TrailCommand Branch(const Scene& scene)
+        {
+            auto trail = DrawRun(scene);
+            trail.Count = 3;
+            trail.From = 2;
+            trail.To = 3;
+            trail.Points = { Trails::Point{ 9000, 10000 }, { 13000, 15000 }, { 17000, 10000 } };
+            trail.WidthsCm = { 800, 600, 1200 };
+            trail.Name = {};
+            std::ranges::copy(std::string_view("Shortcut"), trail.Name.begin());
+            trail.QuotedCost = C::GetTrailPreview(scene, trail).Cost;
+            return trail;
+        }
+
+        void Refuses(Scene& scene, const Trails::TrailCommand& trail, std::string_view expected)
+        {
+            const auto before = StateDigest::Compute(scene);
+            const auto preview = C::GetTrailPreview(scene, trail);
+            const auto receipt = Submit(scene, Trails::kBuildTrail, trail);
+            EXPECT_FALSE(receipt.Accepted);
+            EXPECT_EQ(receipt.Reason, preview.Verdict.Reason);
+            EXPECT_NE(receipt.Reason.find(expected), std::string::npos) << receipt.Reason;
+            EXPECT_EQ(StateDigest::Compute(scene), before);
+        }
+    } // namespace
+
+    TEST_F(KestrelTrails, OnlyTrailChangesInvalidateTheProjectedMaskOnTheSameRenderer)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const C::TrailProjection published{ 123, 256 };
+        site.ProjectedTrails = published;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, Request()));
+        EXPECT_EQ(site.ProjectedTrails, published);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_EQ(site.ProjectedTrails, published);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Branch(*m_Scene)));
+        EXPECT_EQ(site.ProjectedTrails, C::TrailProjection{});
+        site.ProjectedTrails = published;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_EQ(site.ProjectedTrails, C::TrailProjection{});
+        site.ProjectedTrails = published;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{}));
+        EXPECT_EQ(site.ProjectedTrails, C::TrailProjection{});
+    }
+
+    TEST_F(KestrelTrails, BranchAndRejoinSurviveSaveUndoAndRefund)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        const auto cash = Cash(*m_Scene);
+        const auto main = DrawRun(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, main));
+        const auto branch = Branch(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, branch));
+        EXPECT_EQ(Cash(*m_Scene), cash - main.QuotedCost - branch.QuotedCost);
+        const auto* network = Trails::Find(*m_Scene);
+        ASSERT_TRUE(network);
+        EXPECT_EQ(network->GetGraph(), network->BuildGraph());
+        EXPECT_EQ(network->GetGraph().Nodes.at(2).Outgoing.size(), 2u);
+        EXPECT_EQ(network->GetGraph().Nodes.at(3).Incoming.size(), 2u);
+        EXPECT_EQ(network->GetGraph().Segments.size(), 5u);
+        EXPECT_EQ(network->GetPistes().at(2).Name.ToView(), "Shortcut");
+        const auto& piste = network->GetPistes().at(1);
+        EXPECT_EQ(piste.Assessed.ToView(), "kestrel.piste_rule.eu_blue");
+        EXPECT_EQ(piste.Advertised.ToView(), "kestrel.piste_rule.eu_red");
+        EXPECT_EQ(piste.Current.ToView(), piste.Assessed.ToView());
+        EXPECT_EQ(network->GetCorridors().at(1).Samples[5].Width, 700u);
+        EXPECT_FALSE(network->FindPath({ 1, 4 }, Trails::MakeAvailabilitySnapshot(*m_Scene, *network)));
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "joined");
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_EQ(Cash(*m_Scene), cash - main.QuotedCost);
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetGraph().Segments.size(), 3u);
+        EXPECT_TRUE(C::IsForestCleared(*m_Scene, { 90, 100 }));
+        EXPECT_FALSE(C::IsForestCleared(*m_Scene, { 130, 150 }));
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(saved.empty());
+        const auto digest = StateDigest::Compute(*m_Scene);
+        ++site.Records[1].Trail.WidthsCm[1];
+        EXPECT_NE(StateDigest::Compute(*m_Scene), digest) << "even the undone design affects a later redo";
+        --site.Records[1].Trail.WidthsCm[1];
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+        EXPECT_EQ(StateDigest::Compute(*copy), digest);
+        for (auto scene : { m_Scene, copy })
+        {
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kRedo, C::ObjectCommand{}));
+            EXPECT_EQ(Trails::Find(*scene)->GetPistes().at(2).Name.ToView(), "Shortcut");
+            EXPECT_TRUE(C::IsForestCleared(*scene, { 130, 150 }));
+            EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*scene)), "");
+        }
+        EXPECT_EQ(StateDigest::Compute(*copy), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelTrails, ExclusionRemovesOnlyCorridorTreesAndUndoRestoresTheirCells)
+    {
+        const auto& site = SetupConstructionSite(*m_Scene);
+        const auto forest = [&]()
+        {
+            TArray<u8> weights;
+            EXPECT_TRUE(C::BuildTrailExclusion(*m_Scene, site, 256, weights));
+            FoliagePlacement::MaskSnapshot masks;
+            masks.Resolution = 256;
+            auto& plane = masks.Planes[C::kTrailExclusionChannel / 4];
+            plane.Init(0, 256 * 256 * 4);
+            FoliagePlacement::ApplyExclusion(masks, C::kTrailExclusionChannel, weights);
+            FoliageLayer layer;
+            layer.Density = 0.25f;
+            layer.ExclusionSplatmapChannel = C::kTrailExclusionChannel;
+            TArray<f32> heights;
+            heights.Init(0.0f, 4);
+            TArray<FoliagePlacement::Placement> trees;
+            FoliagePlacement::GenerateLayer(layer, 0, heights, 2, masks, 256, 256, 64, trees);
+            return trees;
+        };
+        const auto before = forest();
+        ASSERT_GT(before.Num(), 0);
+        const auto cash = Cash(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const auto after = forest();
+        EXPECT_LT(after.Num(), before.Num());
+        EXPECT_GT(after.Num(), before.Num() / 2);
+        EXPECT_FALSE(C::IsForestCleared(*m_Scene, { 40, 105 }));
+        EXPECT_TRUE(C::IsForestCleared(*m_Scene, { 220, 105 }));
+        for (const auto& tree : after)
+        {
+            const auto p = tree.m_Row.PositionScale;
+            ASSERT_FALSE(p.x > 40 && p.x < 220 && std::abs(p.z - 100.0f) < 2.0f);
+        }
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_EQ(Cash(*m_Scene), cash);
+        EXPECT_TRUE(Trails::Find(*m_Scene)->GetPistes().empty());
+        const auto restored = forest();
+        ASSERT_EQ(before.Num(), restored.Num());
+        for (i32 i = 0, count = before.Num(); i < count; ++i)
+        {
+            ASSERT_EQ(before[i].m_CellX, restored[i].m_CellX);
+            ASSERT_EQ(before[i].m_CellZ, restored[i].m_CellZ);
+        }
+    }
+
+    TEST_F(KestrelTrails, AParentScaleAndParcelYawKeepTheClearingInWorldMetres)
+    {
+        auto& site = CreateConstructionSite(*m_Scene);
+        auto parent = m_Scene->CreateEntity("Stretched parent");
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        terrain->SetParent(parent);
+        auto& scale = parent.GetComponent<TransformComponent>();
+        auto& yaw = terrain->GetComponent<TransformComponent>();
+        scale.Scale = { 2, 1, 1 };
+        yaw.SetRotationEuler({ 0.0f, glm::radians(30.0f), 0.0f });
+        const auto model = scale.GetTransform() * yaw.GetTransform();
+        const auto world = [&](f32 x, f32 z)
+        {
+            const auto p = model * glm::vec4(x, 0.0f, z, 1.0f);
+            return glm::vec2(p.x, p.z);
+        };
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        auto run = DrawRun(*m_Scene);
+        run.Count = 2;
+        for (u32 i = 0; i < 2; ++i)
+        {
+            const auto p = world(i ? 180.0f : 40.0f, 100.0f);
+            run.Points[i] = { static_cast<i32>(std::lround(100.0f * p.x)), static_cast<i32>(std::lround(100.0f * p.y)) };
+            run.WidthsCm[i] = 1060;
+        }
+        run.QuotedCost = C::GetTrailPreview(*m_Scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        TArray<u8> weights;
+        ASSERT_TRUE(C::BuildTrailExclusion(*m_Scene, site, 256, weights));
+        ASSERT_EQ(weights.Num(), 256 * 256);
+        // A 4.5-cell offset is 4.99 m perpendicular to the transformed
+        // centre line. Treating the axes as orthogonal gives 5.95 m.
+        EXPECT_TRUE(C::IsForestCleared(*m_Scene, world(100.5f, 104.5f)));
+        EXPECT_EQ(weights[104 * 256 + 100], 255);
+        EXPECT_FALSE(C::IsForestCleared(*m_Scene, world(100.5f, 105.5f)));
+        // The mask covers texel footprints: half width 5.3 m plus the 1.38 m
+        // centre-to-corner reach of this sheared texel. Row 105's centre is
+        // 6.10 m out (7.27 m with orthogonal axes), row 106's 7.21 m.
+        EXPECT_EQ(weights[105 * 256 + 100], 255);
+        EXPECT_EQ(weights[106 * 256 + 100], 0);
+    }
+
+    // PR #2034 review: foliage applies one texel to every root inside it, so a
+    // root the corridor covers must never read a texel whose centre it misses.
+    TEST_F(KestrelTrails, EveryClearedRootReadsAFullyExcludedTexel)
+    {
+        const auto& site = SetupConstructionSite(*m_Scene);
+        auto run = DrawRun(*m_Scene);
+        run.Count = 3;
+        run.Points = { Trails::Point{ 4000, 10020 }, { 12000, 10020 }, { 18000, 12000 } };
+        run.WidthsCm = { 600, 600, 1400 };
+        run.QuotedCost = C::GetTrailPreview(*m_Scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        TArray<u8> weights;
+        ASSERT_TRUE(C::BuildTrailExclusion(*m_Scene, site, 256, weights));
+        ASSERT_EQ(weights.Num(), 256 * 256);
+        // A 3 m half width around z = 100.2 covers z = 103.1; the texel row
+        // holding it has its centre at 103.5, outside the corridor.
+        ASSERT_TRUE(C::IsForestCleared(*m_Scene, { 100.5f, 103.1f }));
+        EXPECT_EQ(weights[103 * 256 + 100], 255);
+        i32 checked = 0;
+        for (f32 x = 30.05f; x < 200.0f; x += 2.3f)
+        {
+            for (f32 z = 94.05f; z < 130.0f; z += 0.1f)
+            {
+                if (!C::IsForestCleared(*m_Scene, { x, z }))
+                    continue;
+                ++checked;
+                const auto texel = static_cast<i32>(z) * 256 + static_cast<i32>(x);
+                ASSERT_EQ(weights[texel], 255) << "root (" << x << ", " << z << ") is cleared but its texel is not";
+            }
+        }
+        EXPECT_GT(checked, 1000);
+        EXPECT_EQ(weights[110 * 256 + 60], 0) << "the padding stays within a texel of the corridor";
+    }
+
+    TEST_F(KestrelTrails, SupportingAnExistingPisteCannotInvalidateItsProfile)
+    {
+        SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto grade = Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 100, 100, 8, 1.0f, C::SiteUse{ 1 });
+        const auto result = Submit(*m_Scene, C::kPlace, grade);
+        EXPECT_FALSE(result.Accepted);
+        EXPECT_NE(result.Reason.find("assessed profile"), std::string::npos) << result.Reason;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+    }
+
+    TEST_F(KestrelTrails, BadGeometryAndStaleQuotesLeaveNoPartialConstruction)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto trail = DrawRun(*m_Scene);
+        trail.From = 404;
+        Refuses(*m_Scene, trail, "Dangling");
+        trail.From = 0;
+        trail.WidthsCm[1] = 100;
+        Refuses(*m_Scene, trail, "narrower");
+        trail.WidthsCm[1] = 800;
+        trail.Name = {};
+        Refuses(*m_Scene, trail, "name");
+        trail = DrawRun(*m_Scene);
+        ++trail.QuotedCost;
+        EXPECT_FALSE(Submit(*m_Scene, Trails::kBuildTrail, trail).Accepted);
+        --trail.QuotedCost;
+        const auto first = Submit(*m_Scene, Trails::kBuildTrail, trail);
+        const auto duplicate = Submit(*m_Scene, Trails::kBuildTrail, trail);
+        ASSERT_TRUE(first.Accepted && duplicate.Accepted);
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto outcome = m_Scene->GetGameState().Commands.GetOutcome(duplicate.Id);
+        EXPECT_NE(outcome.Reason.find("overlap"), std::string::npos) << outcome.Reason;
+        EXPECT_EQ(C::Find(*m_Scene)->Records.Num(), 1);
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().size(), 1u);
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000 - trail.QuotedCost);
+    }
+
+    TEST_F(KestrelTrails, StationJoinAndConstructionOwnershipSurviveLowLevelEdits)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto run = DrawRun(*m_Scene);
+        const auto lift = Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 40, 20 }, { 40, 100 } }, 4.0f);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, lift));
+        const Trails::Node station{ 81, run.Points[0], Trails::NodeKind::LiftStation, 1 };
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kEditNode, station));
+        Refuses(*m_Scene, run, "clearance");
+        run.From = station.Key;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "joined");
+        const auto* network = Trails::Find(*m_Scene);
+        ASSERT_TRUE(network);
+        EXPECT_EQ(network->GetGraph().Nodes.at(station.Key).Outgoing.size(), 1u);
+        const auto remove = Submit(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Piste });
+        EXPECT_FALSE(remove.Accepted);
+        EXPECT_NE(remove.Reason.find("construction"), std::string::npos);
+        Trails::CorridorEdit unpaid;
+        const auto& original = network->GetCorridors().at(1);
+        unpaid.Edge = original.Edge;
+        unpaid.Edge.Key = 999;
+        unpaid.SampleCount = 2;
+        unpaid.Samples[0] = original.Samples[0];
+        unpaid.Samples[1] = original.Samples.Last();
+        EXPECT_FALSE(Submit(*m_Scene, Trails::kEditCorridor, unpaid).Accepted);
+        unpaid.Edge.ConstructionObject = 0;
+        const auto unbound = Submit(*m_Scene, Trails::kEditCorridor, unpaid);
+        EXPECT_FALSE(unbound.Accepted);
+        EXPECT_NE(unbound.Reason.find("construction"), std::string::npos);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        ASSERT_EQ(Trails::Find(*m_Scene)->GetNodes().size(), 1u);
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetNodes().at(81).Kind, Trails::NodeKind::LiftStation);
+    }
+
+    TEST_F(KestrelTrails, GenericEditsCannotDisconnectOrCrossAnAuthoredRoute)
+    {
+        SetupConstructionSite(*m_Scene);
+        const auto addNode = [&](Trails::Id id, i32 x, i32 z, Trails::NodeKind kind = Trails::NodeKind::Access)
+        { Apply(*m_Scene, Trails::kEditNode, Trails::Node{ id, { x, z }, kind }); };
+        const auto corridor = [&](Trails::Id id, Trails::Id from, Trails::Id to)
+        {
+            const auto& nodes = Trails::Find(*m_Scene)->GetNodes();
+            Trails::CorridorEdit edit;
+            edit.Edge = { id, from, to, 10, 60 };
+            edit.SampleCount = 2;
+            edit.Samples[0] = { nodes.at(from).Position, 0, 400 };
+            edit.Samples[1] = { nodes.at(to).Position, 0, 400 };
+            return edit;
+        };
+        addNode(10, 4000, 10000, Trails::NodeKind::Junction);
+        addNode(11, 500, 10000);
+        addNode(12, 4000, 6000);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kEditCorridor, corridor(1, 11, 10)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kEditCorridor, corridor(2, 12, 10)));
+        auto run = DrawRun(*m_Scene);
+        run.From = 10;
+        run.QuotedCost = C::GetTrailPreview(*m_Scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kRemove, Trails::Removal{ 2, Trails::ElementKind::Segment }));
+
+        addNode(40, 13000, 7000);
+        addNode(41, 13000, 13000);
+        addNode(42, 17000, 7000);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kEditCorridor, corridor(50, 40, 42)));
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto last = Submit(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Segment });
+        EXPECT_FALSE(last.Accepted);
+        EXPECT_NE(last.Reason.find("last way"), std::string::npos) << last.Reason;
+        EXPECT_FALSE(Submit(*m_Scene, Trails::kEditCorridor, corridor(1, 40, 42)).Accepted);
+        for (const auto id : { 50u, 51u })
+        {
+            const auto crossing = Submit(*m_Scene, Trails::kEditCorridor, corridor(id, 40, 41));
+            EXPECT_FALSE(crossing.Accepted);
+            EXPECT_NE(crossing.Reason.find("without a junction"), std::string::npos) << crossing.Reason;
+        }
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+
+        // A second constructed feeder lets the original free one go, but
+        // then removing that construction would disconnect the first run.
+        auto feeder = DrawRun(*m_Scene);
+        feeder.Count = 2;
+        feeder.To = 10;
+        feeder.Points = { Trails::Point{ 4000, 2000 }, { 4000, 10000 } };
+        feeder.Name = {};
+        feeder.Name[0] = 'B';
+        feeder.QuotedCost = C::GetTrailPreview(*m_Scene, feeder).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, feeder));
+        const auto undoable = [&]
+        {
+            const auto values = m_Scene->GetGameState().Views.GetColumn<u32>(C::kHistoryView, "Undoable");
+            return values.empty() ? ~0u : values[0];
+        };
+        EXPECT_EQ(undoable(), 1u) << "the feeder can go while the free corridor still feeds the junction";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Segment }));
+        ExpectRefusal(*m_Scene, C::kUndo, 2, "last way");
+
+        // PR #2034 review: a network-only edit refreshes the count, and an
+        // automatic undo passes over the feeder the network still needs.
+        EXPECT_EQ(undoable(), 0u);
+        const auto automatic = Submit(*m_Scene, C::kUndo, C::ObjectCommand{});
+        EXPECT_FALSE(automatic.Accepted);
+        EXPECT_NE(automatic.Reason.find("piste network still needs it"), std::string::npos) << automatic.Reason;
+    }
+
+    TEST_F(KestrelTrails, RegionalRulesAssessTheSameThirtyPercentDescentDifferently)
+    {
+        namespace fs = std::filesystem;
+        const auto dir = FreshTempDir("RegionalTrail");
+        fs::create_directories(dir / "Assets");
+        std::ofstream(dir / "Kestrel.oloproj") << "Project:\n  Name: Regional\n  GameModule: Kestrel\n  AssetDirectory: Assets\n"
+                                                  "  StartScene: \"\"\n  ScriptModulePath: \"\"\n";
+        for (auto file : { "PisteRules.olocontent", "Works.olocontent" })
+            fs::copy_file(ProjectDirectory() / "Assets" / "Content" / file, dir / "Assets" / file);
+        std::ofstream(dir / "Assets" / "Diamond.olocontent")
+            << "Definitions:\n"
+               "  - {Type: PisteRule, Id: kestrel.piste_rule.square, SchemaVersion: 2, Convention: Diamond, Name: Square, Rank: 1, MaxGradientPercent: 30}\n"
+               "  - {Type: PisteRule, Id: kestrel.piste_rule.double, SchemaVersion: 2, Convention: Diamond, Name: Double black, Rank: 2, MaxGradientPercent: 80}\n";
+        const auto path = dir / "slope.pgm";
+        std::ofstream(path, std::ios::binary) << "P5\n2 2\n255\n"
+                                              << '\xff' << '\0' << '\xff' << '\0';
+        ASSERT_TRUE(Project::Load(dir / "Kestrel.oloproj"));
+        m_Scene = Scene::Create();
+        m_Scene->SetRenderingEnabled(false);
+        m_Scene->PinGameContent();
+        Project::RestoreActive(m_Project, m_Assets);
+        CreateConstructionSite(*m_Scene);
+        auto& terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId))->GetComponent<TerrainComponent>();
+        terrain.m_HeightmapPath = path.string();
+        terrain.m_HeightScale = 76.8f;
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        auto run = DrawRun(*m_Scene);
+        run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
+        Refuses(*m_Scene, run, "Too steep");
+        run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        const auto red = C::GetTrailPreview(*m_Scene, run);
+        ASSERT_TRUE(red.Verdict.Accepted) << red.Verdict.Reason;
+        EXPECT_NEAR(red.Gradient, 30.0, 0.001);
+        EXPECT_EQ(red.Assessed, "Red");
+        Overlays::Description legend;
+        std::string reason;
+        ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::Slope, legend, reason, run.Advertised.Value)) << reason;
+        EXPECT_EQ(legend.Legend.Classes.Num(), 4);
+        EXPECT_NE(legend.Legend.Title.ToView().find("European"), std::string_view::npos);
+        run.Advertised = ContentRef::FromId("kestrel.piste_rule.double");
+        const auto square = C::GetTrailPreview(*m_Scene, run);
+        ASSERT_TRUE(square.Verdict.Accepted) << square.Verdict.Reason;
+        EXPECT_EQ(square.Assessed, "Square");
+        ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::Slope, legend, reason, run.Advertised.Value)) << reason;
+        EXPECT_EQ(legend.Legend.Classes.Num(), 3);
+        EXPECT_NE(legend.Legend.Title.ToView().find("Diamond"), std::string_view::npos);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(1).Assessed.ToView(), "kestrel.piste_rule.square");
+    }
+} // namespace Kestrel::Tests

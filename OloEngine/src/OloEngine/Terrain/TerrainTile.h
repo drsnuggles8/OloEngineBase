@@ -73,6 +73,11 @@ namespace OloEngine
         {
             return m_TerrainData;
         }
+        void SetTerrainData(const Ref<TerrainData>& terrainData)
+        {
+            m_TerrainData = terrainData;
+            TileResolution = terrainData ? terrainData->GetResolution() : 0;
+        }
         [[nodiscard]] Ref<TerrainChunkManager> GetChunkManager() const
         {
             return m_ChunkManager;

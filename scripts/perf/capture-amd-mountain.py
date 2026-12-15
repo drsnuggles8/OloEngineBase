@@ -1,4 +1,5 @@
 """Paired, hardware-only captures. Run in OloEditor on the Radeon runner."""
+import argparse
 import csv
 import errno
 import hashlib
@@ -73,6 +74,9 @@ def main():
     if (GPU / "vendor").read_text().strip() != "0x1002":
         raise RuntimeError("Requires the AMD render node")
     OUT.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--forest", action="store_true")
+    args = parser.parse_args()
     full = ROOT / "mountain.yaml"
     scene = (ROOT / "Mountain.olo").read_text()
     prefix, marker, terrain = scene.partition("  - Entity: 173300000000003")
@@ -87,10 +91,19 @@ def main():
     control.write_text(manifest.replace("../../KestrelProject/Benchmarks/Mountain.olo", str(empty)))
     if str(empty) not in control.read_text():
         raise RuntimeError("Control scene was not selected")
+    subject = "terrain"
+    if args.forest:
+        subject = "forest"
+        trees = ROOT / "Forest.olo"
+        if not trees.read_text().startswith(scene.rstrip() + "\n    FoliageComponent:\n"):
+            raise RuntimeError("The forest must add only foliage to Mountain.olo")
+        control = full
+        full = OUT / "forest.yaml"
+        full.write_text(manifest.replace("Benchmarks/Mountain.olo", "Benchmarks/Forest.olo"))
     for trial in range(3):
-        pair = [("control", control), ("terrain", full)]
+        pair = [("control", control), (subject, full)]
         results = {arm: capture(arm, trial, path) for arm, path in (pair[::-1] if trial == 1 else pair)}
-        for pose, (gpu, memory) in results["terrain"].items():
+        for pose, (gpu, memory) in results[subject].items():
             base, base_memory = results["control"][pose]
             print(f"Pair {trial} {pose}: {gpu-base:.3f} ms incremental, {(memory-base_memory)/2**20:.1f} MiB incremental")
 

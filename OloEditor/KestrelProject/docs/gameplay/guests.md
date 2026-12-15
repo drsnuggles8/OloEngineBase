@@ -10,7 +10,7 @@ before closing), [G-06](guests-and-networks.md#g-06) (recreational route choice 
 (20,000 individually simulated skiers from the first version, never camera-dependent). Every number is
 an [EXP-05](../OPEN_QUESTIONS.md) placeholder tunable (`Guests::Tuning` in `KestrelGuests.h`); nothing
 here is human-playtested. Slice-scale optimisation is #1747's,
-guests on screen are [below](#on-screen) (#1863); pricing and demand #1751's; the ski school #1859's; surface-lift falls #2015's.
+guests on screen are [below](#on-screen) (#1863); pricing and demand live in the [resort economy](economy.md#native-module-contract-1751) (#1751); the ski school is #1859's; surface-lift falls #2015's.
 
 **A guest is a record in one contiguous array that acts only at its decision instants: when it arrives,
 when a run or break ends, and when a lift hands it back. Each decision is one weighted draw from
@@ -35,7 +35,9 @@ once the snowpack (#1737) gives runs a condition and the game says what scenery 
 
 ## Arrivals and the day pass
 
-An arrival source (`Kestrel.Test.SetGuestArrivals`, the stand-in for #1751's demand) names an access node,
+In normal play, when `KestrelEconomyComponent` is present and no manual test source is set, [economy demand](economy.md#native-module-contract-1751) (#1751) evaluates daily regional, returning and season-pass skiers across the three ability bands and admits visitors over the three-hour morning window through `Guests::AdmitDemandVisitors`. Season-pass holders enter without paying a second pass fee; day-pass buyers pay the active `PassProduct` price (which also updates `DayPassPrice`) and lose arrival mood when the price squeezes their remaining budget or exceeds the product's reference price.
+
+For isolated guest tests, an arrival source (`Kestrel.Test.SetGuestArrivals`) overrides automatic demand and names an access node,
 visitors a day and the skill mix. A source whose node is no longer an access node of the network sells
 nothing (logged once) until it is removed. Visitors arrive evenly over the three hours from the lifts' opening, in
 the ski season only, each at a drawn second within its tick. Every visitor draws the same ten values

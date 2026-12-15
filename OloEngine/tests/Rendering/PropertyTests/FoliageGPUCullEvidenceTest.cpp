@@ -742,6 +742,7 @@ namespace OloEngine::Tests
                 // saw every survivor, so Reserved - Submitted is the drop count.
                 EXPECT_EQ(readback.Submitted, capacity.List) << "layer " << layerIndex;
                 EXPECT_EQ(readback.Reserved, readback.Visible) << "layer " << layerIndex;
+                EXPECT_GE(readback.ListDemand, readback.Reserved) << "layer " << layerIndex;
                 if (overflowedLayer == ~0u)
                 {
                     overflowedLayer = layerIndex;

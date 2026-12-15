@@ -13,10 +13,27 @@
 // =============================================================================
 
 #include "Functional/FunctionalTest.h"
+#include "TestTempDir.h"
 
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/SyntheticInput.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scripting/VisualScript/VisualScriptGraph.h"
+#include "OloEngine/Scripting/VisualScript/VisualScriptNodeRegistry.h"
+#include "OloEngine/Scripting/VisualScript/VisualScriptSystem.h"
+
+#include <sol/sol.hpp>
+
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace OloEngine::Scripting
+{
+    sol::state* GetState();
+}
 
 namespace OloEngine::Functional
 {
@@ -51,6 +68,55 @@ namespace OloEngine::Functional
         EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Space)) << "the step ended; the next one starts clean";
     }
 
+    // Application snapshots first. The editor then applies each MCP event to the
+    // overlay and chains the GLFW callback, before running zero or more fixed steps.
+    // Drive both inputs to the latch here. The live editor checks the callback wiring.
+    TEST_F(ScriptInputTickTest, McpTapReachesScriptsOnceAcrossFrameSnapshots)
+    {
+        for (const int pressTicks : { 0, 1, 2 })
+        {
+            for (const int releaseTicks : { 0, 1, 2 })
+            {
+                SCOPED_TRACE(::testing::Message() << "press ticks " << pressTicks << ", release ticks " << releaseTicks);
+                Input::Update();
+                Input::EndScriptTick();
+                int presses = 0;
+                int releases = 0;
+                auto tick = [&]()
+                {
+                    presses += Input::WasKeyPressedSinceScriptTick(Key::Space);
+                    releases += Input::WasKeyReleasedSinceScriptTick(Key::Space);
+                    RunFrames(1);
+                };
+
+                SyntheticInput::SetKey(Key::Space, true);
+                Input::OnKeyAction(Key::Space, true);
+                EXPECT_TRUE(Input::WasKeyPressedSinceScriptTick(Key::Space));
+                for (int i = 0; i < pressTicks; ++i)
+                    tick();
+                Input::Update();
+                EXPECT_TRUE(Input::IsKeyJustPressed(Key::Space));
+                EXPECT_TRUE(Input::IsKeyPressed(Key::Space));
+                tick(); // the tap plan holds the key across an idle frame
+                Input::Update();
+                EXPECT_TRUE(Input::IsKeyPressed(Key::Space));
+                EXPECT_FALSE(Input::IsKeyJustPressed(Key::Space));
+
+                SyntheticInput::SetKey(Key::Space, false);
+                Input::OnKeyAction(Key::Space, false);
+                EXPECT_TRUE(Input::WasKeyReleasedSinceScriptTick(Key::Space));
+                for (int i = 0; i < releaseTicks; ++i)
+                    tick();
+                Input::Update();
+                EXPECT_TRUE(Input::IsKeyJustReleased(Key::Space));
+                EXPECT_FALSE(Input::IsKeyPressed(Key::Space));
+                tick();
+                EXPECT_EQ(presses, 1);
+                EXPECT_EQ(releases, 1);
+            }
+        }
+    }
+
     TEST_F(ScriptInputTickTest, APausedFrameDropsLatchedEdges)
     {
         Input::EndScriptTick();
@@ -59,5 +125,107 @@ namespace OloEngine::Functional
         RunFrames(1); // paused: no simulation step runs
         EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Space)) << "a key typed while paused must not replay on resume";
         GetScene().SetPaused(false);
+    }
+
+    // Both readers run inside the same scene step. Reading an edge in one
+    // script must leave it available to the other until the step ends (#1975).
+    class ScriptInputBindingsTest : public ScriptInputTickTest
+    {
+      protected:
+        void BuildScene() override
+        {
+            using namespace VisualScript;
+            auto reader = GetScene().CreateEntity("Key reader");
+            EnableLua();
+            NodeRegistry::EnsureStandardLibrary();
+            EnableVisualScripting();
+
+            const auto path = Tests::TempFile("read_space.lua");
+            std::ofstream script(path);
+            script << R"(
+                local function sample()
+                    return (Input.IsKeyJustPressed(KeyCode.Space) and "P" or "-")
+                        .. (Input.IsKeyJustReleased(KeyCode.Space) and "R" or "-")
+                        .. (Input.IsKeyDown(KeyCode.Space) and "D" or "-")
+                end
+                ScriptInputProbe = {}
+                function ScriptInputProbe.fromGraph() ScriptInputProbe.graph = sample() end
+                return { OnUpdate = function() ScriptInputProbe.lua = sample() end }
+            )";
+            script.close();
+            ASSERT_TRUE(script.good());
+            RegisterLuaScript(reader, path);
+
+            auto asset = Ref<VisualScriptAsset>::Create();
+            auto& graph = asset->m_EventGraph;
+            const NodeId update = graph.AddNode(std::string(NodeTypes::kOnUpdate)).m_Id;
+            const NodeId call = graph.AddNode("Script.CallLuaFunction").m_Id;
+            graph.FindNode(call)->m_PinDefaults["Function"] = PinValue::MakeString("ScriptInputProbe.fromGraph");
+            graph.AddLink(update, "Then", call, "Enter");
+            std::vector<CompileDiagnostic> errors;
+            const auto plan = VisualScriptPlan::Compile(*asset, errors);
+            ASSERT_TRUE(plan) << (errors.empty() ? "graph failed to compile" : errors.front().m_Message);
+            reader.AddComponent<VisualScriptComponent>();
+            GetScene().GetVisualScripts()->InstallInstanceForTesting(reader.GetUUID(), plan);
+
+            SyntheticInput::Reset();
+            Input::Update();
+            Input::EndScriptTick();
+        }
+
+        void TearDown() override
+        {
+            if (auto* lua = Scripting::GetState())
+                (*lua)["ScriptInputProbe"] = sol::nil;
+            ScriptInputTickTest::TearDown();
+        }
+
+        void ExpectTick(const char* expected)
+        {
+            SCOPED_TRACE(GetScene().GetSimulationTick());
+            auto* lua = Scripting::GetState();
+            ASSERT_NE(lua, nullptr);
+            const sol::object reader = (*lua)["ScriptInputProbe"];
+            ASSERT_TRUE(reader.is<sol::table>());
+            sol::table probe = reader.as<sol::table>();
+            // A missing update must fail even on two identical held ticks.
+            probe["lua"] = sol::nil;
+            probe["graph"] = sol::nil;
+            RunFrames(1);
+            EXPECT_EQ(probe.get_or("lua", std::string{}), expected);
+            EXPECT_EQ(probe.get_or("graph", std::string{}), expected);
+        }
+    };
+
+    TEST_F(ScriptInputBindingsTest, ShortTapBetweenPollsReachesBothReaders)
+    {
+        Input::OnKeyAction(Key::Space, true);
+        Input::OnKeyAction(Key::Space, false);
+        Input::Update();
+        ExpectTick("PR-");
+        ExpectTick("---");
+    }
+
+    TEST_F(ScriptInputBindingsTest, McpTapAndHoldReachBothReadersOnce)
+    {
+        for (const int heldFrames : { 1, 5 })
+        {
+            SCOPED_TRACE(heldFrames);
+            SyntheticInput::SetKey(Key::Space, true);
+            Input::OnKeyAction(Key::Space, true);
+            ExpectTick("P-D");
+            for (int i = 0; i < heldFrames; ++i)
+            {
+                Input::Update();
+                ExpectTick("--D");
+            }
+            SyntheticInput::SetKey(Key::Space, false);
+            Input::OnKeyAction(Key::Space, false);
+            // Without a window IsKeyDown falls back to the last snapshot
+            // once the synthetic overlay is up. Poll before checking it.
+            Input::Update();
+            ExpectTick("-R-");
+            ExpectTick("---");
+        }
     }
 } // namespace OloEngine::Functional

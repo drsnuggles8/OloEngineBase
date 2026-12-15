@@ -5,9 +5,11 @@
 #include "Kestrel/Construction/KestrelConstructionShape.h"
 
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -234,6 +236,8 @@ namespace Kestrel::Construction
                     continue;
                 if (record.Uses.Support == id)
                     return Verdict::Refuse(Named("Another construction depends on this {}.", record.Kind));
+                if (record.Trail.FromOwner == id || record.Trail.ToOwner == id)
+                    return Verdict::Refuse("Remove the trail joined to this construction first.");
                 if (record.Uses.TerrainSource == id)
                     return Verdict::Refuse("Another construction transaction relies on this terrain effect.");
                 if (record.Uses.ForestSource == id)
@@ -361,6 +365,8 @@ namespace Kestrel::Construction
                 const Record& record = *FindPresent(site, other);
                 if (Lifts::RunsOn(scene, other))
                     return Verdict::Refuse("The grading would move the ground under a running lift.");
+                if (record.Trail.Piste)
+                    return Verdict::Refuse("Remove the named trail before grading the ground under its assessed profile.");
                 if (other != quote.Required.Support && other != quote.Required.TerrainSource && other != quote.Required.ForestSource)
                     return Verdict::Refuse(Named("The grading would move the ground under an existing {}.", record.Kind));
             }
@@ -442,7 +448,7 @@ namespace Kestrel::Construction
             // terrain source once): the profile and every crossing read through it.
             LiftLine::Result result;
             std::optional<std::string> crossing;
-            const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height, const GroundCellCrossings& cells)
+            const auto read = WithGroundHeights(scene, site, quote.Read, [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling& ceiling)
                                                 {
                 const TerrainProfile::HeightQuery ground = [&](glm::dvec2 point) -> std::optional<f64>
                 {
@@ -461,12 +467,19 @@ namespace Kestrel::Construction
                     const LiftSupport& stored = quote.Supports.Last();
                     support = { stored.Distance, stored.Ground, stored.Height, support.Pinned };
                 }
+                const LiftLine::CrossingLine line{ &result.Line, &*geometry, quote.Shape.HalfWidth };
                 for (i32 i = 0; i < rows.Num() && !crossing; ++i)
                 {
                     const std::string name = std::format("the {} built as construction {}", types[i].Name.ToView(), rows[i]->Id);
-                    const LiftLine::CrossingLine line{ &result.Line, &*geometry, quote.Shape.HalfWidth };
                     const LiftLine::CrossingLine existing{ &lines[i], &types[i], rows[i]->Shape.HalfWidth };
                     crossing = LiftLine::CheckCrossing(line, existing, name, ground, cells);
+                }
+                for (const Record& trail : site.Records)
+                {
+                    if (crossing)
+                        break;
+                    if (trail.Present && trail.Trail.Piste)
+                        crossing = PisteNetwork::CheckTrailCrossing(trail, line, cells, ceiling);
                 } });
             if (!read.Accepted)
                 return refuse(LiftLine::Refusal::Land, read.Reason);
@@ -654,6 +667,14 @@ namespace Kestrel::Construction
                 return verdict;
             if (site.RightHolder != kBook.Owner || record.RightHolder != site.RightHolder || record.Parcel != site.Parcel)
                 return Verdict::Refuse("The original land and rights reservations cannot be reversed.");
+            if (record.Trail.Piste)
+            {
+                // Refuse at submission too, before accepting a receipt for
+                // an undo that would strand a built piste at a junction.
+                PisteNetwork::TrailDraft network;
+                if (auto verdict = network.Remove(scene, record); !verdict.Accepted)
+                    return verdict;
+            }
             return CheckAsset(scene, record);
         }
 
@@ -689,21 +710,25 @@ namespace Kestrel::Construction
         class Transaction
         {
           public:
-            Transaction(Site& site, KestrelLedgerComponent& ledger)
-                : Draft(site), LedgerDraft(ledger), m_Site(site), m_Ledger(ledger) {}
+            Transaction(Scene& scene, Site& site, KestrelLedgerComponent& ledger)
+                : Draft(site), LedgerDraft(ledger), m_Scene(scene), m_Site(site), m_Ledger(ledger) {}
 
             void Commit()
             {
+                const bool ledgerChanged = LedgerDraft.PostingCount != m_Ledger.PostingCount;
                 ++Draft.Revision;
                 Draft.EffectStamp = NextEffectStamp();
                 m_Site = std::move(Draft);
                 m_Ledger = std::move(LedgerDraft);
+                if (ledgerChanged)
+                    Economy::RefreshDistressRecovery(m_Scene);
             }
 
             Site Draft;
             KestrelLedgerComponent LedgerDraft;
 
           private:
+            Scene& m_Scene;
             Site& m_Site;
             KestrelLedgerComponent& m_Ledger;
         };
@@ -789,7 +814,8 @@ namespace Kestrel::Construction
             for (const Record& record : site.Records)
             {
                 if (!record.Present && (removed.contains(record.Uses.Support) || removed.contains(record.Uses.TerrainSource) ||
-                                        removed.contains(record.Uses.ForestSource)))
+                                        removed.contains(record.Uses.ForestSource) || removed.contains(record.Trail.FromOwner) ||
+                                        removed.contains(record.Trail.ToOwner)))
                     removed.insert(record.Id);
             }
             site.Undo.RemoveSingle(id);
@@ -838,6 +864,8 @@ namespace Kestrel::Construction
                     return Verdict::Refuse("Paid structural modifications require a construction that has opened.");
                 if (record->Kind != request.Kind)
                     return Verdict::Refuse(Named("A paid replacement keeps the construction's kind: this one is a {}.", record->Kind));
+                if (record->Trail.Piste)
+                    return Verdict::Refuse("Demolish this opened piste before drawing a new route.");
                 // A lift runs as the line its record paid for (Lifts::Validate).
                 if (Lifts::RunsOn(scene, record->Id))
                     return Verdict::Refuse("A lift runs on this construction. Remove the lift before replacing its line.");
@@ -864,7 +892,8 @@ namespace Kestrel::Construction
             {
                 if (!record.Present)
                     continue;
-                for (const u64 source : { record.Uses.Support, record.Uses.TerrainSource, record.Uses.ForestSource })
+                for (const u64 source : { record.Uses.Support, record.Uses.TerrainSource, record.Uses.ForestSource,
+                                          record.Trail.FromOwner, record.Trail.ToOwner })
                 {
                     if (source)
                         ids.insert(source);
@@ -873,10 +902,15 @@ namespace Kestrel::Construction
             return ids;
         }
 
-        bool Undoable(const Site& site, const std::unordered_set<u64>& reliedOn, u64 id)
+        // An undo the network would refuse (a trail that is the last way out of
+        // an unbound junction) is neither picked automatically nor counted.
+        bool Undoable(const Scene& scene, const Site& site, const std::unordered_set<u64>& reliedOn, u64 id)
         {
             const Record* record = FindPresent(site, id);
-            return record && !record->EverOpened && !reliedOn.contains(id);
+            if (!record || record->EverOpened || reliedOn.contains(id))
+                return false;
+            PisteNetwork::TrailDraft network;
+            return !record->Trail.Piste || network.Remove(scene, *record).Accepted;
         }
 
         Verdict Modify(Scene& scene, const PlacementCommand& command)
@@ -884,7 +918,7 @@ namespace Kestrel::Construction
             Quote quote;
             if (const auto verdict = ValidatePlacement(scene, command, true, quote); !verdict.Accepted)
                 return verdict;
-            Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
+            Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
             Record& record = *FindRecord(transaction.Draft, command.Object);
             const auto month = Month(scene);
             if (const auto verdict = Retire(transaction, record, month, transaction.Draft.RecoveryBasisPoints); !verdict.Accepted)
@@ -897,8 +931,9 @@ namespace Kestrel::Construction
         }
 
         // Undo without a target undoes the newest entry that can still be undone:
-        // an opened record, or one another record relies on, is passed over.
-        u64 ActionTarget(const Site& site, Action action, u64 requested)
+        // an opened record, one another record relies on, or a trail the network
+        // still needs is passed over.
+        u64 ActionTarget(const Scene& scene, const Site& site, Action action, u64 requested)
         {
             if (requested)
                 return requested;
@@ -907,7 +942,7 @@ namespace Kestrel::Construction
                 const auto reliedOn = ReliedOn(site);
                 for (i32 i = site.Undo.Num() - 1; i >= 0; --i)
                 {
-                    if (Undoable(site, reliedOn, site.Undo[i]))
+                    if (Undoable(scene, site, reliedOn, site.Undo[i]))
                         return site.Undo[i];
                 }
                 return 0;
@@ -924,7 +959,7 @@ namespace Kestrel::Construction
                 return verdict;
             if (action != Action::Close && MonthClosePending(scene))
                 return Verdict::Refuse(std::string(kMonthClosePending));
-            const u64 id = ActionTarget(*site, action, command.Id);
+            const u64 id = ActionTarget(scene, *site, action, command.Id);
             if (action == Action::Redo)
             {
                 const Record* record = FindRecord(*site, id);
@@ -934,7 +969,7 @@ namespace Kestrel::Construction
             }
             if (action == Action::Undo && command.Id == 0 && id == 0)
                 return Verdict::Refuse(site->Undo.IsEmpty() ? "There is no matching construction undo step."
-                                                            : "No construction step can be undone: each has opened or another relies on it.");
+                                                            : "No construction step can be undone: each has opened, another relies on it, or the piste network still needs it.");
             const Record* record = FindPresent(*site, id);
             if (!record)
                 return Verdict::Refuse(action == Action::Undo ? "There is no matching construction undo step." : "This construction is unavailable.");
@@ -970,8 +1005,17 @@ namespace Kestrel::Construction
 
         Verdict ApplyFinancialAction(Scene& scene, Site& site, u64 id, Action action, const Quote& quote)
         {
-            Transaction transaction(site, *Ledger::Find(scene));
+            Transaction transaction(scene, site, *Ledger::Find(scene));
             Record& record = *FindRecord(transaction.Draft, id);
+            std::optional<PisteNetwork::TrailDraft> network;
+            if (record.Trail.Piste && action != Action::Test)
+            {
+                PisteNetwork::TrailQuote preview;
+                network.emplace();
+                const auto verdict = action == Action::Redo ? network->Add(scene, record, preview, PisteNetwork::TrailDraft::Mode::Redo) : network->Remove(scene, record);
+                if (!verdict.Accepted)
+                    return verdict;
+            }
             const auto month = Month(scene);
             switch (action)
             {
@@ -1029,6 +1073,11 @@ namespace Kestrel::Construction
                 default:
                     return Verdict::Refuse("This action is not a construction payment.");
             }
+            if (network)
+            {
+                transaction.Draft.ProjectedTrails = {};
+                PisteNetwork::CommitTrail(scene, std::move(network->State));
+            }
             transaction.Commit();
             return Verdict::Accept();
         }
@@ -1039,7 +1088,7 @@ namespace Kestrel::Construction
             if (const auto verdict = ValidateAction(scene, command, action, quote); !verdict.Accepted)
                 return verdict;
             Site& site = *FindWritable(scene);
-            const u64 id = ActionTarget(site, action, command.Id);
+            const u64 id = ActionTarget(scene, site, action, command.Id);
             if (action != Action::Open && action != Action::Close)
                 return ApplyFinancialAction(scene, site, id, action, quote);
             Record& record = *FindRecord(site, id);
@@ -1245,8 +1294,8 @@ namespace Kestrel::Construction
         }
 
         // Buildings are drawn from their models (or their build boxes), lifts as
-        // stand-in boxes for their stations, towers and rope. Trails, grading and
-        // clearing have no drawing yet: #1742 and #1855 add theirs.
+        // Trails project separately because the parcel's foliage renderer can
+        // appear later or be replaced without a construction change.
         void SyncVisuals(Scene& scene, const Site& site)
         {
             const Application* app = Application::TryGet();
@@ -1337,21 +1386,24 @@ namespace Kestrel::Construction
         void ProjectVisuals(Scene& scene, Timestep)
         {
             Site* site = FindWritable(scene);
-            if (site && site->ProjectedRevision != site->Revision)
+            if (!site)
+                return;
+            if (site->ProjectedRevision != site->Revision)
             {
                 SyncVisuals(scene, *site);
                 site->ProjectedRevision = site->Revision;
             }
+            ProjectTrails(scene, *site);
         }
 
-        u32 CountUndoable(const Site& site)
+        u32 CountUndoable(const Scene& scene, const Site& site)
         {
             const auto reliedOn = ReliedOn(site);
             return static_cast<u32>(std::ranges::count_if(site.Undo, [&](u64 id)
-                                                          { return Undoable(site, reliedOn, id); }));
+                                                          { return Undoable(scene, site, reliedOn, id); }));
         }
 
-        void TracePublish(const GameStateViewStore& views, u32 records, const Site& site)
+        void TracePublish(const Scene& scene, const GameStateViewStore& views, u32 records, const Site& site)
         {
             // Opt-in evidence for the same loose and packaged gameplay paths.
             static const bool trace = Env::Get("OLO_KESTREL_CONSTRUCTION_TRACE").value_or("0") == "1";
@@ -1367,7 +1419,7 @@ namespace Kestrel::Construction
                 if (resorts[row] == kBook.Resort && owners[row] == kBook.Owner && accounts[row] == static_cast<u32>(Ledger::Account::Cash))
                 {
                     OLO_INFO("[Kestrel.Construction] LedgerBalances cash={} records={} undo={} undoable={} redo={}", balances[row], records,
-                             site.Undo.Num(), CountUndoable(site), site.Redo.Num());
+                             site.Undo.Num(), CountUndoable(scene, site), site.Redo.Num());
                     return;
                 }
             }
@@ -1379,7 +1431,10 @@ namespace Kestrel::Construction
             if (!site)
                 return;
             auto& views = scene.GetGameState().Views;
-            if (site->Revision == site->PublishedRevision && views.GetVersion(kHistoryView) != 0)
+            // A network edit alone can change which trail undo is possible.
+            const u64 network = PisteNetwork::RevisionOf(scene);
+            if (site->Revision == site->PublishedRevision && network == site->PublishedNetworkRevision &&
+                views.GetVersion(kHistoryView) != 0)
                 return;
             const auto count = static_cast<u32>(std::ranges::count_if(site->Records, &Record::Present));
             auto records = views.BeginPublish(kRecordsView, count);
@@ -1413,13 +1468,14 @@ namespace Kestrel::Construction
                 ++row;
             }
             history.Column<u32>("Undo")[0] = static_cast<u32>(site->Undo.Num());
-            history.Column<u32>("Undoable")[0] = CountUndoable(*site);
+            history.Column<u32>("Undoable")[0] = CountUndoable(scene, *site);
             history.Column<u32>("Redo")[0] = static_cast<u32>(site->Redo.Num());
             // The book this site's construction pays from and posts to.
             book.Column<u64>(Ledger::kColumnResort)[0] = kBook.Resort;
             book.Column<u64>(Ledger::kColumnOwner)[0] = kBook.Owner;
-            TracePublish(views, count, *site);
+            TracePublish(scene, views, count, *site);
             site->PublishedRevision = site->Revision;
+            site->PublishedNetworkRevision = network;
         }
 
         void AddAction(GameModuleRegistry& registry, std::string_view name, Action action)
@@ -1591,7 +1647,7 @@ namespace Kestrel::Construction
         Quote quote;
         if (const auto verdict = ValidatePlacement(scene, command, false, quote); !verdict.Accepted)
             return verdict;
-        Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
+        Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
         Record record;
         record.Id = transaction.Draft.NextId++;
         if (const auto verdict = DraftPlacement(transaction, record, quote, command.Uses, Month(scene), Clock::Now(scene), failure); !verdict.Accepted)
@@ -1601,6 +1657,103 @@ namespace Kestrel::Construction
         transaction.Draft.Records.Add(std::move(record));
         transaction.Commit();
         return Verdict::Accept();
+    }
+
+    namespace
+    {
+        struct TrailPlacement
+        {
+            PisteNetwork::TrailQuote Preview;
+            PisteNetwork::TrailDraft Network;
+            Record Row;
+            Quote Price;
+        };
+
+        Verdict PrepareTrail(const Scene& scene, const PisteNetwork::TrailCommand& command, TrailPlacement& draft, bool preview)
+        {
+            const auto* site = Find(scene);
+            if (const auto verdict = CheckSite(site); !verdict.Accepted)
+                return verdict;
+            if (MonthClosePending(scene))
+                return Verdict::Refuse(std::string(kMonthClosePending));
+            if (site->NextId == std::numeric_limits<u64>::max())
+                return Verdict::Refuse("The construction ID space is exhausted.");
+            if (command.Count < 2 || command.Count > kMaxShapePoints || command.Reserved)
+                return Verdict::Refuse("Draw a trail with two to sixteen points.");
+            const auto end = std::ranges::find(command.Name, '\0');
+            if (end == command.Name.end() || std::none_of(command.Name.begin(), end, [](char c)
+                                                          { return static_cast<u8>(c) > 32; }) ||
+                std::any_of(command.Name.begin(), end, [](char c)
+                            { return static_cast<u8>(c) < 32; }))
+                return Verdict::Refuse("Give the piste a name of up to 127 bytes.");
+            const auto database = Content::ForScene(scene);
+            const auto* rating = database ? database->Find(command.Advertised) : nullptr;
+            if (!rating || rating->Type.ToView() != Content::kPisteRule)
+                return Verdict::Refuse("Choose a loaded piste rating.");
+            Request request;
+            request.Kind = Kind::Trail;
+            request.Definition = database->Find(command.Work);
+            if (!request.Definition || !DefinitionFits(*request.Definition, Kind::Trail))
+                return Verdict::Refuse("This trail definition is unavailable.");
+            request.Uses = { 0, command.TerrainSource, command.ForestSource };
+            auto& row = draft.Row;
+            row.Id = site->NextId;
+            row.Trail.Name = FString(std::string_view(command.Name.data(), static_cast<sizet>(end - command.Name.begin())));
+            row.Trail.Advertised = rating->Id;
+            row.Trail.From = command.From;
+            row.Trail.To = command.To;
+            for (u32 i = 0; i < command.Count; ++i)
+            {
+                const auto p = command.Points[i];
+                const auto width = command.WidthsCm[i];
+                if (!width || width > 20'000)
+                    return Verdict::Refuse("Choose a positive trail width up to 200 m.");
+                request.Shape.Points.Add({ static_cast<f32>(p.X / 100.0), static_cast<f32>(p.Z / 100.0) });
+                request.Shape.HalfWidth = std::max(request.Shape.HalfWidth, static_cast<f32>(width) / 200.0f);
+                row.Trail.WidthsCm.Add(width);
+            }
+            // Reserve the widest envelope for land and foundations. Piste
+            // validation and tree exclusion use the actual local widths.
+            auto& quote = draft.Price;
+            quote.AdoptRequiredUses = preview;
+            quote.Read = preview ? TerrainRead::Preview : TerrainRead::VerifySource;
+            const auto placement = QuoteRecord(scene, *site, row.Id, request, quote);
+            draft.Preview.Cost = quote.Cost;
+            draft.Preview.Required = quote.Required;
+            if (!placement.Accepted)
+                return placement;
+            if (!preview && command.QuotedCost != quote.Cost)
+                return Verdict::Refuse("The trail price changed. Refresh the quote.");
+            row.Shape = quote.Shape;
+            using Mode = PisteNetwork::TrailDraft::Mode;
+            return draft.Network.Add(scene, row, draft.Preview, preview ? Mode::Preview : Mode::Build);
+        }
+
+        Verdict BuildTrail(Scene& scene, const PisteNetwork::TrailCommand& command)
+        {
+            TrailPlacement draft;
+            if (const auto result = PrepareTrail(scene, command, draft, false); !result.Accepted)
+                return result;
+            Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
+            if (const auto result = DraftPlacement(transaction, draft.Row, draft.Price, draft.Price.Required, Month(scene),
+                                                   Clock::Now(scene), FailureAt::None);
+                !result.Accepted)
+                return result;
+            DropRedo(transaction.Draft);
+            transaction.Draft.Undo.Add(transaction.Draft.NextId++);
+            transaction.Draft.Records.Add(std::move(draft.Row));
+            transaction.Draft.ProjectedTrails = {};
+            PisteNetwork::CommitTrail(scene, std::move(draft.Network.State));
+            transaction.Commit();
+            return Verdict::Accept();
+        }
+    } // namespace
+
+    PisteNetwork::TrailQuote GetTrailPreview(const Scene& scene, const PisteNetwork::TrailCommand& command)
+    {
+        TrailPlacement draft;
+        draft.Preview.Verdict = PrepareTrail(scene, command, draft, true);
+        return draft.Preview;
     }
 
     GameCommandVerdict ValidatePlace(const Scene& scene, const PlacementCommand& command)
@@ -1631,6 +1784,11 @@ namespace Kestrel::Construction
     void Register(GameModuleRegistry& registry)
     {
         registry.SetSaveGameSerializer<Site>(&SerializeSave);
+        registry.AddCommand<PisteNetwork::TrailCommand>(std::string(PisteNetwork::kBuildTrail), [](const Scene& scene, const PisteNetwork::TrailCommand& command)
+                                                        {
+                TrailPlacement draft;
+                return PrepareTrail(scene, command, draft, false); }, &BuildTrail);
+        PisteNetwork::RegisterTrailBindings(registry);
         registry.AddSystem("Kestrel.ConstructionPublish", &Publish)
             .After(Ledger::kPublishSystem)
             .Reads(kStateChannel)

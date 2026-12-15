@@ -459,6 +459,13 @@ namespace OloEngine
             return m_Records;
         }
 
+        // The per-frame residency census and the rebuild payload use the
+        // same capacities. Group arrays change only when membership changes.
+        [[nodiscard]] u64 GetCanonicalArrayBytes() const
+        {
+            return m_GroupMemberBytes + m_Records.GetAllocatedSize() + m_Groups.GetAllocatedSize();
+        }
+
         [[nodiscard]] const TArray<FoliageSpatialGroup>& GetGroups() const
         {
             return m_Groups;
@@ -539,6 +546,7 @@ namespace OloEngine
         std::unordered_map<FoliageInstanceId, u32> m_ById;                                   // id -> index into m_Records
         std::unordered_map<FoliagePlacementKey, u32, FoliagePlacementKeyHash> m_ByPlacement; // -> index into m_Records
         TArray<FoliageSpatialGroup> m_Groups;
+        u64 m_GroupMemberBytes = 0;
         TArray<FoliageMaterialDesc> m_Materials;
 
         // Row -> id, per physical layer slot.
