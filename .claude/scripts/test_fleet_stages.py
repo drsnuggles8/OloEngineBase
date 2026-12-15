@@ -105,6 +105,21 @@ class GoalTest(unittest.TestCase):
         self.assertNotIn(st.LOOP_DOC, older)
         self.assertNotIn(st.LOOP_DOC, st.loop_doc_for(goal, None, "C:/x/task-loop.md"))
 
+    def test_fixing_stages_review_their_own_fix_diff_before_the_push(self):
+        # The owner's 2026-12-15 addition: 53-80 % of confirming-review findings sat in the
+        # previous fix round's own code, so C and D review their fix diff, themselves and by
+        # another model, before they push, and record it.
+        for stage in ("C", "D"):
+            text = st.goal_text(self.goals, stage, "claude", "s", "x")
+            self.assertIn("reviewed before the push (task-loop 5c", text, stage)
+            self.assertIn("another model or provider", text, stage)
+            self.assertIn("`fleet.py ledger s --fix-review`", text, stage)
+        self.assertIn("the head at session start to HEAD", self.goals["D"])
+        self.assertIn("categories CodeRabbit raised", self.goals["D"])
+        loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
+        self.assertIn("**Review the fix diff before the push.**", loop)
+        self.assertIn("--fix-review", loop)
+
     def test_stage_d_without_an_event_is_refused(self):
         with self.assertRaises(ValueError):
             st.goal_text(self.goals, "D", "claude", "s")
@@ -521,6 +536,15 @@ class LedgerTest(unittest.TestCase):
         self.assertIn("+3.5 pt wk", rows[1])
         self.assertIn("running", rows[2])
         self.assertEqual(st.review_density(12, 4000), "3.0")
+        ledger = {}
+        st.add_fix_review(ledger, "s", "0123456789abcdef", " self: 1, neon: 2, fixed: 3 ", "2026-12-15T10:00:00+01:00")
+        st.add_fix_review(ledger, "s", "fedcba9876543210", "self: 0, neon: 0, fixed: 0", "2026-12-15T11:00:00+01:00")
+        self.assertEqual(st.fix_review_rows(ledger["fix_reviews"]["s"]),
+                         ["fix review 0123456789ab (2026-12-15T10:00:00+01:00): self: 1, neon: 2, fixed: 3",
+                          "fix review fedcba987654 (2026-12-15T11:00:00+01:00): self: 0, neon: 0, fixed: 0"])
+        with self.assertRaises(ValueError):
+            st.add_fix_review(ledger, "s", "abc", "  ", "now")
+        self.assertEqual(len(ledger["fix_reviews"]["s"]), 2)
         self.assertEqual(st.review_density(1, 0), "?")
 
 

@@ -72,12 +72,13 @@ The staged loop (#2048, docs/process/task-loop.md; goals in docs/process/stage-g
   watch [--interval S] [--once]      dispatch --apply in a loop: the script that waits for events
   usage [--json] [--refresh]         Claude, Codex and Antigravity meters in one table (usage.json)
   ledger [<slug>] [--rate WHO=N ...] per stage: model, effort, wall hours, tokens, quota moved;
-                                     per PR: CodeRabbit rounds, threads per 1k changed lines
+         [--fix-review TEXT]         per PR: CodeRabbit rounds, threads per 1k changed lines;
+                                     --fix-review records a fix session's pre-push review (5c)
   state <slug> [--set KEY=VALUE ...] print and check STATE.md's header, or update it
 
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
 shared by every worktree of the repository.
-  ledger.json    holds, launches, the GPU claim, messages and CI re-runs (written by hold /
+  ledger.json    holds, launches, the GPU claim, messages, CI re-runs and fix reviews (written by hold /
                  release / launch / resume / pause / note / gpu / a saving status, under
                  ledger.lock so two worktrees writing at once do not lose a write). Every key a
                  newer fleet.py added is optional: an older ledger loads unchanged
@@ -3096,6 +3097,23 @@ def pr_size(repo: str, number: int) -> int:
 
 def cmd_ledger(args, base: str, repo: str) -> int:
     fdir = fleet_dir(base)
+    if (args.rate or args.fix_review is not None) and not args.slug:
+        print("refused: --rate and --fix-review record for one worktree: name its slug", file=sys.stderr)
+        return 1
+    if args.fix_review is not None:
+        tree = worktree_for(base, args.slug)
+        if not tree:
+            print(f"refused: no worktree for {args.slug}", file=sys.stderr)
+            return 1
+        head = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
+        with ledger_lock(fdir):
+            ledger = load_ledger(fdir)
+            try:
+                st.add_fix_review(ledger, args.slug, head, args.fix_review, datetime.now().astimezone().isoformat())
+            except ValueError as err:
+                print(f"refused: {err}", file=sys.stderr)
+                return 1
+            save_ledger(fdir, ledger)
     if args.rate:
         with ledger_lock(fdir):
             ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
@@ -3112,7 +3130,7 @@ def cmd_ledger(args, base: str, repo: str) -> int:
         state = read_state(tree.path) if tree else None
         pr = (state or {}).get("pr")
         print(f"{slug}" + (f"  PR #{pr}" if pr else ""))
-        for row in st.stage_rows(runs):
+        for row in st.stage_rows(runs) + st.fix_review_rows(ledger.get("fix_reviews", {}).get(slug, [])):
             print("  " + row)
         if pr and repo:
             try:
@@ -3223,6 +3241,8 @@ def main() -> int:
     p = sub.add_parser("ledger", help="per-PR ledger: each stage's model, effort, hours, tokens and quota; CodeRabbit rounds")
     p.add_argument("slug", nargs="?")
     p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
+    p.add_argument("--fix-review", metavar="TEXT", help="record the pre-push review of a fix diff at the "
+                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, gemini-4-neon-high: 2, fixed: 3\"")
     p = sub.add_parser("state", help="print and check a worktree's STATE.md header; --set k=v updates it (head=HEAD resolves)")
     p.add_argument("slug")
     p.add_argument("--set", nargs="+", metavar="KEY=VALUE")

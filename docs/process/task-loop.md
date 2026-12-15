@@ -34,8 +34,8 @@ every few minutes, and that starts the next session when its event happens.
 |---|---|---|---|
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
 | **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only | its answer, the findings file, is in `FINDINGS.md` |
-| **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, pushed, PR open with the full body |
-| **D** one event | `STATE.md` + the event in its goal | short; any provider (agy's Opus pool fits) | the event handled and pushed, own commits re-reviewed, PR body current |
+| **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
+| **D** one event | `STATE.md` + the event in its goal | short; any provider (agy's Opus pool fits) | the event handled; its fix diff reviewed by itself and another model before the push (5c); pushed; PR body current |
 
 Which rules each stage runs:
 
@@ -47,11 +47,11 @@ Which rules each stage runs:
 | 1a bugs found on the way | A, C and D: a bug found while fixing is fixed there |
 | 2 build, 2a matrix, 2b live editor | A; C and D re-run what their changes touch |
 | 2c GPU claim | the stage that needs the box queues the claim without `--wait`, writes `holds: gpu` and stops; the dispatcher starts a D session when the ledger grants it |
-| 3 `/code-review` + spec-reviewer | B (another provider runs the same review against [REVIEW.md](../../REVIEW.md) and the spec); C folds the findings in; D reviews its own new commits (Phase 6 item 4) |
+| 3 `/code-review` + spec-reviewer | B (another provider runs the same review against [REVIEW.md](../../REVIEW.md) and the spec); C folds the findings in; C and D review their own fix diff before the push, themselves and by another model (5c), which is Phase 6 item 4 for their commits |
 | 4 commit, push, PR body | C; the staging and commit rules bind every committing stage |
 | 5a complete picture | the dispatcher: a red-CI round starts only once every check is terminal |
 | 5b classify failures | D (red CI); infrastructure re-runs stay with `fleet.py ci rerun-infra`, and an all-cancelled picture is reported, not given a D |
-| 5c batch, push once | D: one push per round |
+| 5c batch, push once | C and D: one push per round, after the review of the fix diff (5c) |
 | 5d CI mechanics, conflicts | D (conflict); the `ci-full-checks` label goes on in C |
 | 5e review threads | D (CodeRabbit round) |
 | 6 exit gate | items 1–3 are the dispatcher's and `fleet.py status`'s; items 4–7 are C's and every D's. When items 1–3 hold, no other event is pending and `STATE.md` holds for no GPU claim, the dispatcher starts a closing D (`gate` event) that confirms 4–7 and sets `next: done` |
@@ -563,6 +563,22 @@ diagnosis.
 ### 5c. Batch, then push once
 
 All real failures across all jobs plus all review findings, fixed together, pushed once.
+
+**Review the fix diff before the push.** A session that fixes findings, review threads or CI (stage
+C, every D, and a whole-loop session answering CodeRabbit) reviews only its own diff,
+`<head at session start>..HEAD`, before it pushes:
+
+1. Itself, against [REVIEW.md](../../REVIEW.md) and the categories CodeRabbit raised on this PR.
+2. Then one read-only review of that diff by **another model or provider** than the one that wrote
+   the fix, with the diff and the findings it answers as the prompt: from Claude, `codex exec -s
+   read-only` or `agy --mode plan --model gemini-4-neon-high`; from Codex or agy, Claude in plan
+   mode or agy's Opus.
+
+Fix what is valid, re-run the tests the fixes touch, then push. Record the result in `STATE.md`
+(the findings and what became of each) and in the ledger:
+`fleet.py ledger <slug> --fix-review "self: <n>, <model>: <n>, fixed: <n>"`. On 2026-12-15, 53–80 %
+of the findings in confirming CodeRabbit reviews sat in the previous fix round's own code (#2037,
+#2050, #2032, #2009, #2025), and each extra CodeRabbit round costs an hour.
 
 ### 5d. CI mechanics
 

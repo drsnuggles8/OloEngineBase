@@ -702,6 +702,21 @@ def quota_delta(before: dict | None, after: dict | None, meter: str | None) -> s
     return f"{after[meter] - before[meter]:+.1f} pt wk"
 
 
+def add_fix_review(ledger: dict, slug: str, head: str, text: str, at: str) -> dict:
+    """Record a fix session's pre-push review of its own diff (task-loop 5c) in the ledger's
+    `fix_reviews`, one entry per push: what the session and the other model found and fixed.
+    The text is the session's own summary; empty text is refused."""
+    if not text.strip():
+        raise ValueError("--fix-review needs the result, e.g. \"self: 1, gemini-4-neon-high: 2, fixed: 3\"")
+    entry = {"at": at, "head": head[:12], "text": text.strip()}
+    ledger.setdefault("fix_reviews", {}).setdefault(slug, []).append(entry)
+    return entry
+
+
+def fix_review_rows(entries: list[dict]) -> list[str]:
+    return [f"fix review {e.get('head', '?')} ({e.get('at', '?')}): {e.get('text', '')}" for e in entries]
+
+
 def review_density(threads: int, changed_lines: int) -> str:
     if not changed_lines:
         return "?"
