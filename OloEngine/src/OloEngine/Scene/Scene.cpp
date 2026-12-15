@@ -4751,6 +4751,20 @@ namespace OloEngine
         for (auto& [id, position] : m_EditorSnowPrevPositions)
             position += shift;
 
+        // Shift inline InstancedMeshComponent placements in place (issue #2039).
+        // Asset-backed placements remain unshifted world-space data in their
+        // shared InstancePlacementAsset and pick up `-m_WorldOrigin` when
+        // ResolveInstancedBatch merges them into `_MergedCache`.
+        const glm::vec4 instancedShift(shift, 0.0f);
+        for (auto [entity, imc] : m_Registry.view<InstancedMeshComponent>().each())
+        {
+            for (InstanceData& inst : imc.Instances)
+            {
+                inst.Transform[3] += instancedShift;
+                inst.PrevTransform[3] += instancedShift;
+            }
+        }
+
         // 2. Shift 3D physics (Jolt) bodies, terrain, and character controllers.
         //    Every body moves by the same `shift` as the ECS world, preserving
         //    velocities/rotations and keeping joints/contacts geometrically
@@ -4815,11 +4829,135 @@ namespace OloEngine
         //    invariant: stored coords gained `shift`, so the origin's absolute
         //    coordinate drops by `shift`.
         m_WorldOrigin -= shift;
+        Renderer3D::ShiftOriginPoseHistory(GetGPUSceneOwnerToken(), shift);
         if (const auto* module = GameModuleHost::GetActive())
             module->RebaseWorld(*this, shift);
 
         OLO_CORE_TRACE("Scene: rebased origin by ({0}, {1}, {2}); world origin now ({3}, {4}, {5})",
                        shift.x, shift.y, shift.z, m_WorldOrigin.x, m_WorldOrigin.y, m_WorldOrigin.z);
+    }
+
+    std::span<const InstanceData> Scene::ResolveInstancedBatch(
+        InstancedMeshComponent& imc,
+        bool* outStableInputsChanged,
+        sizet* outInlineCount) const
+    {
+        auto& cache = imc._MergedCache;
+        const InstanceData* inlineDataPtr = imc.Instances.GetData();
+        bool stableInputsChanged = cache.InlineSize != imc.Instances.Num() ||
+                                   cache.InlineDataPtr != inlineDataPtr;
+        if (stableInputsChanged)
+        {
+            (void)InstancedMeshComponent::EnsureStableIDs(std::span{ imc.Instances.GetData(), static_cast<sizet>(imc.Instances.Num()) });
+            inlineDataPtr = imc.Instances.GetData();
+        }
+
+        std::span<const InstanceData> assetInstances;
+        if (imc.PlacementAssetHandle != 0)
+        {
+            if (auto placement = AssetManager::GetAsset<InstancePlacementAsset>(imc.PlacementAssetHandle))
+            {
+                auto& placementInstances = placement->GetInstances();
+                const bool assetInputChanged =
+                    cache.PlacementHandle != imc.PlacementAssetHandle ||
+                    cache.AssetSize != placementInstances.size() ||
+                    cache.AssetDataPtr != placementInstances.data();
+                if (assetInputChanged)
+                {
+                    (void)InstancedMeshComponent::EnsureStableIDs(placementInstances);
+                    stableInputsChanged = true;
+                }
+                assetInstances = placementInstances;
+            }
+        }
+
+        const sizet inlineCount = imc.Instances.Num();
+        const sizet assetCount = assetInstances.size();
+        if (outStableInputsChanged)
+            *outStableInputsChanged = stableInputsChanged;
+        if (outInlineCount)
+            *outInlineCount = inlineCount;
+
+        const bool overflows = assetCount > static_cast<sizet>(std::numeric_limits<i32>::max()) - inlineCount;
+        if (overflows)
+        {
+            OLO_CORE_ERROR("Instance merge exceeds native array capacity");
+        }
+        if (overflows || inlineCount + assetCount == 0)
+        {
+            return {};
+        }
+
+        if (assetCount == 0)
+        {
+            // Inline-only fast path — the InstancedMeshComponent's
+            // own `Instances` vector is already the contiguous buffer
+            // the submission needs. No copy and no cache involvement.
+            if (cache.InlineSize != inlineCount || cache.InlineDataPtr != inlineDataPtr ||
+                cache.PlacementHandle != imc.PlacementAssetHandle || cache.AssetSize != 0)
+            {
+                // The instance set changed, so any lightmap regions
+                // written into it belong to a different set (issue
+                // #867). Zero the stamp so the fill below re-runs.
+                cache.LightmapResolveGeneration = 0;
+            }
+            cache.InlineSize = inlineCount;
+            cache.InlineDataPtr = inlineDataPtr;
+            cache.PlacementHandle = imc.PlacementAssetHandle;
+            cache.AssetSize = 0;
+            // The placement's own pointer, not null: an empty placement
+            // list that still owns storage has a non-null data(), and a
+            // null here made `assetInputChanged` above true on every
+            // frame for it.
+            cache.AssetDataPtr = assetInstances.data();
+            cache.WorldOrigin = m_WorldOrigin;
+            return { imc.Instances.GetData(), inlineCount };
+        }
+
+        const InstanceData* currentAssetDataPtr = assetInstances.data();
+        const bool cacheValid = !stableInputsChanged &&
+                                cache.InlineSize == inlineCount &&
+                                cache.InlineDataPtr == inlineDataPtr &&
+                                cache.PlacementHandle == imc.PlacementAssetHandle &&
+                                cache.AssetSize == assetCount &&
+                                cache.AssetDataPtr == currentAssetDataPtr &&
+                                Math::BitwiseEqual(cache.WorldOrigin, m_WorldOrigin) &&
+                                static_cast<sizet>(cache.Data.Num()) == (inlineCount + assetCount);
+        if (!cacheValid)
+        {
+            // A rebuilt merge re-copies from the source lists, which
+            // never carried the regions this path writes into
+            // cache.Data — so the fill below has to run again
+            // (issue #867).
+            cache.LightmapResolveGeneration = 0;
+            cache.Data.Reset();
+            cache.Data.Reserve(static_cast<i32>(inlineCount + assetCount));
+            cache.Data.Append(imc.Instances);
+            cache.Data.Append(assetInstances.data(), static_cast<i32>(assetInstances.size()));
+            // Asset-backed placements remain unshifted world-space data in the
+            // shared InstancePlacementAsset so multiple scenes can share it.
+            // Translate only the asset slice into this scene's rebased frame
+            // (`rebased = absolute - m_WorldOrigin`); inline placements were
+            // already shifted in place by RebaseOrigin (issue #2039).
+            if (glm::dot(m_WorldOrigin, m_WorldOrigin) > 0.0f)
+            {
+                const glm::vec4 originOffset(m_WorldOrigin, 0.0f);
+                const sizet totalCount = inlineCount + assetCount;
+                for (sizet k = inlineCount; k < totalCount; ++k)
+                {
+                    auto& inst = cache.Data[static_cast<i32>(k)];
+                    inst.Transform[3] -= originOffset;
+                    inst.PrevTransform[3] -= originOffset;
+                }
+            }
+            cache.InlineSize = inlineCount;
+            cache.InlineDataPtr = inlineDataPtr;
+            cache.PlacementHandle = imc.PlacementAssetHandle;
+            cache.AssetSize = assetCount;
+            cache.AssetDataPtr = currentAssetDataPtr;
+            cache.WorldOrigin = m_WorldOrigin;
+        }
+        return { cache.Data.GetData(), static_cast<sizet>(cache.Data.Num()) };
     }
 
     FluidWorld& Scene::GetFluidWorld()
@@ -18119,111 +18257,22 @@ namespace OloEngine
                     continue;
 
                 // Combine inline + asset-backed placements into one contiguous
-                // buffer. The merge result is cached on the component itself
-                // (`imc._MergedCache`) and reused frame-to-frame as long as
-                // the inline size, asset handle, and asset's instance count /
-                // data pointer all match the cached fingerprint — saves the
-                // 256 B / instance memcpy for steady-state scatter scenes.
+                // buffer (`imc._MergedCache`).
                 auto& cache = imc._MergedCache;
-                const InstanceData* inlineDataPtr = imc.Instances.GetData();
-                bool stableInputsChanged = cache.InlineSize != imc.Instances.Num() ||
-                                           cache.InlineDataPtr != inlineDataPtr;
-                if (stableInputsChanged)
-                {
-                    (void)InstancedMeshComponent::EnsureStableIDs(std::span{ imc.Instances.GetData(), static_cast<sizet>(imc.Instances.Num()) });
-                    inlineDataPtr = imc.Instances.GetData();
-                }
-
-                std::span<const InstanceData> assetInstances;
-                if (imc.PlacementAssetHandle != 0)
-                {
-                    if (auto placement = AssetManager::GetAsset<InstancePlacementAsset>(imc.PlacementAssetHandle))
-                    {
-                        auto& placementInstances = placement->GetInstances();
-                        const bool assetInputChanged =
-                            cache.PlacementHandle != imc.PlacementAssetHandle ||
-                            cache.AssetSize != placementInstances.size() ||
-                            cache.AssetDataPtr != placementInstances.data();
-                        if (assetInputChanged)
-                        {
-                            (void)InstancedMeshComponent::EnsureStableIDs(placementInstances);
-                            stableInputsChanged = true;
-                        }
-                        assetInstances = placementInstances;
-                    }
-                }
-
-                const sizet inlineCount = imc.Instances.Num();
-                const sizet assetCount = assetInstances.size();
-                if (assetCount > static_cast<sizet>(std::numeric_limits<i32>::max()) - inlineCount)
-                {
-                    OLO_CORE_ERROR("Instance merge exceeds native array capacity");
-                    continue;
-                }
-                if (inlineCount + assetCount == 0)
+                bool stableInputsChanged = false;
+                sizet inlineCount = 0;
+                const std::span<const InstanceData> resolved =
+                    ResolveInstancedBatch(imc, &stableInputsChanged, &inlineCount);
+                if (resolved.empty())
                 {
                     if (crowd && m_Registry.all_of<MeshComponent, SkeletonComponent, AnimationStateComponent>(entity))
                         crowdOwners.insert(entity);
                     continue;
                 }
 
-                const InstanceData* instData = nullptr;
-                sizet totalCount = 0;
-                if (assetCount == 0)
-                {
-                    // Inline-only fast path — the InstancedMeshComponent's
-                    // own `Instances` vector is already the contiguous buffer
-                    // the submission needs. No copy and no cache involvement.
-                    instData = imc.Instances.GetData();
-                    totalCount = inlineCount;
-                    if (cache.InlineSize != inlineCount || cache.InlineDataPtr != inlineDataPtr ||
-                        cache.PlacementHandle != imc.PlacementAssetHandle || cache.AssetSize != 0)
-                    {
-                        // The instance set changed, so any lightmap regions
-                        // written into it belong to a different set (issue
-                        // #867). Zero the stamp so the fill below re-runs.
-                        cache.LightmapResolveGeneration = 0;
-                    }
-                    cache.InlineSize = inlineCount;
-                    cache.InlineDataPtr = inlineDataPtr;
-                    cache.PlacementHandle = imc.PlacementAssetHandle;
-                    cache.AssetSize = 0;
-                    // The placement's own pointer, not null: an empty placement
-                    // list that still owns storage has a non-null data(), and a
-                    // null here made `assetInputChanged` above true on every
-                    // frame for it.
-                    cache.AssetDataPtr = assetInstances.data();
-                }
-                else
-                {
-                    const InstanceData* currentAssetDataPtr = assetInstances.data();
-                    const bool cacheValid = !stableInputsChanged &&
-                                            cache.InlineSize == inlineCount &&
-                                            cache.InlineDataPtr == inlineDataPtr &&
-                                            cache.PlacementHandle == imc.PlacementAssetHandle &&
-                                            cache.AssetSize == assetCount &&
-                                            cache.AssetDataPtr == currentAssetDataPtr &&
-                                            static_cast<sizet>(cache.Data.Num()) == (inlineCount + assetCount);
-                    if (!cacheValid)
-                    {
-                        // A rebuilt merge re-copies from the source lists, which
-                        // never carried the regions this path writes into
-                        // cache.Data — so the fill below has to run again
-                        // (issue #867).
-                        cache.LightmapResolveGeneration = 0;
-                        cache.Data.Reset();
-                        cache.Data.Reserve(static_cast<i32>(inlineCount + assetCount));
-                        cache.Data.Append(imc.Instances);
-                        cache.Data.Append(assetInstances.data(), static_cast<i32>(assetInstances.size()));
-                        cache.InlineSize = inlineCount;
-                        cache.InlineDataPtr = inlineDataPtr;
-                        cache.PlacementHandle = imc.PlacementAssetHandle;
-                        cache.AssetSize = assetCount;
-                        cache.AssetDataPtr = currentAssetDataPtr;
-                    }
-                    instData = cache.Data.GetData();
-                    totalCount = static_cast<sizet>(cache.Data.Num());
-                }
+                const InstanceData* instData = resolved.data();
+                const sizet totalCount = resolved.size();
+                const sizet assetCount = totalCount - inlineCount;
 
                 // An instance colour tints the base colour with its rgb; its
                 // alpha is not applied (issue #1691, InstanceData.h). Say so

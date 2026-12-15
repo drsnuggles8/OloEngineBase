@@ -86,6 +86,8 @@ namespace OloEngine
     struct MeshComponent;
     struct LODGroupComponent;
     struct SkeletonComponent;
+    struct InstancedMeshComponent;
+    struct InstanceData;
     class DialogueSystem;
     class SubtitleSystem;
     class GameplayEventBus;
@@ -1123,6 +1125,14 @@ namespace OloEngine
         // UpdateStreaming on the game thread with physics idle, so it never races
         // the parallel/worker-dispatched gameplay systems.
         glm::vec3 MaybeRebaseOrigin(const glm::vec3& referenceWorldPos);
+
+        // Combine inline and asset-backed placements of an InstancedMeshComponent
+        // into one contiguous buffer (cached on `imc._MergedCache`), ready for
+        // submission to DrawMeshInstanced / CrowdRenderer / GPUScene.
+        [[nodiscard]] std::span<const InstanceData> ResolveInstancedBatch(
+            InstancedMeshComponent& imc,
+            bool* outStableInputsChanged = nullptr,
+            sizet* outInlineCount = nullptr) const;
 
         DialogueVariables& GetDialogueVariables()
         {

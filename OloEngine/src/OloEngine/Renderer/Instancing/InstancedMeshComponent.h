@@ -127,9 +127,10 @@ namespace OloEngine
         // instances). Internal — do not write from user code; not serialized.
         //
         // Invalidation fingerprint covers: inline `Instances.size()` and data
-        // pointer, `PlacementAssetHandle`, the asset's instance count, and the asset's
-        // instance data pointer (catches hot-reload that swaps the backing
-        // storage even when size is unchanged). In-place edits to
+        // pointer, `PlacementAssetHandle`, the asset's instance count and data
+        // pointer (catches hot-reload that swaps the backing storage even when
+        // size is unchanged), and the scene's accumulated `WorldOrigin` offset
+        // applied to asset-backed instances (issue #2039). In-place edits to
         // `Instances[i]` that keep size + pointer stable are NOT detected —
         // call `InvalidateMergedCache()` explicitly when scripting mutates
         // contents without changing size.
@@ -141,6 +142,12 @@ namespace OloEngine
             AssetHandle PlacementHandle = 0;
             sizet AssetSize = 0;
             const InstanceData* AssetDataPtr = nullptr;
+            // Accumulated Scene::m_WorldOrigin applied to asset-backed
+            // instances when `Data` was built (issue #2039). A rebase changes
+            // the scene's origin, invalidating the cache so asset-backed
+            // placements re-merge at the new offset and shifted inline
+            // placements are copied fresh.
+            glm::vec3 WorldOrigin{ 0.0f };
             // SceneLightmapRuntime resolve generation whose regions are already
             // written into the instance buffer (issue #867). Zero means "never
             // applied", which is also what a rebuilt cache resets to. Filling N

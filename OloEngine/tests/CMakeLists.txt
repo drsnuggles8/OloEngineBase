@@ -687,6 +687,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/FacadeReadbackParityTest.cpp
 		Rendering/PropertyTests/CameraRelativeVisualEvidenceTest.cpp
 		Rendering/PropertyTests/WorldOriginRebaseVisualEvidenceTest.cpp
+		Rendering/PropertyTests/InstancedRebaseVisualEvidenceTest.cpp
 		Rendering/PropertyTests/Renderer2DCameraRelativeVisualEvidenceTest.cpp
 		Rendering/PropertyTests/PlanarReflectionVisualEvidenceTest.cpp
 		Rendering/PropertyTests/HZBGeneratorResizeTest.cpp
@@ -1882,6 +1883,7 @@ add_executable(OloEngine-Tests
 		Functional/AnimationPhysics/EntityAddedAtRuntimeTest.cpp
 		Functional/Scene/PhysicsRestartIsCleanTest.cpp
 		Functional/Scene/WorldOriginRebasePhysicsTest.cpp
+		Functional/Scene/WorldOriginRebaseInstancedTest.cpp
 		Functional/Scene/MultipleScenesCoexistTest.cpp
 		Functional/Scene/RuntimeSceneSwitchTest.cpp
 		Functional/Scene/HierarchyChildFollowsPhysicsParentTest.cpp

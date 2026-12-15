@@ -501,6 +501,11 @@ namespace OloEngine
         [[nodiscard]] static u64 GetPhysicalFrameSerial();
         // Physical frame in which the primary view last discarded object motion history.
         [[nodiscard]] static u64 GetLastPoseHistoryResetFrame();
+        // Translate the renderer's per-entity, per-instance, GPU-Scene and camera
+        // previous-frame pose histories by `shift` when `sceneOwnerToken` owns the
+        // live GPU Scene, so the frame after Scene::RebaseOrigin carries no
+        // shift-sized velocity (issue #2039).
+        static void ShiftOriginPoseHistory(u64 sceneOwnerToken, const glm::vec3& shift);
         // Between BeginScene and EndScene: whether the view being rendered is
         // its physical frame's primary view. A pass or a scene traversal asks
         // this before it advances anything the world owns.

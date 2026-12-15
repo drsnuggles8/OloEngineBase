@@ -22,6 +22,7 @@
     "AllPaths/FrameWorkerReplay": 3,
     "AllPaths/HullFoamEvidenceTest": 586,
     "AllPaths/InstanceColourEvidence": 3,
+    "AllPaths/InstancedRebaseVisualEvidence": 5,
     "AllPaths/MultiViewRendering": 292,
     "AllPaths/ParentedLocalLightEvidence": 28,
     "AllPaths/PipelineDeclarationNewContent": 6,
