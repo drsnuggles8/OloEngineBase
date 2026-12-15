@@ -560,7 +560,7 @@ def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
 from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
-    TIMING_START_HOUR, active_window, builds_ahead, describe_builds, empty_gpu, expire, gpu_ack, gpu_claim,
+    TIMING_START_HOUR, active_window, builds_ahead, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_claim,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
     next_timing_start, open_window, owner, parse_time, promote, server_run_message, timing_allowed,
 )
@@ -681,8 +681,7 @@ def norm(path: str) -> str:
 def activity_marker(tree: ws.Worktree) -> str:
     """Changes whenever the worker commits or touches a changed file."""
     newest = 0
-    for line in tree.wip_files:
-        name = line[3:].strip().strip('"').split(" -> ")[-1]
+    for name in tree.wip_paths:
         try:
             newest = max(newest, int((Path(tree.path) / name).stat().st_mtime))
         except OSError:
@@ -1663,11 +1662,7 @@ def worktree_for(base: str, slug: str) -> ws.Worktree | None:
 def quick_activity(path: str) -> str:
     """activity_marker for one worktree without the GitHub half of classify()."""
     tree = ws.Worktree(path=path, head=ws.run(["git", "-C", path, "rev-parse", "HEAD"]).stdout.strip(), branch=None)
-    porcelain = ws.run(["git", "-C", path, "status", "--porcelain", "--untracked-files=all"]).stdout
-    for line in porcelain.splitlines():
-        name = line[3:].strip().strip('"').split(" -> ")[-1]
-        if not any(pat.search(name) for pat in ws.DISPOSABLE):
-            tree.wip_files.append(line)
+    ws.add_porcelain(tree)  # the same entries and predicate as classify(), so the two markers agree
     return activity_marker(tree)
 
 
@@ -2536,13 +2531,30 @@ def gather_usage(fdir: Path, max_age: int = USAGE_MAX_AGE, refresh: bool = False
     return meters
 
 
+def state_snapshot(worktree: str) -> tuple[dict | None, float | None, str | None]:
+    """STATE.md's header, mtime and stamp (st.state_stamp) from one read, (None, None, None) when
+    the worktree has none. The bytes and the mtime come from the same open handle, and a write
+    during the read (the mtime or size moved) reads again, so a header from one write is never
+    paired with another write's stamp: that pairing could close a live round on a stale `done`."""
+    path = Path(worktree) / st.STATE_FILE
+    for _ in range(5):
+        try:
+            with open(path, "rb") as handle:
+                before = os.fstat(handle.fileno())
+                data = handle.read()
+                after = os.fstat(handle.fileno())
+        except FileNotFoundError:
+            return None, None, None
+        if (before.st_mtime_ns, before.st_size) == (after.st_mtime_ns, after.st_size) and len(data) == after.st_size:
+            return (st.parse_state(data.decode("utf-8", errors="replace")), after.st_mtime_ns / 1e9,
+                    st.state_stamp(data, after.st_mtime_ns))
+        time.sleep(0.05)
+    raise RuntimeError(f"{path} kept changing while it was read")
+
+
 def state_stamp(worktree: str) -> str | None:
     """STATE.md's stamp (st.state_stamp) in this worktree, None when it has none."""
-    path = Path(worktree) / st.STATE_FILE
-    try:
-        return st.state_stamp(path.read_bytes(), path.stat().st_mtime_ns)
-    except FileNotFoundError:
-        return None
+    return state_snapshot(worktree)[2]
 
 
 def weekly_snapshot(meters: list[st.Meter]) -> dict:
@@ -2562,12 +2574,15 @@ def run_alive(run: dict, live: list[dict], worktree: str | None = None) -> bool:
             return True
         if not mine:
             return False
-        path = Path(worktree) / st.STATE_FILE if worktree else None
-        if not (path and path.is_file()):
+        if not worktree:
             return True
-        state = st.parse_state(path.read_text(encoding="utf-8", errors="replace")) or {}
-        handed_over = (st.handed_over(run, state, path.stat().st_mtime, state_stamp(worktree))
-                       and state.get("status") in ("done", "blocked"))
+        try:
+            state, mtime, stamp = state_snapshot(worktree)
+        except RuntimeError:
+            return True  # still being written: decide on the next pass
+        if state is None:
+            return True
+        handed_over = st.handed_over(run, state, mtime, stamp) and state.get("status") in ("done", "blocked")
         return not handed_over
     return bool(run.get("pid")) and process_alive(run["pid"], run.get("pid_start"))
 
@@ -2593,8 +2608,11 @@ def stage_tokens(run: dict, worktree: str) -> str | None:
     return None
 
 
-def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths: dict[str, str]) -> list[str]:
-    """Close every stage run that is no longer alive: its end time, the meters after it, its tokens."""
+def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths: dict[str, str],
+                  publish: bool = True) -> list[str]:
+    """Close every stage run that is no longer alive: its end time, the meters after it, its tokens.
+    With `publish` false (a `dispatch` preview, run on a copy of the ledger) it copies no
+    FINDINGS.md: a preview changes no file."""
     lines = []
     for slug, runs in ledger.get("stages", {}).items():
         for run in runs:
@@ -2603,7 +2621,8 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             run["ended"] = now_iso()
             found = Path(st.run_findings(run["log"])) if run.get("stage") == "B" and run.get("log") else None
             if found and slug in paths and found.is_file() and found.stat().st_size:
-                shutil.copyfile(found, Path(paths[slug]) / st.FINDINGS_FILE)  # B is read-only: hand its answer over
+                if publish:
+                    shutil.copyfile(found, Path(paths[slug]) / st.FINDINGS_FILE)  # B is read-only: hand its answer over
                 lines.append(f"findings {slug}: {found.name} -> {st.FINDINGS_FILE}")
             run["usage_after"] = weekly_snapshot(meters)
             run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
@@ -2640,15 +2659,20 @@ def handover_worker(worktree: str) -> tuple[str, str, str | None] | None:
     return st.handover_worker(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else None
 
 
+def a_stage_provider(runs: list[dict], worktree: str = "") -> str:
+    """Who ran (or runs) stage A: the recorded A run's provider, else HANDOVER.md's line, else Claude."""
+    worker = handover_worker(worktree) if worktree else None
+    return next((r["provider"] for r in reversed(runs) if r["stage"] == "A"), worker[0] if worker else "claude")
+
+
 def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
                    worktree: str = "", b_provider: str | None = None) -> str | None:
-    """The provider a stage runs on: the caller's choice; for B another provider than A's (by
-    quota and installed CLI); otherwise A's provider: the recorded A run's, else HANDOVER.md's line,
-    else Claude."""
+    """The provider a stage runs on: the caller's choice, except A's own provider for B; for B
+    another provider than A's (by quota and installed CLI); otherwise A's provider: the recorded A
+    run's, else HANDOVER.md's line, else Claude."""
+    a_provider = a_stage_provider(runs, worktree)
     if wanted:
-        return wanted
-    worker = handover_worker(worktree) if worktree else None
-    a_provider = next((r["provider"] for r in reversed(runs) if r["stage"] == "A"), worker[0] if worker else "claude")
+        return None if stage == "B" and wanted == a_provider else wanted
     if stage != "B":
         return a_provider
     agy_model = None
@@ -2773,6 +2797,10 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
     if args.stage == "D" and not args.event:
         print("refused: a stage D launch needs --event TEXT (dispatch passes the one it saw)", file=sys.stderr)
         return 1
+    if args.stage == "B" and args.provider and args.provider == a_stage_provider(runs, tree.path):
+        print(f"refused: stage B runs on another provider than stage A's ({args.provider}): task-loop, the stages",
+              file=sys.stderr)
+        return 1
     meters = gather_usage(fdir)
     provider = stage_provider(args.stage, runs, meters, stage_exes(), args.provider, tree.path)
     if not provider:
@@ -2823,14 +2851,20 @@ def newest_open_reply(repo: str, number: int, since: str | None) -> str | None:
         after = info["endCursor"]
 
 
-def findings_ready(worktree: str, runs: list[dict]) -> bool:
-    """FINDINGS.md exists, is not empty and was written after the newest stage B launch."""
-    path = Path(worktree) / st.FINDINGS_FILE
-    b_runs = [r for r in runs if r["stage"] == "B"]
-    if not path.is_file() or path.stat().st_size == 0 or not b_runs:
+def findings_ready(runs: list[dict], head: str | None) -> bool:
+    """The newest stage B run launched for this head (`stage:B:<head>`) has ended and wrote a
+    findings file of its own, which finalize_runs copied to FINDINGS.md. Reading the run's own file
+    ties the findings to the head C will fix: a FINDINGS.md that an older head's review left, or
+    that its late finalisation overwrote, does not count, and a dispatch preview (which copies
+    nothing) sees what an applied pass would."""
+    if not head:
         return False
-    started = datetime.fromisoformat(b_runs[-1]["started"]).timestamp()
-    return path.stat().st_mtime >= started
+    key = f"stage:B:{head[:12]}"
+    run = next((r for r in reversed(runs) if r.get("stage") == "B" and key in (r.get("events") or [])), None)
+    if not run or not run.get("ended") or not run.get("log"):
+        return False
+    path = Path(st.run_findings(run["log"]))
+    return path.is_file() and path.stat().st_size > 0
 
 
 @contextmanager
@@ -2886,14 +2920,16 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         before = json.dumps(ledger, sort_keys=True)
-        log = finalize_runs(ledger, live, meters, paths)
+        # A preview decides on what an applied pass would see, but in memory: no run is closed in
+        # the ledger and no FINDINGS.md is written.
+        log = finalize_runs(ledger, live, meters, paths, publish=apply)
         if apply:  # a claim queued with --not-before is promoted here too, not only by a saving `status`
             now = local_now()
             gpu = ledger.setdefault("gpu", empty_gpu())
             log += expire(gpu, now, process_alive)
             promote(gpu, now)
-        if log or json.dumps(ledger, sort_keys=True) != before:
-            save(fdir / "ledger.json", ledger)
+            if log or json.dumps(ledger, sort_keys=True) != before:
+                save(fdir / "ledger.json", ledger)
     by_name = {m.name: m for m in meters}
     exes = stage_exes()
     decisions = []
@@ -2919,7 +2955,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     """One worktree's decision, and the capacity weight it added by launching a Claude stage."""
     if rec.get("kind") != "feature":
         return None, 0.0
-    state = read_state(rec["path"])
+    state, state_mtime, stamp = state_snapshot(rec["path"])  # one read: header, mtime and stamp agree
     runs = ledger.get("stages", {}).get(slug, [])
     if not state and not runs:
         return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
@@ -2937,23 +2973,21 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                 log.append(f"warning: CodeRabbit replies on #{rec['open_pr']} unknown: {err}")
     busy = (rec.get("session") or {}).get("status") in ("busy", "blocked")
     held = slug in ledger.get("holds", {}) and slug not in cur.get("ready_to_launch", [])
-    grant = next((h.get("since") or h.get("promoted_at") or "held" for h in holders(ledger.get("gpu") or empty_gpu())
-                  if fleet_gpu_owner(h) == slug), None)
     handled = {k for r in runs for k in r.get("events", [])}
-    state_path = Path(rec["path"]) / st.STATE_FILE
-    interrupted = st.interrupted_run(runs, state, state_path.stat().st_mtime if state_path.is_file() else None,
-                                     state_stamp(rec["path"]))
+    gpu = gpu_claim_view(base, ledger.get("gpu") or empty_gpu(), slug, handled, local_now()) \
+        if state and st.holds_gpu_claim(state) else {"gpu_grant": None}
+    interrupted = st.interrupted_run(runs, state, state_mtime, stamp)
     decision = st.decide(slug, state, held=held, live=busy or any(not r.get("ended") for r in runs),
-                         findings_ready=findings_ready(rec["path"], runs), pr=pr, newest_review=newest,
-                         gpu_grant=grant, handled=handled, interrupted=interrupted, newest_reply=reply)
+                         findings_ready=findings_ready(runs, (state or {}).get("head")), pr=pr, newest_review=newest,
+                         handled=handled, interrupted=interrupted, newest_reply=reply, **gpu)
     if decision.action == "advance":
         if apply:
             path = Path(rec["path"]) / st.STATE_FILE
             path.write_text(st.set_state(path.read_text(encoding="utf-8"), {"stage": "B", "status": "done", "next": "C"}),
                             encoding="utf-8", newline="\n")
         state = {**state, "stage": "B", "status": "done", "next": "C"}
-        decision = st.decide(slug, state, held=False, live=False, pr=pr, newest_review=newest, gpu_grant=grant,
-                             handled=handled, newest_reply=reply)
+        decision = st.decide(slug, state, held=False, live=False, pr=pr, newest_review=newest,
+                             handled=handled, newest_reply=reply, **gpu)
     if decision.action != "launch":
         return decision, 0.0
     provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"], b_provider)
@@ -2983,6 +3017,38 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
 
 def fleet_gpu_owner(entry: dict) -> str:
     return entry.get("for") or entry.get("slug", "")
+
+
+def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: datetime) -> dict:
+    """This worktree's GPU claim as st.decide takes it (gpu_grant, gpu_claim, gpu_pending,
+    gpu_problem). A held claim is a usable grant only inside its window and, for a timing claim,
+    once every build that started before its promotion has ended: the check `gpu claim --wait`
+    makes, since the build lock holds off only new builds. A queued or reserved claim is pending.
+    A grant whose round already ran (its key handled) is passed through: decide() skips it."""
+    holder = next((h for h in holders(gpu) if fleet_gpu_owner(h) == slug), None)
+    if holder is None:
+        queued = next((e for e in gpu.get("queue", []) if fleet_gpu_owner(e) == slug), None)
+        return {"gpu_grant": None, "gpu_claim": queued["slug"] if queued else None,
+                "gpu_pending": "queued" if queued else None}
+    view = {"gpu_grant": None, "gpu_claim": holder["slug"]}
+    grant = holder.get("since") or holder.get("promoted_at") or "held"
+    if f"gpu:{grant}" in handled:
+        return {**view, "gpu_grant": grant}
+    if is_reserved(holder):
+        return {**view, "gpu_pending": "reserved between runs"}
+    if holder.get("since") and claim_end(holder) <= now:
+        return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` ran out at {claim_end(holder):%H:%M} before a "
+                                       f"round could run its cells: `fleet.py gpu release {holder['slug']}`, then "
+                                       "claim it again for the next window"}
+    if holder.get("kind") == "timing":
+        waits, error = live_holder_waits(base, gpu)
+        if error:
+            return {**view, "gpu_pending": f"held, but running builds are unknown ({error}): not started on a box "
+                                           "that may still be compiling"}
+        ahead = (waits or {}).get(holder["slug"]) or []
+        if ahead:
+            return {**view, "gpu_pending": f"held, waiting for {describe_builds(ahead)}"}
+    return {**view, "gpu_grant": grant}
 
 
 def decision_line(d: st.Decision) -> str:

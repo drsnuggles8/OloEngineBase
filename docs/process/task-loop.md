@@ -54,7 +54,7 @@ Which rules each stage runs:
 | 5c batch, push once | D: one push per round |
 | 5d CI mechanics, conflicts | D (conflict); the `ci-full-checks` label goes on in C |
 | 5e review threads | D (CodeRabbit round) |
-| 6 exit gate | items 1–3 are the dispatcher's and `fleet.py status`'s; items 4–7 are C's and every D's. When items 1–3 hold and no other event is pending, the dispatcher starts a closing D (`gate` event) that confirms 4–7 and sets `next: done` |
+| 6 exit gate | items 1–3 are the dispatcher's and `fleet.py status`'s; items 4–7 are C's and every D's. When items 1–3 hold, no other event is pending and `STATE.md` holds for no GPU claim, the dispatcher starts a closing D (`gate` event) that confirms 4–7 and sets `next: done` |
 | 7 close the loop, lessons | C (repo edits); the last D (memory, report) |
 
 ### `STATE.md`
@@ -113,26 +113,35 @@ for the session it was given in, so a later stage asks again.
 ### Launching and the watcher
 
     python .claude/scripts/fleet.py launch <slug> --stage A        # the orchestrator, under its capacity rule
-    python .claude/scripts/fleet.py dispatch                      # what would start now, per worktree
+    python .claude/scripts/fleet.py dispatch                      # what would start now, per worktree (changes nothing)
     python .claude/scripts/fleet.py watch                         # dispatch --apply every 5 min
     python .claude/scripts/fleet.py ledger <slug>                 # the per-PR ledger
     python .claude/scripts/fleet.py usage                         # the three providers' quota meters
 
-The dispatcher launches B after A, C once `FINDINGS.md` exists, and one D per **new** event: a
-CodeRabbit review on the PR while threads are open, a CodeRabbit answer that leaves its thread open
-(it has the last word on an unresolved thread, after someone else's reply, since the newest round
-told to work the threads started; these replies are not reviews, so the review event never sees
-them), red CI once every
-check is terminal, a merge
-conflict, a GPU claim granted to a worktree whose `STATE.md` holds for it, and, once nothing else
-is pending, the machine half of the Phase 6 gate holding (MERGEABLE, every check `SUCCESS`, no
-open thread): that closing D confirms items 4–7, runs Phase 7 and sets `next: done`, after which
-nothing more starts. Several events at once go
-to one D session (5c: one push). It never launches twice for the same event, into a worktree with a
-live session or a hold, past the Claude capacity cap, or on a provider whose meter is over 90 % of
-its five-hour or 95 % of its weekly quota. Each launch is a row in the ledger (model, effort, wall
-hours, tokens, quota moved), which is how the staged loop's cost is measured against the single
-session's.
+The dispatcher launches B after A (never on A's provider: a hand-run `launch --stage B
+--provider` naming it is refused), C once the B run for the current head has written its findings
+(copied to `FINDINGS.md`), and one D per **new** event:
+
+- a CodeRabbit review on the PR while threads are open;
+- a CodeRabbit answer that leaves its thread open: it has the last word on an unresolved thread,
+  after someone else's reply, since the newest `review` or `reply` round started. A hand-run
+  `--event` round does not move that floor, since its goal may be about something else. These
+  answers are not reviews, so the review event never sees them;
+- red CI, once every check is terminal;
+- a merge conflict;
+- a GPU claim granted to a worktree whose `STATE.md` holds for it, inside the claim's window and,
+  for a timing claim, once the builds that started before its promotion have ended. A claim whose
+  window ran out first is reported for rescheduling;
+- once nothing else is pending and `STATE.md` holds for no GPU claim, the machine half of the
+  Phase 6 gate (MERGEABLE, every check `SUCCESS`, no open thread). That closing D confirms items
+  4–7, runs Phase 7 and sets `next: done`, after which nothing more starts.
+
+Several events at once go to one D session (5c: one push). It never launches twice for the same
+event, into a worktree with a live session or a hold, past the Claude capacity cap, or on a
+provider whose meter is over 90 % of its five-hour or 95 % of its weekly quota. Each launch is a row
+in the ledger (model, effort, wall hours, tokens, quota moved), which is how the staged loop's cost
+is measured against the single session's. `dispatch` without `--apply` changes nothing: it closes
+no run in the ledger and writes no `FINDINGS.md`.
 
 ## How turns end
 

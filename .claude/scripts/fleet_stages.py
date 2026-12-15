@@ -87,7 +87,15 @@ def state_problems(state: dict) -> list[str]:
         problems.append(f"next `{state['next']}` is not one of {', '.join(NEXTS)}")
     if state.get("stage") in ("C", "D") and not state.get("pr") and not pre_pr_gpu_round(state):
         problems.append(f"stage {state['stage']} has no `pr:` number")
+    if state.get("next") == "done" and holds_gpu_claim(state):
+        problems.append("`next: done` while `holds:` names the GPU: its cells are still owed "
+                        "(run them, or write `holds: none` with the reason)")
     return problems
+
+
+def holds_gpu_claim(state: dict) -> bool:
+    """STATE.md says the stage queued a GPU claim and owes the cells it runs (task-loop 2c)."""
+    return "gpu" in (state.get("holds") or "")
 
 
 def pre_pr_gpu_round(state: dict) -> bool:
@@ -313,13 +321,16 @@ def failed_attempt(pr: dict) -> str:
     return max(starts, default="")
 
 
-def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None) -> list[tuple[str, str]]:
-    """A granted GPU claim for a worktree whose STATE.md holds for it. `return_to` is the stage
-    (B or C) a claim queued before the PR interrupted (A queues a claim, task-loop 2c): that session
-    runs the cells, pushes nothing and hands the loop back to it."""
+def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None,
+              claim: str = "<claim>") -> list[tuple[str, str]]:
+    """A granted GPU claim for a worktree whose STATE.md holds for it. `claim` is the claim's own
+    slug, which `gpu release` takes (a side claim `<slug>-check --for <slug>` is not the worktree's
+    slug). `return_to` is the stage (B or C) a claim queued before the PR interrupted (A queues a
+    claim, task-loop 2c): that session runs the cells, pushes nothing and hands the loop back to it."""
     if not (gpu_grant and holds_gpu):
         return []
-    text = "your GPU claim on the owner's PC is granted: run the GPU cells STATE.md owes, then `fleet.py gpu release` at once"
+    text = (f"your GPU claim `{claim}` on the owner's PC is granted: run the GPU cells STATE.md owes, then "
+            f"`fleet.py gpu release {claim}` at once and write `holds: none`")
     if return_to:
         text += (f". No PR exists yet: commit the evidence but do not push, and write STATE.md with `stage: D`, "
                  f"`status: done`, `holds: none`, the new head and `next: {return_to}` (the stage this claim "
@@ -350,7 +361,10 @@ def newest_open_reply(threads: list[dict], bots: set[str], since: str | None) ->
     return newest
 
 
-THREAD_EVENTS = ("review", "reply", "manual")  # rounds told to read the open threads (a person's --event may be)
+# Rounds told to read the open threads. A person's `launch --stage D --event` (a `manual:` key) is
+# not counted: its goal may be about anything, and counting it would move the floor past an answer
+# it never read. The cost of leaving it out is at most one extra D round for an answer it did read.
+THREAD_EVENTS = ("review", "reply")
 
 
 def thread_round_start(runs: list[dict]) -> str | None:
@@ -362,11 +376,12 @@ def thread_round_start(runs: list[dict]) -> str | None:
 
 
 def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str],
-              newest_reply: str | None = None) -> list[tuple[str, str]]:
+              newest_reply: str | None = None, claim: str = "<claim>") -> list[tuple[str, str]]:
     """The not-yet-handled events on a PR, as (key, prose). A red-CI event waits for every check to
     be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round, a CodeRabbit answer
     that leaves its thread open (`newest_open_reply`) and a conflict go at once (a push of review
-    fixes does not wait for running CI)."""
+    fixes does not wait for running CI). The closing gate never comes while STATE.md holds for a
+    GPU claim: the cells it owes come first, through the grant."""
     out: list[tuple[str, str]] = []
     head = (pr.get("head") or "")[:12]
     if pr.get("mergeable") == "CONFLICTING":
@@ -385,8 +400,8 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
         out.append((f"ci:{head}:{failed_attempt(pr)}", f"every check is terminal at {head} and these failed: {', '.join(checks['failed'])}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
-    out += gpu_event(gpu_grant, holds_gpu)
-    if pr.get("gate") and not out:
+    out += gpu_event(gpu_grant, holds_gpu, claim=claim)
+    if pr.get("gate") and not out and not holds_gpu:
         # The happy path: green, MERGEABLE, no open thread. Someone still owes Phase 6 items 4-7
         # (re-review, matrix, bug accounting, design validation) and Phase 7, then `next: done`.
         out.append((f"gate:{head}", f"the machine half of the Phase 6 gate holds at {head} (MERGEABLE, every check "
@@ -397,12 +412,19 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
 
 def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_ready: bool = False,
            pr: dict | None, newest_review: str | None, gpu_grant: str | None, handled: set[str],
-           quota_ok: bool = True, interrupted: str | None = None, newest_reply: str | None = None) -> Decision:
+           quota_ok: bool = True, interrupted: str | None = None, newest_reply: str | None = None,
+           gpu_claim: str | None = None, gpu_pending: str | None = None, gpu_problem: str | None = None) -> Decision:
     """What the dispatcher does for one worktree on the staged loop. Stage A is launched by the
     orchestrator (`launch --stage A`, under its capacity rule); this picks B, C and D. It never
     launches into a worktree with a live stage session, a hold, an unreadable STATE.md or a provider
     over its quota line, and never twice for the same event key. `interrupted` names a stage run
-    that ended without writing its STATE.md (`interrupted_run`): it is reported, not relaunched."""
+    that ended without writing its STATE.md (`interrupted_run`): it is reported, not relaunched.
+
+    GPU: `gpu_grant` is a usable grant of this worktree's claim `gpu_claim`; `gpu_pending` says why
+    a claim it has is not usable yet (queued, or held while earlier builds drain); `gpu_problem` is
+    a claim a person must reschedule (its window ended before its round ran). A claim queued before
+    the PR lets B and C go on (its grant interrupts them, task-loop 2c); after the PR it holds the
+    closing gate off."""
     if live:
         return Decision(slug, "wait", text="a stage session is running")
     if held:
@@ -423,10 +445,13 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
                                              "status working): read its log before relaunching")
     head = state["head"][:12]
     nxt = state["next"]
-    holds_gpu = "gpu" in (state.get("holds") or "")
+    gpu = holds_gpu_claim(state)
+    claim = gpu_claim or slug
+    if gpu and gpu_problem:
+        return Decision(slug, "report", text=gpu_problem)
     if nxt != "done" and (nxt != "D" or not pr):  # a claim queued before the PR: its grant goes first
         # and hands back to B or C; an A that wrote `next: D` before any PR exists goes back to B.
-        early = [e for e in gpu_event(gpu_grant, holds_gpu, nxt if nxt in ("B", "C") else "B") if e[0] not in handled]
+        early = [e for e in gpu_event(gpu_grant, gpu, nxt if nxt in ("B", "C") else "B", claim) if e[0] not in handled]
         if early:
             return _gated(Decision(slug, "launch", "D", [k for k, _ in early], early[0][1]), quota_ok)
     if nxt == "B":
@@ -439,9 +464,12 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         return Decision(slug, "wait", text="done: the Phase 6 gate was met; merging is the owner's")
     if not pr:
         return Decision(slug, "report", text=f"next {nxt} but no open PR for the branch")
-    events = pr_events(pr, newest_review, gpu_grant, holds_gpu, handled, newest_reply)
+    events = pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim)
     if not events:
-        return Decision(slug, "wait", text="no new event")
+        if gpu and not gpu_grant and not gpu_pending:
+            return Decision(slug, "report", text="STATE.md holds for a GPU claim the ledger does not have: queue "
+                                                 "it again (`fleet.py gpu claim`), or write `holds: none` with the reason")
+        return Decision(slug, "wait", text="no new event" + (f"; GPU claim {gpu_pending}" if gpu and gpu_pending else ""))
     return _gated(Decision(slug, "launch", "D", [k for k, _ in events], "; ".join(t for _, t in events)), quota_ok)
 
 

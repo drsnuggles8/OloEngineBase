@@ -62,11 +62,36 @@ DISPOSABLE = (
 )
 
 
-def disposable(porcelain_line: str) -> bool:
-    """A `git status --porcelain` line that lists only disposable output. A rename lists both sides
-    and is disposable only if both are: `notes.md -> STATE.md` is uncommitted work."""
-    names = [n.strip().strip('"') for n in porcelain_line[3:].split(" -> ")]
-    return all(any(p.search(n) for p in DISPOSABLE) for n in names)
+def parse_porcelain_z(out: str) -> list[tuple[str, list[str]]]:
+    """`git status --porcelain -z` output as (display line, paths) per entry, the entry's own path
+    first. In -z mode git writes paths unquoted and NUL-separated, and a rename or copy as
+    `XY <to>\0<from>\0`, so a file name holding " -> " stays one name (the plain format would have
+    to be split on it)."""
+    fields = out.split("\0")
+    entries: list[tuple[str, list[str]]] = []
+    i = 0
+    while i < len(fields):
+        record = fields[i]
+        i += 1
+        if len(record) < 4:
+            continue  # the empty field after the last NUL
+        xy, paths = record[:2], [record[3:]]
+        if ("R" in xy or "C" in xy) and i < len(fields):
+            paths.append(fields[i])
+            i += 1
+        entries.append((f"{xy} {paths[1]} -> {paths[0]}" if len(paths) > 1 else f"{xy} {paths[0]}", paths))
+    return entries
+
+
+def porcelain(path: str) -> list[tuple[str, list[str]]]:
+    """Every changed or untracked entry of one worktree (`parse_porcelain_z`)."""
+    return parse_porcelain_z(run(["git", "-C", path, "status", "--porcelain", "-z", "--untracked-files=all"]).stdout)
+
+
+def disposable(paths: list[str]) -> bool:
+    """An entry (`porcelain`) that lists only disposable output. A rename lists both sides and is
+    disposable only if both are: `notes.md -> STATE.md` is uncommitted work."""
+    return all(any(p.search(n) for p in DISPOSABLE) for n in paths)
 
 
 @dataclass
@@ -79,6 +104,7 @@ class Worktree:
     landed: str = ""  # "ancestor", "merged-pr #N", or ""
     open_pr: int | None = None
     wip_files: list[str] = field(default_factory=list)
+    wip_paths: list[str] = field(default_factory=list)  # each WIP entry's own path, for its mtime
     disposable_files: int = 0
     has_handover: bool = False
     ever_had_pr: bool = False
@@ -144,6 +170,16 @@ def decide_status(tree: Worktree) -> str:
     return "completed"
 
 
+def add_porcelain(tree: Worktree) -> None:
+    """Count the worktree's disposable entries and list the rest as work in progress."""
+    for line, paths in porcelain(tree.path):
+        if disposable(paths):
+            tree.disposable_files += 1
+        else:
+            tree.wip_files.append(line)
+            tree.wip_paths.append(paths[0])
+
+
 def classify(tree: Worktree, base: str, repo: str) -> None:
     if tree.branch is None:
         tree.kind = "detached"
@@ -155,12 +191,7 @@ def classify(tree: Worktree, base: str, repo: str) -> None:
         tree.reasons.append("registered but the directory is gone: `git worktree prune` clears it")
         return
 
-    porcelain = run(["git", "-C", tree.path, "status", "--porcelain", "--untracked-files=all"]).stdout
-    for line in porcelain.splitlines():
-        if disposable(line):
-            tree.disposable_files += 1
-        else:
-            tree.wip_files.append(line)
+    add_porcelain(tree)
 
     tree.has_handover = (Path(tree.path) / "HANDOVER.md").is_file()
 
