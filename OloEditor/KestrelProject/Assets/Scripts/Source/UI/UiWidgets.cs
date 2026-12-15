@@ -22,13 +22,14 @@ namespace Kestrel.UI
         public bool IsBound => m_Button != null;
 
         /// <summary>Call once per frame; true on the frame the click completes.</summary>
-        public bool Poll()
+        public bool Poll(bool enabled = true) => m_Button != null && Advance(ref m_LastState, m_Button.State, enabled);
+
+        internal static bool Advance(ref int last, int state, bool enabled)
         {
-            if (m_Button == null)
-                return false;
-            int state = m_Button.State; // 0 Normal, 1 Hovered, 2 Pressed, 3 Disabled
-            bool clicked = m_LastState == 2 && state == 1;
-            m_LastState = state;
+            // 0 Normal, 1 Hovered, 2 Pressed, 3 Disabled. Consume the release
+            // even while its action is blocked by a text field.
+            bool clicked = enabled && last == 2 && state == 1;
+            last = state;
             return clicked;
         }
     }

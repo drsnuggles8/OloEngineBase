@@ -7,6 +7,7 @@
 #include "OloEngine/Scene/Entity.h"
 
 #include <array>
+#include <limits>
 
 namespace OloEngine::Functional
 {
@@ -82,5 +83,28 @@ namespace OloEngine::Functional
         const auto preview = GetScene().TryGetEntityWithUUID(id);
         ASSERT_TRUE(preview.has_value());
         EXPECT_TRUE(GetScene().IsRuntimeOwned(*preview));
+    }
+
+    // PR #2034 review: a rotated preview (a trail corridor edge) is first drawn
+    // in its own pose, not axis-aligned until the next script update.
+    TEST_F(BuildPlacementIdentityTest, DeferredBuildBoxCarriesItsRotationIntoTheDrain)
+    {
+        const glm::vec3 rotation{ -0.25f, 1.2f, 0.0f };
+        const auto id = GetScene().ScriptCreateBuildBox(UUID(0), "Edge", glm::vec3(4.0f, 1.0f, 2.0f), glm::vec3(1.8f, 2.5f, 30.0f),
+                                                        glm::vec4(1.0f), true, rotation);
+        ASSERT_NE(static_cast<u64>(id), 0u);
+        GetScene().FlushPendingEntityCommands();
+        const auto edge = GetScene().TryGetEntityWithUUID(id);
+        ASSERT_TRUE(edge.has_value());
+        const auto& transform = edge->GetComponent<TransformComponent>();
+        EXPECT_NEAR(transform.GetRotationEuler().x, rotation.x, 1e-5f);
+        EXPECT_NEAR(transform.GetRotationEuler().y, rotation.y, 1e-5f);
+        EXPECT_NEAR(transform.GetRotationEuler().z, rotation.z, 1e-5f);
+
+        constexpr f32 inf = std::numeric_limits<f32>::infinity();
+        EXPECT_EQ(static_cast<u64>(GetScene().ScriptCreateBuildBox(UUID(0), "Bad", glm::vec3(0.0f), glm::vec3(1.0f), glm::vec4(1.0f),
+                                                                   true, glm::vec3(0.0f, inf, 0.0f))),
+                  0u)
+            << "a non-finite rotation is refused like any other non-finite pose";
     }
 } // namespace OloEngine::Functional

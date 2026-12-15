@@ -125,6 +125,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 0
       Children:
+        - 173000000000008
         - 173000000000006
         - 173000000000007
     UICanvasComponent:
@@ -138,6 +139,20 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [0, 0]
       Pivot: [0, 0]
+  - Entity: 173000000000008
+    TagComponent:
+      Tag: Build Readout
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [12, -12]
+      SizeDelta: [808, 120]
+      Pivot: [0, 1]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.075, 0.095, 0.88]
   - Entity: 173000000000006
     TagComponent:
       Tag: Build Status
@@ -148,7 +163,7 @@ Entities:
       AnchorMin: [0, 1]
       AnchorMax: [0, 1]
       AnchoredPosition: [24, -84]
-      SizeDelta: [900, 52]
+      SizeDelta: [784, 48]
       Pivot: [0, 1]
     UITextComponent:
       Text: "Undo 0   Redo 0"
@@ -165,10 +180,10 @@ Entities:
       AnchorMin: [0, 1]
       AnchorMax: [0, 1]
       AnchoredPosition: [24, -24]
-      SizeDelta: [1100, 54]
+      SizeDelta: [784, 54]
       Pivot: [0, 1]
     UITextComponent:
-      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\n1-5 select   ·   Click place   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nSelected building   ·   Ctrl+T test   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+M replace   ·   Ctrl+Delete demolish"
+      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\nT draw piste   ·   1-5 buildings   ·   Click place   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuilding + Ctrl   ·   T test   ·   G open   ·   L close   ·   M replace   ·   Delete demolish"
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6

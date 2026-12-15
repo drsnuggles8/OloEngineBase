@@ -30,6 +30,7 @@ namespace Kestrel
     // 5: snowpack 2 (sector flux history for #1738 and #1739).
     // 6: guest needs, incidents and satisfaction (#1746).
     // 7: construction 6 (a lift's engineered supports, #1741).
-    // 8: economy 1 (pass prices, demand, loans and distress, #1751).
-    inline constexpr u32 kSaveVersion = 8;
+    // 8: named trail design and redo (#1742).
+    // 9: economy 1 (pass prices, demand, loans and distress, #1751).
+    inline constexpr u32 kSaveVersion = 9;
 } // namespace Kestrel

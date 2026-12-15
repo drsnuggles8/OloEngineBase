@@ -65,6 +65,7 @@ namespace Kestrel::StateDigest
             "Records:u32[Id:u64,Asset:u64,Kind:u8,Definition:string,Points:u32[f32[2]],HalfWidth:f32,TargetHeight:f32,"
             "Center:f32[3],Size:f32[3],Paid:i64,Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
             "TerrainX0:u32,TerrainZ0:u32,TerrainWidth:u32,TerrainDepth:u32,TerrainOffsets:u32[f32],ForestSamples:u32[u32],"
+            "Piste:u64,if(Piste)[Name:string,Advertised:string,From:u64,To:u64,FromOwner:u64,ToOwner:u64,FirstNode:u64,FirstSegment:u64,WidthsCm:u32[u32]],"
             "Supports:u32[Distance:f32,Ground:f32,Height:f32],BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
             "Kestrel.Economy:Present:u8,DistressSetting:u32,NextLoanId:u64,ActiveSeasonPassHolders:u64,"
             "SeasonHolderParticipationCredit:u64,ReturningPool:u64,ReturningCandidatesToday:u64,"

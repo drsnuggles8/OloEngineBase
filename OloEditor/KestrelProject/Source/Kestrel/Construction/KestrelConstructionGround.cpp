@@ -11,6 +11,9 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
+#include "OloEngine/Terrain/CorridorMask.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <algorithm>
 #include <array>
@@ -869,7 +872,7 @@ namespace Kestrel::Construction
     }
 
     GameCommandVerdict WithGroundHeights(const Scene& scene, const KestrelConstructionComponent& site, TerrainRead read,
-                                         const std::function<void(const GroundHeightQuery&, const GroundCellCrossings&)>& body)
+                                         const GroundVisitor& body)
     {
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                           {
@@ -905,8 +908,105 @@ namespace Kestrel::Construction
                     }
                 }
             };
-            body(query, cells);
+            const LiftLine::BandCeiling ceiling = [&](glm::dvec2 from, glm::dvec2 to, f64 radius, const LiftLine::TrailSpan& trail) -> std::optional<f64>
+            {
+                Footprint swept;
+                swept.Points.Add(glm::vec2(from));
+                swept.Points.Add(glm::vec2(to));
+                swept.HalfWidth = static_cast<f32>(radius);
+                const glm::dvec2 dx(parcel.StepX), dz(parcel.StepZ);
+                const f64 halfDiagonal = 0.5 * std::max(glm::length(dx + dz), glm::length(dx - dz));
+                f64 highest = -std::numeric_limits<f64>::infinity();
+                const auto checked = ForEachCoveredCell(parcel, swept, [&](u32 x, u32 z)
+                {
+                    // Enclose even a skewed cell in a disc. Bilinear height
+                    // inside the cell is bounded by the four vertex heights.
+                    const auto centre = glm::dvec2(parcel.SampleAt(x, z)) + 0.5 * (dx + dz);
+                    if (!trail.Overlaps(centre, centre, halfDiagonal))
+                        return Verdict::Accept();
+                    for (const u32 ix : { x, x + 1 })
+                        for (const u32 iz : { z, z + 1 })
+                        {
+                            const f64 h = parcel.SampleWorldHeight(ix, iz, parcel.Height(overlay, ix, iz));
+                            if (!std::isfinite(h))
+                                return Verdict::Refuse("The crossing has invalid ground.");
+                            highest = std::max(highest, h);
+                        }
+                    return Verdict::Accept();
+                });
+                return checked.Accepted && std::isfinite(highest) ? std::optional(highest) : std::nullopt;
+            };
+            body(query, cells, ceiling);
             return Verdict::Accept(); });
+    }
+
+    void ProjectTrails(const Scene& scene, KestrelConstructionComponent& site)
+    {
+        auto entity = FindTerrain(scene, site);
+        if (!entity || !entity->HasComponent<FoliageComponent>())
+            return;
+        const auto& material = entity->GetComponent<TerrainComponent>().m_Material;
+        auto& renderer = entity->GetComponent<FoliageComponent>().m_Renderer;
+        if (!renderer || !material || !material->HasCPUSplatmaps())
+            return;
+        const TrailProjection projection{ RefUtils::LiveGeneration(renderer.get()), material->GetSplatmapResolution() };
+        if (site.ProjectedTrails == projection)
+            return;
+        TArray<u8> weights;
+        if (!BuildTrailExclusion(scene, site, projection.Resolution, weights))
+            return;
+        renderer->SetExclusion(kTrailExclusionChannel, std::move(weights));
+        site.ProjectedTrails = projection;
+    }
+
+    bool BuildTrailExclusion(const Scene& scene, const KestrelConstructionComponent& site, u32 resolution, TArray<u8>& weights)
+    {
+        if (!resolution || static_cast<u64>(resolution) * resolution > std::numeric_limits<i32>::max() / 4)
+            return false;
+        const auto count = static_cast<i32>(resolution * resolution);
+        TArray<f32> field;
+        const auto result = WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache&)
+                                       {
+            const f32 scale = static_cast<f32>(parcel.Resolution - 1) / static_cast<f32>(resolution);
+            const glm::vec2 stepX = parcel.StepX * scale;
+            const glm::vec2 stepZ = parcel.StepZ * scale;
+            const CorridorMask::Grid grid{ parcel.Origin + 0.5f * (stepX + stepZ), stepX, stepZ, resolution, resolution };
+            // Foliage reads one texel for every root inside it (SampleSplat), so
+            // a texel the corridor touches anywhere must be excluded, not only
+            // one whose centre it covers. Widen by the centre-to-corner reach of
+            // the texel parallelogram. DistanceToEdge grows by at most
+            // 1 + |taper| per metre along a tapered edge, hence the factor.
+            const f64 corner = 0.5 * std::max(glm::length(glm::dvec2(stepX + stepZ)), glm::length(glm::dvec2(stepX - stepZ)));
+            for (const Record& row : site.Records)
+            {
+                if (!row.Present || !row.Trail.Piste)
+                    continue;
+                if (field.IsEmpty())
+                    field.Init(0.0f, count);
+                std::array<CorridorMask::Knot, kMaxShapePoints> knots{};
+                const i32 n = row.Shape.Points.Num();
+                f64 taper = 0.0;
+                for (i32 i = 0; i < n; ++i)
+                {
+                    knots[i] = { row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f };
+                    const f64 run = i ? glm::length(glm::dvec2(knots[i].Position) - glm::dvec2(knots[i - 1].Position)) : 0.0;
+                    if (run > 0.0)
+                        taper = std::max(taper, std::abs(static_cast<f64>(knots[i].HalfWidth) - knots[i - 1].HalfWidth) / run);
+                }
+                const auto pad = static_cast<f32>(corner * (1.0 + taper));
+                for (i32 i = 0; i < n; ++i)
+                    knots[i].HalfWidth += pad;
+                if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.data(), static_cast<sizet>(n) }))
+                    return Verdict::Refuse("Invalid trail projection.");
+            }
+            return Verdict::Accept(); });
+        if (!result.Accepted)
+            return false;
+        weights.Reset();
+        weights.Reserve(field.Num());
+        for (f32 weight : field)
+            weights.Add(static_cast<u8>(weight * 255.0f));
+        return true;
     }
 
     bool ReadForestCleared(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
@@ -921,6 +1021,15 @@ namespace Kestrel::Construction
             const u32 index = parcel.Index(cell.x, cell.y);
             for (const Record* clear : MakeOverlay(site, ground, 0).Set->Clears)
                 cleared = cleared || Clears(*clear, index);
+            for (const Record& row : site.Records)
+            {
+                if (!row.Present || !row.Trail.Piste)
+                    continue;
+                const auto knot = [&](i32 i)
+                { return CorridorMask::Knot{ row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f }; };
+                for (i32 i = 1, n = row.Shape.Points.Num(); !cleared && i < n; ++i)
+                    cleared = CorridorMask::DistanceToEdge(point, knot(i - 1), knot(i)) <= 0.0;
+            }
             return Verdict::Accept(); });
         return cleared;
     }
