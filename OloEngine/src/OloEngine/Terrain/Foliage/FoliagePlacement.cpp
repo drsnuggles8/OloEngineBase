@@ -362,6 +362,19 @@ namespace OloEngine::FoliagePlacement
                              normalizedHeight, upDot);
     }
 
+    void ApplyExclusion(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights)
+    {
+        const i32 count = weights.Num();
+        if (channel >= 8 || !count || static_cast<u64>(count) != static_cast<u64>(masks.Resolution) * masks.Resolution)
+            return;
+        auto& plane = masks.Planes[channel / 4];
+        if (plane.Num() / 4 != count)
+            return;
+        const auto lane = static_cast<i32>(channel % 4);
+        for (i32 i = 0; i < count; ++i)
+            plane[4 * i + lane] = std::max(plane[4 * i + lane], weights[i]);
+    }
+
     MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain)
     {
         MaskSnapshot snapshot;

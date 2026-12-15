@@ -593,6 +593,8 @@ namespace OloEngine
         bool RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                             const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                             const TerrainStreamer* streamer = nullptr, bool synchronous = false);
+        // Per-scene, derived exclusion. Empty weights restore the painted mask.
+        void SetExclusion(u32 channel, TArray<u8> weights);
         void AdvanceRebuild();
         [[nodiscard]] bool HasTerrainSourceChanges(const TerrainData& terrainData, const TerrainMaterial* material,
                                                    f32 worldSizeX, f32 worldSizeZ, f32 heightScale) const;
@@ -1144,14 +1146,18 @@ namespace OloEngine
             u64 HeightRevision = 0;
             u64 ClearingRevision = 0;
             u64 SplatmapRevision = 0;
+            u64 ExclusionRevision = 0;
             std::optional<ForestMask> Forest;
 
             TerrainSource() = default;
-            TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions);
+            TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions, u64 exclusionRevision);
             bool operator==(const TerrainSource& other) const;
         };
         TerrainSource m_RequestedSource;
         TerrainSource m_RetrySource;
+        u32 m_ExclusionChannel = 0;
+        TArray<u8> m_ExclusionWeights;
+        u64 m_ExclusionRevision = 0;
         TArray<FoliageLayer> m_RetryLayers;
         void GeneratePreparedInstances(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                        const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,

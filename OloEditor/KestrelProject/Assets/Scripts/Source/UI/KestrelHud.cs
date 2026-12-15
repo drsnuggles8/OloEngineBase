@@ -244,20 +244,19 @@ namespace Kestrel.UI
 
         private void HandleSpeedInput()
         {
-            if (!m_View.ClockAvailable)
-                return;
+            bool enabled = m_View.ClockAvailable && !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false);
             // "Just pressed" is relative to this script's previous tick, so a tap
             // that starts and ends between two simulation steps still counts once.
-            if (Input.IsKeyJustPressed(KeyCode.Space))
+            if (enabled && Input.IsKeyJustPressed(KeyCode.Space))
                 SpeedControl.TogglePause(m_View, m_Commands);
-            if (Input.IsKeyJustPressed(KeyCode.Minus) || Input.IsKeyJustPressed(KeyCode.KPSubtract))
+            if (enabled && (Input.IsKeyJustPressed(KeyCode.Minus) || Input.IsKeyJustPressed(KeyCode.KPSubtract)))
                 SpeedControl.Step(m_View, m_Commands, -1);
-            if (Input.IsKeyJustPressed(KeyCode.Equal) || Input.IsKeyJustPressed(KeyCode.KPAdd))
+            if (enabled && (Input.IsKeyJustPressed(KeyCode.Equal) || Input.IsKeyJustPressed(KeyCode.KPAdd)))
                 SpeedControl.Step(m_View, m_Commands, +1);
 
             for (int i = 0; i < SpeedButtons; ++i)
             {
-                if (m_SpeedClicks[i].Poll())
+                if (m_SpeedClicks[i].Poll(enabled))
                 {
                     if (i == 0)
                         SpeedControl.TogglePause(m_View, m_Commands);
@@ -328,7 +327,7 @@ namespace Kestrel.UI
                 m_ShowDetail = !m_ShowDetail;
 
             // N opens what the newest notification is about, without the mouse.
-            int keyed = Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
+            int keyed = !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
             for (int i = 0; i < FeedRows; ++i)
             {
                 if ((!m_FeedClicks[i].Poll() && i != keyed) || i >= m_Feed.Visible.Count)
@@ -367,6 +366,8 @@ namespace Kestrel.UI
             m_LeftWasDown = left;
         }
 
+        internal void SelectConstruction(ulong id) => Select(-1, id);
+
         private void Select(int liftId, ulong buildingId)
         {
             // Progressive disclosure (U-05): a newly selected thing opens on its summary.
@@ -391,6 +392,10 @@ namespace Kestrel.UI
             Vector3 absoluteOrigin = origin + ConstructionCommands.WorldOrigin;
             foreach (IBuildingView building in m_View.Buildings)
             {
+                // A trail's anchor and extents do not form a building box.
+                // Its named row in Built selects it for lifecycle actions.
+                if (m_BuildMode?.Construction.IsNamedTrail(building.Id) == true)
+                    continue;
                 if (RayBox(absoluteOrigin, direction, building.Center, building.Size, out float distance) && distance < bestDistance)
                 {
                     bestDistance = distance;
@@ -515,7 +520,9 @@ namespace Kestrel.UI
             if (lift == null && building == null)
                 return;
 
-            InfoPanelContent content = lift != null ? InfoPanel.ForLift(lift) : InfoPanel.ForBuilding(building);
+            InfoPanelContent content = lift != null ? InfoPanel.ForLift(lift)
+                : m_BuildMode?.Construction.IsNamedTrail(building.Id) == true ? InfoPanel.ForTrail(building)
+                : InfoPanel.ForBuilding(building);
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);

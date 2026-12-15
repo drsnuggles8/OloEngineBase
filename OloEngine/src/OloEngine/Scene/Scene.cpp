@@ -1141,9 +1141,10 @@ namespace OloEngine
     }
 
     UUID Scene::ScriptCreateBuildBox(UUID id, std::string_view name, const glm::vec3& position,
-                                     const glm::vec3& size, const glm::vec4& color, bool runtimeOwned)
+                                     const glm::vec3& size, const glm::vec4& color, bool runtimeOwned,
+                                     const glm::vec3& rotationEuler)
     {
-        if (!Math::IsFinite(position) || !Math::IsFinite(size) || !Math::IsFinite(color) ||
+        if (!Math::IsFinite(position) || !Math::IsFinite(size) || !Math::IsFinite(color) || !Math::IsFinite(rotationEuler) ||
             glm::any(glm::lessThanEqual(size, glm::vec3(0.0f))))
         {
             return UUID(0);
@@ -1160,6 +1161,7 @@ namespace OloEngine
         cmd.m_EntityID = id;
         cmd.m_Name = name.empty() ? std::string_view("Build box") : name;
         cmd.m_Translation = position;
+        cmd.m_RotationEuler = rotationEuler;
         cmd.m_Scale = size;
         cmd.m_Color = color;
         cmd.m_RuntimeOwned = runtimeOwned;
@@ -1308,6 +1310,7 @@ namespace OloEngine
         Entity entity = CreateEntityWithUUID(cmd.m_EntityID, cmd.m_Name.ToStdString());
         auto& transform = entity.GetComponent<TransformComponent>();
         transform.Translation = cmd.m_Translation;
+        transform.SetRotationEuler(cmd.m_RotationEuler);
         transform.Scale = cmd.m_Scale;
         auto& mesh = entity.AddComponent<MeshComponent>(cube->GetMeshSource());
         mesh.m_Primitive = MeshPrimitive::Cube;

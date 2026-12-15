@@ -2271,10 +2271,11 @@ namespace OloEngine
         return bytes;
     }
 
-    FoliageRenderer::TerrainSource::TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions)
+    FoliageRenderer::TerrainSource::TerrainSource(const TerrainData& terrain, const TerrainMaterial* material, glm::vec3 dimensions,
+                                                  u64 exclusionRevision)
         : TerrainId(terrain.GetRuntimeId()), Material(material), Dimensions(dimensions), HeightRevision(terrain.GetHeightRevision()),
           ClearingRevision(terrain.GetClearingRevision()), SplatmapRevision(material ? material->GetSplatmapRevision() : 0u),
-          Forest(terrain.GetRecipe() ? terrain.GetRecipe()->Forest : std::nullopt)
+          ExclusionRevision(exclusionRevision), Forest(terrain.GetRecipe() ? terrain.GetRecipe()->Forest : std::nullopt)
     {
     }
 
@@ -2282,19 +2283,28 @@ namespace OloEngine
     {
         return TerrainId == other.TerrainId && Material == other.Material && Math::BitwiseEqual(Dimensions, other.Dimensions) &&
                HeightRevision == other.HeightRevision && ClearingRevision == other.ClearingRevision &&
-               SplatmapRevision == other.SplatmapRevision && Forest == other.Forest;
+               SplatmapRevision == other.SplatmapRevision && ExclusionRevision == other.ExclusionRevision && Forest == other.Forest;
+    }
+
+    void FoliageRenderer::SetExclusion(u32 channel, TArray<u8> weights)
+    {
+        if (channel >= 8 || (m_ExclusionWeights.IsEmpty() && weights.IsEmpty()))
+            return;
+        m_ExclusionChannel = channel;
+        m_ExclusionWeights = std::move(weights);
+        ++m_ExclusionRevision; // invalidate even a pending worker snapshot or retry backoff
     }
 
     bool FoliageRenderer::HasTerrainSourceChanges(const TerrainData& terrainData, const TerrainMaterial* material,
                                                   f32 worldSizeX, f32 worldSizeZ, f32 heightScale) const
     {
-        return m_RequestedSource != TerrainSource(terrainData, material, { worldSizeX, worldSizeZ, heightScale });
+        return m_RequestedSource != TerrainSource(terrainData, material, { worldSizeX, worldSizeZ, heightScale }, m_ExclusionRevision);
     }
 
     void FoliageRenderer::RecordTerrainSources(const TerrainData& terrainData, const TerrainMaterial* material,
                                                f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
     {
-        m_RequestedSource = TerrainSource(terrainData, material, { worldSizeX, worldSizeZ, heightScale });
+        m_RequestedSource = TerrainSource(terrainData, material, { worldSizeX, worldSizeZ, heightScale }, m_ExclusionRevision);
     }
 
     bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
@@ -2304,7 +2314,7 @@ namespace OloEngine
         // Back off only the failed projection. A newer construction
         // transaction (including undo) must be tried on its first view.
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
-        if (m_CanopyRetryFrames > 0 && m_RetrySource == TerrainSource(terrainData, material, dimensions) &&
+        if (m_CanopyRetryFrames > 0 && m_RetrySource == TerrainSource(terrainData, material, dimensions, m_ExclusionRevision) &&
             m_RetryLayers == layers)
         {
             --m_CanopyRetryFrames;
@@ -2316,6 +2326,7 @@ namespace OloEngine
         CancelRebuild();
         const auto& heights = terrainData.GetHeightData();
         auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
+        FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
         const auto placementStart = std::chrono::steady_clock::now();
         ForestPlacements forestRows;
         ForestCanopy pending;
@@ -2324,7 +2335,7 @@ namespace OloEngine
             // Do not touch any published resource until the exact placement
             // that will feed the registry has a complete coverage map.
             RendererMemoryOwnerScope forestMemory("Foliage pinned representations", MemoryLifetime::Asset);
-            m_RetrySource = TerrainSource(terrainData, material, dimensions);
+            m_RetrySource = TerrainSource(terrainData, material, dimensions, m_ExclusionRevision);
             pending = m_Canopy;
             forestRows.SetNum(layers.Num());
             for (i32 i = 0, count = layers.Num(); i < count; ++i)

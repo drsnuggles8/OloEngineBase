@@ -232,6 +232,14 @@ namespace Kestrel::LiftLine
             return 0.0;
         }
 
+        // The loaded rope can sag below its chord by at most
+        // interval² × curvature / 8. Both crossing checks split at supports.
+        f64 CarrierBottom(const Layout& line, const Geometry& type, f64 from, f64 to, f64 loadedFrom, f64 loadedTo)
+        {
+            const f64 step = to - from;
+            return std::min(loadedFrom, loadedTo) - type.CarrierDrop - step * step * RopeCurvature(line, type, (from + to) * 0.5) * 0.125;
+        }
+
         // The envelope over the stretch of `line` whose band overlaps `other`'s,
         // bounded over intervals no longer than kCrossingStep that also split at
         // every cell crossing of the height field and every support: within one,
@@ -251,12 +259,8 @@ namespace Kestrel::LiftLine
 
         constexpr f64 kCrossingStep = 0.5;
 
-        Overlap OverlapOf(const CrossingLine& line, const CrossingLine& other, f64 reach, const TerrainProfile::HeightQuery& ground,
-                          const Breaks& breaks)
+        TArray<f64> CrossingSamples(const Layout& layout, const Breaks& breaks)
         {
-            Overlap overlap;
-            const Layout& layout = *line.Line;
-            const Geometry& type = *line.Type;
             const auto pieces = static_cast<u32>(std::max(1.0, std::ceil(layout.Horizontal / kCrossingStep)));
             TArray<f64> at;
             for (u32 i = 0; i <= pieces; ++i)
@@ -266,6 +270,16 @@ namespace Kestrel::LiftLine
             if (breaks)
                 breaks(layout.Bottom, layout.Top, at);
             std::sort(at.begin(), at.end());
+            return at;
+        }
+
+        Overlap OverlapOf(const CrossingLine& line, const CrossingLine& other, f64 reach, const TerrainProfile::HeightQuery& ground,
+                          const Breaks& breaks)
+        {
+            Overlap overlap;
+            const Layout& layout = *line.Line;
+            const Geometry& type = *line.Type;
+            const auto at = CrossingSamples(layout, breaks);
             const auto inBand = [&](f64 distance)
             { return SegmentDistance(layout.PointAt(distance), other.Line->Bottom, other.Line->Top) < reach; };
             for (i32 k = 0; k + 1 < at.Num(); ++k)
@@ -289,12 +303,11 @@ namespace Kestrel::LiftLine
                 const f64 empty = std::max(RopeHeightAt(layout, type, from, false), RopeHeightAt(layout, type, to, false));
                 const f64 loadedFrom = RopeHeightAt(layout, type, from, true);
                 const f64 loadedTo = RopeHeightAt(layout, type, to, true);
-                const f64 step = to - from;
                 f64 bottom = std::min(*groundFrom, *groundTo);
                 f64 top = std::max(empty, crest + type.CarrierDrop);
                 if (type.Aerial)
                 {
-                    bottom = std::min(loadedFrom, loadedTo) - type.CarrierDrop - step * step * RopeCurvature(layout, type, middle) * 0.125;
+                    bottom = CarrierBottom(layout, type, from, to, loadedFrom, loadedTo);
                     top = empty;
                 }
                 overlap.Any = true;
@@ -1035,5 +1048,98 @@ namespace Kestrel::LiftLine
                                "{:.1f} m. Raise the upper line's clearance or cross elsewhere.",
                                otherName, gap, need);
         return std::nullopt;
+    }
+
+    bool TrailSpan::Overlaps(glm::dvec2 a, glm::dvec2 b, f64 radius) const
+    {
+        const glm::dvec2 start(From.Position), end(To.Position);
+        // The larger width only rejects faraway candidates. Inside the
+        // strip, use the two sloping edges and both round end caps.
+        if (SegmentsDistance(start, end, a, b) >= std::max(From.HalfWidth, To.HalfWidth) + radius)
+            return false;
+        if (OloEngine::CorridorMask::DistanceToEdge(a, From, To) < 0.0 ||
+            OloEngine::CorridorMask::DistanceToEdge(b, From, To) < 0.0)
+            return true;
+        if (!(radius > 0.0))
+            return false; // tower centre
+        const auto axis = end - start;
+        const auto normal = glm::normalize(glm::dvec2(-axis.y, axis.x));
+        const auto cap = [&](glm::dvec2 centre, glm::dvec2 outward, f64 width)
+        {
+            // Clip the capsule axis to the cap's outward half-plane.
+            // From inside that plane the closest point is on the diameter.
+            if (SegmentsDistance(a, b, centre - width * normal, centre + width * normal) < radius)
+                return true;
+            const f64 da = glm::dot(a - centre, outward);
+            const f64 db = glm::dot(b - centre, outward);
+            if (da <= 0.0 && db <= 0.0)
+                return false;
+            const auto clipped = (da < 0.0 || db < 0.0) ? a + (b - a) * (da / (da - db)) : a;
+            return SegmentDistance(centre, da < 0.0 ? clipped : a, db < 0.0 ? clipped : b) < radius + width;
+        };
+        if (cap(start, -axis, From.HalfWidth) || cap(end, axis, To.HalfWidth))
+            return true;
+        for (f64 side : { -1.0, 1.0 })
+            if (SegmentsDistance(a, b, start + side * From.HalfWidth * normal, end + side * To.HalfWidth * normal) < radius)
+                return true;
+        return false;
+    }
+
+    std::optional<std::string> CheckCrossing(const CrossingLine& lift, const TrailSpan& trail,
+                                             const Breaks& breaks, const BandCeiling& ceiling)
+    {
+        const auto& line = *lift.Line;
+        const auto& type = *lift.Type;
+        const f64 band = SweptHalfWidth(type, lift.HalfWidth);
+        if (!trail.Overlaps(line.Bottom, line.Top, band))
+            return {};
+        using Join = TrailSpan::Join;
+        if ((trail.Station != Join::Bottom && trail.Overlaps(line.Bottom, line.Bottom, band)) ||
+            (trail.Station != Join::Top && trail.Overlaps(line.Top, line.Top, band)))
+            return "No clearance at this lift station. Join the station or move the trail.";
+        for (i32 i = 1; i + 1 < line.Supports.Num(); ++i)
+        {
+            const auto tower = line.PointAt(line.Supports[i].Distance);
+            if (trail.Overlaps(tower, tower, 0.0))
+                return "A lift tower stands inside the trail.";
+        }
+
+        // EXP-05: allow the default 24 m piste to leave a joined station.
+        // Clip the cable at the edge of this area, including its swept radius.
+        // Wider trails must clear every remaining part of the line.
+        const f64 approach = 12.0 + band;
+        const f64 begin = trail.Station == Join::Bottom ? approach : 0.0;
+        const f64 end = line.Horizontal - (trail.Station == Join::Top ? approach : 0.0);
+        if (end <= begin || !trail.Overlaps(line.PointAt(begin), line.PointAt(end), band))
+            return {};
+        if (!type.Aerial)
+            return "A surface lift and a trail cannot cross. Their riders share the ground with no clearance.";
+        if (!breaks || !ceiling)
+            return "The ground under the crossing cannot be bounded.";
+
+        const auto at = CrossingSamples(line, breaks);
+        f64 first = end, last = begin;
+        f64 bottom = std::numeric_limits<f64>::infinity();
+        for (i32 i = 0; i + 1 < at.Num(); ++i)
+        {
+            const f64 from = std::max(begin, at[i]);
+            const f64 to = std::min(end, at[i + 1]);
+            if (to <= from || !trail.Overlaps(line.PointAt(from), line.PointAt(to), band))
+                continue;
+            first = std::min(first, from);
+            last = std::max(last, to);
+            const f64 low = CarrierBottom(line, type, from, to, RopeHeightAt(line, type, from, true), RopeHeightAt(line, type, to, true));
+            bottom = std::min(bottom, low);
+        }
+        if (last <= first || !std::isfinite(bottom))
+            return "The lift clearance cannot be measured here.";
+        const auto crest = ceiling(line.PointAt(first), line.PointAt(last), band, trail);
+        if (!crest || !std::isfinite(*crest))
+            return "The ground under the crossing cannot be bounded.";
+        constexpr f64 skierHeight = 2.0; // EXP-05, metres above the ski surface.
+        const f64 gap = bottom - (*crest + skierHeight);
+        if (gap < type.CrossingClearance)
+            return std::format("Insufficient clearance. The lift leaves {:.1f} m over skiers and needs {:.1f} m.", gap, type.CrossingClearance);
+        return {};
     }
 } // namespace Kestrel::LiftLine

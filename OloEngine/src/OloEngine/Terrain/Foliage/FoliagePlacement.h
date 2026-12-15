@@ -40,6 +40,9 @@ namespace OloEngine::FoliagePlacement
     };
 
     [[nodiscard]] MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain = nullptr);
+    // Max-compose a runtime exclusion field onto the worker's private copy of
+    // a splat channel. The terrain material can be shared with another scene.
+    void ApplyExclusion(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights);
     struct Placement
     {
         // The generator grid cell this plant came from. Together with the
