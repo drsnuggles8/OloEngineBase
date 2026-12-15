@@ -232,8 +232,8 @@ export function buildLockFallback(command: string): string | undefined {
 
 // ----------------------------------------------------------------- PreToolUse ---
 
-/** A logged pipeline: its text with the log path made absolute, and that path. */
-export type LoggedRun = { pipeline: string; log: string }
+/** A logged pipeline: its text with the log path made absolute, that path, and the raw redirect target. */
+export type LoggedRun = { pipeline: string; log: string; target: string }
 
 /**
  * A redirect target as the file it names, expanding only what the hook shell (PowerShell, or cmd)
@@ -325,7 +325,7 @@ export function loggedRuns(command: string, cwd: string): LoggedRun[] {
   return pipelines(command).flatMap(p => {
     const span = parseInvocations(p).length > 0 ? redirectTargetSpan(p) : null
     const log = span === null ? undefined : logFile(span.target, cwd)
-    return span === null || log === undefined ? [] : [{ pipeline: withTarget(p, span, log), log }]
+    return span === null || log === undefined ? [] : [{ pipeline: withTarget(p, span, log), log, target: span.target }]
   })
 }
 
@@ -367,338 +367,134 @@ function pipelines(command: string): string[] {
 }
 
 const MAX_WRAPPER_DEPTH = 8
+const DIR_CHANGE_COMMANDS = new Set(['cd', 'chdir', 'pushd', 'popd', 'set-location', 'sl', 'push-location', 'pop-location'])
+const PWSH_DIR_COMMANDS = new Set(['set-location', 'push-location', 'pop-location'])
+const QUOTE_OR_ESCAPE = ['"', "'", '`', '\\'] as const
 
-// Any control-flow, conditional, looping, or dynamic-execution keyword in bash/POSIX, PowerShell, or cmd.
-const CONTROL_FLOW_KEYWORDS = new Set([
-  'if', 'then', 'elif', 'else', 'fi', 'case', 'esac', 'for', 'select', 'while', 'until', 'do', 'done',
-  'function', 'trap', '[[', ']]', '!', 'eval', 'exec', 'source', '.', 'set', 'return', 'exit', 'break', 'continue', 'nohup',
-  'elseif', 'switch', 'foreach', 'try', 'catch', 'finally', 'throw', 'filter', 'workflow', 'class',
-  'foreach-object', 'where-object', 'invoke-expression', 'iex', 'start-job', 'start-threadjob', 'start-process',
-  'goto', 'call', 'setlocal', 'endlocal',
-])
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function foldCaseFor(log: string, caseInsensitive?: boolean): boolean {
+  return caseInsensitive ?? (/^[A-Za-z]:\//.test(log) || process.platform === 'win32' || process.platform === 'darwin')
+}
+
+function isPwshEncodedFlag(w: string): boolean {
+  const lower = w.toLowerCase()
+  return lower === '-e' || lower === '-ec' || (lower.length >= 3 && '-encodedcommand'.startsWith(lower))
+}
+
+function isDirChangeHead(rawWord: string): boolean {
+  const clean = rawWord.replace(/^[({@!]+/, '')
+  return DIR_CHANGE_COMMANDS.has(exeName(clean)) || /^cd(?:\.\.|[\\/])/i.test(clean)
+}
 
 /**
- * True when `command` has unclosed quotes, unquoted block delimiters (`()`/`{}`/backtick),
- * double-quoted `$(` / backtick, or any unquoted `&&` / `||` / non-redirect `&` (including
- * before a newline or at EOF, where `splitStatements` drops or overwrites the separator).
+ * True when the command changes working directory (`cd`, `chdir`, `pushd`, `popd`, `Set-Location`,
+ * `sl`, `Push-Location`, `Pop-Location`, `env -C/--chdir`, `pwsh -wd/-WorkingDirectory`) or hides
+ * its body behind an opaque wrapper (`pwsh -EncodedCommand` or wrapper nesting past the limit).
  */
-function hasUnsafeSyntax(command: string): boolean {
-  let quote: '"' | "'" | undefined
-  for (let i = 0; i < command.length; i += 1) {
-    const c = command[i] ?? ''
-    if (quote !== undefined) {
-      if (quote === '"') {
-        if (c === '\\' && i + 1 < command.length) {
-          i += 1
-          continue
+function hasDirChangeOrOpaqueWrapper(command: string, depth = 0): boolean {
+  if (depth > MAX_WRAPPER_DEPTH) {
+    return true
+  }
+  for (const s of splitStatements(command)) {
+    const rawWords = s.words
+    for (let i = 0; i < rawWords.length; i += 1) {
+      const w = rawWords[i] ?? ''
+      const clean = w.replace(/^[({@!]+/, '')
+      const name = exeName(clean)
+      if (name === 'env') {
+        for (let j = i + 1; j < rawWords.length; j += 1) {
+          const flag = rawWords[j] ?? ''
+          if (flag === '-C' || flag === '--chdir' || flag.startsWith('--chdir=') || /^-C./.test(flag)) {
+            return true
+          }
+          if (flag.startsWith('--split-string=') || /^-S./.test(flag)) {
+            const splitVal = flag.startsWith('--split-string=') ? flag.slice('--split-string='.length) : flag.slice(2)
+            if (/(?:^|\s)(?:-C|--chdir)(?:=|\s|$)/.test(splitVal)) {
+              return true
+            }
+            continue
+          }
+          if (flag === '-u' || flag === '--unset' || flag === '-P' || flag === '-S' || flag === '--split-string') {
+            if ((flag === '-S' || flag === '--split-string') && /(?:^|\s)(?:-C|--chdir)(?:=|\s|$)/.test(rawWords[j + 1] ?? '')) {
+              return true
+            }
+            j += 1
+            continue
+          }
+          if (!flag.startsWith('-') || flag === '--' || flag === '-') {
+            break
+          }
         }
-        if (c === '`' || (c === '$' && command[i + 1] === '(')) {
+      }
+      if (PWSH_DIR_COMMANDS.has(name)) {
+        return true
+      }
+      if ((w.startsWith('{') || w.startsWith('(')) && isDirChangeHead(w)) {
+        return true
+      }
+      if ((w.endsWith('{') || w.endsWith('(')) && i + 1 < rawWords.length && isDirChangeHead(rawWords[i + 1] ?? '')) {
+        return true
+      }
+    }
+    const cmd = commandWords(rawWords)
+    let headIdx = 0
+    while (headIdx < cmd.length) {
+      const bare = (cmd[headIdx] ?? '').replace(/^[({@!]+/, '').toLowerCase()
+      if (bare.length === 0 || bare === 'then' || bare === 'do' || bare === 'else') {
+        headIdx += 1
+        continue
+      }
+      break
+    }
+    const headRaw = (cmd[headIdx] ?? '').replace(/^[({@!]+/, '')
+    if (isDirChangeHead(headRaw)) {
+      return true
+    }
+    if (exeName(headRaw) === 'if' && cmd.slice(headIdx + 1).some(isDirChangeHead)) {
+      return true
+    }
+    const exe = exeName(cmd[0])
+    if (exe === 'pwsh' || exe === 'powershell') {
+      for (let i = 1; i < cmd.length; i += 1) {
+        const w = cmd[i] ?? ''
+        const lower = w.toLowerCase()
+        if (lower === '-command' || lower === '-c' || lower === '-file' || lower === '-f') {
+          break
+        }
+        if (isPwshEncodedFlag(w) || /^-(?:wd|workingdirectory)(?::|$)/i.test(w)) {
           return true
         }
       }
-      if (c === quote) {
-        quote = undefined
-      }
-      continue
     }
-    if (c === '"' || c === "'") {
-      quote = c
-      continue
-    }
-    if (c === '#' && (i === 0 || /\s/.test(command[i - 1] ?? ''))) {
-      const end = command.indexOf('\n', i)
-      if (end === -1) {
-        break
-      }
-      i = end
-      continue
-    }
-    if (c === '(' || c === ')' || c === '{' || c === '}' || c === '`') {
+    const inner = innerCommand(cmd)
+    if (inner !== undefined && hasDirChangeOrOpaqueWrapper(inner, depth + 1)) {
       return true
-    }
-    const next = command[i + 1]
-    if ((c === '&' && next === '&') || (c === '|' && next === '|')) {
-      return true
-    }
-    if (c === '&' && command[i - 1] !== '>' && next !== '>') {
-      return true
-    }
-  }
-  return quote !== undefined
-}
-
-/** True when a POSIX/bash shell wrapper enables `errexit` (`-e`, `-ec`, `-o errexit`) before its `-c` command. */
-function hasShellErrexit(cmd: readonly string[]): boolean {
-  const name = exeName(cmd[0])
-  if (name !== 'bash' && name !== 'sh' && name !== 'zsh' && name !== 'dash') {
-    return false
-  }
-  for (let i = 1; i < cmd.length; i += 1) {
-    const w = cmd[i] ?? ''
-    if (w === '--' || w === '-' || !/^[-+]/.test(w)) {
-      return false
-    }
-    if (w === '-o') {
-      if ((cmd[i + 1] ?? '').toLowerCase() === 'errexit') {
-        return true
-      }
-      i += 1
-      continue
-    }
-    if (/^-[A-Za-z]*e[A-Za-z]*$/.test(w)) {
-      return true
-    }
-    if (w === '+o' || w === '-O' || w === '+O' || w === '--rcfile' || w === '--init-file') {
-      i += 1
-      continue
-    }
-    if (/^-[A-Za-z]*c[A-Za-z]*$/.test(w)) {
-      return false
     }
   }
   return false
 }
 
 /**
- * True ONLY for the plain, provable top-level `;`/newline sequence with no conditional operators
- * (`&&`, `||`, `&`), no block delimiters, and no control-flow keywords in any shell (including
- * inside wrapped shell commands). Everything else fails closed.
+ * Counts how many times `name` appears as a filename/token component in `text`, allowing shell
+ * quotes or escape characters (`"`, `'`, `` ` ``, `\`) between its characters so partial quoting
+ * (`"run".log`, `r'u'n.log`) and backslash/backtick escapes (`run\.log`, ``run`.log``) still match.
  */
-function isPlainUnconditionalCall(command: string, depth = 0): boolean {
-  if (depth > MAX_WRAPPER_DEPTH || hasUnsafeSyntax(command)) {
-    return false
+function countNameMentions(text: string, name: string, foldCase: boolean): number {
+  if (name.length === 0) {
+    return 0
   }
-  for (const s of splitStatements(command)) {
-    if (s.separator !== 'start' && s.separator !== ';' && s.separator !== '\n' && s.separator !== '|') {
-      return false
-    }
-    if (/\$erroractionpreference\b/i.test(stripComment(s.text))) {
-      return false
-    }
-    const rawHead = (s.words[0] ?? '').replace(/^@+/, '').toLowerCase()
-    const cmd = commandWords(s.words)
-    const cmdHead = (cmd[0] ?? '').replace(/^@+/, '').toLowerCase()
-    if (CONTROL_FLOW_KEYWORDS.has(rawHead) || CONTROL_FLOW_KEYWORDS.has(cmdHead)) {
-      return false
-    }
-    const name = exeName(cmd[0])
-    if (((name === 'pwsh' || name === 'powershell') && cmd.some(w => /^-(?:e|ec|encodedcommand)$/i.test(w))) || hasShellErrexit(cmd)) {
-      return false
-    }
-    const inner = innerCommand(cmd)
-    if (inner !== undefined && !isPlainUnconditionalCall(inner, depth + 1)) {
-      return false
-    }
+  const interstitialChars = QUOTE_OR_ESCAPE.filter(ch => !name.includes(ch))
+  const interstitial = interstitialChars.length > 0 ? `[${interstitialChars.map(escapeRegex).join('')}]*` : ''
+  const body = [...name].map(escapeRegex).join(interstitial)
+  const re = new RegExp(`(?<![A-Za-z0-9_-])${body}(?![A-Za-z0-9_-])`, foldCase ? 'gi' : 'g')
+  let count = 0
+  for (const _ of text.matchAll(re)) {
+    count += 1
   }
-  return true
-}
-
-/** All unquoted file redirection targets (`>`, `>>`, `1>`, `2>`, `*>`, `&>`, `>&`) in `text`. */
-function unquotedRedirectTargets(text: string): string[] {
-  const code = stripComment(text)
-  const targets: string[] = []
-  let quote: '"' | "'" | undefined
-  for (let i = 0; i < code.length; i += 1) {
-    const c = code[i] ?? ''
-    if (quote !== undefined) {
-      if (c === '\\' && quote === '"' && i + 1 < code.length) {
-        i += 1
-        continue
-      }
-      if (c === quote) {
-        quote = undefined
-      }
-      continue
-    }
-    if (c === '"' || c === "'") {
-      quote = c
-      continue
-    }
-    if (c !== '>') {
-      continue
-    }
-    let j = i + 1
-    if (code[j] === '>' || code[j] === '|') {
-      j += 1
-    }
-    if (code[j] === '&') {
-      const afterAmp = code.slice(j + 1)
-      if (/^(?:\d|-)(?:\s|$|[;|&<>(){}])/.test(afterAmp)) {
-        i = j
-        continue
-      }
-      j += 1
-    }
-    while (j < code.length && /\s/.test(code[j] ?? '')) {
-      j += 1
-    }
-    // splitStatements splits POSIX `>|` on `|` and pipelines() rejoins it as `> | file`.
-    if (code[j] === '|') {
-      j += 1
-      while (j < code.length && /\s/.test(code[j] ?? '')) {
-        j += 1
-      }
-    }
-    const next = code[j] ?? ''
-    let target = ''
-    if (next === '"' || next === "'") {
-      const q = next
-      j += 1
-      const start = j
-      while (j < code.length && code[j] !== q) {
-        if (code[j] === '\\' && q === '"' && j + 1 < code.length) {
-          j += 2
-          continue
-        }
-        j += 1
-      }
-      target = code.slice(start, j)
-      i = j
-    } else {
-      const start = j
-      while (j < code.length && !/[\s"'|;&<>(){}]/.test(code[j] ?? '')) {
-        j += 1
-      }
-      target = code.slice(start, j)
-      i = j - 1
-    }
-    if (target.length > 0 && !/^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)) {
-      targets.push(target)
-    }
-  }
-  return targets
-}
-
-const PWSH_WRITERS = new Set(['tee-object', 'out-file', 'set-content', 'add-content', 'clear-content', 'sc', 'ac', 'clc'])
-const PWSH_PATH_FLAGS = new Set(['-filepath', '-path', '-literalpath'])
-const PWSH_VALUE_FLAGS = new Set([
-  '-encoding', '-value', '-width', '-delimiter', '-stream', '-filter', '-include', '-exclude', '-inputobject', '-variable',
-])
-const FILE_MUTATORS = new Set(['touch', 'cp', 'mv', 'copy', 'move', 'copy-item', 'move-item', 'rm', 'del', 'remove-item'])
-
-/** File paths written or mutated by a non-redirect command (`tee`, `Out-File`, `Add-Content`, `touch`, `cp`, etc.). */
-function commandWriteTargets(words: readonly string[]): string[] {
-  const cmd = commandWords(words)
-  const name = exeName(cmd[0])
-  if (name === 'tee') {
-    const out: string[] = []
-    let positionalOnly = false
-    for (const w of cmd.slice(1)) {
-      if (!positionalOnly && w === '--') {
-        positionalOnly = true
-        continue
-      }
-      if (positionalOnly || !w.startsWith('-')) {
-        out.push(w)
-      }
-    }
-    return out
-  }
-  if (PWSH_WRITERS.has(name)) {
-    const out: string[] = []
-    let positional: string | undefined
-    for (let i = 1; i < cmd.length; i += 1) {
-      const w = cmd[i] ?? ''
-      const lower = w.toLowerCase()
-      const colon = lower.indexOf(':')
-      if (colon > 0 && PWSH_PATH_FLAGS.has(lower.slice(0, colon))) {
-        const val = w.slice(colon + 1)
-        if (val.length > 0) {
-          out.push(val)
-        }
-        continue
-      }
-      if (PWSH_PATH_FLAGS.has(lower)) {
-        const val = cmd[i + 1]
-        if (val !== undefined) {
-          out.push(val)
-        }
-        i += 1
-        continue
-      }
-      if (PWSH_VALUE_FLAGS.has(lower)) {
-        i += 1
-        continue
-      }
-      if (!w.startsWith('-') && positional === undefined) {
-        positional = w
-      }
-    }
-    if (out.length === 0 && positional !== undefined) {
-      out.push(positional)
-    }
-    return out
-  }
-  if (name === 'truncate') {
-    const out: string[] = []
-    for (let i = 1; i < cmd.length; i += 1) {
-      const w = cmd[i] ?? ''
-      if (w === '-s' || w === '--size' || w === '-r' || w === '--reference') {
-        i += 1
-        continue
-      }
-      if (!w.startsWith('-')) {
-        out.push(w)
-      }
-    }
-    return out
-  }
-  if (name === 'dd') {
-    return cmd.slice(1).flatMap(w => (w.startsWith('of=') && w.length > 3 ? [w.slice(3)] : []))
-  }
-  if (FILE_MUTATORS.has(name)) {
-    const cmdSwitches = name === 'copy' || name === 'move' || name === 'del'
-    return cmd.slice(1).filter(w => w.length > 0 && !w.startsWith('-') && !(cmdSwitches && w.startsWith('/')))
-  }
-  return []
-}
-
-type SameCallLogContext = {
-  plainCall: boolean
-  otherWriteLogs: string[]
-  hasUnresolvedOtherWrite: boolean
-}
-
-/** Collects whether the call is plain unconditional and every log written outside each run's primary redirect. */
-function sameCallLogContext(command: string, cwd: string, caseInsensitive?: boolean): SameCallLogContext {
-  const otherWriteLogs: string[] = []
-  let hasUnresolvedOtherWrite = false
-  const addTarget = (raw: string, primaryLog?: string) => {
-    const resolved = logFile(raw, cwd)
-    if (resolved === undefined) {
-      hasUnresolvedOtherWrite = true
-    } else if (primaryLog === undefined || !sameLogPath(resolved, primaryLog, caseInsensitive)) {
-      otherWriteLogs.push(resolved)
-    }
-  }
-  const visit = (cmd: string, depth: number) => {
-    if (depth > MAX_WRAPPER_DEPTH) {
-      hasUnresolvedOtherWrite = true
-      return
-    }
-    for (const p of pipelines(cmd)) {
-      const statements = splitStatements(p)
-      for (const s of statements) {
-        const inner = innerCommand(commandWords(s.words))
-        if (inner !== undefined) {
-          visit(inner, depth + 1)
-        }
-      }
-      const isInvocation = parseInvocations(p).length > 0
-      const primarySpan = isInvocation ? redirectTargetSpan(p) : null
-      const primaryLog = primarySpan === null ? undefined : logFile(primarySpan.target, cwd)
-      for (const t of unquotedRedirectTargets(p)) {
-        addTarget(t, primaryLog)
-      }
-      for (const s of statements) {
-        for (const t of commandWriteTargets(s.words)) {
-          addTarget(t, primaryLog)
-        }
-      }
-    }
-  }
-  visit(command, 0)
-  return { plainCall: isPlainUnconditionalCall(command), otherWriteLogs, hasUnresolvedOtherWrite }
+  return count
 }
 
 /** The id suffix of a pipeline recorded at PreToolUse; its runs are `<base>-0`, `<base>-1`, ... */
@@ -838,7 +634,7 @@ const UNATTRIBUTABLE_APPEND = {
 }
 const UNATTRIBUTABLE_SAME_LOG = {
   state: 'unknown' as const,
-  detail: 'its output could not be separated from other writes to this log in the same call: give each run its own log and run it again',
+  detail: 'its log could not be attributed unambiguously within this call: give each run its own log (with no other mention of it or directory change in the same call) and run it again',
   failed: [],
   ran: 0,
   skipped: 0,
@@ -966,20 +762,27 @@ function referencedPendingBases(deps: Deps): Set<string> {
   return referenced
 }
 
-function logHasOtherWrite(log: string, ctx: SameCallLogContext, caseInsensitive?: boolean): boolean {
-  return ctx.hasUnresolvedOtherWrite || ctx.otherWriteLogs.some(other => sameLogPath(other, log, caseInsensitive))
-}
-
 /**
- * Runs in one call whose output cannot be attributed to a single run in its log. Fails closed:
- * - if any non-invocation pipeline in the call writes to the same log, every run on that log is unattributable;
- * - if the call is not a plain top-level `;`/newline sequence (any `&&`/`||`/`&`, block, or control-flow keyword),
- *   any log shared by two or more build/test invocations is unattributable for all runs on that log;
- * - only in the plain, provable case may an overwriting redirect split groups, and even then two runs of the
- *   same kind in one group are unattributable.
+ * NEVER SPLIT: within one Bash call, a logged run is attributable only if:
+ * - the call has no directory change (`cd`, `pushd`, `Set-Location`, …), opaque wrapper
+ *   (`pwsh -EncodedCommand`), or unresolved logged redirect,
+ * - no other build/test invocation in the call shares its log (whether via another redirect or
+ *   inside a single wrapped pipeline), and
+ * - its log's basename (and raw redirect target basename / env-var name, when different) appears
+ *   nowhere else in the call's command text.
+ * Otherwise every run on that log is marked UNATTRIBUTABLE_SAME_LOG.
  */
-function sameCallMixedKinds(runs: readonly LoggedRun[], ctx: SameCallLogContext, caseInsensitive?: boolean): Set<string> {
-  const mixed = new Set<string>()
+function unattributableRuns(command: string, cwd: string, runs: readonly LoggedRun[], caseInsensitive?: boolean): Set<number> {
+  const unattributable = new Set<number>()
+  if (runs.length === 0) {
+    return unattributable
+  }
+  if (hasDirChangeOrOpaqueWrapper(command) || unresolvedLoggedPipelines(command, cwd).length > 0) {
+    for (let i = 0; i < runs.length; i += 1) {
+      unattributable.add(i)
+    }
+    return unattributable
+  }
   const byLog: { log: string; indices: number[] }[] = []
   for (const [i, run] of runs.entries()) {
     let bucket = byLog.find(b => sameLogPath(b.log, run.log, caseInsensitive))
@@ -991,43 +794,36 @@ function sameCallMixedKinds(runs: readonly LoggedRun[], ctx: SameCallLogContext,
   }
   for (const bucket of byLog) {
     const totalInvocations = bucket.indices.reduce((n, idx) => n + parseInvocations(runs[idx]!.pipeline).length, 0)
-    const failClosedLog = logHasOtherWrite(bucket.log, ctx, caseInsensitive) || (!ctx.plainCall && totalInvocations > 1)
-    if (failClosedLog) {
-      for (const idx of bucket.indices) {
-        for (const inv of parseInvocations(runs[idx]!.pipeline)) {
-          mixed.add(`${idx}|${inv.kind}`)
-        }
-      }
-      continue
-    }
-    const groups: number[][] = []
-    for (const idx of bucket.indices) {
-      const truncates = ctx.plainCall && !appendsToLog(runs[idx]!.pipeline)
-      if (truncates || groups.length === 0) {
-        groups.push([idx])
-      } else {
-        groups[groups.length - 1]!.push(idx)
-      }
-    }
-    for (const indices of groups) {
-      const byKind = new Map<string, number[]>()
-      for (const idx of indices) {
-        for (const inv of parseInvocations(runs[idx]!.pipeline)) {
-          const list = byKind.get(inv.kind) ?? []
-          list.push(idx)
-          byKind.set(inv.kind, list)
-        }
-      }
-      for (const [kind, kindIndices] of byKind) {
-        if (kindIndices.length > 1) {
-          for (const idx of kindIndices) {
-            mixed.add(`${idx}|${kind}`)
+    let fail = totalInvocations > 1
+    if (!fail) {
+      const run = runs[bucket.indices[0]!]!
+      const base = run.log.split('/').pop() ?? ''
+      const rawBase = run.target.replace(/\\/g, '/').split('/').pop() ?? ''
+      const fold = foldCaseFor(run.log, caseInsensitive)
+      if (base.length === 0 || countNameMentions(command, base, fold) > countNameMentions(run.target, base, fold)) {
+        fail = true
+      } else if (rawBase.length > 0 && rawBase !== base) {
+        const rawFold = fold || /\$env:|%/i.test(rawBase)
+        if (countNameMentions(command, rawBase, rawFold) > countNameMentions(run.target, rawBase, rawFold)) {
+          fail = true
+        } else {
+          for (const m of rawBase.matchAll(/\$env:(\w+)|%(\w+)%/gi)) {
+            const varName = m[1] ?? m[2] ?? ''
+            if (varName.length > 0 && countNameMentions(command, varName, true) > countNameMentions(run.target, varName, true)) {
+              fail = true
+              break
+            }
           }
         }
       }
     }
+    if (fail) {
+      for (const idx of bucket.indices) {
+        unattributable.add(idx)
+      }
+    }
   }
-  return mixed
+  return unattributable
 }
 
 /**
@@ -1043,15 +839,9 @@ async function recordLoggedRuns(deps: Deps, cwd: string, command: string, runs: 
   if (key === undefined) {
     return
   }
-  const ctx = sameCallLogContext(command, cwd, deps.caseInsensitivePaths)
-  const certainlyTruncates = (run: LoggedRun) => ctx.plainCall && !logHasOtherWrite(run.log, ctx, deps.caseInsensitivePaths) && !appendsToLog(run.pipeline)
   const referenced = referencedPendingBases(deps)
   const bases = runs.map((_, i) => `${toolUseId}-${i}${PRE_ID}`)
-  const snapshots = runs.map((run, i) => {
-    const truncates = !appendsToLog(run.pipeline)
-    const truncatedEarlier = runs.slice(0, i).some(earlier => same(earlier.log, run.log) && certainlyTruncates(earlier))
-    return snapshotLog(run.log, !truncates && !truncatedEarlier)
-  })
+  const snapshots = runs.map(run => snapshotLog(run.log, appendsToLog(run.pipeline)))
   await withMod(deps, PENDING_MOD, cwd, async $ => {
     const now = deps.now()
     const stored = ((await $.store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
@@ -1065,7 +855,7 @@ async function recordLoggedRuns(deps: Deps, cwd: string, command: string, runs: 
     await $.store.set('runs', { ...kept, ...added })
   })
   const pending = await readPending(deps)
-  const mixed = sameCallMixedKinds(runs, ctx, deps.caseInsensitivePaths)
+  const unattributable = unattributableRuns(command, cwd, runs, deps.caseInsensitivePaths)
   await withMod(
     deps,
     'olo-evidence',
@@ -1085,7 +875,6 @@ async function recordLoggedRuns(deps: Deps, cwd: string, command: string, runs: 
       }
       const mine = (id: string) => bases.some(base => id.startsWith(`${base}-`))
       for (const [i, run] of runs.entries()) {
-        const truncates = certainlyTruncates(run)
         // An earlier call's run on this log that has not written it yet may still be running: if it
         // writes later, this run's log would change and this run would take that output. Such a
         // shared log can back neither run, so this one is recorded unknown too.
@@ -1098,13 +887,11 @@ async function recordLoggedRuns(deps: Deps, cwd: string, command: string, runs: 
         )
         const ledger = (await tx.store.get(key)) as EvidenceLedger | undefined
         if (ledger !== undefined && Array.isArray(ledger.runs)) {
-          // A run waiting on this log that has not started is unknown: from an earlier call, if
-          // its log is unchanged since it was recorded (an approval prompt or a guard stopped
-          // it); from this call, if this run unconditionally overwrites the log its output would
-          // go to. An earlier pipeline of this call that this run only appends after (or only
-          // conditionally overwrites) keeps its log unless sameCallMixedKinds marks both unknown.
+          // An earlier call's run waiting on this log that has not started (unchanged log since it
+          // was recorded) is marked unknown before freezing can hand it the older result. Runs from
+          // this call sharing one log are never split: unattributableRuns marks all of them unknown.
           const stale = (r: EvidenceLedger['runs'][number]) =>
-            r.logPath !== null && same(r.logPath, run.log) && (mine(r.id) ? truncates : notStarted(r.id, pending, logState))
+            r.logPath !== null && !mine(r.id) && same(r.logPath, run.log) && notStarted(r.id, pending, logState)
           const appendedEarlier = (r: EvidenceLedger['runs'][number]) => {
             if (r.logPath === null || !same(r.logPath, run.log) || mine(r.id) || stale(r)) {
               return undefined
@@ -1141,17 +928,17 @@ async function recordLoggedRuns(deps: Deps, cwd: string, command: string, runs: 
           }
         }
       }
-      if (mixed.size > 0) {
+      if (unattributable.size > 0) {
         const ledger = (await tx.store.get(key)) as EvidenceLedger | undefined
         if (ledger !== undefined && Array.isArray(ledger.runs)) {
-          const isMixed = (r: EvidenceLedger['runs'][number]) => {
+          const isUnattributable = (r: EvidenceLedger['runs'][number]) => {
             const idx = bases.findIndex(base => r.id.startsWith(`${base}-`))
-            return idx >= 0 && r.logPath !== null && mixed.has(`${idx}|${r.kind}`)
+            return idx >= 0 && r.logPath !== null && unattributable.has(idx)
           }
-          if (ledger.runs.some(isMixed)) {
+          if (ledger.runs.some(isUnattributable)) {
             await tx.store.set(key, {
               ...ledger,
-              runs: ledger.runs.map(r => (isMixed(r) ? { ...r, logPath: null, captured: UNATTRIBUTABLE_SAME_LOG } : r)),
+              runs: ledger.runs.map(r => (isUnattributable(r) ? { ...r, logPath: null, captured: UNATTRIBUTABLE_SAME_LOG } : r)),
             })
           }
         }

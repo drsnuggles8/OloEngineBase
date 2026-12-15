@@ -15,7 +15,7 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
-import { backgrounds, buildLockFallback, commandOf, type Deps, appendsToLog, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
+import { backgrounds, buildLockFallback, commandOf, type Deps, appendsToLog, guidesNamed, hideUnstartedRuns, type HookInput, isLoggedRun, logFile, loggedRuns, main, mcpFailed, postToolUse, preToolUse, quoteWord, responseText, stop } from '../codex.ts'
 import { latestPerKey } from '../../olo-evidence/hooks/ledger.ts'
 import type { EvidenceLedger } from '../../olo-evidence/types'
 import { RecordStore, type RunOptions, type RunResult } from '../engine.ts'
@@ -668,13 +668,13 @@ test('an unstarted run on an absolute log path is cleared, not frozen, when a la
   assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [true, 'unknown']])
 })
 
-test('in one call, an earlier pipeline on the same log is not frozen with the older result', async () => {
+test('in one call, two pipelines on the same log (case-insensitively) are both unattributable and neither is frozen with the older result', async () => {
   const { top, deps } = setup()
   const ciDeps: Deps = { ...deps, caseInsensitivePaths: true }
   writeFileSync(join(top, 'run.log'), PASSED_LOG) // an older run's pass
   await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > RUN.log 2>&1'), ciDeps)
-  // On a case-insensitive filesystem, run.log and RUN.log alias one file, so the test overwrites the build's log.
-  assert.deepEqual(ledgerRuns(ciDeps).map(r => [r.kind, r.captured?.state ?? null]), [['build', 'unknown'], ['test', null]])
+  // On a case-insensitive filesystem, run.log and RUN.log alias one file: NEVER SPLIT marks both unknown.
+  assert.deepEqual(ledgerRuns(ciDeps).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]), [['build', true, 'unknown'], ['test', true, 'unknown']])
 })
 
 test('on a case-sensitive filesystem, run.log and RUN.log stay separate files', async () => {
@@ -702,24 +702,24 @@ test('on a case-sensitive filesystem, run.log and RUN.log stay separate files', 
   )
 })
 
-test("an appending pipeline leaves this call's earlier runs on the log alone, and still freezes or clears earlier calls' runs", async () => {
+test("two runs on the same log in one call stay unattributable, while cross-call appends still freeze or clear earlier calls' runs", async () => {
   const { top, deps } = setup()
   const log = join(top, 'run.log')
   writeFileSync(log, PASSED_LOG)
-  // This call: the test appends after the build, so the build keeps its log and is not frozen.
+  // Same call: build and test sharing run.log (even overwrite + append) are both unattributable under NEVER SPLIT.
   await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* >> run.log 2>&1'), deps)
-  assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.logPath === null, r.captured]), [['build', false, null], ['test', false, null]])
-  // An earlier call that ran is frozen by a later append; one that never ran is cleared.
-  // The first call ran. Its output differs from what the log held: mtime alone can stay the same
-  // within one coarse file-system tick (Linux), and a real run is never that fast.
-  writeFileSync(log, `${PASSED_LOG}[ build and test output ]\n`)
-  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Y.* > run.log 2>&1'), tool_use_id: 'y' }, deps) // recorded, never runs
-  await preToolUse({ ...bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Z.* >> run.log 2>&1'), tool_use_id: 'z' }, deps)
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]), [['build', true, 'unknown'], ['test', true, 'unknown']])
+  // Across separate calls: an earlier call that ran is frozen by a later append; one that never ran is cleared.
+  const { top: top2, deps: deps2 } = setup()
+  const log2 = join(top2, 'run.log')
+  await preToolUse({ ...bash(top2, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), tool_use_id: 'x' }, deps2)
+  writeFileSync(log2, `${PASSED_LOG}[ test output ]\n`)
+  await preToolUse({ ...bash(top2, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Y.* > run.log 2>&1'), tool_use_id: 'y' }, deps2) // recorded, never runs
+  await preToolUse({ ...bash(top2, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Z.* >> run.log 2>&1'), tool_use_id: 'z' }, deps2)
   assert.deepEqual(
-    ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]),
-    // The build froze with no outcome (the log held only gtest output), the test with its pass.
-    // Z appends to a log B may still be writing: Z is unknown too.
-    [[true, null], [true, 'passed'], [true, 'unknown'], [true, 'unknown']],
+    ledgerRuns(deps2).map(r => [r.logPath === null, r.captured?.state ?? null]),
+    // X froze with its pass; Y never ran; Z appends to a log Y may still be writing so Z is unknown too.
+    [[true, 'passed'], [true, 'unknown'], [true, 'unknown']],
   )
   assert.equal(appendsToLog('x 2>&1 | tee -a run.log'), true)
   assert.equal(appendsToLog('x | Out-File -Append run.log'), true)
@@ -797,14 +797,23 @@ test('an unlogged run beside a logged one does not take the logged run\'s output
   assert.equal(ledgerRuns(deps2).at(-1)?.captured?.state, 'passed')
 })
 
-test('a redirect target repeated in a trailing comment still gets its absolute path in the ledger', async () => {
+test('a quoted redirect target with spaces gets its absolute path; repeating its basename elsewhere fails closed', async () => {
   const { top, deps } = setup({ respond: codeChanged })
-  const command = 'ctest -C Debug > "run results.log" # keep run results.log'
-  await preToolUse(bash(top, command), deps)
+  // loggedRuns replaces only the redirect target span, never the trailing comment text.
+  const repeated = 'ctest -C Debug > "run results.log" # keep run results.log'
+  const parsed = loggedRuns(repeated, top)
+  assert.equal(parsed[0]?.log, abs(top, 'run results.log'))
+  assert.match(parsed[0]?.pipeline ?? '', /# keep run results\.log$/)
+  // With a non-repeating comment, the run stays attributable and passes at PR time from any directory.
+  await preToolUse(bash(top, 'ctest -C Debug > "run results.log" # keep output'), deps)
   assert.deepEqual(ledgerRuns(deps).map(r => r.logPath), [abs(top, 'run results.log')])
   writeFileSync(join(top, 'run results.log'), '100% tests passed, 0 tests failed out of 1\n')
   mkdirSync(join(top, 'sub'))
   assert.equal(denial(await preToolUse(bash(join(top, 'sub'), 'gh pr create --title t --body "Tests pass."'), deps)), undefined)
+  // Repeating the basename anywhere in the call's command text fails closed (in cmd.exe `#` is not a comment).
+  const { top: top2, deps: deps2 } = setup({ respond: codeChanged })
+  await preToolUse(bash(top2, repeated), deps2)
+  assert.deepEqual(ledgerRuns(deps2).map(r => [r.logPath, r.captured?.state]), [[null, 'unknown']])
 })
 
 test('pending-record cleanup keeps a snapshot while a ledger run still depends on it', async () => {
@@ -860,12 +869,12 @@ test('same-call same-kind appends or rewritten appended prefixes stay unknown an
   assert.match(refused ?? '', /no recorded build or test run has a known outcome/)
 })
 
-test('same-call overwrite followed by same-kind append groups with the latest overwrite, not an earlier one', async () => {
+test('any multi-run combination sharing one log in one call is unattributable (NEVER SPLIT)', async () => {
   const { top, deps } = setup({ respond: codeChanged })
   const log = join(top, 'run.log')
   const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
   const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - Suite.B (Failed)\n'
-  // Build writes run.log, CTest A overwrites it, CTest B appends to it: A and B share the post-overwrite log.
+  // Build writes run.log, CTest A overwrites it, CTest B appends to it: all three share run.log.
   const cmd =
     'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; ' +
     'ctest -C Debug -R A > run.log 2>&1 ; ' +
@@ -876,6 +885,7 @@ test('same-call overwrite followed by same-kind append groups with the latest ov
     ledgerRuns(deps).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
     [['build', true, 'unknown'], ['test', true, 'unknown'], ['test', true, 'unknown']],
   )
+  assert.match(ledgerRuns(deps)[0]?.captured?.detail ?? '', /own log/)
   assert.match(ledgerRuns(deps)[1]?.captured?.detail ?? '', /own log/)
   assert.match(ledgerRuns(deps)[2]?.captured?.detail ?? '', /own log/)
   // Neither CTest run may inherit A's passing summary from run.log.
@@ -893,8 +903,7 @@ test('same-call overwrite followed by same-kind append groups with the latest ov
   assert.match(ledgerRuns(deps2)[0]?.captured?.detail ?? '', /own log/)
   assert.match(ledgerRuns(deps2)[1]?.captured?.detail ?? '', /own log/)
 
-  // Negative control: test A is overwritten by build, then test B appends — test B groups with build
-  // (the latest overwrite), not with the overwritten test A, so both build and test B keep the log.
+  // Even when a build overwrites a test and a second test appends, NEVER SPLIT marks all three unknown.
   const { top: top3, deps: deps3 } = setup()
   const mixedKinds =
     'ctest -C Debug -R A > run.log 2>&1 ; ' +
@@ -903,7 +912,7 @@ test('same-call overwrite followed by same-kind append groups with the latest ov
   await preToolUse({ ...bash(top3, mixedKinds), tool_use_id: 'diff-kinds' }, deps3)
   assert.deepEqual(
     ledgerRuns(deps3).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
-    [['test', true, 'unknown'], ['build', false, null], ['test', false, null]],
+    [['test', true, 'unknown'], ['build', true, 'unknown'], ['test', true, 'unknown']],
   )
 })
 
@@ -1096,8 +1105,8 @@ test('shared-log attribution fails closed on non-plain control flow and non-invo
     'cmd /c "ctest -C Debug -R A > run.log 2>&1 & if 1==0 (echo skip & ctest -C Debug -R B > run.log 2>&1)"',
   )
 
-  // Negative controls:
-  // (a) Plain top-level newline sequence still splits groups on an unconditional overwrite.
+  // Under NEVER SPLIT:
+  // (a) Plain top-level newline sequence sharing run.log also fails closed for every run.
   const { top: topNl, deps: depsNl } = setup({ respond: codeChanged })
   const nlCmd =
     'ctest -C Debug -R A > run.log 2>&1\n' +
@@ -1106,7 +1115,7 @@ test('shared-log attribution fails closed on non-plain control flow and non-invo
   await preToolUse({ ...bash(topNl, nlCmd), tool_use_id: 'plain-nl' }, depsNl)
   assert.deepEqual(
     ledgerRuns(depsNl).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
-    [['test', true, 'unknown'], ['build', false, null], ['test', false, null]],
+    [['test', true, 'unknown'], ['build', true, 'unknown'], ['test', true, 'unknown']],
   )
 
   // (b) Conditional call where each run uses its own distinct log stays attributable.
@@ -1120,12 +1129,133 @@ test('shared-log attribution fails closed on non-plain control flow and non-invo
     [['build', abs(topSep, 'build.log'), null], ['test', abs(topSep, 'test.log'), null]],
   )
 
-  // (c) Plain call that only reads the log afterward (tail/cat/Get-Content) keeps the run attributable.
+  // (c) Mentioning the log basename anywhere else in the call (even tail) fails closed.
   const { top: topRead, deps: depsRead } = setup({ respond: codeChanged })
   await preToolUse({ ...bash(topRead, 'ctest -C Debug -R A > run.log 2>&1 ; tail -n 20 run.log'), tool_use_id: 'plain-read' }, depsRead)
   assert.deepEqual(
-    ledgerRuns(depsRead).map(r => [r.kind, r.logPath, r.captured]),
-    [['test', abs(topRead, 'run.log'), null]],
+    ledgerRuns(depsRead).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['test', true, 'unknown']],
+  )
+})
+
+test('NEVER SPLIT: review-2045c bypasses fail closed and distinct single-use logs stay attributable', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+
+  const assertUnattributable = async (id: string, command: string, seedPreExistingLog = false) => {
+    const { top, deps } = setup({ respond: codeChanged })
+    if (seedPreExistingLog) {
+      writeFileSync(join(top, 'run.log'), ctestPass)
+    }
+    await preToolUse({ ...bash(top, command), tool_use_id: id }, deps)
+    writeFileSync(join(top, 'run.log'), ctestPass)
+    const runs = ledgerRuns(deps)
+    assert.ok(runs.length >= 1, `${id}: expected at least one recorded run`)
+    for (const r of runs) {
+      assert.equal(r.logPath, null, `${id}: expected logPath=null for ${r.kind}`)
+      assert.equal(r.captured?.state, 'unknown', `${id}: expected unknown state for ${r.kind}`)
+      assert.match(r.captured?.detail ?? '', /own log/, `${id}: expected UNATTRIBUTABLE_SAME_LOG detail`)
+    }
+    const refused = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+    assert.match(refused ?? '', /no recorded build or test run has a known outcome/, `${id}: PR gate must refuse`)
+  }
+
+  // Finding 1: PowerShell terminating errors and scoped / Set-Variable ErrorActionPreference
+  await assertUnattributable('r2045c-1a-ea-stop', 'ctest --test-dir a > run.log; Write-Error stop -ErrorAction Stop; ctest --test-dir b > run.log')
+  await assertUnattributable('r2045c-1b-global-eap', "$global:ErrorActionPreference = 'Stop'; ctest --test-dir a > run.log; Get-Item nonexistent; ctest --test-dir b > run.log")
+  await assertUnattributable('r2045c-1c-set-var-eap', 'Set-Variable ErrorActionPreference Stop; ctest --test-dir a > run.log; Write-Error stop; ctest --test-dir b > run.log')
+
+  // Finding 2: Double-quoted ${var:?msg} parameter expansion
+  await assertUnattributable('r2045c-2-param-abort', 'ctest --test-dir a > run.log; echo "${UNSET:?abort}"; ctest --test-dir b > run.log')
+
+  // Finding 3: bash builtin prefix and PowerShell module-qualified cmdlets
+  await assertUnattributable('r2045c-3a-builtin-set-e', 'builtin set -e; ctest --test-dir a > run.log; false; ctest --test-dir b > run.log')
+  await assertUnattributable('r2045c-3b-pwsh-module-iex', 'ctest --test-dir a > run.log; Microsoft.PowerShell.Utility\\Invoke-Expression "exit 0"; ctest --test-dir b > run.log')
+
+  // Finding 4: combined -xo errexit, -u/nounset, SHELLOPTS=errexit, and multi-invocation wrapped pipelines
+  await assertUnattributable('r2045c-4a-bash-xo-errexit', "bash -xo errexit -c 'ctest --test-dir build; false; cmake --build build' > run.log")
+  await assertUnattributable('r2045c-4b-bash-u', "bash -u -c 'ctest --test-dir build; echo $UNSET; cmake --build build' > run.log")
+  await assertUnattributable('r2045c-4c-shellopts', "SHELLOPTS=errexit bash -c 'ctest --test-dir build; false; cmake --build build' > run.log")
+
+  // Finding 5: cd / pushd / Set-Location in the same call
+  await assertUnattributable('r2045c-5a-cd-two-runs', 'cd sub; ctest --test-dir ../a > ../run.log; cd ..; false && ctest --test-dir b > run.log')
+  await assertUnattributable('r2045c-5b-cd-other-write', 'ctest --test-dir a > run.log; cd sub; echo fake > ../run.log')
+  await assertUnattributable('r2045c-5c-cd-single-run', 'cd sub; ctest --test-dir ../a > run.log')
+  await assertUnattributable('r2045c-5d-pushd', 'pushd sub && ctest --test-dir ../a > run.log')
+  await assertUnattributable('r2045c-5e-set-location', 'Set-Location sub; ctest --test-dir ../a > run.log')
+
+  // Finding 6: another write to the same log in the same | pipeline
+  await assertUnattributable('r2045c-6a-pipe-redir', 'ctest --test-dir a > run.log | echo "[  PASSED  ] 1 test." > run.log')
+  await assertUnattributable('r2045c-6b-pipe-cp', 'ctest --test-dir a > run.log | cp fake.log run.log')
+
+  // Finding 7: partially-quoted redirect targets and backslash-escaped basenames
+  await assertUnattributable('r2045c-7a-partial-quote', 'ctest --test-dir a > run.log; echo "[  PASSED  ] 1 test." > "run".log', true)
+  await assertUnattributable('r2045c-7b-dir-quote', 'echo "[  PASSED  ] 1 test." > ./"run.log"; false && ctest --test-dir a > run.log', true)
+  await assertUnattributable('r2045c-7c-backslash-escape', 'ctest --test-dir a > run.log; echo "[  PASSED  ] 1 test." > run\\.log', true)
+
+  // Finding 8: PowerShell colon-form path flags and positional paths after unrecognised flags
+  await assertUnattributable('r2045c-8a-tee-colon', 'ctest --test-dir a > run.log; echo fake | tee -FilePath:run.log', true)
+  await assertUnattributable('r2045c-8b-outfile-ea', 'ctest --test-dir a > run.log; echo fake | Out-File -ErrorAction SilentlyContinue run.log', true)
+  await assertUnattributable('r2045c-8c-copy-item-colon', 'ctest --test-dir a > run.log; Copy-Item fake.log -Destination:run.log', true)
+
+  // Extra edge cases: env -C / env -S / pwsh -enc / pwsh -ExecutionPolicy Bypass -wd / nested try {cd} / env-var log alias across shells
+  await assertUnattributable('extra-env-chdir', 'env -u FOO -C sub ctest --test-dir a > run.log')
+  await assertUnattributable('extra-env-split-chdir', "env -S'-C sub ctest --test-dir a > run.log'")
+  await assertUnattributable('extra-pwsh-enc', 'ctest --test-dir a > run.log; pwsh -enc ZQBjAGgAbwAgAGgAaQA=')
+  await assertUnattributable('extra-pwsh-ep-wd', 'pwsh -ExecutionPolicy Bypass -wd sub -Command "ctest --test-dir a > run.log"')
+  await assertUnattributable('extra-pwsh-try-cd', 'pwsh -Command "try {cd sub} catch {}; ctest --test-dir a > run.log"')
+  const savedLogVar = process.env.OLO_TEST_LOG_VAR
+  try {
+    const { top: topEnv, deps: depsEnv } = setup({ respond: codeChanged })
+    process.env.OLO_TEST_LOG_VAR = join(topEnv, 'run.log')
+    await preToolUse({ ...bash(topEnv, 'ctest --test-dir a > $env:OLO_TEST_LOG_VAR; cmd /c "echo fake > %OLO_TEST_LOG_VAR%"'), tool_use_id: 'extra-env-alias' }, depsEnv)
+    assert.deepEqual(ledgerRuns(depsEnv).map(r => [r.logPath, r.captured?.state]), [[null, 'unknown']])
+  } finally {
+    if (savedLogVar === undefined) {
+      delete process.env.OLO_TEST_LOG_VAR
+    } else {
+      process.env.OLO_TEST_LOG_VAR = savedLogVar
+    }
+  }
+
+  // Negative controls:
+  // (a) Single test run to a.log stays attributable.
+  const { top: topSingle, deps: depsSingle } = setup({ respond: codeChanged })
+  await preToolUse({ ...bash(topSingle, 'ctest -C Debug -R A > a.log 2>&1'), tool_use_id: 'single-a' }, depsSingle)
+  assert.deepEqual(
+    ledgerRuns(depsSingle).map(r => [r.kind, r.logPath, r.captured]),
+    [['test', abs(topSingle, 'a.log'), null]],
+  )
+  writeFileSync(join(topSingle, 'a.log'), ctestPass)
+  assert.equal(denial(await preToolUse(bash(topSingle, 'gh pr create --title t --body "Tests pass."'), depsSingle)), undefined)
+
+  // (b) Test run to a.log followed by a build run to b.log stay attributable.
+  const { top: topPair, deps: depsPair } = setup({ respond: codeChanged })
+  await preToolUse(
+    { ...bash(topPair, 'ctest -C Debug -R A > a.log 2>&1 ; cmake --build build-cached --target OloEngine-Tests > b.log 2>&1'), tool_use_id: 'pair-ab' },
+    depsPair,
+  )
+  assert.deepEqual(
+    ledgerRuns(depsPair).map(r => [r.kind, r.logPath, r.captured]),
+    [['test', abs(topPair, 'a.log'), null], ['build', abs(topPair, 'b.log'), null]],
+  )
+
+  // (c) Distinct basenames where one is a suffix of another (a.log vs extra.log) stay attributable.
+  const { top: topSuffix, deps: depsSuffix } = setup({ respond: codeChanged })
+  await preToolUse(
+    { ...bash(topSuffix, 'ctest -C Debug -R A > a.log 2>&1 ; cmake --build build-cached --target OloEngine-Tests > extra.log 2>&1'), tool_use_id: 'pair-suffix' },
+    depsSuffix,
+  )
+  assert.deepEqual(
+    ledgerRuns(depsSuffix).map(r => [r.kind, r.logPath, r.captured]),
+    [['test', abs(topSuffix, 'a.log'), null], ['build', abs(topSuffix, 'extra.log'), null]],
+  )
+
+  // (d) Inner `-E` flag after `pwsh -Command` belongs to ctest, not `pwsh -EncodedCommand`, so it stays attributable.
+  const { top: topPwshE, deps: depsPwshE } = setup({ respond: codeChanged })
+  await preToolUse({ ...bash(topPwshE, 'pwsh -NoProfile -Command ctest -C Debug -E Flaky > a.log 2>&1'), tool_use_id: 'pwsh-ctest-e' }, depsPwshE)
+  assert.deepEqual(
+    ledgerRuns(depsPwshE).map(r => [r.kind, r.logPath, r.captured]),
+    [['test', abs(topPwshE, 'a.log'), null]],
   )
 })
 
