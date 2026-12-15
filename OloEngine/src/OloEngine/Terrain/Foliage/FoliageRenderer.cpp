@@ -2265,6 +2265,15 @@ namespace OloEngine
         return bytes;
     }
 
+    void FoliageRenderer::SetExclusion(u32 channel, TArray<u8> weights)
+    {
+        if (channel >= 8 || (m_ExclusionWeights.IsEmpty() && weights.IsEmpty()))
+            return;
+        m_ExclusionChannel = channel;
+        m_ExclusionWeights = std::move(weights);
+        m_RequestedTerrain = nullptr; // invalidate even a pending worker snapshot
+    }
+
     bool FoliageRenderer::HasTerrainSourceChanges(const TerrainData& terrainData, const TerrainMaterial* material,
                                                   f32 worldSizeX, f32 worldSizeZ, f32 heightScale) const
     {
@@ -2316,6 +2325,7 @@ namespace OloEngine
         }
         next.Input->Heights = heights;
         next.Input->Masks = FoliagePlacement::SnapshotMasks(material);
+        FoliagePlacement::ApplyExclusion(next.Input->Masks, m_ExclusionChannel, m_ExclusionWeights);
         // A GPU mirror synchronization may itself advance the height revision.
         RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
         next.Input->Resolution = terrainData.GetResolution();
@@ -2685,6 +2695,8 @@ namespace OloEngine
         // GetNormalAt cost (each calls SyncFromGPU).
         const TArray<f32>& heights = terrainData.GetHeightData();
         const u32 heightResolution = terrainData.GetResolution();
+        auto masks = FoliagePlacement::SnapshotMasks(material);
+        FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
         finishStage(m_RebuildTimings.TerrainSnapshotMs);
 
         TArray<FoliagePlacement::Placement> placements;
@@ -2714,7 +2726,7 @@ namespace OloEngine
             const auto spec = PrepareLayerRenderData(renderData, layer);
             stageStart = std::chrono::steady_clock::now();
             FoliagePlacement::GenerateLayer(layer, static_cast<u32>(layerIdx), heights, heightResolution,
-                                            material, worldSizeX, worldSizeZ, heightScale, placements);
+                                            masks, worldSizeX, worldSizeZ, heightScale, placements);
             finishStage(m_RebuildTimings.PlacementMs);
 
             m_Canonical->Registry.BeginLayer(static_cast<u32>(layerIdx), layer,

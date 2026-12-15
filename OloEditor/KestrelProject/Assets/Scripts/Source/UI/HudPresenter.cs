@@ -263,8 +263,7 @@ namespace Kestrel.UI
             $"{Time(notification.When)}  {notification.Text}";
     }
 
-    /// <summary>What the info panel shows for one selected thing: a lift or a
-    /// building today, runs and guests once they exist (U-06).</summary>
+    /// <summary>The selected lift, building or named piste (U-06).</summary>
     public readonly struct InfoPanelContent
     {
         public readonly string Title;
@@ -288,6 +287,15 @@ namespace Kestrel.UI
         public static InfoPanelContent ForLift(ILiftView lift) =>
             new InfoPanelContent(lift.Name, HudFormat.LiftSubtitle(lift), HudFormat.LiftBadge(lift.Status),
                                  HudFormat.LiftSummary(lift), HudFormat.LiftDetail(lift));
+
+        public static InfoPanelContent ForTrail(IBuildingView trail)
+        {
+            StatusBadge badge = BuildingBadge(trail.Lifecycle, trail.Closures);
+            string built = trail.Built is ResortDate date && date.Year != 0 ? $"Built {HudFormat.Date(date)}" : "Build date unavailable";
+            string summary = $"{badge.Label}\n{built}\nBuild cost {KestrelMoney.FormatMoney(trail.BuildCost)}";
+            const string detail = "Runs shows the route and ratings.\nCtrl+T test   Ctrl+G open   Ctrl+L close\nFirst opening ends the undo refund.";
+            return new InfoPanelContent(trail.Name, "Piste", badge, summary, detail);
+        }
 
         public static InfoPanelContent ForBuilding(IBuildingView building)
         {
