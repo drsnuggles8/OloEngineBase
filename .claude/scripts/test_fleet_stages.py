@@ -122,6 +122,19 @@ class GoalTest(unittest.TestCase):
         self.assertIn("**Review the fix diff before the push.**", loop)
         self.assertIn("--fix-review", loop)
 
+    def test_a_gpu_round_that_returns_to_b_or_c_is_not_contradicted_by_the_d_goal(self):
+        # The event says `next: B` (and, before the PR, not to push); the D goal's own exit
+        # condition must leave room for both, or the session follows the goal and skips B.
+        grant = "2026-12-14T23:05:00+01:00"
+        event = st.decide("s", {"stage": "A", "status": "done", "next": "B", "head": "0123456789abcdef",
+                                "holds": "gpu pc correctness"}, held=False, live=False, pr=None,
+                          newest_review=None, gpu_grant=grant, handled=set()).text
+        text = st.goal_text(self.goals, "D", "claude", "s", event)
+        self.assertIn("`next: B`", text)
+        self.assertIn("do not push", text)
+        self.assertIn("unless the event says not to push", text)
+        self.assertIn("`next: D` (or the `next:` the event names", text)
+
     def test_stage_d_without_an_event_is_refused(self):
         with self.assertRaises(ValueError):
             st.goal_text(self.goals, "D", "claude", "s")
@@ -334,6 +347,10 @@ class DispatchTest(unittest.TestCase):
         again = pr(checks={"failed": ["A"], "pending": []},
                    rollup=[{"name": "A", "conclusion": "FAILURE", "startedAt": "2026-12-15T10:00:00Z"}])
         self.assertEqual(decide(self.c_done, pr=again, handled=handled).events, ["ci:0123456789ab:2026-12-15T10:00:00Z"])
+        # A failure with no start time has nothing to compare: it launches rather than wait forever.
+        untimed = pr(checks={"failed": ["sonar"], "pending": []},
+                     rollup=[{"__typename": "StatusContext", "context": "sonar", "state": "ERROR"}])
+        self.assertEqual(decide(self.c_done, pr=untimed, handled=handled).events, ["ci:0123456789ab:"])
         # The floor is per head: the same start time at a new head is its own event.
         self.assertEqual(decide({**self.c_done, "head": "fedcba9876543210"}, pr=pr(head="fedcba9876543210", **{
             k: a_left[k] for k in ("checks", "rollup")}), handled=handled).action, "launch")
@@ -369,6 +386,8 @@ class DispatchTest(unittest.TestCase):
         # The grant was read from a ledger a release may have changed: the session confirms it first.
         text = decide(holding, pr=pr(), gpu_grant=grant, gpu_claim="x-check").text
         self.assertLess(text.index("`fleet.py gpu ack x-check`"), text.index("run the GPU cells"))
+        # A grant dispatched late can have less time left than the cells need.
+        self.assertLess(text.index("`fleet.py gpu extend x-check --minutes N`"), text.index("run the GPU cells"))
         self.assertIn("run no cell", text)
         early = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, gpu_claim="x-check")
         self.assertIn("`fleet.py gpu release x-check`", early.text)
@@ -766,14 +785,17 @@ class DispatchOneTest(unittest.TestCase):
         since = fleet.local_now().isoformat()
         holder = {"slug": "x", "kind": "correctness", "minutes": 600, "since": since}
         state = "stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: gpu pc correctness\n"
-        for on_disk, launched in (({"holder": holder, "queue": []}, True),
-                                  ({"holder": {**holder, "slug": "y", "since": "later"}, "queue": []}, False),
-                                  ({"holder": None, "queue": []}, False)):
+        side = {**holder, "slug": "x-check", "for": "x", "shareable": True}  # promoted with x: the same `since`
+        for snapshot, on_disk, launched in (
+                (holder, {"holder": holder, "queue": []}, True),
+                (holder, {"holder": {**holder, "slug": "y", "since": "later"}, "queue": []}, False),
+                (holder, {"holder": None, "queue": []}, False),
+                (holder, {"holder": side, "queue": []}, False)):  # x released; its side claim holds at the same time
             with tempfile.TemporaryDirectory() as tmp:
                 (Path(tmp) / st.STATE_FILE).write_text(state, encoding="utf-8")
                 (Path(tmp) / "ledger.json").write_text(json.dumps({"gpu": on_disk}), encoding="utf-8")
                 ledger = {"stages": {"x": [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"}]},
-                          "gpu": {"holder": holder, "queue": []}}
+                          "gpu": {"holder": snapshot, "co_holder": side if on_disk["holder"] is side else None, "queue": []}}
                 calls = []
                 with (mock.patch.object(fleet, "live_holder_waits", lambda base, g: ({}, None)),
                       mock.patch.object(fleet, "launch_stage", lambda *a, **k: calls.append(a) or 0),
@@ -785,6 +807,16 @@ class DispatchOneTest(unittest.TestCase):
             if not launched:
                 self.assertEqual(d.action, "wait")
                 self.assertIn("GPU claim changed", d.text)
+
+    def test_an_open_pr_missing_from_the_view_is_reported_not_taken_for_no_pr(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: C\nstatus: done\nnext: D\nhead: 0123456789abcdef\npr: 7\n"
+                                                   "holds: none\n", encoding="utf-8")
+            d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp, "open_pr": 7},
+                                      {"stages": {}}, [], {}, {}, False, None, 0.0, [], {"prs": {}})
+        self.assertEqual(d.action, "report")
+        self.assertIn("PR #7 is open but not in the fleet view", d.text)
 
     def test_a_held_claim_reaches_decide_as_a_grant(self):
         holder = {"slug": "x", "kind": "correctness", "minutes": 600, "since": fleet.local_now().isoformat()}

@@ -362,7 +362,9 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
         return []
     text = (f"your GPU claim `{claim}` on the owner's PC is granted. First run `fleet.py gpu ack {claim}`: if it "
             "exits 1 (the claim does not hold the GPU), the box moved on after the dispatcher read it: run no cell "
-            "and write STATE.md with `status: blocked` and that answer. Otherwise run the GPU cells STATE.md owes, "
+            "and write STATE.md with `status: blocked` and that answer. If `fleet.py gpu status` shows less time left "
+            f"on it than the cells need, `fleet.py gpu extend {claim} --minutes N` first; if that is refused, release it "
+            "and write `status: blocked`. Then run the GPU cells STATE.md owes, "
             f"then `fleet.py gpu release {claim}` at once and write `holds: none`")
     if return_to and has_pr:
         text += (f". Push the evidence once, update the PR body's matrix rows, and write STATE.md with `stage: D`, "
@@ -438,9 +440,11 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
     attempt = failed_attempt(pr, failed)
     # The key never falls at one head: a re-run that passes can drop the newest failure's row, and
     # the older failure left behind was handled with the round that saw both. A new failure at the
-    # head is a re-run that started after that round, so its key is above every handled one.
+    # head is a re-run that started after that round, so its key is above every handled one. A key
+    # with no start time (an item without `startedAt`) gets no floor: one round too many beats a
+    # failure never launched.
     seen = [k.split(":", 2)[2] for k in handled if k.startswith(f"ci:{head}:")]
-    if failed and not checks.get("pending") and not any(s >= attempt for s in seen):
+    if failed and not checks.get("pending") and not (attempt and any(s >= attempt for s in seen)):
         also = f" (cancelled, not failed: {', '.join(cancelled)})" if cancelled else ""
         out.append((f"ci:{head}:{attempt}", f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "

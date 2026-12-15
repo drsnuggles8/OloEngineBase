@@ -849,6 +849,7 @@ def builds_running(cdir: Path) -> int:
     return held
 
 
+OPEN_PR_LIMIT = 50  # the open PRs the view reads; dispatch reports a worktree whose PR is not among them
 PR_FIELDS = "number,title,url,isDraft,headRefName,headRefOid,mergeable,statusCheckRollup,changedFiles"
 ROLLUP_KEEP = ("__typename", "name", "context", "workflowName", "status", "conclusion", "state", "startedAt",
                "detailsUrl")  # a StatusContext carries context/state where a CheckRun carries name/conclusion
@@ -1128,7 +1129,8 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: b
         if tree.branch:
             branch_to_slug[tree.branch] = slug
 
-    for pr in run_json(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", PR_FIELDS]) or []:
+    for pr in run_json(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", str(OPEN_PR_LIMIT),
+                        "--json", PR_FIELDS]) or []:
         entry = {
             "branch": pr["headRefName"],
             "head": pr["headRefOid"],
@@ -2961,6 +2963,11 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if not state and not runs:
         return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
     pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
+    if rec.get("open_pr") and pr is None and (state or {}).get("next") != "done":
+        # Without the PR's snapshot decide() would take the branch for one with no PR (a GPU round
+        # told not to push, a D told there is no PR): say so instead.
+        return st.Decision(slug, "report", text=f"PR #{rec['open_pr']} is open but not in the fleet view (it reads "
+                                                f"the newest {OPEN_PR_LIMIT} open PRs): decide this worktree by hand"), 0.0
     newest = reply = None
     if pr and state and state.get("next") in ("D", "done"):
         try:
@@ -3010,7 +3017,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if not apply:
         return decision, 0.0
     grant = gpu.get("gpu_grant")
-    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(base, fdir, slug, grant):
+    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(base, fdir, slug, gpu.get("gpu_claim"), grant):
         # Not launched, so the event stays unhandled: the next pass decides on the ledger as it is then.
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
@@ -3021,16 +3028,19 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     return decision, weight
 
 
-def gpu_grant_current(base: str, fdir: Path, slug: str, grant: str) -> bool:
-    """The grant a dispatch pass decided on still holds in the ledger as it is now. The pass reads
-    the ledger once, and a `gpu release` (which promotes the next claim) may have run since. A
-    holder whose process ended counts as gone, as `expire` would make it. The window between this
-    check and the launch is closed by the session itself: its goal runs `gpu ack` before any cell."""
+def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant: str) -> bool:
+    """The grant a dispatch pass decided on still holds in the ledger as it is now: the same claim
+    (two shareable claims of one worktree promoted together share their grant time) at the same
+    grant. The pass reads the ledger once, and a `gpu release` (which promotes the next claim) may
+    have run since. A holder whose process ended counts as gone, as `expire` would make it. The
+    window between this check and the launch is closed by the session itself: its goal runs
+    `gpu ack` before any cell."""
     with ledger_lock(fdir):
         gpu = load(fdir / "ledger.json", {}).get("gpu") or empty_gpu()
     now = local_now()
     expire(gpu, now, process_alive)  # in memory only: this check saves nothing
-    return gpu_claim_view(base, gpu, slug, set(), now).get("gpu_grant") == grant
+    view = gpu_claim_view(base, gpu, slug, set(), now)
+    return (view.get("gpu_claim"), view.get("gpu_grant")) == (claim, grant)
 
 
 def fleet_gpu_owner(entry: dict) -> str:
