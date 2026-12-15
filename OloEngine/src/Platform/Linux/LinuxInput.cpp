@@ -79,6 +79,7 @@ namespace OloEngine
         if (ScopedGameplayInputCapture::IsActive())
             return;
         s_TypedCharsPending.push_back(codepoint);
+        AppendScriptText(codepoint);
     }
 
     glm::vec2 Input::GetMouseScrollDelta()
@@ -208,13 +209,23 @@ namespace OloEngine
         if (k < 0 || k >= s_MaxKeys)
             return;
         if (pressed)
+        {
             s_PressedSinceScriptTick[k] = true;
+            AppendEditingKey(key);
+        }
         else
             s_ReleasedSinceScriptTick[k] = true;
     }
 
+    void Input::OnKeyRepeat(const KeyCode key)
+    {
+        if (!ScopedGameplayInputCapture::IsActive())
+            AppendEditingKey(key);
+    }
+
     void Input::EndScriptTick()
     {
+        s_ScriptTextLength = 0;
         std::memset(s_PressedSinceScriptTick, 0, sizeof(s_PressedSinceScriptTick));
         std::memset(s_ReleasedSinceScriptTick, 0, sizeof(s_ReleasedSinceScriptTick));
     }

@@ -21,6 +21,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/KestrelModule.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
@@ -1027,6 +1028,51 @@ namespace Kestrel::Tests
             return s_Trace;
         }
 
+        GameTrace RecordTrailTrace()
+        {
+            const auto fixture = FoundationFixture();
+            const auto config = FoundationConfiguration();
+            auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
+            scene->OnRuntimeStart();
+            GameTraceRecorder::Options options;
+            options.Initial = GameFixtureTraceInitial(fixture, config, kSeed);
+            options.CheckpointInterval = kHourCheckpoints;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+            PisteNetwork::TrailCommand trail;
+            trail.Work = ContentRef::FromId("kestrel.work.trail");
+            trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+            trail.Count = 3;
+            trail.Points = { PisteNetwork::Point{ 3000, 4000 }, { 3000, 9000 }, { 3000, 14000 } };
+            trail.WidthsCm = { 600, 900, 1200 };
+            trail.Name[0] = 'A';
+            trail.QuotedCost = Construction::GetTrailPreview(*scene, trail).Cost;
+            Submit(*scene, PisteNetwork::kBuildTrail, trail);
+            for (u32 frame = 0; frame < 10; ++frame)
+                EditorFrame(*scene, frame);
+            EXPECT_TRUE(PisteNetwork::Find(*scene) && PisteNetwork::Find(*scene)->GetPistes().size() == 1);
+            Submit(*scene, Construction::kUndo, Construction::ObjectCommand{});
+            for (u32 frame = 10; frame < 20; ++frame)
+                EditorFrame(*scene, frame);
+            Submit(*scene, Construction::kRedo, Construction::ObjectCommand{});
+            Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*scene) + 7200, 0, 0 });
+            for (u32 frame = 20; frame < 5000 && (frame < 30 || Clock::Find(*scene)->Pacing.Advancing); ++frame)
+                EditorFrame(*scene, frame);
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& TrailTrace()
+        {
+            static const GameTrace s_Trace = RecordTrailTrace();
+            return s_Trace;
+        }
+
         struct InvarianceScenario
         {
             const char* Name;
@@ -1040,6 +1086,7 @@ namespace Kestrel::Tests
             { "Lifts", &LiftsTrace },
             { "Guests", &GuestsTrace },
             { "Snowpack", &SnowTrace },
+            { "Trail", &TrailTrace },
         };
 
         struct InvarianceVariant
@@ -1438,9 +1485,10 @@ namespace Kestrel::Tests
         // v5 stores sector wind and drainage in snowpack 2 (#1737).
         // v6 adds needs, incidents and satisfaction in guests 2 (#1746).
         // v7 changed construction to 6 (#1741).
+        // v8 saves named trails and join ownership in construction 7 (#1742).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 6 },
+            { "KestrelConstructionComponent", 7 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
@@ -1452,7 +1500,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 7u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 8u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

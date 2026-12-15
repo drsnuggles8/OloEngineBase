@@ -165,6 +165,7 @@ namespace OloEngine
                 }
                 case GLFW_REPEAT:
                 {
+                    Input::OnKeyRepeat(static_cast<OloEngine::KeyCode>(key));
                     KeyPressedEvent event(static_cast<OloEngine::KeyCode>(key), true);
                     data.EventCallback(event);
                     break;

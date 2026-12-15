@@ -38,11 +38,51 @@ namespace Kestrel
             Require(catalog.SelectedBuilding == null && catalog.Problem == "refused content", "refused content clears the tools");
 
             CheckBuildRequest();
+            CheckTrail();
             CheckFootprintFit();
             CheckMenuAndAvailability();
             CheckBuiltRows();
             CheckOverlayControl();
             Require(Marshal.SizeOf<ConstructionCommands.Placement>() == 192, "native placement payload size");
+        }
+
+        private static void CheckTrail()
+        {
+            Require(TrailTool.ApplyNameInput("B", "aa\u00df", out _) == "Baa\u00df", "preserve order, duplicates and the keyboard layout");
+            string almost = new string('a', 31);
+            Require(TrailTool.ApplyNameInput(almost, "\U0001F3BF", out _) == almost, "a full name does not split a surrogate pair");
+            Require(TrailTool.ApplyNameInput("A", "\bB", out _) == "B" && TrailTool.ApplyNameInput("A", "B\b", out _) == "A",
+                    "a backspace stays in order with the next typed character");
+            Require(TrailTool.ApplyNameInput("A", "\U0001F3BF\bB\rC", out char finish) == "AB" && finish == '\r',
+                    "a backspace deletes a whole character and Enter ends this edit");
+            Require(TrailTool.ApplyNameInput(almost + "x", "y\bz", out _) == almost + "z", "a full name still accepts edits");
+            int button = 2;
+            Require(!ButtonClick.Advance(ref button, 1, false) && !ButtonClick.Advance(ref button, 1, true),
+                    "a speed-button release during naming cannot fire afterwards");
+            bool held = false;
+            Require(TrailTool.Pressed(ref held, true, true) && !TrailTool.Pressed(ref held, true, true) &&
+                    !TrailTool.Pressed(ref held, false, false) && TrailTool.Pressed(ref held, false, true),
+                    "one letter per held key, and a short tap between ticks still counts");
+            Require(Marshal.SizeOf<TrailTool.Command>() == 384, "native trail payload size");
+            var sketch = new TrailTool();
+            sketch.Place(new Vector3(1, 0, 3), 9, false);
+            Require(!sketch.Confirm(true, true), "one point cannot be built");
+            sketch.Place(new Vector3(2, 0, 4), 0, false);
+            Require(!sketch.Confirm(true, false) && !sketch.Confirm(false, false) && sketch.Confirm(true, true),
+                    "a held Enter does not buy a run when the second point appears");
+            sketch.Resize(2);
+            sketch.Place(new Vector3(5, 0, 7), 12, true);
+            var command = sketch.Payload(1, 2);
+            Require(command.Count == 2 && command.From == 9 && command.To == 12 && command.Points[2] == 500 &&
+                    command.Points[3] == 700 && command.Widths[1] == command.Widths[0] + 200, "move, snap and resize just the selected point");
+            sketch.Delete();
+            Require(sketch.Payload(1, 2).Count == 1, "delete a point without committing a trail");
+            for (int i = 1; i <= ConstructionCommands.MaxShapePoints; ++i)
+                sketch.Place(new Vector3(10 + i, 0, 3), 0, false);
+            Require(sketch.Payload(1, 2).Count == 16 && sketch.EditRefusal?.Contains("16 points") == true,
+                    "refuse point seventeen visibly and preserve the original sketch");
+            sketch.Delete();
+            Require(sketch.EditRefusal == null, "deleting a point makes room again");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.
@@ -305,6 +345,172 @@ namespace Kestrel
         }
 
         // The module test calls these with an active scene and the real content.
+        public static void CheckTrailText()
+        {
+            string input = Input.GetTypedText();
+            Require(input == "baa\u00e9\bB\r", "ordered native character and editing events cross the managed binding once");
+            Require(TrailTool.ApplyNameInput("", input, out char finish) == "baaB" && finish == '\r',
+                    "the managed field consumes the events in order");
+            var sketch = new TrailTool();
+            sketch.Start();
+            sketch.Place(new Vector3(30, 0, 100), 0, false);
+            sketch.Place(new Vector3(130, 0, 100), 0, false);
+            var request = new BuildRequest(id => CommandStatus.Refused, id => "Payment failed");
+            Require(sketch.WantsKeyboard, "F2 owns the tick before the HUD can process shortcuts");
+            Require(sketch.Update(null, false, true, request) == "baaB" && !sketch.Naming && !request.IsPending,
+                    "F2 consumes the first batch and Enter confirms only the name");
+            Require(sketch.WantsKeyboard, "the F2 batch still owns the tick after Enter closes the field");
+            request.Track(new CommandReceipt(7, null), "Bought");
+            sketch.TrackSubmission(request);
+            Require(request.Poll(), "the submitted request finished");
+            sketch.Outcome(request);
+            sketch.RefreshQuote();
+            Require(sketch.Refusal == "Payment failed", "refreshing the price preserves a payment refusal");
+            sketch.Resize(2);
+            sketch.RefreshQuote();
+            Require(sketch.Refusal == null, "an edited sketch gets its own fresh verdict");
+        }
+
+        private static TrailTool s_NamingSketch;
+        private static TrailTool s_HeldSketch;
+        private static BuildRequest s_HeldRequest;
+        private static ulong s_HeldInitialRating;
+
+        // Two ticks: F2 opens the field over the viewport, then the pointer
+        // leaves it while the name is typed and confirmed.
+        public static void OpenTrailName()
+        {
+            s_NamingSketch = new TrailTool();
+            s_NamingSketch.Start();
+            var request = new BuildRequest(id => CommandStatus.Queued, id => null);
+            s_NamingSketch.Update(null, false, true, request);
+            Require(s_NamingSketch.Naming, "F2 over the viewport opens the name field");
+        }
+
+        public static void FinishTrailNameOffViewport()
+        {
+            var request = new BuildRequest(id => CommandStatus.Queued, id => null);
+            string status = s_NamingSketch.Update(null, false, false, request);
+            Require(!s_NamingSketch.Naming && status == "Ridge",
+                    $"an open name field consumes text and Enter off the viewport, got '{status}'");
+            s_NamingSketch.Cancel();
+            s_NamingSketch = null;
+        }
+
+        // PR #2034 review: holding R while closing the name field must not
+        // cycle the advertised rating on the first post-naming tick.
+        public static void BeginTrailHoldRThroughNaming()
+        {
+            s_HeldSketch?.Cancel();
+            s_HeldSketch = new TrailTool();
+            s_HeldSketch.Start();
+            s_HeldInitialRating = s_HeldSketch.Rating;
+            s_HeldRequest = new BuildRequest();
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldSketch.Naming, "F2 opens the name field before R is held");
+        }
+
+        public static void CloseTrailNamingWhileHoldingR()
+        {
+            string status = s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(!s_HeldSketch.Naming && status == "Ridge",
+                    $"Enter closes the name field while R is held, got '{status}'");
+        }
+
+        public static void VerifyTrailHeldRDidNotCycleRating()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldSketch.Rating == s_HeldInitialRating,
+                    "holding R across naming close must not change the advertised rating");
+        }
+
+        public static void ReleaseTrailHeldR()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldSketch.Rating == s_HeldInitialRating,
+                    "releasing R does not change the advertised rating");
+        }
+
+        public static void VerifyTrailFreshRPressCyclesRating()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldSketch.Rating != s_HeldInitialRating,
+                    "a fresh R press after releasing R cycles the advertised rating");
+            s_HeldSketch.Cancel();
+            s_HeldSketch = null;
+            s_HeldRequest = null;
+        }
+
+        // PR #2034 review: holding Enter outside the viewport and moving the
+        // pointer back in must not submit Kestrel.BuildTrail.
+        public static void BeginTrailHoldEnterOutsideViewport()
+        {
+            s_HeldSketch?.Cancel();
+            s_HeldSketch = new TrailTool();
+            s_HeldSketch.Start();
+            s_HeldSketch.Place(new Vector3(30, 0, 100), 0, false);
+            s_HeldSketch.Place(new Vector3(130, 0, 100), 0, false);
+            s_HeldRequest = new BuildRequest();
+            s_HeldSketch.Update(null, false, false, s_HeldRequest);
+            Require(!s_HeldRequest.IsPending, "holding Enter outside the viewport does not build");
+        }
+
+        public static void VerifyTrailHeldEnterAcrossViewportReentryDoesNotBuild()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(!s_HeldRequest.IsPending,
+                    "re-entering the viewport while still holding Enter must not submit BuildTrail");
+        }
+
+        public static void ReleaseTrailHeldEnter()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(!s_HeldRequest.IsPending, "releasing Enter does not submit BuildTrail");
+        }
+
+        public static void VerifyTrailFreshEnterTapBuilds()
+        {
+            s_HeldSketch.Update(null, false, true, s_HeldRequest);
+            Require(s_HeldRequest.IsPending,
+                    "a fresh Enter tap after releasing Enter submits BuildTrail");
+            s_HeldSketch.Cancel();
+            s_HeldSketch = null;
+            s_HeldRequest = null;
+        }
+
+        public static void SubmitTrail()
+        {
+            var sketch = new TrailTool();
+            sketch.Place(new Vector3(30, 0, 100), 0, false);
+            sketch.Place(new Vector3(130, 0, 100), 0, false);
+            sketch.Resize(2);
+            var command = sketch.Payload(GameContent.GetReference("kestrel.work.trail"), GameContent.GetReference("kestrel.piste_rule.eu_red"));
+            string refusal = TrailTool.Quote(ref command, out string assessed);
+            Require(refusal == null && command.Cost == 30000 && assessed.StartsWith("Blue"), refusal ?? "unexpected trail price or rating");
+            var receipt = GameCommands.Submit("Kestrel.BuildTrail", command);
+            Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "trail was not queued");
+        }
+
+        public static void CheckTrailView()
+        {
+            var point = new Vector3(132, 0, 103);
+            Require(InternalCalls.Trail_GetSnap(ref point) != 0 && Math.Abs(point.X - 130) < 0.001f && Math.Abs(point.Z - 100) < 0.001f,
+                    "the endpoint is available to the next sketch");
+            Require(InternalCalls.Trail_GetNames().Last() == "New piste", "the menu shows the name chosen by the author");
+            var tools = ResearchAvailability.CreateBuildTools(new ResearchAvailability());
+            tools.Load();
+            var view = new ConstructionView();
+            view.Refresh(tools);
+            Require(view.IsNamedTrail(view.Records().Last().Id) && !view.IsNamedTrail(view.Records().First().Id),
+                    "only the named trail uses the Built row for selection");
+            var resort = new NativeResort();
+            resort.Refresh();
+            var panel = InfoPanel.ForTrail(resort.FindBuilding(view.Records().Last().Id));
+            Require(panel.Title == "New piste" && panel.Subtitle == "Piste" && panel.Summary.Contains("Build cost 300") &&
+                    !panel.Summary.Contains("hours") && panel.Detail.Contains("Ctrl+T") && !panel.Detail.Contains("Footprint"),
+                    "the selected piste shows its price and lifecycle without a building footprint");
+        }
+
         public static void SubmitHut()
         {
             BuildingDefinition hut = BuildingCatalog.Load(out string problem).Single(building => building.Id == "kestrel.building.hut");

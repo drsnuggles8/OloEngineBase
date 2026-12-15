@@ -9,6 +9,7 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Core/InputActionManager.h"
 #include "OloEngine/Core/Gamepad.h"
 #include "OloEngine/Core/GamepadManager.h"
@@ -303,12 +304,13 @@ namespace OloEngine
     }
 
     static u64 Scene_CreateBuildBox(u64 id, MonoString* name, const glm::vec3* position,
-                                    const glm::vec3* size, const glm::vec4* color, bool runtimeOwned)
+                                    const glm::vec3* size, const glm::vec4* color, bool runtimeOwned,
+                                    const glm::vec3* rotation)
     {
         if (auto* scene = ScriptEngine::GetSceneContext())
         {
             const auto label = name ? Utils::MonoStringToString(name) : std::string{};
-            return scene->ScriptCreateBuildBox(UUID(id), label, *position, *size, *color, runtimeOwned);
+            return scene->ScriptCreateBuildBox(UUID(id), label, *position, *size, *color, runtimeOwned, *rotation);
         }
         return 0;
     }
@@ -2497,6 +2499,17 @@ namespace OloEngine
     static bool Input_IsKeyJustReleased(KeyCode keycode)
     {
         return Input::WasKeyReleasedSinceScriptTick(keycode);
+    }
+
+    static MonoString* Input_GetTypedText()
+    {
+        const auto typed = Input::TypedSinceScriptTick();
+        if (typed.empty())
+            return nullptr;
+        std::string text;
+        for (u32 codepoint : typed)
+            UTF8::EncodeCodepoint(codepoint, text);
+        return ScriptEngine::CreateString(text.c_str());
     }
 
     static void Input_GetMousePosition(glm::vec2* outPosition)
@@ -4805,6 +4818,7 @@ namespace OloEngine
 
         OLO_ADD_INTERNAL_CALL(Input_IsKeyDown);
         OLO_ADD_INTERNAL_CALL(Input_IsKeyJustPressed);
+        OLO_ADD_INTERNAL_CALL(Input_GetTypedText);
         OLO_ADD_INTERNAL_CALL(Input_IsKeyJustReleased);
 
         ///////////////////////////////////////////////////////////////

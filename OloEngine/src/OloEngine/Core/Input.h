@@ -1,10 +1,13 @@
 #pragma once
 
+#include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/MouseCodes.h"
 
 #include <glm/glm.hpp>
 
+#include <array>
+#include <span>
 #include <vector>
 
 namespace OloEngine
@@ -38,6 +41,8 @@ namespace OloEngine
         // edges at once, so a tap that starts and ends between two frame polls (which
         // the per-frame snapshot cannot see) still reaches the next simulation step.
         static void OnKeyAction(KeyCode key, bool pressed);
+        // Text editing repeats, without another physical press edge.
+        static void OnKeyRepeat(KeyCode key);
 
         static bool IsMouseButtonPressed(MouseCode button);
         static glm::vec2 GetMousePosition();
@@ -54,6 +59,14 @@ namespace OloEngine
         // separate char callback (which honours layout, modifiers, IME), so they
         // can't be reconstructed from IsKeyPressed. UI text fields consume this.
         static const std::vector<u32>& GetTypedCharacters();
+
+        // Ordered Unicode events for fixed-step consumers, including Backspace,
+        // Enter and Escape at their position among typed characters. All scripts
+        // see the same events through the end of the tick, even across frames.
+        [[nodiscard]] static std::span<const u32> TypedSinceScriptTick()
+        {
+            return { s_ScriptText.data(), s_ScriptTextLength };
+        }
 
         // Record a typed codepoint. Called by the platform window's char
         // callback; accumulated until the next Update() rotates the buffer.
@@ -75,5 +88,35 @@ namespace OloEngine
         // Called once per frame from Application::Run() to snapshot keyboard
         // state and rotate the typed-character buffer for this frame.
         static void Update();
+
+      private:
+        static void AppendScriptText(u32 codepoint)
+        {
+            if (s_ScriptTextLength < s_ScriptText.size())
+                s_ScriptText[s_ScriptTextLength++] = codepoint;
+        }
+
+        static void AppendEditingKey(KeyCode key)
+        {
+            switch (key)
+            {
+                case Key::Backspace:
+                    AppendScriptText('\b');
+                    break;
+                case Key::Enter:
+                case Key::KPEnter:
+                    AppendScriptText('\r');
+                    break;
+                case Key::Escape:
+                    AppendScriptText(0x1B);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        // Edit-only sessions may run indefinitely without a script tick.
+        static inline std::array<u32, 1024> s_ScriptText{};
+        static inline sizet s_ScriptTextLength = 0;
     };
 } // namespace OloEngine
