@@ -23,7 +23,7 @@ older fleet.py loads unchanged, and an older fleet.py ignores what it does not k
 
 A claim: slug, kind, minutes (the MAX: gpu-overdue and the 08:00 rule use it), and optionally
 estimate (what the queue estimates use), not_before (not eligible before this time), pid +
-pid_start (the claim ends when that process exits), shareable, queued_at, and for a holder since,
+pid_start (the claim ends when that process exits), shareable, queued_at, and for a holder since, grant_id,
 promoted_at (it became the holder by promotion, not at claim time) and acked_at (its worker has
 seen that).
 
@@ -37,6 +37,7 @@ ordinary holder, and an older build-lock.ps1 still holds builds off behind it.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 GPU_KINDS = ("timing", "correctness")
 TIMING_START_HOUR = 23
@@ -98,9 +99,8 @@ def is_reserved(entry: dict | None) -> bool:
 
 
 def grant_of(entry: dict) -> str:
-    """A held claim's grant: when it started holding, which `gpu status` prints as `from <grant>`.
-    The same slug released and granted again holds under another grant, with a round of its own."""
-    return entry.get("since") or entry.get("promoted_at") or "held"
+    """Keep the original event key for holders already in the ledger before grant IDs."""
+    return entry.get("grant_id") or entry.get("since") or entry.get("promoted_at") or "held"
 
 
 def _other_grant(slug: str, h: dict | None, grant: str) -> str | None:
@@ -229,6 +229,7 @@ def can_share(holder: dict | None, entry: dict) -> bool:
 def _as_holder(entry: dict, now: datetime, promoted: bool) -> dict:
     holder = {k: v for k, v in entry.items() if k != "queued_at"}
     holder["since"] = now.isoformat()
+    holder["grant_id"] = uuid4().hex  # release and reacquisition can fall in the same second
     if promoted:
         holder["queued_at"] = entry.get("queued_at")
         holder["promoted_at"] = now.isoformat()
@@ -528,7 +529,18 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
                           "nothing was released. Check the slug: `fleet.py gpu status`")
 
 
-def gpu_ack(gpu: dict, slug: str, now: datetime) -> bool:
+def gpu_ack_grant(gpu: dict, slug: str, grant: str, now: datetime) -> tuple[int, str]:
+    """Compare and acknowledge exactly one claim under the transaction's ledger lock."""
+    h = next((h for h in holders(gpu) if h["slug"] == slug), None)
+    why = _other_grant(slug, h, grant)
+    if why:
+        return GPU_NO_CLAIM, why
+    if gpu_ack(gpu, slug, now, (slug, grant)):
+        return 0, f"acknowledged: {slug} holds the GPU"
+    return 0, f"{slug} holds the GPU; nothing to acknowledge"
+
+
+def gpu_ack(gpu: dict, slug: str, now: datetime, scope: tuple[str, str] | None = None) -> bool:
     """The holder's worker has seen that it holds the box. True when that changed the ledger.
     `slug` is the claim's own slug or the worktree it is `for`: a worktree's command acknowledges
     every promotion of its claims (a side claim and its own claim may both hold, as sharers). A
@@ -537,6 +549,8 @@ def gpu_ack(gpu: dict, slug: str, now: datetime) -> bool:
     changed = False
     side = any(h["slug"] == slug and h.get("for") not in (None, slug) for h in holders(gpu))
     for h in holders(gpu):
+        if scope is not None and (h["slug"], grant_of(h)) != scope:
+            continue
         if (h["slug"] == slug or (not side and h.get("for") == slug)) and h.get("promoted_at") and not h.get("acked_at"):
             h["acked_at"] = now.isoformat()
             changed = True
@@ -627,7 +641,7 @@ def gpu_lines(gpu: dict, now: datetime, waits: dict[str, list[dict]] | None = No
                 when = f"reserved between runs since {parse_time(h['reserved_at']):%H:%M}, ~{max(left, 0)} min left"
             ahead = (waits or {}).get(h["slug"])
             wait = f"; WAITING for {describe_builds(ahead)}: start the timed run once they end" if ahead else ""
-            lines.append(f"{label} {h['slug']}: {_claim_text(h)} from {h['since']} ({when}){wait}")
+            lines.append(f"{label} {h['slug']}: {_claim_text(h)} from {h['since']} ({when}), grant {grant_of(h)}{wait}")
         elif key == "holder":
             lines.append("holder: none (free)")
     for pos, (entry, start) in enumerate(gpu_schedule(gpu, now), start=1):
@@ -647,10 +661,10 @@ def gpu_events(prev: dict | None, cur: dict | None) -> list[str]:
     promoted = set()
     for key in ("holder", "co_holder"):
         ph, ch = prev.get(key), cur.get(key)
-        same = ph and ch and ph["slug"] == ch["slug"] and ph.get("since") == ch.get("since")
-        if ph and not same and not any(ph["slug"] == h["slug"] and ph.get("since") == h.get("since") for h in holders(cur)):
+        same = ph and ch and ph["slug"] == ch["slug"] and grant_of(ph) == grant_of(ch)
+        if ph and not same and not any(ph["slug"] == h["slug"] and grant_of(ph) == grant_of(h) for h in holders(cur)):
             events.append(f"gpu-released {ph['slug']} ({ph['kind']})")
-        if ch and not same and not any(ch["slug"] == h["slug"] and ch.get("since") == h.get("since") for h in holders(prev)):
+        if ch and not same and not any(ch["slug"] == h["slug"] and grant_of(ch) == grant_of(h) for h in holders(prev)):
             how = "gpu-promoted" if ch["slug"] in prev_queued or ch.get("queued_at") else "gpu-claimed"
             share = " (sharing)" if key == "co_holder" else ""
             events.append(f"{how} {ch['slug']}{share}: {ch['kind']}, {ch['minutes']} min")
@@ -695,7 +709,7 @@ def gpu_standing(gpu: dict | None, now: datetime, alive=None) -> list[str]:
             silent = int((now - parse_time(h["promoted_at"])).total_seconds() // 60)
             if silent >= UNACKED_PROMOTION_MINUTES:
                 rows.append(f"gpu-unacked {h['slug']}: promoted {silent} min ago and its worker has not acknowledged; "
-                            f"message it (it may not poll), it acks with `fleet.py gpu ack {h['slug']}` or any `gpu` command")
+                            f"message it (it may not poll), it acks with `fleet.py gpu ack {h['slug']} --grant {grant_of(h)}`")
     tonight_start = next_timing_start(now, 0, active_window(gpu, now))
     tonight_end = timing_window_end(tonight_start, active_window(gpu, tonight_start))
     for entry, start in gpu_schedule(gpu, now):

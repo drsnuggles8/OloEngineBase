@@ -94,8 +94,9 @@ interrupted A left dirty: the new A keeps those edits. A hand-launched C is refu
 at all, so the dispatcher marks it done when `FINDINGS.md` appears and starts C. That mark moves
 only `next:` when the newest run was not B (a GPU round D handed back to B for a head whose findings
 exist), so a C deferred for quota does not make that D read as one that never wrote `STATE.md`.
-B reviews, and C fixes the findings of, the head `STATE.md` names (`{head}` in their goals): the
-dispatcher routes neither while the worktree is checked out at another commit, and reports it.
+Each B or C goal uses `{head}` for the commit recorded for that run. Automatic B and all C runs
+use the head in `STATE.md`. The dispatcher reports a different checkout and routes neither stage.
+A manual B reviews the checked-out head even when the handoff names an older commit.
 C's launch puts that head's findings back into `FINDINGS.md` from its B run's own file, since a
 later B for another head may have overwritten the shared file.
 
@@ -392,9 +393,10 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
   a stage D session with the grant as its event; that session runs the cells and releases. Before
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
-  `gpu ack <claim>` and `gpu status`: a `gpu release` can hand the box on after the dispatcher read
-  it. The goal names the grant, and the claim's status line must read `from <grant>` with no
-  `WAITING` (and `gpu status` must not warn that it cannot tell whether builds still run). An ack
+  `gpu ack <claim> --grant <grant>` followed by `gpu status --no-ack`. Each acquisition gets a
+  unique grant ID. The ack checks that ID under the ledger lock. Use `--no-ack` for every status
+  read in this round, including after an extension. The claim's line must read `grant <grant>` with no
+  `WAITING` (and `gpu status --no-ack` must not warn that it cannot tell whether builds still run). An ack
   that exits 1, a status that does not list the claim itself as holding, a `WAITING` line or that
   warning, a line `reserved between runs` (a `gpu release --hold-for` kept the box for a chain's next
   run: released, extended or queued by nobody in this round), or too little time left after `gpu
@@ -434,8 +436,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
 - **A promotion reaches you without polling,** if you are watching. When a release makes you the
   holder, the olo-fleet status line reads `GPU: YOURS` and a toast says so; a session busy with
   other work misses both (#1893 sat 13 min on a 10-min claim), which is what `--wait` is for. Your next `gpu` command from your worktree
-  acknowledges it (or `gpu ack <slug>`), except a `--grant` / `--after-grant` command that was
-  refused; a promotion unacknowledged for 10 min becomes a
+  acknowledges it (or `gpu ack <slug>`), except for `status --no-ack` and grant-scoped commands. Only
+  a successful scoped ack or extension acknowledges its own grant. A promotion unacknowledged for 10 min becomes a
   `gpu-unacked` row for the orchestrator.
 - **One holder at a time** (two only when both claims are `--shareable`). Release as soon as you
   finish. To run longer, `gpu extend <slug> --minutes N` (or claim again): the new minutes count

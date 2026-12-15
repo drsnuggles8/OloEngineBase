@@ -212,7 +212,7 @@ class PromotionAckTest(unittest.TestCase):
             fleet.gpu_claim(gpu, "render", "correctness", 30, at(12))
             fleet.gpu_release(gpu, "pso", fleet.local_now())
             fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
-            args = mock.Mock(gpu_cmd="status")
+            args = mock.Mock(gpu_cmd="status", no_ack=False)
             out = io.StringIO()
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "current_slug", lambda: "render"),
                   mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO())):
@@ -518,6 +518,54 @@ class GrantScopedCommandsTest(unittest.TestCase):
         self.assertNotEqual(old, new)
         return gpu, old, new
 
+    def test_same_second_reacquisition_has_its_own_grant(self):
+        gpu, now = fleet.empty_gpu(), at(12)
+        fleet.gpu_claim(gpu, "x", "correctness", 30, now)
+        first = dict(gpu["holder"])
+        old = fleet.grant_of(first)
+        fleet.gpu_release(gpu, "x", now)
+        fleet.gpu_claim(gpu, "x", "correctness", 30, now)
+        new = fleet.grant_of(gpu["holder"])
+        self.assertEqual(first["since"], gpu["holder"]["since"])
+        self.assertNotEqual(old, new)
+        self.assertNotEqual(fleet.build_check_key(first), fleet.build_check_key(gpu["holder"]))
+        self.assertIn(f"grant {new}", fleet.gpu_lines(gpu, now)[0])
+        self.assertEqual(fleet.gpu_extend(gpu, "x", 45, now, grant=old)[0], fleet.GPU_NO_CLAIM)
+        self.assertEqual(fleet.gpu_release(gpu, "x", now, grant=old)[0], fleet.GPU_NO_CLAIM)
+        self.assertIn(f"under grant {new}", fleet.gpu_claim(gpu, "x", "correctness", 30, now, after_grant=old)[1])
+        fleet.gpu_claim(gpu, "x", "correctness", 40, now)
+        fleet.gpu_extend(gpu, "x", 50, now, grant=new)
+        view = fleet.gpu_claim_view("base", gpu, "x", {f"gpu:{old}"}, now)
+        self.assertEqual(view["gpu_grant"], new)
+        self.assertEqual(fleet.st.gpu_event(view["gpu_grant"], True)[0][0], f"gpu:{new}")
+
+    def test_round_ack_and_status_cannot_acknowledge_a_replacement_or_sibling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gpu, now = fleet.empty_gpu(), at(12)
+            fleet.gpu_claim(gpu, "y", "correctness", 30, now)
+            fleet.gpu_claim(gpu, "x", "correctness", 30, now, shareable=True)
+            fleet.gpu_claim(gpu, "x-side", "correctness", 30, now, shareable=True, for_slug="x")
+            fleet.gpu_release(gpu, "y", now)
+            fdir = Path(tmp)
+            (fdir / "ledger.json").write_text(json.dumps({"gpu": gpu}), encoding="utf-8")
+            grant = fleet.grant_of(gpu["holder"])
+            side = fleet.grant_of(gpu["co_holder"])
+            self.assertNotEqual(grant, side)
+            for args, expected in ((mock.Mock(gpu_cmd="ack", slug="x", grant="old"), 1),
+                                   (mock.Mock(gpu_cmd="ack", slug="x", grant=side), 1),
+                                   (mock.Mock(gpu_cmd="status", no_ack=True), 0)):
+                code, _, _, saved = fleet.gpu_transaction(fdir, args, now, {}, "x")
+                self.assertEqual(code, expected)
+                self.assertFalse(any(h.get("acked_at") for h in fleet.holders(saved)))
+            for _ in range(2):  # matching ack is idempotent
+                args = mock.Mock(gpu_cmd="ack", slug="x-side", grant=side)
+                code, _, _, saved = fleet.gpu_transaction(fdir, args, now, {}, "x")
+                self.assertEqual(code, 0)
+                self.assertIn("acked_at", saved["co_holder"])
+                self.assertNotIn("acked_at", saved["holder"])
+            _, _, _, saved = fleet.gpu_transaction(fdir, mock.Mock(gpu_cmd="status", no_ack=False), now, {}, "x")
+            self.assertIn("acked_at", saved["holder"])
+
     def test_extend_and_release_leave_a_replacement_grant_untouched(self):
         gpu, old, new = self.replaced()
         before = json.dumps(gpu, sort_keys=True)
@@ -643,7 +691,7 @@ class GrantScopedCommandsTest(unittest.TestCase):
                 self.assertNotIn("acked_at", saved["holder"])
                 (fdir / "ledger.json").write_text(json.dumps({"gpu": gpu}), encoding="utf-8")
                 # Negative control: an unscoped command from the worktree acknowledges, as before.
-                _, _, notes, saved = fleet.gpu_transaction(fdir, mock.Mock(gpu_cmd="status"), at(12, 3), {}, "x")
+                _, _, notes, saved = fleet.gpu_transaction(fdir, mock.Mock(gpu_cmd="status", no_ack=False), at(12, 3), {}, "x")
                 self.assertIn("acknowledged: x holds the GPU", notes)
 
     def test_the_cli_passes_the_grant(self):
@@ -696,7 +744,7 @@ class SideClaimTest(unittest.TestCase):
     def test_ack_by_the_owner_of_an_acknowledged_side_claim_is_not_an_error(self):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "pso-check", "correctness", 30, at(12), for_slug="pso")
-        code, message = fleet.gpu_command(gpu, mock.Mock(gpu_cmd="ack", slug="pso"), at(12, 1), {})
+        code, message = fleet.gpu_command(gpu, mock.Mock(gpu_cmd="ack", slug="pso", grant=None), at(12, 1), {})
         self.assertEqual(code, 0, message)
         self.assertIn("pso holds the GPU", message)
 
@@ -961,7 +1009,7 @@ class PromotionWaitsForRunningBuildsTest(unittest.TestCase):
                     self.assertIn("foliage now holds it (timing)", out.getvalue())
                     out = io.StringIO()
                     with mock.patch("sys.stdout", out):
-                        fleet.cmd_gpu(mock.Mock(gpu_cmd="status"), str(base), "")
+                        fleet.cmd_gpu(mock.Mock(gpu_cmd="status", no_ack=False), str(base), "")
                     self.assertIn("holder foliage: timing", out.getvalue())
                     self.assertIn("WAITING for 1 build still running (C:/repos/OloEngine-render-scale)", out.getvalue())
                     out, err = io.StringIO(), io.StringIO()
@@ -980,7 +1028,7 @@ class PromotionWaitsForRunningBuildsTest(unittest.TestCase):
                     self.assertIn("no other worktree's build is running", out.getvalue())
                     out = io.StringIO()
                     with mock.patch("sys.stdout", out):
-                        fleet.cmd_gpu(mock.Mock(gpu_cmd="status"), str(base), "")
+                        fleet.cmd_gpu(mock.Mock(gpu_cmd="status", no_ack=False), str(base), "")
                     self.assertNotIn("WAITING", out.getvalue())
             finally:
                 (base / "done").touch()

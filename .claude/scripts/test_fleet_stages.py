@@ -292,6 +292,16 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(decide(self.c_done, pr=pr(gate=True), handled={"gate:0123456789ab"}).action, "wait")
         self.assertEqual(decide({**self.c_done, "next": "done"}, pr=pr(gate=True)).action, "wait")
 
+    def test_closing_needs_a_green_view_of_the_handoff_head(self):
+        for stale in ("0123456789abffff", "", None):
+            d = decide(self.c_done, pr=pr(gate=True, head=stale))
+            self.assertEqual(d.action, "report")
+            self.assertIn("stale PR view", d.text)
+            self.assertFalse(d.events)
+        fresh = pr(gate=True, head=self.c_done["head"] + "0" * 24)
+        self.assertEqual(decide(self.c_done, pr=fresh).events, ["gate:0123456789ab"])
+        self.assertEqual(decide({**self.c_done, "head": "0123"}, pr=fresh).action, "report")
+
     def test_red_ci_waits_for_a_complete_picture(self):
         running = pr(checks={"failed": ["Windows"], "pending": ["Linux"]})
         self.assertEqual(decide(self.c_done, pr=running).action, "wait")
@@ -429,7 +439,7 @@ class DispatchTest(unittest.TestCase):
         # The grant was read from a ledger a release may have changed: the session confirms it first.
         text = decide(holding, pr=pr(), gpu_grant=grant, gpu_claim="x-check").text
         ext = f"`fleet.py gpu extend x-check --grant {grant} --minutes N`"
-        self.assertLess(text.index("`fleet.py gpu ack x-check`"), text.index("run the GPU cells"))
+        self.assertLess(text.index(f"`fleet.py gpu ack x-check --grant {grant}`"), text.index("run the GPU cells"))
         # A grant dispatched late can have less time left than the cells need.
         self.assertLess(text.index(ext), text.index("run the GPU cells"))
         self.assertIn("run no cell", text)
@@ -443,28 +453,28 @@ class DispatchTest(unittest.TestCase):
         e, rest = rest.split(" (f) ", 1)
         f, tail = rest.split(" Handle this round's other events in every branch. ")
         # First match in order: a kind change with a WAITING line is (b), not also (d).
-        self.assertIn("`fleet.py gpu ack x-check` and then `fleet.py gpu status`, and take the first branch, in this "
+        self.assertIn(f"`fleet.py gpu ack x-check --grant {grant}` and then `fleet.py gpu status --no-ack`, and take the first branch, in this "
                       "order, that matches", head)
         self.assertIn(f"granted (grant `{grant}`)", head)
         # (a) a failed ack or the claim itself not holding; (b) holding under another grant (released and
         # granted again: the same slug is not the same grant); (c) reserved; (d)-(f) this grant, by
         # WAITING and time left.
-        self.assertIn("The ack exits 1, or the status does not list `x-check` itself as holding", a)
+        self.assertIn("The status does not list `x-check` itself as holding", a)
         self.assertIn("another claim of this worktree does not count", a)
         self.assertIn("run no cell; queue the claim again", a)
-        self.assertTrue(b.startswith(f"The ack exits 0 and the status lists `x-check` as holding, but its line does not "
-                                     f"read `from {grant}`"), b)
-        # A renewal as another kind keeps the grant time: (b) too (the dispatcher reports the kind).
-        self.assertIn("or names another kind than `holds:`", b)
+        self.assertTrue(b.startswith(f"The status lists `x-check` as holding, but its line does not "
+                                     f"read `grant {grant}`"), b)
+        # A renewal as another kind keeps the grant ID: (b) too (the dispatcher reports the kind).
+        self.assertIn("the ack failed, or the line names another kind than `holds:`", b)
         self.assertIn("run no cell, and neither release nor queue it again", b)  # that grant brings its own round
-        this = f"The ack exits 0 and `x-check`'s status line reads `from {grant}`"
-        # CodeRabbit on #2050: a `release --hold-for` reservation keeps `from <grant>` and acks 0, but the
+        this = f"The ack exits 0 and `x-check`'s status line reads `grant {grant}`"
+        # CodeRabbit on #2050: a `release --hold-for` reservation can follow a successful ack, but the
         # box is kept for a chain's next run: no cell, and nothing released, extended or queued.
         self.assertTrue(c.startswith(this + ", and the line says `reserved between runs`"), c)
         self.assertIn("run no cell, and release, extend or queue nothing", c)
         self.assertNotIn("fleet.py gpu", c)
         # An unreadable build lock (`gpu status` WARNING) is no proof the builds ended: like WAITING.
-        self.assertTrue(d_.startswith(this + ", and the line says WAITING or `gpu status` prints a WARNING that it "
+        self.assertTrue(d_.startswith(this + ", and the line says WAITING or `gpu status --no-ack` prints a WARNING that it "
                                              "cannot tell whether builds still run"), d_)
         self.assertIn(f"run no cell; {rel} at once, and queue the claim again", d_)
         self.assertTrue(e.startswith(this + ", with none of these, and less time left than the cells need"), e)
@@ -473,7 +483,7 @@ class DispatchTest(unittest.TestCase):
         # After the extension the grant is checked again, not assumed: the status line decides. Every
         # no-cell exit that still holds the claim under this grant releases it before queuing again:
         # a re-claim by the holder renews it under the handled grant, and no round would follow.
-        self.assertIn("Exit 0: read `fleet.py gpu status` again and take the branch it matches now", e)
+        self.assertIn("Exit 0: read `fleet.py gpu status --no-ack` again and take the branch it matches now", e)
         self.assertIn(f"(e) a second time runs no cell, {rel} at once, and queue the claim again", e)
         self.assertIn(f"Exit 4 (refused): run no cell, {rel} at once, and queue the claim again", e)
         # An extension refused for a reservation queues nothing, as (c): a requeue while the chain runs
@@ -1096,9 +1106,10 @@ class DispatchOneTest(unittest.TestCase):
             with (mock.patch.object(fleet, "stage_exes", lambda: {"codex": "codex"}),
                   mock.patch.object(fleet, "handover_worker", lambda path: None), mock.patch("sys.stdout", out)):
                 code = fleet.launch_stage("base", Path(tmp), "x", tmp, "B", "codex", None, None,
-                                          ["stage:B:" + "b" * 12], None, [], dry_run=True)
+                                          ["stage:B:" + "b" * 12], None, [], dry_run=True, head="b" * 40)
         self.assertEqual(code, 0, out.getvalue())
-        self.assertIn("review `git diff origin/master..." + "b" * 12 + "`", out.getvalue())
+        self.assertIn("review `git diff origin/master..." + "b" * 40 + "`", out.getvalue())
+        self.assertIn("manual B uses the checked-out head", out.getvalue())
         self.assertNotIn("a" * 12, out.getvalue())
         # C fixes the findings of the head they reviewed, STATE.md's, whatever a manual launch keyed on:
         # its HEAD check then blocks a C started past it.
@@ -1110,7 +1121,7 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "handover_worker", lambda path: None),
                   mock.patch.object(fleet, "ensure_mcp_approval", lambda base, wt: ""), mock.patch("sys.stdout", out)):
                 code = fleet.launch_stage("base", Path(tmp), "x", tmp, "C", "claude", "claude-opus-5-5", "high",
-                                          ["stage:C:" + "b" * 12], None, [], dry_run=True)
+                                          ["stage:C:" + "a" * 12], None, [], dry_run=True, head="a" * 40)
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("FINDINGS.md reviewed commit " + "a" * 40, out.getvalue())
 
@@ -1140,6 +1151,7 @@ class DispatchOneTest(unittest.TestCase):
                     self.assertEqual(fleet.launch_stage_locked(args, "base", "o/r"), expect, err.getvalue())
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][8], ["stage:C:" + "a" * 12])  # STATE.md's head, not the checked-out one
+            self.assertEqual(calls[0][-1], "a" * 40)
 
     def test_c_fixes_the_findings_of_its_own_head(self):
         # Codex on #2050's fix: FINDINGS.md is shared, and a later B for another head overwrote it; C
@@ -1165,13 +1177,65 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "spawn_detached", lambda cmd, cwd: spawned.append(cmd) or 4242),
                   mock.patch.object(fleet, "process_start", lambda pid: "t"),
                   mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err):
+                # The handoff moved to a after selecting b. Both heads have findings. Refuse before
+                # copying a's file, consuming b's event or starting a worker.
+                ledger = json.dumps({"stages": {"x": runs}})
+                (fdir / "ledger.json").write_text(ledger, encoding="utf-8")
+                code = fleet.launch_stage("base", fdir, "x", str(wt), "C", "codex", "gpt-6.3-astra", "high",
+                                          ["stage:C:" + "b" * 12], None, [], dry_run=False, head="b" * 40)
+                self.assertEqual(code, 1)
+                self.assertIn("STATE.md changed", err.getvalue())
+                self.assertFalse(spawned)
+                self.assertEqual((fdir / "ledger.json").read_text(encoding="utf-8"), ledger)
+                self.assertEqual((wt / st.FINDINGS_FILE).read_text(encoding="utf-8"), "findings of b\n")
                 for ledger_runs, expect in ((runs[1:], 1), (runs, 0)):  # without a's review, then with it
                     (fdir / "ledger.json").write_text(json.dumps({"stages": {"x": ledger_runs}}), encoding="utf-8")
                     code = fleet.launch_stage("base", fdir, "x", str(wt), "C", "codex", "gpt-6.3-astra", "high",
-                                              ["stage:C:" + "a" * 12], None, [], dry_run=False)
+                                              ["stage:C:" + "a" * 12], None, [], dry_run=False, head="a" * 40)
                     self.assertEqual(code, expect, err.getvalue())
             self.assertEqual(len(spawned), 1)
             self.assertEqual((wt / st.FINDINGS_FILE).read_text(encoding="utf-8"), "findings of a\n")
+
+    def test_a_block_written_after_the_snapshot_stops_the_advance(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / st.STATE_FILE
+            state = "stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: none\n"
+            path.write_text(state, encoding="utf-8")
+            blocked = state.replace("status: done", "status: blocked")
+
+            def block(_):
+                path.write_text(blocked, encoding="utf-8")
+                return self.HEAD
+
+            runs = [{"stage": "B", "events": ["stage:B:0123456789ab"], "ended": "t"}]
+            with (mock.patch.object(fleet, "worktree_head", block),
+                  mock.patch.object(fleet, "findings_ready", return_value=True),
+                  mock.patch.object(fleet, "launch_stage") as launch):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
+                                          {"stages": {"x": runs}}, [], {}, {}, True, None, 0.0, [], {"prs": {}})
+            self.assertEqual(d.action, "wait")
+            self.assertIn("STATE.md changed", d.text)
+            launch.assert_not_called()
+            self.assertEqual(path.read_text(encoding="utf-8"), blocked)
+
+    def test_state_set_cannot_write_inside_an_applied_dispatch(self):
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / st.STATE_FILE
+            path.write_text(STATE, encoding="utf-8")
+            args = mock.Mock(slug="x", set=["status=blocked"])
+            with (mock.patch.object(fleet, "worktree_for", return_value=mock.Mock(path=tmp)),
+                  mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
+                  mock.patch("sys.stderr", io.StringIO()), mock.patch("sys.stdout", io.StringIO())):
+                with fleet.dispatch_lock(Path(tmp)), mock.patch.object(fleet.time, "monotonic", side_effect=[0, 601]):
+                    self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
+                    self.assertEqual(path.read_text(encoding="utf-8"), STATE)
+                self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)
+                self.assertEqual(fleet.read_state(tmp)["status"], "blocked")
 
     def test_an_advance_after_a_gpu_round_keeps_its_handover_readable(self):
         # CodeRabbit on #2050: a pre-PR GPU round D returned to B for a head whose findings exist; the
@@ -1224,7 +1288,7 @@ class GpuClaimViewTest(unittest.TestCase):
             return fleet.gpu_claim_view("base", gpu, "x", set(handled), self.now, kind)
 
     def test_the_last_check_before_a_launch_compares_the_kind_too(self):
-        # Codex on #2050's fix: a renewal as another kind keeps the grant time.
+        # Codex on #2050's fix: a renewal as another kind keeps the grant ID.
         import tempfile
         from unittest import mock
         with tempfile.TemporaryDirectory() as tmp:
@@ -1238,7 +1302,7 @@ class GpuClaimViewTest(unittest.TestCase):
                 self.assertTrue(fleet.gpu_grant_current("base", fdir, "x", "x-check", grant, "correctness"))
 
     def test_a_kind_change_under_a_handled_grant_is_reported_not_waited_on(self):
-        # Codex on #2050's fix: a renewal as another kind keeps the handled grant's time; passed through,
+        # Codex on #2050's fix: a renewal as another kind keeps the handled grant's ID; passed through,
         # decide() would wait on it forever.
         grant = "2026-12-14T23:00:00+01:00"
         v = self.view({"holder": self.holder(kind="correctness"), "queue": []}, handled={f"gpu:{grant}"}, kind="timing")

@@ -400,8 +400,8 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     says whether it may push: before the PR it commits and pushes nothing.
 
     The dispatcher read the grant from a ledger a `gpu release` may have changed since, so the
-    session confirms it before any cell runs: `gpu ack` (exit 1: the claim holds nothing), and the
-    claim's `gpu status` line, which must carry this grant's own time (`from <grant>`: a claim of
+    session confirms it before any cell runs: `gpu ack --grant` checks the claim under lock, and the
+    claim's `gpu status --no-ack` line must carry this grant's own ID (`grant <grant>`: a claim of
     the same slug released and granted again is another grant, with its own round), no reservation
     and no WAITING (builds that started before the grant still run). Every `gpu extend` and `gpu
     release` names the grant (`--grant`) and the requeue `--after-grant`, so none of them acts on a
@@ -412,22 +412,23 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
         return []
     side = f" --for {owner}" if owner and owner != claim else ""
     g = gpu_grant
-    line = f"The ack exits 0 and `{claim}`'s status line reads `from {g}`"
+    line = f"The ack exits 0 and `{claim}`'s status line reads `grant {g}`"
     release = f"`fleet.py gpu release {claim} --grant {g}`"
-    text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{g}`). Run `fleet.py gpu ack {claim}` "
-            f"and then `fleet.py gpu status`, and take the first branch, in this order, that matches. (a) The ack exits 1, or the status does not "
+    text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{g}`). Run `fleet.py gpu ack {claim} --grant {g}` "
+            f"and then `fleet.py gpu status --no-ack`, and take the first branch, in this order, that matches. "
+            f"A reservation reported by the ack ends the GPU part as in (c). (a) The status does not "
             f"list `{claim}` itself as holding (the box moved on after the dispatcher read it; another claim of this "
-            f"worktree does not count): run no cell; queue the claim again. (b) The ack exits 0 and the status lists "
-            f"`{claim}` as holding, but its line does not read `from {g}` (the claim was released and granted "
-            f"again after the dispatcher read it), or names another kind than `holds:` (a renewal as another "
+            f"worktree does not count): run no cell; queue the claim again. (b) The status lists "
+            f"`{claim}` as holding, but its line does not read `grant {g}` (the claim was released and granted "
+            f"again after the dispatcher read it), the ack failed, or the line names another kind than `holds:` (a renewal as another "
             f"kind, which the dispatcher reports): run no cell, and neither release nor queue it again: that grant "
             f"starts its own round once it is usable. (c) {line}, and the line says `reserved between runs` (a "
             f"`gpu release --hold-for` kept the box for a chain's next run): run no cell, and release, extend or "
             f"queue nothing: the reservation is not this round's; say so in STATE.md. (d) {line}, and the line says "
-            f"WAITING or `gpu status` prints a WARNING that it cannot tell whether builds still run (builds that "
+            f"WAITING or `gpu status --no-ack` prints a WARNING that it cannot tell whether builds still run (builds that "
             f"started before the grant may still run): run no cell; {release} at once, and queue the claim again. "
             f"(e) {line}, with none of these, and less time left than the cells need: "
-            f"`fleet.py gpu extend {claim} --grant {g} --minutes N`. Exit 0: read `fleet.py gpu status` again and "
+            f"`fleet.py gpu extend {claim} --grant {g} --minutes N`. Exit 0: read `fleet.py gpu status --no-ack` again and "
             f"take the branch it matches now; (e) a second time runs no cell, {release} at once, and queue the claim "
             f"again. Exit 4 (refused): run no cell, {release} at once, and queue the claim again. Exit 1, the "
             f"extension left the claim untouched: run no cell; if its message says reserved between runs, queue "
@@ -592,6 +593,12 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         return Decision(slug, "wait", text="done: the Phase 6 gate was met; merging is the owner's")
     if not pr:
         return Decision(slug, "report", text=f"next {nxt} but no open PR for the branch")
+    if pr.get("gate") and not gpu:
+        # A cached green view may predate a push to the same PR. STATE.md can use an abbreviated SHA.
+        viewed = pr.get("head") or ""
+        if len(state["head"]) < 12 or not viewed.startswith(state["head"]):
+            return Decision(slug, "report", text=f"stale PR view at {viewed or 'unknown head'}, STATE.md names "
+                                                 f"{state['head']}. Wait for a fresh view before closing")
     events = pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim, owner=slug)
     if not events:
         if gpu and not gpu_grant and not gpu_pending:

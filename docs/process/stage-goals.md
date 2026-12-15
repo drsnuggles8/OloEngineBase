@@ -3,9 +3,9 @@
 `fleet.py launch --stage <X>` and `fleet.py dispatch` read the first paragraph under each heading
 below and nothing else: edit a goal only here. A Claude session gets it as a `/goal` (stage B as a
 one-shot `claude -p`), a Codex or Antigravity session gets it after a preamble naming `AGENTS.md`.
-`{slug}` becomes the worktree's slug, in stages B and C `{head}` the commit STATE.md names (the one
-the run is recorded for), and in stage D `{event}` the event the dispatcher saw. The
-stages themselves are described in [task-loop.md](task-loop.md#the-stages).
+`{slug}` becomes the worktree's slug, and `{event}` becomes the event for stage D. In B and C,
+`{head}` is the commit recorded for the run. Automatic B and all C runs use the handoff head
+from `STATE.md`. A manual B uses the checked-out head. The stages themselves are described in [task-loop.md](task-loop.md#the-stages).
 
 ## A
 
@@ -13,7 +13,7 @@ Stage A (implement + verify) of the staged task loop: follow ./HANDOVER.md and d
 
 ## B
 
-Stage B (review) of the staged task loop, read-only: follow docs/process/task-loop.md, stage B. Read ./HANDOVER.md, ./STATE.md, REVIEW.md and the issue HANDOVER.md names, then review `git diff origin/master...{head}` of this branch: commit {head}, the head STATE.md names and this review is recorded for (if HEAD has moved past it, read its files with `git show {head}:<path>`, not from the working tree). Change no file and run no build. Report only verified problems: bugs (a concrete input or state that gives a wrong result or a crash), spec gaps (an acceptance criterion, matrix cell or bug-accounting item HANDOVER.md or the issue asks for that the branch does not deliver) and broken repository rules. Your whole final answer is the findings file: one `### <file>:<line> — <claim>` section per finding, each with its failure scenario and a kind (bug, spec gap, rule), or the single line `None.` when nothing survived verification.
+Stage B (review) of the staged task loop, read-only: follow docs/process/task-loop.md, stage B. Read ./HANDOVER.md, ./STATE.md, REVIEW.md and the issue HANDOVER.md names, then review `git diff origin/master...{head}` of this branch: commit {head}, the head recorded for this run. Automatic B uses the STATE.md head and manual B uses the checked-out head (if HEAD has moved past it, read its files with `git show {head}:<path>`, not from the working tree). Change no file and run no build. Report only verified problems: bugs (a concrete input or state that gives a wrong result or a crash), spec gaps (an acceptance criterion, matrix cell or bug-accounting item HANDOVER.md or the issue asks for that the branch does not deliver) and broken repository rules. Your whole final answer is the findings file: one `### <file>:<line> — <claim>` section per finding, each with its failure scenario and a kind (bug, spec gap, rule), or the single line `None.` when nothing survived verification.
 
 ## C
 

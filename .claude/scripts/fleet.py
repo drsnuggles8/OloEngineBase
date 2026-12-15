@@ -34,11 +34,10 @@ Subcommands:
                                      claim: nothing was released. --hold-for keeps the box
                                      reserved, idle, for the next run of a chain (max 30)
   gpu extend <slug> --minutes N      the holder keeps the box N more minutes from now
-  gpu ack <slug>                     the promoted holder has seen it (any gpu command from its
-                                     worktree does this too)
+  gpu ack <slug> [--grant G]         acknowledge a promotion, optionally for this grant alone
   gpu window --open-until HH:MM --reason TEXT | --close
                                      the owner's one-night override of the timing window
-  gpu status | gpu queue             who holds the box, and who waits
+  gpu status [--no-ack] | gpu queue  who holds the box, and who waits
   launch <slug> [--dry-run]          start a background worker session in a standby worktree
          [--ignore-hold]
   resume <slug> | --held-for KIND    resume a worker by its FULL session id (stopping a running
@@ -561,7 +560,7 @@ def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
 from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
-    TIMING_START_HOUR, active_window, builds_ahead, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_claim, grant_of,
+    TIMING_START_HOUR, active_window, builds_ahead, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
     next_timing_start, open_window, owner, parse_time, promote, server_run_message, timing_allowed,
 )
@@ -2228,8 +2227,8 @@ def next_clock_time(hhmm: str, now: datetime) -> datetime:
     return t if t >= now else t + timedelta(days=1)
 
 
-def holder_slugs(gpu: dict) -> list[tuple[str, str | None]]:
-    return [(h["slug"], h.get("since")) for h in holders(gpu)]
+def holder_slugs(gpu: dict) -> list[tuple[str, str]]:
+    return [(h["slug"], grant_of(h)) for h in holders(gpu)]
 
 
 def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str] | None = None) -> dict:
@@ -2269,6 +2268,8 @@ def gpu_command(gpu: dict, args, now: datetime, kw: dict) -> tuple[int, str | No
     if args.gpu_cmd == "extend":
         return gpu_extend(gpu, args.slug, args.minutes, now, grant=args.grant)
     if args.gpu_cmd == "ack":
+        if args.grant is not None:
+            return gpu_ack_grant(gpu, args.slug, args.grant, now)
         if gpu_ack(gpu, args.slug, now):
             return 0, f"acknowledged: {args.slug} holds the GPU"
         if args.slug in {h["slug"] for h in holders(gpu)} | {h.get("for") for h in holders(gpu)}:
@@ -2298,15 +2299,16 @@ def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None) -
             code, message = gpu_command(gpu, args, now, kw)
         except ValueError as err:
             code, message = 1, f"refused: {err}"
-        scoped = (args.gpu_cmd in ("release", "extend") and getattr(args, "grant", None) is not None) or \
-            (args.gpu_cmd == "claim" and getattr(args, "after_grant", None) is not None)
-        # Any `gpu` command from the holder's own worktree acknowledges, except a GPU round's
-        # grant-scoped one that was refused (exit 1 or 4): the holder it left alone may be a replacement whose
-        # worker has not seen it yet.
-        if me and not (scoped and code not in (GPU_GRANTED, GPU_QUEUED)) and gpu_ack(gpu, me, now):
+        # A scoped command must never acknowledge a sibling or a new promotion after release.
+        scoped = (args.gpu_cmd in ("release", "extend", "ack") and args.grant is not None) or \
+            (args.gpu_cmd == "claim" and args.after_grant is not None)
+        if scoped and args.gpu_cmd == "extend" and code == GPU_GRANTED and me:
+            if gpu_ack(gpu, me, now, (args.slug, args.grant)):
+                out.append(f"acknowledged: {me} holds the GPU")
+        elif me and not scoped and not (args.gpu_cmd == "status" and args.no_ack) and gpu_ack(gpu, me, now):
             out.append(f"acknowledged: {me} holds the GPU")
-        for slug, since in holder_slugs(gpu):
-            if (slug, since) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
+        for slug, grant in holder_slugs(gpu):
+            if (slug, grant) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
                 out.append(f"promoted: {slug} now holds the GPU")
         if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
@@ -2323,10 +2325,10 @@ def wait_deadline(args, now: datetime) -> float:
 
 
 def build_check_key(claim: dict) -> tuple:
-    """Every field builds_ahead() reads, plus the claim's identity (`since`): a grant is valid only
-    for the claim the build check was made for. A renewal keeps `since` and can change any of the
+    """Every field builds_ahead() reads, plus the claim's identity: a grant is valid only
+    for the claim the build check was made for. A renewal keeps its ID and can change any of the
     others (correctness -> timing, a new --for, a reservation)."""
-    return claim["slug"], claim.get("since"), claim["kind"], owner(claim), is_reserved(claim)
+    return claim["slug"], grant_of(claim), claim["kind"], owner(claim), is_reserved(claim)
 
 
 def report_grant(fdir: Path, checked: dict) -> int | None:
@@ -2695,7 +2697,7 @@ def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: d
 
 def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, provider: str, model: str | None,
                  effort: str | None, events: list[str], event_text: str | None, meters: list[st.Meter],
-                 dry_run: bool) -> int:
+                 dry_run: bool, head: str | None = None) -> int:
     """Start one stage session and record it in the ledger's `stages` list (the per-PR ledger)."""
     exes = stage_exes()
     if provider not in exes:
@@ -2709,12 +2711,8 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
                                        engine=st.engine_work(changed))
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
-        head = None
-        if stage == "B":  # the head the review is recorded for: its own event key (`stage:B:<head>`)
-            head = next((e.split(":", 2)[2] for e in events if e.startswith("stage:B:")), None) \
-                or (state_snapshot(worktree)[0] or {}).get("head") or worktree_head(worktree)
-        elif stage == "C":  # the head FINDINGS.md reviewed: STATE.md's, whatever a manual launch keyed on
-            head = (state_snapshot(worktree)[0] or {}).get("head") or worktree_head(worktree)
+        if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
+            raise ValueError(f"stage {stage} needs an event for the selected head")
         goal = st.goal_text(goals, stage, provider, slug, event_text, head)
         doc = Path(worktree) / st.LOOP_DOC
         goal = st.loop_doc_for(goal, doc.read_text(encoding="utf-8") if doc.is_file() else None,
@@ -2732,13 +2730,17 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     shown = [a if a != goal else "'<goal>'" for a in cmd.argv]
     print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")
     print("  " + " ".join(shown) + (f" < {cmd.stdin}" if cmd.stdin else "") + (f" > {cmd.stdout}" if cmd.stdout else ""))
+    found = head_findings(runs, head) if stage == "C" and not dry_run else None
+    state, _, stamp = state_snapshot(worktree)
+    if stage == "C" and (state or {}).get("head") != head:
+        print(f"refused: STATE.md changed since selecting stage C for {head}", file=sys.stderr)
+        return 1
     if dry_run:
         print("dry run: nothing started. Goal:\n" + goal)
         return 0
     if stage == "C":
         # FINDINGS.md is shared: a later B for another head may have overwritten it. C fixes the
         # findings of the head its goal names, so they are put back from that B run's own file.
-        found = head_findings(runs, head)
         if not found:
             print(f"refused: no stage B review of {(head or 'none')[:12]} wrote findings for C to fix", file=sys.stderr)
             return 1
@@ -2746,7 +2748,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     Path(run_base + ".goal.txt").write_text(goal, encoding="utf-8")
     run = {"stage": stage, "provider": provider, "model": model, "effort": effort, "events": events,
            "started": now_iso(), "log": run_base, "meter": st.meter_for(provider, model),
-           "usage_before": weekly_snapshot(meters), "state_before": state_stamp(worktree)}
+           "usage_before": weekly_snapshot(meters), "state_before": stamp}
     if provider == "claude":
         print(ensure_mcp_approval(base, Path(worktree)))
     if cmd.background:
@@ -2841,7 +2843,7 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
     head = state_head if args.stage == "C" else tree.head  # C is keyed on the head its findings reviewed
     key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{head[:12]}"])
     code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model, args.effort, key,
-                        args.event, meters, args.dry_run)
+                        args.event, meters, args.dry_run, head)
     if code == 0 and args.stage == "A" and not args.dry_run:
         with ledger_lock(fdir):
             ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
@@ -3067,6 +3069,8 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
             else {"stage": "B", "status": "done", "next": "C"}
         if apply:
             path = Path(rec["path"]) / st.STATE_FILE
+            if state_stamp(rec["path"]) != stamp:
+                return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
             path.write_text(st.set_state(path.read_text(encoding="utf-8"), values), encoding="utf-8", newline="\n")
         state = {**state, **values}
         decision = st.decide(slug, state, held=False, live=False, findings_ready=ready, pr=pr, newest_review=newest,
@@ -3098,7 +3102,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
     code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
-                        decision.text if decision.stage == "D" else None, meters, dry_run=False)
+                        decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"])
     if code not in (0, 2):
         return st.Decision(slug, "report", decision.stage, decision.events, f"launch failed (exit {code})"), 0.0
     return decision, weight
@@ -3140,7 +3144,7 @@ def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: date
     view = {"gpu_grant": None, "gpu_claim": holder["slug"]}
     grant = grant_of(holder)
     if kind and holder.get("kind") != kind and not is_reserved(holder):
-        # Before the handled pass-through: a renewal as another kind keeps a handled grant's time,
+        # Before the handled pass-through: a renewal as another kind keeps a handled grant's ID,
         # and would otherwise wait unreported.
         # A handled grant's round already ran: only a new grant starts another, so `holds:` alone is no fix.
         fix = "" if f"gpu:{grant}" in handled else ", or fix `holds:`"
@@ -3268,10 +3272,15 @@ def cmd_state(args, base: str, repo: str) -> int:
         return 1
     path = Path(tree.path) / st.STATE_FILE
     if args.set:
-        values = dict(item.partition("=")[::2] for item in args.set)
-        if values.get("head") == "HEAD":
-            values["head"] = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
-        path.write_text(st.set_state(path.read_text(encoding="utf-8") if path.is_file() else "", values), encoding="utf-8")
+        try:
+            with dispatch_lock(fleet_dir(base), wait=600.0):
+                values = dict(item.partition("=")[::2] for item in args.set)
+                if values.get("head") == "HEAD":
+                    values["head"] = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
+                path.write_text(st.set_state(path.read_text(encoding="utf-8") if path.is_file() else "", values), encoding="utf-8")
+        except RuntimeError as err:
+            print(f"refused: {err}", file=sys.stderr)
+            return 1
     state = read_state(tree.path)
     if state is None:
         print(f"{path}: none")
@@ -3430,7 +3439,7 @@ def main() -> int:
                         "exit 3 on a timeout: queued after --minutes, or holding after 45 min of builds")
     g.add_argument("--poll", type=float, default=15.0, metavar="SECONDS", help="--wait's poll interval (default 15)")
     g.add_argument("--after-grant", metavar="GRANT",
-                   help="a requeue by the round that held GRANT (`from <GRANT>` in `gpu status`): never renews a holder "
+                   help="a requeue by the round that held GRANT (`grant <GRANT>` in `gpu status`): never renews a holder "
                         "of this slug; exit 1 and nothing changed if it holds the box")
     g = gsub.add_parser("release")
     g.add_argument("slug")
@@ -3442,13 +3451,15 @@ def main() -> int:
     g.add_argument("slug")
     g.add_argument("--grant", metavar="GRANT", help="only the holder under GRANT; a replacement grant is left untouched (exit 1)")
     g.add_argument("--minutes", "--max", dest="minutes", type=int, required=True)
-    g = gsub.add_parser("ack", help="the holder's worker has seen it holds the box (any `gpu` command from its worktree does too)")
+    g = gsub.add_parser("ack", help="the holder's worker has seen it holds the box")
     g.add_argument("slug")
+    g.add_argument("--grant", metavar="GRANT", help="acknowledge only this claim and grant, exit 1 if it changed or is reserved")
     g = gsub.add_parser("window", help="the owner's one-night override: timing claims may start before 23:00")
     g.add_argument("--open-until", metavar="HH:MM")
     g.add_argument("--reason")
     g.add_argument("--close", action="store_true")
-    gsub.add_parser("status")
+    g = gsub.add_parser("status")
+    g.add_argument("--no-ack", action="store_true", help="show the GPU state without acknowledging any promotion")
     gsub.add_parser("queue")
     args = parser.parse_args()
     if args.cmd == "gpu" and args.gpu_cmd == "claim" and (args.minutes <= 0 or (args.estimate is not None and args.estimate <= 0)):
