@@ -7666,7 +7666,8 @@ namespace OloEngine
             keyboard.m_CursorRight = Input::IsKeyJustPressed(Key::Right);
             keyboard.m_Home = Input::IsKeyJustPressed(Key::Home);
             keyboard.m_End = Input::IsKeyJustPressed(Key::End);
-            UIInputSystem::ProcessInput(*this, mousePos, mouseDown, mousePressed, 0.0f, 0.0f, keyboard);
+            const glm::vec2 wheel = Input::GetMouseScrollDelta();
+            UIInputSystem::ProcessInput(*this, mousePos, mouseDown, mousePressed, wheel.x, wheel.y, keyboard);
 
             // Gamepad / keyboard focus navigation + widget event delegates. Runs
             // after ProcessInput so mouse-driven state changes are visible to the
