@@ -85,6 +85,8 @@ def state_problems(state: dict) -> list[str]:
         problems.append(f"status `{state['status']}` is not one of {', '.join(STATUSES)}")
     if state.get("next") and state["next"] not in NEXTS:
         problems.append(f"next `{state['next']}` is not one of {', '.join(NEXTS)}")
+    if state.get("provider") and state["provider"] not in PROVIDERS:  # stage D runs on it
+        problems.append(f"provider `{state['provider']}` is not one of {', '.join(PROVIDERS)}")
     if state.get("stage") in ("C", "D") and not state.get("pr") and not pre_pr_gpu_round(state):
         problems.append(f"stage {state['stage']} has no `pr:` number")
     if state.get("next") == "done" and holds_gpu_claim(state):

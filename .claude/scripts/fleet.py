@@ -2639,7 +2639,34 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             run["usage_after"] = weekly_snapshot(meters)
             run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
             lines.append(f"stage-ended {slug}: {run['stage']} on {run['provider']} ({run.get('model')})")
+            if publish:
+                lines.extend(stop_finished_session(slug, run, live, paths.get(slug)))
     return lines
+
+
+def stop_finished_session(slug: str, run: dict, live: list[dict], worktree: str | None) -> list[str]:
+    """A `--bg` stage that handed over sits idle in `claude agents` until stopped, and the next
+    event's D starts beside it (three idle D sessions were seen at once on 2026-12-15). Its run is
+    closed, so a session that handed over `status: done` is stopped; one that handed over
+    `blocked` is left for the person to attach to, and said. A failed stop is said, not skipped."""
+    if not (run.get("background") and run.get("session_id")):
+        return []
+    mine = [s for s in live if (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
+    if not mine:
+        return []  # already gone
+    try:
+        status = ((state_snapshot(worktree)[0] if worktree else None) or {}).get("status")
+    except RuntimeError:
+        status = None  # mid-write: not stopped, and said
+    if status != "done":
+        return [f"left {slug}: finished {run['stage']} session {run['session_id']} idle (STATE.md status "
+                f"{status or 'unreadable'}); `claude stop {run['session_id']}` once it is no longer needed"]
+    result = subprocess.run([claude_exe(), "stop", run["session_id"]], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        return [f"warning {slug}: finished session {run['session_id']} not stopped "
+                f"(claude stop failed, exit {result.returncode}: {result.stderr.strip()[:200]})"]
+    return [f"stopped {slug}: finished {run['stage']} session {run['session_id']}"]
 
 
 def spawn_detached(cmd: st.LaunchCommand, cwd: str) -> int:
@@ -2678,13 +2705,28 @@ def a_stage_provider(runs: list[dict], worktree: str = "") -> str:
 
 
 def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
-                   worktree: str = "", b_provider: str | None = None) -> str | None:
+                   worktree: str = "", b_provider: str | None = None, *, state_provider: str | None = None,
+                   notes: list[str] | None = None) -> str | None:
     """The provider a stage runs on: the caller's choice, except A's own provider for B; for B
-    another provider than A's (by quota and installed CLI); otherwise A's provider: the recorded A
-    run's, else HANDOVER.md's line, else Claude."""
+    another provider than A's (by quota and installed CLI); for D the provider STATE.md's
+    `provider:` names, else the newest hand launch's `--provider` (`pinned_provider`), while that
+    one is installed and under its quota line; otherwise A's provider: the recorded A run's, else
+    HANDOVER.md's line, else Claude. A named D provider passed over is said in `notes`."""
     a_provider = a_stage_provider(runs, worktree)
     if wanted:
         return None if stage == "B" and wanted == a_provider else wanted
+    if stage == "D":
+        pinned = next((r["provider"] for r in reversed(runs) if r.get("pinned_provider") and r.get("stage") != "B"), None)
+        named, source = (state_provider, "STATE.md's `provider:`") if state_provider in st.PROVIDERS \
+            else (pinned, "the last `launch --provider`")
+        if named and named != a_provider:
+            meter = {m.name: m for m in meters if not m.error}.get(stage_meter(stage, named, runs, worktree))
+            why = "not installed" if named not in exes else "over its quota line" if meter and meter.over() else None
+            if not why:
+                return named
+            if notes is not None:
+                notes.append(f"{source} names {named}, which is {why}: stage D runs on A's provider {a_provider}")
+        return a_provider
     if stage != "B":
         return a_provider
     agy_model = None
@@ -2700,10 +2742,12 @@ STALE_HANDOFF = 3  # launch_stage's exit when STATE.md changed after the dispatc
 
 def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, provider: str, model: str | None,
                  effort: str | None, events: list[str], event_text: str | None, meters: list[st.Meter],
-                 dry_run: bool, head: str | None = None, *, expect_stamp: str | None = None) -> int:
+                 dry_run: bool, head: str | None = None, *, expect_stamp: str | None = None,
+                 pinned: bool = False) -> int:
     """Start one stage session and record it in the ledger's `stages` list (the per-PR ledger).
     `expect_stamp` is the STATE.md stamp an automatic launch was decided on: any write since (a
-    direct edit to `status: blocked` keeps the head) starts nothing and returns STALE_HANDOFF."""
+    direct edit to `status: blocked` keeps the head) starts nothing and returns STALE_HANDOFF.
+    `pinned` records a provider named by hand (`launch --provider`), which a later D keeps."""
     exes = stage_exes()
     if provider not in exes:
         print(f"refused: the {provider} CLI is not installed (no {provider} on PATH)", file=sys.stderr)
@@ -2757,6 +2801,8 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     run = {"stage": stage, "provider": provider, "model": model, "effort": effort, "events": events,
            "started": now_iso(), "log": run_base, "meter": st.meter_for(provider, model),
            "usage_before": weekly_snapshot(meters), "state_before": stamp}
+    if pinned:
+        run["pinned_provider"] = True
     if provider == "claude":
         print(ensure_mcp_approval(base, Path(worktree)))
     if cmd.background:
@@ -2836,11 +2882,16 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
               file=sys.stderr)
         return 1
     meters = gather_usage(fdir)
-    provider = stage_provider(args.stage, runs, meters, stage_exes(), args.provider, tree.path)
+    notes: list[str] = []
+    state_now = state_snapshot(tree.path)[0] or {}
+    provider = stage_provider(args.stage, runs, meters, stage_exes(), args.provider, tree.path,
+                              state_provider=state_now.get("provider"), notes=notes)
+    for note in notes:
+        print(note)
     if not provider:
         print("refused: no provider other than stage A's is installed and under its quota line", file=sys.stderr)
         return 1
-    state_head = (state_snapshot(tree.path)[0] or {}).get("head")
+    state_head = state_now.get("head")
     if args.stage == "C" and not (state_head and findings_ready(runs, state_head)):
         # C fixes the findings of STATE.md's head: dispatch starts it only once that head's B run wrote
         # them, and a hand launch is held to the same.
@@ -2851,7 +2902,7 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
     head = state_head if args.stage == "C" else tree.head  # C is keyed on the head its findings reviewed
     key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{head[:12]}"])
     code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model, args.effort, key,
-                        args.event, meters, args.dry_run, head)
+                        args.event, meters, args.dry_run, head, pinned=bool(args.provider))
     if code == 0 and args.stage == "A" and not args.dry_run:
         with ledger_lock(fdir):
             ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
@@ -3088,7 +3139,10 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                              handled=handled, newest_reply=reply, **gpu)
     if decision.action != "launch":
         return decision, 0.0
-    provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"], b_provider)
+    notes: list[str] = []
+    provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"], b_provider,
+                              state_provider=state.get("provider"), notes=notes)
+    log.extend(f"{slug}: {note}" for note in notes)
     meter = by_name.get(stage_meter(decision.stage, provider, runs, rec["path"])) if provider else None
     if not provider or (meter and meter.over()):
         return st.Decision(slug, "wait", decision.stage, decision.events,

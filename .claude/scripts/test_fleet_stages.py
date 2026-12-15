@@ -173,6 +173,35 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(fleet.stage_provider("B", a_on_claude, [], {}, "agy"), "agy")
         self.assertEqual(fleet.stage_provider("C", a_on_claude, [], {}, "codex"), "codex")  # only B has the rule
 
+    def test_d_runs_on_state_md_s_provider_unless_it_is_over_its_line(self):
+        # The orchestrator on #2050: the watcher launched D on claude (A's provider) although STATE.md
+        # said `provider: codex`, here and on codex-hook-adapter-2043.
+        a_on_claude = [{"stage": "A", "provider": "claude"}]
+        exes = {"claude": "claude", "codex": "codex"}
+        self.assertEqual(fleet.stage_provider("D", a_on_claude, [], exes, None, state_provider="codex"), "codex")
+        self.assertEqual(fleet.stage_provider("D", a_on_claude, [], exes, None), "claude")  # none named: A's
+        self.assertEqual(fleet.stage_provider("D", a_on_claude, [], exes, "agy", state_provider="codex"), "agy")
+        self.assertEqual(fleet.stage_provider("C", a_on_claude, [], exes, None, state_provider="codex"), "claude")
+        notes = []
+        over = [st.Meter("codex", 95, None, 10, None)]
+        self.assertEqual(fleet.stage_provider("D", a_on_claude, over, exes, None, state_provider="codex", notes=notes),
+                         "claude")
+        self.assertIn("over its quota line", notes[0])
+        notes = []
+        self.assertEqual(fleet.stage_provider("D", a_on_claude, [], {"claude": "claude"}, None, state_provider="codex",
+                                              notes=notes), "claude")
+        self.assertIn("not installed", notes[0])
+        # No `provider:` in STATE.md: the newest launch that named one by hand (`launch --provider`).
+        pinned = a_on_claude + [{"stage": "D", "provider": "codex", "pinned_provider": True},
+                                {"stage": "D", "provider": "claude"}]
+        self.assertEqual(fleet.stage_provider("D", pinned, [], exes, None), "codex")
+        self.assertEqual(fleet.stage_provider("D", pinned, [], exes, None, state_provider="claude"), "claude")
+
+    def test_an_unknown_state_provider_is_a_state_problem(self):
+        base = {"stage": "D", "status": "done", "next": "D", "head": "a" * 40, "pr": "1"}
+        self.assertEqual(st.state_problems({**base, "provider": "codex"}), [])
+        self.assertIn("provider `gpt` is not one of claude, codex, agy", st.state_problems({**base, "provider": "gpt"}))
+
     def test_claude_reviews_only_under_its_weekly_line(self):
         meters = {"claude": st.Meter("claude", 5, None, 81, None)}
         self.assertEqual(st.review_usable(meters, {"claude", "agy"}), {"claude": False, "codex": False, "agy": True})
@@ -879,6 +908,31 @@ class RunLifecycleTest(unittest.TestCase):
             fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})
         self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"), "### this head\n")
         self.assertTrue(ledger["stages"]["s"][0].get("ended"))  # the review is still closed
+
+    def test_a_handed_over_idle_session_is_stopped_when_its_run_closes(self):
+        # The orchestrator on #2050: three finished D sessions sat idle at once, each one still listed.
+        # Closing the run stops its session; a preview stops nothing; a failed stop is said.
+        import subprocess
+        from unittest import mock
+        (self.root / st.STATE_FILE).write_text("stage: D\nstatus: done\nhead: b\n", encoding="utf-8")
+        idle = [{"id": "abc12345", "status": "idle", "state": "idle"}]
+        for publish, code, stops, said in ((True, 0, 1, "stopped"), (False, 0, 0, None), (True, 1, 1, "failed")):
+            ledger = {"stages": {"s": [dict(self.run)]}}
+            calls = []
+            with (mock.patch.object(fleet, "claude_exe", lambda: "claude"),
+                  mock.patch.object(fleet.subprocess, "run",
+                                    lambda argv, **k: calls.append(argv) or subprocess.CompletedProcess(argv, code, "", "x"))):
+                lines = fleet.finalize_runs(ledger, idle, [], {"s": str(self.root)}, publish=publish)
+            self.assertTrue(ledger["stages"]["s"][0].get("ended"))
+            self.assertEqual(calls, [["claude", "stop", "abc12345"]] * stops)
+            if said:
+                self.assertTrue(any(said in line and "abc12345" in line for line in lines), lines)
+        (self.root / st.STATE_FILE).write_text("stage: D\nstatus: blocked\nhead: c\n", encoding="utf-8")
+        with mock.patch.object(fleet.subprocess, "run", lambda *a, **k: self.fail("a blocked hand-over is kept")):
+            lines = fleet.finalize_runs({"stages": {"s": [dict(self.run)]}}, idle, [], {"s": str(self.root)})
+        self.assertTrue(any(line.startswith("left s:") and "blocked" in line for line in lines), lines)
+        with mock.patch.object(fleet.subprocess, "run", lambda *a, **k: self.fail("a gone session is not stopped")):
+            fleet.finalize_runs({"stages": {"s": [dict(self.run)]}}, [], [], {"s": str(self.root)})
 
 
 class DispatchPassTest(unittest.TestCase):

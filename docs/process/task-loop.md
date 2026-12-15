@@ -35,7 +35,7 @@ every few minutes, and that starts the next session when its event happens.
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
 | **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only | its answer, the findings file, is in `FINDINGS.md` |
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
-| **D** one event | `STATE.md` + the event in its goal | short; any provider (agy's Opus pool fits) | the event handled; its fix diff reviewed by itself and another model before the push (5c); pushed; PR body current |
+| **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last `launch --provider`, else A's; A's while the named one is over its quota line or not installed | the event handled; its fix diff reviewed by itself and another model before the push (5c); pushed; PR body current |
 
 Which rules each stage runs:
 
@@ -71,7 +71,7 @@ next: B | C | D | done      what the dispatcher starts next (D: on the next even
 head: <full sha>            the commit this state describes (pushed from C on)
 pr: <number>                from stage C on
 holds: none | gpu pc <kind> | after-pr <N> | <a person's decision>
-provider: claude | codex | agy
+provider: claude | codex | agy    the provider stage D runs on (optional; A's when absent)
 
 ## Build and test commands
 ## Verification matrix — run / owed
@@ -152,7 +152,9 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
 
 Several events at once go to one D session (5c: one push). An automatic launch starts only on the
 `STATE.md` the pass decided on: any write since (a hand edit to `status: blocked` keeps the head)
-defers it with its event unhandled. It never launches twice for the same
+defers it with its event unhandled. A stage session that handed over `status: done` and sits idle
+is stopped (`claude stop`) when its run is closed, so finished D sessions do not pile up beside the
+next one; one that handed over `blocked` is left for the person to attach to, and reported. It never launches twice for the same
 event, into a worktree with a live session or a hold, past the Claude capacity cap, or on a
 provider whose meter is over 90 % of its five-hour or 95 % of its weekly quota. Each launch is a row
 in the ledger (model, effort, wall hours, tokens, quota moved), which is how the staged loop's cost
