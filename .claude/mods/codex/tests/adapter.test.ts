@@ -921,7 +921,7 @@ test('conditional overwrites behind || or && do not split same-call log groups',
   writeFileSync(join(top, 'run.log'), ctestPass + ctestFail)
   assert.deepEqual(
     ledgerRuns(deps).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
-    [['test', true, 'unknown'], ['build', false, null], ['test', true, 'unknown']],
+    [['test', true, 'unknown'], ['build', true, 'unknown'], ['test', true, 'unknown']],
   )
   assert.match(ledgerRuns(deps)[0]?.captured?.detail ?? '', /own log/)
   assert.match(ledgerRuns(deps)[2]?.captured?.detail ?? '', /own log/)
@@ -938,7 +938,7 @@ test('conditional overwrites behind || or && do not split same-call log groups',
   writeFileSync(join(topAnd, 'run.log'), ctestPass + ctestFail)
   assert.deepEqual(
     ledgerRuns(depsAnd).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
-    [['test', true, 'unknown'], ['build', false, null], ['test', true, 'unknown']],
+    [['test', true, 'unknown'], ['build', true, 'unknown'], ['test', true, 'unknown']],
   )
   const refusedAnd = denial(await preToolUse(bash(topAnd, 'gh pr create --title t --body "Tests pass."'), depsAnd))
   assert.match(refusedAnd ?? '', /no recorded build or test run has a known outcome/)
@@ -964,7 +964,7 @@ test('conditional overwrites behind || or && do not split same-call log groups',
   writeFileSync(join(topPre, 'run.log'), `${ctestPass}[build-lock] released\n`)
   assert.deepEqual(
     ledgerRuns(depsPre).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
-    [['test', true, 'unknown'], ['build', false, null]],
+    [['test', true, 'unknown'], ['build', true, 'unknown']],
   )
 
   const { top: topPreBefore, deps: depsPreBefore } = setup({ respond: codeChanged })
@@ -974,11 +974,11 @@ test('conditional overwrites behind || or && do not split same-call log groups',
   writeFileSync(join(topPreBefore, 'run.log'), `${ctestPass}[build-lock] released\n`)
   assert.deepEqual(
     ledgerRuns(depsPreBefore).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
-    [['build', false, null], ['test', true, 'unknown']],
+    [['build', true, 'unknown'], ['test', true, 'unknown']],
   )
 
   // Conditional subshell group behind ||: an overwrite inside `(echo ...; build > run.log)` stays
-  // conditional and does not split the log group.
+  // conditional and fails closed for every shared-log run in the call.
   const { top: topGrp, deps: depsGrp } = setup({ respond: codeChanged })
   const cmdGrp =
     'ctest -C Debug -R A > run.log 2>&1 || ' +
@@ -988,7 +988,144 @@ test('conditional overwrites behind || or && do not split same-call log groups',
   writeFileSync(join(topGrp, 'run.log'), ctestPass + ctestFail)
   assert.deepEqual(
     ledgerRuns(depsGrp).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
-    [['test', true, 'unknown'], ['build', false, null], ['test', true, 'unknown']],
+    [['test', true, 'unknown'], ['build', true, 'unknown'], ['test', true, 'unknown']],
+  )
+})
+
+test('shared-log attribution fails closed on non-plain control flow and non-invocation writes across bash, pwsh, and cmd', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+
+  const assertFailsClosed = async (id: string, command: string, seedPreExistingLog = false, postLog = ctestPass) => {
+    const { top, deps } = setup({ respond: codeChanged })
+    if (seedPreExistingLog) {
+      writeFileSync(join(top, 'run.log'), ctestPass)
+    }
+    await preToolUse({ ...bash(top, command), tool_use_id: id }, deps)
+    writeFileSync(join(top, 'run.log'), postLog)
+    const runs = ledgerRuns(deps)
+    assert.ok(runs.length >= 1, `${id}: expected at least one recorded run`)
+    for (const r of runs) {
+      assert.equal(r.logPath, null, `${id}: expected logPath=null for ${r.kind}`)
+      assert.equal(r.captured?.state, 'unknown', `${id}: expected unknown state for ${r.kind}`)
+      assert.match(r.captured?.detail ?? '', /own log/, `${id}: expected UNATTRIBUTABLE_SAME_LOG detail`)
+    }
+    const refused = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+    assert.match(refused ?? '', /no recorded build or test run has a known outcome/, `${id}: PR gate must refuse`)
+  }
+
+  // (1) PowerShell try/catch, } else {, elseif, and Allman-style blocks
+  await assertFailsClosed('pwsh-try-catch-inline', 'ctest -R A > run.log 2>&1 ; try { echo ok } catch { ctest -R B > run.log 2>&1 }')
+  await assertFailsClosed(
+    'pwsh-try-catch-multi',
+    'ctest -C Debug -R A > run.log 2>&1 ; try { echo ok } catch { echo err ; ctest -C Debug -R B > run.log 2>&1 ; echo done }',
+  )
+  await assertFailsClosed(
+    'pwsh-if-else',
+    'ctest -C Debug -R A > run.log 2>&1\nif ($true) {\n  echo ok\n} else {\n  ctest -C Debug -R B > run.log 2>&1\n}',
+  )
+  await assertFailsClosed(
+    'pwsh-elseif',
+    'ctest -C Debug -R A > run.log 2>&1 ; if ($true) { echo ok } elseif ($false) { echo skip ; ctest -C Debug -R B > run.log 2>&1 }',
+  )
+  await assertFailsClosed(
+    'pwsh-allman',
+    'ctest -C Debug -R A > run.log 2>&1\nif ($false)\n{\n  ctest -C Debug -R B > run.log 2>&1\n}',
+  )
+  await assertFailsClosed(
+    'pwsh-wrapped',
+    'pwsh -Command "ctest -C Debug -R A > run.log 2>&1 ; if ($false) { echo skip ; ctest -C Debug -R B > run.log 2>&1 }"',
+  )
+
+  // (2) Bash keyword blocks without braces (if/then/fi, while/do/done), multiline &&/||/&, and errexit shell flags
+  await assertFailsClosed('bash-if-inline', 'ctest -R A > run.log 2>&1 ; if false; then ctest -R B > run.log 2>&1; fi')
+  await assertFailsClosed('bash-if-multi', 'ctest -C Debug -R A > run.log 2>&1 ; if false; then echo skip; ctest -C Debug -R B > run.log 2>&1; fi')
+  await assertFailsClosed('bash-while', 'ctest -C Debug -R A > run.log 2>&1 ; while false; do echo skip; ctest -C Debug -R B > run.log 2>&1; done')
+  await assertFailsClosed(
+    'bash-wrapped',
+    "bash -c 'ctest -C Debug -R A > run.log 2>&1 ; if false; then ctest -C Debug -R B > run.log 2>&1; fi'",
+  )
+  await assertFailsClosed(
+    'multiline-and',
+    'false &&\ncmake --build build-cached --target OloEngine-Tests > run.log 2>&1\nctest -C Debug -R A >> run.log 2>&1',
+    true,
+    `[build-lock] released\n${ctestPass}`,
+  )
+  await assertFailsClosed(
+    'multiline-bg',
+    'ctest -C Debug -R A > run.log 2>&1 &\nctest -C Debug -R B > run.log 2>&1',
+  )
+  await assertFailsClosed(
+    'bash-errexit',
+    "bash -ec 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; ctest -C Debug -R A >> run.log 2>&1'",
+    true,
+    `[build-lock] released\n${ctestPass}`,
+  )
+  await assertFailsClosed(
+    'bash-o-errexit',
+    "bash -o errexit -c 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; ctest -C Debug -R A >> run.log 2>&1'",
+    true,
+    `[build-lock] released\n${ctestPass}`,
+  )
+
+  // (3) Non-invocation writes/appends/touches and secondary redirects to the same log (pre-existing passing log)
+  await assertFailsClosed('non-inv-append', 'false && ctest -R B > run.log 2>&1 ; echo done >> run.log', true, `${ctestPass}done\n`)
+  await assertFailsClosed('non-inv-clobber', 'false && ctest -R B > run.log 2>&1 ; echo done >| run.log', true, `${ctestPass}done\n`)
+  await assertFailsClosed('non-inv-tee', 'false && ctest -R B > run.log 2>&1 ; echo done | tee -a run.log', true, `${ctestPass}done\n`)
+  await assertFailsClosed('non-inv-add-content', 'false && ctest -R B > run.log 2>&1 ; Add-Content run.log done', true, `${ctestPass}done\n`)
+  await assertFailsClosed('non-inv-touch', 'false && ctest -R B > run.log 2>&1 ; touch run.log', true, `${ctestPass}touched\n`)
+
+  // Secondary redirect from another invocation pipeline writing to the first run's log fails closed for that log.
+  const { top: topSec, deps: depsSec } = setup({ respond: codeChanged })
+  writeFileSync(join(topSec, 'run.log'), ctestPass)
+  await preToolUse(
+    { ...bash(topSec, 'false && ctest -C Debug -R B > run.log 2>&1 ; ctest -C Debug -R C 2>> run.log > other.log'), tool_use_id: 'sec-redir' },
+    depsSec,
+  )
+  writeFileSync(join(topSec, 'run.log'), `${ctestPass}stderr\n`)
+  assert.deepEqual(
+    ledgerRuns(depsSec).map(r => [r.logPath === null, r.captured?.state ?? null]),
+    [[true, 'unknown'], [false, null]],
+  )
+  assert.match(ledgerRuns(depsSec)[0]?.captured?.detail ?? '', /own log/)
+
+  // (4) Windows cmd control flow (&, if, cmd /c)
+  await assertFailsClosed('cmd-if-inline', 'ctest -C Debug -R A > run.log 2>&1 & if 1==0 ctest -C Debug -R B > run.log 2>&1')
+  await assertFailsClosed('cmd-wrapped-if', 'cmd /c "ctest -C Debug -R A > run.log 2>&1 & if 1==0 ctest -C Debug -R B > run.log 2>&1"')
+  await assertFailsClosed(
+    'cmd-wrapped-multi',
+    'cmd /c "ctest -C Debug -R A > run.log 2>&1 & if 1==0 (echo skip & ctest -C Debug -R B > run.log 2>&1)"',
+  )
+
+  // Negative controls:
+  // (a) Plain top-level newline sequence still splits groups on an unconditional overwrite.
+  const { top: topNl, deps: depsNl } = setup({ respond: codeChanged })
+  const nlCmd =
+    'ctest -C Debug -R A > run.log 2>&1\n' +
+    'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1\n' +
+    'ctest -C Debug -R B >> run.log 2>&1'
+  await preToolUse({ ...bash(topNl, nlCmd), tool_use_id: 'plain-nl' }, depsNl)
+  assert.deepEqual(
+    ledgerRuns(depsNl).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['test', true, 'unknown'], ['build', false, null], ['test', false, null]],
+  )
+
+  // (b) Conditional call where each run uses its own distinct log stays attributable.
+  const { top: topSep, deps: depsSep } = setup({ respond: codeChanged })
+  await preToolUse(
+    { ...bash(topSep, 'cmake --build build-cached --target OloEngine-Tests > build.log 2>&1 && ctest -C Debug -R A > test.log 2>&1'), tool_use_id: 'cond-sep' },
+    depsSep,
+  )
+  assert.deepEqual(
+    ledgerRuns(depsSep).map(r => [r.kind, r.logPath, r.captured]),
+    [['build', abs(topSep, 'build.log'), null], ['test', abs(topSep, 'test.log'), null]],
+  )
+
+  // (c) Plain call that only reads the log afterward (tail/cat/Get-Content) keeps the run attributable.
+  const { top: topRead, deps: depsRead } = setup({ respond: codeChanged })
+  await preToolUse({ ...bash(topRead, 'ctest -C Debug -R A > run.log 2>&1 ; tail -n 20 run.log'), tool_use_id: 'plain-read' }, depsRead)
+  assert.deepEqual(
+    ledgerRuns(depsRead).map(r => [r.kind, r.logPath, r.captured]),
+    [['test', abs(topRead, 'run.log'), null]],
   )
 })
 

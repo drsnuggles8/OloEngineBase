@@ -33,7 +33,7 @@ import {
   redirectTargetSpan,
   sameLogPath,
 } from '../olo-evidence/hooks/ledger.ts'
-import { splitStatements, stripComment } from '../olo-evidence/hooks/shell.ts'
+import { commandWords, exeName, innerCommand, splitStatements, stripComment } from '../olo-evidence/hooks/shell.ts'
 import { afterCall, beforeCall, forgetIdentity, ledgerKey } from '../olo-evidence/hooks/register.ts'
 import { formatTraps, matchTraps, type Trap } from '../olo-known-traps/hooks/traps.ts'
 import { REPEAT_WINDOW_MS as TRAP_WINDOW_MS } from '../olo-known-traps/hooks/register.ts'
@@ -232,8 +232,8 @@ export function buildLockFallback(command: string): string | undefined {
 
 // ----------------------------------------------------------------- PreToolUse ---
 
-/** A logged pipeline: its text with the log path made absolute, that path, and whether it runs conditionally. */
-export type LoggedRun = { pipeline: string; log: string; conditional?: boolean }
+/** A logged pipeline: its text with the log path made absolute, and that path. */
+export type LoggedRun = { pipeline: string; log: string }
 
 /**
  * A redirect target as the file it names, expanding only what the hook shell (PowerShell, or cmd)
@@ -322,10 +322,10 @@ export function divertsOutput(pipeline: string): boolean {
  * directory must find the same file.
  */
 export function loggedRuns(command: string, cwd: string): LoggedRun[] {
-  return pipelineEntries(command).flatMap(p => {
-    const span = parseInvocations(p.text).length > 0 ? redirectTargetSpan(p.text) : null
+  return pipelines(command).flatMap(p => {
+    const span = parseInvocations(p).length > 0 ? redirectTargetSpan(p) : null
     const log = span === null ? undefined : logFile(span.target, cwd)
-    return span === null || log === undefined ? [] : [{ pipeline: withTarget(p.text, span, log), log, conditional: p.conditional }]
+    return span === null || log === undefined ? [] : [{ pipeline: withTarget(p, span, log), log }]
   })
 }
 
@@ -353,13 +353,150 @@ export function unloggedRuns(command: string, cwd: string): string[] {
   return pipelines(command).filter(p => parseInvocations(p).length > 0 && !loggedRuns(p, cwd).some(r => logged.has(r.pipeline)))
 }
 
-type PipelineEntry = { text: string; conditional: boolean }
+/** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
+function pipelines(command: string): string[] {
+  const out: string[] = []
+  for (const s of splitStatements(command)) {
+    if (s.separator === '|' && out.length > 0) {
+      out[out.length - 1] += ` | ${s.text}`
+    } else {
+      out.push(s.text)
+    }
+  }
+  return out
+}
 
-const CONDITIONAL_HEAD = /^(?:if|elif|else|catch|while|until)\b/i
+const MAX_WRAPPER_DEPTH = 8
 
-/** Tracks unclosed `(` / `{` blocks opened by conditional statements (`&&`, `||`, `if`/`else`/`catch`). */
-function scanGroupDelimiters(text: string, stack: boolean[], startsConditional: boolean): void {
+// Any control-flow, conditional, looping, or dynamic-execution keyword in bash/POSIX, PowerShell, or cmd.
+const CONTROL_FLOW_KEYWORDS = new Set([
+  'if', 'then', 'elif', 'else', 'fi', 'case', 'esac', 'for', 'select', 'while', 'until', 'do', 'done',
+  'function', 'trap', '[[', ']]', '!', 'eval', 'exec', 'source', '.', 'set', 'return', 'exit', 'break', 'continue', 'nohup',
+  'elseif', 'switch', 'foreach', 'try', 'catch', 'finally', 'throw', 'filter', 'workflow', 'class',
+  'foreach-object', 'where-object', 'invoke-expression', 'iex', 'start-job', 'start-threadjob', 'start-process',
+  'goto', 'call', 'setlocal', 'endlocal',
+])
+
+/**
+ * True when `command` has unclosed quotes, unquoted block delimiters (`()`/`{}`/backtick),
+ * double-quoted `$(` / backtick, or any unquoted `&&` / `||` / non-redirect `&` (including
+ * before a newline or at EOF, where `splitStatements` drops or overwrites the separator).
+ */
+function hasUnsafeSyntax(command: string): boolean {
+  let quote: '"' | "'" | undefined
+  for (let i = 0; i < command.length; i += 1) {
+    const c = command[i] ?? ''
+    if (quote !== undefined) {
+      if (quote === '"') {
+        if (c === '\\' && i + 1 < command.length) {
+          i += 1
+          continue
+        }
+        if (c === '`' || (c === '$' && command[i + 1] === '(')) {
+          return true
+        }
+      }
+      if (c === quote) {
+        quote = undefined
+      }
+      continue
+    }
+    if (c === '"' || c === "'") {
+      quote = c
+      continue
+    }
+    if (c === '#' && (i === 0 || /\s/.test(command[i - 1] ?? ''))) {
+      const end = command.indexOf('\n', i)
+      if (end === -1) {
+        break
+      }
+      i = end
+      continue
+    }
+    if (c === '(' || c === ')' || c === '{' || c === '}' || c === '`') {
+      return true
+    }
+    const next = command[i + 1]
+    if ((c === '&' && next === '&') || (c === '|' && next === '|')) {
+      return true
+    }
+    if (c === '&' && command[i - 1] !== '>' && next !== '>') {
+      return true
+    }
+  }
+  return quote !== undefined
+}
+
+/** True when a POSIX/bash shell wrapper enables `errexit` (`-e`, `-ec`, `-o errexit`) before its `-c` command. */
+function hasShellErrexit(cmd: readonly string[]): boolean {
+  const name = exeName(cmd[0])
+  if (name !== 'bash' && name !== 'sh' && name !== 'zsh' && name !== 'dash') {
+    return false
+  }
+  for (let i = 1; i < cmd.length; i += 1) {
+    const w = cmd[i] ?? ''
+    if (w === '--' || w === '-' || !/^[-+]/.test(w)) {
+      return false
+    }
+    if (w === '-o') {
+      if ((cmd[i + 1] ?? '').toLowerCase() === 'errexit') {
+        return true
+      }
+      i += 1
+      continue
+    }
+    if (/^-[A-Za-z]*e[A-Za-z]*$/.test(w)) {
+      return true
+    }
+    if (w === '+o' || w === '-O' || w === '+O' || w === '--rcfile' || w === '--init-file') {
+      i += 1
+      continue
+    }
+    if (/^-[A-Za-z]*c[A-Za-z]*$/.test(w)) {
+      return false
+    }
+  }
+  return false
+}
+
+/**
+ * True ONLY for the plain, provable top-level `;`/newline sequence with no conditional operators
+ * (`&&`, `||`, `&`), no block delimiters, and no control-flow keywords in any shell (including
+ * inside wrapped shell commands). Everything else fails closed.
+ */
+function isPlainUnconditionalCall(command: string, depth = 0): boolean {
+  if (depth > MAX_WRAPPER_DEPTH || hasUnsafeSyntax(command)) {
+    return false
+  }
+  for (const s of splitStatements(command)) {
+    if (s.separator !== 'start' && s.separator !== ';' && s.separator !== '\n' && s.separator !== '|') {
+      return false
+    }
+    if (/\$erroractionpreference\b/i.test(stripComment(s.text))) {
+      return false
+    }
+    const rawHead = (s.words[0] ?? '').replace(/^@+/, '').toLowerCase()
+    const cmd = commandWords(s.words)
+    const cmdHead = (cmd[0] ?? '').replace(/^@+/, '').toLowerCase()
+    if (CONTROL_FLOW_KEYWORDS.has(rawHead) || CONTROL_FLOW_KEYWORDS.has(cmdHead)) {
+      return false
+    }
+    const name = exeName(cmd[0])
+    if (((name === 'pwsh' || name === 'powershell') && cmd.some(w => /^-(?:e|ec|encodedcommand)$/i.test(w))) || hasShellErrexit(cmd)) {
+      return false
+    }
+    const inner = innerCommand(cmd)
+    if (inner !== undefined && !isPlainUnconditionalCall(inner, depth + 1)) {
+      return false
+    }
+  }
+  return true
+}
+
+/** All unquoted file redirection targets (`>`, `>>`, `1>`, `2>`, `*>`, `&>`, `>&`) in `text`. */
+function unquotedRedirectTargets(text: string): string[] {
   const code = stripComment(text)
+  const targets: string[] = []
   let quote: '"' | "'" | undefined
   for (let i = 0; i < code.length; i += 1) {
     const c = code[i] ?? ''
@@ -377,36 +514,191 @@ function scanGroupDelimiters(text: string, stack: boolean[], startsConditional: 
       quote = c
       continue
     }
-    if (c === '(' || c === '{') {
-      stack.push(startsConditional || stack.some(Boolean))
-    } else if ((c === ')' || c === '}') && stack.length > 0) {
-      stack.pop()
+    if (c !== '>') {
+      continue
     }
-  }
-}
-
-/** The command's pipelines, with whether each runs conditionally (behind `&&`, `||`, or inside a conditional group). */
-function pipelineEntries(command: string): PipelineEntry[] {
-  const out: PipelineEntry[] = []
-  const condStack: boolean[] = []
-  for (const s of splitStatements(command)) {
-    if (s.separator === '|' && out.length > 0) {
-      const last = out[out.length - 1]!
-      last.text += ` | ${s.text}`
-      scanGroupDelimiters(s.text, condStack, last.conditional)
+    let j = i + 1
+    if (code[j] === '>' || code[j] === '|') {
+      j += 1
+    }
+    if (code[j] === '&') {
+      const afterAmp = code.slice(j + 1)
+      if (/^(?:\d|-)(?:\s|$|[;|&<>(){}])/.test(afterAmp)) {
+        i = j
+        continue
+      }
+      j += 1
+    }
+    while (j < code.length && /\s/.test(code[j] ?? '')) {
+      j += 1
+    }
+    // splitStatements splits POSIX `>|` on `|` and pipelines() rejoins it as `> | file`.
+    if (code[j] === '|') {
+      j += 1
+      while (j < code.length && /\s/.test(code[j] ?? '')) {
+        j += 1
+      }
+    }
+    const next = code[j] ?? ''
+    let target = ''
+    if (next === '"' || next === "'") {
+      const q = next
+      j += 1
+      const start = j
+      while (j < code.length && code[j] !== q) {
+        if (code[j] === '\\' && q === '"' && j + 1 < code.length) {
+          j += 2
+          continue
+        }
+        j += 1
+      }
+      target = code.slice(start, j)
+      i = j
     } else {
-      const startsConditional = s.separator === '&&' || s.separator === '||' || CONDITIONAL_HEAD.test(s.text)
-      const conditional = startsConditional || condStack.some(Boolean)
-      out.push({ text: s.text, conditional })
-      scanGroupDelimiters(s.text, condStack, startsConditional)
+      const start = j
+      while (j < code.length && !/[\s"'|;&<>(){}]/.test(code[j] ?? '')) {
+        j += 1
+      }
+      target = code.slice(start, j)
+      i = j - 1
+    }
+    if (target.length > 0 && !/^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)) {
+      targets.push(target)
     }
   }
-  return out
+  return targets
 }
 
-/** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
-function pipelines(command: string): string[] {
-  return pipelineEntries(command).map(p => p.text)
+const PWSH_WRITERS = new Set(['tee-object', 'out-file', 'set-content', 'add-content', 'clear-content', 'sc', 'ac', 'clc'])
+const PWSH_PATH_FLAGS = new Set(['-filepath', '-path', '-literalpath'])
+const PWSH_VALUE_FLAGS = new Set([
+  '-encoding', '-value', '-width', '-delimiter', '-stream', '-filter', '-include', '-exclude', '-inputobject', '-variable',
+])
+const FILE_MUTATORS = new Set(['touch', 'cp', 'mv', 'copy', 'move', 'copy-item', 'move-item', 'rm', 'del', 'remove-item'])
+
+/** File paths written or mutated by a non-redirect command (`tee`, `Out-File`, `Add-Content`, `touch`, `cp`, etc.). */
+function commandWriteTargets(words: readonly string[]): string[] {
+  const cmd = commandWords(words)
+  const name = exeName(cmd[0])
+  if (name === 'tee') {
+    const out: string[] = []
+    let positionalOnly = false
+    for (const w of cmd.slice(1)) {
+      if (!positionalOnly && w === '--') {
+        positionalOnly = true
+        continue
+      }
+      if (positionalOnly || !w.startsWith('-')) {
+        out.push(w)
+      }
+    }
+    return out
+  }
+  if (PWSH_WRITERS.has(name)) {
+    const out: string[] = []
+    let positional: string | undefined
+    for (let i = 1; i < cmd.length; i += 1) {
+      const w = cmd[i] ?? ''
+      const lower = w.toLowerCase()
+      const colon = lower.indexOf(':')
+      if (colon > 0 && PWSH_PATH_FLAGS.has(lower.slice(0, colon))) {
+        const val = w.slice(colon + 1)
+        if (val.length > 0) {
+          out.push(val)
+        }
+        continue
+      }
+      if (PWSH_PATH_FLAGS.has(lower)) {
+        const val = cmd[i + 1]
+        if (val !== undefined) {
+          out.push(val)
+        }
+        i += 1
+        continue
+      }
+      if (PWSH_VALUE_FLAGS.has(lower)) {
+        i += 1
+        continue
+      }
+      if (!w.startsWith('-') && positional === undefined) {
+        positional = w
+      }
+    }
+    if (out.length === 0 && positional !== undefined) {
+      out.push(positional)
+    }
+    return out
+  }
+  if (name === 'truncate') {
+    const out: string[] = []
+    for (let i = 1; i < cmd.length; i += 1) {
+      const w = cmd[i] ?? ''
+      if (w === '-s' || w === '--size' || w === '-r' || w === '--reference') {
+        i += 1
+        continue
+      }
+      if (!w.startsWith('-')) {
+        out.push(w)
+      }
+    }
+    return out
+  }
+  if (name === 'dd') {
+    return cmd.slice(1).flatMap(w => (w.startsWith('of=') && w.length > 3 ? [w.slice(3)] : []))
+  }
+  if (FILE_MUTATORS.has(name)) {
+    const cmdSwitches = name === 'copy' || name === 'move' || name === 'del'
+    return cmd.slice(1).filter(w => w.length > 0 && !w.startsWith('-') && !(cmdSwitches && w.startsWith('/')))
+  }
+  return []
+}
+
+type SameCallLogContext = {
+  plainCall: boolean
+  otherWriteLogs: string[]
+  hasUnresolvedOtherWrite: boolean
+}
+
+/** Collects whether the call is plain unconditional and every log written outside each run's primary redirect. */
+function sameCallLogContext(command: string, cwd: string, caseInsensitive?: boolean): SameCallLogContext {
+  const otherWriteLogs: string[] = []
+  let hasUnresolvedOtherWrite = false
+  const addTarget = (raw: string, primaryLog?: string) => {
+    const resolved = logFile(raw, cwd)
+    if (resolved === undefined) {
+      hasUnresolvedOtherWrite = true
+    } else if (primaryLog === undefined || !sameLogPath(resolved, primaryLog, caseInsensitive)) {
+      otherWriteLogs.push(resolved)
+    }
+  }
+  const visit = (cmd: string, depth: number) => {
+    if (depth > MAX_WRAPPER_DEPTH) {
+      hasUnresolvedOtherWrite = true
+      return
+    }
+    for (const p of pipelines(cmd)) {
+      const statements = splitStatements(p)
+      for (const s of statements) {
+        const inner = innerCommand(commandWords(s.words))
+        if (inner !== undefined) {
+          visit(inner, depth + 1)
+        }
+      }
+      const isInvocation = parseInvocations(p).length > 0
+      const primarySpan = isInvocation ? redirectTargetSpan(p) : null
+      const primaryLog = primarySpan === null ? undefined : logFile(primarySpan.target, cwd)
+      for (const t of unquotedRedirectTargets(p)) {
+        addTarget(t, primaryLog)
+      }
+      for (const s of statements) {
+        for (const t of commandWriteTargets(s.words)) {
+          addTarget(t, primaryLog)
+        }
+      }
+    }
+  }
+  visit(command, 0)
+  return { plainCall: isPlainUnconditionalCall(command), otherWriteLogs, hasUnresolvedOtherWrite }
 }
 
 /** The id suffix of a pipeline recorded at PreToolUse; its runs are `<base>-0`, `<base>-1`, ... */
@@ -546,7 +838,7 @@ const UNATTRIBUTABLE_APPEND = {
 }
 const UNATTRIBUTABLE_SAME_LOG = {
   state: 'unknown' as const,
-  detail: 'its output could not be separated from another run of the same kind in this log: give each run its own log and run it again',
+  detail: 'its output could not be separated from other writes to this log in the same call: give each run its own log and run it again',
   failed: [],
   ran: 0,
   skipped: 0,
@@ -674,66 +966,62 @@ function referencedPendingBases(deps: Deps): Set<string> {
   return referenced
 }
 
-/** True only when `run` unconditionally truncates its log (not an append, and not behind `&&`/`||`). */
-function certainlyTruncates(run: LoggedRun): boolean {
-  return !appendsToLog(run.pipeline) && run.conditional !== true
+function logHasOtherWrite(log: string, ctx: SameCallLogContext, caseInsensitive?: boolean): boolean {
+  return ctx.hasUnresolvedOtherWrite || ctx.otherWriteLogs.some(other => sameLogPath(other, log, caseInsensitive))
 }
 
 /**
- * Runs in one call that share a log without a guaranteed truncation between them and have the same
- * invocation kind (across pipelines or within one wrapped pipeline): their output ranges cannot be
- * separated. A conditional overwrite behind `&&` or `||` may be skipped, so it does not start a
- * new group; when the log already existed and a later pipeline appends to it, a skipped conditional
- * overwrite would otherwise inherit the pre-existing log once the append changes mtime/size.
+ * Runs in one call whose output cannot be attributed to a single run in its log. Fails closed:
+ * - if any non-invocation pipeline in the call writes to the same log, every run on that log is unattributable;
+ * - if the call is not a plain top-level `;`/newline sequence (any `&&`/`||`/`&`, block, or control-flow keyword),
+ *   any log shared by two or more build/test invocations is unattributable for all runs on that log;
+ * - only in the plain, provable case may an overwriting redirect split groups, and even then two runs of the
+ *   same kind in one group are unattributable.
  */
-function sameCallMixedKinds(runs: readonly LoggedRun[], caseInsensitive?: boolean, existingBefore?: readonly boolean[]): Set<string> {
+function sameCallMixedKinds(runs: readonly LoggedRun[], ctx: SameCallLogContext, caseInsensitive?: boolean): Set<string> {
   const mixed = new Set<string>()
-  const groups: { log: string; indices: number[] }[] = []
+  const byLog: { log: string; indices: number[] }[] = []
   for (const [i, run] of runs.entries()) {
-    const truncates = certainlyTruncates(run)
-    let group: { log: string; indices: number[] } | undefined
-    if (!truncates) {
-      for (let j = groups.length - 1; j >= 0; j -= 1) {
-        if (sameLogPath(groups[j]!.log, run.log, caseInsensitive)) {
-          group = groups[j]
-          break
-        }
-      }
+    let bucket = byLog.find(b => sameLogPath(b.log, run.log, caseInsensitive))
+    if (bucket === undefined) {
+      bucket = { log: run.log, indices: [] }
+      byLog.push(bucket)
     }
-    if (group === undefined) {
-      group = { log: run.log, indices: [] }
-      groups.push(group)
-    }
-    group.indices.push(i)
+    bucket.indices.push(i)
   }
-  for (const group of groups) {
-    const byKind = new Map<string, number[]>()
-    for (const idx of group.indices) {
-      for (const inv of parseInvocations(runs[idx]!.pipeline)) {
-        const list = byKind.get(inv.kind) ?? []
-        list.push(idx)
-        byKind.set(inv.kind, list)
-      }
-    }
-    for (const [kind, indices] of byKind) {
-      if (indices.length > 1) {
-        for (const idx of indices) {
-          mixed.add(`${idx}|${kind}`)
+  for (const bucket of byLog) {
+    const totalInvocations = bucket.indices.reduce((n, idx) => n + parseInvocations(runs[idx]!.pipeline).length, 0)
+    const failClosedLog = logHasOtherWrite(bucket.log, ctx, caseInsensitive) || (!ctx.plainCall && totalInvocations > 1)
+    if (failClosedLog) {
+      for (const idx of bucket.indices) {
+        for (const inv of parseInvocations(runs[idx]!.pipeline)) {
+          mixed.add(`${idx}|${inv.kind}`)
         }
       }
+      continue
     }
-    if (existingBefore !== undefined && !certainlyTruncates(runs[group.indices[0]!]!)) {
-      for (let pos = 0; pos < group.indices.length; pos += 1) {
-        const idx = group.indices[pos]!
-        const run = runs[idx]!
-        if (
-          run.conditional === true &&
-          !appendsToLog(run.pipeline) &&
-          existingBefore[idx] === true &&
-          group.indices.some(other => other !== idx && appendsToLog(runs[other]!.pipeline))
-        ) {
-          for (const inv of parseInvocations(run.pipeline)) {
-            mixed.add(`${idx}|${inv.kind}`)
+    const groups: number[][] = []
+    for (const idx of bucket.indices) {
+      const truncates = ctx.plainCall && !appendsToLog(runs[idx]!.pipeline)
+      if (truncates || groups.length === 0) {
+        groups.push([idx])
+      } else {
+        groups[groups.length - 1]!.push(idx)
+      }
+    }
+    for (const indices of groups) {
+      const byKind = new Map<string, number[]>()
+      for (const idx of indices) {
+        for (const inv of parseInvocations(runs[idx]!.pipeline)) {
+          const list = byKind.get(inv.kind) ?? []
+          list.push(idx)
+          byKind.set(inv.kind, list)
+        }
+      }
+      for (const [kind, kindIndices] of byKind) {
+        if (kindIndices.length > 1) {
+          for (const idx of kindIndices) {
+            mixed.add(`${idx}|${kind}`)
           }
         }
       }
@@ -748,13 +1036,15 @@ function sameCallMixedKinds(runs: readonly LoggedRun[], caseInsensitive?: boolea
  * still waiting on that same unchanged log never ran: it is recorded as unknown, so freezing the
  * log cannot hand it the older run's result. Then the log is frozen for the runs it does back.
  */
-async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRun[], toolUseId: string): Promise<void> {
+async function recordLoggedRuns(deps: Deps, cwd: string, command: string, runs: readonly LoggedRun[], toolUseId: string): Promise<void> {
   const same = (a: string, b: string) => sameLogPath(a, b, deps.caseInsensitivePaths)
   const scope = evidenceScope(deps)
   const key = await currentLedgerKey(deps, cwd)
   if (key === undefined) {
     return
   }
+  const ctx = sameCallLogContext(command, cwd, deps.caseInsensitivePaths)
+  const certainlyTruncates = (run: LoggedRun) => ctx.plainCall && !logHasOtherWrite(run.log, ctx, deps.caseInsensitivePaths) && !appendsToLog(run.pipeline)
   const referenced = referencedPendingBases(deps)
   const bases = runs.map((_, i) => `${toolUseId}-${i}${PRE_ID}`)
   const snapshots = runs.map((run, i) => {
@@ -775,11 +1065,7 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
     await $.store.set('runs', { ...kept, ...added })
   })
   const pending = await readPending(deps)
-  const mixed = sameCallMixedKinds(
-    runs,
-    deps.caseInsensitivePaths,
-    snapshots.map(s => s.before !== null),
-  )
+  const mixed = sameCallMixedKinds(runs, ctx, deps.caseInsensitivePaths)
   await withMod(
     deps,
     'olo-evidence',
@@ -1002,7 +1288,7 @@ export async function preToolUse(input: HookInput, deps: Deps): Promise<HookOutp
   const logged = denials.length === 0 ? loggedRuns(command, cwd) : []
   if (logged.length > 0) {
     try {
-      await recordLoggedRuns(deps, cwd, logged, input.tool_use_id ?? `codex-${deps.now()}`)
+      await recordLoggedRuns(deps, cwd, command, logged, input.tool_use_id ?? `codex-${deps.now()}`)
     } catch (error) {
       notes.push(`olo codex adapter: olo-evidence could not record this run (${String(error)}).`)
     }
