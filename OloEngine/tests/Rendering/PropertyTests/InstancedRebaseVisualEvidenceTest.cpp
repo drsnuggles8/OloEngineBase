@@ -23,6 +23,7 @@
 
 #include "OloEnginePCH.h"
 
+#include "ProjectIsolation.h"
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
 #include "TestTempDir.h"
@@ -220,23 +221,10 @@ namespace OloEngine::Tests
         {
             if (!Project::GetActive() || !Project::HasAssetManager())
             {
-                namespace fs = std::filesystem;
-                std::error_code ec;
-                const fs::path projectDir = OloEngine::Tests::TempDir("project");
-                fs::create_directories(projectDir / "Assets", ec);
-                ASSERT_FALSE(ec) << "failed to create temp project dir";
-                {
-                    std::ofstream proj(projectDir / "Evidence.oloproj");
-                    proj << "Project:\n"
-                            "  Name: InstancedRebaseEvidence\n"
-                            "  StartScene: \"\"\n"
-                            "  AssetDirectory: \"Assets\"\n"
-                            "  ScriptModulePath: \"\"\n";
-                }
-                ASSERT_TRUE(Project::Load(projectDir / "Evidence.oloproj"));
-                auto assetManager = Ref<EditorAssetManager>::Create();
-                assetManager->Initialize(false);
-                Project::SetAssetManager(assetManager);
+                m_ProjectGuard.emplace();
+                ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+                    OloEngine::Tests::TempDir("project"), "InstancedRebaseEvidence"))
+                    << "failed to mount temp project for InstancedRebaseEvidence";
             }
 
             EnableRendering(kSize, kSize);
@@ -286,7 +274,7 @@ namespace OloEngine::Tests
             // Snapshot existing memory-only assets before registration so
             // TearDown removes what this fixture added when reusing an active
             // project/asset manager.
-            m_MemoryAssetsAtStart = MemoryAssets();
+            m_MemoryAssetGuard.emplace();
             auto assetPlacements =
                 BuildWallInstances(kFarCenter + glm::vec3(0.5f * halfWidth, 0.0f, 0.0f), kAssetGrid, kBlue, kYellow);
             m_PlacementAsset = Ref<InstancePlacementAsset>::Create(std::move(assetPlacements));
@@ -301,36 +289,12 @@ namespace OloEngine::Tests
             assetImc.PlacementAssetHandle = placementHandle;
         }
 
-        [[nodiscard]] static std::unordered_set<AssetHandle> MemoryAssets()
-        {
-            std::unordered_set<AssetHandle> handles;
-            if (!Project::HasAssetManager())
-                return handles;
-            for (u16 type = 1; type <= std::to_underlying(AssetType::ContentDefinitions); ++type)
-            {
-                for (const AssetHandle handle :
-                     Project::GetAssetManager()->GetAllAssetsWithType(static_cast<AssetType>(type)))
-                {
-                    if (AssetManager::IsMemoryAsset(handle))
-                        handles.insert(handle);
-                }
-            }
-            return handles;
-        }
-
         void TearDown() override
         {
             RendererAttachedTest::TearDown();
             m_PlacementAsset.Reset();
-            if (m_MemoryAssetsAtStart && Project::HasAssetManager())
-            {
-                for (const AssetHandle handle : MemoryAssets())
-                {
-                    if (!m_MemoryAssetsAtStart->contains(handle))
-                        AssetManager::RemoveAsset(handle);
-                }
-            }
-            m_MemoryAssetsAtStart.reset();
+            m_MemoryAssetGuard.reset();
+            m_ProjectGuard.reset();
         }
 
         void ReadVelocityPeak(f32& outPeak)
@@ -379,7 +343,8 @@ namespace OloEngine::Tests
             outPeak = peak;
         }
 
-        std::optional<std::unordered_set<AssetHandle>> m_MemoryAssetsAtStart;
+        std::optional<ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
+        std::optional<ProjectIsolation::ScopedMemoryAssetGuard> m_MemoryAssetGuard;
         Ref<InstancePlacementAsset> m_PlacementAsset;
     };
 
@@ -581,23 +546,10 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
 
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        const fs::path projectDir = OloEngine::Tests::TempDir("reused-project");
-        fs::create_directories(projectDir / "Assets", ec);
-        ASSERT_FALSE(ec);
-        {
-            std::ofstream proj(projectDir / "Reused.oloproj");
-            proj << "Project:\n"
-                    "  Name: ReusedProject\n"
-                    "  StartScene: \"\"\n"
-                    "  AssetDirectory: \"Assets\"\n"
-                    "  ScriptModulePath: \"\"\n";
-        }
-        ASSERT_TRUE(Project::Load(projectDir / "Reused.oloproj"));
-        auto assetManager = Ref<EditorAssetManager>::Create();
-        assetManager->Initialize(false);
-        Project::SetAssetManager(assetManager);
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("reused-project"), "ReusedProject"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
 
         const sizet placementAssetsBefore =
             Project::GetAssetManager()->GetAllAssetsWithType(AssetType::InstancePlacement).size();

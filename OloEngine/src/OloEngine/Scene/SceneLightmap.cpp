@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 namespace OloEngine
 {
@@ -32,7 +33,10 @@ namespace OloEngine
         // moving one instance of an InstancedMeshComponent must stale the bake.
         // v4: indirect bounces use ClosureV2 for every material. A lightmap
         // baked with the previous integrand must be marked stale.
-        constexpr u64 kBakeKeyFormatVersion = 4;
+        // v5 (issue #2039): receiver and light positions hash in f64 canonical
+        // un-rebased world space quantised to a 1 mm grid so floating-origin
+        // rebases preserve the bake key while edits at large origins stale it.
+        constexpr u64 kBakeKeyFormatVersion = 5;
 
         // How many Resolve() calls pass between full rechecks. The recheck is
         // O(scene) (UV2 scan + key hash); a scene edit is still picked up in a
@@ -64,24 +68,46 @@ namespace OloEngine
             hasher.Mix(material.GetRoughnessFactor());
         }
 
-        [[nodiscard]] f32 CanonicalizeSignedZero(f32 value) noexcept
+        [[nodiscard]] glm::dvec3 CanonicalAbsolutePosition(const glm::vec3& rebasedPos,
+                                                           const glm::vec3& worldOrigin) noexcept
         {
-            // IEEE-754 +0.0f and -0.0f represent the same coordinate, but their
-            // raw bits differ (0x00000000 vs 0x80000000). A floating-origin
-            // rebase can turn -0.0f into +0.0f; normalize so raw-bit hashing
-            // never false-stales a bake on a zero coordinate.
-            constexpr u32 kNegativeZeroBits = 0x80000000u;
-            return std::bit_cast<u32>(value) == kNegativeZeroBits ? 0.0f : value;
+            return glm::dvec3(rebasedPos) + glm::dvec3(worldOrigin);
         }
 
-        [[nodiscard]] glm::vec3 CanonicalAbsolutePosition(const glm::vec3& rebasedPos,
-                                                          const glm::vec3& worldOrigin) noexcept
+        void MixCanonicalCoordinate(BakeKeyHasher& hasher, f64 coord)
         {
-            glm::vec3 absolute = rebasedPos + worldOrigin;
-            absolute.x = CanonicalizeSignedZero(absolute.x);
-            absolute.y = CanonicalizeSignedZero(absolute.y);
-            absolute.z = CanonicalizeSignedZero(absolute.z);
-            return absolute;
+            // Quantise canonical absolute coordinates in f64 to a fixed 1 mm grid:
+            //  - absorbs sub-millimetre f32 round-trip drift introduced when
+            //    RebaseOrigin shifts non-dyadic coordinates (e.g. 0.1 m, 0.3 m)
+            //    by typical rebase hops (1-4 km);
+            //  - preserves edit sensitivity at large m_WorldOrigin (e.g. 2^24 m,
+            //    where f32 addition would quantise away a 1 m edit);
+            //  - maps -0.0 and +0.0 identically to tick 0.
+            // Non-finite or extreme coordinates fall back to a tagged canonical
+            // f64 bit pattern so std::llround is never called out of domain.
+            constexpr f64 kPositionGridTicksPerMeter = 1000.0; // 1 mm
+            constexpr f64 kMaxQuantizableTicks = 9.0e18;       // safely below INT64_MAX (~9.22e18)
+            if (std::isfinite(coord))
+            {
+                const f64 scaled = coord * kPositionGridTicksPerMeter;
+                if (std::abs(scaled) < kMaxQuantizableTicks)
+                {
+                    hasher.Mix(static_cast<u8>(1u));
+                    const i64 tick = static_cast<i64>(std::llround(scaled));
+                    hasher.Mix(tick);
+                    return;
+                }
+            }
+            hasher.Mix(static_cast<u8>(0u));
+            const u64 bits = std::isnan(coord) ? 0x7ff8000000000000ull : std::bit_cast<u64>(coord);
+            hasher.Mix(bits);
+        }
+
+        void MixCanonicalPosition(BakeKeyHasher& hasher, const glm::dvec3& pos)
+        {
+            MixCanonicalCoordinate(hasher, pos.x);
+            MixCanonicalCoordinate(hasher, pos.y);
+            MixCanonicalCoordinate(hasher, pos.z);
         }
     } // namespace
 
@@ -391,17 +417,20 @@ namespace OloEngine
             // The RECEIVER's transform, not the entity's: an instance's
             // world transform is its own, and moving one instance of a batch
             // has to stale the bake exactly as moving a mesh entity does.
-            // Hash in canonical un-rebased world space (`absolute = rebased +
-            // m_WorldOrigin`) so a floating-origin rebase (which translates
-            // every receiver and light uniformly) keeps the bake valid across
-            // all receiver kinds while real edits still invalidate it.
-            glm::mat4 canonicalTransform = receiver.WorldTransform;
-            const glm::vec3 canonicalTranslation =
-                CanonicalAbsolutePosition(glm::vec3(canonicalTransform[3]), worldOrigin);
-            canonicalTransform[3].x = canonicalTranslation.x;
-            canonicalTransform[3].y = canonicalTranslation.y;
-            canonicalTransform[3].z = canonicalTranslation.z;
-            hasher.Mix(canonicalTransform);
+            // Hash rotation/scale/w bit-exactly and translation in f64 canonical
+            // un-rebased world space quantised to 1 mm so floating-origin rebases
+            // keep the bake valid across all receiver kinds while real edits
+            // (including at large m_WorldOrigin) still invalidate it.
+            glm::mat4 linearTransform = receiver.WorldTransform;
+            linearTransform[3].x = 0.0f;
+            linearTransform[3].y = 0.0f;
+            linearTransform[3].z = 0.0f;
+            hasher.Mix(linearTransform);
+            const glm::dvec3 canonicalPos =
+                receiver.HasCanonicalWorldPosition
+                    ? receiver.CanonicalWorldPosition
+                    : CanonicalAbsolutePosition(glm::vec3(receiver.WorldTransform[3]), worldOrigin);
+            MixCanonicalPosition(hasher, canonicalPos);
 
             // An instance's tint multiplies what the bake bounces off it (issue
             // #1691). Mixed only when it is not white, so a bake made before
@@ -465,8 +494,10 @@ namespace OloEngine
                                  return;
                              hasher.Mix(2u);
                              hasher.Mix(keyed.Uuid);
-                             hasher.Mix(CanonicalAbsolutePosition(scene.GetLocalLightWorldPose(keyed.Handle).Position,
-                                                                  worldOrigin));
+                             MixCanonicalPosition(
+                                 hasher,
+                                 CanonicalAbsolutePosition(scene.GetLocalLightWorldPose(keyed.Handle).Position,
+                                                           worldOrigin));
                              hasher.Mix(l.m_Color);
                              hasher.Mix(l.m_Intensity);
                              hasher.Mix(l.m_Range);
@@ -481,7 +512,7 @@ namespace OloEngine
                              const Scene::LocalLightWorldPose pose = scene.GetLocalLightWorldPose(keyed.Handle);
                              hasher.Mix(3u);
                              hasher.Mix(keyed.Uuid);
-                             hasher.Mix(CanonicalAbsolutePosition(pose.Position, worldOrigin));
+                             MixCanonicalPosition(hasher, CanonicalAbsolutePosition(pose.Position, worldOrigin));
                              hasher.Mix(pose.ToWorldDirection(l.m_Direction));
                              hasher.Mix(l.m_Color);
                              hasher.Mix(l.m_Intensity);
@@ -502,8 +533,10 @@ namespace OloEngine
                                  return;
                              hasher.Mix(4u);
                              hasher.Mix(keyed.Uuid);
-                             hasher.Mix(CanonicalAbsolutePosition(scene.GetLocalLightWorldPose(keyed.Handle).Position,
-                                                                  worldOrigin));
+                             MixCanonicalPosition(
+                                 hasher,
+                                 CanonicalAbsolutePosition(scene.GetLocalLightWorldPose(keyed.Handle).Position,
+                                                           worldOrigin));
                              hasher.Mix(l.m_Color);
                              hasher.Mix(l.m_Intensity);
                              hasher.Mix(l.m_Range);

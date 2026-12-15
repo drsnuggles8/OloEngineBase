@@ -29,6 +29,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SceneLightmapGather.h"
+#include "ProjectIsolation.h"
 #include "TestTempDir.h"
 
 #include <glm/glm.hpp>
@@ -369,23 +370,10 @@ namespace OloEngine::Tests
     // still invalidate the key.
     TEST(SceneLightmapStaleness, RebaseOriginPreservesBakeKeyAcrossAllReceiversAndLights)
     {
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        const fs::path projectDir = OloEngine::Tests::TempDir("lightmap-rebase");
-        fs::create_directories(projectDir / "Assets", ec);
-        ASSERT_FALSE(ec);
-        {
-            std::ofstream proj(projectDir / "LightmapRebase.oloproj");
-            proj << "Project:\n"
-                    "  Name: LightmapRebase\n"
-                    "  StartScene: \"\"\n"
-                    "  AssetDirectory: \"Assets\"\n"
-                    "  ScriptModulePath: \"\"\n";
-        }
-        ASSERT_TRUE(Project::Load(projectDir / "LightmapRebase.oloproj"));
-        auto assetManager = Ref<EditorAssetManager>::Create();
-        assetManager->Initialize(false);
-        Project::SetAssetManager(assetManager);
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("lightmap-rebase"), "LightmapRebase"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
 
         constexpr glm::vec3 kFarCenter{ 50000.0f, 0.0f, -40000.0f };
         Ref<Scene> scene = Ref<Scene>::Create();
@@ -586,5 +574,234 @@ namespace OloEngine::Tests
         f.World->RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
         EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), withNegZero)
             << "signed zero (-0.0f vs +0.0f) must not cause a spurious bake key mismatch across rebase";
+    }
+
+    TEST(SceneLightmapStaleness, RebaseOriginPreservesBakeKeyForNonDyadicCoordinatesAndRotatedParents)
+    {
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("lightmap-rebase-fractional"), "LightmapFractional"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
+
+        Ref<Scene> scene = Ref<Scene>::Create();
+        Ref<MeshSource> cubeSource;
+        if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+            cubeSource = cube->GetMeshSource();
+        ASSERT_TRUE(cubeSource);
+
+        // Non-dyadic coordinates that do not round-trip bit-identically in binary32
+        // across a 1024 m rebase (0.1f and 0.3f).
+        Entity wall = scene->CreateEntity("FractionalWall");
+        wall.GetComponent<TransformComponent>().Translation = glm::vec3(0.3f, 1.7f, -0.1f);
+        auto& wallMesh = wall.AddComponent<MeshComponent>();
+        wallMesh.m_MeshSource = cubeSource;
+        wallMesh.m_LightmapStatic = true;
+
+        // Rotated parent with a child mesh and child point light.
+        Entity parent = scene->CreateEntity("RotatedParent");
+        auto& parentTx = parent.GetComponent<TransformComponent>();
+        parentTx.Translation = glm::vec3(1.2f, 0.3f, -0.7f);
+        parentTx.SetRotationEuler(glm::vec3(0.0f, glm::radians(37.0f), 0.0f));
+
+        Entity child = scene->CreateEntity("RotatedChildWall");
+        child.GetComponent<TransformComponent>().Translation = glm::vec3(2.3f, 0.7f, -1.1f);
+        auto& childMesh = child.AddComponent<MeshComponent>();
+        childMesh.m_MeshSource = cubeSource;
+        childMesh.m_LightmapStatic = true;
+        child.SetParent(parent);
+
+        Entity childPoint = scene->CreateEntity("RotatedChildPointLight");
+        childPoint.GetComponent<TransformComponent>().Translation = glm::vec3(-1.3f, 2.1f, 0.9f);
+        auto& pl = childPoint.AddComponent<PointLightComponent>();
+        pl.m_Intensity = 6.0f;
+        pl.m_Range = 15.0f;
+        childPoint.SetParent(parent);
+
+        Entity spotLight = scene->CreateEntity("FractionalSpotLight");
+        spotLight.GetComponent<TransformComponent>().Translation = glm::vec3(0.3f, 4.1f, -0.7f);
+        auto& sl = spotLight.AddComponent<SpotLightComponent>();
+        sl.m_Direction = glm::vec3(0.0f, -1.0f, 0.0f);
+        sl.m_Intensity = 5.0f;
+        sl.m_Range = 18.0f;
+
+        Entity sphereLight = scene->CreateEntity("FractionalSphereLight");
+        sphereLight.GetComponent<TransformComponent>().Translation = glm::vec3(0.1f, 3.3f, 0.9f);
+        auto& al = sphereLight.AddComponent<SphereAreaLightComponent>();
+        al.m_Intensity = 4.0f;
+        al.m_Range = 12.0f;
+        al.m_Radius = 0.5f;
+
+        // Inline instance at x = 0.1f (CodeRabbit follow-up example).
+        Entity inlineRocks = scene->CreateEntity("FractionalInlineRocks");
+        auto& inlineImc = inlineRocks.AddComponent<InstancedMeshComponent>();
+        inlineImc.MeshSource = cubeSource;
+        inlineImc.LightmapStatic = true;
+        {
+            InstanceData inst;
+            inst.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.1f, 0.3f, -0.7f));
+            inst.StableID = 101;
+            inlineImc.Instances.Add(inst);
+        }
+
+        // Asset-backed instance at x = 0.3f.
+        std::vector<InstanceData> assetPlacements;
+        {
+            InstanceData inst;
+            inst.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.3f, 0.7f, 0.1f));
+            inst.StableID = 201;
+            assetPlacements.push_back(inst);
+        }
+        Ref<InstancePlacementAsset> placementAsset = Ref<InstancePlacementAsset>::Create(std::move(assetPlacements));
+        const AssetHandle placementHandle = AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(placementAsset);
+        ASSERT_NE(static_cast<u64>(placementHandle), 0u);
+
+        Entity assetRocks = scene->CreateEntity("FractionalAssetRocks");
+        auto& assetImc = assetRocks.AddComponent<InstancedMeshComponent>();
+        assetImc.MeshSource = cubeSource;
+        assetImc.LightmapStatic = true;
+        assetImc.PlacementAssetHandle = placementHandle;
+
+        scene->PropagateWorldTransforms();
+        for (const LightmapReceiver& r : GatherLightmapReceivers(*scene))
+            ASSERT_TRUE(PrepareReceiverForBake(r));
+
+        SceneLightmapSettings settings = scene->GetLightmapSettings();
+        const u64 keyBefore = SceneLightmapRuntime::ComputeBakeKey(*scene, settings);
+        ASSERT_NE(keyBefore, 0u);
+
+        TArray<f32> texels;
+        texels.SetNumZeroed(4 * 4 * 4);
+        TArray<LightmapEntityEntry> entries;
+        LightmapEntityEntry entry;
+        entry.EntityUUID = static_cast<u64>(wall.GetUUID());
+        entry.SubKey = 0;
+        entry.Page = 0;
+        entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        entries.Add(entry);
+        Ref<LightmapAsset> lightmapAsset =
+            Ref<LightmapAsset>::Create(4u, 4u, 1u, keyBefore, std::move(texels), std::move(entries));
+        const AssetHandle lightmapHandle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(lightmapAsset);
+        ASSERT_NE(static_cast<u64>(lightmapHandle), 0u);
+        settings.LightmapAsset = lightmapHandle;
+        scene->SetLightmapSettings(settings);
+
+        auto runtime = Ref<SceneLightmapRuntime>::Create();
+        runtime->Resolve(*scene);
+        ASSERT_FALSE(runtime->IsStale());
+
+        // Plain 1 km rebase: non-dyadic coordinates must keep the exact bake key
+        // and Resolve must not falsely mark the bake stale.
+        scene->RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "1024 m rebase changed the lightmap bake key for non-dyadic coordinates";
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale()) << "Resolve falsely marked a valid bake stale after 1024 m rebase";
+
+        // Second hop along Z (default 2048 m rebase threshold).
+        scene->RebaseOrigin(glm::vec3{ 0.0f, 0.0f, -2048.0f });
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "2048 m rebase changed the lightmap bake key for non-dyadic coordinates";
+
+        // A real 1 cm edit after the rebase still invalidates the key.
+        inlineImc.Instances[0].Transform[3].x += 0.01f;
+        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "1 cm edit after rebase failed to invalidate the bake key";
+    }
+
+    TEST(SceneLightmapStaleness, ComputeBakeKeyDetectsOneMeterEditAtLargeWorldOrigin)
+    {
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("lightmap-rebase-large-origin"), "LightmapLargeOrigin"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
+
+        Ref<Scene> scene = Ref<Scene>::Create();
+        Ref<MeshSource> cubeSource;
+        if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+            cubeSource = cube->GetMeshSource();
+        ASSERT_TRUE(cubeSource);
+
+        // Push m_WorldOrigin to 2^24 (16777216.0f), where f32 ULP is 2.0f and
+        // `1.0f + 16777216.0f == 16777216.0f` in single precision.
+        constexpr f32 kLargeOriginX = 16777216.0f;
+        scene->RebaseOrigin(glm::vec3{ -kLargeOriginX, 0.0f, 0.0f });
+        ASSERT_NEAR(scene->GetWorldOrigin().x, kLargeOriginX, 1e-3f);
+
+        Entity wall = scene->CreateEntity("LargeOriginWall");
+        wall.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 2.0f, 0.0f);
+        auto& wallMesh = wall.AddComponent<MeshComponent>();
+        wallMesh.m_MeshSource = cubeSource;
+        wallMesh.m_LightmapStatic = true;
+
+        Entity inlineRocks = scene->CreateEntity("LargeOriginInline");
+        auto& inlineImc = inlineRocks.AddComponent<InstancedMeshComponent>();
+        inlineImc.MeshSource = cubeSource;
+        inlineImc.LightmapStatic = true;
+        {
+            InstanceData inst;
+            inst.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            inst.StableID = 301;
+            inlineImc.Instances.Add(inst);
+        }
+
+        std::vector<InstanceData> assetPlacements;
+        {
+            InstanceData inst;
+            inst.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            inst.StableID = 302;
+            assetPlacements.push_back(inst);
+        }
+        Ref<InstancePlacementAsset> placementAsset = Ref<InstancePlacementAsset>::Create(std::move(assetPlacements));
+        const AssetHandle placementHandle = AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(placementAsset);
+        ASSERT_NE(static_cast<u64>(placementHandle), 0u);
+
+        Entity assetRocks = scene->CreateEntity("LargeOriginAsset");
+        auto& assetImc = assetRocks.AddComponent<InstancedMeshComponent>();
+        assetImc.MeshSource = cubeSource;
+        assetImc.LightmapStatic = true;
+        assetImc.PlacementAssetHandle = placementHandle;
+
+        Entity light = scene->CreateEntity("LargeOriginPointLight");
+        light.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 4.0f, 0.0f);
+        auto& pl = light.AddComponent<PointLightComponent>();
+        pl.m_Intensity = 8.0f;
+        pl.m_Range = 20.0f;
+
+        scene->PropagateWorldTransforms();
+        const SceneLightmapSettings settings = scene->GetLightmapSettings();
+        const u64 keyBefore = SceneLightmapRuntime::ComputeBakeKey(*scene, settings);
+
+        // 1 m edit on static mesh near rebased origin must change the key.
+        wall.GetComponent<TransformComponent>().Translation.x = 1.0f;
+        scene->PropagateWorldTransforms();
+        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "1 m static mesh edit at worldOrigin = 2^24 did not change the bake key";
+        wall.GetComponent<TransformComponent>().Translation.x = 0.0f;
+        scene->PropagateWorldTransforms();
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+
+        // 1 m edit on inline instance near rebased origin must change the key.
+        inlineImc.Instances[0].Transform[3].x = 1.0f;
+        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "1 m inline instance edit at worldOrigin = 2^24 did not change the bake key";
+        inlineImc.Instances[0].Transform[3].x = 0.0f;
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+
+        // 1 m edit on asset-backed instance at worldOrigin = 2^24 must change the key.
+        placementAsset->GetInstances()[0].Transform[3].x = 1.0f;
+        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "1 m asset-backed instance edit at worldOrigin = 2^24 did not change the bake key";
+        placementAsset->GetInstances()[0].Transform[3].x = 0.0f;
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+
+        // 1 m edit on point light near rebased origin must change the key.
+        light.GetComponent<TransformComponent>().Translation.x = 1.0f;
+        scene->PropagateWorldTransforms();
+        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "1 m point light edit at worldOrigin = 2^24 did not change the bake key";
+        light.GetComponent<TransformComponent>().Translation.x = 0.0f;
+        scene->PropagateWorldTransforms();
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
     }
 } // namespace OloEngine::Tests

@@ -129,6 +129,11 @@ namespace OloEngine
                                                    imc.MeshSource, worldTransform, overrideMaterial,
                                                    LightmapReceiverKind::Instance };
                         receiver.Tint = InstanceTint(instance.Color);
+                        if (sourceNamespace == InstancedMeshComponent::AssetStableIDNamespace)
+                        {
+                            receiver.CanonicalWorldPosition = glm::dvec3(instance.Transform[3]);
+                            receiver.HasCanonicalWorldPosition = true;
+                        }
                         receivers.Add(std::move(receiver));
                     }
                 };

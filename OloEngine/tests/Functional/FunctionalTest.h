@@ -21,8 +21,11 @@
 #include "OloEngine/Core/FastRandom.h"
 #include "OloEngine/Scene/Scene.h"
 
+#include "ProjectIsolation.h"
+
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace OloEngine::Functional
@@ -167,6 +170,7 @@ namespace OloEngine::Functional
         bool m_AudioEnabled = false;
         bool m_AssetManagerEnabled = false;
         std::filesystem::path m_AssetProjectDir;
+        std::optional<Tests::ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
     };
 
 } // namespace OloEngine::Functional

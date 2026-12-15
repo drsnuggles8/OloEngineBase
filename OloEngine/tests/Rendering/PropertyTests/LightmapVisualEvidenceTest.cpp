@@ -69,10 +69,12 @@
 
 #include "OloEnginePCH.h"
 
+#include "ProjectIsolation.h"
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 
 #include "TestTempDir.h"
+#include <optional>
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
@@ -308,23 +310,12 @@ namespace OloEngine::Tests
             // SetAssetManager asserts non-null).
             if (!Project::GetActive() || !Project::HasAssetManager())
             {
-                std::error_code ec;
-                fs::path const projectDir = TempDir("project");
-                fs::create_directories(projectDir / "Assets", ec);
-                ASSERT_FALSE(ec) << "failed to create temp project dir";
-                {
-                    std::ofstream proj(projectDir / "Evidence.oloproj");
-                    proj << "Project:\n"
-                            "  Name: LightmapEvidence\n"
-                            "  StartScene: \"\"\n"
-                            "  AssetDirectory: \"Assets\"\n"
-                            "  ScriptModulePath: \"\"\n";
-                }
-                ASSERT_TRUE(Project::Load(projectDir / "Evidence.oloproj"));
-                auto assetManager = Ref<EditorAssetManager>::Create();
-                assetManager->Initialize(false); // no file watcher in tests
-                Project::SetAssetManager(assetManager);
+                m_ProjectGuard.emplace();
+                ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(TempDir("project"),
+                                                                                     "LightmapEvidence"))
+                    << "failed to mount temp project for LightmapEvidence";
             }
+            m_MemoryAssetGuard.emplace();
 
             Scene& scene = GetScene();
 
@@ -545,6 +536,16 @@ namespace OloEngine::Tests
         {
             return 4u; // floor, red wall, green wall, ceiling
         }
+
+        void TearDown() override
+        {
+            RendererAttachedTest::TearDown();
+            m_MemoryAssetGuard.reset();
+            m_ProjectGuard.reset();
+        }
+
+        std::optional<ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
+        std::optional<ProjectIsolation::ScopedMemoryAssetGuard> m_MemoryAssetGuard;
 
         Entity m_Floor;
         Entity m_RedWall;

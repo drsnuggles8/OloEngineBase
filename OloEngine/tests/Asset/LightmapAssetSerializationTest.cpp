@@ -32,7 +32,9 @@
 // =============================================================================
 
 #include <gtest/gtest.h>
+#include "ProjectIsolation.h"
 #include "TestTempDir.h"
+#include <optional>
 
 #include "OloEngine/Asset/AssetMetadata.h"
 #include "OloEngine/Asset/AssetSerializer.h"
@@ -153,12 +155,18 @@ class LightmapAssetSerializationTest : public ::testing::Test
                     "  ScriptModulePath: \"\"\n";
         }
 
+        m_ProjectGuard.emplace();
         ASSERT_TRUE(Project::Load(projectFile))
             << "Project::Load failed for temp project at " << m_TempDir.string();
 
         m_Metadata.Handle = AssetHandle();
         m_Metadata.Type = AssetType::Lightmap;
         m_Metadata.FilePath = fs::path("Assets") / "baked.olmap";
+    }
+
+    void TearDown() override
+    {
+        m_ProjectGuard.reset();
     }
 
     [[nodiscard]] fs::path AbsolutePath() const
@@ -168,6 +176,7 @@ class LightmapAssetSerializationTest : public ::testing::Test
 
     fs::path m_TempDir;
     AssetMetadata m_Metadata;
+    std::optional<OloEngine::Tests::ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
 };
 
 // -----------------------------------------------------------------------------
