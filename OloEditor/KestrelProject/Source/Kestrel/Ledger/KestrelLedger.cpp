@@ -1488,12 +1488,13 @@ namespace Kestrel::Ledger
                     KestrelEconomyComponent* economy = Economy::Find(scene);
                     std::optional<KestrelLedgerComponent> ledgerBefore;
                     std::optional<KestrelEconomyComponent> economyBefore;
+                    bool settledEconomy = false;
                     bool enteredRestructuring = false;
                     if (economy)
                     {
                         ledgerBefore = *ledger;
                         economyBefore = *economy;
-                        if (const PostingError error = Economy::SettleMonthClose(scene, month, &enteredRestructuring); error != PostingError::None)
+                        if (const PostingError error = Economy::SettleMonthClose(scene, month, &settledEconomy); error != PostingError::None)
                         {
                             *ledger = std::move(*ledgerBefore);
                             *economy = std::move(*economyBefore);
@@ -1510,6 +1511,8 @@ namespace Kestrel::Ledger
                         OLO_ERROR("[Kestrel.Ledger] Could not close {:04}-{:02}: {}.", month.Year, month.Month, Describe(error));
                         return false;
                     }
+                    if (settledEconomy)
+                        Economy::EvaluateMonthCloseDistress(scene, month, &enteredRestructuring);
                     if (enteredRestructuring)
                     {
                         if (auto* clock = Clock::Find(scene))

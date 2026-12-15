@@ -216,13 +216,17 @@ namespace Kestrel::Guests
     // Recomputes the kept counts from the records (after a load or a direct edit).
     void Recount(KestrelGuestsComponent& guests);
 
-    // Demand-driven arrivals (#1751, G-03): admits `Count` skiers in ability `Band`
-    // (0 beginner, 1 intermediate, 2 expert) at `AccessNode` over [WindowFrom, WindowTo).
+    // Demand-driven arrivals (#1751, G-03): admits `Count` skiers in routing `Tier`
+    // (1..3, matching Guests::TierOf) at `AccessNode` over [WindowFrom, WindowTo),
+    // drawing each guest's skill from `BandSharesPercent` conditioned on `TierOf(skill) == Tier`.
     // Season-pass holders enter without paying the day-pass fee again (E-03).
+    // Paid day-pass admissions post directly into `AccountingMonthIndex` (or the month
+    // of `WindowFrom` when < 0) and are declined if the ledger refuses that posting.
     struct DemandArrivalBatch
     {
         u64 AccessNode = 0;
-        u32 Band = 0;
+        u32 Tier = 1;
+        std::array<u32, 3> BandSharesPercent{ 35, 40, 25 };
         u32 Count = 0;
         bool SeasonPassHolder = false;
         i64 DayPassPrice = 0;
@@ -230,6 +234,7 @@ namespace Kestrel::Guests
         u32 PriceMoodPenaltyPerReference = 0;
         u64 WindowFrom = 0;
         u64 WindowTo = 0;
+        i32 AccountingMonthIndex = -1;
     };
 
     struct DemandArrivalResult

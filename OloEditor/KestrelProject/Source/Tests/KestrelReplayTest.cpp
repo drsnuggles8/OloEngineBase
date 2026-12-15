@@ -1147,8 +1147,6 @@ namespace Kestrel::Tests
 
             Submit(*scene, Economy::kSetDistressModeCommand, Economy::SetDistressModeCommand{ 1, 0 });
             Submit(*scene, Economy::kDrawLoanCommand, Economy::DrawLoanCommand{ ContentRef::FromId("kestrel.loan.bank_credit"), 1'200'000 });
-            // Intentionally refused repayment for an unknown loan ID (journalled refusal).
-            (void)scene->GetGameState().Commands.Submit(*scene, Economy::kRepayLoanCommand, Economy::RepayLoanCommand{ 999, 100 });
             Submit(*scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), 400 });
             Submit(*scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.season_pass"), 5'500 });
             frames(2);
@@ -1156,7 +1154,11 @@ namespace Kestrel::Tests
             // January 31 operating day.
             advance(30 * kSecondsPerDay + 10 * 3'600);
             Submit(*scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), 700 });
+            // Queue two repayments against the 1 200 000 principal in the same batch: both pass initial
+            // validation, the first applies (leaving 900 000), and the second is refused in ApplyRepayLoan
+            // so the recorder captures Applied == false in the trace.
             Submit(*scene, Economy::kRepayLoanCommand, Economy::RepayLoanCommand{ 1, 300'000 });
+            Submit(*scene, Economy::kRepayLoanCommand, Economy::RepayLoanCommand{ 1, 1'000'000 });
             frames(2);
 
             // Cross January month close (charging loan interest) and midnight (returning guests) into Feb 1 11:00.
@@ -1173,6 +1175,23 @@ namespace Kestrel::Tests
 
             auto trace = recorder->Finish(*scene, &error);
             EXPECT_TRUE(trace) << error;
+            if (trace)
+            {
+                bool sawAppliedRepayment = false;
+                bool sawRefusedRepayment = false;
+                for (const auto& cmd : trace->Commands)
+                {
+                    if (cmd.Name == Economy::kRepayLoanCommand)
+                    {
+                        if (cmd.Applied)
+                            sawAppliedRepayment = true;
+                        else if (cmd.Reason.find("exceeds this loan") != std::string::npos)
+                            sawRefusedRepayment = true;
+                    }
+                }
+                EXPECT_TRUE(sawAppliedRepayment) << "Economy trace must record the successful partial repayment";
+                EXPECT_TRUE(sawRefusedRepayment) << "Economy trace must record the second over-principal repayment with Applied == false";
+            }
             scene->OnRuntimeStop();
             return trace ? *trace : GameTrace{};
         }

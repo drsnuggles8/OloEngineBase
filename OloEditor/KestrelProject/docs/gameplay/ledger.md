@@ -108,10 +108,12 @@ month after acquisition. The final month writes the asset down to its residual v
 The ledger's resolution is the month (`LedgerMonth { Year, Month }`). The calendar (#1842) says which
 month it is; the ledger never reads a clock, uses no randomness and no floats, so it is the same at every
 time speed, frame rate and camera ([G-17](guests-and-networks.md#g-17)).
-Before delivering `MonthEnd`, the ledger listener settles active loan interest and maturities for the
-closing month (`Economy::SettleMonthClose`, #1751), then `CloseThrough` posts scheduled depreciation
-and advances each book's inclusive closed-through month together. If either step fails, both components
-roll back to their pre-close state, the clock pauses at the pending boundary, and resume retries it.
+Before delivering `MonthEnd`, the ledger listener settles queued season-pass revenue, active loan interest
+and maturities for the closing month (`Economy::SettleMonthClose`, #1751), then `CloseThrough` posts
+scheduled depreciation and advances each book's inclusive closed-through month together, and
+`Economy::EvaluateMonthCloseDistress` evaluates distress on the completed closing balance sheet. If either
+posting step fails, both components roll back to their pre-close state, the clock pauses at the pending
+boundary, and resume retries it.
 A posting dated in or before `ClosedThrough` is refused.
 
 ## Aggregates

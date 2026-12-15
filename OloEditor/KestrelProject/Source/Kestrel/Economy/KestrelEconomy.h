@@ -20,6 +20,7 @@
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
+#include <optional>
 #include <string_view>
 
 namespace OloEngine
@@ -103,6 +104,14 @@ namespace Kestrel::Economy
     // set, otherwise the pinned content definition's DefaultPrice.
     [[nodiscard]] Ledger::Money EffectivePassPrice(const OloEngine::Scene& scene, std::string_view productId);
 
+    // Effective price (minor units) of the world's primary Day pass product, or
+    // empty when content defines no Day pass product.
+    [[nodiscard]] std::optional<Ledger::Money> PrimaryDayPassPrice(const OloEngine::Scene& scene);
+
+    // Utility delta in whole points from pass price vs reference price, overflow-safe
+    // across the full authored price range and zero when effectivePrice == referencePrice.
+    [[nodiscard]] i32 PriceUtilityDelta(Ledger::Money effectivePrice, Ledger::Money referencePrice, i64 elasticityBp) noexcept;
+
     // Choice share in basis points (0..10 000) for visiting vs the G-03 no-visit
     // alternative, using the module's integer 8-point-halving utility weight curve.
     [[nodiscard]] u32 VisitShareBasisPoints(i32 visitUtility, i32 noVisitUtility) noexcept;
@@ -126,11 +135,17 @@ namespace Kestrel::Economy
 
     // Called inside Ledger's atomic month-close gate before CloseThrough seals
     // `closingMonth`: settles queued season-pass revenue for that month, posts
-    // monthly loan interest, matures due loans against available cash, and updates
-    // distress stage. When `outEnteredRestructuring` is provided, raising the
-    // restructuring alert is deferred to the caller until CloseThrough succeeds.
+    // monthly loan interest, and matures due loans against available cash.
+    // Sets `*outSettled` to true when the resort book was open for `closingMonth`.
     [[nodiscard]] Ledger::PostingError SettleMonthClose(OloEngine::Scene& scene, Ledger::LedgerMonth closingMonth,
-                                                        bool* outEnteredRestructuring = nullptr);
+                                                        bool* outSettled = nullptr);
+
+    // Called inside Ledger's atomic month-close gate after CloseThrough posts
+    // closing depreciation and seals `closingMonth`: evaluates financial distress
+    // against the completed closing balance sheet. When `outEnteredRestructuring`
+    // is provided, raising the restructuring alert is deferred to the caller.
+    void EvaluateMonthCloseDistress(OloEngine::Scene& scene, Ledger::LedgerMonth closingMonth,
+                                    bool* outEnteredRestructuring = nullptr);
 
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     [[nodiscard]] Clock::SceneListener ClockListener();

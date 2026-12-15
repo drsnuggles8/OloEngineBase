@@ -31,6 +31,7 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <utility>
@@ -286,15 +287,187 @@ namespace Kestrel::Economy
             return passDef.GetInteger("DefaultPrice").value_or(0);
         }
 
-        // Utility delta in whole points from pass price vs reference price:
-        // positive below reference price, zero at reference price, negative above.
-        [[nodiscard]] i32 PriceUtilityDelta(Ledger::Money effectivePrice, Ledger::Money referencePrice, i64 elasticityBp) noexcept
+        // Exact floor(a * b / d) and (a * b) % d for 0 <= a < d and d > 0, never overflowing u64.
+        constexpr void MulDivRemU64(u64 a, u64 b, u64 d, u64& outQuot, u64& outRem) noexcept
         {
-            const i64 ref = std::max<i64>(1, referencePrice);
-            const i64 diff = ref - effectivePrice;
-            const i64 clampedDiff = std::clamp<i64>(diff, -1'000'000'000, 1'000'000'000);
-            const i64 raw = clampedDiff * std::clamp<i64>(elasticityBp, 0, 1'000'000) / (ref * 100);
-            return static_cast<i32>(std::clamp<i64>(raw, -200, 200));
+            if (a == 0 || b == 0)
+            {
+                outQuot = 0;
+                outRem = 0;
+                return;
+            }
+            if (a <= std::numeric_limits<u64>::max() / b)
+            {
+                const u64 prod = a * b;
+                outQuot = prod / d;
+                outRem = prod % d;
+                return;
+            }
+            u64 quot = 0;
+            u64 rem = 0;
+            for (int bit = 63; bit >= 0; --bit)
+            {
+                quot <<= 1;
+                if (rem >= d - rem)
+                {
+                    rem -= (d - rem);
+                    ++quot;
+                }
+                else
+                {
+                    rem <<= 1;
+                }
+                if (((b >> bit) & 1ull) != 0)
+                {
+                    if (rem >= d - a)
+                    {
+                        rem -= (d - a);
+                        ++quot;
+                    }
+                    else
+                    {
+                        rem += a;
+                    }
+                }
+            }
+            outQuot = quot;
+            outRem = rem;
+        }
+
+        // Deterministic largest-remainder (Hamilton) apportionment of `total` across
+        // 3 buckets proportionally to `weights`: conserves `total` (when sum(weights) > 0)
+        // and never allocates a candidate to a zero-weight bucket.
+        [[nodiscard]] std::array<u64, 3> ApportionPool(u64 total, const std::array<u64, 3>& weights) noexcept
+        {
+            std::array<u64, 3> result{};
+            const u64 weightSum = weights[0] + weights[1] + weights[2];
+            if (total == 0 || weightSum == 0)
+                return result;
+
+            std::array<u64, 3> remainders{};
+            u64 assigned = 0;
+            for (u32 i = 0; i < 3; ++i)
+            {
+                if (weights[i] == 0)
+                    continue;
+                const u64 q = total / weightSum;
+                const u64 r = total % weightSum;
+                u64 extra = 0;
+                u64 rem = 0;
+                MulDivRemU64(r, weights[i], weightSum, extra, rem);
+                result[i] = q * weights[i] + extra;
+                remainders[i] = rem;
+                assigned += result[i];
+            }
+
+            u64 leftover = total - assigned;
+            std::array<bool, 3> used{};
+            while (leftover > 0)
+            {
+                i32 best = -1;
+                for (u32 i = 0; i < 3; ++i)
+                {
+                    if (used[i] || weights[i] == 0)
+                        continue;
+                    if (best < 0 ||
+                        remainders[i] > remainders[static_cast<u32>(best)] ||
+                        (remainders[i] == remainders[static_cast<u32>(best)] && weights[i] > weights[static_cast<u32>(best)]))
+                    {
+                        best = static_cast<i32>(i);
+                    }
+                }
+                if (best < 0)
+                    break;
+                ++result[static_cast<u32>(best)];
+                used[static_cast<u32>(best)] = true;
+                --leftover;
+            }
+            return result;
+        }
+
+        // Exact routing-tier population weights (tiers 1..3) derived from the configured
+        // ability-band shares via Guests::TierOf so demand and guest routing agree.
+        [[nodiscard]] std::array<u64, 3> TierWeightsFromBandShares(const std::array<u32, 3>& sharesPercent)
+        {
+            std::array<u64, 3> bandWidths{};
+            std::array<std::array<u64, 3>, 3> counts{};
+            for (u32 b = 0; b < 3; ++b)
+            {
+                const u32 lo = Guests::Tuning::kSkillBands[b];
+                const u32 hi = Guests::Tuning::kSkillBands[b + 1];
+                bandWidths[b] = hi - lo;
+                for (u32 s = lo; s < hi; ++s)
+                {
+                    const u32 t = std::clamp(Guests::TierOf(s), 1u, 3u) - 1;
+                    ++counts[b][t];
+                }
+            }
+            std::array<u64, 3> weights{};
+            for (u32 b = 0; b < 3; ++b)
+            {
+                if (sharesPercent[b] == 0)
+                    continue;
+                u64 scale = sharesPercent[b];
+                for (u32 other = 0; other < 3; ++other)
+                {
+                    if (other != b)
+                        scale *= bandWidths[other];
+                }
+                for (u32 t = 0; t < 3; ++t)
+                    weights[t] += scale * counts[b][t];
+            }
+            if (const u64 g = std::gcd(weights[0], std::gcd(weights[1], weights[2])); g > 1)
+            {
+                for (u64& w : weights)
+                    w /= g;
+            }
+            return weights;
+        }
+
+        // Slowest skiing factor (per mille) of any guest in `tier`, matching Guests::GetsHome.
+        [[nodiscard]] u64 SlowestFactorForTier(u32 tier) noexcept
+        {
+            const u32 clamped = std::clamp(tier, 1u, 3u);
+            const u32 challenge = Guests::Tuning::kRankChallenge[clamped];
+            const u32 least = clamped == 1 || challenge < Guests::Tuning::kSafetyMargin ? 0u : challenge - Guests::Tuning::kSafetyMargin;
+            return static_cast<u64>(Guests::Tuning::kSlowest) - static_cast<u64>(least) * Guests::Tuning::kSpeedSlope / 1'000;
+        }
+
+        // Latest admission instant at `homeDense` from which a guest of `tier` can still ski
+        // to `liftIndex`, board before `closeAt`, ride up, and return home with kReturnMarginSeconds.
+        [[nodiscard]] std::optional<u64> LiftLatestFeasibleArrival(const Scene& scene, const Guests::RoutingCache& routing,
+                                                                   const KestrelLiftsComponent* liftsComp, u32 tier,
+                                                                   u32 homeIndex, u32 homeDense, u32 liftIndex, u64 closeAt)
+        {
+            const Guests::RoutingLift& rLift = routing.Lifts[static_cast<i32>(liftIndex)];
+            if (rLift.TopRanks[tier - 1] == 0)
+                return std::nullopt;
+            const u32 ski = Guests::SkiToLift(routing, tier, liftIndex, homeDense);
+            if (ski == Guests::kUnreachable)
+                return std::nullopt;
+            const u64 skiSeconds = std::max<u64>(1, static_cast<u64>(ski) * SlowestFactorForTier(tier) / 1'000);
+            // When skiing from home to the bottom station, the arrival decision at the bottom station
+            // still runs SpeedTravel(guest, 0) == 1 against `arrive < closeAt`, so arrival must be <= closeAt - 2.
+            const u64 boardMargin = ski > 0 ? 1u : 0u;
+            if (closeAt <= skiSeconds + boardMargin)
+                return std::nullopt;
+            u64 latest = closeAt - 1 - skiSeconds - boardMargin;
+
+            const i64 slack = Guests::HomeSlackOf(routing, tier, homeIndex, rLift.Top);
+            if (slack == Guests::kNoWayHome)
+                return std::nullopt;
+            if (slack > 0)
+            {
+                const Lifts::Lift* liftRec = liftsComp ? Lifts::FindLift(*liftsComp, rLift.Id) : nullptr;
+                const u64 wait = !liftRec                    ? 0
+                                 : rLift.Bottom == homeDense ? Lifts::WaitEstimateSeconds(scene, *liftRec)
+                                                             : Lifts::AverageWaitSecondsToday(*liftRec);
+                const u64 needed = skiSeconds + wait + rLift.Ride + static_cast<u64>(slack) + Guests::Tuning::kReturnMarginSeconds;
+                if (closeAt < needed)
+                    return std::nullopt;
+                latest = std::min(latest, closeAt - needed);
+            }
+            return latest;
         }
 
         [[nodiscard]] bool RecoveredFromRestructuring(const Ledger::BalanceSheet& sheet, bool overdue) noexcept
@@ -466,24 +639,30 @@ namespace Kestrel::Economy
             u64 ServedCapacityPerHour = 0;
             u32 AverageWaitSeconds = 0;
             u64 PrimaryAccessNode = 0;
+            u64 FeasibleWindowTo = 0;
         };
 
-        // Evaluates the open resort offer for ability band `band` (0..2) from the
-        // piste network and running lifts only. Never reads any star rating (G-03).
+        // Evaluates the open resort offer for routing tier `tierIndex + 1` (1..3, matching
+        // Guests::TierOf) from the piste network and running lifts only. Never reads any star rating (G-03).
         [[nodiscard]] BandOffer EvaluateBandOffer(const Scene& scene, const ContentDatabase& content,
                                                   const Guests::RoutingCache& routing, const CalendarConfig& config,
-                                                  u64 at, u32 band, u32 dayRotation)
+                                                  u64 overlapFrom, u64 overlapTo, u32 tierIndex, u32 dayRotation)
         {
             BandOffer offer;
-            if (routing.Homes.IsEmpty() || routing.Lifts.IsEmpty())
+            if (routing.Homes.IsEmpty() || routing.Lifts.IsEmpty() || overlapFrom >= overlapTo)
                 return offer;
 
-            const u32 tier = band + 1;
-            const u32 preferredRank = band + 1;
-            const u64 closeAt = at - at % kSecondsPerDay + config.LiftsCloseSecond;
+            const u32 tier = tierIndex + 1;
+            const u32 preferredRank = tier;
+            const u64 closeAt = overlapFrom - overlapFrom % kSecondsPerDay + config.LiftsCloseSecond;
             const KestrelLiftsComponent* liftsComp = Lifts::Find(scene);
 
-            TArray<u64> validHomes;
+            struct ValidHome
+            {
+                u64 NodeId = 0;
+                u64 LatestArrival = 0;
+            };
+            TArray<ValidHome> validHomes;
             u64 waitSum = 0;
             u32 liftCount = 0;
             const i32 homeTotal = routing.Homes.Num();
@@ -492,25 +671,21 @@ namespace Kestrel::Economy
             for (i32 h = 0; h < homeTotal; ++h)
             {
                 const u32 homeDense = routing.Homes[h];
-                bool homeServesTier = false;
+                std::optional<u64> homeLatest;
                 for (i32 l = 0; l < liftTotal; ++l)
                 {
-                    const Guests::RoutingLift& rLift = routing.Lifts[l];
-                    const u8 ranks = rLift.TopRanks[band];
-                    if (ranks == 0)
-                        continue;
-                    if (Guests::SkiToLift(routing, tier, static_cast<u32>(l), homeDense) == Guests::kUnreachable)
-                        continue;
-                    if (!Guests::GetsHome(routing, tier, static_cast<u32>(h), rLift.Top, at + rLift.Ride, closeAt,
-                                          Guests::Tuning::kReturnMarginSeconds))
+                    const auto latest = LiftLatestFeasibleArrival(scene, routing, liftsComp, tier, static_cast<u32>(h),
+                                                                  homeDense, static_cast<u32>(l), closeAt);
+                    if (!latest || *latest < overlapFrom)
                         continue;
 
-                    homeServesTier = true;
+                    homeLatest = homeLatest ? std::max(*homeLatest, *latest) : *latest;
+                    const u8 ranks = routing.Lifts[l].TopRanks[tier - 1];
                     if ((ranks & (1u << preferredRank)) != 0)
                         offer.MatchedPreference = true;
                 }
-                if (homeServesTier)
-                    validHomes.Add(routing.NodeIds[static_cast<i32>(homeDense)]);
+                if (homeLatest)
+                    validHomes.Add({ routing.NodeIds[static_cast<i32>(homeDense)], *homeLatest });
             }
 
             if (validHomes.IsEmpty())
@@ -520,15 +695,15 @@ namespace Kestrel::Economy
             for (i32 l = 0; l < liftTotal; ++l)
             {
                 const Guests::RoutingLift& rLift = routing.Lifts[l];
-                if (rLift.TopRanks[band] == 0)
+                if (rLift.TopRanks[tier - 1] == 0)
                     continue;
                 bool reachableAndSafe = false;
                 for (i32 h = 0; h < homeTotal && !reachableAndSafe; ++h)
                 {
                     const u32 homeDense = routing.Homes[h];
-                    reachableAndSafe = Guests::SkiToLift(routing, tier, static_cast<u32>(l), homeDense) != Guests::kUnreachable &&
-                                       Guests::GetsHome(routing, tier, static_cast<u32>(h), rLift.Top, at + rLift.Ride, closeAt,
-                                                        Guests::Tuning::kReturnMarginSeconds);
+                    const auto latest = LiftLatestFeasibleArrival(scene, routing, liftsComp, tier, static_cast<u32>(h),
+                                                                  homeDense, static_cast<u32>(l), closeAt);
+                    reachableAndSafe = latest.has_value() && *latest >= overlapFrom;
                 }
                 if (!reachableAndSafe)
                     continue;
@@ -550,9 +725,11 @@ namespace Kestrel::Economy
                 ++liftCount;
             }
 
+            const ValidHome chosenHome = validHomes[static_cast<i32>((dayRotation + tierIndex) % static_cast<u32>(validHomes.Num()))];
             offer.Open = liftCount > 0;
             offer.AverageWaitSeconds = liftCount > 0 ? static_cast<u32>(waitSum / liftCount) : 0;
-            offer.PrimaryAccessNode = validHomes[static_cast<i32>((dayRotation + band) % static_cast<u32>(validHomes.Num()))];
+            offer.PrimaryAccessNode = chosenHome.NodeId;
+            offer.FeasibleWindowTo = std::min(overlapTo, chosenHome.LatestArrival + 1);
             return offer;
         }
 
@@ -575,14 +752,15 @@ namespace Kestrel::Economy
             Component& Economy;
             const ContentDefinition* DayPassDef = nullptr;
             const BandOffer& Offer;
-            u32 Band = 0;
+            u32 Tier = 1;
+            std::array<u32, 3> BandSharesPercent{ 35, 40, 25 };
             Ledger::Money DayPrice = 0;
             Ledger::Money DayRefPrice = 0;
             u32 PriceMoodPenaltyPerReference = 0;
             u64 OverlapFrom = 0;
-            u64 OverlapTo = 0;
             u64 WindowLen = 1;
             u64 Dt = 0;
+            i32 AccountingMonthIndex = -1;
         };
 
         void AdmitDayPoolSlice(const DayPoolSliceContext& ctx, u64 dailyCount, u32 shareBp,
@@ -594,24 +772,30 @@ namespace Kestrel::Economy
             if (candidatesNow == 0)
                 return;
 
-            visCredit += static_cast<u64>(candidatesNow) * shareBp;
-            const u32 travelersNow = std::min<u32>(candidatesNow, static_cast<u32>(visCredit / 10'000));
-            visCredit %= 10'000;
+            u32 travelersNow = 0;
+            if (shareBp > 0)
+            {
+                visCredit += static_cast<u64>(candidatesNow) * shareBp;
+                travelersNow = std::min<u32>(candidatesNow, static_cast<u32>(visCredit / 10'000));
+                visCredit %= 10'000;
+            }
 
             u32 admitted = 0;
-            if (travelersNow > 0 && ctx.Offer.Open)
+            if (travelersNow > 0 && ctx.Offer.Open && ctx.Offer.FeasibleWindowTo > ctx.OverlapFrom)
             {
                 KestrelRng& guestRng = Simulation::Rng(ctx.World, RngDomain::Guests);
                 Guests::DemandArrivalBatch batch;
                 batch.AccessNode = ctx.Offer.PrimaryAccessNode;
-                batch.Band = ctx.Band;
+                batch.Tier = ctx.Tier;
+                batch.BandSharesPercent = ctx.BandSharesPercent;
                 batch.Count = travelersNow;
                 batch.SeasonPassHolder = false;
                 batch.DayPassPrice = ctx.DayPrice;
                 batch.ReferenceDayPrice = ctx.DayRefPrice;
                 batch.PriceMoodPenaltyPerReference = ctx.PriceMoodPenaltyPerReference;
                 batch.WindowFrom = ctx.OverlapFrom;
-                batch.WindowTo = ctx.OverlapTo;
+                batch.WindowTo = ctx.Offer.FeasibleWindowTo;
+                batch.AccountingMonthIndex = ctx.AccountingMonthIndex;
                 const Guests::DemandArrivalResult res = Guests::AdmitDemandVisitors(ctx.World, guestRng, batch);
                 admitted = res.Admitted;
                 if (ctx.DayPassDef && admitted > 0)
@@ -706,9 +890,9 @@ namespace Kestrel::Economy
             Guests::RefreshRouting(scene, economy->Routing, overlapFrom);
             const u32 dayRotation = static_cast<u32>(dayStart / kSecondsPerDay);
             std::array<BandOffer, 3> offers{
-                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, 0, dayRotation),
-                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, 1, dayRotation),
-                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, 2, dayRotation),
+                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 0, dayRotation),
+                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 1, dayRotation),
+                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 2, dayRotation),
             };
 
             const bool firstSliceOfDay = economy->EvaluatedDayStart != dayStart;
@@ -716,11 +900,8 @@ namespace Kestrel::Economy
             {
                 economy->EvaluatedDayStart = dayStart;
                 economy->CandidateCredit = {};
-                economy->VisitCredit = {};
                 economy->ReturningCandidateCredit = {};
-                economy->ReturningVisitCredit = {};
                 economy->SeasonHolderCredit = {};
-                economy->SeasonVisitCredit = {};
 
                 KestrelRng& economyRng = Simulation::Rng(scene, RngDomain::Economy);
                 if (model.DailyNoisePoints > 0)
@@ -827,30 +1008,27 @@ namespace Kestrel::Economy
 
             const u32 expertSharePercent = 100 - model.BeginnerSharePercent - model.IntermediateSharePercent;
             const std::array<u32, 3> sharesPercent{ model.BeginnerSharePercent, model.IntermediateSharePercent, expertSharePercent };
+            const std::array<u64, 3> tierWeights = TierWeightsFromBandShares(sharesPercent);
 
             const u64 regionalPool = static_cast<u64>(model.BaseDailyCandidates) * economy->WeekdayBasisPoints / 10'000 *
                                      economy->SeasonBasisPoints / 10'000;
             const u64 holderPool = economy->ActiveSeasonPassHolders * model.SeasonPassDailyVisitBasisPoints / 10'000;
+            const std::array<u64, 3> regionalByTier = ApportionPool(regionalPool, tierWeights);
+            const std::array<u64, 3> returningByTier = ApportionPool(economy->ReturningCandidatesToday, tierWeights);
+            const std::array<u64, 3> holderByTier = ApportionPool(holderPool, tierWeights);
             const u64 windowLen = windowEnd - windowOpen;
             const u64 dt = overlapTo - overlapFrom;
             const i32 dayPricePoints = PriceUtilityDelta(dayPrice, dayRefPrice, dayElasticityBp);
+            const i32 accountingMonthIndex = Ledger::LedgerMonth{ date.Year, date.Month }.ToIndex();
 
-            for (u32 b = 0; b < 3; ++b)
+            for (u32 t = 0; t < 3; ++t)
             {
-                const u64 regionalBand = regionalPool * sharesPercent[b] / 100;
-                const u64 returningBand = economy->ReturningCandidatesToday * sharesPercent[b] / 100 +
-                                          (b == 1 ? economy->ReturningCandidatesToday -
-                                                        (economy->ReturningCandidatesToday * sharesPercent[0] / 100 +
-                                                         economy->ReturningCandidatesToday * sharesPercent[1] / 100 +
-                                                         economy->ReturningCandidatesToday * sharesPercent[2] / 100)
-                                                  : 0);
-
-                const i32 envAndTerrain = BandTerrainUtility(offers[b], model, economy->DailyNoise) +
+                const i32 envAndTerrain = BandTerrainUtility(offers[t], model, economy->DailyNoise) +
                                           economy->SnowModifierPoints + economy->WeatherModifierPoints;
                 const i32 dayVisitUtility = envAndTerrain + dayPricePoints;
 
-                const u32 regShareBp = offers[b].Open ? VisitShareBasisPoints(dayVisitUtility, model.NoVisitUtility) : 0;
-                const u32 retShareBp = offers[b].Open
+                const u32 regShareBp = offers[t].Open ? VisitShareBasisPoints(dayVisitUtility, model.NoVisitUtility) : 0;
+                const u32 retShareBp = offers[t].Open
                                            ? VisitShareBasisPoints(dayVisitUtility + model.ReturnLoyaltyUtility, model.NoVisitUtility)
                                            : 0;
 
@@ -858,45 +1036,52 @@ namespace Kestrel::Economy
                     .World = scene,
                     .Economy = *economy,
                     .DayPassDef = dayPassDef,
-                    .Offer = offers[b],
-                    .Band = b,
+                    .Offer = offers[t],
+                    .Tier = t + 1,
+                    .BandSharesPercent = sharesPercent,
                     .DayPrice = dayPrice,
                     .DayRefPrice = dayRefPrice,
                     .PriceMoodPenaltyPerReference = model.PriceMoodPenaltyPerReference,
                     .OverlapFrom = overlapFrom,
-                    .OverlapTo = overlapTo,
                     .WindowLen = windowLen,
                     .Dt = dt,
+                    .AccountingMonthIndex = accountingMonthIndex,
                 };
-                AdmitDayPoolSlice(sliceCtx, regionalBand, regShareBp, economy->CandidateCredit[b], economy->VisitCredit[b], false);
-                AdmitDayPoolSlice(sliceCtx, returningBand, retShareBp, economy->ReturningCandidateCredit[b], economy->ReturningVisitCredit[b], true);
+                AdmitDayPoolSlice(sliceCtx, regionalByTier[t], regShareBp, economy->CandidateCredit[t], economy->VisitCredit[t], false);
+                AdmitDayPoolSlice(sliceCtx, returningByTier[t], retShareBp, economy->ReturningCandidateCredit[t], economy->ReturningVisitCredit[t], true);
 
                 // Active season-pass holders choosing whether to ski today (already paid pass, 0 marginal ticket price).
-                const u64 holderBand = holderPool * sharesPercent[b] / 100;
-                economy->SeasonHolderCredit[b] += holderBand * dt;
-                const u32 holderCandidatesNow = static_cast<u32>(economy->SeasonHolderCredit[b] / windowLen);
-                economy->SeasonHolderCredit[b] %= windowLen;
+                const u64 holderTier = holderByTier[t];
+                economy->SeasonHolderCredit[t] += holderTier * dt;
+                const u32 holderCandidatesNow = static_cast<u32>(economy->SeasonHolderCredit[t] / windowLen);
+                economy->SeasonHolderCredit[t] %= windowLen;
                 if (holderCandidatesNow > 0)
                 {
-                    const u32 holderShareBp = offers[b].Open ? VisitShareBasisPoints(envAndTerrain, model.NoVisitUtility) : 0;
-                    economy->SeasonVisitCredit[b] += static_cast<u64>(holderCandidatesNow) * holderShareBp;
-                    const u32 holderTravelers = std::min<u32>(holderCandidatesNow, static_cast<u32>(economy->SeasonVisitCredit[b] / 10'000));
-                    economy->SeasonVisitCredit[b] %= 10'000;
+                    const u32 holderShareBp = offers[t].Open ? VisitShareBasisPoints(envAndTerrain, model.NoVisitUtility) : 0;
+                    u32 holderTravelers = 0;
+                    if (holderShareBp > 0)
+                    {
+                        economy->SeasonVisitCredit[t] += static_cast<u64>(holderCandidatesNow) * holderShareBp;
+                        holderTravelers = std::min<u32>(holderCandidatesNow, static_cast<u32>(economy->SeasonVisitCredit[t] / 10'000));
+                        economy->SeasonVisitCredit[t] %= 10'000;
+                    }
 
                     u32 admittedHolders = 0;
-                    if (holderTravelers > 0 && offers[b].Open)
+                    if (holderTravelers > 0 && offers[t].Open && offers[t].FeasibleWindowTo > overlapFrom)
                     {
                         KestrelRng& guestRng = Simulation::Rng(scene, RngDomain::Guests);
                         Guests::DemandArrivalBatch batch;
-                        batch.AccessNode = offers[b].PrimaryAccessNode;
-                        batch.Band = b;
+                        batch.AccessNode = offers[t].PrimaryAccessNode;
+                        batch.Tier = t + 1;
+                        batch.BandSharesPercent = sharesPercent;
                         batch.Count = holderTravelers;
                         batch.SeasonPassHolder = true;
                         batch.DayPassPrice = dayPrice;
                         batch.ReferenceDayPrice = dayRefPrice;
                         batch.PriceMoodPenaltyPerReference = 0;
                         batch.WindowFrom = overlapFrom;
-                        batch.WindowTo = overlapTo;
+                        batch.WindowTo = offers[t].FeasibleWindowTo;
+                        batch.AccountingMonthIndex = accountingMonthIndex;
                         admittedHolders = Guests::AdmitDemandVisitors(scene, guestRng, batch).Admitted;
                     }
                     economy->CandidatesToday += holderCandidatesNow;
@@ -920,6 +1105,7 @@ namespace Kestrel::Economy
             if (event.Class == ClockEventClass::SkiSeasonClose)
             {
                 economy->ActiveSeasonPassHolders = 0;
+                economy->SeasonVisitCredit = {};
                 ++economy->Revision;
                 return;
             }
@@ -927,8 +1113,9 @@ namespace Kestrel::Economy
             if (event.Class != ClockEventClass::Day)
                 return;
 
-            // Harvest yesterday's returning satisfied visitors before Guests::OnEvent
+            // Harvest yesterday's returning satisfied day-pass visitors before Guests::OnEvent
             // resets daily counters at this same Day event (ListenerRegistry order).
+            // Season-pass holders remain in ActiveSeasonPassHolders and must not enter the paid pool.
             if (state.Now > 0)
             {
                 const auto content = Content::ForScene(scene);
@@ -937,9 +1124,12 @@ namespace Kestrel::Economy
                 if (maybeModel && guests && guests->ArrivedToday > 0)
                 {
                     const u32 sat = Guests::Satisfaction(*guests);
-                    if (sat >= maybeModel->SatisfiedReturnThreshold && maybeModel->ReturnRateBasisPoints > 0)
+                    const u64 dayVisitors = guests->ArrivedToday > economy->SeasonPassVisitorsToday
+                                                ? guests->ArrivedToday - economy->SeasonPassVisitorsToday
+                                                : 0;
+                    if (dayVisitors > 0 && sat >= maybeModel->SatisfiedReturnThreshold && maybeModel->ReturnRateBasisPoints > 0)
                     {
-                        const u64 cappedArrivals = std::min<u64>(guests->ArrivedToday, kMaxReturningPool);
+                        const u64 cappedArrivals = std::min<u64>(dayVisitors, kMaxReturningPool);
                         const u64 added = std::max<u64>(
                             1, cappedArrivals * maybeModel->ReturnRateBasisPoints * sat / (10'000ull * 1'000ull));
                         economy->ReturningPool = std::min<u64>(kMaxReturningPool, economy->ReturningPool + added);
@@ -964,11 +1154,8 @@ namespace Kestrel::Economy
 
             economy->ReturningCandidatesToday = 0;
             economy->CandidateCredit = {};
-            economy->VisitCredit = {};
             economy->ReturningCandidateCredit = {};
-            economy->ReturningVisitCredit = {};
             economy->SeasonHolderCredit = {};
-            economy->SeasonVisitCredit = {};
             economy->CandidatesToday = 0;
             economy->VisitingToday = 0;
             economy->ChoseNotToVisitToday = 0;
@@ -1378,6 +1565,46 @@ namespace Kestrel::Economy
         return 0;
     }
 
+    std::optional<Ledger::Money> PrimaryDayPassPrice(const Scene& scene)
+    {
+        const auto content = Content::ForScene(scene);
+        if (!content)
+            return std::nullopt;
+        const ContentDefinition* primaryDay = PrimaryPassOfKind(*content, PassKind::Day);
+        if (!primaryDay)
+            return std::nullopt;
+        return EffectivePriceFrom(Find(scene), *primaryDay);
+    }
+
+    i32 PriceUtilityDelta(Ledger::Money effectivePrice, Ledger::Money referencePrice, i64 elasticityBp) noexcept
+    {
+        const i64 ref = std::max<i64>(1, referencePrice);
+        const u64 e = static_cast<u64>(std::clamp<i64>(elasticityBp, 0, 1'000'000));
+        if (effectivePrice == ref || e == 0)
+            return 0;
+
+        const bool discount = effectivePrice < ref;
+        const u64 uRef = static_cast<u64>(ref);
+        const u64 absDiff = discount
+                                ? (effectivePrice >= 0
+                                       ? uRef - static_cast<u64>(effectivePrice)
+                                       : uRef + static_cast<u64>(-(effectivePrice + 1)) + 1ull)
+                                : (static_cast<u64>(effectivePrice) - uRef);
+
+        constexpr u64 kMaxMagnitude = 200;
+        const u64 q = absDiff / uRef;
+        const u64 r = absDiff % uRef;
+        if (q >= (kMaxMagnitude * 100 + e - 1) / e)
+            return discount ? static_cast<i32>(kMaxMagnitude) : -static_cast<i32>(kMaxMagnitude);
+
+        const u64 wholeHundredths = q * e;
+        u64 fracHundredths = 0;
+        u64 unusedRem = 0;
+        MulDivRemU64(r, e, uRef, fracHundredths, unusedRem);
+        const u64 magnitude = std::min<u64>(kMaxMagnitude, (wholeHundredths + fracHundredths) / 100);
+        return discount ? static_cast<i32>(magnitude) : -static_cast<i32>(magnitude);
+    }
+
     u32 VisitShareBasisPoints(i32 visitUtility, i32 noVisitUtility) noexcept
     {
         const i32 best = std::max(visitUtility, noVisitUtility);
@@ -1424,13 +1651,17 @@ namespace Kestrel::Economy
         record.HasCustomPrice = true;
         ++economy.Revision;
 
-        // Keep Kestrel.Guests' DayPassPrice column aligned with the primary day pass.
+        // Keep Kestrel.Guests' DayPassPrice column aligned with the primary day pass
+        // in economy-driven worlds without overriding manual arrival sources.
         if (const ContentDefinition* primaryDay = PrimaryPassOfKind(*content, PassKind::Day);
-            primaryDay && primaryDay->Id == pass.Id && Guests::Find(scene))
+            primaryDay && primaryDay->Id == pass.Id)
         {
-            KestrelGuestsComponent& guests = Guests::Ensure(scene);
-            guests.DayPassPrice = command.Price;
-            ++guests.Revision;
+            if (const KestrelGuestsComponent* existingGuests = Guests::Find(scene); existingGuests && existingGuests->Sources.IsEmpty())
+            {
+                KestrelGuestsComponent& guests = Guests::Ensure(scene);
+                guests.DayPassPrice = command.Price;
+                ++guests.Revision;
+            }
         }
         return Verdict::Accept();
     }
@@ -1522,9 +1753,14 @@ namespace Kestrel::Economy
         const DistressMode mode = ModeOf(effective);
         const bool isDistress = product->GetString("Availability").value_or("Standard") == "Distress";
 
+        const Ledger::BalanceSheet sheet = Ledger::GetBalanceSheet(*book);
+        const bool overdue = HasOverdueLoan(effective);
+        const bool recovered = RecoveredFromRestructuring(sheet, overdue);
+        const bool stillRestructuring = effective.Stage == DistressStage::Restructuring && !recovered;
+
         if (!isDistress)
         {
-            if (mode == DistressMode::Soft && effective.Stage == DistressStage::Restructuring)
+            if (mode == DistressMode::Soft && stillRestructuring)
                 return Verdict::Refuse("New standard loans are frozen while the resort is in restructuring; repay overdue debt or use emergency restructuring credit.");
             if (command.Principal > maybeModel->MaxStandardDebt - standardActive)
                 return Verdict::Refuse("Drawing this loan would exceed the resort's standard borrowing limit.");
@@ -1533,8 +1769,9 @@ namespace Kestrel::Economy
         {
             if (mode != DistressMode::Soft)
                 return Verdict::Refuse("Emergency restructuring credit is only active when sandbox distress handling is set to Soft.");
-            const Ledger::Money cash = Ledger::Balance(*book, Ledger::Account::Cash);
-            if (cash >= 0 && effective.Stage == DistressStage::Healthy && !HasOverdueLoan(effective))
+            const bool liveHealthy = effective.Stage == DistressStage::Healthy ||
+                                     (effective.Stage == DistressStage::Restructuring && recovered);
+            if (sheet.Cash >= 0 && liveHealthy && !overdue)
                 return Verdict::Refuse("Emergency restructuring credit is only offered when the resort is illiquid or restructuring.");
             if (command.Principal > maybeModel->SoftDistressCreditLimit - effective.DistressAssistanceUsed)
                 return Verdict::Refuse("The resort has used its emergency restructuring credit limit.");
@@ -1655,10 +1892,10 @@ namespace Kestrel::Economy
         ++economy.Revision;
     }
 
-    Ledger::PostingError SettleMonthClose(Scene& scene, Ledger::LedgerMonth closingMonth, bool* outEnteredRestructuring)
+    Ledger::PostingError SettleMonthClose(Scene& scene, Ledger::LedgerMonth closingMonth, bool* outSettled)
     {
-        if (outEnteredRestructuring)
-            *outEnteredRestructuring = false;
+        if (outSettled)
+            *outSettled = false;
         Component* economy = Find(scene);
         auto* ledger = Ledger::Find(scene);
         if (!economy || !ledger)
@@ -1666,6 +1903,8 @@ namespace Kestrel::Economy
         const Ledger::BookRecord* existingBook = Ledger::FindBook(*ledger, kBook);
         if (!existingBook || closingMonth.ToIndex() <= existingBook->ClosedThrough)
             return Ledger::PostingError::None;
+        if (outSettled)
+            *outSettled = true;
 
         // 0. Settle any queued season-pass revenue belonging to closingMonth (or earlier)
         // before closingMonth is sealed, so a refused posting can never slip into the next month.
@@ -1737,7 +1976,20 @@ namespace Kestrel::Economy
             ++i;
         }
 
-        // 3. Evaluate monthly financial distress state (AUD-11).
+        ++economy->Revision;
+        return Ledger::PostingError::None;
+    }
+
+    void EvaluateMonthCloseDistress(Scene& scene, Ledger::LedgerMonth closingMonth, bool* outEnteredRestructuring)
+    {
+        if (outEnteredRestructuring)
+            *outEnteredRestructuring = false;
+        Component* economy = Find(scene);
+        const auto* ledger = Ledger::Find(scene);
+        if (!economy || !ledger)
+            return;
+
+        // 3. Evaluate monthly financial distress state against the completed post-depreciation sheet (AUD-11).
         const auto content = Content::ForScene(scene);
         const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
         const DistressStage priorStage = economy->Stage;
@@ -1799,7 +2051,6 @@ namespace Kestrel::Economy
         }
 
         ++economy->Revision;
-        return Ledger::PostingError::None;
     }
 
     void Digest(const Scene& scene, CanonicalHasher& hasher)
