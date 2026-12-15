@@ -304,8 +304,10 @@ class DispatchTest(unittest.TestCase):
         d = decide(self.c_done, pr=shared)
         self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:2026-12-15T08:00:00Z"]))
         self.assertNotIn("cancelled, not failed", d.text)
-        # The cancelled twin finishing later does not re-key the failure already handled.
+        # The cancelled twin finishing later does not re-key the failure already handled, nor a stale one.
         self.assertEqual(decide(self.c_done, pr=shared, handled={"ci:0123456789ab:2026-12-15T08:00:00Z"}).action, "wait")
+        stale = pr(checks=shared["checks"], rollup=[{**shared["rollup"][0], "conclusion": "STALE"}, shared["rollup"][1]])
+        self.assertEqual(decide(self.c_done, pr=stale, handled={"ci:0123456789ab:2026-12-15T08:00:00Z"}).action, "wait")
         # Once the failure's event is handled, the cancel beside it is not reported as "none failed".
         d = decide(self.c_done, pr=mixed, handled={"ci:0123456789ab:2026-12-15T08:00:00Z"})
         self.assertEqual(d.action, "wait")

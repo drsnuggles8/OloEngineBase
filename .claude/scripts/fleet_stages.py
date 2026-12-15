@@ -314,16 +314,17 @@ class Decision:
 def failed_attempt(pr: dict, names: list[str] | None = None) -> str:
     """The newest start time among the failed checks (or `names`): a re-run of a failed job
     (fleet.py ci rerun-infra, `gh run rerun`) starts a new check, so a second failure at the same
-    head is a new red-CI event and not one already handled. Only the failed items count: a
-    cancelled or green item sharing the name (one job name in two workflows) does not move the key."""
+    head is a new red-CI event and not one already handled. Only failed items (or items with no
+    conclusion) count: a cancelled, stale or green item sharing the name (one job name in two
+    workflows) does not move the key."""
     failed = set((pr.get("checks") or {}).get("failed") or [] if names is None else names)
     starts = [item.get("startedAt") or "" for item in pr.get("rollup") or []
               if (item.get("name") or item.get("context")) in failed
-              and (item.get("conclusion") or item.get("state") or "").upper() not in NOT_A_FAILURE]
+              and (item.get("conclusion") or item.get("state") or "").upper() in NOT_A_CANCEL | {""}]
     return max(starts, default="")
 
 
-NOT_A_FAILURE = {"CANCELLED", "SUCCESS", "SKIPPED", "NEUTRAL"}  # an item with no conclusion still counts
+NOT_A_CANCEL = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"}  # a failure a session triages
 
 
 def cancelled_checks(pr: dict) -> tuple[list[str], list[str]]:
@@ -345,9 +346,6 @@ def cancelled_checks(pr: dict) -> tuple[list[str], list[str]]:
             if match and match.group(1) not in runs:
                 runs.append(match.group(1))
     return names, runs
-
-
-NOT_A_CANCEL = {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"}  # a failure a session triages
 
 
 def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None,
