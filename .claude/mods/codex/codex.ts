@@ -1575,7 +1575,7 @@ function referencedBases(deps: Deps): Set<string> {
  *   nowhere else in the call's command text.
  * Otherwise every run on that log is marked UNATTRIBUTABLE_SAME_LOG.
  */
-function unattributableRuns(command: string, cwd: string, runs: readonly LoggedRun[], caseInsensitive?: boolean): Set<number> {
+function unattributableRuns(command: string, cwd: string, runs: readonly LoggedRun[], outputs: readonly string[], caseInsensitive?: boolean): Set<number> {
   const unattributable = new Set<number>()
   if (runs.length === 0) {
     return unattributable
@@ -1597,7 +1597,8 @@ function unattributableRuns(command: string, cwd: string, runs: readonly LoggedR
   }
   for (const bucket of byLog) {
     const totalInvocations = bucket.indices.reduce((n, idx) => n + parseInvocations(runs[idx]!.pipeline).length, 0)
-    let fail = totalInvocations > 1 || bucket.indices.some(idx => hasExtraStatementsInLoggedPipeline(runs[idx]!.pipeline))
+    const repeated = outputs.filter(log => sameLogPath(log, bucket.log, caseInsensitive)).length > 1
+    let fail = repeated || totalInvocations > 1 || bucket.indices.some(idx => hasExtraStatementsInLoggedPipeline(runs[idx]!.pipeline))
     if (!fail) {
       const run = runs[bucket.indices[0]!]!
       const base = run.log.split('/').pop() ?? ''
@@ -1668,7 +1669,13 @@ async function recordLoggedRuns(
   }
   const key = lookup.key
   const referenced = referencedBases(deps)
+  const outputs = writtenLogs(command, cwd)
+  // Secondary files have no judged run of their own, but a queued writer can still replace
+  // another call's result. Give them the same cleanup, done marker and queue window.
+  const secondary = [...new Set(outputs)].filter(log => !runs.some(run => same(log, run.log)))
   const bases = runs.map((_, i) => `${toolUseId}-${i}${PRE_ID}`)
+  const secondaryBases = secondary.map((_, i) => `${toolUseId}-secondary-${i}`)
+  const ownPending = new Set([...bases, ...secondaryBases])
   const snapshots = runs.map(run => snapshotLog(run.log, appendsToLog(run.pipeline), deps.openRead))
   await withMod(deps, PENDING_MOD, cwd, async $ => {
     const now = deps.now()
@@ -1680,17 +1687,20 @@ async function recordLoggedRuns(
         return [bases[i], { log: run.log, before: snap.before, at: now, ...(snap.append === undefined ? {} : { append: snap.append }) }]
       }),
     )
+    for (const [i, log] of secondary.entries()) {
+      added[secondaryBases[i]!] = { log, before: logState(log), at: now }
+    }
     await $.store.set('runs', { ...kept, ...added })
   })
   try {
     const pending = await readPending(deps)
-    const unattributable = unattributableRuns(command, cwd, runs, deps.caseInsensitivePaths)
+    const unattributable = unattributableRuns(command, cwd, runs, outputs, deps.caseInsensitivePaths)
     await withMod(
       deps,
       'olo-evidence',
       cwd,
       async ($, store) => {
-        const staged = freezeLogs(store.read(), writtenLogs(command, cwd), pending, deps, cwd)
+        const staged = freezeLogs(store.read(), outputs, pending, deps, cwd)
         const tx: Engine = {
           ...$,
           store: {
@@ -1709,7 +1719,7 @@ async function recordLoggedRuns(
           // this log whose log is still exactly as it was then has not written it yet.
           const now = deps.now()
           const shared = Object.entries(pending).some(
-            ([base, p]) => !bases.includes(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && same(p.log, run.log) && unchanged(p, logState),
+            ([base, p]) => !ownPending.has(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && same(p.log, run.log) && unchanged(p, logState),
           )
           const id = bases[i] ?? toolUseId
           await afterCall(tx as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true }, { propagateErrors: true, identity: lookup })
@@ -1748,9 +1758,8 @@ async function recordLoggedRuns(
     try {
       await withMod(deps, PENDING_MOD, cwd, async $ => {
         const stored = ((await $.store.get('runs')) as Record<string, PendingRun> | undefined) ?? {}
-        const baseSet = new Set(bases)
-        if (Object.keys(stored).some(k => baseSet.has(k))) {
-          await $.store.set('runs', Object.fromEntries(Object.entries(stored).filter(([k]) => !baseSet.has(k))))
+        if (Object.keys(stored).some(k => ownPending.has(k))) {
+          await $.store.set('runs', Object.fromEntries(Object.entries(stored).filter(([k]) => !ownPending.has(k))))
         }
       })
     } catch {

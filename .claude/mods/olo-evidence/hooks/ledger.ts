@@ -93,25 +93,40 @@ export function sameLogPath(a: string, b: string, caseInsensitive?: boolean): bo
 export function redirectTargetSpans(command: string): RedirectSpan[] {
   const code = stripComment(command)
   const found: RedirectSpan[] = []
-  const collect = (pattern: RegExp, sink = false) => {
-    for (const m of code.matchAll(pattern)) {
-      const target = m[2] ?? m[3] ?? m[4] ?? ''
-      if (target.length === 0 || /^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)) {
-        continue
+  const add = (m: RegExpMatchArray, offset: number, append: boolean) => {
+    const target = m[2] ?? m[3] ?? m[4] ?? ''
+    if (target.length === 0 || /^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)) {
+      return
+    }
+    const quoted = m[2] !== undefined || m[3] !== undefined
+    const end = offset + (m.index ?? 0) + m[0].length - (quoted ? 1 : 0)
+    found.push({ target, start: end - target.length, end, quoted, append })
+  }
+  // The operator may immediately follow an argument ending in a digit (-j4>log).
+  for (const m of code.matchAll(/((?:(?<!&)&|(?<![&>*])(?:\*|[12])?)>>?)\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)) {
+    add(m, 0, m[1]!.endsWith('>>'))
+  }
+  // PowerShell switches may follow the path. An fd duplication (2>&1) stays in this stage.
+  for (const m of code.matchAll(/(\|\s*(?:Tee-Object|Out-File)(?:\s+-(?:Append|Force|NoClobber|NoNewline|(?:Width|Encoding)(?:\s+|:\s*)\S+))*\s+(?:-(?:FilePath|LiteralPath)(?:\s+|:\s*))?)(?:"([^"]+)"|'([^']+)'|((?!-Variable\b)[^\s"'|;&<>]+))/gi)) {
+    const rest = code.slice((m.index ?? 0) + m[0].length).split(/[|;\r\n]|(?<!>)&/, 1)[0] ?? ''
+    add(m, 0, /\s-Append(?=\s|["']|$)/i.test(m[1]! + rest))
+  }
+  // GNU tee writes every file operand. Stop at the next operator or the wrapper's closing quote.
+  for (const tee of code.matchAll(/\|\s*tee(?=\s)/gi)) {
+    const offset = (tee.index ?? 0) + tee[0].length
+    const files: RegExpMatchArray[] = []
+    let append = false
+    for (const m of code.slice(offset).matchAll(/([ \t]+)(?:"([^"]+)"|'([^']+)'|((?!\d*>)[^\s"'|;&<>]+))/gy)) {
+      if (m[4] === '-a' || m[4] === '--append') {
+        append = true
+      } else if (!m[4]?.startsWith('-')) {
+        files.push(m)
       }
-      const quoted = m[2] !== undefined || m[3] !== undefined
-      const matchEnd = (m.index ?? 0) + m[0].length
-      const end = quoted ? matchEnd - 1 : matchEnd
-      const prefix = m[1]!
-      // PowerShell switches may also follow the path, but only on the same pipeline stage.
-      const append = sink
-        ? /\s(?:-a|-Append)(?=\s|["']|$)/i.test(prefix + (code.slice(matchEnd).split(/[|;&\r\n]/, 1)[0] ?? ''))
-        : prefix.endsWith('>>')
-      found.push({ target, start: end - target.length, end, quoted, append })
+    }
+    for (const file of files) {
+      add(file, offset, append)
     }
   }
-  collect(/((?:(?<!&)&|(?<![0-9&>*])(?:\*|[12])?)>>?)\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)
-  collect(/(\|\s*(?:tee(?:\s+-a)?\s+|(?:Tee-Object|Out-File)(?:\s+-(?:Append|Force|NoClobber|NoNewline|(?:Width|Encoding)\s+\S+))*\s+(?:-(?:FilePath|LiteralPath)(?:\s+|:\s*))?))(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/gi, true)
   return found.sort((a, b) => a.start - b.start)
 }
 

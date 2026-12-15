@@ -921,6 +921,10 @@ for (const [redirect, selected] of [
   ['| Out-File -LiteralPath run.log', 'run.log'],
   ['| Tee-Object -LiteralPath run.log', 'run.log'],
   ['| Out-File -LiteralPath:run.log', 'run.log'],
+  ['| Out-File -Encoding:utf8 run.log', 'run.log'],
+  ['| Out-File -Width:200 run.log', 'run.log'],
+  ['| tee --append run.log', 'run.log'],
+  ['| tee err.log run.log', 'run.log'],
 ] as const) {
   test(`cross-branch reuse freezes every output of ${redirect}`, async () => {
     let branch = 'a'
@@ -990,6 +994,41 @@ test('adjacent Bash combined redirects keep the same scope and append mode after
   assert.equal(denial(await preToolUse(bash(top, prCheck), deps)), undefined)
   assert.equal(loggedRuns('ctest -j4&>>run.log', top)[0]?.log, abs(top, 'run.log'))
   assert.equal(appendsToLog('ctest -j4&>>run.log'), true)
+})
+
+test('a queued secondary redirect shares its log until the call completes', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  const first = bash(top, 'ctest -R B > run.log 2> err.log')
+  assert.equal(denial(await preToolUse(first, deps)), undefined)
+  assert.equal(denial(await preToolUse(bash(top, 'ctest -R A > run.log 2>&1', { tool_use_id: 'a' }), deps)), undefined)
+  assert.equal(ledgerRuns(deps)[1]?.logPath, null)
+  writeFileSync(join(top, 'run.log'), greenCtest)
+  assert.match(denial(await preToolUse(bash(top, prCheck), deps)) ?? '', /no recorded build or test run has a known outcome/)
+})
+
+test('secondary redirects in the same call cannot take another run’s log even through an alias', async () => {
+  const { top, deps } = setup()
+  const saved = process.env.OLO_SECONDARY_LOG
+  try {
+    process.env.OLO_SECONDARY_LOG = 'run.log'
+    const cmd = 'ctest -R A > run.log; ctest -R B > $env:OLO_SECONDARY_LOG 2> err.log'
+    assert.equal(denial(await preToolUse(bash(top, cmd), deps)), undefined)
+    assert.equal(ledgerRuns(deps)[0]?.logPath, null)
+  } finally {
+    if (saved === undefined) {
+      delete process.env.OLO_SECONDARY_LOG
+    } else {
+      process.env.OLO_SECONDARY_LOG = saved
+    }
+  }
+})
+
+test('sink flags and adjacent Bash redirects select only real files', () => {
+  assert.equal(isLoggedRun('ctest | Tee-Object -Variable out'), false)
+  assert.equal(appendsToLog('ctest | tee --append run.log'), true)
+  assert.equal(appendsToLog('ctest | Out-File run.log 2>&1 -Append'), true)
+  assert.equal(appendsToLog('ctest -j4>>run.log'), true)
+  assert.equal(isLoggedRun('ctest -j4>run.log'), true)
 })
 
 test('only the selected log determines append mode', async () => {

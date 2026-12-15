@@ -97,14 +97,18 @@ export function tokenize(text: string): string[] {
     if (c === '#' && !started) {
       break
     }
-    // Bash's &> and &>> can abut the executable or a filter. Only split outside quotes.
-    if (/\s/.test(c) || (c === '&' && text[i + 1] === '>')) {
+    // Bash redirects can abut the executable or a filter. Keep operators like 2>&1 intact.
+    const redirect = (c === '&' && text[i + 1] === '>') ||
+      (c === '>' && text[i - 1] !== '>' && !/^(?:[0-9]+|[&*])$/.test(word))
+    if (/\s/.test(c) || redirect) {
       if (started) {
         words.push(word)
       }
-      word = c === '&' ? '&' : ''
-      started = c === '&'
-      continue
+      word = ''
+      started = false
+      if (!redirect) {
+        continue
+      }
     }
     word += c
     started = true

@@ -156,6 +156,10 @@ test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {
   expect(multiSpan!.end).toBeLessThan(multiline.lastIndexOf('#'))
   // Bash combined-stream redirects (&> and &>>).
   expect(parseInvocations('cmake --build build --target Tests&>build.log')[0]?.scope).toBe('build Tests')
+  expect(parseInvocations('ctest -R A>run.log')[0]?.scope).toBe('ctest -R A')
+  expect(parseInvocations('cmake --build build --target Tests>build.log')[0]?.scope).toBe('build Tests')
+  expect(redirectTarget('ctest -j4>run.log')).toBe('run.log')
+  expect(redirectTarget('ctest | Tee-Object -Variable out')).toBeNull()
   expect(redirectTarget('ctest | Out-File -LiteralPath:"test log"')).toBe('test log')
   expect(redirectTarget('ctest -C Debug &> run.log')).toBe('run.log')
   expect(redirectTarget('ctest -C Debug &>> run.log')).toBe('run.log')
