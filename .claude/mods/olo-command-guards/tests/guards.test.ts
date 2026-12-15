@@ -156,6 +156,9 @@ test('prefixes and shell wrappers do not hide a command from the rules', () => {
   expect(rules("env -S '-i gh pr merge 1'")).toEqual(['pr-merge'])
   expect(rules("env -S '-u HOME GH_TOKEN=x git push origin master'")).toEqual(['push-to-master'])
   expect(rules("env --split-string='-i git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules('env -iC sub git reset --hard')).toEqual(['reset-hard'])
+  expect(rules('env -iu HOME git reset --hard')).toEqual(['reset-hard'])
+  expect(rules("env -iS'-i git reset --hard'")).toEqual(['reset-hard'])
   // Words after a script operand belong to the script, not to the shell.
   expect(rules("bash deploy.sh -c 'git reset --hard'")).toEqual([])
   expect(rules("pwsh -File tools/x.ps1 -Command 'git reset --hard'")).toEqual([])
@@ -164,7 +167,12 @@ test('prefixes and shell wrappers do not hide a command from the rules', () => {
   expect(rules("bash -c -e 'git reset --hard'")).toEqual(['reset-hard'])
   expect(rules("bash -c -- 'git reset --hard'")).toEqual(['reset-hard'])
   expect(rules("bash -co errexit 'git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules("bash -oc errexit 'git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules("bash -xoc errexit 'git reset --hard'")).toEqual(['reset-hard'])
+  expect(rules("bash -ooc errexit nounset 'git reset --hard'")).toEqual(['reset-hard'])
+  // Missing -o option-name operand: the quoted string is consumed as -o's argument, leaving no command_string.
   expect(rules("bash -xoc 'git reset --hard'")).toEqual([])
+  expect(rules('pwsh -NoProfile -Com "git reset --hard"')).toEqual(['reset-hard'])
   // build-lock.ps1 is the one script that runs its -Command.
   expect(rules("pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'git push origin master'")).toEqual(['push-to-master'])
   // Windows PowerShell runs a bare operand as a command; pwsh runs it as a script file.

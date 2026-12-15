@@ -108,7 +108,13 @@ test('the PR statement is found through prefixes and shell wrappers', () => {
   expect(parseInvocations("bash -c -e 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
   expect(parseInvocations("bash -c -- 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
   expect(parseInvocations("bash -co errexit 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -oc errexit 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -xoc errexit 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -ooc errexit nounset 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  // Missing -o option-name operand: the quoted string is consumed as -o's argument, leaving no command_string.
   expect(parseInvocations("bash -xoc 'ctest -C Debug -R A'")).toEqual([])
+  expect(parseInvocations('pwsh -NoProfile -Com "ctest -C Debug -R A"')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations('env -iC sub ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
 })
 
 test('words after a script operand are the script arguments, not a command', () => {
