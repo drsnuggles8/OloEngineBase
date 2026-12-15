@@ -107,7 +107,7 @@ export function redirectTargetSpan(command: string): RedirectSpan | null {
     }
   }
   // A target is a quoted path (which may hold spaces) or a bare word.
-  collect(/(?:^|[^0-9&>])(?:\*|[12])?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)
+  collect(/(?:^|[^0-9&>*])(?:[*&]|[12])?>>?\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)
   collect(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/gi)
   if (found.length === 0) {
     return null
@@ -317,13 +317,67 @@ export type EvidenceScope = { imageViewsRecorded: boolean; caseInsensitivePaths?
 
 // A PNG file named in the PR body: in an agent whose image views cannot be recorded, naming the
 // evidence PNG looked at stands in for the record, as "could not inspect a frame" stands in for none.
-// Extract each complete filename token before checking its extension: `capture.png.md` and
-// `frame.png+notes` are not PNGs, while trailing sentence punctuation and Markdown link wrappers stay valid.
+// Read Markdown inline code spans as complete filenames (allowing spaces, parentheses, and Unicode)
+// and tokenize text outside code spans, rejecting non-PNG extensions such as `capture.png.md` or
+// `frame.png+notes` while allowing trailing sentence punctuation and Markdown link wrappers.
+function extractCodeSpans(body: string): { spans: string[]; outside: string } {
+  const spans: string[] = []
+  let outside = ''
+  let i = 0
+  while (i < body.length) {
+    if (body[i] !== '`') {
+      outside += body[i]
+      i += 1
+      continue
+    }
+    let n = 0
+    while (i + n < body.length && body[i + n] === '`') {
+      n += 1
+    }
+    let j = i + n
+    let close = -1
+    while (j < body.length && body[j] !== '\n' && body[j] !== '\r') {
+      if (body[j] === '`') {
+        let m = 0
+        while (j + m < body.length && body[j + m] === '`') {
+          m += 1
+        }
+        if (m === n) {
+          close = j
+          break
+        }
+        j += m
+        continue
+      }
+      j += 1
+    }
+    if (close !== -1) {
+      spans.push(body.slice(i + n, close))
+      outside += ' '
+      i = close + n
+    } else {
+      outside += body.slice(i, i + n)
+      i += n
+    }
+  }
+  return { spans, outside }
+}
+
+const PNG_PLAIN_BASENAME = /^[\p{L}\p{N}_.+-]*[\p{L}\p{N}_][\p{L}\p{N}_.+-]*\.png$/iu
+const PNG_SPAN_BASENAME = /^[^\r\n/\\]*[\p{L}\p{N}_][^\r\n/\\]*\.png$/iu
+
 function namesAPng(body: string): boolean {
-  for (const raw of body.split(/[\s()[\]<>"'`]+/)) {
+  const { spans, outside } = extractCodeSpans(body)
+  for (const span of spans) {
+    const base = span.trim().split(/[\\/]/).pop() ?? ''
+    if (PNG_SPAN_BASENAME.test(base)) {
+      return true
+    }
+  }
+  for (const raw of outside.split(/[\s()[\]<>"'`]+/)) {
     const clean = raw.replace(/[.,;:!?]+$/, '').replace(/^\*+|\*+$/g, '').replace(/[.,;:!?]+$/, '')
     const base = clean.split(/[\\/]/).pop() ?? ''
-    if (/^[\w.+-]*[\w][\w.+-]*\.png$/i.test(base)) {
+    if (PNG_PLAIN_BASENAME.test(base)) {
       return true
     }
   }

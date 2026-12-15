@@ -147,6 +147,18 @@ test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {
   expect(span).not.toBeNull()
   expect(commented.slice(span!.start, span!.end)).toBe('run results.log')
   expect(span!.end).toBeLessThan(commented.indexOf('#'))
+  // Leading comment line does not hide a redirect on a following line, and offsets stay exact.
+  const multiline = '# run B > fake.log\nctest -C Debug -R B > run.log # keep run.log'
+  const multiSpan = redirectTargetSpan(multiline)
+  expect(multiSpan).not.toBeNull()
+  expect(multiSpan!.target).toBe('run.log')
+  expect(multiline.slice(multiSpan!.start, multiSpan!.end)).toBe('run.log')
+  expect(multiSpan!.end).toBeLessThan(multiline.lastIndexOf('#'))
+  // Bash combined-stream redirects (&> and &>>).
+  expect(redirectTarget('ctest -C Debug &> run.log')).toBe('run.log')
+  expect(redirectTarget('ctest -C Debug &>> run.log')).toBe('run.log')
+  expect(redirectTarget('ctest -C Debug &> /dev/null')).toBeNull()
+  expect(redirectTarget('ctest -C Debug &&> run.log')).toBeNull()
   expect(sameLogPath('/tmp/run.log', '/tmp/RUN.log', false)).toBe(false)
   expect(sameLogPath('C:/tmp/run.log', 'C:/tmp/RUN.log', true)).toBe(true)
   expect(backgroundOutputPath('Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output')).toBe('C:\\T\\tasks\\b1.output')
@@ -232,6 +244,15 @@ test('an agent that cannot record image views names the PNG in the body instead'
   expect(prProblems(green, capture, shader, 'See frame.png~', codex).map(p => p.rule)).toEqual(['visual-evidence'])
   expect(prProblems(green, capture, shader, 'Looked at [the frame](X_GL_Forward.png).', codex)).toEqual([])
   expect(prProblems(green, capture, shader, 'Looked at `docs/visual/X_GL_Forward.png`.', codex)).toEqual([])
+  // Complete PNG filenames in Markdown code spans (spaces, parentheses, Unicode) and plain Unicode names.
+  expect(prProblems(green, capture, shader, 'Looked at `Frame (left).png`.', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'Looked at `docs/visual/Frame (left).png`.', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'Looked at café.png.', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'Looked at `café (left).png`.', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'See `capture.png.md`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'See `foo (bar.png).md`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'See `.png`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, [], shader, 'Looked at `Frame (left).png`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
   // Claude Code's default is unchanged: naming a PNG is not reading it.
   expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png.').map(p => p.rule)).toEqual(['visual-evidence'])
 })

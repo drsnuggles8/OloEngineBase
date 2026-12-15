@@ -103,6 +103,38 @@ test('a run that shares a log file with a later run keeps the outcome the log he
   expect(why).toContain('Water.B')
 })
 
+test('a command starting with a comment line still freezes earlier evidence on its redirect log', async ($, on) => {
+  mock.clock(on, { now: Date.UTC(2026, 9, 10, 12) })
+  world(on, () => '')
+  const key = (p: string) => p.replace(/\\/g, '/').toLowerCase()
+  const files = new Map<string, string>()
+  on('fs.stat', ($, e) => {
+    const text = files.get(key(e.path))
+    return text === undefined ? { deny: 'ENOENT' } : { value: { kind: 'file', size: text.length, mtimeMs: 0, isLink: false } }
+  })
+  on('fs.read', ($, e) => {
+    const text = files.get(key(e.path))
+    return text === undefined ? { deny: 'ENOENT' } : { value: text }
+  })
+  let nextLog = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - ScopeA (Failed)\n'
+  on('tool.call', ($, e) => {
+    const command = (e as { command?: string }).command ?? ''
+    if (command.includes('> C:/t/run.log')) {
+      files.set(key('C:/t/run.log'), nextLog)
+    }
+    return { result: { stdout: '', stderr: '', interrupted: false }, text: '' }
+  })
+
+  await $.tool.call({ tool: 'Bash', command: 'ctest -C Debug -R A > C:/t/run.log 2>&1' })
+  nextLog = '100% tests passed, 0 tests failed out of 1\n'
+  await $.tool.call({ tool: 'Bash', command: '# run B\nctest -C Debug -R B > C:/t/run.log 2>&1' })
+
+  const refused = await $.tool.call({ tool: 'Bash', command: 'gh pr create --title t --body "Tests green."' })
+  const why = String(refused.deny ?? refused.text)
+  expect(why).toContain('ScopeA')
+  expect(why).not.toContain('ctest -R B')
+})
+
 test('a failure while recording never re-runs or fails the call it records', async ($, on) => {
   mock.clock(on, { now: 1 })
   on('store.get', () => ({ value: undefined }))

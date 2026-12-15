@@ -141,8 +141,44 @@ export function commentOf(text: string): string {
 }
 
 export function stripComment(text: string): string {
-  const at = commentStart(text)
-  return at === -1 ? text : text.slice(0, at)
+  let out = ''
+  let quote: '"' | "'" | undefined
+  let i = 0
+  while (i < text.length) {
+    const c = text[i] ?? ''
+    if (quote !== undefined) {
+      if (c === '\\' && quote === '"' && i + 1 < text.length) {
+        out += text.slice(i, i + 2)
+        i += 2
+        continue
+      }
+      if (c === quote) {
+        quote = undefined
+      }
+      out += c
+      i += 1
+      continue
+    }
+    if (c === '"' || c === "'") {
+      quote = c
+      out += c
+      i += 1
+      continue
+    }
+    if (c === '#' && (i === 0 || /\s/.test(text[i - 1] ?? ''))) {
+      let end = i
+      while (end < text.length && text[end] !== '\n' && text[end] !== '\r') {
+        end += 1
+      }
+      // Blank the comment in place through the end of its line so offsets stay intact.
+      out += ' '.repeat(end - i)
+      i = end
+      continue
+    }
+    out += c
+    i += 1
+  }
+  return out
 }
 
 export function exeName(word: string | undefined): string {
