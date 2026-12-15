@@ -5,6 +5,8 @@
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/SyntheticInput.h"
 #include <GLFW/glfw3.h>
+#include <optional>
+#include <utility>
 
 namespace OloEngine
 {
@@ -18,11 +20,17 @@ namespace OloEngine
     // until the scripts have had one tick to see it.
     static bool s_PressedSinceScriptTick[s_MaxKeys]{};
     static bool s_ReleasedSinceScriptTick[s_MaxKeys]{};
+    // MCP dispatches after the frame snapshot. A fixed step can consume the
+    // callback before the next snapshot sees the same transition (#1975).
+    // Remember its direction until that snapshot, independently of EndScriptTick.
+    static std::optional<bool> s_LastKeyActionSinceUpdate[s_MaxKeys]{};
 
     static void LatchScriptTickEdges()
     {
         for (i32 key = 0; key < s_MaxKeys; ++key)
         {
+            if (std::exchange(s_LastKeyActionSinceUpdate[key], std::nullopt) == s_CurrentKeys[key])
+                continue;
             s_PressedSinceScriptTick[key] = s_PressedSinceScriptTick[key] || (s_CurrentKeys[key] && !s_PreviousKeys[key]);
             s_ReleasedSinceScriptTick[key] = s_ReleasedSinceScriptTick[key] || (!s_CurrentKeys[key] && s_PreviousKeys[key]);
         }
@@ -205,6 +213,7 @@ namespace OloEngine
         const auto k = static_cast<i32>(key);
         if (k < 0 || k >= s_MaxKeys)
             return;
+        s_LastKeyActionSinceUpdate[k] = pressed;
         if (pressed)
         {
             s_PressedSinceScriptTick[k] = true;
