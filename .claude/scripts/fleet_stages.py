@@ -328,15 +328,27 @@ def failed_items(pr: dict, names: list[str] | None = None) -> list[str]:
     return sorted(items | {f"{name}@" for name in failed - placed})
 
 
-CI_ITEM_SEP = "|"  # between the items of a `ci:<head>:` key; a name holding it only costs an extra round
+def ci_key(head: str, items: list[str]) -> str:
+    """A red-CI event key: the head and its failed items as a JSON list, so no check name can
+    split into two items (`linux|sonar` is one name, not `linux` and `sonar`)."""
+    return f"ci:{head}:" + json.dumps(items, separators=(",", ":"))
 
 
 def new_failures(items: list[str], handled: set[str], head: str) -> bool:
     """Some failed item at this head is in no handled `ci:` key of the head. Keying on the items
     and not on a newest time: a re-run that passes drops its item and leaves only handled ones, and
-    a new failure (a later re-run, or a check that was green) brings an item no round saw."""
+    a new failure (a later re-run, or a check that was green) brings an item no round saw. A key in
+    another form (an older ledger's `ci:<head>:<time>`) covers nothing: at most one extra round."""
     prefix = f"ci:{head}:"
-    seen = {i for k in handled if k.startswith(prefix) for i in k[len(prefix):].split(CI_ITEM_SEP)}
+    seen: set[str] = set()
+    for key in handled:
+        if key.startswith(prefix):
+            try:
+                listed = json.loads(key[len(prefix):])
+            except ValueError:
+                continue
+            if isinstance(listed, list):
+                seen.update(i for i in listed if isinstance(i, str))
     return bool(set(items) - seen)
 
 
@@ -373,22 +385,26 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     `has_pr` says whether it may push: before the PR it commits and pushes nothing.
 
     The dispatcher read the grant from a ledger a `gpu release` may have changed since, so the
-    session confirms it with `gpu ack` (exit 1: the claim holds nothing) before any cell runs."""
+    session confirms it with `gpu ack` (exit 1: the claim holds nothing) before any cell runs. A
+    claim it cannot use (gone, or too little time left and no extension) is queued again the 2c way
+    by the session itself, not handed to a person; the round's other events are handled either way."""
     if not (gpu_grant and holds_gpu):
         return []
-    text = (f"your GPU claim `{claim}` on the owner's PC is granted. First run `fleet.py gpu ack {claim}`: if it "
-            "exits 1 (the claim does not hold the GPU), the box moved on after the dispatcher read it: run no cell, "
-            "write STATE.md with `status: blocked` and that answer, and stop. If `fleet.py gpu status` shows less time "
-            f"left on it than the cells need, `fleet.py gpu extend {claim} --minutes N` first; if that is refused, release "
-            "it, write `status: blocked` with the refusal, and stop. Otherwise run the GPU cells STATE.md owes, "
-            f"then `fleet.py gpu release {claim}` at once and write `holds: none`")
+    text = (f"your GPU claim `{claim}` on the owner's PC is granted. First run `fleet.py gpu ack {claim}`. If it "
+            "exits 1 (the claim does not hold the GPU: the box moved on after the dispatcher read it), run no cell: "
+            "queue the claim again the task-loop 2c way (`fleet.py gpu claim` without `--wait`), keep `holds:` and "
+            f"leave the cells owed. If `fleet.py gpu status` shows less time left on it than the cells need, "
+            f"`fleet.py gpu extend {claim} --minutes N`; if that is refused, run no cell: release it and queue it again "
+            "the same way. Otherwise run the GPU cells STATE.md owes, "
+            f"then `fleet.py gpu release {claim}` at once and write `holds: none`. Any other event of this round is "
+            "handled either way")
     if return_to and has_pr:
-        text += (f". Push the evidence once, update the PR body's matrix rows, and write STATE.md with `stage: D`, "
-                 f"`status: done`, `holds: none`, the new head and `next: {return_to}` (the stage this claim "
-                 "interrupted)")
+        text += (f". Push what you committed once, update the PR body's matrix rows, and write STATE.md with "
+                 f"`stage: D`, `status: done`, `holds:` as above, the new head and `next: {return_to}` (the stage this "
+                 "claim interrupted)")
     elif return_to:
         text += (f". No PR exists yet: commit the evidence but do not push, and write STATE.md with `stage: D`, "
-                 f"`status: done`, `holds: none`, the new head and `next: {return_to}` (the stage this claim "
+                 f"`status: done`, `holds:` as above, the new head and `next: {return_to}` (the stage this claim "
                  "interrupted; with no PR there is no D event to wait for)")
     return [(f"gpu:{gpu_grant}", text)]
 
@@ -456,7 +472,7 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
     items = failed_items(pr, failed)
     if failed and not checks.get("pending") and new_failures(items, handled, head):
         also = f" (cancelled, not failed: {', '.join(cancelled)})" if cancelled else ""
-        out.append((f"ci:{head}:{CI_ITEM_SEP.join(items)}", f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
+        out.append((ci_key(head, items), f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
     out += gpu_event(gpu_grant, holds_gpu, claim=claim)

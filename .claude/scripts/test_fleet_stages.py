@@ -277,7 +277,7 @@ class DispatchTest(unittest.TestCase):
         red = pr(checks={"failed": ["Windows"], "pending": []},
                  rollup=[{"name": "Windows", "startedAt": "2026-12-14T20:00:00Z"}, {"name": "Linux", "startedAt": "2026-12-14T21:00:00Z"}])
         d = decide(self.c_done, pr=red)
-        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", ["ci:0123456789ab:Windows@2026-12-14T20:00:00Z"]))
+        self.assertEqual((d.action, d.stage, d.events), ("launch", "D", [st.ci_key("0123456789ab", ["Windows@2026-12-14T20:00:00Z"])]))
         self.assertIn("Windows", d.text)
 
     def test_cancelled_checks_are_reported_not_given_a_session(self):
@@ -309,30 +309,40 @@ class DispatchTest(unittest.TestCase):
                    rollup=[{"name": "UBSan", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"},
                            {"name": "Steam", "conclusion": "CANCELLED", "startedAt": "2026-12-15T09:00:00Z"}])
         d = decide(self.c_done, pr=mixed)
-        self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:UBSan@2026-12-15T08:00:00Z"]))
+        self.assertEqual((d.action, d.events), ("launch", [st.ci_key("0123456789ab", ["UBSan@2026-12-15T08:00:00Z"])]))
         self.assertIn("these failed: UBSan (cancelled, not failed: Steam)", d.text)
         # One name in two workflows, one cancelled and one failed: the failure is not hidden.
         shared = pr(checks={"failed": ["build"], "pending": []},
                     rollup=[{"name": "build", "conclusion": "CANCELLED", "startedAt": "2026-12-15T09:00:00Z"},
                             {"name": "build", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"}])
         d = decide(self.c_done, pr=shared)
-        self.assertEqual((d.action, d.events), ("launch", ["ci:0123456789ab:build@2026-12-15T08:00:00Z"]))
+        self.assertEqual((d.action, d.events), ("launch", [st.ci_key("0123456789ab", ["build@2026-12-15T08:00:00Z"])]))
         self.assertNotIn("cancelled, not failed", d.text)
         # The cancelled twin finishing later does not re-key the failure already handled, nor a stale one.
-        self.assertEqual(decide(self.c_done, pr=shared, handled={"ci:0123456789ab:build@2026-12-15T08:00:00Z"}).action, "wait")
+        self.assertEqual(decide(self.c_done, pr=shared, handled={st.ci_key("0123456789ab", ["build@2026-12-15T08:00:00Z"])}).action, "wait")
         stale = pr(checks=shared["checks"], rollup=[{**shared["rollup"][0], "conclusion": "STALE"}, shared["rollup"][1]])
-        self.assertEqual(decide(self.c_done, pr=stale, handled={"ci:0123456789ab:build@2026-12-15T08:00:00Z"}).action, "wait")
+        self.assertEqual(decide(self.c_done, pr=stale, handled={st.ci_key("0123456789ab", ["build@2026-12-15T08:00:00Z"])}).action, "wait")
         # Once the failure's event is handled, the cancel beside it is not reported as "none failed".
-        d = decide(self.c_done, pr=mixed, handled={"ci:0123456789ab:UBSan@2026-12-15T08:00:00Z"})
+        d = decide(self.c_done, pr=mixed, handled={st.ci_key("0123456789ab", ["UBSan@2026-12-15T08:00:00Z"])})
         self.assertEqual(d.action, "wait")
         # A failed name the rollup cannot place still counts as failed.
         unplaced = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[])
         self.assertEqual(decide(self.c_done, pr=unplaced).action, "launch")
 
+    def test_a_check_name_holding_the_old_separator_is_one_item(self):
+        # `linux|sonar` handled, then a check named `sonar` fails: a `|`-joined key covered it.
+        odd = pr(checks={"failed": ["linux|sonar"], "pending": []}, rollup=[{"context": "linux|sonar", "state": "ERROR"}])
+        handled = set(decide(self.c_done, pr=odd).events)
+        sonar = pr(checks={"failed": ["sonar"], "pending": []}, rollup=[{"context": "sonar", "state": "ERROR"}])
+        self.assertEqual(decide(self.c_done, pr=sonar, handled=handled).events, [st.ci_key("0123456789ab", ["sonar@"])])
+        self.assertEqual(st.ci_key("0123456789ab", ["linux|sonar@"]), 'ci:0123456789ab:["linux|sonar@"]')
+        # An older ledger's time key covers nothing: one round too many, never a missed one.
+        self.assertTrue(st.new_failures(["sonar@"], {"ci:0123456789ab:2026-12-15T08:56:06Z"}, "0123456789ab"))
+
     def test_a_failed_rerun_at_the_same_head_is_a_new_event(self):
         rerun = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[{"name": "Windows", "startedAt": "2026-12-14T23:00:00Z"}])
-        d = decide(self.c_done, pr=rerun, handled={"ci:0123456789ab:Windows@2026-12-14T20:00:00Z"})
-        self.assertEqual(d.events, ["ci:0123456789ab:Windows@2026-12-14T23:00:00Z"])
+        d = decide(self.c_done, pr=rerun, handled={st.ci_key("0123456789ab", ["Windows@2026-12-14T20:00:00Z"])})
+        self.assertEqual(d.events, [st.ci_key("0123456789ab", ["Windows@2026-12-14T23:00:00Z"])])
 
     def test_a_passing_rerun_of_the_newest_failure_does_not_relaunch_the_older_one(self):
         # A fails at 08:00 and B at 09:00; one round handled both. B is re-run and passes, its failed
@@ -340,28 +350,28 @@ class DispatchTest(unittest.TestCase):
         both = pr(checks={"failed": ["A", "B"], "pending": []},
                   rollup=[{"name": "A", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"},
                           {"name": "B", "conclusion": "FAILURE", "startedAt": "2026-12-15T09:00:00Z"}])
-        self.assertEqual(decide(self.c_done, pr=both).events, ["ci:0123456789ab:A@2026-12-15T08:00:00Z|B@2026-12-15T09:00:00Z"])
-        handled = {"ci:0123456789ab:A@2026-12-15T08:00:00Z|B@2026-12-15T09:00:00Z"}
+        self.assertEqual(decide(self.c_done, pr=both).events, [st.ci_key("0123456789ab", ["A@2026-12-15T08:00:00Z", "B@2026-12-15T09:00:00Z"])])
+        handled = {st.ci_key("0123456789ab", ["A@2026-12-15T08:00:00Z", "B@2026-12-15T09:00:00Z"])}
         a_left = pr(checks={"failed": ["A"], "pending": []}, rollup=[both["rollup"][0]])
         self.assertEqual(decide(self.c_done, pr=a_left, handled=handled).action, "wait")
         # A failure that starts after the handled round is still a new event at the same head.
         again = pr(checks={"failed": ["A"], "pending": []},
                    rollup=[{"name": "A", "conclusion": "FAILURE", "startedAt": "2026-12-15T10:00:00Z"}])
-        self.assertEqual(decide(self.c_done, pr=again, handled=handled).events, ["ci:0123456789ab:A@2026-12-15T10:00:00Z"])
+        self.assertEqual(decide(self.c_done, pr=again, handled=handled).events, [st.ci_key("0123456789ab", ["A@2026-12-15T10:00:00Z"])])
         # A failure with no start time is an item of its own: new while no round saw it, handled after.
         sonar = {"__typename": "StatusContext", "context": "sonar", "state": "ERROR"}
         untimed = pr(checks={"failed": ["sonar"], "pending": []}, rollup=[sonar])
-        self.assertEqual(decide(self.c_done, pr=untimed, handled=handled).events, ["ci:0123456789ab:sonar@"])
+        self.assertEqual(decide(self.c_done, pr=untimed, handled=handled).events, [st.ci_key("0123456789ab", ["sonar@"])])
         # ... and it does not hide behind a timed failure still red beside it, nor re-launch once that one passes.
         a_and_sonar = pr(checks={"failed": ["A", "sonar"], "pending": []}, rollup=[both["rollup"][0], sonar])
-        self.assertEqual(decide(self.c_done, pr=a_and_sonar, handled=handled).events, ["ci:0123456789ab:A@2026-12-15T08:00:00Z|sonar@"])
-        handled_both = {"ci:0123456789ab:A@2026-12-15T08:00:00Z|sonar@"}
+        self.assertEqual(decide(self.c_done, pr=a_and_sonar, handled=handled).events, [st.ci_key("0123456789ab", ["A@2026-12-15T08:00:00Z", "sonar@"])])
+        handled_both = {st.ci_key("0123456789ab", ["A@2026-12-15T08:00:00Z", "sonar@"])}
         self.assertEqual(decide(self.c_done, pr=untimed, handled=handled_both).action, "wait")
         # Any unseen item counts, wherever it sorts: A re-run and failing beside B's handled failure.
         a_again_b = pr(checks={"failed": ["A", "B"], "pending": []},
                        rollup=[{"name": "A", "conclusion": "FAILURE", "startedAt": "2026-12-15T10:00:00Z"}, both["rollup"][1]])
         self.assertEqual(decide(self.c_done, pr=a_again_b, handled=handled).events,
-                         ["ci:0123456789ab:A@2026-12-15T10:00:00Z|B@2026-12-15T09:00:00Z"])
+                         [st.ci_key("0123456789ab", ["A@2026-12-15T10:00:00Z", "B@2026-12-15T09:00:00Z"])])
         # The items are per head: the same start time at a new head is its own event.
         self.assertEqual(decide({**self.c_done, "head": "fedcba9876543210"}, pr=pr(head="fedcba9876543210", **{
             k: a_left[k] for k in ("checks", "rollup")}), handled=handled).action, "launch")
@@ -400,9 +410,14 @@ class DispatchTest(unittest.TestCase):
         # A grant dispatched late can have less time left than the cells need.
         self.assertLess(text.index("`fleet.py gpu extend x-check --minutes N`"), text.index("run the GPU cells"))
         self.assertIn("run no cell", text)
-        # Each refusal ends the round: nothing after it tells the session to run the cells anyway.
-        for refusal in ("that answer, and stop", "with the refusal, and stop"):
-            self.assertLess(text.index(refusal), text.index("Otherwise run the GPU cells"), refusal)
+        # A refusal runs no cell and queues the claim again (no person needed); the round's other events
+        # still get handled. The one instruction to run the cells comes after both refusals.
+        self.assertEqual(text.count("run no cell"), 2)
+        self.assertEqual(text.count("run the GPU cells"), 1)
+        self.assertLess(text.rindex("run no cell"), text.index("Otherwise run the GPU cells"))
+        self.assertIn("queue the claim again the task-loop 2c way", text)
+        self.assertNotIn("status: blocked", text)
+        self.assertIn("Any other event of this round is handled either way", text)
         early = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, gpu_claim="x-check")
         self.assertIn("`fleet.py gpu release x-check`", early.text)
 
@@ -453,7 +468,7 @@ class DispatchTest(unittest.TestCase):
             self.assertIn(f"`next: {nxt}`", d.text)
             self.assertNotIn("No PR exists", d.text)
             self.assertNotIn("do not push", d.text)
-            self.assertIn("Push the evidence", d.text)
+            self.assertIn("Push what you committed once", d.text)
         after = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, handled={f"gpu:{grant}"})
         self.assertEqual((after.action, after.stage), ("launch", "B"))  # the grant handled: back on the route
         self.assertEqual(decide({**self.a_done, "next": "D"}, gpu_grant=grant).action, "report")  # no hold: no grant
