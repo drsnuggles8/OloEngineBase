@@ -907,6 +907,156 @@ test('same-call overwrite followed by same-kind append groups with the latest ov
   )
 })
 
+test('conditional overwrites behind || or && do not split same-call log groups', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - Suite.B (Failed)\n'
+
+  // || branch: if A passes, the build overwrite is skipped and B appends to A's output.
+  const { top, deps } = setup({ respond: codeChanged })
+  const cmdOr =
+    'ctest -C Debug -R A > run.log 2>&1 || ' +
+    "pwsh -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'cmake --build build-cached --parallel 2' > run.log 2>&1 ; " +
+    'ctest -C Debug -R B >> run.log 2>&1'
+  await preToolUse({ ...bash(top, cmdOr), tool_use_id: 'cond-or' }, deps)
+  writeFileSync(join(top, 'run.log'), ctestPass + ctestFail)
+  assert.deepEqual(
+    ledgerRuns(deps).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['test', true, 'unknown'], ['build', false, null], ['test', true, 'unknown']],
+  )
+  assert.match(ledgerRuns(deps)[0]?.captured?.detail ?? '', /own log/)
+  assert.match(ledgerRuns(deps)[2]?.captured?.detail ?? '', /own log/)
+  const refusedOr = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+  assert.match(refusedOr ?? '', /no recorded build or test run has a known outcome/)
+
+  // && branch: if the guard before && fails, the build overwrite is skipped and B appends to A's output.
+  const { top: topAnd, deps: depsAnd } = setup({ respond: codeChanged })
+  const cmdAnd =
+    'ctest -C Debug -R A > run.log 2>&1 ; ' +
+    "false && pwsh -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'cmake --build build-cached --parallel 2' > run.log 2>&1 ; " +
+    'ctest -C Debug -R B >> run.log 2>&1'
+  await preToolUse({ ...bash(topAnd, cmdAnd), tool_use_id: 'cond-and' }, depsAnd)
+  writeFileSync(join(topAnd, 'run.log'), ctestPass + ctestFail)
+  assert.deepEqual(
+    ledgerRuns(depsAnd).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['test', true, 'unknown'], ['build', false, null], ['test', true, 'unknown']],
+  )
+  const refusedAnd = denial(await preToolUse(bash(topAnd, 'gh pr create --title t --body "Tests pass."'), depsAnd))
+  assert.match(refusedAnd ?? '', /no recorded build or test run has a known outcome/)
+
+  // Same-kind conditional overwrite: if A passes and B is skipped, B must not inherit A's pass.
+  const { top: topSame, deps: depsSame } = setup({ respond: codeChanged })
+  await preToolUse({ ...bash(topSame, 'ctest -C Debug -R A > run.log 2>&1 || ctest -C Debug -R B > run.log 2>&1'), tool_use_id: 'cond-same' }, depsSame)
+  writeFileSync(join(topSame, 'run.log'), ctestPass)
+  assert.deepEqual(
+    ledgerRuns(depsSame).map(r => [r.logPath === null, r.captured?.state ?? null]),
+    [[true, 'unknown'], [true, 'unknown']],
+  )
+  const refusedSame = denial(await preToolUse(bash(topSame, 'gh pr create --title t --body "Tests pass."'), depsSame))
+  assert.match(refusedSame ?? '', /no recorded build or test run has a known outcome/)
+
+  // Pre-existing log + conditional overwrite + append of another kind (after or before): if the
+  // conditional run is skipped, the append changes mtime/size without wiping the older log, so the
+  // conditional run must stay unknown rather than inheriting the earlier call's pass.
+  const { top: topPre, deps: depsPre } = setup({ respond: codeChanged })
+  writeFileSync(join(topPre, 'run.log'), ctestPass)
+  const cmdPre = 'false && ctest -C Debug -R B > run.log 2>&1 ; cmake --build build-cached --target OloEngine-Tests >> run.log 2>&1'
+  await preToolUse({ ...bash(topPre, cmdPre), tool_use_id: 'cond-pre' }, depsPre)
+  writeFileSync(join(topPre, 'run.log'), `${ctestPass}[build-lock] released\n`)
+  assert.deepEqual(
+    ledgerRuns(depsPre).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['test', true, 'unknown'], ['build', false, null]],
+  )
+
+  const { top: topPreBefore, deps: depsPreBefore } = setup({ respond: codeChanged })
+  writeFileSync(join(topPreBefore, 'run.log'), ctestPass)
+  const cmdPreBefore = 'cmake --build build-cached --target OloEngine-Tests >> run.log 2>&1 ; false && ctest -C Debug -R B > run.log 2>&1'
+  await preToolUse({ ...bash(topPreBefore, cmdPreBefore), tool_use_id: 'cond-pre-before' }, depsPreBefore)
+  writeFileSync(join(topPreBefore, 'run.log'), `${ctestPass}[build-lock] released\n`)
+  assert.deepEqual(
+    ledgerRuns(depsPreBefore).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['build', false, null], ['test', true, 'unknown']],
+  )
+
+  // Conditional subshell group behind ||: an overwrite inside `(echo ...; build > run.log)` stays
+  // conditional and does not split the log group.
+  const { top: topGrp, deps: depsGrp } = setup({ respond: codeChanged })
+  const cmdGrp =
+    'ctest -C Debug -R A > run.log 2>&1 || ' +
+    '(echo fallback ; cmake --build build-cached --target OloEngine-Tests > run.log 2>&1) ; ' +
+    'ctest -C Debug -R B >> run.log 2>&1'
+  await preToolUse({ ...bash(topGrp, cmdGrp), tool_use_id: 'cond-grp' }, depsGrp)
+  writeFileSync(join(topGrp, 'run.log'), ctestPass + ctestFail)
+  assert.deepEqual(
+    ledgerRuns(depsGrp).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]),
+    [['test', true, 'unknown'], ['build', false, null], ['test', true, 'unknown']],
+  )
+})
+
+test('a failed ledger write for mixed runs leaves no attributable entries behind', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - Suite.B (Failed)\n'
+  const failOnWrite = (baseDeps: Deps, failAt: number): { deps: Deps; writes: () => number } => {
+    let writes = 0
+    return {
+      writes: () => writes,
+      deps: {
+        ...baseDeps,
+        openStore: mod => {
+          const inner = new RecordStore(join(baseDeps.stateDir, mod))
+          if (mod !== 'olo-evidence') {
+            return inner
+          }
+          return {
+            read: () => inner.read(),
+            get: key => inner.get(key),
+            set: async (key, value) => {
+              writes += 1
+              if (writes >= failAt) {
+                throw new Error('ENOSPC: no space left on device')
+              }
+              return inner.set(key, value)
+            },
+          }
+        },
+      },
+    }
+  }
+
+  // Wrapped mixed pipeline when a 2nd store write would fail with ENOSPC: markings are written
+  // atomically on the single commit, so no attributable logPath entries are ever persisted.
+  const { top, deps } = setup({ respond: codeChanged })
+  const enospcSecond = failOnWrite(deps, 2)
+  await preToolUse({ ...bash(top, 'pwsh -Command "ctest -C Debug -R A; ctest -C Debug -R B" > run.log 2>&1'), tool_use_id: 'wrap-enospc-2' }, enospcSecond.deps)
+  assert.equal(enospcSecond.writes(), 1)
+  writeFileSync(join(top, 'run.log'), ctestPass + ctestFail)
+  assert.equal(ledgerRuns(deps).some(r => r.logPath !== null), false)
+  const refused2 = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+  assert.match(refused2 ?? '', /no recorded build or test run has a known outcome/)
+
+  // Wrapped mixed pipeline when the 1st (only) store write fails with ENOSPC: zero entries are
+  // left behind and the PR gate refuses.
+  const { top: top1, deps: deps1 } = setup({ respond: codeChanged })
+  const enospcFirst = failOnWrite(deps1, 1)
+  const out1 = await preToolUse({ ...bash(top1, 'pwsh -Command "ctest -C Debug -R A; ctest -C Debug -R B" > run.log 2>&1'), tool_use_id: 'wrap-enospc-1' }, enospcFirst.deps)
+  assert.equal(enospcFirst.writes(), 1)
+  assert.match(contextOf(out1) ?? '', /could not record this run.*ENOSPC/)
+  writeFileSync(join(top1, 'run.log'), ctestPass + ctestFail)
+  assert.deepEqual(ledgerRuns(deps1), [])
+  const refused1 = denial(await preToolUse(bash(top1, 'gh pr create --title t --body "Tests pass."'), deps1))
+  assert.match(refused1 ?? '', /no local build or test run is recorded/)
+
+  // Multi-pipeline mixed call when a 2nd store write would fail with ENOSPC: pipeline 0 cannot be
+  // left behind with an attributable logPath.
+  const { top: topMulti, deps: depsMulti } = setup({ respond: codeChanged })
+  const enospcMulti = failOnWrite(depsMulti, 2)
+  await preToolUse({ ...bash(topMulti, 'ctest -C Debug -R A > run.log 2>&1 ; ctest -C Debug -R B >> run.log 2>&1'), tool_use_id: 'multi-enospc' }, enospcMulti.deps)
+  assert.equal(enospcMulti.writes(), 1)
+  writeFileSync(join(topMulti, 'run.log'), ctestPass + ctestFail)
+  assert.equal(ledgerRuns(depsMulti).some(r => r.logPath !== null), false)
+  const refusedMulti = denial(await preToolUse(bash(topMulti, 'gh pr create --title t --body "Tests pass."'), depsMulti))
+  assert.match(refusedMulti ?? '', /no recorded build or test run has a known outcome/)
+})
+
 test('a run recorded on a log an earlier call may still be writing is unknown too', async () => {
   const { top, deps } = setup()
   writeFileSync(join(top, 'run.log'), PASSED_LOG)

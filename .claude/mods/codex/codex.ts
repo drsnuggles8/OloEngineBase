@@ -232,8 +232,8 @@ export function buildLockFallback(command: string): string | undefined {
 
 // ----------------------------------------------------------------- PreToolUse ---
 
-/** A logged pipeline: its text with the log path made absolute, and that path. */
-export type LoggedRun = { pipeline: string; log: string }
+/** A logged pipeline: its text with the log path made absolute, that path, and whether it runs conditionally. */
+export type LoggedRun = { pipeline: string; log: string; conditional?: boolean }
 
 /**
  * A redirect target as the file it names, expanding only what the hook shell (PowerShell, or cmd)
@@ -322,10 +322,10 @@ export function divertsOutput(pipeline: string): boolean {
  * directory must find the same file.
  */
 export function loggedRuns(command: string, cwd: string): LoggedRun[] {
-  return pipelines(command).flatMap(p => {
-    const span = parseInvocations(p).length > 0 ? redirectTargetSpan(p) : null
+  return pipelineEntries(command).flatMap(p => {
+    const span = parseInvocations(p.text).length > 0 ? redirectTargetSpan(p.text) : null
     const log = span === null ? undefined : logFile(span.target, cwd)
-    return span === null || log === undefined ? [] : [{ pipeline: withTarget(p, span, log), log }]
+    return span === null || log === undefined ? [] : [{ pipeline: withTarget(p.text, span, log), log, conditional: p.conditional }]
   })
 }
 
@@ -353,17 +353,60 @@ export function unloggedRuns(command: string, cwd: string): string[] {
   return pipelines(command).filter(p => parseInvocations(p).length > 0 && !loggedRuns(p, cwd).some(r => logged.has(r.pipeline)))
 }
 
-/** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
-function pipelines(command: string): string[] {
-  const out: string[] = []
+type PipelineEntry = { text: string; conditional: boolean }
+
+const CONDITIONAL_HEAD = /^(?:if|elif|else|catch|while|until)\b/i
+
+/** Tracks unclosed `(` / `{` blocks opened by conditional statements (`&&`, `||`, `if`/`else`/`catch`). */
+function scanGroupDelimiters(text: string, stack: boolean[], startsConditional: boolean): void {
+  const code = stripComment(text)
+  let quote: '"' | "'" | undefined
+  for (let i = 0; i < code.length; i += 1) {
+    const c = code[i] ?? ''
+    if (quote !== undefined) {
+      if (c === '\\' && quote === '"' && i + 1 < code.length) {
+        i += 1
+        continue
+      }
+      if (c === quote) {
+        quote = undefined
+      }
+      continue
+    }
+    if (c === '"' || c === "'") {
+      quote = c
+      continue
+    }
+    if (c === '(' || c === '{') {
+      stack.push(startsConditional || stack.some(Boolean))
+    } else if ((c === ')' || c === '}') && stack.length > 0) {
+      stack.pop()
+    }
+  }
+}
+
+/** The command's pipelines, with whether each runs conditionally (behind `&&`, `||`, or inside a conditional group). */
+function pipelineEntries(command: string): PipelineEntry[] {
+  const out: PipelineEntry[] = []
+  const condStack: boolean[] = []
   for (const s of splitStatements(command)) {
     if (s.separator === '|' && out.length > 0) {
-      out[out.length - 1] += ` | ${s.text}`
+      const last = out[out.length - 1]!
+      last.text += ` | ${s.text}`
+      scanGroupDelimiters(s.text, condStack, last.conditional)
     } else {
-      out.push(s.text)
+      const startsConditional = s.separator === '&&' || s.separator === '||' || CONDITIONAL_HEAD.test(s.text)
+      const conditional = startsConditional || condStack.some(Boolean)
+      out.push({ text: s.text, conditional })
+      scanGroupDelimiters(s.text, condStack, startsConditional)
     }
   }
   return out
+}
+
+/** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
+function pipelines(command: string): string[] {
+  return pipelineEntries(command).map(p => p.text)
 }
 
 /** The id suffix of a pipeline recorded at PreToolUse; its runs are `<base>-0`, `<base>-1`, ... */
@@ -631,15 +674,23 @@ function referencedPendingBases(deps: Deps): Set<string> {
   return referenced
 }
 
+/** True only when `run` unconditionally truncates its log (not an append, and not behind `&&`/`||`). */
+function certainlyTruncates(run: LoggedRun): boolean {
+  return !appendsToLog(run.pipeline) && run.conditional !== true
+}
+
 /**
- * Runs in one call that share a log without truncation between them and have the same invocation
- * kind (across pipelines or within one wrapped pipeline): their output ranges cannot be separated.
+ * Runs in one call that share a log without a guaranteed truncation between them and have the same
+ * invocation kind (across pipelines or within one wrapped pipeline): their output ranges cannot be
+ * separated. A conditional overwrite behind `&&` or `||` may be skipped, so it does not start a
+ * new group; when the log already existed and a later pipeline appends to it, a skipped conditional
+ * overwrite would otherwise inherit the pre-existing log once the append changes mtime/size.
  */
-function sameCallMixedKinds(runs: readonly LoggedRun[], caseInsensitive?: boolean): Set<string> {
+function sameCallMixedKinds(runs: readonly LoggedRun[], caseInsensitive?: boolean, existingBefore?: readonly boolean[]): Set<string> {
   const mixed = new Set<string>()
   const groups: { log: string; indices: number[] }[] = []
   for (const [i, run] of runs.entries()) {
-    const truncates = !appendsToLog(run.pipeline)
+    const truncates = certainlyTruncates(run)
     let group: { log: string; indices: number[] } | undefined
     if (!truncates) {
       for (let j = groups.length - 1; j >= 0; j -= 1) {
@@ -671,6 +722,22 @@ function sameCallMixedKinds(runs: readonly LoggedRun[], caseInsensitive?: boolea
         }
       }
     }
+    if (existingBefore !== undefined && !certainlyTruncates(runs[group.indices[0]!]!)) {
+      for (let pos = 0; pos < group.indices.length; pos += 1) {
+        const idx = group.indices[pos]!
+        const run = runs[idx]!
+        if (
+          run.conditional === true &&
+          !appendsToLog(run.pipeline) &&
+          existingBefore[idx] === true &&
+          group.indices.some(other => other !== idx && appendsToLog(runs[other]!.pipeline))
+        ) {
+          for (const inv of parseInvocations(run.pipeline)) {
+            mixed.add(`${idx}|${inv.kind}`)
+          }
+        }
+      }
+    }
   }
   return mixed
 }
@@ -684,11 +751,15 @@ function sameCallMixedKinds(runs: readonly LoggedRun[], caseInsensitive?: boolea
 async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRun[], toolUseId: string): Promise<void> {
   const same = (a: string, b: string) => sameLogPath(a, b, deps.caseInsensitivePaths)
   const scope = evidenceScope(deps)
+  const key = await currentLedgerKey(deps, cwd)
+  if (key === undefined) {
+    return
+  }
   const referenced = referencedPendingBases(deps)
   const bases = runs.map((_, i) => `${toolUseId}-${i}${PRE_ID}`)
   const snapshots = runs.map((run, i) => {
     const truncates = !appendsToLog(run.pipeline)
-    const truncatedEarlier = runs.slice(0, i).some(earlier => same(earlier.log, run.log) && !appendsToLog(earlier.pipeline))
+    const truncatedEarlier = runs.slice(0, i).some(earlier => same(earlier.log, run.log) && certainlyTruncates(earlier))
     return snapshotLog(run.log, !truncates && !truncatedEarlier)
   })
   await withMod(deps, PENDING_MOD, cwd, async $ => {
@@ -704,85 +775,103 @@ async function recordLoggedRuns(deps: Deps, cwd: string, runs: readonly LoggedRu
     await $.store.set('runs', { ...kept, ...added })
   })
   const pending = await readPending(deps)
-  const key = await currentLedgerKey(deps, cwd)
-  const mixed = sameCallMixedKinds(runs, deps.caseInsensitivePaths)
+  const mixed = sameCallMixedKinds(
+    runs,
+    deps.caseInsensitivePaths,
+    snapshots.map(s => s.before !== null),
+  )
   await withMod(
     deps,
     'olo-evidence',
     cwd,
     async $ => {
+      // Stage every ledger update for this call in memory and commit once at the end, so a failed
+      // write (e.g. ENOSPC) can never leave partial or un-marked mixed/shared entries behind.
+      const staged = new Map<string, unknown>()
+      const tx: Engine = {
+        ...$,
+        store: {
+          get: async k => (staged.has(k) ? staged.get(k) : $.store.get(k)),
+          set: async (k, v) => {
+            staged.set(k, v)
+          },
+        },
+      }
       const mine = (id: string) => bases.some(base => id.startsWith(`${base}-`))
       for (const [i, run] of runs.entries()) {
-        const truncates = !appendsToLog(run.pipeline)
+        const truncates = certainlyTruncates(run)
         // An earlier call's run on this log that has not written it yet may still be running: if it
         // writes later, this run's log would change and this run would take that output. Such a
         // shared log can back neither run, so this one is recorded unknown too.
-        let shared = false
-        if (key !== undefined) {
-          const ledger = (await $.store.get(key)) as EvidenceLedger | undefined
-          if (ledger !== undefined && Array.isArray(ledger.runs)) {
-            // A run waiting on this log that has not started is unknown: from an earlier call, if
-            // its log is unchanged since it was recorded (an approval prompt or a guard stopped
-            // it); from this call, if this run overwrites the log its output would go to. An
-            // earlier pipeline of this call that this run only appends after keeps its log.
-            const stale = (r: EvidenceLedger['runs'][number]) =>
-              r.logPath !== null && same(r.logPath, run.log) && (mine(r.id) ? truncates : notStarted(r.id, pending, logState))
-            const appendedEarlier = (r: EvidenceLedger['runs'][number]) => {
-              if (r.logPath === null || !same(r.logPath, run.log) || mine(r.id) || stale(r)) {
-                return undefined
-              }
-              const base = PRE_RUN.exec(r.id)?.[1]
-              return base === undefined ? undefined : pending[base]?.append
+        // From the pending record, not the ledger: an earlier run already cleared (no log path)
+        // or whose ledger write failed may be queued all the same. Any other call's pipeline on
+        // this log whose log is still exactly as it was then has not written it yet.
+        const now = deps.now()
+        const shared = Object.entries(pending).some(
+          ([base, p]) => !bases.includes(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && same(p.log, run.log) && unchanged(p, logState),
+        )
+        const ledger = (await tx.store.get(key)) as EvidenceLedger | undefined
+        if (ledger !== undefined && Array.isArray(ledger.runs)) {
+          // A run waiting on this log that has not started is unknown: from an earlier call, if
+          // its log is unchanged since it was recorded (an approval prompt or a guard stopped
+          // it); from this call, if this run unconditionally overwrites the log its output would
+          // go to. An earlier pipeline of this call that this run only appends after (or only
+          // conditionally overwrites) keeps its log unless sameCallMixedKinds marks both unknown.
+          const stale = (r: EvidenceLedger['runs'][number]) =>
+            r.logPath !== null && same(r.logPath, run.log) && (mine(r.id) ? truncates : notStarted(r.id, pending, logState))
+          const appendedEarlier = (r: EvidenceLedger['runs'][number]) => {
+            if (r.logPath === null || !same(r.logPath, run.log) || mine(r.id) || stale(r)) {
+              return undefined
             }
-            // From the pending record, not the ledger: an earlier run already cleared (no log path)
-            // may be queued all the same. Any other call's pipeline on this log whose log is still
-            // exactly as it was then has not written it yet.
-            const now = deps.now()
-            shared = Object.entries(pending).some(
-              ([base, p]) => !bases.includes(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && same(p.log, run.log) && unchanged(p, logState),
-            )
-            if (ledger.runs.some(r => stale(r) || appendedEarlier(r) !== undefined)) {
-              await $.store.set(key, {
-                ...ledger,
-                runs: ledger.runs.map(r => {
-                  if (stale(r)) {
-                    return { ...r, logPath: null, captured: NOT_STARTED }
-                  }
-                  const append = appendedEarlier(r)
-                  return append !== undefined ? evaluateAppendedRun(r, append, true) : r
-                }),
-              })
-            }
+            const base = PRE_RUN.exec(r.id)?.[1]
+            return base === undefined ? undefined : pending[base]?.append
+          }
+          if (ledger.runs.some(r => stale(r) || appendedEarlier(r) !== undefined)) {
+            await tx.store.set(key, {
+              ...ledger,
+              runs: ledger.runs.map(r => {
+                if (stale(r)) {
+                  return { ...r, logPath: null, captured: NOT_STARTED }
+                }
+                const append = appendedEarlier(r)
+                return append !== undefined ? evaluateAppendedRun(r, append, true) : r
+              }),
+            })
           }
         }
         // The log this run will write (or append to): earlier runs judged from it keep what it says
         // now, as olo-evidence freezes on any redirect in Claude Code. Not this call's own runs:
         // they have not run, so the freeze sees a ledger without them.
-        await beforeCall(withoutRuns($, key, mine) as never, run.pipeline, scope, { propagateErrors: true })
+        await beforeCall(withoutRuns(tx, key, mine) as never, run.pipeline, scope, { propagateErrors: true })
         const id = bases[i] ?? toolUseId
-        await afterCall($ as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true }, { propagateErrors: true })
-        if (shared && key !== undefined) {
-          const ledger = (await $.store.get(key)) as EvidenceLedger
-          await $.store.set(key, {
-            ...ledger,
-            runs: ledger.runs.map(r => (r.id.startsWith(`${id}-`) ? { ...r, logPath: null, captured: SHARED_LOG } : r)),
-          })
+        await afterCall(tx as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true }, { propagateErrors: true })
+        if (shared) {
+          const next = (await tx.store.get(key)) as EvidenceLedger | undefined
+          if (next !== undefined && Array.isArray(next.runs)) {
+            await tx.store.set(key, {
+              ...next,
+              runs: next.runs.map(r => (r.id.startsWith(`${id}-`) ? { ...r, logPath: null, captured: SHARED_LOG } : r)),
+            })
+          }
         }
       }
-      if (mixed.size > 0 && key !== undefined) {
-        const ledger = (await $.store.get(key)) as EvidenceLedger | undefined
+      if (mixed.size > 0) {
+        const ledger = (await tx.store.get(key)) as EvidenceLedger | undefined
         if (ledger !== undefined && Array.isArray(ledger.runs)) {
           const isMixed = (r: EvidenceLedger['runs'][number]) => {
             const idx = bases.findIndex(base => r.id.startsWith(`${base}-`))
             return idx >= 0 && r.logPath !== null && mixed.has(`${idx}|${r.kind}`)
           }
           if (ledger.runs.some(isMixed)) {
-            await $.store.set(key, {
+            await tx.store.set(key, {
               ...ledger,
               runs: ledger.runs.map(r => (isMixed(r) ? { ...r, logPath: null, captured: UNATTRIBUTABLE_SAME_LOG } : r)),
             })
           }
         }
+      }
+      for (const [k, v] of staged) {
+        await $.store.set(k, v)
       }
     },
     { eager: true },
