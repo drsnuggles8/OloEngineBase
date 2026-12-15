@@ -11,7 +11,8 @@ licence-register entries, a pre-commit failure that the pre-push guard would hav
 
 ## Installing it
 
-From the base checkout (not a worktree):
+Requires **Node 24** on `PATH` (matches CI; the installer and adapter run TypeScript directly via
+Node's type stripping). From the base checkout (not a worktree):
 
 ```powershell
 node .claude/mods/codex/install.mts           # merges its hooks; prints what to trust
@@ -89,8 +90,11 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   long run that is not redirected is not recorded at all, and several unlogged runs in one call cannot share its output,
   so each stays unknown: log them. **Give every run in one Bash call its own distinct log file** (never split):
   within one call, a log is attributable to a run only when that run's redirect is the only build or
-  test invocation on that log, the log's basename appears nowhere else in the call's command text,
-  and the call does not change directories (`cd`/`pushd`/`Set-Location`) or use an opaque wrapper.
+  test invocation on that log, neither the resolved basename, the raw redirect target basename, nor a
+  filename-position environment-variable name appears elsewhere in the call's command text (and no
+  directory-prefix variable in the target is assigned or mutated), the call has no unresolved
+  redirect anywhere in it, and the call does not change directories (`cd`/`pushd`/`Set-Location`) or
+  use an opaque wrapper.
   Two runs redirecting to the same log in one call are always marked unknown, whatever separates
   them. Across separate calls, also give runs that may overlap their own log files: when two calls
   share one log, an earlier run may be frozen or marked unknown, and so may the new one while the
@@ -99,8 +103,11 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   started; a queued or still-running one looks finished to it, so two runs writing one log at the
   same time can still be mixed up.
 - **Failures are reported, not hidden.** An adapter that cannot load says so in the hook's
-  context. `olo-command-guards` falls back to its pure text rules. `olo-read-gates` and
-  `olo-evidence` fail open as in Claude Code, but the context names what did not run.
+  context. `olo-command-guards` falls back to its pure text rules. In `olo-evidence`, an unreadable
+  store refuses an unapproved `gh pr create` / `gh pr edit --body`, and a PreToolUse recording or
+  ledger-key lookup failure refuses the logged build or test call so it is not admitted without a
+  record; PostToolUse recording, unresolved-redirect freezing, and `olo-read-gates` store checks
+  fail open with a note naming what did not run.
 - **The stores are separate.** Each mod has a directory of record files under
   `%LOCALAPPDATA%/olo-mods/codex/` on Windows, or `~/.local/state/olo-mods/codex/` when
   `LOCALAPPDATA` is unset (`OLO_CODEX_STATE_DIR` overrides either). Parallel tool calls run

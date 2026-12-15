@@ -264,12 +264,12 @@ function build(node: Node): unknown {
   return array ? members.map(([, child]) => build(child)) : Object.fromEntries(members.map(([step, child]) => [step.slice(2), build(child)]))
 }
 
-/** The value of `key`: its live entries, each container present while it or a member of it is. */
-function valueOf(key: string, entries: ReadonlyMap<string, Entry>): unknown {
+/** The value built from a key's entries: each container present while it or a member of it is. */
+function valueFromEntries(entries: Iterable<Entry>): unknown {
   const root: Node = { children: new Map() }
   let found = false
-  for (const entry of entries.values()) {
-    if (entry.path[0] !== key || entry.kind === 'deleted') {
+  for (const entry of entries) {
+    if (entry.kind === 'deleted') {
       continue
     }
     found = true
@@ -285,6 +285,17 @@ function valueOf(key: string, entries: ReadonlyMap<string, Entry>): unknown {
     node.entry = entry
   }
   return found ? build(root) : undefined
+}
+
+/** The value of `key`: its live entries, each container present while it or a member of it is. */
+function valueOf(key: string, entries: ReadonlyMap<string, Entry>): unknown {
+  const matching: Entry[] = []
+  for (const entry of entries.values()) {
+    if (entry.path[0] === key && entry.kind !== 'deleted') {
+      matching.push(entry)
+    }
+  }
+  return valueFromEntries(matching)
 }
 
 function isStamp(value: unknown): value is Stamp {
@@ -329,25 +340,29 @@ function vanished(error: unknown): boolean {
  * Every record in `dir`, merged. A record deleted after it was listed was folded into a record
  * that was in place before it went (see compact), so listing again finds what it held.
  */
-function readRecords(dir: string): { files: string[]; entries: Map<string, Entry> } {
+function readRecords(dir: string): { files: string[]; entries: Map<string, Entry>; liveInFiles: Set<string> } {
   for (let attempt = 1; ; attempt++) {
     let names: string[]
     try {
       names = readdirSync(dir).filter(name => RECORD_FILE.test(name))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return { files: [], entries: new Map() }
+        return { files: [], entries: new Map(), liveInFiles: new Set() }
       }
       throw error
     }
     try {
       const entries = new Map<string, Entry>()
+      const liveInFiles = new Set<string>()
       for (const name of names) {
         for (const entry of parseRecord(join(dir, name))) {
+          if (entry.kind !== 'deleted') {
+            liveInFiles.add(JSON.stringify(entry.path))
+          }
           merge(entries, entry)
         }
       }
-      return { files: names, entries }
+      return { files: names, entries, liveInFiles }
     } catch (error) {
       if (!vanished(error) || attempt >= READ_ATTEMPTS) {
         throw error // An unreadable record is reported, never written over or deleted.
@@ -376,8 +391,27 @@ export class RecordStore {
   /** Every key and its value. Throws when a record cannot be read. */
   read(): Record<string, unknown> {
     const entries = this.load()
-    const keys = new Set([...entries.values()].map(entry => entry.path[0] as string))
-    return Object.fromEntries([...keys].map(key => [key, valueOf(key, entries)]).filter(([, value]) => value !== undefined))
+    const byKey = new Map<string, Entry[]>()
+    for (const entry of entries.values()) {
+      if (entry.kind === 'deleted') {
+        continue
+      }
+      const key = entry.path[0] as string
+      let group = byKey.get(key)
+      if (group === undefined) {
+        group = []
+        byKey.set(key, group)
+      }
+      group.push(entry)
+    }
+    const out: Record<string, unknown> = {}
+    for (const [key, group] of byKey) {
+      const value = valueFromEntries(group)
+      if (value !== undefined) {
+        out[key] = value
+      }
+    }
+    return out
   }
 
   async keys(): Promise<string[]> {
@@ -470,17 +504,27 @@ export class RecordStore {
    */
   private compact(): void {
     try {
-      const { files, entries } = readRecords(this.dir)
+      const { files, entries, liveInFiles } = readRecords(this.dir)
       const cutoff = Date.now() - KEEP_DELETED_MS
-      const kept = [...entries.values()].filter(entry => entry.kind !== 'deleted' || entry.stamp[0] > cutoff)
+      // Keep a tombstone until both (1) it is older than KEEP_DELETED_MS and (2) no source record
+      // being folded still carries a superseded live entry for that path. That way an interrupted
+      // or partial unlink can never leave an older live record visible without its tombstone.
+      const kept = [...entries.values()].filter(
+        entry => entry.kind !== 'deleted' || entry.stamp[0] > cutoff || liveInFiles.has(JSON.stringify(entry.path)),
+      )
       const fold = kept.length > 0 ? this.write(kept, this.stamper()()) : undefined
+      let remaining = fold !== undefined ? 1 : 0
       for (const file of files.filter(f => f !== fold)) {
         try {
           unlinkSync(join(this.dir, file))
-        } catch {
-          // Another compaction deleted it first.
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            remaining += 1
+          }
+          // Another compaction deleted it first, or unlink failed (left for the next pass).
         }
       }
+      this.files = remaining
       for (const temp of readdirSync(this.dir).filter(name => TEMP_FILE.test(name))) {
         try {
           if (statSync(join(this.dir, temp)).mtimeMs < cutoff) {

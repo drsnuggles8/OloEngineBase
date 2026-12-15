@@ -1,14 +1,14 @@
 // Unit tests for the Codex adapter: how Codex's hook input maps onto the mods' functions and how
 // their verdicts map back onto Codex's output. Run with (Node 24, from the repo root):
 //
-//   node --import ./.claude/mods/codex/resolve.ts --test .claude/mods/codex/tests/
+//   node --import ./.claude/mods/codex/resolve.ts --test ".claude/mods/codex/tests/*.test.ts"
 //
 // External processes (git, python, pre-commit, nvidia-smi) are faked through `Deps.run`; the
 // stores live in a temp directory. The mods' own rules are tested by their own suites.
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -366,10 +366,74 @@ test('many writer processes at once lose no run, and each key keeps its latest: 
       const last = latest.find(j => j.run.config === `w${w}`)
       assert.deepEqual([last?.run.id, last?.outcome.state], [`${w}-${ROUNDS - 1}`, 'failed'])
     }
-    // The store stays bounded: past 32 records, a write folds them into one. Writers that race past
-    // that mark together add at most one record each before one of them folds.
-    assert.ok(readdirSync(dir).length < 32 + WRITERS + KILLED, readdirSync(dir).join(' '))
   }
+})
+
+test('RecordStore compacts past 32 committed records without competing writers, preserving all values', async () => {
+  const { base } = setup()
+  const dir = join(base, 'state', 'm')
+  const store = new RecordStore(dir)
+  for (let i = 0; i < 40; i += 1) {
+    await store.set(`k${i}`, { n: i, items: [{ id: `a${i}`, v: i }] })
+  }
+  const files = readdirSync(dir)
+  // After crossing COMPACT_AT (32), sequential writes fold into 1 record plus the subsequent 8 writes.
+  assert.ok(files.length < 32, `expected compaction to bound files, got ${files.length}: ${files.join(' ')}`)
+  const reread = new RecordStore(dir).read()
+  assert.equal(Object.keys(reread).length, 40)
+  assert.deepEqual(reread.k0, { n: 0, items: [{ id: 'a0', v: 0 }] })
+  assert.deepEqual(reread.k39, { n: 39, items: [{ id: 'a39', v: 39 }] })
+})
+
+test('RecordStore compaction keeps old tombstones while a source file still holds the superseded live entry, then retires them once gone', async () => {
+  const { base } = setup()
+  const dir = join(base, 'state', 'm')
+  mkdirSync(dir, { recursive: true })
+  const oldLive = 1_000_000
+  const oldDel = 2_000_000 // > 24h older than Date.now()
+  const liveFile = join(dir, `${oldLive}-old-0.json`)
+  const delFile = join(dir, `${oldDel}-del-0.json`)
+  const liveJson = JSON.stringify({
+    entries: [
+      { path: ['ledger'], kind: 'object', stamp: [oldLive, 'old', 0], created: [oldLive, 'old', 0] },
+      { path: ['ledger', 'p:runs'], kind: 'array', stamp: [oldLive, 'old', 1], created: [oldLive, 'old', 1] },
+      { path: ['ledger', 'p:runs', 'e:i:r1'], kind: 'leaf', value: { id: 'r1', state: 'failed' }, stamp: [oldLive, 'old', 2], created: [oldLive, 'old', 2] },
+    ],
+  })
+  writeFileSync(liveFile, liveJson)
+  writeFileSync(
+    delFile,
+    JSON.stringify({
+      entries: [{ path: ['ledger', 'p:runs', 'e:i:r1'], kind: 'deleted', stamp: [oldDel, 'del', 0], created: [oldLive, 'old', 2] }],
+    }),
+  )
+  // Add 30 more records so the next set() crosses COMPACT_AT (32).
+  const writerStore = new RecordStore(dir)
+  for (let i = 0; i < 30; i += 1) {
+    await writerStore.set(`other${i}`, i)
+  }
+  const afterFirstCompact = readdirSync(dir).filter(f => f.endsWith('.json'))
+  assert.equal(afterFirstCompact.length, 1, `expected single fold after compaction, got ${afterFirstCompact.join(' ')}`)
+  // Simulate an interrupted cleanup where the tombstone file was unlinked but the older live file remained.
+  writeFileSync(liveFile, liveJson)
+  const afterInterrupt = (await new RecordStore(dir).get('ledger')) as { runs: { id: string }[] }
+  assert.deepEqual(afterInterrupt.runs, [], 'deleted run must not resurrect if old live file survived cleanup')
+  // Once the old live file is gone, a subsequent compaction can safely retire the old tombstone.
+  const cleanDir = join(base, 'state', 'm2')
+  mkdirSync(cleanDir, { recursive: true })
+  copyFileSync(join(dir, afterFirstCompact[0]!), join(cleanDir, afterFirstCompact[0]!))
+  const secondStore = new RecordStore(cleanDir)
+  for (let i = 0; i < 31; i += 1) {
+    await secondStore.set(`more${i}`, i)
+  }
+  const afterSecondCompact = readdirSync(cleanDir).filter(f => f.endsWith('.json'))
+  assert.equal(afterSecondCompact.length, 1)
+  const foldEntries = (JSON.parse(readFileSync(join(cleanDir, afterSecondCompact[0]!), 'utf8')) as { entries: { kind: string; path: string[] }[] }).entries
+  assert.equal(
+    foldEntries.some(e => e.kind === 'deleted' && e.path.join('/') === 'ledger/p:runs/e:i:r1'),
+    false,
+    'old tombstone should be retired once no source file holds the superseded live entry',
+  )
 })
 
 test('two hooks that read the same value and each change it keep both changes', async () => {
@@ -461,7 +525,15 @@ test('guide paths in a command resolve against its directory, Git Bash paths inc
   const cwd = resolve('/r/wt')
   const expected = resolve(cwd, 'docs/agent-rules/glsl-shaders.md').replace(/\\/g, '/').toLowerCase()
   assert.deepEqual(guidesNamed('sed -n 1,40p docs/agent-rules/glsl-shaders.md', cwd), [expected])
-  assert.deepEqual(guidesNamed('cat /c/r/base/docs/agent-rules/testing-architecture.md', cwd), ['c:/r/base/docs/agent-rules/testing-architecture.md'])
+  // Git Bash /c/... conversion applies in a Windows path context, while POSIX /a/... paths stay POSIX on Linux.
+  assert.deepEqual(
+    guidesNamed('cat /c/r/base/docs/agent-rules/testing-architecture.md', 'C:/r/wt', 'win32'),
+    ['c:/r/base/docs/agent-rules/testing-architecture.md'],
+  )
+  assert.deepEqual(
+    guidesNamed('cat /a/olo/docs/agent-rules/glsl-shaders.md', '/a/olo', 'linux'),
+    ['/a/olo/docs/agent-rules/glsl-shaders.md'],
+  )
   assert.deepEqual(guidesNamed('git status', cwd), [])
 })
 
@@ -613,8 +685,8 @@ test('gh pr create fails closed when the evidence record cannot be read', async 
   const { top, deps } = setup()
   corruptStore(deps, 'olo-evidence')
   assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body b'), deps)) ?? '', /its record could not be read/)
-  // A run that needs the record is not held up by it, but is told it went unrecorded.
-  assert.match(contextOf(await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)) ?? '', /could not record this run/)
+  // A logged run whose evidence cannot be recorded is refused so it does not run untracked.
+  assert.match(denial(await preToolUse(bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1'), deps)) ?? '', /could not record this run/)
   // A command that does not touch it is untouched.
   assert.equal(await preToolUse(bash(top, 'git status'), deps), undefined)
 })
@@ -662,8 +734,9 @@ test('an unstarted run on an absolute log path is cleared, not frozen, when a la
   const { top, deps } = setup()
   const log = abs(top, 'run.log')
   writeFileSync(log, PASSED_LOG) // an older run's pass
-  const run = (filter: string, id: string) => preToolUse({ ...bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=${filter} > ${log} 2>&1`), tool_use_id: id }, deps)
+  const run = (filter: string, id: string) => preToolUse({ ...bash(top, `build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=${filter} > "${log}" 2>&1`), tool_use_id: id }, deps)
   await run('B.*', 'b') // recorded, never runs
+  assert.equal(ledgerRuns(deps)[0]?.logPath, log)
   await run('C.*', 'c')
   assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [true, 'unknown']])
 })
@@ -735,7 +808,152 @@ test("two runs on the same log in one call stay unattributable, while cross-call
   )
   assert.equal(appendsToLog('x 2>&1 | tee -a run.log'), true)
   assert.equal(appendsToLog('x | Out-File -Append run.log'), true)
+  assert.equal(appendsToLog('x &>> run.log'), true)
+  assert.equal(appendsToLog('x &> run.log'), false)
   assert.equal(appendsToLog('x > run.log 2>&1'), false)
+})
+
+test('Bash combined-stream redirects (&> and &>>) are pre-recorded and &>> judges only its appended bytes', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - Suite.B (Failed)\n'
+  const { top, deps } = setup({ respond: codeChanged })
+  const log = join(top, 'run.log')
+  assert.equal(loggedRuns('ctest -C Debug -R A &> run.log', top).length, 1)
+  assert.equal(loggedRuns('ctest -C Debug -R B &>> run.log', top).length, 1)
+  writeFileSync(log, ctestPass)
+  await preToolUse({ ...bash(top, 'ctest -C Debug -R B &>> run.log'), tool_use_id: 'b' }, deps)
+  writeFileSync(log, ctestPass + ctestFail)
+  assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)) ?? '', /Suite\.B/)
+})
+
+test('an unreadable existing append target is recorded unknown, never judged from the whole file', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - Suite.B (Failed)\n'
+  const { top, deps } = setup({ respond: codeChanged })
+  const log = join(top, 'run.log')
+  writeFileSync(log, ctestPass)
+  const eaccesDeps: Deps = {
+    ...deps,
+    openRead: () => {
+      const err = new Error('EACCES: permission denied') as NodeJS.ErrnoException
+      err.code = 'EACCES'
+      throw err
+    },
+  }
+  await preToolUse({ ...bash(top, 'ctest -C Debug -R B >> run.log 2>&1'), tool_use_id: 'unreadable-append' }, eaccesDeps)
+  // Even after the failing test appends and read access is restored, the gate must not credit the old pass.
+  writeFileSync(log, ctestPass + ctestFail)
+  assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown']])
+  assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)) ?? '', /no recorded build or test run has a known outcome/)
+
+  // On POSIX (non-root), verify the real mode-0200 writable-not-readable file case end to end.
+  if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0) {
+    const { top: pTop, deps: pDeps } = setup({ respond: codeChanged })
+    const pLog = join(pTop, 'run.log')
+    writeFileSync(pLog, ctestPass)
+    chmodSync(pLog, 0o200)
+    try {
+      await preToolUse({ ...bash(pTop, 'ctest -C Debug -R B >> run.log 2>&1'), tool_use_id: 'chmod-append' }, pDeps)
+      writeFileSync(pLog, ctestFail, { flag: 'a' })
+    } finally {
+      chmodSync(pLog, 0o600)
+    }
+    assert.deepEqual(ledgerRuns(pDeps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown']])
+    assert.match(denial(await preToolUse(bash(pTop, 'gh pr create --title t --body "Tests pass."'), pDeps)) ?? '', /no recorded build or test run has a known outcome/)
+  }
+})
+
+test('a failed ledger-key lookup inside a checkout refuses the logged test; outside a checkout is a no-op', async () => {
+  const { top, base, deps } = setup({
+    respond: argv => (argv.join(' ') === 'git rev-parse --abbrev-ref HEAD' ? { exitCode: 124, stdout: '', stderr: '[timed out after 5000 ms]' } : undefined),
+  })
+  const refused = denial(await preToolUse({ ...bash(top, 'ctest -C Debug -R A > run.log 2>&1'), tool_use_id: 'git-timeout' }, deps))
+  assert.match(refused ?? '', /could not record this run/)
+  assert.match(refused ?? '', /rev-parse --abbrev-ref HEAD/)
+
+  // Also fail closed at the checkout root (where .git is in cwd itself) if show-toplevel errors out.
+  const rootErr = setup({
+    respond: argv => (argv.join(' ') === 'git rev-parse --show-toplevel' ? { exitCode: 1, stdout: '', stderr: 'fatal: unable to read config' } : undefined),
+  })
+  const refusedRoot = denial(await preToolUse({ ...bash(rootErr.top, 'ctest -C Debug -R A > run.log 2>&1'), tool_use_id: 'git-root-err' }, rootErr.deps))
+  assert.match(refusedRoot ?? '', /could not record this run/)
+  assert.match(refusedRoot ?? '', /rev-parse --show-toplevel/)
+
+  // Outside a git checkout (no .git in ancestors, show-toplevel exits 128), logged runs stay a no-op.
+  const outside = setup({
+    respond: argv => (argv[0] === 'git' ? { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository (or any of the parent directories): .git\n' } : undefined),
+  })
+  assert.equal(await preToolUse({ ...bash(outside.base, 'ctest -C Debug -R A > run.log 2>&1'), tool_use_id: 'outside' }, outside.deps), undefined)
+  void base
+})
+
+test('reusing a log path on branch B freezes branch A evidence on branch A (failed, unstarted, and appended)', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  const ctestFail = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - ScopeA (Failed)\n'
+  let branch = 'feature/a'
+  const { top, deps } = setup({
+    respond: argv => {
+      if (argv.join(' ') === 'git rev-parse --abbrev-ref HEAD') {
+        return ok(`${branch}\n`)
+      }
+      return codeChanged(argv)
+    },
+  })
+  const log = join(top, 'run.log')
+
+  // 1. Branch A runs and fails in run.log; PostToolUse marks its pending record done.
+  await preToolUse({ ...bash(top, 'ctest -C Debug -R A > run.log 2>&1'), tool_use_id: 'a1' }, deps)
+  writeFileSync(log, ctestFail)
+  await postToolUse({ ...bash(top, 'ctest -C Debug -R A > run.log 2>&1'), hook_event_name: 'PostToolUse', tool_use_id: 'a1', tool_response: '' }, deps)
+
+  // 2. Switch to branch B, reuse run.log, and overwrite it with a pass.
+  branch = 'feature/b'
+  await preToolUse({ ...bash(top, 'ctest -C Debug -R B > run.log 2>&1'), tool_use_id: 'b1' }, deps)
+  writeFileSync(log, ctestPass)
+  await postToolUse({ ...bash(top, 'ctest -C Debug -R B > run.log 2>&1'), hook_event_name: 'PostToolUse', tool_use_id: 'b1', tool_response: '' }, deps)
+
+  // 3. Switch back to branch A: A's failure must still block its PR, and B's ledger stays separate.
+  branch = 'feature/a'
+  const refusedA = denial(await preToolUse(bash(top, 'gh pr create --title t --body "All green."'), deps))
+  assert.match(refusedA ?? '', /ScopeA/)
+  const allLedgers = storeOf(deps, 'olo-evidence') as Record<string, EvidenceLedger>
+  const ledgerA = Object.entries(allLedgers).find(([k]) => k.endsWith('|feature/a'))?.[1]
+  const ledgerB = Object.entries(allLedgers).find(([k]) => k.endsWith('|feature/b'))?.[1]
+  assert.equal(ledgerA?.runs.length, 1)
+  assert.equal(ledgerA?.runs[0]?.logPath, null)
+  assert.equal(ledgerA?.runs[0]?.captured?.state, 'failed')
+  assert.equal(ledgerB?.runs.length, 1)
+
+  // 4. Unstarted run on branch A must be marked unknown (not frozen with an older pass) when branch B reuses run.log.
+  let branch2 = 'feature/a2'
+  const s2 = setup({
+    respond: argv => (argv.join(' ') === 'git rev-parse --abbrev-ref HEAD' ? ok(`${branch2}\n`) : codeChanged(argv)),
+  })
+  const log2 = join(s2.top, 'run.log')
+  writeFileSync(log2, ctestPass)
+  await preToolUse({ ...bash(s2.top, 'ctest -C Debug -R A > run.log 2>&1'), tool_use_id: 'a2' }, s2.deps) // never runs
+  branch2 = 'feature/b2'
+  await preToolUse({ ...bash(s2.top, 'ctest -C Debug -R B > run.log 2>&1'), tool_use_id: 'b2' }, s2.deps)
+  const ledgers2 = storeOf(s2.deps, 'olo-evidence') as Record<string, EvidenceLedger>
+  const ledgerA2 = Object.entries(ledgers2).find(([k]) => k.endsWith('|feature/a2'))?.[1]
+  assert.equal(ledgerA2?.runs[0]?.logPath, null)
+  assert.equal(ledgerA2?.runs[0]?.captured?.state, 'unknown')
+
+  // 5. Appended run on branch A must be frozen from only its appended slice when branch B reuses run.log.
+  let branch3 = 'feature/a3'
+  const s3 = setup({
+    respond: argv => (argv.join(' ') === 'git rev-parse --abbrev-ref HEAD' ? ok(`${branch3}\n`) : codeChanged(argv)),
+  })
+  const log3 = join(s3.top, 'run.log')
+  writeFileSync(log3, ctestPass)
+  await preToolUse({ ...bash(s3.top, 'ctest -C Debug -R A >> run.log 2>&1'), tool_use_id: 'a3' }, s3.deps)
+  writeFileSync(log3, ctestPass + ctestFail)
+  await postToolUse({ ...bash(s3.top, 'ctest -C Debug -R A >> run.log 2>&1'), hook_event_name: 'PostToolUse', tool_use_id: 'a3', tool_response: '' }, s3.deps)
+  branch3 = 'feature/b3'
+  await preToolUse({ ...bash(s3.top, 'ctest -C Debug -R B > run.log 2>&1'), tool_use_id: 'b3' }, s3.deps)
+  writeFileSync(log3, ctestPass)
+  branch3 = 'feature/a3'
+  assert.match(denial(await preToolUse(bash(s3.top, 'gh pr create --title t --body "All green."'), s3.deps)) ?? '', /ScopeA/)
 })
 
 test('gh pr create fails closed on an unreadable record, unless the user approved it', async () => {
@@ -1732,17 +1950,31 @@ test('a failed ledger write for mixed runs leaves no attributable entries behind
   const refused2 = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
   assert.match(refused2 ?? '', /no recorded build or test run has a known outcome/)
 
-  // Wrapped mixed pipeline when the 1st (only) store write fails with ENOSPC: zero entries are
-  // left behind and the PR gate refuses.
+  // Wrapped mixed pipeline when the 1st (only) store write fails with ENOSPC: the call is refused,
+  // zero entries are left behind, and the PR gate refuses.
   const { top: top1, deps: deps1 } = setup({ respond: codeChanged })
   const enospcFirst = failOnWrite(deps1, 1)
   const out1 = await preToolUse({ ...bash(top1, 'pwsh -Command "ctest -C Debug -R A; ctest -C Debug -R B" > run.log 2>&1'), tool_use_id: 'wrap-enospc-1' }, enospcFirst.deps)
   assert.equal(enospcFirst.writes(), 1)
-  assert.match(contextOf(out1) ?? '', /could not record this run.*ENOSPC/)
+  assert.match(denial(out1) ?? '', /could not record this run.*ENOSPC/)
   writeFileSync(join(top1, 'run.log'), ctestPass + ctestFail)
   assert.deepEqual(ledgerRuns(deps1), [])
   const refused1 = denial(await preToolUse(bash(top1, 'gh pr create --title t --body "Tests pass."'), deps1))
   assert.match(refused1 ?? '', /no local build or test run is recorded/)
+
+  // Refusing a logged check on store write failure prevents a failing rerun from leaving an earlier
+  // pass as latest, and leaves no stale pending entry so a retry after fixing the store succeeds.
+  const { top: topRetry, deps: depsRetry } = setup({ respond: codeChanged })
+  await preToolUse({ ...bash(topRetry, 'ctest -C Debug -R A > pass.log 2>&1'), tool_use_id: 'a-pass' }, depsRetry)
+  writeFileSync(join(topRetry, 'pass.log'), ctestPass)
+  const failOnce = failOnWrite(depsRetry, 1)
+  const refusedRerun = denial(await preToolUse({ ...bash(topRetry, 'ctest -C Debug -R A > fail.log 2>&1'), tool_use_id: 'a-fail-1' }, failOnce.deps))
+  assert.match(refusedRerun ?? '', /could not record this run.*ENOSPC/)
+  // Retry once the store is writable again: must be admitted (not poisoned as shared) and track fail.log.
+  const retryOut = await preToolUse({ ...bash(topRetry, 'ctest -C Debug -R A > fail.log 2>&1'), tool_use_id: 'a-fail-2' }, depsRetry)
+  assert.equal(denial(retryOut), undefined)
+  writeFileSync(join(topRetry, 'fail.log'), ctestFail)
+  assert.match(denial(await preToolUse(bash(topRetry, 'gh pr create --title t --body "Tests pass."'), depsRetry)) ?? '', /Suite\.B/)
 
   // Multi-pipeline mixed call when a 2nd store write would fail with ENOSPC: pipeline 0 cannot be
   // left behind with an attributable logPath.
@@ -1869,7 +2101,7 @@ test('a readable evidence store that rejects writes is reported on every Codex p
   )
   assert.match(contextOf(mcpOut) ?? '', /olo-evidence recording.*EACCES/)
   const loggedOut = await preToolUse(bash(top, 'OloEngine-Tests.exe --gtest_filter=D.* > run.log 2>&1'), readOnlyDeps)
-  assert.match(contextOf(loggedOut) ?? '', /could not record this run.*EACCES/)
+  assert.match(denial(loggedOut) ?? '', /could not record this run.*EACCES/)
   const freezeOut = await preToolUse(bash(top, 'OloEngine-Tests.exe --gtest_filter=E.* > $LOG'), readOnlyDeps)
   assert.match(contextOf(freezeOut) ?? '', /could not freeze.*EACCES/)
 })
@@ -1895,6 +2127,25 @@ test('Stop: unclean pre-commit continues the turn once with its output, then onl
   const again = (await stop({ ...input, stop_hook_active: true }, deps)) as { decision?: string; systemMessage?: string }
   assert.equal(again.decision, undefined)
   assert.match(again.systemMessage ?? '', /still not clean/)
+})
+
+test('Stop: timeout or stderr diagnostics are included alongside stdout in both continuation and final message', async () => {
+  const manyStderr = Array.from({ length: 30 }, (_, i) => `err line ${i}`).join('\n') + '\n[timed out after 540000 ms]'
+  const { top, deps } = setup({
+    stopHook: true,
+    respond: argv => (argv[0] === 'pre-commit' ? { exitCode: 124, stdout: 'clang-format....Failed\n- files were modified by this hook', stderr: manyStderr } : undefined),
+  })
+  const input: HookInput = { hook_event_name: 'Stop', cwd: top, session_id: 's1', stop_hook_active: false }
+  const first = (await stop(input, deps)) as { decision?: string; reason?: string }
+  assert.equal(first.decision, 'block')
+  assert.match(first.reason ?? '', /files were modified by this hook/)
+  assert.match(first.reason ?? '', /\[timed out after 540000 ms\]/)
+  assert.doesNotMatch(first.reason ?? '', /err line 0\b/)
+  const again = (await stop({ ...input, stop_hook_active: true }, deps)) as { decision?: string; systemMessage?: string }
+  assert.equal(again.decision, undefined)
+  assert.match(again.systemMessage ?? '', /exit 124/)
+  assert.match(again.systemMessage ?? '', /files were modified by this hook/)
+  assert.match(again.systemMessage ?? '', /\[timed out after 540000 ms\]/)
 })
 
 test('Stop: clean pre-commit, or a checkout without the Stop hook, says nothing', async () => {
@@ -1988,10 +2239,23 @@ console.log(r.exitCode)`
   const isAlive = (p: number) => {
     try {
       process.kill(p, 0)
-      return true
     } catch (error) {
       return (error as NodeJS.ErrnoException).code === 'EPERM'
     }
+    if (process.platform === 'linux') {
+      try {
+        const stat = readFileSync(`/proc/${p}/stat`, 'utf8')
+        const close = stat.lastIndexOf(')')
+        if (close !== -1 && stat.slice(close + 1).trimStart().startsWith('Z')) {
+          return false
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          return false
+        }
+      }
+    }
+    return true
   }
   const deadline = Date.now() + 5000
   try {
