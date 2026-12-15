@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -40,6 +41,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <new>
 #include <optional>
 #include <span>
@@ -2316,5 +2318,81 @@ namespace OloEngine::Tests
         EXPECT_FALSE(verified);
 
         EXPECT_TRUE(VerifyHorizonTexelCleared(forestedBefore, clearedAfter, 2u, 2u));
+    }
+
+    TEST_F(ForestContract, ImmediateNonForestRebuildIncludesSnapshotWorkInTimings)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto terrain = Ref<TerrainData>::Create();
+        terrain->CreateFlat(17u, 0.5f);
+        ASSERT_FALSE(terrain->GetRecipe().has_value());
+
+        constexpr u32 kSplatRes = 1024u;
+        constexpr glm::vec3 dimensions{ 16.0f, 16.0f, 20.0f };
+        TArray<FoliageLayer> layers;
+        FoliageLayer grass;
+        grass.Name = "Grass";
+        grass.Enabled = true;
+        grass.Density = 0.1f;
+        grass.MinSlopeAngle = 0.0f;
+        grass.MaxSlopeAngle = 90.0f;
+        grass.SplatmapChannel = 0;
+        grass.ExclusionSplatmapChannel = 1;
+        grass.ExclusionThreshold = 0.5f;
+        layers.Add(grass);
+
+        TArray<u8> exclusionWeights;
+        exclusionWeights.SetNumZeroed(static_cast<i32>(kSplatRes * kSplatRes));
+        for (i32 i = 0; i < exclusionWeights.Num() / 2; ++i)
+            exclusionWeights[i] = 255u;
+
+        auto material = Ref<TerrainMaterial>::Create();
+        auto renderer = Ref<FoliageRenderer>::Create();
+
+        RunInFrame([&]()
+                   {
+                       material->AddLayer(TerrainLayer{});
+                       material->InitializeCPUSplatmaps(kSplatRes);
+                       // Warm once so one-time quad VAO/VBO creation does not mask missing snapshot time.
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *terrain, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true));
+                       const u32 initialCount = renderer->GetTotalInstanceCount();
+                       ASSERT_GT(initialCount, 0u);
+
+                       // Measure pure CPU snapshot + exclusion floor (no GPU readback) across 3 warm runs.
+                       f64 minCpuSnapshotMs = std::numeric_limits<f64>::max();
+                       for (int trial = 0; trial < 3; ++trial)
+                       {
+                           const auto t0 = std::chrono::steady_clock::now();
+                           auto snapshot = FoliagePlacement::SnapshotMasks(material.get(), terrain.get());
+                           FoliagePlacement::ApplyExclusion(snapshot, 1u, exclusionWeights);
+                           const f64 elapsedMs = std::chrono::duration<f64, std::milli>(
+                                                     std::chrono::steady_clock::now() - t0)
+                                                     .count();
+                           EXPECT_EQ(snapshot.Resolution, kSplatRes);
+                           ASSERT_GT(snapshot.Planes[0].Num(), 1);
+                           EXPECT_EQ(snapshot.Planes[0][1], 255u);
+                           minCpuSnapshotMs = std::min(minCpuSnapshotMs, elapsedMs);
+                       }
+                       ASSERT_GT(minCpuSnapshotMs, 0.0);
+
+                       // Mark GPU splatmaps stale so RequestRebuild pays GPU readback + splatmap copy + exclusion.
+                       material->MarkSplatmapsGPUModified();
+                       renderer->SetExclusion(1u, exclusionWeights);
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *terrain, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true));
+                       EXPECT_FALSE(renderer->IsRebuilding());
+                       EXPECT_GT(renderer->GetTotalInstanceCount(), 0u);
+                       EXPECT_LT(renderer->GetTotalInstanceCount(), initialCount);
+
+                       const auto& timings = renderer->GetRebuildTimings();
+                       const f64 latencyMs = renderer->GetRebuildLatencyMs();
+                       const f64 minExpectedSnapshotMs = minCpuSnapshotMs * 0.25;
+                       EXPECT_GT(timings.TerrainSnapshotMs, minExpectedSnapshotMs);
+                       EXPECT_GE(timings.TotalMs, timings.TerrainSnapshotMs);
+                       EXPECT_GE(latencyMs, timings.TerrainSnapshotMs);
+                       EXPECT_GE(latencyMs, timings.TotalMs);
+                       EXPECT_GT(timings.TotalMs, minExpectedSnapshotMs);
+                       EXPECT_GT(latencyMs, minExpectedSnapshotMs); });
     }
 } // namespace OloEngine::Tests

@@ -1161,7 +1161,8 @@ namespace OloEngine
         TArray<FoliageLayer> m_RetryLayers;
         void GeneratePreparedInstances(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                        const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                                       const FoliagePlacement::MaskSnapshot& masks);
+                                       const FoliagePlacement::MaskSnapshot& masks,
+                                       std::chrono::steady_clock::time_point requestStarted, f64 terrainSnapshotMs);
         ForestCanopy m_Canopy;
         bool m_RefuseCanopyUpload = false;
         bool m_ThrowCanopyUpload = false;

@@ -2380,7 +2380,11 @@ namespace OloEngine
                                GetTotalInstanceCount() == 0 || !sameTerrain || m_RequestedSource.TerrainId != terrainData.GetRuntimeId() || clearingChanged;
         if (immediate && !masks.Forest)
         {
-            GeneratePreparedInstances(layers, terrainData, material, worldSizeX, worldSizeZ, heightScale, masks);
+            const f64 snapshotMs = std::chrono::duration<f64, std::milli>(
+                                       std::chrono::steady_clock::now() - started)
+                                       .count();
+            GeneratePreparedInstances(layers, terrainData, material, worldSizeX, worldSizeZ, heightScale, masks,
+                                      started, snapshotMs);
             return true;
         }
         // A forest needs fresh backing even for synchronous regeneration.
@@ -2785,25 +2789,28 @@ namespace OloEngine
     void FoliageRenderer::GeneratePreparedInstances(
         const TArray<FoliageLayer>& layers, const TerrainData& terrainData, const TerrainMaterial* material,
         f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-        const FoliagePlacement::MaskSnapshot& masks)
+        const FoliagePlacement::MaskSnapshot& masks,
+        std::chrono::steady_clock::time_point requestStarted,
+        f64 terrainSnapshotMs)
     {
         OLO_PROFILE_FUNCTION();
         RendererMemoryOwnerScope foliageOwner("Foliage pinned representations", MemoryLifetime::Asset);
 
-        FenceIdentityReaders();
-        auto publishedCanonical = m_Canonical;
-        m_Canonical = Ref<FFoliageCanonicalState>::Create();
-        m_Canonical->Registry.SeedRebuildIdentity(publishedCanonical->Registry);
-        m_Canonical->Registry.SetTerrainTransform(m_TerrainTransform);
         m_RebuildTimings = {};
-        const auto rebuildStart = std::chrono::steady_clock::now();
-        auto stageStart = rebuildStart;
+        m_RebuildTimings.TerrainSnapshotMs = terrainSnapshotMs;
+        auto stageStart = std::chrono::steady_clock::now();
         const auto finishStage = [&stageStart](f64& accumulatedMs)
         {
             const auto now = std::chrono::steady_clock::now();
             accumulatedMs += std::chrono::duration<f64, std::milli>(now - stageStart).count();
             stageStart = now;
         };
+
+        FenceIdentityReaders();
+        auto publishedCanonical = m_Canonical;
+        m_Canonical = Ref<FFoliageCanonicalState>::Create();
+        m_Canonical->Registry.SeedRebuildIdentity(publishedCanonical->Registry);
+        m_Canonical->Registry.SetTerrainTransform(m_TerrainTransform);
 
         // A shrinking layer list drops the trailing LayerRenderData entries
         // below — free their impostor VRAM budget claims first, or resize()
@@ -2823,12 +2830,10 @@ namespace OloEngine
         m_Canonical->Registry.BeginGeneration(layers);
         finishStage(m_RebuildTimings.RegistryMs);
 
-        // One CPU/GPU height sync for the whole generation rather than two per
-        // grid cell, which is what going through TerrainData::GetHeightAt and
-        // GetNormalAt cost (each calls SyncFromGPU).
+        // Heights were already synced in RequestRebuild and accounted in
+        // terrainSnapshotMs; read the cached mirror here.
         const TArray<f32>& heights = terrainData.GetHeightData();
         const u32 heightResolution = terrainData.GetResolution();
-        finishStage(m_RebuildTimings.TerrainSnapshotMs);
 
         TArray<FoliagePlacement::Placement> placements;
         TArray<FoliageInstanceData> instances;
@@ -2925,7 +2930,7 @@ namespace OloEngine
                                     publishedCanonical->Registry.GetGeneration() != m_Canonical->Registry.GetGeneration();
         finishStage(m_RebuildTimings.RegistryMs);
         m_RebuildTimings.TotalMs = std::chrono::duration<f64, std::milli>(
-                                       std::chrono::steady_clock::now() - rebuildStart)
+                                       std::chrono::steady_clock::now() - requestStarted)
                                        .count();
         m_RebuildLatencyMs = m_RebuildTimings.TotalMs;
         m_PublishedHeights = heights;
