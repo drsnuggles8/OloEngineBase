@@ -309,3 +309,36 @@ TEST_F(WorldOriginRebaseInstancedTest, RuntimeAutoRebaseAndSequentialHopsKeepBat
         checkBothBatches("after sequential hop");
     }
 }
+
+TEST_F(WorldOriginRebaseInstancedTest, MixedBatchInvalidatesMergedCacheWhenSmallShiftRoundsWorldOrigin)
+{
+    // At m_WorldOrigin.x == 2^24 (16777216.0f), subtracting 0.5f rounds back
+    // to 16777216.0f in binary32 (round-to-nearest-even), so the origin value
+    // in _MergedCache's fingerprint is bitwise unchanged even though the inline
+    // placement near 0 shifted from 0.0f to 0.5f. RebaseOrigin must explicitly
+    // invalidate _MergedCache when shifting inline instances.
+    constexpr f32 kRoundingOrigin = 16777216.0f;
+    GetScene().RebaseOrigin(glm::vec3{ -kRoundingOrigin, 0.0f, 0.0f });
+    ASSERT_NEAR(GetScene().GetWorldOrigin().x, kRoundingOrigin, 0.0f);
+
+    auto& mixedImc = m_MixedBatch.GetComponent<InstancedMeshComponent>();
+    mixedImc.Instances[0] = MakeStaticInstanceAt(glm::vec3{ 0.0f, 0.0f, 0.0f }, 7);
+    mixedImc.InvalidateMergedCache();
+
+    // Warm _MergedCache at m_WorldOrigin.x == 16777216.0f.
+    const auto before = GetScene().ResolveInstancedBatch(mixedImc);
+    ASSERT_EQ(before.size(), 3u);
+    ASSERT_NEAR(before[0].Transform[3].x, 0.0f, 1e-6f);
+
+    // Small shift moves inline[0] to 0.5f while m_WorldOrigin.x rounds back.
+    GetScene().RebaseOrigin(glm::vec3{ 0.5f, 0.0f, 0.0f });
+    ASSERT_NEAR(GetScene().GetWorldOrigin().x, kRoundingOrigin, 0.0f)
+        << "precondition failed: expected binary32 rounding to keep m_WorldOrigin.x unchanged";
+
+    const auto after = GetScene().ResolveInstancedBatch(mixedImc);
+    ASSERT_EQ(after.size(), 3u);
+    EXPECT_NEAR(after[0].Transform[3].x, 0.5f, 1e-5f)
+        << "stale _MergedCache served pre-rebase inline Transform after origin rounded";
+    EXPECT_NEAR(after[0].PrevTransform[3].x, 0.5f, 1e-5f)
+        << "stale _MergedCache served pre-rebase inline PrevTransform after origin rounded";
+}

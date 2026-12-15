@@ -19,6 +19,7 @@
 #include <glm/gtc/packing.hpp>
 
 #include <algorithm>
+#include <bit>
 
 namespace OloEngine
 {
@@ -61,6 +62,26 @@ namespace OloEngine
             hasher.Mix(material.GetEmissiveFactor());
             hasher.Mix(material.GetMetallicFactor());
             hasher.Mix(material.GetRoughnessFactor());
+        }
+
+        [[nodiscard]] f32 CanonicalizeSignedZero(f32 value) noexcept
+        {
+            // IEEE-754 +0.0f and -0.0f represent the same coordinate, but their
+            // raw bits differ (0x00000000 vs 0x80000000). A floating-origin
+            // rebase can turn -0.0f into +0.0f; normalize so raw-bit hashing
+            // never false-stales a bake on a zero coordinate.
+            constexpr u32 kNegativeZeroBits = 0x80000000u;
+            return std::bit_cast<u32>(value) == kNegativeZeroBits ? 0.0f : value;
+        }
+
+        [[nodiscard]] glm::vec3 CanonicalAbsolutePosition(const glm::vec3& rebasedPos,
+                                                          const glm::vec3& worldOrigin) noexcept
+        {
+            glm::vec3 absolute = rebasedPos + worldOrigin;
+            absolute.x = CanonicalizeSignedZero(absolute.x);
+            absolute.y = CanonicalizeSignedZero(absolute.y);
+            absolute.z = CanonicalizeSignedZero(absolute.z);
+            return absolute;
         }
     } // namespace
 
@@ -344,6 +365,8 @@ namespace OloEngine
             entt::entity Handle;
         };
 
+        const glm::vec3 worldOrigin = scene.GetWorldOrigin();
+
         const Material defaultMaterial{};
         for (const LightmapReceiver& receiver : receivers)
         {
@@ -368,7 +391,17 @@ namespace OloEngine
             // The RECEIVER's transform, not the entity's: an instance's
             // world transform is its own, and moving one instance of a batch
             // has to stale the bake exactly as moving a mesh entity does.
-            hasher.Mix(receiver.WorldTransform);
+            // Hash in canonical un-rebased world space (`absolute = rebased +
+            // m_WorldOrigin`) so a floating-origin rebase (which translates
+            // every receiver and light uniformly) keeps the bake valid across
+            // all receiver kinds while real edits still invalidate it.
+            glm::mat4 canonicalTransform = receiver.WorldTransform;
+            const glm::vec3 canonicalTranslation =
+                CanonicalAbsolutePosition(glm::vec3(canonicalTransform[3]), worldOrigin);
+            canonicalTransform[3].x = canonicalTranslation.x;
+            canonicalTransform[3].y = canonicalTranslation.y;
+            canonicalTransform[3].z = canonicalTranslation.z;
+            hasher.Mix(canonicalTransform);
 
             // An instance's tint multiplies what the bake bounces off it (issue
             // #1691). Mixed only when it is not white, so a bake made before
@@ -432,7 +465,8 @@ namespace OloEngine
                                  return;
                              hasher.Mix(2u);
                              hasher.Mix(keyed.Uuid);
-                             hasher.Mix(scene.GetLocalLightWorldPose(keyed.Handle).Position);
+                             hasher.Mix(CanonicalAbsolutePosition(scene.GetLocalLightWorldPose(keyed.Handle).Position,
+                                                                  worldOrigin));
                              hasher.Mix(l.m_Color);
                              hasher.Mix(l.m_Intensity);
                              hasher.Mix(l.m_Range);
@@ -447,7 +481,7 @@ namespace OloEngine
                              const Scene::LocalLightWorldPose pose = scene.GetLocalLightWorldPose(keyed.Handle);
                              hasher.Mix(3u);
                              hasher.Mix(keyed.Uuid);
-                             hasher.Mix(pose.Position);
+                             hasher.Mix(CanonicalAbsolutePosition(pose.Position, worldOrigin));
                              hasher.Mix(pose.ToWorldDirection(l.m_Direction));
                              hasher.Mix(l.m_Color);
                              hasher.Mix(l.m_Intensity);
@@ -468,7 +502,8 @@ namespace OloEngine
                                  return;
                              hasher.Mix(4u);
                              hasher.Mix(keyed.Uuid);
-                             hasher.Mix(scene.GetLocalLightWorldPose(keyed.Handle).Position);
+                             hasher.Mix(CanonicalAbsolutePosition(scene.GetLocalLightWorldPose(keyed.Handle).Position,
+                                                                  worldOrigin));
                              hasher.Mix(l.m_Color);
                              hasher.Mix(l.m_Intensity);
                              hasher.Mix(l.m_Range);

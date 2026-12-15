@@ -4761,11 +4761,17 @@ namespace OloEngine
         const glm::vec4 instancedShift(shift, 0.0f);
         for (auto [entity, imc] : m_Registry.view<InstancedMeshComponent>().each())
         {
+            if (imc.Instances.IsEmpty())
+                continue;
             for (InstanceData& inst : imc.Instances)
             {
                 inst.Transform[3] += instancedShift;
                 inst.PrevTransform[3] += instancedShift;
             }
+            // Invalidate explicitly: when `m_WorldOrigin` is large enough that
+            // `m_WorldOrigin -= shift` rounds back in binary32, the origin
+            // fingerprint alone would still match even though inline placements moved.
+            imc.InvalidateMergedCache();
         }
 
         // 2. Shift 3D physics (Jolt) bodies, terrain, and character controllers.

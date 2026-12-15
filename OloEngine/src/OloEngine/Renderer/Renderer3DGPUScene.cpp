@@ -1030,19 +1030,37 @@ namespace OloEngine
 
         // Notify scene-owned pose-history consumers (e.g. CrowdRenderer::Owner)
         // that previous world-space transforms crossed an origin rebase so they
-        // do not compute a shift-sized velocity on the next frame.
-        const u64 serial = Renderer3D::GetPhysicalFrameSerial();
-        s_Data.Scene.LastPoseHistoryResetFrame = std::max(serial, s_Data.Scene.LastPoseHistoryResetFrame + 1u);
+        // do not compute a shift-sized velocity on the next frame. Uses the
+        // same monotonic generation as PrepareFrame's PoseHistoryResetPending.
+        ++s_Data.PhysicalFrame.PoseHistoryResetGeneration;
 
         // The camera shifted by `+shift` with the world, so a point now at
         // `p + shift` was at `p` last frame: VP_prev_new = VP_prev_old * T(-shift).
+        // When the culling camera is frozen (observer camera mode), its current
+        // pose and frustum do not refresh from the render camera, so translate
+        // them into the rebased frame as well while preserving orientation/cut.
         const glm::mat4 invShift = glm::translate(glm::mat4(1.0f), -shift);
-        ForEachView([&invShift]()
+        ForEachView([&shift, &invShift]()
                     {
+                        if (s_Data.View.HasPreviousViewPosition)
+                        {
+                            s_Data.View.PreviousViewPos += shift;
+                        }
                         if (!s_Data.View.MotionHistoryResetPending)
                         {
                             s_Data.View.PrevViewProjectionMatrix = s_Data.View.PrevViewProjectionMatrix * invShift;
+                            if (!s_Data.View.CullingCameraFrozen)
+                            {
+                                s_Data.View.CullPrevViewProjectionMatrix = s_Data.View.CullPrevViewProjectionMatrix * invShift;
+                            }
+                        }
+                        if (s_Data.View.CullingCameraFrozen)
+                        {
+                            s_Data.View.CullViewPos += shift;
+                            s_Data.View.CullViewMatrix = s_Data.View.CullViewMatrix * invShift;
+                            s_Data.View.CullViewProjectionMatrix = s_Data.View.CullViewProjectionMatrix * invShift;
                             s_Data.View.CullPrevViewProjectionMatrix = s_Data.View.CullPrevViewProjectionMatrix * invShift;
+                            s_Data.View.ViewFrustum.Update(s_Data.View.CullViewProjectionMatrix);
                         } });
     }
 

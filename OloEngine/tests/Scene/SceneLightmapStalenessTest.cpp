@@ -17,15 +17,26 @@
 
 #include <gtest/gtest.h>
 
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Asset/InstancePlacementAsset.h"
+#include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/LightmapAsset.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneLightmap.h"
+#include "OloEngine/Scene/SceneLightmapGather.h"
+#include "TestTempDir.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <vector>
 
 namespace OloEngine::Tests
 {
@@ -347,5 +358,233 @@ namespace OloEngine::Tests
         // the same rule MeshComponent has followed since #439.
         rocks.GetComponent<InstancedMeshComponent>().LightmapStatic = false;
         EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), before);
+    }
+
+    // ── Floating-origin rebase invariance (issue #2039) ──────────────────────
+    //
+    // Scene::RebaseOrigin translates the entire scene by one uniform offset, so
+    // every receiver (MeshComponent, child MeshComponent, inline and
+    // asset-backed InstancedMeshComponent) and every positional light must keep
+    // the same bake key across rebases, while genuine edits after a rebase
+    // still invalidate the key.
+    TEST(SceneLightmapStaleness, RebaseOriginPreservesBakeKeyAcrossAllReceiversAndLights)
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path projectDir = OloEngine::Tests::TempDir("lightmap-rebase");
+        fs::create_directories(projectDir / "Assets", ec);
+        ASSERT_FALSE(ec);
+        {
+            std::ofstream proj(projectDir / "LightmapRebase.oloproj");
+            proj << "Project:\n"
+                    "  Name: LightmapRebase\n"
+                    "  StartScene: \"\"\n"
+                    "  AssetDirectory: \"Assets\"\n"
+                    "  ScriptModulePath: \"\"\n";
+        }
+        ASSERT_TRUE(Project::Load(projectDir / "LightmapRebase.oloproj"));
+        auto assetManager = Ref<EditorAssetManager>::Create();
+        assetManager->Initialize(false);
+        Project::SetAssetManager(assetManager);
+
+        constexpr glm::vec3 kFarCenter{ 50000.0f, 0.0f, -40000.0f };
+        Ref<Scene> scene = Ref<Scene>::Create();
+
+        Ref<MeshSource> cubeSource;
+        if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+            cubeSource = cube->GetMeshSource();
+        ASSERT_TRUE(cubeSource);
+
+        // 1. Root static MeshComponent.
+        Entity wall = scene->CreateEntity("StaticWall");
+        wall.GetComponent<TransformComponent>().Translation = kFarCenter + glm::vec3(-4.0f, 2.0f, 1.0f);
+        auto& wallMesh = wall.AddComponent<MeshComponent>();
+        wallMesh.m_MeshSource = cubeSource;
+        wallMesh.m_LightmapStatic = true;
+
+        // 2. Child static MeshComponent under a translated parent.
+        Entity parent = scene->CreateEntity("Parent");
+        parent.GetComponent<TransformComponent>().Translation = kFarCenter + glm::vec3(8.0f, 0.0f, -3.0f);
+        Entity child = scene->CreateEntity("ChildWall");
+        child.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 2.5f, 0.0f);
+        auto& childMesh = child.AddComponent<MeshComponent>();
+        childMesh.m_MeshSource = cubeSource;
+        childMesh.m_LightmapStatic = true;
+        child.SetParent(parent);
+
+        // 3. Inline InstancedMeshComponent.
+        Entity inlineRocks = scene->CreateEntity("InlineRocks");
+        auto& inlineImc = inlineRocks.AddComponent<InstancedMeshComponent>();
+        inlineImc.MeshSource = cubeSource;
+        inlineImc.LightmapStatic = true;
+        {
+            InstanceData inst;
+            inst.Transform = glm::translate(glm::mat4(1.0f), kFarCenter + glm::vec3(3.0f, 0.5f, 4.0f));
+            inst.StableID = 11;
+            inlineImc.Instances.Add(inst);
+        }
+
+        // 4. Asset-backed InstancedMeshComponent.
+        std::vector<InstanceData> assetPlacements;
+        {
+            InstanceData inst;
+            inst.Transform = glm::translate(glm::mat4(1.0f), kFarCenter + glm::vec3(6.0f, 1.0f, -2.0f));
+            inst.StableID = 21;
+            assetPlacements.push_back(inst);
+        }
+        Ref<InstancePlacementAsset> placementAsset = Ref<InstancePlacementAsset>::Create(std::move(assetPlacements));
+        const AssetHandle placementHandle = AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(placementAsset);
+        ASSERT_NE(static_cast<u64>(placementHandle), 0u);
+
+        Entity assetRocks = scene->CreateEntity("AssetRocks");
+        auto& assetImc = assetRocks.AddComponent<InstancedMeshComponent>();
+        assetImc.MeshSource = cubeSource;
+        assetImc.LightmapStatic = true;
+        assetImc.PlacementAssetHandle = placementHandle;
+
+        // 5. All four light types (including a parented point light).
+        Entity sun = scene->CreateEntity("Sun");
+        auto& dl = sun.AddComponent<DirectionalLightComponent>();
+        dl.m_Direction = glm::normalize(glm::vec3(0.2f, -1.0f, -0.3f));
+        dl.m_Intensity = 2.0f;
+
+        Entity pointLight = scene->CreateEntity("PointLight");
+        pointLight.GetComponent<TransformComponent>().Translation = glm::vec3(1.0f, 4.0f, 2.0f);
+        auto& pl = pointLight.AddComponent<PointLightComponent>();
+        pl.m_Intensity = 8.0f;
+        pl.m_Range = 20.0f;
+        pointLight.SetParent(parent);
+
+        Entity spotLight = scene->CreateEntity("SpotLight");
+        spotLight.GetComponent<TransformComponent>().Translation = kFarCenter + glm::vec3(-2.0f, 5.0f, 3.0f);
+        auto& sl = spotLight.AddComponent<SpotLightComponent>();
+        sl.m_Direction = glm::vec3(0.0f, -1.0f, 0.0f);
+        sl.m_Intensity = 6.0f;
+        sl.m_Range = 18.0f;
+
+        Entity sphereLight = scene->CreateEntity("SphereLight");
+        sphereLight.GetComponent<TransformComponent>().Translation = kFarCenter + glm::vec3(4.0f, 3.0f, 1.0f);
+        auto& al = sphereLight.AddComponent<SphereAreaLightComponent>();
+        al.m_Intensity = 5.0f;
+        al.m_Range = 14.0f;
+        al.m_Radius = 0.5f;
+
+        scene->PropagateWorldTransforms();
+
+        // Pre-unwrap shared cube mesh so Resolve does not change vertex counts mid-test.
+        for (const LightmapReceiver& r : GatherLightmapReceivers(*scene))
+            ASSERT_TRUE(PrepareReceiverForBake(r));
+
+        SceneLightmapSettings settings = scene->GetLightmapSettings();
+        const u64 keyBefore = SceneLightmapRuntime::ComputeBakeKey(*scene, settings);
+        ASSERT_NE(keyBefore, 0u);
+
+        // Attach a minimal valid LightmapAsset stamped with keyBefore and verify
+        // SceneLightmapRuntime::Resolve stays fresh across rebases.
+        TArray<f32> texels;
+        texels.SetNumZeroed(4 * 4 * 4);
+        TArray<LightmapEntityEntry> entries;
+        LightmapEntityEntry entry;
+        entry.EntityUUID = static_cast<u64>(assetRocks.GetUUID());
+        entry.SubKey = 21u | InstancedMeshComponent::AssetStableIDNamespace;
+        entry.Page = 0;
+        entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        entries.Add(entry);
+        Ref<LightmapAsset> lightmapAsset =
+            Ref<LightmapAsset>::Create(4u, 4u, 1u, keyBefore, std::move(texels), std::move(entries));
+        const AssetHandle lightmapHandle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(lightmapAsset);
+        ASSERT_NE(static_cast<u64>(lightmapHandle), 0u);
+        settings.LightmapAsset = lightmapHandle;
+        scene->SetLightmapSettings(settings);
+
+        auto runtime = Ref<SceneLightmapRuntime>::Create();
+        runtime->Resolve(*scene);
+        ASSERT_FALSE(runtime->IsStale());
+        ASSERT_EQ(runtime->GetAtlasSize(), 4u);
+
+        // Rebase to origin, then perform a second hop. The bake key must stay
+        // bit-identical and Resolve must never treat the bake as stale.
+        scene->RebaseOrigin(-kFarCenter);
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "rebasing the scene changed the lightmap bake key";
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale()) << "SceneLightmapRuntime marked a valid bake stale after RebaseOrigin";
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
+
+        scene->RebaseOrigin(glm::vec3{ -2048.0f, 0.0f, 1024.0f });
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore)
+            << "a second rebase changed the lightmap bake key";
+
+        // Genuine edits AFTER rebase must still invalidate the key, and undoing
+        // them must restore the exact pre-rebase key.
+        {
+            auto& wallTx = wall.GetComponent<TransformComponent>();
+            wallTx.Translation.x += 0.5f;
+            scene->PropagateWorldTransforms();
+            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            wallTx.Translation.x -= 0.5f;
+            scene->PropagateWorldTransforms();
+            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        }
+        {
+            inlineImc.Instances[0].Transform[3].x += 0.5f;
+            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            inlineImc.Instances[0].Transform[3].x -= 0.5f;
+            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        }
+        {
+            placementAsset->GetInstances()[0].Transform[3].x += 0.5f;
+            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            placementAsset->GetInstances()[0].Transform[3].x -= 0.5f;
+            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        }
+        {
+            inlineImc.Instances[0].Color = glm::vec4(0.9f, 0.2f, 0.2f, 1.0f);
+            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            inlineImc.Instances[0].Color = glm::vec4(1.0f);
+            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        }
+        {
+            auto& spotTx = spotLight.GetComponent<TransformComponent>();
+            spotTx.Translation.y += 1.0f;
+            scene->PropagateWorldTransforms();
+            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            spotTx.Translation.y -= 1.0f;
+            scene->PropagateWorldTransforms();
+            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        }
+        {
+            auto& sphereTx = sphereLight.GetComponent<TransformComponent>();
+            sphereTx.Translation.z += 1.0f;
+            scene->PropagateWorldTransforms();
+            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            sphereTx.Translation.z -= 1.0f;
+            scene->PropagateWorldTransforms();
+            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        }
+        {
+            auto& ptTx = pointLight.GetComponent<TransformComponent>();
+            ptTx.Translation.x += 1.0f;
+            scene->PropagateWorldTransforms();
+            EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+            ptTx.Translation.x -= 1.0f;
+            scene->PropagateWorldTransforms();
+            EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*scene, settings), keyBefore);
+        }
+    }
+
+    TEST(SceneLightmapStaleness, ComputeBakeKeyTreatsSignedZeroCoordinatesEquallyAcrossRebase)
+    {
+        StalenessFixture f = MakeFixture();
+        const SceneLightmapSettings settings = f.World->GetLightmapSettings();
+        auto& wallTx = f.StaticWall.GetComponent<TransformComponent>();
+        wallTx.Translation = glm::vec3(-0.0f, 2.0f, 0.0f);
+        f.World->PropagateWorldTransforms();
+        const u64 withNegZero = SceneLightmapRuntime::ComputeBakeKey(*f.World, settings);
+
+        f.World->RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
+        EXPECT_EQ(SceneLightmapRuntime::ComputeBakeKey(*f.World, settings), withNegZero)
+            << "signed zero (-0.0f vs +0.0f) must not cause a spurious bake key mismatch across rebase";
     }
 } // namespace OloEngine::Tests

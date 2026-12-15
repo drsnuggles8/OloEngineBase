@@ -29,9 +29,11 @@
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Asset/AssetTypes.h"
 #include "OloEngine/Asset/InstancePlacementAsset.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/GBuffer.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
@@ -57,7 +59,10 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -198,13 +203,17 @@ namespace OloEngine::Tests
         };
     } // namespace
 
-    class InstancedRebaseVisualEvidence : public RendererAttachedTest,
-                                          public ::testing::WithParamInterface<RenderingPath>
+    class InstancedRebaseFixtureBase : public RendererAttachedTest
     {
       protected:
         [[nodiscard]] bool RunsInVulkanProcess() const override
         {
             return true;
+        }
+
+        [[nodiscard]] virtual RenderingPath TargetRenderingPath() const
+        {
+            return RenderingPath::Forward;
         }
 
         void BuildScene() override
@@ -233,7 +242,7 @@ namespace OloEngine::Tests
             EnableRendering(kSize, kSize);
 
             auto& rs = Renderer3D::GetRendererSettings();
-            rs.Path = GetParam();
+            rs.Path = TargetRenderingPath();
             rs.ShowGrid = false;
             auto& pp = Renderer3D::GetPostProcessSettings();
             pp.AutoExposureEnabled = false;
@@ -274,6 +283,10 @@ namespace OloEngine::Tests
                 inlineImc.Instances.Add(inst);
 
             // Right field: shared InstancePlacementAsset (GPU-culled route).
+            // Snapshot existing memory-only assets before registration so
+            // TearDown removes what this fixture added when reusing an active
+            // project/asset manager.
+            m_MemoryAssetsAtStart = MemoryAssets();
             auto assetPlacements =
                 BuildWallInstances(kFarCenter + glm::vec3(0.5f * halfWidth, 0.0f, 0.0f), kAssetGrid, kBlue, kYellow);
             m_PlacementAsset = Ref<InstancePlacementAsset>::Create(std::move(assetPlacements));
@@ -288,13 +301,45 @@ namespace OloEngine::Tests
             assetImc.PlacementAssetHandle = placementHandle;
         }
 
+        [[nodiscard]] static std::unordered_set<AssetHandle> MemoryAssets()
+        {
+            std::unordered_set<AssetHandle> handles;
+            if (!Project::HasAssetManager())
+                return handles;
+            for (u16 type = 1; type <= std::to_underlying(AssetType::ContentDefinitions); ++type)
+            {
+                for (const AssetHandle handle :
+                     Project::GetAssetManager()->GetAllAssetsWithType(static_cast<AssetType>(type)))
+                {
+                    if (AssetManager::IsMemoryAsset(handle))
+                        handles.insert(handle);
+                }
+            }
+            return handles;
+        }
+
+        void TearDown() override
+        {
+            RendererAttachedTest::TearDown();
+            m_PlacementAsset.Reset();
+            if (m_MemoryAssetsAtStart && Project::HasAssetManager())
+            {
+                for (const AssetHandle handle : MemoryAssets())
+                {
+                    if (!m_MemoryAssetsAtStart->contains(handle))
+                        AssetManager::RemoveAsset(handle);
+                }
+            }
+            m_MemoryAssetsAtStart.reset();
+        }
+
         void ReadVelocityPeak(f32& outPeak)
         {
             outPeak = -1.0f;
             RHI::ResourceHandle velocityHandle{};
             u32 w = 0;
             u32 h = 0;
-            if (GetParam() == RenderingPath::Deferred)
+            if (TargetRenderingPath() == RenderingPath::Deferred)
             {
                 auto* pass = static_cast<SceneRenderPass*>(
                     Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
@@ -334,7 +379,22 @@ namespace OloEngine::Tests
             outPeak = peak;
         }
 
+        std::optional<std::unordered_set<AssetHandle>> m_MemoryAssetsAtStart;
         Ref<InstancePlacementAsset> m_PlacementAsset;
+    };
+
+    class InstancedRebaseVisualEvidence : public InstancedRebaseFixtureBase,
+                                          public ::testing::WithParamInterface<RenderingPath>
+    {
+      protected:
+        [[nodiscard]] RenderingPath TargetRenderingPath() const override
+        {
+            return GetParam();
+        }
+    };
+
+    class InstancedRebaseRendererContract : public InstancedRebaseFixtureBase
+    {
     };
 
     TEST_P(InstancedRebaseVisualEvidence, InlineAndAssetBatchesStayPutWithNoVelocitySpikeAcrossRebase)
@@ -417,4 +477,171 @@ namespace OloEngine::Tests
         ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
         [](const ::testing::TestParamInfo<RenderingPath>& info)
         { return PathName(info.param); });
+
+    TEST_F(InstancedRebaseRendererContract, PoseHistoryResetGenerationAdvancesPastRebasesOnResetFrameSequences)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedMockTime mockTime(kCaptureTime);
+
+        // Frame 1 executes the SetUp ResetFrameSequences() and binds GPUScene ownership.
+        RunFrames(1);
+        const u64 afterFirstFrame = Renderer3D::GetLastPoseHistoryResetFrame();
+
+        // Two rebases advance the reset token past the physical frame serial by +2.
+        GetScene().RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
+        GetScene().RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
+        const u64 afterRebases = Renderer3D::GetLastPoseHistoryResetFrame();
+        ASSERT_GT(afterRebases, afterFirstFrame);
+
+        // Advance one frame without a sequence reset (serial is now +1).
+        RunFrames(1);
+
+        // Now request a sequence reset and run one more frame (serial is now +2).
+        // If PrepareFrame assigns the physical frame serial directly, it collides
+        // with `afterRebases` and CrowdRenderer misses the reset.
+        Renderer3D::ResetFrameSequences();
+        RunFrames(1);
+        const u64 afterSequenceReset = Renderer3D::GetLastPoseHistoryResetFrame();
+        EXPECT_GT(afterSequenceReset, afterRebases)
+            << "ResetFrameSequences collided with an earlier rebase reset generation (" << afterSequenceReset
+            << " vs " << afterRebases << ")";
+
+        // A scene reset must also advance strictly beyond the previous generation.
+        Renderer3D::ResetSceneState();
+        RunFrames(1);
+        EXPECT_GT(Renderer3D::GetLastPoseHistoryResetFrame(), afterSequenceReset)
+            << "ResetSceneState did not produce a distinct pose-history reset generation";
+    }
+
+    TEST_F(InstancedRebaseRendererContract, FrozenCullingCameraRebasesWithSceneAndKeepsInstancesVisible)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedMockTime mockTime(kCaptureTime);
+
+        struct ScopedUnfreeze
+        {
+            ~ScopedUnfreeze()
+            {
+                Renderer3D::SetCullingCameraFrozen(false);
+            }
+        } unfreezeGuard;
+
+        // Render two frames at kFarCenter, then freeze the culling camera.
+        RunFrames(2);
+        std::vector<u8> before;
+        u32 bw = 0;
+        u32 bh = 0;
+        ASSERT_TRUE(ReadbackComposite(before, bw, bh));
+
+        Renderer3D::SetCullingCameraFrozen(true);
+        ASSERT_TRUE(Renderer3D::IsCullingCameraFrozen());
+
+        const glm::vec3 cullPosBefore = Renderer3D::GetCullViewPosition();
+        const glm::mat4 cullViewBefore = Renderer3D::GetCullViewMatrix();
+        const glm::mat4 cullVPBefore = Renderer3D::GetCullViewProjectionMatrix();
+        const glm::vec4 viewPointBefore = cullViewBefore * glm::vec4(kFarCenter, 1.0f);
+        const glm::vec4 clipPointBefore = cullVPBefore * glm::vec4(kFarCenter, 1.0f);
+
+        // Even if a sequence reset is pending, the frozen culling camera must still rebase.
+        Renderer3D::ResetFrameSequences();
+        GetScene().RebaseOrigin(-kFarCenter);
+
+        const glm::vec3 cullPosAfter = Renderer3D::GetCullViewPosition();
+        const glm::vec3 expectedPos = cullPosBefore - kFarCenter;
+        EXPECT_NEAR(cullPosAfter.x, expectedPos.x, 1e-2f);
+        EXPECT_NEAR(cullPosAfter.y, expectedPos.y, 1e-2f);
+        EXPECT_NEAR(cullPosAfter.z, expectedPos.z, 1e-2f);
+
+        const glm::vec4 viewPointAfter = Renderer3D::GetCullViewMatrix() * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        EXPECT_NEAR(viewPointAfter.x, viewPointBefore.x, 1e-2f);
+        EXPECT_NEAR(viewPointAfter.y, viewPointBefore.y, 1e-2f);
+        EXPECT_NEAR(viewPointAfter.z, viewPointBefore.z, 1e-2f);
+
+        const glm::vec4 clipPointAfter = Renderer3D::GetCullViewProjectionMatrix() * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        EXPECT_NEAR(clipPointAfter.x, clipPointBefore.x, 1e-2f);
+        EXPECT_NEAR(clipPointAfter.y, clipPointBefore.y, 1e-2f);
+        EXPECT_NEAR(clipPointAfter.z, clipPointBefore.z, 1e-2f);
+        EXPECT_NEAR(clipPointAfter.w, clipPointBefore.w, 1e-2f);
+
+        EXPECT_TRUE(Renderer3D::GetViewFrustum().IsSphereVisible(glm::vec3(0.0f), 1.0f))
+            << "frozen culling frustum remained at pre-rebase coordinates";
+
+        // Render while STILL frozen: both instanced batches must remain visible
+        // rather than getting culled against the pre-rebase frustum at 50 km.
+        RunFrames(1);
+        std::vector<u8> after;
+        u32 aw = 0;
+        u32 ah = 0;
+        ASSERT_TRUE(ReadbackComposite(after, aw, ah));
+        const f64 rmse = Rgba8Rmse(before, after);
+        EXPECT_LT(rmse, 5.0) << "frozen culling camera culled rebased instanced batches (RMSE=" << rmse << ")";
+    }
+
+    TEST(InstancedRebaseVisualEvidenceCleanup, TearDownRemovesPlacementAssetWhenReusingActiveProject)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path projectDir = OloEngine::Tests::TempDir("reused-project");
+        fs::create_directories(projectDir / "Assets", ec);
+        ASSERT_FALSE(ec);
+        {
+            std::ofstream proj(projectDir / "Reused.oloproj");
+            proj << "Project:\n"
+                    "  Name: ReusedProject\n"
+                    "  StartScene: \"\"\n"
+                    "  AssetDirectory: \"Assets\"\n"
+                    "  ScriptModulePath: \"\"\n";
+        }
+        ASSERT_TRUE(Project::Load(projectDir / "Reused.oloproj"));
+        auto assetManager = Ref<EditorAssetManager>::Create();
+        assetManager->Initialize(false);
+        Project::SetAssetManager(assetManager);
+
+        const sizet placementAssetsBefore =
+            Project::GetAssetManager()->GetAllAssetsWithType(AssetType::InstancePlacement).size();
+
+        struct ProbeFixture final : InstancedRebaseFixtureBase
+        {
+            void TestBody() override {}
+            void RunSetUp()
+            {
+                SetUp();
+            }
+            void RunTearDown()
+            {
+                TearDown();
+            }
+        };
+
+        ProbeFixture probe;
+        bool tornDown = false;
+        struct ScopedProbeTearDown
+        {
+            ProbeFixture& Fixture;
+            bool& Done;
+            ~ScopedProbeTearDown()
+            {
+                if (!Done)
+                {
+                    Fixture.RunTearDown();
+                    Done = true;
+                }
+            }
+        } probeGuard{ probe, tornDown };
+
+        probe.RunSetUp();
+        const sizet placementAssetsDuring =
+            Project::GetAssetManager()->GetAllAssetsWithType(AssetType::InstancePlacement).size();
+        ASSERT_GT(placementAssetsDuring, placementAssetsBefore)
+            << "expected BuildScene to register m_PlacementAsset in the reused asset manager";
+
+        probe.RunTearDown();
+        tornDown = true;
+        const sizet placementAssetsAfter =
+            Project::GetAssetManager()->GetAllAssetsWithType(AssetType::InstancePlacement).size();
+        EXPECT_EQ(placementAssetsAfter, placementAssetsBefore)
+            << "TearDown leaked memory-only InstancePlacementAsset into reused asset manager";
+    }
 } // namespace OloEngine::Tests

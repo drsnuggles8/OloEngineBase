@@ -3155,7 +3155,6 @@ namespace OloEngine
             // for a fresh renderer and after ResetSceneState; the camera half is
             // RendererViewState::MotionHistoryResetPending.
             bool PoseHistoryResetPending = true;
-            u64 LastPoseHistoryResetFrame = 0;
             // Direction of the scene's primary (first) directional light. Used
             // by the fog/atmosphere sun-direction derivation; defaults to
             // straight-down when the scene has no directional light.
@@ -3601,6 +3600,13 @@ namespace OloEngine
         {
             // Counts frames since Init. 0: none has been opened yet.
             u64 Serial = 0;
+            // Monotonic pose-history reset generation shared by every reset
+            // path (PrepareFrame's PoseHistoryResetPending handling after
+            // ResetFrameSequences / ResetSceneState, and ShiftOriginPoseHistory
+            // on floating-origin rebases). Kept here rather than in
+            // RendererSceneState so ResetSceneState never resets it back to a
+            // value a surviving consumer (e.g. CrowdRenderer) already cached.
+            u64 PoseHistoryResetGeneration = 0;
             bool Open = false;
             // Opened by BeginFrame rather than by a lone BeginScene, which
             // closes its own frame in EndScene.
