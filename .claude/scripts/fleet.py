@@ -3147,8 +3147,8 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                     return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
                 path.write_text(st.set_state(text, values), encoding="utf-8", newline="\n")
                 written, _, stamp = state_snapshot(rec["path"])  # the launch below checks against this write
-            except RuntimeError:
-                written = None  # still being written by someone else
+            except (RuntimeError, OSError, ValueError):  # mid-write, replaced, or cut inside a UTF-8 character
+                written = None
             if written != {**state, **values}:
                 return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed during the advance"), 0.0
         state = {**state, **values}

@@ -1381,7 +1381,9 @@ class DispatchOneTest(unittest.TestCase):
                                                    "holds: none\n", encoding="utf-8")
             torn = mock.Mock(side_effect=[fleet.state_snapshot(tmp), RuntimeError("kept changing")])
             for patch in (mock.patch.object(fleet.st, "set_state", lambda text, values: text.replace("done", "blocked")),
-                          mock.patch.object(fleet, "state_snapshot", torn)):
+                          mock.patch.object(fleet, "state_snapshot", torn),
+                          mock.patch.object(Path, "read_text", mock.Mock(side_effect=FileNotFoundError("gone"))),
+                          mock.patch.object(Path, "read_text", mock.Mock(side_effect=UnicodeDecodeError("utf-8", b"\xe2", 0, 1, "cut")))):
                 (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
                                                        "holds: none\n", encoding="utf-8")
                 with (patch, mock.patch.object(fleet, "findings_ready", return_value=True),
