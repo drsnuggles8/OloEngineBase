@@ -33,6 +33,7 @@
 // Every module header that defines a component, relative to the module's source
 // root, which the module target has on its include path.
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
@@ -64,6 +65,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelConstructionComponent>(Entity, ::Kestrel::KestrelConstructionComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelEconomyComponent>(Entity, ::Kestrel::KestrelEconomyComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelEconomyComponent>(Entity, ::Kestrel::KestrelEconomyComponent&)
     {
     }
     template<>
@@ -249,6 +258,40 @@ namespace OloEngine
                 comp.TestCost = node["TestCost"].as<u32>(comp.TestCost);
                 comp.DemolitionCost = node["DemolitionCost"].as<u32>(comp.DemolitionCost);
             }
+        }
+
+        // ── KestrelEconomyComponent ──
+
+        void SerializeYaml_KestrelEconomyComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelEconomyComponent>())
+                return;
+            out << YAML::Key << "KestrelEconomyComponent";
+            out << YAML::BeginMap; // KestrelEconomyComponent
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelEconomyComponent>();
+            out << YAML::Key << "DistressSetting" << YAML::Value << comp.DistressSetting;
+            out << YAML::EndMap; // KestrelEconomyComponent
+        }
+
+        void DeserializeYaml_KestrelEconomyComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelEconomyComponent"]; node)
+            {
+                auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelEconomyComponent>();
+                comp.DistressSetting = std::clamp(node["DistressSetting"].as<u32>(comp.DistressSetting), static_cast<u32>(0), static_cast<u32>(1));
+            }
+        }
+
+        // Read-only C# accessors, one per OLO_PROPERTY. There are no setters: C#
+        // never writes a game module's authoritative state, it submits commands.
+        unsigned int KestrelEconomyComponent_GetDistressSetting(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelEconomyComponent>();
+            return comp.DistressSetting;
         }
 
         // ── KestrelGeoReferenceComponent ──
@@ -881,6 +924,26 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
         {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelEconomyComponent>("KestrelEconomyComponent", "Kestrel Economy");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelEconomyComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelEconomyComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "DistressSetting";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelEconomyComponent*>(component)->DistressSetting; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(1);
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
+        {
             GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelGeoReferenceComponent>("KestrelGeoReferenceComponent", "Kestrel Geo Reference");
             info.ManagedNamespace = "Kestrel";
             info.SerializeYaml = &SerializeYaml_KestrelGeoReferenceComponent;
@@ -1087,6 +1150,7 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
 
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelEconomyComponent_GetDistressSetting", reinterpret_cast<const void*>(&KestrelEconomyComponent_GetDistressSetting));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelLedgerComponent_GetPostingCount", reinterpret_cast<const void*>(&KestrelLedgerComponent_GetPostingCount));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetRate", reinterpret_cast<const void*>(&KestrelProbeComponent_GetRate));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetAccumulated", reinterpret_cast<const void*>(&KestrelProbeComponent_GetAccumulated));

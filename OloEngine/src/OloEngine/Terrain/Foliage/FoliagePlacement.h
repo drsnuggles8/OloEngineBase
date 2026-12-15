@@ -2,13 +2,16 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
+#include "OloEngine/Terrain/Foliage/Forest.h"
 
 #include "OloEngine/Containers/Array.h"
 #include <array>
+#include <optional>
 
 namespace OloEngine
 {
     class TerrainMaterial;
+    class TerrainData;
 } // namespace OloEngine
 
 // The placement half of foliage generation, split out of FoliageRenderer
@@ -32,9 +35,11 @@ namespace OloEngine::FoliagePlacement
     {
         std::array<TArray<u8>, 2> Planes;
         u32 Resolution = 0;
+        std::optional<ForestMask> Forest;
+        TArray<ForestCorridor> Clearings;
     };
 
-    [[nodiscard]] MaskSnapshot SnapshotMasks(const TerrainMaterial* material);
+    [[nodiscard]] MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain = nullptr);
     // Max-compose a runtime exclusion field onto the worker's private copy of
     // a splat channel. The terrain material can be shared with another scene.
     void ApplyExclusion(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights);

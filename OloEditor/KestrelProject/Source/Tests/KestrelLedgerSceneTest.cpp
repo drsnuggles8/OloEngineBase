@@ -9,6 +9,8 @@
 #include "KestrelLedgerTestSupport.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -68,7 +70,7 @@ namespace Kestrel::Tests
 
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         ASSERT_NE(module, nullptr);
-        for (const std::string_view view : { kBalancesView, kMonthsView, kYearsView, kPublishView })
+        for (const std::string_view view : { kBalancesView, kMonthsView, kYearsView, kPeriodsView, kAccountsView, kPublishView })
             EXPECT_NE(module->FindStateView(view), nullptr) << view;
         const auto systems = module->GetSystems();
         const auto publisher = std::ranges::find(systems, std::string(kPublishSystem), &GameSystemInfo::Name);
@@ -193,6 +195,74 @@ namespace Kestrel::Tests
         EXPECT_EQ(Weather::Find(*resumed)->DayStart, command.Target);
         EXPECT_EQ(FindBook(*Find(*resumed), kValley)->ClosedThrough, january.ToIndex());
         EXPECT_EQ(CheckInvariants(*Find(*resumed)), "");
+    }
+
+    TEST_F(KestrelLedgerScene, AFailedMonthCloseRollsBackEconomyRestructuringAlertAndEmitsOnceOnRecovery)
+    {
+        constexpr LedgerMonth november{ 1949, 11 };
+        constexpr LedgerMonth december{ 1949, 12 };
+        constexpr LedgerMonth january{ 1950, 1 };
+        constexpr u64 february = 31 * kSecondsPerDay;
+        constexpr Money largeCost = 5'000'000'000'000'000'000;
+        constexpr DepreciationPolicy oneMonth{ DepreciationMethod::StraightLine, 0, 1, 0, 0 };
+
+        auto& ledger = Ensure(*m_Scene);
+        // Distressed resort book (Cash = -400 000, TotalEquity < 0) so Economy::SettleMonthClose enters Restructuring.
+        ASSERT_TRUE(Posted(OpenBook(ledger, Construction::kBook, november, 100'000)));
+        ASSERT_TRUE(Posted(RecordExpense(ledger, Construction::kBook, january, ExpenseCategory::Maintenance, 500'000)));
+        // Second book with an overflowing depreciation asset so CloseThrough fails after SettleMonthClose.
+        ASSERT_TRUE(Posted(OpenBook(ledger, kValley, november, 1'000'000)));
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, november, 1, largeCost, oneMonth)));
+        ASSERT_TRUE(Posted(RetireAsset(ledger, kValley, december, 1, 0)));
+        ASSERT_TRUE(Posted(ContributeCapital(ledger, kValley, december, largeCost)));
+        const auto repaired = ledger;
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, december, 2, largeCost, oneMonth)));
+
+        auto& economy = Economy::Ensure(*m_Scene);
+        economy.DistressSetting = 1; // Soft
+        auto& clock = Kestrel::Clock::Ensure(*m_Scene);
+        clock.DriveTimeOfDay = false;
+        clock.StepBudgetMicroseconds = 0;
+
+        auto countQueuedAlerts = [](const ClockState& state)
+        {
+            u32 count = 0;
+            for (const ClockEvent& ev : state.Queue.Events())
+            {
+                if (ev.Class == ClockEventClass::Alert)
+                    ++count;
+            }
+            return count;
+        };
+
+        const AdvanceToCommand command{ february + kSecondsPerDay, 0, 0 };
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
+        RunFrames(1, 0.0f);
+        for (int i = 0; i < 64 && clock.Pacing.Advancing; ++i)
+            RunFrames(1, 0.0f);
+
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+        EXPECT_EQ(Economy::Find(*m_Scene)->Stage, Economy::DistressStage::Healthy);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)], 0u);
+        EXPECT_EQ(countQueuedAlerts(clock.State), 0u) << "Failed month close must not leave a restructuring alert queued";
+
+        // A second failed retry must not queue an alert either.
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Kestrel::Clock::kSetSpeedCommand, SetSimulationSpeedCommand{}).Accepted);
+        RunFrames(1, 1.0f);
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+        EXPECT_EQ(countQueuedAlerts(clock.State), 0u);
+
+        // Repair the overflowing asset and advance: close succeeds and emits exactly one alert.
+        *Find(*m_Scene) = repaired;
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
+        RunFrames(1, 0.0f);
+        for (int i = 0; i < 64 && clock.Pacing.Advancing; ++i)
+            RunFrames(1, 0.0f);
+
+        EXPECT_EQ(clock.State.Now, command.Target);
+        EXPECT_EQ(Economy::Find(*m_Scene)->Stage, Economy::DistressStage::Restructuring);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)], 1u);
+        EXPECT_EQ(countQueuedAlerts(clock.State), 0u);
     }
 
     // An undepreciated asset whose policy also names a useful life saves and loads.
@@ -488,5 +558,85 @@ namespace Kestrel::Tests
         EXPECT_EQ(views.GetRowCount(kBalancesView), 0u);
         EXPECT_EQ(views.GetRowCount(kMonthsView), 0u);
         EXPECT_EQ(views.GetRowCount(kYearsView), 0u);
+        EXPECT_EQ(views.GetRowCount(kPeriodsView), 0u);
+        EXPECT_EQ(views.GetRowCount(kAccountsView), kAccountCount);
+    }
+
+    TEST_F(KestrelLedgerScene, PeriodsAndAccountsViewsPublishDerivedSummariesAndChartMetadata)
+    {
+        KestrelLedgerComponent& ledger = Ensure(*m_Scene);
+        FillLedger(ledger);
+        ASSERT_TRUE(Posted(PayInterest(ledger, kValley, kJan1951, 3'500)));
+        ASSERT_TRUE(Posted(RepayLoan(ledger, kValley, kJan1951, 50'000)));
+        RunFrames(1);
+
+        const GameStateViewStore& views = m_Scene->GetGameState().Views;
+
+        // Chart-of-accounts metadata matches kAccounts 1-for-1.
+        const auto metaAccount = views.GetColumn<u32>(kAccountsView, kColumnAccount);
+        const auto metaClass = views.GetColumn<u32>(kAccountsView, kColumnClass);
+        const auto metaDebit = views.GetColumn<u32>(kAccountsView, kColumnDebitNormal);
+        const auto metaOperating = views.GetColumn<u32>(kAccountsView, kColumnOperating);
+        ASSERT_EQ(metaAccount.size(), kAccountCount);
+        for (sizet a = 0; a < kAccountCount; ++a)
+        {
+            EXPECT_EQ(metaAccount[a], static_cast<u32>(kAccounts[a].Id));
+            EXPECT_EQ(metaClass[a], static_cast<u32>(kAccounts[a].Class));
+            EXPECT_EQ(metaDebit[a], kAccounts[a].DebitNormal ? 1u : 0u);
+            EXPECT_EQ(metaOperating[a], kAccounts[a].Operating ? 1u : 0u);
+        }
+
+        // Period summaries match MonthSummary and YearSummary natively derived in C++.
+        const auto resort = views.GetColumn<u64>(kPeriodsView, kColumnResort);
+        const auto kind = views.GetColumn<u32>(kPeriodsView, kColumnPeriodKind);
+        const auto year = views.GetColumn<i32>(kPeriodsView, kColumnYear);
+        const auto month = views.GetColumn<u32>(kPeriodsView, kColumnMonth);
+        const auto fyStart = views.GetColumn<u32>(kPeriodsView, kColumnFinancialYearStartMonth);
+        const auto revenue = views.GetColumn<i64>(kPeriodsView, kColumnRevenue);
+        const auto opExpenses = views.GetColumn<i64>(kPeriodsView, kColumnOperatingExpenses);
+        const auto interest = views.GetColumn<i64>(kPeriodsView, kColumnInterest);
+        const auto depreciation = views.GetColumn<i64>(kPeriodsView, kColumnDepreciation);
+        const auto opProfit = views.GetColumn<i64>(kPeriodsView, kColumnOperatingProfit);
+        const auto netProfit = views.GetColumn<i64>(kPeriodsView, kColumnNetProfit);
+        const auto netCashFlow = views.GetColumn<i64>(kPeriodsView, kColumnNetCashFlow);
+        const auto capex = views.GetColumn<i64>(kPeriodsView, kColumnCapex);
+        const auto loanDrawn = views.GetColumn<i64>(kPeriodsView, kColumnLoanDrawn);
+        const auto loanRepaid = views.GetColumn<i64>(kPeriodsView, kColumnLoanRepaid);
+
+        const PeriodSummary janExpected = MonthSummary(ledger, kValley, kJan1951);
+        const PeriodSummary fyExpected = YearSummary(ledger, kValley, 1950);
+        bool sawJan = false;
+        bool sawFy = false;
+        for (sizet r = 0; r < resort.size(); ++r)
+        {
+            EXPECT_EQ(fyStart[r], ledger.FinancialYearStartMonth);
+            if (resort[r] == kValley.Resort && kind[r] == static_cast<u32>(PeriodKind::Month) && year[r] == 1951 && month[r] == 1)
+            {
+                sawJan = true;
+                EXPECT_EQ(revenue[r], janExpected.Revenue);
+                EXPECT_EQ(interest[r], janExpected.Interest);
+                EXPECT_EQ(depreciation[r], janExpected.Depreciation);
+                EXPECT_EQ(netProfit[r], janExpected.NetProfit);
+                EXPECT_EQ(netCashFlow[r], janExpected.NetCashFlow);
+                EXPECT_EQ(loanRepaid[r], janExpected.LoanRepaid);
+            }
+            if (resort[r] == kValley.Resort && kind[r] == static_cast<u32>(PeriodKind::FinancialYear) && year[r] == 1950)
+            {
+                sawFy = true;
+                EXPECT_EQ(month[r], 0u);
+                EXPECT_EQ(revenue[r], fyExpected.Revenue);
+                EXPECT_EQ(opExpenses[r], fyExpected.OperatingExpenses);
+                EXPECT_EQ(interest[r], fyExpected.Interest);
+                EXPECT_EQ(depreciation[r], fyExpected.Depreciation);
+                EXPECT_EQ(opProfit[r], fyExpected.OperatingProfit);
+                EXPECT_EQ(netProfit[r], fyExpected.NetProfit);
+                EXPECT_EQ(netCashFlow[r], fyExpected.NetCashFlow);
+                EXPECT_EQ(capex[r], fyExpected.Capex);
+                EXPECT_EQ(loanDrawn[r], fyExpected.LoanDrawn);
+                EXPECT_EQ(loanRepaid[r], fyExpected.LoanRepaid);
+            }
+        }
+        EXPECT_TRUE(sawJan);
+        EXPECT_TRUE(sawFy);
     }
 } // namespace Kestrel::Tests

@@ -192,7 +192,7 @@ namespace Kestrel::Tests
         for (const ContentTypeSchema& schema : module->GetContentTypes())
             types.push_back(schema.Type.ToStdString());
         std::ranges::sort(types);
-        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "ClimateStation", "LiftType", "PisteRule", "TechNode", "Work" }));
+        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "ClimateStation", "EconomyModel", "LiftType", "LoanProduct", "PassProduct", "PisteRule", "TechNode", "Work" }));
     }
 
     TEST(KestrelContent, EveryDefinitionTypeLoadsFromTheProjectsFiles)
@@ -202,7 +202,7 @@ namespace Kestrel::Tests
         const auto result = BuildWithModuleSchemas(sources);
         ASSERT_TRUE(result.Succeeded()) << Errors(result);
 
-        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kClimateStation, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
+        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kClimateStation, Content::kEconomyModel, Content::kLiftType, Content::kLoanProduct, Content::kPassProduct, Content::kPisteRule, Content::kTechNode, Content::kWork })
             EXPECT_FALSE(result.Database->GetDefinitions(type).IsEmpty()) << "no " << type << " definition";
         // A lift type's dependency resolves to a tech node, across files.
         const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");
@@ -486,5 +486,35 @@ namespace Kestrel::Tests
         EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*next, checkpoint));
         EXPECT_EQ(StateDigest::Compute(*next), nextDigest);
         EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*next), reloaded);
+    }
+
+    TEST(KestrelContent, PassProductDefaultPriceMustStayWithinSaveRange)
+    {
+        auto makePassSource = [](i64 defaultPriceWhole, i64 referencePriceWhole)
+        {
+            std::vector<ContentSource> sources = ProjectSources();
+            sources.push_back({ FString("Assets/Content/ExtraPass.olocontent"),
+                                FString(std::format(
+                                    "Definitions:\n"
+                                    "  - Type: PassProduct\n"
+                                    "    Id: kestrel.pass.test_cap\n"
+                                    "    SchemaVersion: 1\n"
+                                    "    Name: Cap test pass\n"
+                                    "    Kind: Season\n"
+                                    "    DefaultPrice: {}\n"
+                                    "    ReferencePrice: {}\n"
+                                    "    ExpectedVisitsPerSeason: 10\n"
+                                    "    ElasticityBasisPoints: 1600\n",
+                                    defaultPriceWhole, referencePriceWhole)) });
+            return sources;
+        };
+
+        // Zero and the maximum command/save price (1,000,000 whole = 100,000,000 minor) remain valid.
+        EXPECT_TRUE(BuildWithModuleSchemas(makePassSource(0, 5)).Succeeded());
+        EXPECT_TRUE(BuildWithModuleSchemas(makePassSource(1'000'000, 1'000'000)).Succeeded());
+
+        // Above the save limit must be refused at content validation so saves cannot be written and rejected on load.
+        const auto overLimit = BuildWithModuleSchemas(makePassSource(1'000'001, 1'000'001));
+        EXPECT_FALSE(overLimit.Succeeded()) << "DefaultPrice 1,000,001 whole exceeds kMaxPassPrice and must fail content validation";
     }
 } // namespace Kestrel::Tests

@@ -31,5 +31,6 @@ namespace Kestrel
     // 6: guest needs, incidents and satisfaction (#1746).
     // 7: construction 6 (a lift's engineered supports, #1741).
     // 8: named trail design and redo (#1742).
-    inline constexpr u32 kSaveVersion = 8;
+    // 9: economy 1 (pass prices, demand, loans and distress, #1751).
+    inline constexpr u32 kSaveVersion = 9;
 } // namespace Kestrel
