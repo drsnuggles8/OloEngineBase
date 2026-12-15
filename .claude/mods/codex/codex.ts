@@ -33,7 +33,19 @@ import {
   redirectTargetSpan,
   sameLogPath,
 } from '../olo-evidence/hooks/ledger.ts'
-import { commandWords, exeName, innerCommand, splitStatements, stripComment } from '../olo-evidence/hooks/shell.ts'
+import {
+  commandWords,
+  exeName,
+  innerCommand,
+  isPwshCommandFlag,
+  isPwshEncodedFlag,
+  isPwshFileFlag,
+  isPwshValueFlag,
+  isPwshWorkingDirFlag,
+  splitStatements,
+  stripComment,
+  tokenize,
+} from '../olo-evidence/hooks/shell.ts'
 import { afterCall, beforeCall, forgetIdentity, ledgerKey } from '../olo-evidence/hooks/register.ts'
 import { formatTraps, matchTraps, type Trap } from '../olo-known-traps/hooks/traps.ts'
 import { REPEAT_WINDOW_MS as TRAP_WINDOW_MS } from '../olo-known-traps/hooks/register.ts'
@@ -245,7 +257,7 @@ export type LoggedRun = { pipeline: string; log: string; target: string }
 export function logFile(target: string, cwd: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   let unknown = false
   let t = target.replace(/^~(?=[\\/]|$)/, homedir())
-  t = t.replace(/\$env:(\w+)|%(\w+)%|\$\{?PWD\}?(?!\w)|\$\{?\w+\}?/gi, (whole, a?: string, b?: string) => {
+  t = t.replace(/\$env:(\w+)|%(\w+)%|\$\{?PWD\}?(?!\w)|\$\{?\w+\}?|\$|%[^%\s]+%/gi, (whole, a?: string, b?: string) => {
     if (/^\$\{?PWD\}?$/i.test(whole)) {
       return cwd
     }
@@ -368,8 +380,18 @@ function pipelines(command: string): string[] {
 
 const MAX_WRAPPER_DEPTH = 8
 const DIR_CHANGE_COMMANDS = new Set(['cd', 'chdir', 'pushd', 'popd', 'set-location', 'sl', 'push-location', 'pop-location'])
-const PWSH_DIR_COMMANDS = new Set(['set-location', 'push-location', 'pop-location'])
-const QUOTE_OR_ESCAPE = ['"', "'", '`', '\\'] as const
+const SHELL_PREFIX_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', 'try', 'catch', 'finally'])
+const LOG_SINKS = new Set(['tee', 'tee-object', 'out-file'])
+const QUOTE_OR_ESCAPE = ['"', "'", '`', '\\', '^'] as const
+const NON_ENV_LAUNCHERS: Record<string, { withValue: string[]; positional?: number }> = {
+  timeout: { withValue: ['-s', '--signal', '-k', '--kill-after'], positional: 1 },
+  nice: { withValue: ['-n', '--adjustment'] },
+  time: { withValue: ['-o', '--output', '-f', '--format'] },
+  call: { withValue: [] },
+  command: { withValue: [] },
+  builtin: { withValue: [] },
+  exec: { withValue: ['-a'] },
+}
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -379,14 +401,224 @@ function foldCaseFor(log: string, caseInsensitive?: boolean): boolean {
   return caseInsensitive ?? (/^[A-Za-z]:\//.test(log) || process.platform === 'win32' || process.platform === 'darwin')
 }
 
-function isPwshEncodedFlag(w: string): boolean {
-  const lower = w.toLowerCase()
-  return lower === '-e' || lower === '-ec' || (lower.length >= 3 && '-encodedcommand'.startsWith(lower))
-}
-
 function isDirChangeHead(rawWord: string): boolean {
   const clean = rawWord.replace(/^[({@!]+/, '')
-  return DIR_CHANGE_COMMANDS.has(exeName(clean)) || /^cd(?:\.\.|[\\/])/i.test(clean)
+  return DIR_CHANGE_COMMANDS.has(exeName(clean)) || /^cd(?:\.\.|[\\/])/i.test(clean) || /^[A-Za-z]:$/.test(clean)
+}
+
+/**
+ * Splits a statement's code (quotes intact, comment stripped) on unquoted block/group delimiters
+ * (`{`, `}`, `(`, `)`) and returns any double-quoted `$(...)` command-substitution bodies
+ * separately so callers can recursively split them with `splitStatements`. Quoted characters like
+ * `ctest -R "(env" -C Debug` stay intact.
+ */
+function subCommandSegments(code: string): { segments: string[]; cmdSubs: string[] } {
+  const segments: string[] = []
+  const cmdSubs: string[] = []
+  let current = ''
+  let quote: '"' | "'" | undefined
+  const flush = () => {
+    const trimmed = current.trim()
+    if (trimmed.length > 0) {
+      segments.push(trimmed)
+    }
+    current = ''
+  }
+  for (let i = 0; i < code.length; i += 1) {
+    const c = code[i] ?? ''
+    if (quote !== undefined) {
+      if (c === '\\' && quote === '"' && code[i + 1] === '"') {
+        current += code.slice(i, i + 2)
+        i += 1
+        continue
+      }
+      if (quote === '"' && c === '$' && code[i + 1] === '(') {
+        // Extract the body of a double-quoted `$(...)` command substitution for recursive splitting.
+        let depth = 1
+        let j = i + 2
+        let innerQ: '"' | "'" | undefined
+        while (j < code.length && depth > 0) {
+          const ch = code[j] ?? ''
+          if (innerQ !== undefined) {
+            if (ch === '\\' && innerQ === '"' && code[j + 1] === '"') {
+              j += 2
+              continue
+            }
+            if (ch === innerQ) {
+              innerQ = undefined
+            }
+          } else if (ch === '"' || ch === "'") {
+            innerQ = ch
+          } else if (ch === '(') {
+            depth += 1
+          } else if (ch === ')') {
+            depth -= 1
+          }
+          j += 1
+        }
+        const body = code.slice(i + 2, depth === 0 ? j - 1 : j).trim()
+        if (body.length > 0) {
+          cmdSubs.push(body)
+        }
+        current += code.slice(i, j)
+        i = j - 1
+        continue
+      }
+      if (c === quote) {
+        quote = undefined
+      }
+      current += c
+      continue
+    }
+    if (c === '"' || c === "'") {
+      quote = c
+      current += c
+      continue
+    }
+    if (c === '$' && code[i + 1] === '(') {
+      flush()
+      i += 1
+      continue
+    }
+    if (c === '{' || c === '}' || c === '(' || c === ')') {
+      flush()
+      continue
+    }
+    current += c
+  }
+  flush()
+  return { segments, cmdSubs }
+}
+
+function inspectEnv(words: readonly string[], depth: number): { unsafe: boolean; nextWords: string[] } {
+  if (depth > MAX_WRAPPER_DEPTH) {
+    return { unsafe: true, nextWords: [] }
+  }
+  const rest = [...words]
+  for (let i = 1; i < rest.length; i += 1) {
+    const flag = rest[i] ?? ''
+    if (flag === '--') {
+      return { unsafe: false, nextWords: rest.slice(i + 1) }
+    }
+    if (flag === '-') {
+      continue
+    }
+    if (!flag.startsWith('-')) {
+      return { unsafe: false, nextWords: rest.slice(i) }
+    }
+    if (flag.startsWith('--')) {
+      if (flag === '--chdir' || flag.startsWith('--chdir=')) {
+        return { unsafe: true, nextWords: [] }
+      }
+      if (flag === '--split-string' || flag.startsWith('--split-string=')) {
+        const val = flag === '--split-string' ? (rest[i + 1] ?? '') : flag.slice('--split-string='.length)
+        const after = flag === '--split-string' ? i + 2 : i + 1
+        return inspectEnv([rest[0]!, ...tokenize(val), ...rest.slice(after)], depth + 1)
+      }
+      if (flag === '--unset' || flag === '--argv0' || flag === '--block-signal' || flag === '--default-signal' || flag === '--ignore-signal') {
+        i += 1
+      }
+      continue
+    }
+    for (let k = 1; k < flag.length; k += 1) {
+      const ch = flag[k]!
+      if (ch === 'C') {
+        return { unsafe: true, nextWords: [] }
+      }
+      if (ch === 'S') {
+        const attached = flag.slice(k + 1)
+        const val = attached.length > 0 ? attached : (rest[i + 1] ?? '')
+        const after = attached.length > 0 ? i + 1 : i + 2
+        return inspectEnv([rest[0]!, ...tokenize(val), ...rest.slice(after)], depth + 1)
+      }
+      if (ch === 'u' || ch === 'P' || ch === 'a') {
+        if (k === flag.length - 1) {
+          i += 1
+        }
+        break
+      }
+    }
+  }
+  return { unsafe: false, nextWords: [] }
+}
+
+function stripOneNonEnvLauncher(words: readonly string[]): string[] | undefined {
+  const launcher = NON_ENV_LAUNCHERS[exeName(words[0])]
+  if (launcher === undefined) {
+    return undefined
+  }
+  let i = 1
+  while (i < words.length && (words[i] ?? '').startsWith('-') && words[i] !== '-') {
+    const flag = words[i] ?? ''
+    if (flag === '--') {
+      i += 1
+      break
+    }
+    i += launcher.withValue.includes(flag) ? 2 : 1
+  }
+  return words.slice(i + (launcher.positional ?? 0))
+}
+
+function pwshHasUnsafeFlag(words: readonly string[]): boolean {
+  for (let i = 1; i < words.length; i += 1) {
+    const w = words[i] ?? ''
+    if (!w.startsWith('-')) {
+      // Bare operand: Windows PowerShell runs it as a command, pwsh as a script file.
+      // Either way, subsequent words are not pwsh's own options.
+      break
+    }
+    const lower = w.toLowerCase()
+    const colon = lower.indexOf(':')
+    const flag = colon === -1 ? lower : lower.slice(0, colon)
+    if (isPwshCommandFlag(flag) || isPwshFileFlag(flag)) {
+      break
+    }
+    if (isPwshEncodedFlag(flag) || isPwshWorkingDirFlag(flag)) {
+      return true
+    }
+    if (colon === -1 && isPwshValueFlag(flag)) {
+      i += 1
+    }
+  }
+  return false
+}
+
+function inspectCommandSlice(words: readonly string[], depth: number): boolean {
+  let rest = [...words]
+  for (let steps = 0; steps < 32 && rest.length > 0; steps += 1) {
+    const head = rest[0] ?? ''
+    const lowerHead = head.toLowerCase()
+    if (head === '&' || head === '!' || head === '@' || head === '.' || /^\w+=/.test(head) || SHELL_PREFIX_KEYWORDS.has(lowerHead)) {
+      rest = rest.slice(1)
+      continue
+    }
+    if (isDirChangeHead(head)) {
+      return true
+    }
+    const exe = exeName(head)
+    if (exe === 'env') {
+      const envCheck = inspectEnv(rest, depth)
+      if (envCheck.unsafe) {
+        return true
+      }
+      rest = envCheck.nextWords
+      continue
+    }
+    if ((exe === 'pwsh' || exe === 'powershell') && pwshHasUnsafeFlag(rest)) {
+      return true
+    }
+    const inner = innerCommand(rest)
+    if (inner !== undefined) {
+      return hasDirChangeOrOpaqueWrapper(inner, depth + 1)
+    }
+    const next = stripOneNonEnvLauncher(rest)
+    if (next !== undefined) {
+      rest = next
+      continue
+    }
+    break
+  }
+  return false
 }
 
 /**
@@ -399,82 +631,257 @@ function hasDirChangeOrOpaqueWrapper(command: string, depth = 0): boolean {
     return true
   }
   for (const s of splitStatements(command)) {
-    const rawWords = s.words
-    for (let i = 0; i < rawWords.length; i += 1) {
-      const w = rawWords[i] ?? ''
-      const clean = w.replace(/^[({@!]+/, '')
-      const name = exeName(clean)
-      if (name === 'env') {
-        for (let j = i + 1; j < rawWords.length; j += 1) {
-          const flag = rawWords[j] ?? ''
-          if (flag === '-C' || flag === '--chdir' || flag.startsWith('--chdir=') || /^-C./.test(flag)) {
-            return true
-          }
-          if (flag.startsWith('--split-string=') || /^-S./.test(flag)) {
-            const splitVal = flag.startsWith('--split-string=') ? flag.slice('--split-string='.length) : flag.slice(2)
-            if (/(?:^|\s)(?:-C|--chdir)(?:=|\s|$)/.test(splitVal)) {
-              return true
-            }
-            continue
-          }
-          if (flag === '-u' || flag === '--unset' || flag === '-P' || flag === '-S' || flag === '--split-string') {
-            if ((flag === '-S' || flag === '--split-string') && /(?:^|\s)(?:-C|--chdir)(?:=|\s|$)/.test(rawWords[j + 1] ?? '')) {
-              return true
-            }
-            j += 1
-            continue
-          }
-          if (!flag.startsWith('-') || flag === '--' || flag === '-') {
-            break
-          }
-        }
-      }
-      if (PWSH_DIR_COMMANDS.has(name)) {
-        return true
-      }
-      if ((w.startsWith('{') || w.startsWith('(')) && isDirChangeHead(w)) {
-        return true
-      }
-      if ((w.endsWith('{') || w.endsWith('(')) && i + 1 < rawWords.length && isDirChangeHead(rawWords[i + 1] ?? '')) {
+    const { segments, cmdSubs } = subCommandSegments(stripComment(s.text))
+    for (const body of cmdSubs) {
+      if (hasDirChangeOrOpaqueWrapper(body, depth + 1)) {
         return true
       }
     }
-    const cmd = commandWords(rawWords)
-    let headIdx = 0
-    while (headIdx < cmd.length) {
-      const bare = (cmd[headIdx] ?? '').replace(/^[({@!]+/, '').toLowerCase()
-      if (bare.length === 0 || bare === 'then' || bare === 'do' || bare === 'else') {
-        headIdx += 1
-        continue
+    for (const seg of segments) {
+      const words = tokenize(seg)
+      if (words.length > 0 && inspectCommandSlice(words, depth)) {
+        return true
       }
-      break
-    }
-    const headRaw = (cmd[headIdx] ?? '').replace(/^[({@!]+/, '')
-    if (isDirChangeHead(headRaw)) {
-      return true
-    }
-    if (exeName(headRaw) === 'if' && cmd.slice(headIdx + 1).some(isDirChangeHead)) {
-      return true
-    }
-    const exe = exeName(cmd[0])
-    if (exe === 'pwsh' || exe === 'powershell') {
-      for (let i = 1; i < cmd.length; i += 1) {
-        const w = cmd[i] ?? ''
-        const lower = w.toLowerCase()
-        if (lower === '-command' || lower === '-c' || lower === '-file' || lower === '-f') {
-          break
-        }
-        if (isPwshEncodedFlag(w) || /^-(?:wd|workingdirectory)(?::|$)/i.test(w)) {
-          return true
-        }
-      }
-    }
-    const inner = innerCommand(cmd)
-    if (inner !== undefined && hasDirChangeOrOpaqueWrapper(inner, depth + 1)) {
-      return true
     }
   }
   return false
+}
+
+/** True when a redirect target is a null device or fd duplication (`&1`, `&2`, `/dev/null`, `$null`, `nul`). */
+function isNullOrFdTarget(target: string): boolean {
+  return /^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)
+}
+
+/**
+ * Extracts every unquoted `>` / `>>` redirect target from a single statement's comment-stripped
+ * text, stitching adjacent quoted/unquoted fragments of one target token (e.g. `"${p}".log`).
+ */
+function statementRedirectTargets(code: string): Array<{ target: string; hasBacktick: boolean }> {
+  const out: Array<{ target: string; hasBacktick: boolean }> = []
+  let quote: '"' | "'" | undefined
+  for (let i = 0; i < code.length; i += 1) {
+    const c = code[i] ?? ''
+    if (quote !== undefined) {
+      if (c === '\\' && quote === '"' && code[i + 1] === '"') {
+        i += 1
+        continue
+      }
+      if (c === quote) {
+        quote = undefined
+      }
+      continue
+    }
+    if (c === '"' || c === "'") {
+      quote = c
+      continue
+    }
+    if (c !== '>') {
+      continue
+    }
+    if (code[i + 1] === '>') {
+      i += 1
+    }
+    let j = i + 1
+    while (j < code.length && /\s/.test(code[j] ?? '')) {
+      j += 1
+    }
+    if (code[j] === '&' && /\d/.test(code[j + 1] ?? '')) {
+      out.push({ target: code.slice(j, j + 2), hasBacktick: false })
+      i = j + 1
+      continue
+    }
+    let target = ''
+    let hasBacktick = false
+    let tQuote: '"' | "'" | undefined
+    while (j < code.length) {
+      const ch = code[j] ?? ''
+      if (tQuote !== undefined) {
+        if (ch === '\\' && tQuote === '"' && code[j + 1] === '"') {
+          target += '"'
+          j += 2
+          continue
+        }
+        if (ch === tQuote) {
+          tQuote = undefined
+          j += 1
+          continue
+        }
+        if (tQuote === '"' && ch === '`') {
+          hasBacktick = true
+        }
+        target += ch
+        j += 1
+        continue
+      }
+      if (ch === '"' || ch === "'") {
+        tQuote = ch
+        j += 1
+        continue
+      }
+      if (/[\s|;&<>()]/.test(ch)) {
+        break
+      }
+      if (ch === '`') {
+        hasBacktick = true
+      }
+      target += ch
+      j += 1
+    }
+    if (target.length > 0) {
+      out.push({ target, hasBacktick })
+    }
+    i = j - 1
+  }
+  return out
+}
+
+const SINK_VALUE_FLAGS = new Set(['-filepath', '-literalpath', '-path'])
+const SINK_NON_PATH_VALUE_FLAGS = new Set(['-encoding', '-width', '-inputobject', '-variable', '-erroraction', '-ea', '-warningaction', '-wa', '-value'])
+const CONTENT_WRITERS = new Set(['set-content', 'add-content', 'sc', 'ac'])
+
+function isUnresolvedPathArg(target: string, cwd: string): boolean {
+  return target.length > 0 && !isNullOrFdTarget(target) && (/!\w+!|`/.test(target) || logFile(target, cwd) === undefined)
+}
+
+/**
+ * True when ANY statement in `command` (invocation or non-invocation, including inside shell
+ * wrappers and `$(...)`) redirects or writes via `tee`/`Tee-Object`/`Out-File`/`Set-Content`/
+ * `Add-Content` to a target with an unresolved variable, command substitution, or backtick/delayed
+ * expansion (`> "${p}.log"`, `> "$(echo run).log"`, `| tee "$f"`).
+ */
+function hasUnresolvedRedirect(command: string, cwd: string, depth = 0): boolean {
+  if (depth > MAX_WRAPPER_DEPTH) {
+    return true
+  }
+  for (const s of splitStatements(command)) {
+    const code = stripComment(s.text)
+    for (const { target, hasBacktick } of statementRedirectTargets(code)) {
+      if (isNullOrFdTarget(target)) {
+        continue
+      }
+      if (hasBacktick || /!\w+!/.test(target) || logFile(target, cwd) === undefined) {
+        return true
+      }
+    }
+    const { segments, cmdSubs } = subCommandSegments(code)
+    for (const body of cmdSubs) {
+      if (hasUnresolvedRedirect(body, cwd, depth + 1)) {
+        return true
+      }
+    }
+    for (const seg of segments) {
+      const raw = tokenize(seg)
+      const words = commandWords(raw)
+      const exe = exeName(words[0])
+      if (LOG_SINKS.has(exe) || CONTENT_WRITERS.has(exe)) {
+        const firstPositionalOnly = CONTENT_WRITERS.has(exe)
+        let stopFlags = false
+        let sawExplicitPath = false
+        let sawPositional = false
+        for (let i = 1; i < words.length; i += 1) {
+          const w = words[i] ?? ''
+          if (!stopFlags && w === '--') {
+            stopFlags = true
+            continue
+          }
+          if (!stopFlags && w.startsWith('-')) {
+            const lower = w.toLowerCase()
+            const colon = lower.indexOf(':')
+            const flag = colon === -1 ? lower : lower.slice(0, colon)
+            if (SINK_VALUE_FLAGS.has(flag)) {
+              sawExplicitPath = true
+              const target = colon === -1 ? (words[i + 1] ?? '') : w.slice(colon + 1)
+              if (colon === -1) {
+                i += 1
+              }
+              if (isUnresolvedPathArg(target, cwd)) {
+                return true
+              }
+            } else if (colon === -1 && SINK_NON_PATH_VALUE_FLAGS.has(flag)) {
+              i += 1
+            }
+            continue
+          }
+          if (!firstPositionalOnly || (!sawExplicitPath && !sawPositional)) {
+            if (isUnresolvedPathArg(w, cwd)) {
+              return true
+            }
+          }
+          sawPositional = true
+        }
+      }
+      // Recurse into wrapped shells (stripping any leading shell keywords/launchers first).
+      let rest = [...raw]
+      for (let steps = 0; steps < 32 && rest.length > 0; steps += 1) {
+        const head = rest[0] ?? ''
+        if (head === '&' || head === '!' || head === '@' || head === '.' || /^\w+=/.test(head) || SHELL_PREFIX_KEYWORDS.has(head.toLowerCase())) {
+          rest = rest.slice(1)
+          continue
+        }
+        const inner = innerCommand(rest)
+        if (inner !== undefined) {
+          if (hasUnresolvedRedirect(inner, cwd, depth + 1)) {
+            return true
+          }
+          break
+        }
+        const afterLauncher = exeName(head) === 'env' ? inspectEnv(rest, depth).nextWords : stripOneNonEnvLauncher(rest)
+        if (afterLauncher !== undefined) {
+          rest = afterLauncher
+          continue
+        }
+        break
+      }
+    }
+  }
+  return false
+}
+
+/**
+ * True when a logged pipeline contains any extra statement beyond the single build/test invocation
+ * (and optional `| tee`/`Tee-Object`/`Out-File` sink), including inside wrapped shells like
+ * `bash -c 'false && ctest ...; echo ...' > run.log` or `ctest ... | echo ... > run.log`.
+ */
+function hasExtraStatementsInLoggedPipeline(pipeline: string, depth = 0): boolean {
+  if (depth > MAX_WRAPPER_DEPTH) {
+    return true
+  }
+  const stmts = splitStatements(pipeline)
+  if (stmts.length === 0 || stmts.length > 2) {
+    return true
+  }
+  if (stmts.length === 2) {
+    const sink = stmts[1]!
+    if (sink.separator !== '|' || !LOG_SINKS.has(exeName(commandWords(sink.words)[0]))) {
+      return true
+    }
+  }
+  const head = stmts[0]!
+  const words = commandWords(head.words)
+  const inner = innerCommand(words)
+  if (inner !== undefined) {
+    return hasExtraStatementsInLoggedPipeline(inner, depth + 1)
+  }
+  return parseInvocations(head.text).length !== 1
+}
+
+/** Environment/path variable names referenced anywhere in a redirect target (directory prefix or basename). */
+function targetEnvVars(target: string): string[] {
+  const vars = new Set<string>()
+  for (const m of target.matchAll(/\$env:(\w+)|%(\w+)%/gi)) {
+    const name = m[1] ?? m[2] ?? ''
+    if (name.length > 0) {
+      vars.add(name)
+    }
+  }
+  if (/\$\{?PWD\}?(?!\w)/i.test(target)) {
+    vars.add('PWD')
+  }
+  if (/^~(?=[\\/]|$)/.test(target)) {
+    vars.add('HOME')
+    vars.add('USERPROFILE')
+  }
+  return [...vars]
 }
 
 /**
@@ -777,7 +1184,7 @@ function unattributableRuns(command: string, cwd: string, runs: readonly LoggedR
   if (runs.length === 0) {
     return unattributable
   }
-  if (hasDirChangeOrOpaqueWrapper(command) || unresolvedLoggedPipelines(command, cwd).length > 0) {
+  if (hasDirChangeOrOpaqueWrapper(command) || unresolvedLoggedPipelines(command, cwd).length > 0 || hasUnresolvedRedirect(command, cwd)) {
     for (let i = 0; i < runs.length; i += 1) {
       unattributable.add(i)
     }
@@ -794,7 +1201,7 @@ function unattributableRuns(command: string, cwd: string, runs: readonly LoggedR
   }
   for (const bucket of byLog) {
     const totalInvocations = bucket.indices.reduce((n, idx) => n + parseInvocations(runs[idx]!.pipeline).length, 0)
-    let fail = totalInvocations > 1
+    let fail = totalInvocations > 1 || bucket.indices.some(idx => hasExtraStatementsInLoggedPipeline(runs[idx]!.pipeline))
     if (!fail) {
       const run = runs[bucket.indices[0]!]!
       const base = run.log.split('/').pop() ?? ''
@@ -806,13 +1213,14 @@ function unattributableRuns(command: string, cwd: string, runs: readonly LoggedR
         const rawFold = fold || /\$env:|%/i.test(rawBase)
         if (countNameMentions(command, rawBase, rawFold) > countNameMentions(run.target, rawBase, rawFold)) {
           fail = true
-        } else {
-          for (const m of rawBase.matchAll(/\$env:(\w+)|%(\w+)%/gi)) {
-            const varName = m[1] ?? m[2] ?? ''
-            if (varName.length > 0 && countNameMentions(command, varName, true) > countNameMentions(run.target, varName, true)) {
-              fail = true
-              break
-            }
+        }
+      }
+      if (!fail) {
+        for (const varName of targetEnvVars(run.target)) {
+          const allowed = runs.reduce((n, r) => n + countNameMentions(r.target, varName, true), 0)
+          if (countNameMentions(command, varName, true) > allowed) {
+            fail = true
+            break
           }
         }
       }
@@ -933,7 +1341,7 @@ async function recordLoggedRuns(deps: Deps, cwd: string, command: string, runs: 
         if (ledger !== undefined && Array.isArray(ledger.runs)) {
           const isUnattributable = (r: EvidenceLedger['runs'][number]) => {
             const idx = bases.findIndex(base => r.id.startsWith(`${base}-`))
-            return idx >= 0 && r.logPath !== null && unattributable.has(idx)
+            return idx >= 0 && unattributable.has(idx) && (r.logPath !== null || r.captured?.state !== 'unknown')
           }
           if (ledger.runs.some(isUnattributable)) {
             await tx.store.set(key, {

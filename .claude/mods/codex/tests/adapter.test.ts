@@ -668,13 +668,25 @@ test('an unstarted run on an absolute log path is cleared, not frozen, when a la
   assert.deepEqual(ledgerRuns(deps).map(r => [r.logPath === null, r.captured?.state ?? null]), [[true, 'unknown'], [true, 'unknown']])
 })
 
-test('in one call, two pipelines on the same log (case-insensitively) are both unattributable and neither is frozen with the older result', async () => {
-  const { top, deps } = setup()
+test('in one call, two pipelines on the same log (same-case and case-insensitively) are both unattributable and neither is frozen with the older result', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
   const ciDeps: Deps = { ...deps, caseInsensitivePaths: true }
   writeFileSync(join(top, 'run.log'), PASSED_LOG) // an older run's pass
-  await preToolUse(bash(top, 'cmake --build build-cached --target OloEngine-Tests > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > RUN.log 2>&1'), ciDeps)
-  // On a case-insensitive filesystem, run.log and RUN.log alias one file: NEVER SPLIT marks both unknown.
-  assert.deepEqual(ledgerRuns(ciDeps).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]), [['build', true, 'unknown'], ['test', true, 'unknown']])
+  await preToolUse(
+    bash(top, 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=A.* > run.log 2>&1 ; build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=B.* > RUN.log 2>&1'),
+    ciDeps,
+  )
+  // On a case-insensitive filesystem, run.log and RUN.log alias one file: NEVER SPLIT marks both unknown (neither frozen from PASSED_LOG).
+  assert.deepEqual(ledgerRuns(ciDeps).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]), [['test', true, 'unknown'], ['test', true, 'unknown']])
+  assert.match(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), ciDeps)) ?? '', /no recorded build or test run has a known outcome/)
+
+  // Same-case core case: two ctest runs overwriting the same run.log with a pre-existing passing run.log on disk.
+  const { top: topSame, deps: depsSame } = setup({ respond: codeChanged })
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+  writeFileSync(join(topSame, 'run.log'), ctestPass)
+  await preToolUse(bash(topSame, 'ctest -C Debug -R A > run.log 2>&1 ; ctest -C Debug -R B > run.log 2>&1'), depsSame)
+  assert.deepEqual(ledgerRuns(depsSame).map(r => [r.kind, r.logPath === null, r.captured?.state ?? null]), [['test', true, 'unknown'], ['test', true, 'unknown']])
+  assert.match(denial(await preToolUse(bash(topSame, 'gh pr create --title t --body "Tests pass."'), depsSame)) ?? '', /no recorded build or test run has a known outcome/)
 })
 
 test('on a case-sensitive filesystem, run.log and RUN.log stay separate files', async () => {
@@ -1141,7 +1153,7 @@ test('shared-log attribution fails closed on non-plain control flow and non-invo
 test('NEVER SPLIT: review-2045c bypasses fail closed and distinct single-use logs stay attributable', async () => {
   const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
 
-  const assertUnattributable = async (id: string, command: string, seedPreExistingLog = false) => {
+  const assertUnattributable = async (id: string, command: string, seedPreExistingLog = true) => {
     const { top, deps } = setup({ respond: codeChanged })
     if (seedPreExistingLog) {
       writeFileSync(join(top, 'run.log'), ctestPass)
@@ -1257,6 +1269,154 @@ test('NEVER SPLIT: review-2045c bypasses fail closed and distinct single-use log
     ledgerRuns(depsPwshE).map(r => [r.kind, r.logPath, r.captured]),
     [['test', abs(topPwshE, 'a.log'), null]],
   )
+})
+
+test('NEVER SPLIT: review-2045d findings fail closed and legitimate single runs stay attributable', async () => {
+  const ctestPass = '100% tests passed, 0 tests failed out of 1\n'
+
+  const assertUnattributable = async (id: string, command: string, logName = 'run.log', seedLog = true) => {
+    const { top, deps } = setup({ respond: codeChanged })
+    if (seedLog) {
+      writeFileSync(join(top, logName), ctestPass)
+    }
+    await preToolUse({ ...bash(top, command), tool_use_id: id }, deps)
+    writeFileSync(join(top, logName), ctestPass)
+    const runs = ledgerRuns(deps)
+    assert.ok(runs.length >= 1, `${id}: expected at least one recorded run`)
+    for (const r of runs) {
+      assert.equal(r.logPath, null, `${id}: expected logPath=null for ${r.kind}`)
+      assert.equal(r.captured?.state, 'unknown', `${id}: expected unknown state for ${r.kind}`)
+      assert.match(r.captured?.detail ?? '', /own log/, `${id}: expected UNATTRIBUTABLE_SAME_LOG detail`)
+    }
+    const refused = denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps))
+    assert.match(refused ?? '', /no recorded build or test run has a known outcome/, `${id}: PR gate must refuse`)
+  }
+
+  const assertAttributable = async (id: string, command: string, expectedLogs: Array<['build' | 'test', string]>) => {
+    const { top, deps } = setup({ respond: codeChanged })
+    await preToolUse({ ...bash(top, command), tool_use_id: id }, deps)
+    assert.deepEqual(
+      ledgerRuns(deps).map(r => [r.kind, r.logPath, r.captured]),
+      expectedLogs.map(([kind, rel]) => [kind, abs(top, rel), null]),
+      `${id}: expected attributable run(s)`,
+    )
+    for (const [kind, rel] of expectedLogs) {
+      writeFileSync(join(top, rel), kind === 'build' ? '[build-lock] released (pid=1)\n' : ctestPass)
+    }
+    assert.equal(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)), undefined, `${id}: PR gate must allow`)
+  }
+
+  // Finding 2: Multi-statement wrapped shells (and non-sink piped writers) sharing one outer redirect.
+  await assertUnattributable('r2045d-2a-bash-multi', 'bash -c \'false && ctest -C Debug -R A; echo "100% tests passed, 0 tests failed out of 1"\' > run.log 2>&1')
+  await assertUnattributable('r2045d-2b-pwsh-multi', 'pwsh -Command "ctest -C Debug -R A; Write-Output \'100% tests passed, 0 tests failed out of 1\'" > run.log 2>&1')
+  await assertUnattributable('r2045d-2c-cmd-multi', 'cmd /c "ctest -C Debug -R A & echo 100% tests passed, 0 tests failed out of 1" > run.log 2>&1')
+  await assertUnattributable('r2045d-2d-pipe-echo', 'ctest -C Debug -R A | echo "100% tests passed, 0 tests failed out of 1" > run.log 2>&1')
+  // PowerShell `if ($false) { ctest ... }; Write-Output ...`: PR gate must refuse (no passing run recorded).
+  {
+    const { top, deps } = setup({ respond: codeChanged })
+    await preToolUse(
+      { ...bash(top, 'pwsh -Command "if (`$false) { ctest -C Debug -R A }; Write-Output \'100% tests passed, 0 tests failed out of 1\'" > run.log 2>&1'), tool_use_id: 'r2045d-2e-pwsh-if' },
+      deps,
+    )
+    writeFileSync(join(top, 'run.log'), ctestPass)
+    assert.notEqual(denial(await preToolUse(bash(top, 'gh pr create --title t --body "Tests pass."'), deps)), undefined)
+  }
+
+  // Finding 3: cmd.exe `^` escape and unresolved non-invocation redirects.
+  await assertUnattributable(
+    'r2045d-3a-cmd-caret',
+    'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=X.* > run.log 2>&1 ; cmd /c "echo [  PASSED  ] 1 test. > r^un.log"',
+  )
+  await assertUnattributable(
+    'r2045d-3b-unresolved-non-inv',
+    'p=run; ctest -C Debug -R A > run.log 2>&1 ; echo "100% tests passed, 0 tests failed out of 1" > "${p}.log"',
+  )
+  await assertUnattributable(
+    'r2045d-3c-unresolved-cmdsub',
+    'ctest -C Debug -R A > run.log 2>&1 ; echo "100% tests passed, 0 tests failed out of 1" > "$(echo run).log"',
+  )
+  await assertUnattributable(
+    'r2045d-3d-unresolved-param-default',
+    'ctest -C Debug -R A > run.log 2>&1 ; echo "100% tests passed, 0 tests failed out of 1" > "${p:-run}.log"',
+  )
+  await assertUnattributable(
+    'r2045d-3e-unresolved-wrapped',
+    'ctest -C Debug -R A > run.log 2>&1 ; bash -c \'echo fake > "${p}.log"\'',
+  )
+  await assertUnattributable(
+    'r2045d-3f-unresolved-tee',
+    'ctest -C Debug -R A > run.log 2>&1 ; echo fake | tee "$f"',
+  )
+  await assertUnattributable(
+    'r2045d-3g-unresolved-set-content',
+    'ctest -C Debug -R A > run.log 2>&1 ; Set-Content "$f" "100% tests passed, 0 tests failed out of 1"',
+  )
+  await assertUnattributable(
+    'r2045d-3h-unresolved-in-cmdsub',
+    'ctest -C Debug -R A > run.log 2>&1 ; echo "$(true; echo fake > "${p}.log")"',
+  )
+
+  // Finding 4: hasDirChangeOrOpaqueWrapper gaps (nested pwsh -enc, -WorkingDir, builtin/while/until/elif cd, env -iC, env -S'-Csub').
+  await assertUnattributable('r2045d-4a-then-pwsh-enc', 'ctest -C Debug -R A > run.log; if true; then pwsh -enc ZQBjAGgAbwAgAGgAaQA=; fi')
+  await assertUnattributable('r2045d-4b-try-pwsh-enc', 'ctest -C Debug -R A > run.log; try { pwsh -enc ZQBjAGgAbwAgAGgAaQA= } catch {}')
+  await assertUnattributable('r2045d-4c-pwsh-workingdir', 'pwsh -WorkingDir sub -Command "ctest --test-dir ../a > run.log"')
+  await assertUnattributable('r2045d-4d-builtin-cd', 'builtin cd sub; ctest --test-dir ../a > run.log')
+  await assertUnattributable('r2045d-4e-while-cd', 'while cd sub; do break; done; ctest --test-dir ../a > run.log')
+  await assertUnattributable('r2045d-4f-until-cd', 'until cd sub; do break; done; ctest --test-dir ../a > run.log')
+  await assertUnattributable('r2045d-4g-elif-cd', 'if false; then true; elif cd sub; then true; fi; ctest --test-dir ../a > run.log')
+  await assertUnattributable('r2045d-4h-env-ic', 'env -iC sub ctest --test-dir ../a > run.log')
+  await assertUnattributable('r2045d-4i-env-s-csub', "env -S'-Csub ctest --test-dir ../a > run.log'")
+  await assertUnattributable('r2045d-4j-cmdsub-pwsh-enc', 'ctest -C Debug -R A > run.log; echo "$(true; pwsh -enc ZQBjAGgAbwAgAGgAaQA=)"')
+
+  // Finding 5: env-var directory prefix mutated in the same call.
+  const savedTemp = process.env.OLO_TEST_DIR_VAR
+  try {
+    const { top: top5a, deps: deps5a } = setup({ respond: codeChanged })
+    process.env.OLO_TEST_DIR_VAR = top5a
+    writeFileSync(join(top5a, 'run.log'), ctestPass)
+    await preToolUse({ ...bash(top5a, '$env:OLO_TEST_DIR_VAR = \'C:\\other\'; ctest -C Debug -R A > "$env:OLO_TEST_DIR_VAR\\run.log"'), tool_use_id: 'r2045d-5a-pwsh-env' }, deps5a)
+    assert.deepEqual(ledgerRuns(deps5a).map(r => [r.logPath, r.captured?.state]), [[null, 'unknown']])
+
+    const { top: top5b, deps: deps5b } = setup({ respond: codeChanged })
+    process.env.OLO_TEST_DIR_VAR = top5b
+    writeFileSync(join(top5b, 'run.log'), ctestPass)
+    await preToolUse({ ...bash(top5b, 'set OLO_TEST_DIR_VAR=C:\\other && ctest -C Debug -R A > %OLO_TEST_DIR_VAR%\\run.log'), tool_use_id: 'r2045d-5b-cmd-set' }, deps5b)
+    assert.deepEqual(ledgerRuns(deps5b).map(r => [r.logPath, r.captured?.state]), [[null, 'unknown']])
+
+    // Negative control for Finding 5: distinct logs sharing an unmutated env-var directory prefix
+    // (including Windows backslash syntax `"$env:VAR\run.log"`) stay attributable.
+    const { top: top5c, deps: deps5c } = setup({ respond: codeChanged })
+    process.env.OLO_TEST_DIR_VAR = top5c
+    await preToolUse(
+      { ...bash(top5c, 'cmake --build build-cached --target OloEngine-Tests > "$env:OLO_TEST_DIR_VAR\\build.log" 2>&1 ; ctest -C Debug -R A > "$env:OLO_TEST_DIR_VAR\\test.log" 2>&1'), tool_use_id: 'r2045d-5c-distinct-env-prefix' },
+      deps5c,
+    )
+    assert.deepEqual(
+      ledgerRuns(deps5c).map(r => [r.kind, r.logPath, r.captured]),
+      [['build', abs(top5c, 'build.log'), null], ['test', abs(top5c, 'test.log'), null]],
+    )
+  } finally {
+    if (savedTemp === undefined) {
+      delete process.env.OLO_TEST_DIR_VAR
+    } else {
+      process.env.OLO_TEST_DIR_VAR = savedTemp
+    }
+  }
+
+  // Finding 6: GNU bash -oc / -xoc <opt> executes the inner command string (must recurse into pwsh -enc).
+  await assertUnattributable('r2045d-6a-bash-oc', "ctest -C Debug -R A > run.log ; bash -oc errexit 'pwsh -enc ZQBjAGgAbwAgAGgAaQA='")
+  await assertUnattributable('r2045d-6b-bash-xoc', "ctest -C Debug -R A > run.log ; bash -xoc errexit 'pwsh -enc ZQBjAGgAbwAgAGgAaQA='")
+
+  // Finding 7: Legitimate single-run commands must NOT false-fail-closed.
+  await assertAttributable('r2045d-7a-ctest-r-env', 'ctest -R env -C Debug > run.log 2>&1', [['test', 'run.log']])
+  await assertAttributable('r2045d-7b-ctest-dir-env', 'ctest --test-dir build/env -C Debug > run.log 2>&1', [['test', 'run.log']])
+  await assertAttributable('r2045d-7c-powershell-bare', 'powershell -NoProfile ctest -E Flaky -C Debug > a.log 2>&1', [['test', 'a.log']])
+  await assertAttributable('r2045d-7d-pwsh-com-abbrev', 'pwsh -NoProfile -Com ctest -E Flaky -C Debug > a.log 2>&1', [['test', 'a.log']])
+  await assertAttributable('r2045d-7e-quoted-gt-var', 'ctest -C Debug -R "a > $b" > run.log 2>&1', [['test', 'run.log']])
+  await assertAttributable('r2045d-7f-pwsh-null', 'ctest -C Debug -R A > run.log 2>$null', [['test', 'run.log']])
+  await assertAttributable('r2045d-7g-build-lock-wrapped', 'pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command "cmake --build build-cached --target OloEngine-Tests" > build.log 2>&1', [['build', 'build.log']])
+  await assertAttributable('r2045d-7h-build-lock-tee', 'pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command "cmake --build build-cached --target OloEngine-Tests" 2>&1 | tee build.log', [['build', 'build.log']])
+  await assertAttributable('r2045d-7i-bash-single-wrapped', "bash -c 'ctest -C Debug -R A' > a.log 2>&1", [['test', 'a.log']])
 })
 
 test('a failed ledger write for mixed runs leaves no attributable entries behind', async () => {
