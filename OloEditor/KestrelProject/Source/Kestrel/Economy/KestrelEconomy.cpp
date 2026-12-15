@@ -1834,18 +1834,15 @@ namespace Kestrel::Economy
 
     i32 PriceUtilityDelta(Ledger::Money effectivePrice, Ledger::Money referencePrice, i64 elasticityBp) noexcept
     {
-        const i64 ref = std::max<i64>(1, referencePrice);
         const u64 e = static_cast<u64>(std::clamp<i64>(elasticityBp, 0, 1'000'000));
-        if (effectivePrice == ref || e == 0)
+        if (effectivePrice == referencePrice || e == 0)
             return 0;
 
-        const bool discount = effectivePrice < ref;
-        const u64 uRef = static_cast<u64>(ref);
+        const bool discount = effectivePrice < referencePrice;
+        const u64 uRef = static_cast<u64>(std::max<i64>(1, referencePrice));
         const u64 absDiff = discount
-                                ? (effectivePrice >= 0
-                                       ? uRef - static_cast<u64>(effectivePrice)
-                                       : uRef + static_cast<u64>(-(effectivePrice + 1)) + 1ull)
-                                : (static_cast<u64>(effectivePrice) - uRef);
+                                ? (static_cast<u64>(referencePrice) - static_cast<u64>(effectivePrice))
+                                : (static_cast<u64>(effectivePrice) - static_cast<u64>(referencePrice));
 
         constexpr u64 kMaxMagnitude = 200;
         const u64 q = absDiff / uRef;

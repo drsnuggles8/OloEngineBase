@@ -47,6 +47,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <string>
 #include <string_view>
@@ -3050,6 +3051,169 @@ namespace Kestrel::Tests
         EXPECT_GT(atDefault.SeasonPassesSold, 0u);
         EXPECT_LT(atHighPrice.SeasonPassesSold, atDefault.SeasonPassesSold)
             << "Missing ReferencePrice on season PassProduct must fall back to DefaultPrice so raising the player price reduces season-pass sales";
+    }
+
+    TEST_F(KestrelEconomy, ZeroReferencePriceIsNeutralAtZeroAndPenalizesPositivePrices)
+    {
+        // Direct contract checks: equal prices always return zero, even at zero or negative
+        // reference prices; positive prices above a zero reference apply a negative utility delta;
+        // positive reference calculations remain unchanged.
+        EXPECT_EQ(E::PriceUtilityDelta(0, 0, 1'600), 0);
+        EXPECT_EQ(E::PriceUtilityDelta(0, 0, 100'000), 0);
+        EXPECT_EQ(E::PriceUtilityDelta(1, 0, 1'600), -16);
+        EXPECT_EQ(E::PriceUtilityDelta(500, 0, 1'600), -200);
+        EXPECT_EQ(E::PriceUtilityDelta(-1, -1, 1'600), 0);
+        EXPECT_EQ(E::PriceUtilityDelta(0, -5, 1'600), -80);
+        EXPECT_EQ(E::PriceUtilityDelta(std::numeric_limits<i64>::min(), std::numeric_limits<i64>::min(), 1'600), 0);
+        EXPECT_EQ(E::PriceUtilityDelta(std::numeric_limits<i64>::min(), std::numeric_limits<i64>::max(), 1'600), 32);
+        EXPECT_EQ(E::PriceUtilityDelta(std::numeric_limits<i64>::max(), std::numeric_limits<i64>::min(), 1'600), -200);
+        EXPECT_EQ(E::PriceUtilityDelta(0, 500, 1'600), 16);
+        EXPECT_EQ(E::PriceUtilityDelta(500, 500, 1'600), 0);
+        EXPECT_EQ(E::PriceUtilityDelta(250, 500, 1'600), 8);
+        EXPECT_EQ(E::PriceUtilityDelta(1'000, 500, 1'600), -16);
+        EXPECT_EQ(E::PriceUtilityDelta(100, 500, 0), 0);
+
+        // Integration check: an alternate schema omitting ReferencePrice with free-by-default
+        // passes (DefaultPrice == 0) must produce identical baseline demand at ElasticityBasisPoints
+        // 1600 vs 1 (neutral baseline, delta 0), and raising prices above 0 must reduce both day
+        // demand and season-pass sales.
+        TArray<ContentTypeSchema> schemas = Content::MakeSchemas();
+        bool removedRefField = false;
+        for (ContentTypeSchema& schema : schemas)
+        {
+            if (schema.Type.ToView() != Content::kPassProduct)
+                continue;
+            for (i32 i = 0; i < schema.Fields.Num(); ++i)
+            {
+                if (schema.Fields[i].Name.ToView() == "ReferencePrice")
+                {
+                    schema.Fields.RemoveAt(i, 1, EAllowShrinking::No);
+                    removedRefField = true;
+                    break;
+                }
+            }
+        }
+        ASSERT_TRUE(removedRefField);
+
+        auto buildFreePassContent = [&](i64 elasticityBp, Ref<GameContentState>& outState)
+        {
+            std::vector<ContentSource> sources;
+            const std::filesystem::path contentDir = ProjectDirectory() / "Assets" / "Content";
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(contentDir))
+            {
+                if (!entry.is_regular_file() || entry.path().extension() != ".olocontent")
+                    continue;
+                const auto text = ReadTextFile(entry.path());
+                ASSERT_TRUE(text.has_value()) << entry.path().string();
+                std::string body = *text;
+                if (entry.path().filename() == "Economy.olocontent")
+                {
+                    YAML::Node doc = YAML::Load(body);
+                    for (YAML::Node def : doc["Definitions"])
+                    {
+                        const std::string type = def["Type"].as<std::string>();
+                        if (type == "PassProduct")
+                        {
+                            def.remove("ReferencePrice");
+                            def["DefaultPrice"] = 0;
+                            def["ElasticityBasisPoints"] = elasticityBp;
+                        }
+                        else if (type == "EconomyModel")
+                        {
+                            def["DailyNoisePoints"] = 0;
+                            def["BaseDailyCandidates"] = 400;
+                            def["SeasonPassCandidates"] = 100;
+                            def["NoVisitUtility"] = 18;
+                            def["BaseVisitUtility"] = 18;
+                            def["MatchedTerrainUtility"] = 0;
+                            def["CapacityUtilityMax"] = 0;
+                            def["WeekdayDemandBp"] = 10000;
+                            def["FridayDemandBp"] = 10000;
+                            def["SaturdayDemandBp"] = 10000;
+                            def["SundayDemandBp"] = 10000;
+                            def["EarlySeasonDemandBp"] = 10000;
+                            def["PeakSeasonDemandBp"] = 10000;
+                            def["SpringSeasonDemandBp"] = 10000;
+                        }
+                    }
+                    body = YAML::Dump(doc);
+                }
+                sources.push_back(ContentSource{
+                    FString(std::filesystem::relative(entry.path(), ProjectDirectory()).generic_string()),
+                    FString(body),
+                });
+            }
+
+            const auto built = ContentDatabase::Build(
+                Content::kScheme,
+                std::span<const ContentTypeSchema>(schemas.GetData(), static_cast<sizet>(schemas.Num())),
+                sources);
+            ASSERT_TRUE(built.Succeeded()) << (built.Errors.IsEmpty() ? std::string("unknown error") : built.Errors[0].Format());
+            const ContentDefinition* dayDef = built.Database->Find("kestrel.pass.day_pass");
+            const ContentDefinition* seasonDef = built.Database->Find("kestrel.pass.season_pass");
+            ASSERT_NE(dayDef, nullptr);
+            ASSERT_NE(seasonDef, nullptr);
+            ASSERT_FALSE(dayDef->GetInteger("ReferencePrice").has_value());
+            ASSERT_FALSE(seasonDef->GetInteger("ReferencePrice").has_value());
+            ASSERT_EQ(dayDef->GetInteger("DefaultPrice").value_or(-1), 0);
+            ASSERT_EQ(seasonDef->GetInteger("DefaultPrice").value_or(-1), 0);
+
+            outState = Ref<GameContentState>::Create();
+            outState->Database = built.Database;
+            outState->SourceCount = static_cast<u32>(sources.size());
+            outState->Revision = 1;
+        };
+
+        Ref<GameContentState> neutralElasticityContent;
+        Ref<GameContentState> elasticContent;
+        ASSERT_NO_FATAL_FAILURE(buildFreePassContent(1, neutralElasticityContent));
+        ASSERT_NO_FATAL_FAILURE(buildFreePassContent(1600, elasticContent));
+
+        struct Outcome
+        {
+            u64 DayDemandTravelers = 0;
+            u64 SeasonPassesSold = 0;
+        };
+
+        auto runDay = [&](const Ref<GameContentState>& contentState, Ledger::Money dayPrice, Ledger::Money seasonPrice, Outcome& out)
+        {
+            auto world = Scene::Create();
+            world->SetRenderingEnabled(false);
+            StartEconomyWorld(*world, { .StartYear = 1958, .StartMonth = 12, .StartDay = 15, .Seed = 1760 });
+            BuildThreeTierResort(*world);
+            world->GetGameState().Content = contentState;
+
+            Apply(*world, E::kSetPassPriceCommand, E::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), dayPrice });
+            Apply(*world, E::kSetPassPriceCommand, E::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.season_pass"), seasonPrice });
+
+            const u64 dayStart = Clock::Now(*world) - Clock::Now(*world) % kSecondsPerDay;
+            RunUntil(*world, dayStart + 18 * kHour);
+
+            const auto* economy = E::Find(*world);
+            const auto* guests = G::Find(*world);
+            ASSERT_NE(economy, nullptr);
+            ASSERT_NE(guests, nullptr);
+            out.DayDemandTravelers = (economy->VisitingToday - economy->SeasonPassVisitorsToday) + guests->DeclinedToday;
+            out.SeasonPassesSold = economy->ActiveSeasonPassHolders;
+        };
+
+        Outcome neutralBaseline;
+        Outcome elasticBaseline;
+        Outcome elasticPaid;
+        ASSERT_NO_FATAL_FAILURE(runDay(neutralElasticityContent, 0, 0, neutralBaseline));
+        ASSERT_NO_FATAL_FAILURE(runDay(elasticContent, 0, 0, elasticBaseline));
+        ASSERT_NO_FATAL_FAILURE(runDay(elasticContent, 1, 1, elasticPaid));
+
+        EXPECT_GT(neutralBaseline.DayDemandTravelers, 0u);
+        EXPECT_GT(neutralBaseline.SeasonPassesSold, 0u);
+        EXPECT_EQ(elasticBaseline.DayDemandTravelers, neutralBaseline.DayDemandTravelers)
+            << "A free-by-default pass at price 0 must be neutral (delta 0), not discounted off a clamped denominator";
+        EXPECT_EQ(elasticBaseline.SeasonPassesSold, neutralBaseline.SeasonPassesSold)
+            << "A free-by-default season pass at price 0 must be neutral (delta 0), not discounted off a clamped denominator";
+        EXPECT_LT(elasticPaid.DayDemandTravelers, elasticBaseline.DayDemandTravelers)
+            << "Charging above a zero reference price must apply a negative price utility delta to day demand";
+        EXPECT_LT(elasticPaid.SeasonPassesSold, elasticBaseline.SeasonPassesSold)
+            << "Charging above a zero reference price must apply a negative price utility delta to season-pass sales";
     }
 
     TEST_F(KestrelEconomy, NonPassCashRecoverySyncsPublishedDistressMonthsAndPreventsRestructuringSnapback)
