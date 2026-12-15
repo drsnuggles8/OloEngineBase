@@ -129,17 +129,18 @@ light suite — which is why it sets the working directory rather than leaving i
 to chance. It is also the "~2 s" process startup quoted in the next section.
 `olo_tests_run` (issue #1130) runs its child from `OloEditor/` for the same reason.
 
-### How ctest slices the binary (three passes, one process each)
+### How ctest slices the binary
 
 Measured on the self-hosted Linux runners (ASan, 2026-09-12): 8,109 cases, 111 min
 of summed case time, and **7,785 cases under one second** — 83 of those minutes
 was the engine's per-process start-up (0.64 s a launch), paid once per case
-because every case used to be its own ctest entry. So the registration is now
-three disjoint passes over the one binary, each a gtest filter:
+because every case used to be its own ctest entry. Four disjoint filters now
+divide the binary between per-case and per-suite registration.
 
 | pass | cases | one process per | why |
 |---|---|---|---|
 | `OLO_MESH_CACHE_TESTS` (`gtest_discover_tests`) | a handful | case | share the on-disk mesh cache; serialised with `RESOURCE_LOCK`, weighted `PROCESSORS 2` |
+| `OLO_SANDBOX_REGISTRY_TESTS` (`gtest_discover_tests`) | acceptance and lifecycle | case | share the Sandbox asset registry and take the `olo_sandbox_registry` lock |
 | `OLO_HEAVY_TESTS` (`gtest_discover_tests`) | ~560 | case | memory-heavy or long (visual evidence, GPU contracts, path tracer, fluids, benchmarks); `PROCESSORS 2` so `--parallel 4` never runs four of them, `COST 100` so they start first |
 | everything else (`cmake/OloSuiteDiscovery.cmake`) | ~7,600 | **suite** (`Suite.*`, sharded past 40 cases into `Suite.*[i/n]`) | their whole cost was start-up |
 
@@ -148,6 +149,13 @@ test needs nothing. The CI `--exclude-regex` lists are `^Suite\.` shaped and mat
 both a per-case entry (`Suite.Case`) and a suite entry (`Suite.*`).
 
 ### The discovery run must not pass stderr to MSBuild
+
+With the Visual Studio generator, keep the three `gtest_discover_tests` calls on
+`PRE_TEST`. CTest then lists the per-case tests outside MSBuild. The default
+`POST_BUILD` mode forwards stderr from each listing to MSBuild, which failed the
+[Windows video build](https://github.com/drsnuggles8/OloEngineBase/actions/runs/49227297562/job/151442650990)
+with MSB3077 even though the command returned zero (#2046). Ninja still discovers
+these cases at build time for the CI jobs that package the generated test lists.
 
 `OloSuiteDiscovery.cmake` captures the listing run's stderr and re-prints each line as
 `-- OloSuiteDiscovery: test binary stderr: <line>`. Under the Visual Studio generator the

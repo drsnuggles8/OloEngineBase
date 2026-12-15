@@ -2414,14 +2414,17 @@ if(OLO_WITH_VULKAN)
 	set_tests_properties(OloEngine-Tests_VulkanSceneHeavy PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600)
 endif()
 
-# Three discovery passes over one binary, each a disjoint slice by gtest filter
-# (positive patterns, then `-` negatives): the mesh-cache offenders (serialised,
-# and they load a full model so they weigh double too) and the heavy set
-# (weighted and scheduled first) are registered PER CASE by gtest_discover_tests;
-# everything else -- the light majority whose whole cost is process start-up --
-# is registered PER SUITE by cmake/OloSuiteDiscovery.cmake, one process per
-# suite (sharded past 40 cases). Every case lands in exactly one pass; the
-# script's own filter is the negation of the other two.
+# gtest_discover_tests forwards the binary's stderr. MSBuild treats Tracy's
+# intermittent "ERROR: SymInitialize FAILED" as a failed post-build command
+# even when the listing exits 0 (#2046). Let CTest discover the three per-case
+# sets on Visual Studio. OloSuiteDiscovery captures stderr itself, so the
+# remaining light suites can still be discovered at link time.
+if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT DEFINED CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE)
+	set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+endif()
+
+# The mesh-cache, Sandbox registry and heavy filters are disjoint. The suite
+# pass below excludes all three so every case lands in exactly one pass.
 gtest_discover_tests(OloEngine-Tests
 	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor
 	DISCOVERY_TIMEOUT 120
