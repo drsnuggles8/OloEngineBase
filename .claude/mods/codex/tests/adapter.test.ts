@@ -385,6 +385,21 @@ test('RecordStore compacts past 32 committed records without competing writers, 
   assert.deepEqual(reread.k39, { n: 39, items: [{ id: 'a39', v: 39 }] })
 })
 
+test('RecordStore read() and keys() keep a __proto__ key as an own property', async () => {
+  const { base } = setup()
+  const dir = join(base, 'state', 'm')
+  const store = new RecordStore(dir)
+  await store.set('__proto__', { runs: [1] })
+  await store.set('other', 2)
+  const reread = new RecordStore(dir)
+  const all = reread.read()
+  assert.ok(Object.hasOwn(all, '__proto__'))
+  assert.deepEqual(Object.getOwnPropertyDescriptor(all, '__proto__')?.value, { runs: [1] })
+  assert.equal(Object.getPrototypeOf(all), Object.prototype)
+  assert.deepEqual((await reread.keys()).sort(), ['__proto__', 'other'])
+  assert.deepEqual(await reread.get('__proto__'), { runs: [1] })
+})
+
 test('RecordStore compaction keeps old tombstones while a source file still holds the superseded live entry, then retires them once gone', async () => {
   const { base } = setup()
   const dir = join(base, 'state', 'm')

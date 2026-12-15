@@ -404,14 +404,15 @@ export class RecordStore {
       }
       group.push(entry)
     }
-    const out: Record<string, unknown> = {}
+    // Object.fromEntries defines own properties: `out[key] = value` would turn a `__proto__` key into the prototype.
+    const out: [string, unknown][] = []
     for (const [key, group] of byKey) {
       const value = valueFromEntries(group)
       if (value !== undefined) {
-        out[key] = value
+        out.push([key, value])
       }
     }
-    return out
+    return Object.fromEntries(out)
   }
 
   async keys(): Promise<string[]> {
