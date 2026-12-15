@@ -1244,6 +1244,10 @@ class GpuClaimViewTest(unittest.TestCase):
         v = self.view({"holder": self.holder(kind="correctness"), "queue": []}, handled={f"gpu:{grant}"}, kind="timing")
         self.assertIsNone(v["gpu_grant"])
         self.assertIn("holds the box as correctness", v["gpu_problem"])
+        # Its round ran: fixing `holds:` would leave the cells owed with no new grant to start them.
+        self.assertNotIn("fix `holds:`", v["gpu_problem"])
+        unhandled = self.view({"holder": self.holder(kind="correctness"), "queue": []}, kind="timing")
+        self.assertIn("or fix `holds:`", unhandled["gpu_problem"])
 
     def test_a_claim_of_another_kind_than_the_hold_is_reported(self):
         # Codex on #2050's fix: a correctness claim someone queued for a timing hold would run the

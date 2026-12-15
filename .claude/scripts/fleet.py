@@ -3142,9 +3142,11 @@ def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: date
     if kind and holder.get("kind") != kind and not is_reserved(holder):
         # Before the handled pass-through: a renewal as another kind keeps a handled grant's time,
         # and would otherwise wait unreported.
+        # A handled grant's round already ran: only a new grant starts another, so `holds:` alone is no fix.
+        fix = "" if f"gpu:{grant}" in handled else ", or fix `holds:`"
         return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` holds the box as {holder.get('kind')}, but "
                                        f"STATE.md holds for a {kind} run: its cells do not run under it. Release it "
-                                       f"(`fleet.py gpu release {holder['slug']}`) and claim as {kind}, or fix `holds:`"}
+                                       f"(`fleet.py gpu release {holder['slug']}`) and claim as {kind}{fix}"}
     if f"gpu:{grant}" in handled:
         return {**view, "gpu_grant": grant}
     if is_reserved(holder):
