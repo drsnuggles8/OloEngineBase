@@ -29,10 +29,10 @@ import {
   parseInvocations,
   prStatement,
   type RedirectSpan,
-  redirectTarget,
   redirectTargetSpan,
   redirectTargetSpans,
   sameLogPath,
+  visualFrom,
 } from '../olo-evidence/hooks/ledger.ts'
 import {
   commandWords,
@@ -301,7 +301,8 @@ function prApproved(command: string): boolean {
 
 /** True when the pipeline diverts both stdout and stderr away from the shell response (not stderr-only or tee). */
 export function divertsOutput(pipeline: string): boolean {
-  const code = stripComment(pipeline)
+  // A quoted argument can describe a redirect without redirecting anything.
+  const code = stripComment(pipeline).replace(/"[^"]*"|'[^']*'/g, 'quoted')
   if (/\|\s*(?:tee|Tee-Object)\b/i.test(code)) {
     return false
   }
@@ -331,6 +332,25 @@ export function divertsOutput(pipeline: string): boolean {
   return false
 }
 
+/** Only one statement may supply the response, including inside shell wrappers. */
+function ownsResponse(command: string, run?: string, depth = 0): boolean {
+  if (depth > MAX_WRAPPER_DEPTH) {
+    return false
+  }
+  const statements = splitStatements(command).filter(s => s.words.length > 0)
+  // A second pipeline stage can replace the output or add its own stderr.
+  if (statements.some(s => s.separator === '|')) {
+    return false
+  }
+  const visible = statements.filter(s => !divertsOutput(s.text))
+  if (visible.length !== 1 || (run !== undefined && visible[0]?.text !== run)) {
+    return false
+  }
+  const statement = visible[0]!
+  const inner = innerCommand(commandWords(statement.words))
+  return inner === undefined ? parseInvocations(statement.text).length === 1 : ownsResponse(inner, undefined, depth + 1)
+}
+
 /**
  * The command's pipelines that start a build or test run and send its output to a log file. The
  * log is resolved here, once, and the recorded text names it absolutely: a later call from another
@@ -353,8 +373,8 @@ function withTarget(pipeline: string, span: RedirectSpan, log: string): string {
 /** Build or test pipelines with a redirect whose file this hook cannot resolve (an unseen shell variable). */
 export function unresolvedLoggedPipelines(command: string, cwd: string): string[] {
   return pipelines(command).filter(p => {
-    const target = parseInvocations(p).length > 0 ? redirectTarget(p) : null
-    return target !== null && logFile(target, cwd) === undefined
+    const span = parseInvocations(p).length > 0 ? redirectTargetSpan(p) : null
+    return span !== null && logFile(span.target, cwd) === undefined
   })
 }
 
@@ -1491,7 +1511,16 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
       set: async (k, v) => $.store.set(k, k === key ? { ...(v as EvidenceLedger), runs: (v as EvidenceLedger).runs.map(run => hidden.get(run.id) ?? run) } : v),
     },
   }
-  return { refusal: await beforeCall(view as never, command, scope, { identity }) }
+  const refusal = await beforeCall(view as never, command, scope, { identity })
+  if (refusal === undefined && !prApproved(command)) {
+    // A replacement writer freezes the old outcome before it can touch the file. Reopen
+    // the store after judging the logs: the gate's own RecordStore caches its first read.
+    const current = await storeFor(deps, 'olo-evidence').get(key)
+    if (JSON.stringify(current) !== JSON.stringify(original)) {
+      return { refusal: 'olo-evidence refused this: the record changed while reading the logs. Retry the PR command.' }
+    }
+  }
+  return { refusal }
 }
 
 // Include every file the pipeline writes, even when only the last one supplies its result.
@@ -1722,7 +1751,7 @@ async function recordLoggedRuns(
             ([base, p]) => !ownPending.has(base) && p.done !== true && now - p.at < QUEUED_WINDOW_MS && same(p.log, run.log) && unchanged(p, logState),
           )
           const id = bases[i] ?? toolUseId
-          await afterCall(tx as never, { tool: 'Bash', command: run.pipeline, toolUseId: id }, { text: '', isError: true }, { propagateErrors: true, identity: lookup })
+          await afterCall(tx as never, { tool: 'Bash', command: run.pipeline, toolUseId: id, logPath: run.log }, { text: '', isError: true }, { propagateErrors: true, identity: lookup })
           const forcedOutcome = shared ? SHARED_LOG : snapshots[i]?.unreadableAppend === true ? UNATTRIBUTABLE_APPEND : undefined
           if (forcedOutcome !== undefined) {
             const next = (await tx.store.get(key)) as EvidenceLedger | undefined
@@ -2080,6 +2109,17 @@ export function mcpFailed(response: unknown): boolean {
   return flags.isError === true || flags.is_error === true
 }
 
+/** Use the same checkout and branch checks for PostToolUse as for pre-recorded runs. */
+async function recordEvidence(deps: Deps, cwd: string, work: ($: Engine, identity: Extract<LedgerKeyLookup, { kind: 'ok' }>) => Promise<void>): Promise<void> {
+  const identity = await lookupLedgerKey(deps, cwd)
+  if (identity.kind === 'error') {
+    throw new Error(identity.why)
+  }
+  if (identity.kind === 'ok') {
+    await withMod(deps, 'olo-evidence', cwd, $ => work($, identity), { eager: true })
+  }
+}
+
 export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOutput | undefined> {
   const tool = input.tool_name ?? ''
   const isMcp = tool.startsWith('mcp__')
@@ -2114,15 +2154,11 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
       }),
     )
   }
-  if (isMcp) {
+  if (isMcp && !mcpFailed(input.tool_response) && visualFrom(tool, {}) !== null) {
     // An olo_* MCP capture or check is a visual record when its result is not an error.
     await attempt('olo-evidence recording', () =>
-      withMod(
-        deps,
-        'olo-evidence',
-        cwdOf(input),
-        $ => afterCall($ as never, { tool, command: '', toolUseId }, { text, isError: mcpFailed(input.tool_response) }, { propagateErrors: true }),
-        { eager: true },
+      recordEvidence(deps, cwdOf(input), ($, identity) =>
+        afterCall($ as never, { tool, command: '', toolUseId }, { text, isError: false }, { propagateErrors: true, identity }),
       ),
     )
   } else if (tool === 'Bash') {
@@ -2133,27 +2169,15 @@ export async function postToolUse(input: HookInput, deps: Deps): Promise<HookOut
     const runs = unloggedRuns(command, cwdOf(input))
     if (runs.length > 0) {
       await attempt('olo-evidence recording', () =>
-        withMod(
-          deps,
-          'olo-evidence',
-          cwdOf(input),
-          async $ => {
-            // One output cannot be split between several runs (separate pipelines, or several in one,
-            // such as a build-lock wrapper's build and test): a failure in one would mark them all,
-            // and a run the shell skipped would take the other's pass. Each then stays unknown and
-            // the PR gate asks for it to be re-run (or logged); a lone run keeps the whole output.
-            // Count every run whose output reaches the response: unlogged runs, tee pipelines, and
-            // redirects that leave stdout or stderr on the console (such as `2>err.log`).
-            const reaching = pipelines(command)
-              .filter(p => parseInvocations(p).length > 0 && (runs.includes(p) || !divertsOutput(p)))
-              .reduce((n, p) => n + parseInvocations(p).length, 0)
-            const own = reaching === 1 ? text : ''
-            for (const [i, pipeline] of runs.entries()) {
-              await afterCall($ as never, { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}` }, { text: own, isError: true }, { propagateErrors: true })
-            }
-          },
-          { eager: true },
-        ),
+        recordEvidence(deps, cwdOf(input), async ($, identity) => {
+          const own = runs.length === 1 && parseInvocations(runs[0]!).length === 1 && ownsResponse(command, runs[0]) ? text : ''
+          for (const [i, pipeline] of runs.entries()) {
+            // Preserve a raw, unresolved redirect for the next overwrite check.
+            const logPath = redirectTargetSpan(pipeline)?.target
+            const call = { tool: 'Bash', command: pipeline, toolUseId: `${toolUseId}-${i}`, logPath }
+            await afterCall($ as never, call, { text: own, isError: true }, { propagateErrors: true, identity })
+          }
+        }),
       )
     }
     await attempt('olo-read-gates read record', () => recordGuideReads(input, deps, command))

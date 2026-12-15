@@ -75,7 +75,7 @@ export function parseInvocations(command: string): Invocation[] {
   return out
 }
 
-export type RedirectSpan = { target: string; start: number; end: number; quoted: boolean; append: boolean }
+export type RedirectSpan = { target: string; start: number; end: number; quoted: boolean; append: boolean; tee: boolean }
 
 /**
  * Compares two log paths using the filesystem's case rules: case-insensitive for Windows drive
@@ -93,14 +93,14 @@ export function sameLogPath(a: string, b: string, caseInsensitive?: boolean): bo
 export function redirectTargetSpans(command: string): RedirectSpan[] {
   const code = stripComment(command)
   const found: RedirectSpan[] = []
-  const add = (m: RegExpMatchArray, offset: number, append: boolean) => {
+  const add = (m: RegExpMatchArray, offset: number, append: boolean, tee = false) => {
     const target = m[2] ?? m[3] ?? m[4] ?? ''
     if (target.length === 0 || /^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)) {
       return
     }
     const quoted = m[2] !== undefined || m[3] !== undefined
     const end = offset + (m.index ?? 0) + m[0].length - (quoted ? 1 : 0)
-    found.push({ target, start: end - target.length, end, quoted, append })
+    found.push({ target, start: end - target.length, end, quoted, append, tee })
   }
   // The operator may immediately follow an argument ending in a digit (-j4>log).
   for (const m of code.matchAll(/((?:(?<!&)&|(?<![&>*])(?:\*|[12])?)>>?)\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)) {
@@ -109,35 +109,40 @@ export function redirectTargetSpans(command: string): RedirectSpan[] {
   // PowerShell switches may follow the path. An fd duplication (2>&1) stays in this stage.
   for (const m of code.matchAll(/(\|\s*(?:Tee-Object|Out-File)(?:\s+-(?:Append|Force|NoClobber|NoNewline|(?:Width|Encoding)(?:\s+|:\s*)\S+))*\s+(?:-(?:FilePath|LiteralPath)(?:\s+|:\s*))?)(?:"([^"]+)"|'([^']+)'|((?!-Variable\b)[^\s"'|;&<>]+))/gi)) {
     const rest = code.slice((m.index ?? 0) + m[0].length).split(/[|;\r\n]|(?<!>)&/, 1)[0] ?? ''
-    add(m, 0, /\s-Append(?=\s|["']|$)/i.test(m[1]! + rest))
+    add(m, 0, /\s-Append(?=\s|["']|$)/i.test(m[1]! + rest), /^\|\s*Tee-Object/i.test(m[1]!))
   }
   // GNU tee writes every file operand. Stop at the next operator or the wrapper's closing quote.
   for (const tee of code.matchAll(/\|\s*tee(?=\s)/gi)) {
     const offset = (tee.index ?? 0) + tee[0].length
     const files: RegExpMatchArray[] = []
     let append = false
+    let options = true
     for (const m of code.slice(offset).matchAll(/([ \t]+)(?:"([^"]+)"|'([^']+)'|((?!\d*>)[^\s"'|;&<>]+))/gy)) {
-      if (m[4] === '-a' || m[4] === '--append') {
-        append = true
-      } else if (!m[4]?.startsWith('-')) {
+      const word = m[2] ?? m[3] ?? m[4] ?? ''
+      if (options && word === '--') {
+        options = false
+      } else if (options && word.startsWith('-')) {
+        append ||= word === '--append' || (/^-[aip]+$/.test(word) && word.includes('a'))
+      } else {
         files.push(m)
       }
     }
     for (const file of files) {
-      add(file, offset, append)
+      add(file, offset, append, true)
     }
   }
   return found.sort((a, b) => a.start - b.start)
 }
 
-/** The last file redirect or tee target is the one judged for this run. */
+/** Codex tracks the last target and withholds attribution for downstream redirects. */
 export function redirectTargetSpan(command: string): RedirectSpan | null {
   return redirectTargetSpans(command).at(-1) ?? null
 }
 
-/** Where a command sends its output: the last file redirect or tee target. */
+/** Claude Code keeps the complete tee output even when a downstream filter writes a preview. */
 export function redirectTarget(command: string): string | null {
-  return redirectTargetSpan(command)?.target ?? null
+  const spans = redirectTargetSpans(command)
+  return (spans.find(span => span.tee) ?? spans.at(-1))?.target ?? null
 }
 
 /** A backgrounded shell command's output file, from the tool's own reply. */

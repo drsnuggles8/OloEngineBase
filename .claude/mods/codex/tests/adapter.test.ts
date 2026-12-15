@@ -385,6 +385,17 @@ test('RecordStore compacts past 32 committed records without competing writers, 
   assert.deepEqual(reread.k39, { n: 39, items: [{ id: 'a39', v: 39 }] })
 })
 
+test('RecordStore keeps repeated IDs separate from literal occurrence suffixes', async () => {
+  const { base } = setup()
+  const dir = join(base, 'records')
+  const runs = ['a', 'a', 'a#1', 'a#1', 'a#1#1', 'b', 'a'].map((id, i) => ({ id, i }))
+  await new RecordStore(dir).set('runs', runs)
+  assert.deepEqual(await new RecordStore(dir).get('runs'), runs)
+  const kept = runs.filter(r => r.i !== 6 && r.i !== 2 && r.i !== 3)
+  await new RecordStore(dir).set('runs', kept)
+  assert.deepEqual(await new RecordStore(dir).get('runs'), kept)
+})
+
 test('RecordStore read() and keys() keep a __proto__ key as an own property', async () => {
   const { base } = setup()
   const dir = join(base, 'state', 'm')
@@ -733,6 +744,9 @@ test('a run whose log path cannot be resolved still freezes the runs recorded on
   // Recorded after it ran (a short run), against the raw `$LOG`.
   await postToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=A.* > $LOG'), hook_event_name: 'PostToolUse', tool_response: '' }, deps)
   assert.equal(ledgerRuns(deps)[0]?.logPath, '$LOG')
+  const preview = bash(top, 'ctest | tee full.log | head > $PREVIEW', { hook_event_name: 'PostToolUse', tool_response: '', tool_use_id: 'p' })
+  await postToolUse(preview, deps)
+  assert.equal(ledgerRuns(deps).at(-1)?.logPath, '$PREVIEW')
   await preToolUse({ ...bash(top, 'OloEngine-Tests.exe --gtest_filter=B.* > $LOG'), tool_use_id: 'b' }, deps)
   assert.equal(ledgerRuns(deps)[0]?.logPath, null)
 })
@@ -906,6 +920,74 @@ const prCheck = 'gh pr create --title t --body "Tests pass."'
 const greenCtest = '100% tests passed, 0 tests failed out of 1\n'
 const redCtest = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n  1 - ScopeA (Failed)\n'
 const gitTimeout = { exitCode: 124, stdout: '', stderr: 'timeout' }
+
+test('the gate rechecks a log frozen after its ledger snapshot', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  const first = bash(top, 'ctest -R A > run.log')
+  assert.equal(denial(await preToolUse(first, deps)), undefined)
+  writeFileSync(join(top, 'run.log'), redCtest)
+  await postToolUse({ ...first, hook_event_name: 'PostToolUse', tool_response: '' }, deps)
+  let replaced = false
+  const racing = { ...deps, openStore: (mod: string) => {
+    const store = new RecordStore(join(deps.stateDir, mod))
+    const get = store.get.bind(store)
+    store.get = async key => {
+      if (mod === 'olo-codex-pending' && !replaced) {
+        replaced = true
+        assert.equal(denial(await preToolUse(bash(top, 'ctest -R B > run.log', { tool_use_id: 'b' }), deps)), undefined)
+        writeFileSync(join(top, 'run.log'), greenCtest)
+      }
+      return get(key)
+    }
+    return store
+  } }
+  const refusal = denial(await preToolUse(bash(top, prCheck), racing))
+  assert.equal(replaced, true)
+  assert.match(refusal ?? '', /ScopeA|record changed/)
+  assert.match(denial(await preToolUse(bash(top, prCheck), deps)) ?? '', /ScopeA/)
+})
+
+for (const kind of ['test', 'capture'] as const) {
+  test(`PostToolUse reports Git failure recording a ${kind} only in a checkout`, async () => {
+    const input = (cwd: string): HookInput => kind === 'test'
+      ? bash(cwd, 'ctest', { hook_event_name: 'PostToolUse', tool_response: redCtest })
+      : { hook_event_name: 'PostToolUse', cwd, tool_name: 'mcp__oloeditor__olo_screenshot', tool_response: { content: [] } }
+    const { top, deps } = setup({ respond: argv => argv.includes('--abbrev-ref') ? gitTimeout : undefined })
+    assert.match(contextOf(await postToolUse(input(top), deps)) ?? '', /olo-evidence recording.*abbrev-ref HEAD.*timeout/)
+    const outside = setup({ respond: () => ({ exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' }) })
+    assert.doesNotMatch(contextOf(await postToolUse(input(outside.base), outside.deps)) ?? '', /olo-evidence recording/)
+    assert.deepEqual(storeOf(outside.deps, 'olo-evidence'), {})
+  })
+}
+
+test('clustered tee append options exclude an old pass from the gate', async () => {
+  const { top, deps } = setup({ respond: codeChanged })
+  writeFileSync(join(top, 'run.log'), greenCtest)
+  assert.equal(denial(await preToolUse(bash(top, 'ctest -R A | tee -ai run.log'), deps)), undefined)
+  writeFileSync(join(top, 'run.log'), redCtest, { flag: 'a' })
+  assert.match(denial(await preToolUse(bash(top, prCheck), deps)) ?? '', /ScopeA/)
+  assert.equal(appendsToLog('ctest | tee -ia run.log'), true)
+  assert.equal(appendsToLog('ctest | tee -ip run.log'), false)
+  assert.equal(appendsToLog('ctest | tee -- -ai run.log'), false)
+})
+
+test('an unlogged test cannot inherit another statement’s passing summary', async () => {
+  for (const [command, pass] of [
+    ['ctest; cat old.log', false],
+    ['Get-Content old.log; ctest', false],
+    ['ctest | cat old.log', false],
+    ["bash -c 'ctest; cat old.log'", false],
+    ['cat old.log > copy 2>&1; ctest', true],
+    ['ctest; echo done 2>err.log', false],
+    ['ctest; echo "> copy 2>&1"', false],
+    ['ctest -R A &> /dev/null; ctest -R B > b.log', false],
+    ['ctest', true],
+  ] as const) {
+    const { top, deps } = setup()
+    await postToolUse(bash(top, command, { hook_event_name: 'PostToolUse', tool_response: greenCtest }), deps)
+    assert.deepEqual(ledgerRuns(deps).map(r => r.captured?.state ?? null), [pass ? 'passed' : null], command)
+  }
+})
 
 test('a logged call uses one branch lookup even if subsequent lookups would time out', async () => {
   let lookups = 0

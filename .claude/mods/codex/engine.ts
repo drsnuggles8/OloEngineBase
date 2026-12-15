@@ -192,7 +192,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null
 }
 
-/** Each element's id: `i:<its id>` when it has a string `id`, else `h:<hash of its JSON>`; `#n` tells repeats apart. */
+/** Keep first occurrences stable. Repeats have their own namespace so no literal id can collide. */
 function elementIds(array: readonly unknown[]): string[] {
   const seen = new Map<string, number>()
   return array.map(element => {
@@ -200,7 +200,7 @@ function elementIds(array: readonly unknown[]): string[] {
     const id = own !== undefined ? `i:${own}` : `h:${createHash('sha1').update(JSON.stringify(element ?? null)).digest('hex')}`
     const n = seen.get(id) ?? 0
     seen.set(id, n + 1)
-    return n === 0 ? id : `${id}#${n}`
+    return n === 0 ? id : `r:${n}:${id}`
   })
 }
 

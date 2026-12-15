@@ -57,6 +57,21 @@ test('a failing run is recorded and blocks gh pr create until a green re-run and
   expect(allowed.text).toBe('https://github.com/o/r/pull/1')
 })
 
+test('a tee pipeline freezes the previous owners of both the complete log and the preview', async ($, on) => {
+  forgetIdentity()
+  mock.clock(on, { now: 1 })
+  const store = world(on, () => '')
+  on('fs.stat', () => ({ value: { kind: 'file', size: FAILED_TESTS.length, mtimeMs: 0, isLink: false } }))
+  on('fs.read', () => ({ value: FAILED_TESTS }))
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false }, text: '' }))
+  for (const file of ['full.log', 'preview.log']) {
+    await $.tool.call({ tool: 'Bash', command: `ctest > ${file}` })
+  }
+  await $.tool.call({ tool: 'Bash', command: 'ctest | tee full.log | head -n 5 > preview.log' })
+  const ledger = [...store.values()][0] as { runs: { logPath: string | null }[] }
+  expect(ledger.runs.map(r => r.logPath)).toEqual([null, null, 'full.log'])
+})
+
 test('ordinary commands are untouched and record nothing', async ($, on) => {
   mock.clock(on, { now: 1 })
   const store = world(on, () => '')

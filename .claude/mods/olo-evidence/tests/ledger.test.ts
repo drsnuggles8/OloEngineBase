@@ -15,6 +15,7 @@ import {
   prStatement,
   redirectTarget,
   redirectTargetSpan,
+  redirectTargetSpans,
   sameLogPath,
   summaryMarkdown,
   testOutcome,
@@ -126,6 +127,13 @@ test('words after a script operand are the script arguments, not a command', () 
   expect(prStatement("bash script.sh -c 'gh pr create --fill'")).toBeUndefined()
   // build-lock.ps1 runs its -Command: still a build.
   expect(parseInvocations(LOCKED_BUILD).map(i => i.kind)).toEqual(['build'])
+})
+
+test('a downstream preview does not replace the complete tee log', () => {
+  for (const cmd of ['ctest | tee full.log | head -n 5 > preview.log', 'ctest | Tee-Object full.log | Select-Object -First 5 | Out-File preview.log']) {
+    expect(redirectTarget(cmd)).toBe('full.log')
+    expect(redirectTargetSpans(cmd).map(s => s.target)).toEqual(['full.log', 'preview.log'])
+  }
 })
 
 test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {

@@ -17,6 +17,7 @@ import {
   prProblems,
   prStatement,
   redirectTarget,
+  redirectTargetSpans,
   sameLogPath,
   summaryMarkdown,
   unwaived,
@@ -76,7 +77,7 @@ export const register: Register = on => {
 }
 
 /** One tool call as the ledger records it. The Codex adapter (`../../codex/`) builds the same shape from Codex's hook input. */
-export type RecordedCall = { tool: string; command: string; filePath?: string; toolUseId: string }
+export type RecordedCall = { tool: string; command: string; filePath?: string; toolUseId: string; logPath?: string }
 
 // Codex has already looked up the branch to filter pending runs. Keep the gate and the
 // recording on that exact ledger, even if a second Git lookup would fail or change branches.
@@ -97,11 +98,11 @@ export async function beforeCall($: EngineInterface, command: string, scope?: Ev
     }
   }
 
-  const redirect = command.length > 0 && parseInvocations(command).length > 0 ? redirectTarget(command) : null
-  if (redirect !== null) {
-    // The new run is about to overwrite this log: earlier runs judged from it keep the
-    // outcome it holds NOW, or they would be judged by the new run's output.
-    await settle($, () => freezeRunsOn($, redirect, scope?.caseInsensitivePaths), options?.propagateErrors)
+  if (command.length > 0 && parseInvocations(command).length > 0) {
+    // Even a secondary output (e.g. a preview after tee) can overwrite a previous run.
+    for (const path of new Set(redirectTargetSpans(command).map(span => span.target))) {
+      await settle($, () => freezeRunsOn($, path, scope?.caseInsensitivePaths), options?.propagateErrors)
+    }
   }
   return undefined
 }
@@ -117,7 +118,7 @@ export async function beforeCall($: EngineInterface, command: string, scope?: Ev
 export async function afterCall($: EngineInterface, call: RecordedCall, ran: { text: string; isError: boolean }, options?: CallOptions): Promise<void> {
   const { command } = call
   const invocations = command.length > 0 ? parseInvocations(command) : []
-  const redirect = invocations.length > 0 ? redirectTarget(command) : null
+  const redirect = invocations.length > 0 ? call.logPath ?? redirectTarget(command) : null
   await settle(
     $,
     async () => {
@@ -129,7 +130,7 @@ export async function afterCall($: EngineInterface, call: RecordedCall, ran: { t
         await record($, ledger => ({
           ...ledger,
           visuals: [...ledger.visuals, { at: 0, kind: visual, what: call.tool === 'Read' ? (call.filePath ?? '') : command.slice(0, 200) }].slice(-KEEP_VISUALS),
-        }))
+        }), options?.identity)
       }
       if (invocations.length > 0) {
         const logPath = backgroundOutputPath(ran.text) ?? redirect
