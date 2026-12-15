@@ -387,12 +387,15 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
   `gpu ack <claim>` and `gpu status`: a `gpu release` can hand the box on after the dispatcher read
   it. The goal names the grant, and the claim's status line must read `from <grant>` with no
-  `WAITING`. An ack that exits 1, a status that does not list the claim itself as holding, a line
-  that says `WAITING` (then `gpu release` it), or too little time left and a refused `gpu extend`
-  (exit 4: `gpu release` it first) means run no cell: handle the round's other events, then, as the
-  last step, queue the claim again (without `--wait`, a side claim with its `--for <slug>`) and keep
-  `holds:`. A line under another grant (the claim was released and granted again) also runs no
-  cell, but is not queued again: that grant starts its own round. A grant for a stage before the PR (A) goes first,
+  `WAITING` (and `gpu status` must not warn that it cannot tell whether builds still run). An ack
+  that exits 1, a status that does not list the claim itself as holding, a `WAITING` line or that
+  warning, or too little time left after `gpu extend` means run no cell: handle the round's other
+  events, release the claim if it still holds under this grant (a holder's re-claim renews it under
+  the grant already handled, and no round would follow), then, as the last step, queue it again
+  (without `--wait`, a side claim with its `--for <slug>`, and `--not-before 23:00` when a timing
+  run no longer fits before 08:00) and keep `holds:`. A line under another grant (the claim was
+  released and granted again) also runs no cell, but is not queued again: that grant starts its own
+  round. A grant for a stage before the PR (A) goes first,
   without a PR: that D commits without pushing and writes `stage: D` with the `next:` it found (B or
   C; an A's `next: D` goes back to B), which is the one stage D state valid without a `pr:`, so the
   interrupted loop carries on where it stopped. With an open PR sent back to B or C, the grant also

@@ -435,16 +435,20 @@ class DispatchTest(unittest.TestCase):
                                      f"read `from {grant}`"), b)
         self.assertIn("run no cell and do not queue it again", b)  # that grant brings its own round
         this = f"The ack exits 0 and `x-check`'s status line reads `from {grant}`"
-        self.assertTrue(c.startswith(this + " and says WAITING"), c)
+        # An unreadable build lock (`gpu status` WARNING) is no proof the builds ended: like WAITING.
+        self.assertTrue(c.startswith(this + ", and the line says WAITING or `gpu status` prints a WARNING that it "
+                                            "cannot tell whether builds still run"), c)
         self.assertIn("run no cell; `fleet.py gpu release x-check`, then queue the claim again", c)
-        self.assertTrue(d_.startswith(this + ", no WAITING, with less time left than the cells need"), d_)
-        self.assertTrue(e.startswith(this + ", no WAITING, with the time the cells need: run the GPU cells"), e)
+        self.assertTrue(d_.startswith(this + ", with neither, and less time left than the cells need"), d_)
+        self.assertTrue(e.startswith(this + ", with neither, and the time the cells need: run the GPU cells"), e)
         self.assertIn("`fleet.py gpu extend x-check --minutes N`", d_)
-        # After the extension the grant is checked again, not assumed: the status line decides.
-        self.assertIn("if it exits 0, read `fleet.py gpu status` again and take the branch its line matches now", d_)
-        self.assertIn("(d) a second time runs no cell", d_)
-        self.assertIn("otherwise run no cell and queue it again (after exit 4, refused, `fleet.py gpu release x-check` "
-                      "first; exit 1 means the claim is already gone)", d_)
+        # After the extension the grant is checked again, not assumed: the status line decides. Every
+        # no-cell exit that still holds the claim under this grant releases it before queuing again:
+        # a re-claim by the holder renews it under the handled grant, and no round would follow.
+        self.assertIn("Exit 0: read `fleet.py gpu status` again and take the branch it matches now", d_)
+        self.assertIn("(d) a second time runs no cell, `fleet.py gpu release x-check`, then queue the claim again", d_)
+        self.assertIn("Exit 4 (refused): run no cell, `fleet.py gpu release x-check`, then queue the claim again", d_)
+        self.assertIn("Exit 1 (the claim is already gone): run no cell, queue the claim again", d_)
         self.assertIn("`fleet.py gpu release x-check` at once", e)
         # The claim is queued again last, without --wait: a grant taken early would idle and expire
         # while this round still works on its other events. No person is needed for that. A side
@@ -452,6 +456,9 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("Queuing the claim again is the round's last step", tail)
         self.assertIn("`fleet.py gpu claim x-check --for x --on pc --kind <the kind `holds:` names> --minutes <N>` "
                       "without `--wait`", tail)
+        # A timing run that no longer fits before 08:00 is refused without --not-before (exit 4).
+        self.assertIn("if it exits 4 (a timing run that no longer fits before 08:00), add `--not-before 23:00`", tail)
+        self.assertIn("A claim this round still holds under its grant is released before that", tail)
         # Every no-cell branch keeps the hold, (b) too, which queues nothing: the hold brings the next grant.
         self.assertTrue(tail.endswith(". After any branch that ran no cell, keep `holds:` and leave the cells owed"), tail)
         self.assertNotIn("holds: none", tail)
@@ -462,6 +469,7 @@ class DispatchTest(unittest.TestCase):
         self.assertNotIn("status: blocked", text)
         early = decide({**self.a_done, "holds": "gpu pc correctness"}, gpu_grant=grant, gpu_claim="x-check")
         self.assertIn("`fleet.py gpu release x-check`", early.text)
+        self.assertIn("`fleet.py gpu claim x-check --for x --on pc", early.text)  # the pre-PR route keeps --for too
 
     def test_a_gpu_hold_keeps_the_closing_gate_off(self):
         holding = {**self.c_done, "holds": "gpu pc timing"}
@@ -911,6 +919,22 @@ class DispatchOneTest(unittest.TestCase):
                                       {"stages": {"x": [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"}]}},
                                       [], {}, {}, False, None, 0.0, [], {"prs": {}})
             self.assertNotIn("names PR", d.text or "")
+            # A worktree whose PR merged (`next: done`) is not reported for its STATE.md `pr:`.
+            (Path(tmp) / st.STATE_FILE).write_text(state.replace("next: B", "next: done").replace(
+                "holds: gpu pc correctness", "holds: none"), encoding="utf-8")
+            d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp, "open_pr": None},
+                                      {"stages": {"x": [{"stage": "D", "provider": "claude", "events": ["gate:a"],
+                                                         "ended": "t"}]}}, [], {}, {}, False, None, 0.0, [], {"prs": {}})
+            self.assertNotIn("names PR", d.text or "")
+            # A live session or a hold comes first, as in decide(): a PR opened mid-session is no report.
+            (Path(tmp) / st.STATE_FILE).write_text(state, encoding="utf-8")
+            live = {"stages": {"x": [{"stage": "C", "provider": "claude", "events": ["stage:C:0123456789ab"]}]}}
+            held = {"stages": {}, "holds": {"x": {"note": "rework"}}}
+            for ledger in (live, held):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp,
+                                                                         "open_pr": None},
+                                          ledger, [], {}, {}, False, None, 0.0, [], {"prs": {}})
+                self.assertEqual(d.action, "wait", ledger)
 
     def test_the_advance_to_c_keeps_the_findings_it_advanced_on(self):
         # The second decide() after an advance gets the same findings_ready: without it, C would go back to B.

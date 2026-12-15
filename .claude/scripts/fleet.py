@@ -2963,18 +2963,6 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if not state and not runs:
         return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
     pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
-    if rec.get("open_pr") and pr is None and (state or {}).get("next") != "done":
-        # Without the PR's snapshot decide() would take the branch for one with no PR (a GPU round
-        # told not to push, a D told there is no PR): say so instead.
-        return st.Decision(slug, "report", text=f"PR #{rec['open_pr']} is open but not in the fleet view (it reads "
-                                                f"the newest {OPEN_PR_LIMIT} open PRs): decide this worktree by hand"), 0.0
-    if (state or {}).get("pr") and not rec.get("open_pr") and state.get("next") != "done":
-        # The view may predate the PR (an applied pass reuses one for --max-age): a GPU round would be
-        # told not to push, a D that there is no PR. Not decided on a view that contradicts STATE.md.
-        return st.Decision(slug, "report", text=f"STATE.md names PR #{state['pr']}, but the fleet view has no open PR "
-                                                "for the branch (a view read before the PR opened, or the PR is "
-                                                "closed): not decided; a fresh view decides it, or check "
-                                                f"`gh pr view {state['pr']}`"), 0.0
     newest = reply = None
     if pr and state and state.get("next") in ("D", "done"):
         try:
@@ -2988,12 +2976,27 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                 log.append(f"warning: CodeRabbit replies on #{rec['open_pr']} unknown: {err}")
     busy = (rec.get("session") or {}).get("status") in ("busy", "blocked")
     held = slug in ledger.get("holds", {}) and slug not in cur.get("ready_to_launch", [])
+    live = busy or any(not r.get("ended") for r in runs)
+    if not (live or held):  # decide() waits on a live session or a hold before anything it would report
+        if rec.get("open_pr") and pr is None and (state or {}).get("next") != "done":
+            # Without the PR's snapshot decide() would take the branch for one with no PR (a GPU round
+            # told not to push, a D told there is no PR): say so instead.
+            return st.Decision(slug, "report", text=f"PR #{rec['open_pr']} is open but not in the fleet view (it "
+                                                    f"reads the newest {OPEN_PR_LIMIT} open PRs): decide this "
+                                                    "worktree by hand"), 0.0
+        if (state or {}).get("pr") and not rec.get("open_pr") and state.get("next") != "done":
+            # The view may predate the PR (an applied pass reuses one for --max-age): a GPU round would
+            # be told not to push, a D that there is no PR. Not decided on a view that contradicts STATE.md.
+            return st.Decision(slug, "report", text=f"STATE.md names PR #{state['pr']}, but the fleet view has no "
+                                                    "open PR for the branch (a view read before the PR opened, or "
+                                                    "the PR is closed): not decided; a fresh view decides it, or "
+                                                    f"check `gh pr view {state['pr']}`"), 0.0
     handled = {k for r in runs for k in r.get("events", [])}
     gpu = gpu_claim_view(base, ledger.get("gpu") or empty_gpu(), slug, handled, local_now()) \
         if state and st.holds_gpu_claim(state) else {"gpu_grant": None}
     interrupted = st.interrupted_run(runs, state, state_mtime, stamp)
     ready = findings_ready(runs, (state or {}).get("head"))
-    decision = st.decide(slug, state, held=held, live=busy or any(not r.get("ended") for r in runs),
+    decision = st.decide(slug, state, held=held, live=live,
                          findings_ready=ready, pr=pr, newest_review=newest,
                          handled=handled, interrupted=interrupted, newest_reply=reply, **gpu)
     if decision.action == "advance":
