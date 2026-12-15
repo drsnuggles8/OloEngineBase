@@ -96,6 +96,8 @@ only `next:` when the newest run was not B (a GPU round D handed back to B for a
 exist), so a C deferred for quota does not make that D read as one that never wrote `STATE.md`.
 B reviews, and C fixes the findings of, the head `STATE.md` names (`{head}` in their goals): the
 dispatcher routes neither while the worktree is checked out at another commit, and reports it.
+C's launch puts that head's findings back into `FINDINGS.md` from its B run's own file, since a
+later B for another head may have overwritten the shared file.
 
 ### Evidence across sessions
 

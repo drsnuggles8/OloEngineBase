@@ -452,6 +452,8 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("run no cell; queue the claim again", a)
         self.assertTrue(b.startswith(f"The ack exits 0 and the status lists `x-check` as holding, but its line does not "
                                      f"read `from {grant}`"), b)
+        # A renewal as another kind keeps the grant time: (b) too (the dispatcher reports the kind).
+        self.assertIn("or names another kind than `holds:`", b)
         self.assertIn("run no cell, and neither release nor queue it again", b)  # that grant brings its own round
         this = f"The ack exits 0 and `x-check`'s status line reads `from {grant}`"
         # CodeRabbit on #2050: a `release --hold-for` reservation keeps `from <grant>` and acks 0, but the
@@ -1119,6 +1121,38 @@ class DispatchOneTest(unittest.TestCase):
                     self.assertEqual(fleet.launch_stage_locked(args, "base", "o/r"), expect, err.getvalue())
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][8], ["stage:C:" + "a" * 12])  # STATE.md's head, not the checked-out one
+
+    def test_c_fixes_the_findings_of_its_own_head(self):
+        # Codex on #2050's fix: FINDINGS.md is shared, and a later B for another head overwrote it; C
+        # gets its head's findings back from that B run's own file, or is not started.
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            wt, fdir = Path(tmp) / "wt", Path(tmp) / "fleet"
+            wt.mkdir()
+            fdir.mkdir()
+            (wt / st.STATE_FILE).write_text("stage: B\nstatus: done\nnext: C\nhead: " + "a" * 40 + "\nholds: none\n",
+                                            encoding="utf-8")
+            (wt / st.FINDINGS_FILE).write_text("findings of b\n", encoding="utf-8")
+            runs = []
+            for head, text in (("a", "findings of a\n"), ("b", "findings of b\n")):
+                log = str(fdir / f"x-B-{head}")
+                Path(st.run_findings(log)).write_text(text, encoding="utf-8")
+                runs.append({"stage": "B", "provider": "codex", "events": [f"stage:B:{head * 12}"], "ended": "t", "log": log})
+            spawned = []
+            with (mock.patch.object(fleet, "stage_exes", lambda: {"claude": "claude", "codex": "codex"}),
+                  mock.patch.object(fleet, "handover_worker", lambda path: None),
+                  mock.patch.object(fleet, "spawn_detached", lambda cmd, cwd: spawned.append(cmd) or 4242),
+                  mock.patch.object(fleet, "process_start", lambda pid: "t"),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err):
+                for ledger_runs, expect in ((runs[1:], 1), (runs, 0)):  # without a's review, then with it
+                    (fdir / "ledger.json").write_text(json.dumps({"stages": {"x": ledger_runs}}), encoding="utf-8")
+                    code = fleet.launch_stage("base", fdir, "x", str(wt), "C", "codex", "gpt-6.3-astra", "high",
+                                              ["stage:C:" + "a" * 12], None, [], dry_run=False)
+                    self.assertEqual(code, expect, err.getvalue())
+            self.assertEqual(len(spawned), 1)
+            self.assertEqual((wt / st.FINDINGS_FILE).read_text(encoding="utf-8"), "findings of a\n")
 
     def test_an_advance_after_a_gpu_round_keeps_its_handover_readable(self):
         # CodeRabbit on #2050: a pre-PR GPU round D returned to B for a head whose findings exist; the

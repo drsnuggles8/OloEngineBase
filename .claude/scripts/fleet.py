@@ -2733,6 +2733,14 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     if dry_run:
         print("dry run: nothing started. Goal:\n" + goal)
         return 0
+    if stage == "C":
+        # FINDINGS.md is shared: a later B for another head may have overwritten it. C fixes the
+        # findings of the head its goal names, so they are put back from that B run's own file.
+        found = head_findings(runs, head)
+        if not found:
+            print(f"refused: no stage B review of {(head or 'none')[:12]} wrote findings for C to fix", file=sys.stderr)
+            return 1
+        shutil.copyfile(found, Path(worktree) / st.FINDINGS_FILE)
     Path(run_base + ".goal.txt").write_text(goal, encoding="utf-8")
     run = {"stage": stage, "provider": provider, "model": model, "effort": effort, "events": events,
            "started": now_iso(), "log": run_base, "meter": st.meter_for(provider, model),
@@ -2825,7 +2833,8 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
         # C fixes the findings of STATE.md's head: dispatch starts it only once that head's B run wrote
         # them, and a hand launch is held to the same.
         print(f"refused: no stage B review of STATE.md's head ({(state_head or 'none')[:12]}) wrote findings: "
-              f"`fleet.py launch {args.slug} --stage B` first", file=sys.stderr)
+              f"`fleet.py launch {args.slug} --stage B` first (a B run that has finished counts once a "
+              f"`fleet.py dispatch --apply` pass closes it in the ledger)", file=sys.stderr)
         return 1
     head = state_head if args.stage == "C" else tree.head  # C is keyed on the head its findings reviewed
     key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{head[:12]}"])
@@ -2878,20 +2887,26 @@ def worktree_head(worktree: str) -> str:
     return ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout.strip()
 
 
+def head_findings(runs: list[dict], head: str | None) -> Path | None:
+    """The findings file of the newest ended stage B run launched for this head
+    (`stage:B:<head>`), if it wrote one."""
+    if not head:
+        return None
+    key = f"stage:B:{head[:12]}"
+    run = next((r for r in reversed(runs) if r.get("stage") == "B" and key in (r.get("events") or [])), None)
+    if not run or not run.get("ended") or not run.get("log"):
+        return None
+    path = Path(st.run_findings(run["log"]))
+    return path if path.is_file() and path.stat().st_size > 0 else None
+
+
 def findings_ready(runs: list[dict], head: str | None) -> bool:
     """The newest stage B run launched for this head (`stage:B:<head>`) has ended and wrote a
     findings file of its own, which finalize_runs copied to FINDINGS.md. Reading the run's own file
     ties the findings to the head C will fix: a FINDINGS.md that an older head's review left, or
     that its late finalisation overwrote, does not count, and a dispatch preview (which copies
     nothing) sees what an applied pass would."""
-    if not head:
-        return False
-    key = f"stage:B:{head[:12]}"
-    run = next((r for r in reversed(runs) if r.get("stage") == "B" and key in (r.get("events") or [])), None)
-    if not run or not run.get("ended") or not run.get("log"):
-        return False
-    path = Path(st.run_findings(run["log"]))
-    return path.is_file() and path.stat().st_size > 0
+    return head_findings(runs, head) is not None
 
 
 @contextmanager

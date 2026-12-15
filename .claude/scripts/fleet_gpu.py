@@ -531,10 +531,13 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
 def gpu_ack(gpu: dict, slug: str, now: datetime) -> bool:
     """The holder's worker has seen that it holds the box. True when that changed the ledger.
     `slug` is the claim's own slug or the worktree it is `for`: a worktree's command acknowledges
-    every promotion of its claims (a side claim and its own claim may both hold, as sharers)."""
+    every promotion of its claims (a side claim and its own claim may both hold, as sharers). A
+    slug that names a side claim (one held `for` another worktree) acknowledges that claim alone,
+    not a claim someone made `for` a worktree of the same name."""
     changed = False
+    side = any(h["slug"] == slug and h.get("for") not in (None, slug) for h in holders(gpu))
     for h in holders(gpu):
-        if slug in (h["slug"], h.get("for")) and h.get("promoted_at") and not h.get("acked_at"):
+        if (h["slug"] == slug or (not side and h.get("for") == slug)) and h.get("promoted_at") and not h.get("acked_at"):
             h["acked_at"] = now.isoformat()
             changed = True
     return changed

@@ -490,6 +490,18 @@ class WorktreeAckTest(unittest.TestCase):
         self.assertTrue(gpu["holder"].get("acked_at") and gpu["co_holder"].get("acked_at"))
         self.assertFalse(fleet.gpu_ack(gpu, "x", at(12, 5)), "once")
 
+    def test_a_side_claims_ack_is_its_own(self):
+        # Codex on #2050's fix: `gpu ack render-check` also acknowledged `render-check-test --for
+        # render-check`, a claim whose own worker had not seen its promotion.
+        gpu = {"holder": {"slug": "render-check", "for": "render", "kind": "correctness", "minutes": 30,
+                          "shareable": True, "since": at(12).isoformat(), "promoted_at": at(12).isoformat()},
+               "co_holder": {"slug": "render-check-test", "for": "render-check", "kind": "correctness", "minutes": 30,
+                             "shareable": True, "since": at(12, 3).isoformat(), "promoted_at": at(12, 3).isoformat()},
+               "queue": []}
+        self.assertTrue(fleet.gpu_ack(gpu, "render-check", at(12, 4)))
+        self.assertTrue(gpu["holder"].get("acked_at"))
+        self.assertNotIn("acked_at", gpu["co_holder"])
+
 
 class GrantScopedCommandsTest(unittest.TestCase):
     """CodeRabbit on #2050: a GPU round's `gpu extend`, `gpu release` and requeue act only on the grant
