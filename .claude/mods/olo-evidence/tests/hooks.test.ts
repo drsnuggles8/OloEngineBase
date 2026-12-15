@@ -70,6 +70,9 @@ test('a tee pipeline freezes the previous owners of both the complete log and th
   await $.tool.call({ tool: 'Bash', command: 'ctest | tee full.log | head -n 5 > preview.log' })
   const ledger = [...store.values()][0] as { runs: { logPath: string | null }[] }
   expect(ledger.runs.map(r => r.logPath)).toEqual([null, null, 'full.log'])
+  await $.tool.call({ tool: 'Bash', command: 'ctest -R A | tee a.log && ctest -R B | tee b.log' })
+  const updated = [...store.values()][0] as typeof ledger
+  expect(updated.runs.slice(-2).map(r => r.logPath)).toEqual(['a.log', 'b.log'])
 })
 
 test('ordinary commands are untouched and record nothing', async ($, on) => {

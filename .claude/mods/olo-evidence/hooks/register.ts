@@ -13,6 +13,7 @@ import {
   markersOf,
   outcomeOf,
   parseInvocations,
+  pipelines,
   prBodySource,
   prProblems,
   prStatement,
@@ -117,8 +118,11 @@ export async function beforeCall($: EngineInterface, command: string, scope?: Ev
  */
 export async function afterCall($: EngineInterface, call: RecordedCall, ran: { text: string; isError: boolean }, options?: CallOptions): Promise<void> {
   const { command } = call
-  const invocations = command.length > 0 ? parseInvocations(command) : []
-  const redirect = invocations.length > 0 ? call.logPath ?? redirectTarget(command) : null
+  const invocations = pipelines(command).flatMap(pipeline => {
+    const runs = parseInvocations(pipeline)
+    const redirect = runs.length > 0 ? call.logPath ?? redirectTarget(pipeline) : null
+    return runs.map(run => ({ ...run, redirect }))
+  })
   await settle(
     $,
     async () => {
@@ -133,7 +137,7 @@ export async function afterCall($: EngineInterface, call: RecordedCall, ran: { t
         }), options?.identity)
       }
       if (invocations.length > 0) {
-        const logPath = backgroundOutputPath(ran.text) ?? redirect
+        const background = backgroundOutputPath(ran.text)
         await record($, ledger => ({
           ...ledger,
           runs: [
@@ -146,7 +150,7 @@ export async function afterCall($: EngineInterface, call: RecordedCall, ran: { t
                 command: command.slice(0, 300),
                 config: inv.config,
                 scope: inv.scope,
-                logPath,
+                logPath: background ?? inv.redirect,
                 captured: carriesResult(inv.kind, ran.text) ? outcomeOf(inv.kind, ran.text) : null,
               }),
             ),

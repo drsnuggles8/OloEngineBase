@@ -130,6 +130,9 @@ test('words after a script operand are the script arguments, not a command', () 
 })
 
 test('a downstream preview does not replace the complete tee log', () => {
+  expect(redirectTarget('echo x | tee notes.txt; ctest > run.log')).toBe('run.log')
+  expect(redirectTarget('cmake --build build | tee build.log && ctest | tee test.log')).toBe('test.log')
+  expect(redirectTarget('ctest | tee test.log | head > preview.log; echo done | tee notes.log')).toBe('test.log')
   for (const cmd of ['ctest | tee full.log | head -n 5 > preview.log', 'ctest | Tee-Object full.log | Select-Object -First 5 | Out-File preview.log']) {
     expect(redirectTarget(cmd)).toBe('full.log')
     expect(redirectTargetSpans(cmd).map(s => s.target)).toEqual(['full.log', 'preview.log'])

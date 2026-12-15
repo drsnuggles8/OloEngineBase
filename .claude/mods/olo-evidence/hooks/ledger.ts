@@ -139,9 +139,24 @@ export function redirectTargetSpan(command: string): RedirectSpan | null {
   return redirectTargetSpans(command).at(-1) ?? null
 }
 
+/** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
+export function pipelines(command: string): string[] {
+  const out: string[] = []
+  for (const s of splitStatements(command)) {
+    if (s.separator === '|' && out.length > 0) {
+      out[out.length - 1] += ` | ${s.text}`
+    } else {
+      out.push(s.text)
+    }
+  }
+  return out
+}
+
 /** Claude Code keeps the complete tee output even when a downstream filter writes a preview. */
 export function redirectTarget(command: string): string | null {
-  const spans = redirectTargetSpans(command)
+  const parts = pipelines(command)
+  const run = parts.length > 1 ? parts.findLast(pipeline => parseInvocations(pipeline).length > 0) : undefined
+  const spans = redirectTargetSpans(run ?? command)
   return (spans.find(span => span.tee) ?? spans.at(-1))?.target ?? null
 }
 

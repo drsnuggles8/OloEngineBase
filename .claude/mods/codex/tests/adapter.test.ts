@@ -396,6 +396,20 @@ test('RecordStore keeps repeated IDs separate from literal occurrence suffixes',
   assert.deepEqual(await new RecordStore(dir).get('runs'), kept)
 })
 
+test('rewriting old repeat keys preserves their position among later runs', async () => {
+  const { base } = setup()
+  const runs = [{ id: 'a' }, { id: 'a', repeat: true }, { id: 'b' }]
+  const entries = ['i:a', 'i:a#1', 'i:b'].map((key, i) => ({
+    path: ['runs', `e:${key}`], kind: 'leaf', value: runs[i], stamp: [1, 'old', i], created: [1, 'old', i],
+  }))
+  writeFileSync(join(base, '1-old-3.json'), JSON.stringify({ entries }))
+  const store = new RecordStore(base)
+  assert.deepEqual(await store.get('runs'), runs)
+  const next = [...runs, { id: 'a#1' }]
+  await store.set('runs', next)
+  assert.deepEqual(await new RecordStore(base).get('runs'), next)
+})
+
 test('RecordStore read() and keys() keep a __proto__ key as an own property', async () => {
   const { base } = setup()
   const dir = join(base, 'state', 'm')
@@ -943,7 +957,7 @@ test('the gate rechecks a log frozen after its ledger snapshot', async () => {
   } }
   const refusal = denial(await preToolUse(bash(top, prCheck), racing))
   assert.equal(replaced, true)
-  assert.match(refusal ?? '', /ScopeA|record changed/)
+  assert.match(refusal ?? '', /record changed/)
   assert.match(denial(await preToolUse(bash(top, prCheck), deps)) ?? '', /ScopeA/)
 })
 
@@ -976,6 +990,8 @@ test('an unlogged test cannot inherit another statement’s passing summary', as
     ['ctest; cat old.log', false],
     ['Get-Content old.log; ctest', false],
     ['ctest | cat old.log', false],
+    ['cd build && ctest', false],
+    ['ctest | Select-Object -Last 40', false],
     ["bash -c 'ctest; cat old.log'", false],
     ['cat old.log > copy 2>&1; ctest', true],
     ['ctest; echo done 2>err.log', false],

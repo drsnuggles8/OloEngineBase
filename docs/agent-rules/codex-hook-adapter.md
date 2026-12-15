@@ -86,9 +86,10 @@ them from `CLAUDE_PROJECT_DIR`. The mods run from the base checkout, as their us
   at PR time, as it judges a Claude Code background run. If the log is unchanged since the run was
   recorded (same mtime and size), the run has not run (yet), and the PR gate counts it as unknown,
   without storing that.
-  A log path whose environment variable is not set names no file, so that run is not recorded. A
-  long run that is not redirected is not recorded at all, and several unlogged runs in one call cannot share its output,
-  so each stays unknown: log them. **Give every run in one Bash call its own distinct log file** (never split):
+  A short unlogged run can use the shell response only when it is the sole source of output.
+  Run setup steps like `cd` separately. Other statements can print diagnostics, and filters
+  such as `tail` can read another file. Log the run before filtering its display.
+  **Give every run in one Bash call its own distinct log file** (never split):
   within one call, a log is attributable to a run only when that run's redirect is the only build or
   test invocation on that log, neither the resolved basename, the raw redirect target basename, nor a
   filename-position environment-variable name appears elsewhere in the call's command text (and no

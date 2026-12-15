@@ -18,6 +18,7 @@ import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, sta
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 import { fallbackVerdict, guardCommand } from '../olo-command-guards/hooks/register.ts'
 import type { EvidenceLedger } from '../olo-evidence/types'
@@ -27,6 +28,7 @@ import {
   markersOf,
   outcomeOf,
   parseInvocations,
+  pipelines,
   prStatement,
   type RedirectSpan,
   redirectTargetSpan,
@@ -386,19 +388,6 @@ export function isLoggedRun(command: string): boolean {
 export function unloggedRuns(command: string, cwd: string): string[] {
   const logged = new Set(loggedRuns(command, cwd).map(r => r.pipeline))
   return pipelines(command).filter(p => parseInvocations(p).length > 0 && !loggedRuns(p, cwd).some(r => logged.has(r.pipeline)))
-}
-
-/** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
-function pipelines(command: string): string[] {
-  const out: string[] = []
-  for (const s of splitStatements(command)) {
-    if (s.separator === '|' && out.length > 0) {
-      out[out.length - 1] += ` | ${s.text}`
-    } else {
-      out.push(s.text)
-    }
-  }
-  return out
 }
 
 const MAX_WRAPPER_DEPTH = 8
@@ -1516,7 +1505,7 @@ async function gateWithUnstartedHidden($: Engine, deps: Deps, cwd: string, fullC
     // A replacement writer freezes the old outcome before it can touch the file. Reopen
     // the store after judging the logs: the gate's own RecordStore caches its first read.
     const current = await storeFor(deps, 'olo-evidence').get(key)
-    if (JSON.stringify(current) !== JSON.stringify(original)) {
+    if (!isDeepStrictEqual(current, original)) {
       return { refusal: 'olo-evidence refused this: the record changed while reading the logs. Retry the PR command.' }
     }
   }

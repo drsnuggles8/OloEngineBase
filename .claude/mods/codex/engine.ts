@@ -192,7 +192,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null
 }
 
-/** Keep first occurrences stable. Repeats have their own namespace so no literal id can collide. */
+/** Repeated string IDs have their own namespace. Fixed-length hashes cannot contain a suffix. */
 function elementIds(array: readonly unknown[]): string[] {
   const seen = new Map<string, number>()
   return array.map(element => {
@@ -200,8 +200,30 @@ function elementIds(array: readonly unknown[]): string[] {
     const id = own !== undefined ? `i:${own}` : `h:${createHash('sha1').update(JSON.stringify(element ?? null)).digest('hex')}`
     const n = seen.get(id) ?? 0
     seen.set(id, n + 1)
-    return n === 0 ? id : `r:${n}:${id}`
+    if (n === 0) {
+      return id
+    }
+    return own === undefined ? `${id}#${n}` : `r:${n}:${id}`
   })
+}
+
+/** A previous writer stored repeats under i:<id>#<n>. Keep their creation stamps only
+ * for the matching repeat, never for a new literal ID that happens to use that key. */
+function creationStamp(shape: Shape, current: Entry | undefined, entries: ReadonlyMap<string, Entry>, at: Stamp): Stamp {
+  const step = shape.path.at(-1)!
+  if (shape.path.length > 1 && step.startsWith('e:') && isPlainObject(shape.value) && typeof shape.value.id === 'string') {
+    const repeat = /^e:r:(\d+):i:/.exec(step)
+    if (repeat && current === undefined) {
+      const old = entries.get(JSON.stringify([...shape.path.slice(0, -1), `e:i:${shape.value.id}#${repeat[1]}`]))
+      if (old?.kind === 'leaf' && isPlainObject(old.value) && old.value.id === shape.value.id) {
+        return old.created
+      }
+    }
+    if (isPlainObject(current?.value) && current.value.id !== shape.value.id) {
+      return at
+    }
+  }
+  return current?.kind === shape.kind ? current.created : at
 }
 
 /** The entries `value` is made of, by path. */
@@ -444,7 +466,7 @@ export class RecordStore {
       }
       const at = stamp()
       const leaf = shape.kind === 'leaf' ? { value: JSON.parse(JSON.stringify(shape.value ?? null)) as unknown } : {}
-      changes.push({ path: shape.path, kind: shape.kind, ...leaf, stamp: at, created: same ? current.created : at })
+      changes.push({ path: shape.path, kind: shape.kind, ...leaf, stamp: at, created: creationStamp(shape, current, entries, at) })
     }
     for (const [id, current] of entries) {
       if (values.has(current.path[0]!) && current.kind !== 'deleted' && !wanted.has(id)) {
