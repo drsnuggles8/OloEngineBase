@@ -22,8 +22,7 @@ namespace OloEngine::BuildInfo
     const char* GetBuildTimestamp();
 
     /// Whether the working tree had uncommitted changes to tracked files at
-    /// build time (`git diff-index --quiet HEAD --`, the same check
-    /// `git describe --dirty` uses internally). Computed independently of
+    /// build time (`git diff --no-ext-diff --quiet HEAD --`). Computed independently of
     /// GetGitDescribe()'s text — a real tag can legitimately end in "-dirty"
     /// without the tree actually being dirty, so this must never be derived
     /// by parsing that string.

@@ -13,7 +13,8 @@ if(GIT_EXECUTABLE AND EXISTS ".git")
         OUTPUT_VARIABLE label OUTPUT_STRIP_TRAILING_WHITESPACE
         RESULT_VARIABLE label_result ERROR_QUIET)
     # A clean tag can itself end in "-dirty". Check tracked files separately.
-    execute_process(COMMAND "${GIT_EXECUTABLE}" diff-index --quiet HEAD --
+    # Compare content even when a locked index retains stale file timestamps.
+    execute_process(COMMAND "${GIT_EXECUTABLE}" diff --no-ext-diff --quiet HEAD --
         RESULT_VARIABLE diff_result OUTPUT_QUIET ERROR_QUIET)
     if(revision_result STREQUAL "0" AND revision MATCHES "^[0-9a-f]+$"
        AND diff_result MATCHES "^[01]$")

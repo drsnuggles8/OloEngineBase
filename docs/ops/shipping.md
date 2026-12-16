@@ -124,14 +124,10 @@ Every engine build runs `cmake/BuildIdentity.cmake` to refresh Git state before 
   display-only — see `IsWorkingTreeDirty()` below for why nothing parses its `-dirty` suffix.
 - `BuildInfo::GetBuildTimestamp()` — the UTC configure-time timestamp, ISO 8601.
 - `BuildInfo::IsWorkingTreeDirty()` — whether the working tree had uncommitted changes to tracked
-  files at build time, computed independently via `git diff-index --quiet HEAD --` (the same
-  check `git describe --dirty` uses internally) rather than by string-matching a `-dirty` suffix on
-  `GetGitDescribe()`'s text. That distinction matters: a real, permitted git tag literally named
-  `release-dirty` would make a perfectly clean checkout's `describe` output end in `-dirty` too, so
-  parsing the string can't tell "dirty tree" from "tag that happens to end that way" apart.
-  Only `diff-index`'s exit 1 counts as dirty; when git cannot answer (no checkout, a source
-  archive, or exit 128 for a repository owned by another user, as in a container build) the flag
-  is `false` and the hash is `unknown`.
+  files at build time. `git diff --no-ext-diff --quiet HEAD --` checks content even if the
+  index has stale timestamps. A tag named `release-dirty` can give a clean checkout a
+  `-dirty` suffix in `GetGitDescribe()`, so only exit 1 from the diff counts as dirty.
+  When Git cannot answer, the flag is `false` and the hash is `unknown`.
 - `BuildInfo::GetBuildId()` — `"<version>+<git hash>"`, with a `-dirty` suffix appended when
   `IsWorkingTreeDirty()` is true — the one string every bug report should be able to quote. Falls
   back to just the version when the hash is `"unknown"` (no dangling `+unknown` suffix).
