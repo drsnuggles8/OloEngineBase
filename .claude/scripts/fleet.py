@@ -1896,17 +1896,19 @@ def resume_locked(base: str, slug: str, args) -> int:
         print(f"refused {slug}: {err}", file=sys.stderr)
         return 1
     prompt = args.prompt or (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else None)
-    cmd = [claude_exe(), "--bg", "--resume", plan["uuid"], "-n", slug, "--model", plan["model"], "--effort", plan["effort"],
-           "--permission-mode", "auto"] + ([prompt] if prompt else [])
+    options = ["--bg", "--resume", plan["uuid"], "-n", slug, "--model", plan["model"], "--effort", plan["effort"],
+               "--permission-mode", "auto"]
     stopping = f"; stopping running session {plan['stop']} first" if plan["stop"] else ""
     print(f"resume {slug}: {plan['uuid']} ({plan['model']}, {plan['effort']}), cwd {tree.path}{stopping}")
     if plan.get("note"):
         print(f"NOTE: {plan['note']}")
     if args.dry_run:
-        print("dry run: would run claude", " ".join(cmd[1:12]), "<prompt>" if prompt else "")
+        print("dry run: would run claude", " ".join(options), "<prompt>" if prompt else "")
         return 0
+    exe = claude_exe()
+    cmd = [exe, *options] + ([prompt] if prompt else [])
     if plan["stop"]:
-        stopped = claude_command([claude_exe(), "stop", plan["stop"]], timeout=CLAUDE_COMMAND_SECONDS)
+        stopped = claude_command([exe, "stop", plan["stop"]], timeout=CLAUDE_COMMAND_SECONDS)
         deadline = time.monotonic() + 60
         still = True
         while not stopped.returncode and time.monotonic() < deadline:
