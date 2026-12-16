@@ -95,8 +95,9 @@ Use a fresh process for every cell. Reserve an idle machine first.
 On olo-ci, confirm both GPU slots are free and keep clear of the nightly. Dispatch
 `gpu-conformance-amd.yml` with `kestrel_benchmark=baseline` on the revision to measure.
 Timed dispatches reserve both runner slots before checkout. The capture checks the peer
-lock and records CPU time consumed by other user services in `reservation.tsv`. More than
-25 ms of outside CPU time between polls rejects the campaign. Keep the matching
+lock and records host CPU time outside the runner service in `reservation.tsv`. Reject
+above 10% of one core, allowing at least 25 ms for checks less than 250 ms apart.
+Keep the matching
 `reserved.json` completion record. The visual sweep needs only one slot.
 For local trends use the PC timing claim. Run from the repository root.
 

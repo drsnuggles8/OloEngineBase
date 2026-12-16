@@ -6,6 +6,7 @@ import runpy
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 report = runpy.run_path(str(Path(__file__).with_name("report-kestrel.py")))
@@ -26,17 +27,21 @@ class CampaignTest(unittest.TestCase):
             host = cls.__new__(cls)
             host.job = root / "job"
             host.job.mkdir()
-            host.users = root
+            host.host = root
             host.trace = root / "reservation.tsv"
             host.previous = None
             host.lock = root / "peer.lock"
-            with host.lock.open("w") as peer:
+            with host.lock.open("w") as peer, patch("time.monotonic", side_effect=[0, 0.25, 2.25, 2.5]):
                 fcntl.flock(peer, fcntl.LOCK_EX)
                 for usage in (100, 500000):
-                    (host.users / "cpu.stat").write_text(f"usage_usec {usage + 100}")
+                    (host.host / "cpu.stat").write_text(f"usage_usec {usage + 100}")
                     (host.job / "cpu.stat").write_text(f"usage_usec {usage}")
                     host.check()
-                (host.users / "cpu.stat").write_text("usage_usec 525101")
+                # An extra 40 ms over two seconds is idle noise. Another 25 ms
+                # plus one microsecond during a quarter second is contention.
+                (host.host / "cpu.stat").write_text("usage_usec 540100")
+                host.check()
+                (host.host / "cpu.stat").write_text("usage_usec 565101")
                 with self.assertRaisesRegex(RuntimeError, "CPU contention"):
                     host.check()
             with self.assertRaisesRegex(RuntimeError, "lost second"):

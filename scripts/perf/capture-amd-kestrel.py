@@ -19,6 +19,7 @@ ARMS = ("NoForest", "NoCrowd", "NoLifts", "NoBuildings", "NoWeather", "NoUI", "T
 CAMPAIGNS = ("baseline", "calibrate", "arms", "visual", "ladder", "speeds", "ultra", "tour")
 NODE = Path("/dev/dri/renderD128")
 GPU = Path("/sys/class/drm/renderD128/device")
+POLL_SECONDS = 0.25
 
 
 def cells(campaign, backend, pairs, frames):
@@ -83,10 +84,10 @@ class RadeonReservation:
 
     def __init__(self, root):
         self.lock = Path.home() / (os.environ["KESTREL_LEASE"] + ".lock")
-        self.users = Path("/sys/fs/cgroup/user.slice")
+        self.host = Path("/sys/fs/cgroup")
         group = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::")
-        self.job = self.users.parent / group.lstrip("/")
-        if not self.job.is_relative_to(self.users) or self.job.name not in (
+        self.job = self.host / group.lstrip("/")
+        if not self.job.is_relative_to(self.host / "user.slice") or self.job.name not in (
                 "actions-runner-ci-1.service", "actions-runner-ci-2.service"):
             raise RuntimeError(f"unrecognised olo-ci cgroup {group}")
         self.trace = root / "reservation.tsv"
@@ -102,15 +103,25 @@ class RadeonReservation:
                 pass
             else:
                 raise RuntimeError("lost second olo-ci slot")
-        # user.slice includes this service. Subtract the entire job, including
-        # its children. Allow 25 ms per poll for the idle listeners and OS.
-        outside = cpu_usage(self.users) - cpu_usage(self.job)
-        delta = 0 if self.previous is None else outside - self.previous
-        self.previous = outside
+        # Include system services and containers as well as other users. Allow
+        # 10% of one core for background activity, with one poll of slack for
+        # closely spaced checks at process boundaries.
+        outside = cpu_usage(self.host) - cpu_usage(self.job)
+        now = time.monotonic()
+        start, before = self.previous or (now, outside)
+        elapsed, delta = now - start, outside - before
+        self.previous = now, outside
         with self.trace.open("a") as log:
-            print(time.time(), outside, delta, sep="\t", file=log)
-        if delta > 25_000:
-            raise RuntimeError(f"CPU contention outside the benchmark ({delta} us)")
+            print(time.time(), outside, delta, elapsed, sep="\t", file=log)
+        if delta > 100_000 * max(POLL_SECONDS, elapsed):
+            raise RuntimeError(f"CPU contention outside the benchmark ({delta} us in {elapsed:.3f} s)")
+
+    def check_during(self, proc):
+        try:
+            self.check()
+        except Exception:
+            proc.kill()
+            raise
 
 
 def capture(exe, directory, request, hardware, timing, reservation):
@@ -130,11 +141,7 @@ def capture(exe, directory, request, hardware, timing, reservation):
         with subprocess.Popen(args, cwd=EDITOR, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
             while proc.poll() is None:
                 if reservation:
-                    try:
-                        reservation.check()
-                    except Exception:
-                        proc.kill()
-                        raise
+                    reservation.check_during(proc)
                 if os.name != "nt":
                     clients = subprocess.run(["fuser", str(NODE)], capture_output=True, text=True)
                     ids = set(clients.stdout.split())
@@ -145,7 +152,7 @@ def capture(exe, directory, request, hardware, timing, reservation):
                     except OSError:
                         busy = "unavailable"
                     print(time.time(), busy, os.getloadavg(), " ".join(ids), sep="\t", file=trace)
-                time.sleep(0.25)
+                time.sleep(POLL_SECONDS)
     log = (directory / "process.log").read_text(errors="replace")
     if proc.returncode or "[ RUN      ]" not in log or "[  PASSED  ] 1 test" not in log:
         raise RuntimeError(f"capture failed in {directory}\n{log[-2000:]}")
@@ -230,12 +237,17 @@ def main():
         reservation.check()
     if args.campaign in ("speeds", "baseline"):
         server = ROOT / ("bin/Release/OloServer/OloServer.exe" if os.name == "nt" else "bin/Release/OloServer/OloServer")
-        with (root / "server.log").open("w") as log:
-            subprocess.run([str(server), "--project", "KestrelProject/Kestrel.oloproj",
-                            "--run-fixture", "KestrelProject/Assets/Benchmarks/stress-guests.json",
-                            "--config", "KestrelProject/Assets/Benchmarks/stress-speeds.json",
-                            "--seeds", "42", "--report", str(root / "server.json")],
-                           cwd=EDITOR, stdout=log, stderr=subprocess.STDOUT, check=True)
+        args_server = [str(server), "--project", "KestrelProject/Kestrel.oloproj",
+                       "--run-fixture", "KestrelProject/Assets/Benchmarks/stress-guests.json",
+                       "--config", "KestrelProject/Assets/Benchmarks/stress-speeds.json",
+                       "--seeds", "42", "--report", str(root / "server.json")]
+        with (root / "server.log").open("w") as log, subprocess.Popen(
+                args_server, cwd=EDITOR, stdout=log, stderr=subprocess.STDOUT) as proc:
+            while reservation and proc.poll() is None:
+                reservation.check_during(proc)
+                time.sleep(POLL_SECONDS)
+            if proc.wait():
+                raise subprocess.CalledProcessError(proc.returncode, args_server)
         if reservation:
             reservation.check()
     # Prime once per backend/path/mode. Priming never supplies a measured sample.
