@@ -77,6 +77,27 @@ def check_groups(suites, groups):
     return problems
 
 
+def _is_non_negative_finite_number(value):
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+
+
+def check_weights(raw_weights):
+    """Validate `secondsPerSuite` ({suite: non-negative finite seconds})."""
+    if not isinstance(raw_weights, dict):
+        return {}, ['secondsPerSuite must be an object mapping suite names to seconds']
+    parsed = {}
+    problems = []
+    for suite, value in raw_weights.items():
+        if not isinstance(suite, str) or not suite:
+            problems.append(f'secondsPerSuite key {suite!r} must be a non-empty suite name')
+            continue
+        if not _is_non_negative_finite_number(value):
+            problems.append(f'secondsPerSuite[{suite!r}] must be a non-negative finite number, got {value!r}')
+            continue
+        parsed[suite] = float(value)
+    return parsed, problems
+
+
 def check_overhead(raw_overhead, shards):
     """Validate optional `shardOverheadSeconds` ({'1': seconds, ...}) for non-scene job steps."""
     if raw_overhead is None:
@@ -93,7 +114,7 @@ def check_overhead(raw_overhead, shards):
         if not 1 <= shard_index <= shards:
             problems.append(f'shardOverheadSeconds shard {shard_index} is not in 1..{shards}')
             continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        if not _is_non_negative_finite_number(value):
             problems.append(f'shardOverheadSeconds[{key!r}] must be a non-negative finite number, got {value!r}')
             continue
         parsed[shard_index] = float(value)
@@ -120,7 +141,7 @@ def partition(suites, weights, shards, groups=(), overhead=None):
         for shard_index, seconds in overhead.items():
             if isinstance(shard_index, bool) or not isinstance(shard_index, int) or not 1 <= shard_index <= shards:
                 raise ValueError(f'overhead shard {shard_index!r} is not in 1..{shards}')
-            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or seconds < 0:
+            if not _is_non_negative_finite_number(seconds):
                 raise ValueError(f'overhead for shard {shard_index} must be non-negative finite, got {seconds!r}')
             loads[shard_index - 1] = float(seconds)
     members = [[] for _ in range(shards)]
@@ -162,10 +183,17 @@ def main(argv=None):
         print('the full listing names no suite', file=sys.stderr)
         return 1
     table = json.loads(Path(args.weights).read_text(encoding='utf-8'))
-    weights = table['secondsPerSuite']
+    if not isinstance(table, dict):
+        print('::error::weights file must be a JSON object', file=sys.stderr)
+        return 1
+    weights, weight_problems = check_weights(table.get('secondsPerSuite'))
     groups = table.get('together', [])
+    if not isinstance(groups, list) or any(not isinstance(group, list) for group in groups):
+        group_problems = ['together must be a list of suite-name lists']
+    else:
+        group_problems = check_groups(suites, groups)
     overhead, overhead_problems = check_overhead(table.get('shardOverheadSeconds'), args.shards)
-    problems = check_groups(suites, groups) + overhead_problems
+    problems = weight_problems + group_problems + overhead_problems
     for problem in problems:
         print(f'::error::{problem}', file=sys.stderr)
     if problems:
@@ -177,7 +205,7 @@ def main(argv=None):
         cases = sum(len(suites[name]) for name in names)
         extra = overhead.get(index, 0.0)
         scene_load = load - extra
-        timing = (f'~{scene_load / 60:.1f} min scene + {extra / 60:.1f} min overhead = ~{load / 60:.1f} min'
+        timing = (f'~{load / 60:.1f} min ({round(scene_load)} s scene, {round(extra)} s overhead)'
                   if extra > 0 else f'~{load / 60:.1f} min')
         print(f'shard {index}/{args.shards}: {len(names)} suites, {cases} cases, {timing} at the '
               f'weights\' runner speed{"  <- this job" if index == args.shard else ""}', file=sys.stderr)
