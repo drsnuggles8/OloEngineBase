@@ -208,6 +208,9 @@ The lift and its [riders](guests.md) share one displayed instant. Between ticks 
 projects only people already in the queue, using the machine's loading credit. The next tick replaces
 that projection with the actual FIFO. The render entities, motion history and projected seats are
 transient. A restored game builds them again from the register and the operated lifts.
+If a gate closes and reopens between ticks, the first second back in service advances a double
+chair by 2.2 m. The drive and its passengers skip the time spent on hold. The station signs turn
+with the gameplay camera so players can read the cause from either side of the line.
 
 ## State, saves and the digest
 
@@ -227,6 +230,33 @@ build. `KestrelGuestsTest.GuestsRideALiftTheLiftToolBuilt`: guests ride a tool-b
 `KestrelReplayTest`'s `Lifts` scenario builds a lift with the command and replays to the same digest at
 every speed and on the editor's path. The engine's helpers are pinned by `CatenaryTest` and
 `TerrainProfileTest` in OloEngine-Tests.
+
+### Measuring motion on screen
+
+Run `LiftVisualEvidence.*` in OloEngine-Tests from the OloEditor directory with
+`OLO_LIFT_MATRIX=1`, once with the default backend and once with `--olo-rhi=vulkan`.
+The red grip travels 1.1 m in half a second. Each cell compares its silhouette with the
+projected position, repeats the last pose to measure drift and compares against an empty frame.
+Weighting the two visible faces by brightness biased the native side view by 2.8 pixels.
+Counting each red pixel once at its centre preserves the original two-texel position tolerance.
+
+On 2026-12-16 the Windows Release run on an RTX 4090 passed all 120 cells at 1920 × 1080 output.
+The table gives the smallest number of pixels changed by adding the lift and by moving it,
+then the largest absolute displacement error and stopped drift in output pixels.
+
+| Backend | Path | Cells | Added | Moved | Error | Drift |
+|---|---|---:|---:|---:|---:|---:|
+| OpenGL | Forward | 11 | 8,290 | 15,586 | 0.750 | 0.392 |
+| OpenGL | Forward+ | 11 | 8,290 | 15,586 | 0.750 | 0.392 |
+| OpenGL | Deferred | 38 | 7,335 | 15,559 | 0.739 | 0.392 |
+| Vulkan | Forward | 11 | 15,049 | 19,846 | 0.395 | 0 |
+| Vulkan | Forward+ | 11 | 15,049 | 19,846 | 0.395 | 0 |
+| Vulkan | Deferred | 38 | 14,191 | 19,846 | 0.395 | 0 |
+
+Quality, Balanced, Performance and Ultra Performance rendered at 1280 × 720, 1132 × 637,
+960 × 540 and 639 × 359. Both Deferred paths accepted 2×, 4× and 8× MSAA. Temporal requests
+used spatial reconstruction on Vulkan and after MSAA resolve. All twelve single-sample
+OpenGL temporal requests used temporal reconstruction.
 
 ## Open and not built
 

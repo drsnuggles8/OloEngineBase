@@ -10,6 +10,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Research/KestrelResearch.h"
 
@@ -28,6 +29,7 @@
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Task/Scheduler.h"
 
@@ -252,15 +254,24 @@ namespace Kestrel::Tests
                 // The actual dispatch listener decides who boards. No guest
                 // assets or crowd work enter the incremental lift timings.
                 const u64 segment = Lifts::Find(scene)->Operated.Last().Id;
+                const auto* network = PisteNetwork::Find(scene);
+                ASSERT_NE(network, nullptr);
+                const u64 station = network->GetGraph().Segments.at(segment).From;
                 auto& guests = Guests::Ensure(scene);
-                for (u64 serial = 1; serial <= 24; ++serial)
+                for (u32 i = 0; i < 24; ++i)
                 {
                     Guests::Guest guest;
-                    guest.Id = Lifts::kGuestRiderBit | serial;
+                    guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+                    guest.Home = station;
+                    guest.Since = kStart;
+                    guest.StaminaSeconds = 3600;
+                    guest.Skill = 1000;
+                    guest.Mood = 1000;
                     guest.Act = Guests::Activity::WithLift;
                     guest.Where = segment;
                     ASSERT_TRUE(Lifts::Join(scene, segment, guest.Id, Lifts::Skill::Expert));
                     guests.Present.Add(guest);
+                    ++guests.ArrivedToday;
                 }
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, kStart + 60, 0));
                 ASSERT_GT(Lifts::Find(scene)->Operated.Last().OnLine(), 0u);
@@ -429,10 +440,79 @@ namespace Kestrel::Tests
                 View.SetRenderingEnabled(true);
             }
 
+            // Look at the same paused world from two cameras in one frame,
+            // then move the origin while the carriers and guests are live.
+            void CheckViews()
+            {
+                const auto digest = StateDigest::Compute(View);
+                const auto secondary = Renderer3D::CreateView({ kWidth, kHeight, "Station" });
+                ASSERT_FALSE(secondary.IsMain());
+                EditorCamera station = Camera;
+                station.Focus({ kLeft + 3, 3.5f, kFront }, 17.0f, 0.5f, 0.31f);
+                View.RequestAdditionalView({ secondary, glm::inverse(station.GetViewMatrix()), station.GetProjection(), 0.1f, 1600.0f });
+                Show(0);
+                const auto main = Renderer3D::GetViewInfo(kMainRenderView);
+                const auto other = Renderer3D::GetViewInfo(secondary);
+                EXPECT_EQ(other.FramesRendered, 1u);
+                EXPECT_EQ(other.LastRenderedFrameSerial, main.LastRenderedFrameSerial);
+                {
+                    Renderer3D::ScopedView active(secondary);
+                    Capture(Directory / ("Lift_" + Name + "_SecondView.png"));
+                }
+                Renderer3D::DestroyView(secondary);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_MainView.png")));
+
+                const glm::vec3 shift(-256, 0, 128);
+                View.RebaseOrigin(shift);
+                Camera.Focus(glm::vec3(kLeft + 0.5f * Length, 5, (kFront + kBack) * 0.5f) + shift, 530.0f, 0.0f, 1.15f);
+                ASSERT_NO_FATAL_FAILURE(Show(0));
+                ASSERT_NO_FATAL_FAILURE(CheckFraming());
+                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_Rebased.png")));
+                View.RebaseOrigin(-shift);
+                Overview();
+                ASSERT_NO_FATAL_FAILURE(Show(0));
+                EXPECT_EQ(StateDigest::Compute(View), digest);
+                std::cout << "[LiftViews] " << Name << " main=" << main.LastRenderedFrameSerial << " station=" << other.LastRenderedFrameSerial
+                          << " digest=" << digest.ToString() << '\n';
+            }
+
+            void CheckRestore(const char* state)
+            {
+                const auto digest = StateDigest::Compute(View);
+                auto restored = Scene::Create();
+                restored->SetRenderingEnabled(false);
+                ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(View)));
+                ASSERT_EQ(StateDigest::Compute(*restored), digest);
+                ASSERT_EQ(GuestCrowd::LiftFrame(*restored), nullptr);
+                restored->SetIs3DModeEnabled(true);
+                restored->OnViewportResize(kWidth, kHeight);
+                restored->SetRenderingEnabled(true);
+                LiftRun resumed{ GPU, *restored };
+                resumed.WithGuests = true;
+                resumed.Camera = Camera;
+                ASSERT_NO_FATAL_FAILURE(resumed.Show(0));
+                ASSERT_NO_FATAL_FAILURE(resumed.Show(0));
+                ASSERT_EQ(resumed.Sample->Lines.size(), Sample->Lines.size());
+                for (const auto& [id, line] : Sample->Lines)
+                {
+                    const auto& copy = resumed.Sample->Lines.at(id);
+                    EXPECT_EQ(copy.Status.State, line.Status.State);
+                    EXPECT_EQ(copy.Status.Cause, line.Status.Cause);
+                    EXPECT_EQ(copy.Grips.Num(), line.Grips.Num());
+                    EXPECT_TRUE(restored->TryGetEntityWithUUID(OloEngine::UUID(copy.Moving)));
+                }
+                EXPECT_EQ(StateDigest::Compute(*restored), digest);
+                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_Restore_" + state + ".png")));
+                std::cout << "[LiftRestore] " << Name << " " << state << " digest=" << digest.ToString()
+                          << " riders=" << resumed.Sample->Riders.size() << '\n';
+            }
+
             void Sequence()
             {
                 static constexpr std::array names{ "Start", "Running", "Closed", "Held", "Restart" };
                 std::map<u64, glm::vec4> previous;
+                std::map<u64, f64> travel;
                 for (u32 step = 0; step < names.size(); ++step)
                 {
                     if (step == 2 || step == 4)
@@ -440,8 +520,10 @@ namespace Kestrel::Tests
                     const bool held = step == 2 || step == 3;
                     const auto shot = [&](const char* angle)
                     {
+                        const auto digest = StateDigest::Compute(View);
                         ASSERT_NO_FATAL_FAILURE(Show(step));
                         ASSERT_NO_FATAL_FAILURE(Show(step));
+                        EXPECT_EQ(StateDigest::Compute(View), digest);
                         ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_" + angle + "_" + names[step] + ".png")));
                     };
                     Overview();
@@ -450,10 +532,15 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(shot("Station"));
                     Camera.Focus({ kLeft + 65, 6, kFront }, 45.0f, 0.0f, 0.12f);
                     ASSERT_NO_FATAL_FAILURE(shot("Side"));
+                    if (step == 0 || step == 3)
+                        ASSERT_NO_FATAL_FAILURE(CheckRestore(names[step]));
                     for (const auto& [id, line] : Sample->Lines)
                     {
                         ASSERT_EQ(line.Status.State, held ? Lifts::LiftState::Stopped : Lifts::LiftState::Running);
                         const auto position = line.Grips[0][3];
+                        if (step > 0)
+                            EXPECT_NEAR(line.Travel - travel.at(id), held ? 0.0 : line.Machine.RopeSpeedMm * 0.001, 1e-6);
+                        travel[id] = line.Travel;
                         if (held)
                         {
                             EXPECT_EQ(line.Status.Cause, Lifts::StopCause::TemporaryClosure);
@@ -588,7 +675,10 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
                 ASSERT_NO_FATAL_FAILURE(run.CheckFraming());
                 if (capture)
+                {
+                    ASSERT_NO_FATAL_FAILURE(run.CheckViews());
                     ASSERT_NO_FATAL_FAILURE(run.Sequence());
+                }
                 else
                     ASSERT_NO_FATAL_FAILURE(run.Measure(warmup, samples));
             }

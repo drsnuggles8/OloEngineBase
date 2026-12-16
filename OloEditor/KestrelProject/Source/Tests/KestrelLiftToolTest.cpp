@@ -403,6 +403,18 @@ namespace Kestrel::Tests
         const auto grip = sample(9).Grips[first.Grip];
         EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, -0.42f, 1), first.Transform[3]), 1e-4f);
         EXPECT_LE(std::abs(proxy.Roll), sample(9).SwingLimit);
+        const auto beforeHold = sample(9).Travel;
+        Apply(scene, C::kSetClosures, C::ClosuresCommand{ built.Record, C::Safety });
+        EXPECT_NEAR(sample(10).Travel, beforeHold, 1e-6);
+        const auto stoppedSeat = view.Riders.at(rider).Transform[3];
+        EXPECT_EQ(sample(18).Queue, 1u);
+        ASSERT_EQ(view.Riders.size(), 2u);
+        EXPECT_LT(glm::distance(view.Riders.at(rider).Transform[3], stoppedSeat), 1e-4f);
+        Apply(scene, C::kSetClosures, C::ClosuresCommand{ built.Record, 0 });
+        EXPECT_NEAR(sample(19).Travel - beforeHold, 2.2, 1e-6);
+        EXPECT_NEAR(sample(19).Travel - beforeHold, 2.2, 1e-6) << "another view of the same instant";
+        EXPECT_EQ(view.Riders.at(rider).Grip, first.Grip);
+        EXPECT_EQ(sample(20).Queue, 1u);
         AdvanceTo(scene, 9 * 3600 + 60);
         ASSERT_EQ(sample(0).Occupied, 3u);
         const auto atTick = view.Riders.at(rider);

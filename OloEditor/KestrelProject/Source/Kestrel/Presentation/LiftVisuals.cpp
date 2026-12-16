@@ -300,24 +300,28 @@ namespace Kestrel::LiftVisuals
             const CarrierInstances grips(line.Rope, pitch);
             const bool stopped = line.Status.State == Lifts::LiftState::Stopped;
             const bool testing = line.Status.State == Lifts::LiftState::TestRun;
-            const f64 elapsed = stopped ? 0.0 : std::max(displayed - now, 0.0);
-            const f64 phase = testing ? std::max(0.0, displayed - testStart) : (lift ? lift->CarrierPhaseMs * 0.001 : 0.0) + elapsed;
             const bool reset = line.Displayed < 0.0 || displayed < line.Displayed;
+            // A closure can start and end between two simulation ticks.
+            // Freeze the same clock for the drive and its passengers. Resume
+            // from that instant until a new tick supplies the actual phase.
+            const f64 previousTime = line.RiderTime;
+            if (reset || line.RiderTime < now)
+                line.RiderTime = stopped ? now : displayed;
+            else if (!stopped)
+                line.RiderTime += displayed - line.Displayed;
+            const f64 elapsed = std::max(line.RiderTime - now, 0.0);
+            const f64 phase = testing ? std::max(0.0, displayed - testStart) : (lift ? lift->CarrierPhaseMs * 0.001 : 0.0) + elapsed;
             if (reset)
                 line.Travel = phase * speed;
             else if (!stopped)
             {
-                const f64 expected = line.Travel + (displayed - line.Displayed) * speed;
+                const f64 expected = line.Travel + (line.RiderTime - previousTime) * speed;
                 line.Travel = expected + std::remainder(phase * speed - expected, pitch);
             }
             if (stopped)
                 line.Started = -1.0;
             else if (line.Started < 0.0 || reset)
                 line.Started = displayed;
-            // The simulation retains a held line's FIFO until the tick that
-            // unloads it. Keep the riders at the held instant until then.
-            if (!stopped || reset)
-                line.RiderTime = displayed;
             line.Displayed = displayed;
             line.Grips.SetNum(grips.Count());
             line.Arcs.SetNum(grips.Count());
@@ -407,10 +411,11 @@ namespace Kestrel::LiftVisuals
             // Between ticks only project seats already waiting in the FIFO,
             // using the machine's loading credit. No synthetic arrivals. The
             // next tick replaces every prediction with the actual passengers.
-            if (line.Status.State != Lifts::LiftState::Running && line.Status.State != Lifts::LiftState::Closing)
+            // A hold keeps seats already shown boarding until the next tick.
+            const f64 elapsed = line.RiderTime - now;
+            if (line.Status.State == Lifts::LiftState::TestRun || elapsed <= 0.0)
                 return;
             u32 credit = lift.LoadCredit;
-            const f64 elapsed = line.Displayed - now;
             const f64 interval = machine.IntervalMs * 0.001;
             for (f64 pass = interval - (lift.CarrierPhaseMs % machine.IntervalMs) * 0.001; pass <= elapsed && line.Queue > 0; pass += interval)
             {
@@ -427,7 +432,7 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        void Publish(Scene& scene, const Line& line, bool reset)
+        void Publish(Scene& scene, const Line& line, bool reset, const glm::quat& labelRotation)
         {
             const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
             auto moving = *scene.TryGetEntityWithUUID(UUID(line.Moving));
@@ -489,6 +494,7 @@ namespace Kestrel::LiftVisuals
                 if (line.Labels[end])
                 {
                     auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
+                    entity.GetComponent<TransformComponent>().SetRotation(labelRotation);
                     entity.GetComponent<TextComponent>().TextString = label;
                 }
             }
@@ -522,6 +528,10 @@ namespace Kestrel::LiftVisuals
         std::unordered_set<u64> present;
         if (site && content)
         {
+            // The player can orbit to either side of a lift. Keep both signs
+            // facing the gameplay camera without rotating the station parts.
+            const Entity camera = loadModels ? scene.GetPrimaryCameraEntity() : Entity{};
+            const auto labelRotation = camera ? scene.ComputeWorldTRS(camera).Rotation : glm::quat(1, 0, 0, 0);
             for (const auto& record : site->Records)
             {
                 if (!record.Present || record.Kind != Construction::Kind::Lift || record.Supports.Num() < 2)
@@ -563,7 +573,7 @@ namespace Kestrel::LiftVisuals
                     Board(world, line, *lift, now, lifts->LoadingDisruption);
                     world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
                 }
-                Publish(scene, line, reset);
+                Publish(scene, line, reset, labelRotation);
             }
         }
         std::erase_if(world.Lines, [&](const auto& item)
