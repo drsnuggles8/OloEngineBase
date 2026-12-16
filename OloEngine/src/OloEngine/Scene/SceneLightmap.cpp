@@ -132,11 +132,18 @@ namespace OloEngine
                 return std::numeric_limits<f64>::quiet_NaN();
             }
             const f32 next = std::nextafter(magnitude, std::numeric_limits<f32>::infinity());
-            if (!std::isfinite(next))
+            if (std::isfinite(next))
+            {
+                return static_cast<f64>(next) - static_cast<f64>(magnitude);
+            }
+            // At std::numeric_limits<f32>::max(), nextafter toward +inf overflows to +inf;
+            // the spacing in the top finite binade equals the step down to the previous finite float.
+            const f32 prev = std::nextafter(magnitude, 0.0f);
+            if (!std::isfinite(prev))
             {
                 return std::numeric_limits<f64>::quiet_NaN();
             }
-            return static_cast<f64>(next) - static_cast<f64>(magnitude);
+            return static_cast<f64>(magnitude) - static_cast<f64>(prev);
         }
 
         // Known limits of comparing f32-rebased positions with a ULP tolerance
@@ -156,10 +163,18 @@ namespace OloEngine
             {
                 const f32 bakedMag = baked.RebasedMagnitude[c];
                 const f32 liveMag = live.RebasedMagnitude[c];
+                const f64 a = baked.CanonicalPosition[c];
+                const f64 b = live.CanonicalPosition[c];
                 if (!std::isfinite(bakedMag) || bakedMag < 0.0f ||
-                    !std::isfinite(liveMag) || liveMag < 0.0f)
+                    !std::isfinite(liveMag) || liveMag < 0.0f ||
+                    !std::isfinite(a) || !std::isfinite(b))
                 {
                     return false;
+                }
+                const f64 diff = std::abs(a - b);
+                if (diff <= 0.0)
+                {
+                    continue;
                 }
                 const f32 maxRebasedMagnitude = std::max(bakedMag, liveMag);
                 const f64 ulp = Float32Ulp(maxRebasedMagnitude);
@@ -168,13 +183,6 @@ namespace OloEngine
                     return false;
                 }
                 const f64 tolerance = kPositionToleranceFloorMeters + kPositionToleranceUlpMultiplier * ulp;
-                const f64 a = baked.CanonicalPosition[c];
-                const f64 b = live.CanonicalPosition[c];
-                if (!std::isfinite(a) || !std::isfinite(b))
-                {
-                    return false;
-                }
-                const f64 diff = std::abs(a - b);
                 if (!(diff <= tolerance))
                 {
                     return false;

@@ -1392,4 +1392,107 @@ namespace OloEngine::Tests
         runtime->Resolve(*scene);
         EXPECT_TRUE(runtime->IsStale());
     }
+
+    TEST(SceneLightmapStaleness, IdenticalPositionsAtFloatMaxStayFreshAndMovedStales)
+    {
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("lightmap-float-max-position"), "LightmapFloatMaxPosition"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
+
+        Ref<MeshSource> cubeSource;
+        if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+            cubeSource = cube->GetMeshSource();
+        ASSERT_TRUE(cubeSource);
+
+        Ref<Scene> scene = Ref<Scene>::Create();
+        Entity wall = scene->CreateEntity("Wall");
+        wall.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 1.0f, 0.0f);
+        auto& mesh = wall.AddComponent<MeshComponent>();
+        mesh.m_MeshSource = cubeSource;
+        mesh.m_LightmapStatic = true;
+
+        constexpr f32 kMaxFinite = std::numeric_limits<f32>::max();
+        Entity extremeLight = scene->CreateEntity("FloatMaxPointLight");
+        extremeLight.GetComponent<TransformComponent>().Translation = glm::vec3(kMaxFinite, -kMaxFinite, 0.0f);
+        auto& pl = extremeLight.AddComponent<PointLightComponent>();
+        pl.m_Intensity = 5.0f;
+        pl.m_Range = 15.0f;
+
+        scene->PropagateWorldTransforms();
+        for (const LightmapReceiver& r : GatherLightmapReceivers(*scene))
+            ASSERT_TRUE(PrepareReceiverForBake(r));
+
+        SceneLightmapSettings settings = scene->GetLightmapSettings();
+        const LightmapBakeSignature sig = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        ASSERT_NE(sig.Key, 0u);
+        ASSERT_EQ(sig.Positions.Num(), 2);
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(sig, sig))
+            << "identical finite positions at +/-f32::max() must match";
+
+        TArray<f32> texels;
+        texels.SetNumZeroed(4 * 4 * 4);
+        TArray<LightmapEntityEntry> entries;
+        LightmapEntityEntry entry;
+        entry.EntityUUID = static_cast<u64>(wall.GetUUID());
+        entry.SubKey = 0;
+        entry.Page = 0;
+        entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        entries.Add(entry);
+        Ref<LightmapAsset> asset = Ref<LightmapAsset>::Create(
+            4u, 4u, 1u, sig.Key, std::move(texels), std::move(entries),
+            TArray<LightmapBakePosition>(sig.Positions));
+        ASSERT_TRUE(asset->Validate());
+
+        const AssetHandle handle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(asset);
+        ASSERT_NE(static_cast<u64>(handle), 0u);
+        settings.LightmapAsset = handle;
+        scene->SetLightmapSettings(settings);
+
+        auto runtime = Ref<SceneLightmapRuntime>::Create();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale());
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
+
+        // Validation must not be weakened by the zero-difference fast path.
+        {
+            LightmapBakeSignature negMag = sig;
+            negMag.Positions[1].RebasedMagnitude.x = -1.0f;
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(negMag, sig));
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(sig, negMag));
+
+            LightmapBakeSignature nanMag = sig;
+            nanMag.Positions[1].RebasedMagnitude.x = std::numeric_limits<f32>::quiet_NaN();
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(nanMag, sig));
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(sig, nanMag));
+
+            LightmapBakeSignature infPos = sig;
+            infPos.Positions[1].CanonicalPosition.x = std::numeric_limits<f64>::infinity();
+            EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(infPos, infPos));
+        }
+
+        // ULP spacing at f32::max() must stay finite (1 ULP inside tolerance, 5 ULPs outside).
+        const f32 oneUlpDown = std::nextafter(kMaxFinite, 0.0f);
+        extremeLight.GetComponent<TransformComponent>().Translation = glm::vec3(oneUlpDown, -kMaxFinite, 0.0f);
+        scene->PropagateWorldTransforms();
+        const LightmapBakeSignature oneUlpSig = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        EXPECT_TRUE(SceneLightmapRuntime::SignaturesMatch(sig, oneUlpSig))
+            << "1 ULP step from f32::max() must stay within the 4-ULP tolerance";
+
+        f32 fiveUlpsDown = kMaxFinite;
+        for (int i = 0; i < 5; ++i)
+            fiveUlpsDown = std::nextafter(fiveUlpsDown, 0.0f);
+        extremeLight.GetComponent<TransformComponent>().Translation = glm::vec3(fiveUlpsDown, -kMaxFinite, 0.0f);
+        scene->PropagateWorldTransforms();
+        const LightmapBakeSignature fiveUlpSig = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(sig, fiveUlpSig))
+            << "5 ULP step from f32::max() must exceed the 4-ULP tolerance without ULP overflow";
+
+        // Moving the light to the origin must stale the resolved runtime.
+        extremeLight.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 2.0f, 0.0f);
+        scene->PropagateWorldTransforms();
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_TRUE(runtime->IsStale());
+    }
 } // namespace OloEngine::Tests
