@@ -30,7 +30,10 @@ def analyse(request, header, rows, end):
     n = request["frames"]
     speed = request["speed"]
     require(header["request"] == request and header["schema"] == 1, "stale capture")
-    require(header["buildId"] and len(header["commit"]) >= 10 and
+    require(header.get("dirty") is False and isinstance(header.get("buildId"), str)
+            and header["buildId"] and not header["buildId"].endswith("-dirty"),
+            "dirty or unverified capture build")
+    require(len(header["commit"]) >= 10 and
             request["identity"]["sha"].startswith(header["commit"]), "wrong executable revision")
     require(header["scene"] == "KestrelStress" and header["seed"] == 42, "wrong fixture")
     require(header["backend"] == request["backend"] and header["path"] == request["path"],
@@ -39,7 +42,10 @@ def analyse(request, header, rows, end):
             "missing identity")
     require(end["completed"] == len(rows) == n and n > 0 and end["resolution"] == [1920, 1080],
             "incomplete measurement or wrong resolution")
-    require(not end["droppedTimers"] and not end["unstamped"], "lost GPU timer slots")
+    # The ring may retire a lost warm-up slot during measurement. Only the
+    # exact set of valid measured IDs below establishes coverage.
+    for counter in ("droppedTimers", "unstamped"):
+        require(type(end[counter]) is int and end[counter] >= 0, "invalid timer counter")
     mode = request["mode"]
     require(header["samples"] == (4 if mode == "msaa4" else 1), "sample count mismatch")
     if mode in ("native", "msaa4", "scale67"):
@@ -105,7 +111,8 @@ def analyse(request, header, rows, end):
         if not start < idx <= start + n:
             excluded += 1
             continue
-        require(idx not in resolved, "repeated GPU ID")
+        require(type(idx) is int and idx not in resolved, "invalid or repeated GPU ID")
+        require(sample["status"] == "valid", "invalid GPU sample")
         number(sample["gpuMs"], "GPU interval", 1e-12)
         require(sample["passes"], "no GPU passes")
         for key, value in sample["passes"].items():
@@ -158,6 +165,7 @@ def analyse(request, header, rows, end):
                 observedOverflowFrames=observed_overflows if foliage else None,
                 firstFrameDropped=foliage.get(before_foliage + 1) if foliage else None,
                 foliageReadbacks=len(foliage), outsideWindow=excluded, visibleByTier=end["visibility"],
+                droppedTimers=end["droppedTimers"], unstamped=end["unstamped"],
                 trigger434=request["preset"] == "default" and request["arm"] == "Full" and high > 5_000_000_000,
                 trigger1343=high > 6_000_000_000)
 
@@ -192,12 +200,19 @@ def compare(pairs):
 def report(root):
     plan = json.loads((root / "plan.json").read_text())
     require(plan["cells"], "empty plan")
+    first = plan["cells"][0]["identity"]
+    if plan["campaign"] != "visual" and first["os"].startswith("Linux"):
+        require(plan.get("lease") and (root / "reserved.json").is_file() and
+                json.loads((root / "reserved.json").read_text()) == dict(sha=first["sha"], lease=plan["lease"])
+                and (root / "reservation.tsv").is_file() and (root / "reservation.tsv").stat().st_size > 0,
+                "missing or incomplete Radeon reservation")
     runs, pairs, digests = {}, defaultdict(lambda: defaultdict(dict)), {}
     identity = None
     for cell in plan["cells"]:
         key = cell["id"]
         header, result = load(root / key)
-        require(header["request"] == cell and key not in runs, "stale or duplicate run")
+        require(header["request"] == cell and cell["identity"] == first and key not in runs,
+                "stale or duplicate run")
         host = (header["hardware"], header["fingerprint"])
         require(identity is None or identity == host, "host or content changed")
         identity = host
@@ -214,6 +229,8 @@ def report(root):
         require((root / "server.json").is_file(), "missing server report")
     if (root / "server.json").exists():
         batch = json.loads((root / "server.json").read_text())
+        require(batch["build"].get("dirty") is False and batch["build"]["id"] == header["buildId"],
+                "dirty or unmatched server build")
         require(batch["module"] == "Kestrel" and batch["fixture"]["id"] == "kestrel.cp1.guests"
                 and batch["build"]["commit"] == header["commit"], "wrong server build or fixture")
         for run in batch["runs"]:

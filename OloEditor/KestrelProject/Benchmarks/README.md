@@ -88,9 +88,16 @@ tree-line rules and the same Copernicus GLO-30 heightfield, with its
 below. A generic still capture cannot advance this workload.
 
 Build Release with `-DOLO_GAME_PROJECT=KestrelProject`, targets `OloEngine-Tests` and
-`OloServer`. Use a fresh process for every cell. Reserve an idle machine first.
+`OloServer`. On Windows use the `dev-cached` preset. The script runs
+`build-cached/OloEngine/tests/Release/OloEngine-Tests.exe` and
+`bin/Release/OloServer/OloServer.exe`. Configure from a clean checkout before building both.
+Use a fresh process for every cell. Reserve an idle machine first.
 On olo-ci, confirm both GPU slots are free and keep clear of the nightly. Dispatch
 `gpu-conformance-amd.yml` with `kestrel_benchmark=baseline` on the revision to measure.
+Timed dispatches reserve both runner slots before checkout. The capture checks the peer
+lock and records CPU time consumed by other user services in `reservation.tsv`. More than
+25 ms of outside CPU time between polls rejects the campaign. Keep the matching
+`reserved.json` completion record. The visual sweep needs only one slot.
 For local trends use the PC timing claim. Run from the repository root.
 
 ```powershell

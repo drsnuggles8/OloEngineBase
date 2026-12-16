@@ -165,7 +165,34 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: true
 
+env:
+  KESTREL_LEASE: kestrel-${{ github.run_id }}-${{ github.run_attempt }}
+
 jobs:
+  reserve-peer:
+    name: Reserve the second Radeon host slot
+    if: github.repository == 'drsnuggles8/OloEngineBase' && inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && inputs.kestrel_benchmark != 'visual'
+    runs-on: [self-hosted, linux, x64, olo-ci]
+    timeout-minutes: 195
+    permissions: {}
+    steps:
+      - name: Hold the peer until the hardware job releases it
+        run: |
+          # Both services use the same home. A cancelled job loses its lock
+          # even if its files survive. Bound startup if only one slot is free.
+          lease="$HOME/$KESTREL_LEASE"
+          exec 9>"$lease.lock"
+          flock -n 9
+          trap 'rm -f "$lease.lock" "$lease.ready" "$lease.start" "$lease.done"' EXIT
+          touch "$lease.ready"
+          until test -e "$lease.done"; do
+            if (( SECONDS > 120 )) && ! test -e "$lease.start"; then
+              echo "::error::No hardware job joined the reservation"
+              exit 1
+            fi
+            sleep 2
+          done
+
   amd-hardware:
     name: Linux / AMD Navi 10 (radeonsi, hardware)
     # Defence in depth: even though no fork-reachable trigger exists, refuse to
@@ -317,6 +344,19 @@ jobs:
           echo "Wiping $ws"
           find "$ws" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
           mkdir -p "$ws"
+
+      - name: Require both olo-ci slots before starting benchmark work
+        if: inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && inputs.kestrel_benchmark != 'visual'
+        run: |
+          lease="$HOME/$KESTREL_LEASE"
+          until test -e "$lease.ready"; do
+            if (( SECONDS > 90 )); then
+              echo "::error::Second olo-ci slot unavailable"
+              exit 1
+            fi
+            sleep 1
+          done
+          touch "$lease.start"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -873,6 +913,10 @@ jobs:
           python3 scripts/perf/capture-amd-kestrel.py --campaign "$CAMPAIGN"
           python3 scripts/perf/report-kestrel.py test_results/kestrel > test_results/kestrel/summary.md
           cat test_results/kestrel/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Release the peer even if the build or capture failed
+        if: always() && inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && inputs.kestrel_benchmark != 'visual'
+        run: touch "$HOME/$KESTREL_LEASE.done"
 
       - name: Retain KestrelStress raw frames, host samples and logs even on rejection
         if: always() && inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled'

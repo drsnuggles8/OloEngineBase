@@ -73,7 +73,47 @@ def schedule_cells(campaign, backend, pairs, frames, pose, arm):
         yield cell
 
 
-def capture(exe, directory, request, hardware, timing):
+def cpu_usage(group):
+    fields = dict(line.split() for line in (group / "cpu.stat").read_text().splitlines())
+    return int(fields["usage_usec"])
+
+
+class RadeonReservation:
+    """Keep both olo-ci slots and detect CPU work by other accounts on this host."""
+
+    def __init__(self, root):
+        self.lock = Path.home() / (os.environ["KESTREL_LEASE"] + ".lock")
+        self.users = Path("/sys/fs/cgroup/user.slice")
+        group = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::")
+        self.job = self.users.parent / group.lstrip("/")
+        if not self.job.is_relative_to(self.users) or self.job.name not in (
+                "actions-runner-ci-1.service", "actions-runner-ci-2.service"):
+            raise RuntimeError(f"unrecognised olo-ci cgroup {group}")
+        self.trace = root / "reservation.tsv"
+        self.previous = None
+        self.check()
+
+    def check(self):
+        import fcntl
+        with self.lock.open() as stream:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                raise RuntimeError("lost second olo-ci slot")
+        # user.slice includes this service. Subtract the entire job, including
+        # its children. Allow 25 ms per poll for the idle listeners and OS.
+        outside = cpu_usage(self.users) - cpu_usage(self.job)
+        delta = 0 if self.previous is None else outside - self.previous
+        self.previous = outside
+        with self.trace.open("a") as log:
+            print(time.time(), outside, delta, sep="\t", file=log)
+        if delta > 25_000:
+            raise RuntimeError(f"CPU contention outside the benchmark ({delta} us)")
+
+
+def capture(exe, directory, request, hardware, timing, reservation):
     filename = directory / "request.json"
     filename.write_text(json.dumps(request, indent=2))
     args = [str(exe), f"--gtest_filter=AllPaths/KestrelStressEvidence.Capture/{request['path']}",
@@ -89,6 +129,12 @@ def capture(exe, directory, request, hardware, timing):
     with (directory / "process.log").open("w") as log, (directory / "host.tsv").open("w") as trace:
         with subprocess.Popen(args, cwd=EDITOR, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
             while proc.poll() is None:
+                if reservation:
+                    try:
+                        reservation.check()
+                    except Exception:
+                        proc.kill()
+                        raise
                 if os.name != "nt":
                     clients = subprocess.run(["fuser", str(NODE)], capture_output=True, text=True)
                     ids = set(clients.stdout.split())
@@ -105,6 +151,8 @@ def capture(exe, directory, request, hardware, timing):
         raise RuntimeError(f"capture failed in {directory}\n{log[-2000:]}")
     if os.name != "nt" and (not observed or shared):
         raise RuntimeError(f"non-exclusive Radeon capture in {directory}")
+    if reservation:
+        reservation.check()
     if timing and os.name == "nt" and hardware()["busyProcesses"]:
         raise RuntimeError("host busy after capture")
     with Path(request["output"]).open() as stream:
@@ -136,6 +184,8 @@ def main():
     schedule = list(schedule_cells(args.campaign, args.backend, args.pairs, args.frames, args.pose, args.arm))
     if not schedule:
         parser.error("no matching cells")
+    if any(cell["pose"] == "tour" and cell["frames"] < 5 for cell in schedule):
+        parser.error("a tour requires at least five frames")
     if args.plan_only:
         print(json.dumps(schedule, indent=2))
         return
@@ -167,10 +217,17 @@ def main():
     for index, cell in enumerate(schedule):
         key = f"{index:04}-{cell['pose']}-{cell['arm']}-{cell['population']}-s{cell['speed']}"
         cell.update(id=key, output=str(root / key / "frames.jsonl"), identity=identity)
-    (root / "plan.json").write_text(json.dumps({"campaign": args.campaign, "cells": schedule}, indent=2))
+    timing = args.campaign != "visual"
+    reservation = RadeonReservation(root) if timing and os.name != "nt" else None
+    plan = {"campaign": args.campaign, "cells": schedule}
+    if reservation:
+        plan["lease"] = os.environ["KESTREL_LEASE"]
+    (root / "plan.json").write_text(json.dumps(plan, indent=2))
     with (root / "capability.log").open("w") as log:
         subprocess.run([str(exe), "--olo-vulkan-capability-report"], cwd=EDITOR,
                        stdout=log, stderr=subprocess.STDOUT, check=True)
+    if reservation:
+        reservation.check()
     if args.campaign in ("speeds", "baseline"):
         server = ROOT / ("bin/Release/OloServer/OloServer.exe" if os.name == "nt" else "bin/Release/OloServer/OloServer")
         with (root / "server.log").open("w") as log:
@@ -179,6 +236,8 @@ def main():
                             "--config", "KestrelProject/Assets/Benchmarks/stress-speeds.json",
                             "--seeds", "42", "--report", str(root / "server.json")],
                            cwd=EDITOR, stdout=log, stderr=subprocess.STDOUT, check=True)
+        if reservation:
+            reservation.check()
     # Prime once per backend/path/mode. Priming never supplies a measured sample.
     warmed = set()
     for cell in schedule:
@@ -187,11 +246,14 @@ def main():
             warm = root / ("prime-" + "-".join(variant))
             warm.mkdir()
             capture(exe, warm, dict(cell, frames=5, output=str(warm / "frames.jsonl")),
-                    controls["host_state"], args.campaign != "visual")
+                    controls["host_state"], timing, reservation)
             warmed.add(variant)
         directory = root / cell["id"]
         directory.mkdir()
-        capture(exe, directory, cell, controls["host_state"], args.campaign != "visual")
+        capture(exe, directory, cell, controls["host_state"], timing, reservation)
+    if reservation:
+        reservation.check()
+        (root / "reserved.json").write_text(json.dumps({"sha": head, "lease": plan["lease"]}))
 
 
 if __name__ == "__main__":

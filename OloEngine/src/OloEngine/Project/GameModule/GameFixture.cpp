@@ -540,7 +540,7 @@ namespace OloEngine
             { "module", GameModuleHost::GetActiveName() },
             { "fixture", fixture },
             { "configuration", config },
-            { "build", { { "id", BuildInfo::GetBuildId() }, { "commit", commit == "unknown" ? Json(nullptr) : Json(commit) } } },
+            { "build", { { "id", BuildInfo::GetBuildId() }, { "commit", commit == "unknown" ? Json(nullptr) : Json(commit) }, { "dirty", BuildInfo::IsWorkingTreeDirty() } } },
             { "hardware", Hardware() },
             { "fixed_step_seconds", app->GetFixedTimeStep() },
             { "runs", Json::array() }

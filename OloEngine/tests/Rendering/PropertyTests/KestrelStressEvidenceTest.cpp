@@ -245,6 +245,7 @@ namespace OloEngine::Tests
             { "beforeFoliage", GPUReadbackStats::GetFrameIndex() },
             { "schema", 1 },
             { "buildId", BuildInfo::GetBuildId() },
+            { "dirty", BuildInfo::IsWorkingTreeDirty() },
             { "commit", BuildInfo::GetGitHash() },
             { "request", m_Cell },
             { "scene", std::filesystem::path(GetScene().GetName()).stem().string() },

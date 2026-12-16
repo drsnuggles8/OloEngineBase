@@ -17,7 +17,7 @@ cannot predict it.
 
 | Work | CPU ms/frame | GPU ms/frame | Evidence available before the first combined capture |
 |---|---:|---:|---|
-| Terrain and horizon | 1.0 | 3.0 | Use Terrain, keep the same camera and light |
+| Terrain and horizon | 1.0 | 3.0 | Absolute Terrain arm including shared overhead, at the same camera and light |
 | Forest including shadows | 1.0 | 2.5 | Split cull, prepass, draws and shadows against NoForest. Report every dropped plant from the first cut |
 | Crowd | 3.0 | 3.0 | 98.4 ms GL submission alone at 21,313 moving guests on the 4090, 95.4 ms over this proposal |
 | Lift stations, towers, carriers | 0.8 | 1.5 | The isolated three-line and building set reached 7.751 ms p95 on Radeon at 8 km, including its control |
@@ -56,7 +56,9 @@ asset hashes, profile, host trace, raw frames, PNGs, report and workflow URL per
 wall p50/p95/p99, deadline misses, 16.6 minus p95, frame CPU, waits, GPU interval and parent pass
 sum, peak and steady RSS and VRAM. A long GL timer with a short pass sum can include CPU stalls.
 Inspect parent passes individually before attributing the difference. Compare Full minus each
-arm in alternating fresh-process pairs with A/A noise measured separately. An absent confidence
+single omission in alternating fresh-process pairs with A/A noise measured separately. Compare
+the absolute Terrain arm across revisions for the terrain budget. Full minus Terrain measures
+the combined effect of the removed content. An absent confidence
 interval means insufficient independent pairs. No p99 gate below 1,000 valid frames per pose
 per run. Never pool poses, tours, cuts, stress rungs or hosts to reach that count.
 
@@ -66,6 +68,23 @@ device counters and record missing readings as unavailable. Check Ultra separate
 or missing category stays open. Repeat before and after each layer replacement, preset change,
 driver change or renderer change through CP6. Keep the prior run and explain any baseline
 change. Report overruns to the owner before changing scope.
+
+## Radeon diagnostic, 2026-12-16
+
+Repeat [run 49773118673](https://github.com/drsnuggles8/OloEngineBase/actions/runs/49773118673)
+with both slots reserved before using it as a baseline. The `kestrel-stress-amd` archive
+at `faf10f3bb4` shows one render client per view but cannot exclude CPU-only jobs.
+Release on Linux, RX 5600 XT, Mesa 25.2.7 OpenGL, native 1920×1080 Forward, default Full
+at speed 1 had at least 21,309 active guests in each view.
+
+| View | Wall p50 / p95 / p99 ms | GPU p95 ms | Misses above 16.6 ms | Peak tracked VRAM / process RSS GB |
+|---|---|---:|---:|---|
+| Close | 1032.474 / 1086.054 / 1108.687 | 1082.347 | 1000/1000 | 4.153 / 2.599 |
+| Mountain | 488.668 / 536.113 / 558.334 | 528.024 | 1000/1000 | 4.153 / 2.492 |
+
+Device heap readings were unavailable. Both views saturated at 0.927 and 1.960 simulated
+seconds per wall second respectively against 60 requested. Their digests matched at
+second 42,360. None of the five server endpoints fell on that second.
 
 ## Windows correctness checkpoint, 2026-12-16
 

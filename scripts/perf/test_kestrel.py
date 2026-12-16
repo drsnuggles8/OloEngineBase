@@ -3,6 +3,8 @@ import copy
 import json
 import tempfile
 import runpy
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -10,11 +12,49 @@ report = runpy.run_path(str(Path(__file__).with_name("report-kestrel.py")))
 
 
 def timer(idx):
-    return dict(gpuId=idx, gpuMs=8.0, passes={"Scene": 5.0, "Shadow": 2.0},
+    return dict(gpuId=idx, status="valid", gpuMs=8.0, passes={"Scene": 5.0, "Shadow": 2.0},
                 foliageId=idx, foliageDropped=0)
 
 
 class CampaignTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "Linux Radeon host only")
+    def test_reservation_rejects_outside_cpu_and_lost_peer(self):
+        import fcntl
+        cls = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))["RadeonReservation"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            host = cls.__new__(cls)
+            host.job = root / "job"
+            host.job.mkdir()
+            host.users = root
+            host.trace = root / "reservation.tsv"
+            host.previous = None
+            host.lock = root / "peer.lock"
+            with host.lock.open("w") as peer:
+                fcntl.flock(peer, fcntl.LOCK_EX)
+                for usage in (100, 500000):
+                    (host.users / "cpu.stat").write_text(f"usage_usec {usage + 100}")
+                    (host.job / "cpu.stat").write_text(f"usage_usec {usage}")
+                    host.check()
+                (host.users / "cpu.stat").write_text("usage_usec 525101")
+                with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                    host.check()
+            with self.assertRaisesRegex(RuntimeError, "lost second"):
+                host.check()
+
+    def test_validate_only_scheduled_tour_lengths_before_printing(self):
+        script = Path(__file__).with_name("capture-amd-kestrel.py")
+        for pose, frames, valid in (("tour", 4, False), ("tour", 5, True), ("close", 4, True)):
+            result = subprocess.run([sys.executable, str(script), "--plan-only", "--campaign", "speeds",
+                                     "--pose", pose, "--frames", str(frames)], capture_output=True, text=True)
+            if valid:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(len(json.loads(result.stdout)), 5)
+            else:
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("at least five frames", result.stderr)
+                self.assertFalse(result.stdout)
+
     def test_visual_controls_preserve_every_setting_and_paired_filter_keeps_both_sides(self):
         schedule = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))["schedule_cells"]
         for backend in ("opengl", "vulkan"):
@@ -51,9 +91,9 @@ class CampaignTest(unittest.TestCase):
 
 class StressTest(unittest.TestCase):
     def setUp(self):
-        self.req = dict(identity={"sha": "a" * 40}, frames=3, backend="opengl", path="Forward", pose="close",
+        self.req = dict(identity={"sha": "a" * 40, "os": "Windows"}, frames=3, backend="opengl", path="Forward", pose="close",
                         speed=1, arm="Full", preset="default", mode="native", population=20000)
-        self.header = dict(buildId="release", commit="a" * 10, request=copy.deepcopy(self.req), schema=1, scene="KestrelStress", seed=42,
+        self.header = dict(buildId="release", dirty=False, commit="a" * 10, request=copy.deepcopy(self.req), schema=1, scene="KestrelStress", seed=42,
                            backend="opengl", path="Forward", fingerprint="abc", samples=1,
                            upscaler="native", renderScale=1, hardware=dict(gpu="rx", driver="mesa"),
                            startSecond=41400, fixedDtSeconds=1/60, startEvents=0, requestedRate=60, beforeCpu=14, beforeGpu=5,
@@ -72,6 +112,48 @@ class StressTest(unittest.TestCase):
 
     def result(self):
         return report["analyse"](self.req, self.header, self.rows, self.end)
+
+    def test_aggregate_losses_cannot_replace_or_invalidate_measured_ids(self):
+        self.end.update(droppedTimers=1, unstamped=2)
+        self.end["timers"][0].update(status="invalid", gpuMs=None)
+        result = self.result()
+        self.assertEqual((result["droppedTimers"], result["unstamped"]), (1, 2))
+        self.end["timers"][1]["status"] = "invalid"
+        with self.assertRaisesRegex(ValueError, "invalid GPU sample"):
+            self.result()
+        self.end["timers"].pop(1)
+        with self.assertRaisesRegex(ValueError, "incomplete GPU interval"):
+            self.result()
+
+    def test_reject_dirty_or_unverified_binaries_and_missing_reservation(self):
+        for dirty in (True, None, 0):
+            self.header["dirty"] = dirty
+            with self.assertRaisesRegex(ValueError, "capture build"):
+                self.result()
+        self.header.update(dirty=False, buildId="release-dirty")
+        with self.assertRaisesRegex(ValueError, "capture build"):
+            self.result()
+        self.header["buildId"] = "release"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            run = root / "close"
+            run.mkdir()
+            self.req.update(id="close")
+            self.req["identity"]["os"] = "Linux"
+            self.header["request"] = self.req
+            (root / "plan.json").write_text(json.dumps(dict(campaign="baseline", lease="one", cells=[self.req])))
+            with self.assertRaisesRegex(ValueError, "reservation"):
+                report["report"](root)
+            (root / "reserved.json").write_text(json.dumps(dict(sha="a" * 40, lease="one")))
+            (root / "reservation.tsv").write_text("1 2 3")
+            (run / "request.json").write_text(json.dumps(self.req))
+            self.end["image"] = "frame.png"
+            (run / "frame.png").write_bytes(b"png")
+            (run / "frames.jsonl").write_text("\n".join(map(json.dumps, [self.header, *self.rows, self.end])))
+            for build in (dict(id="release", dirty=True), dict(id="release"), dict(id="other", dirty=False)):
+                (root / "server.json").write_text(json.dumps(dict(build=build)))
+                with self.assertRaisesRegex(ValueError, "server build"):
+                    report["report"](root)
 
     def test_delayed_timers_and_no_short_p99(self):
         result = self.result()

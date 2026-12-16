@@ -109,8 +109,12 @@ try {
     # The cold shader cache builds before the bounded tour.
     $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
     if (-not $process.WaitForExit($timeoutMs)) {
-        $process.Kill()
-        $process.WaitForExit()
+        # Windows PowerShell 5.1 lacks Kill(true). The OpenGL launcher
+        # waits in cmd.exe with KESTREL.exe running underneath it.
+        & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F
+        if ($LASTEXITCODE -ne 0 -or -not $process.WaitForExit(10000)) {
+            throw "Timed out and could not confirm process tree termination for PID $($process.Id)."
+        }
         throw 'The packaged runtime timed out.'
     }
     if ($process.ExitCode -ne 0) {
