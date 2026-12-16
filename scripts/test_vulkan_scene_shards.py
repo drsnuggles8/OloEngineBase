@@ -147,6 +147,55 @@ class ShardFilesTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('::error::an empty together group', err)
 
+    def test_shard_overhead_shifts_scene_work_away_from_heavier_job(self):
+        # Without overhead: shard 1 takes [400, 1] = 401, shard 2 takes [300, 250] = 550.
+        # With 200 s overhead on shard 1: 400 -> shard 2 (0 < 200), 300 -> shard 1 (200 < 400),
+        # 250 -> shard 2 (400 < 500), 1 -> shard 1 (500 < 650).
+        members, loads = partition(parse_listing(LISTING), WEIGHTS, 2, overhead={1: 200})
+        self.assertEqual(members, [['FoliageStableOrder', 'EmptyScene'], ['MultiViewFoliage', 'AllPaths/HullFoamEvidenceTest']])
+        self.assertEqual(loads, [501, 650])
+
+        doc = {'secondsPerSuite': WEIGHTS, 'shardOverheadSeconds': {'1': 200}}
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, out, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 0)
+        self.assertIn('~5.0 min scene + 3.3 min overhead = ~8.3 min', err)
+        self.assertNotIn('::', out)
+        (self.root / 'shard.txt').write_text(self.shard_listing(members[0]), encoding='utf-8')
+        code, out, _ = self.run_main('--shard', '1', '--check', str(self.root / 'shard.txt'))
+        self.assertEqual(code, 0, out)
+
+        # Zero overhead is valid and uses the plain format.
+        doc = {'secondsPerSuite': WEIGHTS, 'shardOverheadSeconds': {'1': 0}}
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 0)
+        self.assertNotIn('overhead', err)
+
+    def test_malformed_shard_overhead_fails_closed(self):
+        bad_cases = [
+            ([100], 'must be an object'),
+            ({'0': 10}, 'not in 1..2'),
+            ({'3': 10}, 'not in 1..2'),
+            ({'01': 10}, 'canonical 1-based shard number'),
+            ({'one': 10}, 'canonical 1-based shard number'),
+            ({'1': -5}, 'non-negative finite number'),
+            ({'1': True}, 'non-negative finite number'),
+            ({'1': '10'}, 'non-negative finite number'),
+            ({'1': float('inf')}, 'non-negative finite number'),
+            ({'1': float('nan')}, 'non-negative finite number'),
+        ]
+        for bad, expected in bad_cases:
+            doc = {'secondsPerSuite': WEIGHTS, 'shardOverheadSeconds': bad}
+            (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+            code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+            self.assertEqual(code, 1, f'expected failure for {bad!r}')
+            self.assertIn(expected, err)
+
+        for bad_overhead in ({0: 10}, {3: 10}, {True: 10}, {1: -1}, {1: True}, {1: float('nan')}):
+            with self.assertRaises(ValueError):
+                partition(parse_listing(LISTING), WEIGHTS, 2, overhead=bad_overhead)
+
 
 if __name__ == '__main__':
     unittest.main()

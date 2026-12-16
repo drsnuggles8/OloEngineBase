@@ -26,6 +26,7 @@ a case the full filter excludes stays excluded.
 """
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -76,11 +77,36 @@ def check_groups(suites, groups):
     return problems
 
 
-def partition(suites, weights, shards, groups=()):
+def check_overhead(raw_overhead, shards):
+    """Validate optional `shardOverheadSeconds` ({'1': seconds, ...}) for non-scene job steps."""
+    if raw_overhead is None:
+        return {}, []
+    if not isinstance(raw_overhead, dict):
+        return {}, ['shardOverheadSeconds must be an object mapping 1-based shard numbers to seconds']
+    parsed = {}
+    problems = []
+    for key, value in raw_overhead.items():
+        if not isinstance(key, str) or not key.isascii() or not key.isdigit() or str(int(key)) != key:
+            problems.append(f'shardOverheadSeconds key {key!r} is not a canonical 1-based shard number')
+            continue
+        shard_index = int(key)
+        if not 1 <= shard_index <= shards:
+            problems.append(f'shardOverheadSeconds shard {shard_index} is not in 1..{shards}')
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            problems.append(f'shardOverheadSeconds[{key!r}] must be a non-negative finite number, got {value!r}')
+            continue
+        parsed[shard_index] = float(value)
+    return parsed, problems
+
+
+def partition(suites, weights, shards, groups=(), overhead=None):
     """[[suite, ...] per shard], heaviest group first into the lightest shard.
 
-    A suite outside every group is a group of one. Ties break by name and by shard index,
-    so every caller gets the same answer.
+    A suite outside every group is a group of one. Optional `overhead` ({1-based shard: seconds})
+    seeds a shard's initial load with non-scene steps that run in the same job (e.g. shard 1's
+    L7 Vulkan and fallback steps), so all shards finish together. Ties break by name and by shard
+    index, so every caller gets the same answer.
     """
     grouped = {suite for group in groups for suite in group}
     units = [list(group) for group in groups if all(suite in suites for suite in group)]
@@ -90,6 +116,13 @@ def partition(suites, weights, shards, groups=()):
         return sum(weights.get(suite, DEFAULT_SECONDS) for suite in unit)
 
     loads = [0.0] * shards
+    if overhead:
+        for shard_index, seconds in overhead.items():
+            if isinstance(shard_index, bool) or not isinstance(shard_index, int) or not 1 <= shard_index <= shards:
+                raise ValueError(f'overhead shard {shard_index!r} is not in 1..{shards}')
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or seconds < 0:
+                raise ValueError(f'overhead for shard {shard_index} must be non-negative finite, got {seconds!r}')
+            loads[shard_index - 1] = float(seconds)
     members = [[] for _ in range(shards)]
     for unit in sorted(units, key=lambda unit: (-weight(unit), unit[0])):
         target = min(range(shards), key=lambda index: (loads[index], index))
@@ -131,17 +164,22 @@ def main(argv=None):
     table = json.loads(Path(args.weights).read_text(encoding='utf-8'))
     weights = table['secondsPerSuite']
     groups = table.get('together', [])
-    problems = check_groups(suites, groups)
+    overhead, overhead_problems = check_overhead(table.get('shardOverheadSeconds'), args.shards)
+    problems = check_groups(suites, groups) + overhead_problems
     for problem in problems:
         print(f'::error::{problem}', file=sys.stderr)
     if problems:
         return 1
-    members, loads = partition(suites, weights, args.shards, groups)
+    members, loads = partition(suites, weights, args.shards, groups, overhead)
     mine = members[args.shard - 1]
 
     for index, (names, load) in enumerate(zip(members, loads), start=1):
         cases = sum(len(suites[name]) for name in names)
-        print(f'shard {index}/{args.shards}: {len(names)} suites, {cases} cases, ~{load / 60:.1f} min at the '
+        extra = overhead.get(index, 0.0)
+        scene_load = load - extra
+        timing = (f'~{scene_load / 60:.1f} min scene + {extra / 60:.1f} min overhead = ~{load / 60:.1f} min'
+                  if extra > 0 else f'~{load / 60:.1f} min')
+        print(f'shard {index}/{args.shards}: {len(names)} suites, {cases} cases, {timing} at the '
               f'weights\' runner speed{"  <- this job" if index == args.shard else ""}', file=sys.stderr)
     unweighted = sorted(suite for suite in suites if suite not in weights)
     if unweighted:
