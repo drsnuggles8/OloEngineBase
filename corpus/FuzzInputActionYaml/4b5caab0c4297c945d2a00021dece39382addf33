@@ -1,0 +1,13 @@
+InputActionContexts:
+  - Ccs:
+  - Cojtext: Gameplay
+    Map:
+     Actions:
+     -    Name: !m&ationInputActionContexts:
+  - Ccs:
+  - Context: Gameplay
+    Map:
+     Actions:
+     -    Name: !m&ations:
+     -    Name: !m&s:
+     -    Name: !m&at

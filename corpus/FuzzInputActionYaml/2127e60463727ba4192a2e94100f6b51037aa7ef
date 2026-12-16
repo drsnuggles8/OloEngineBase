@@ -1,0 +1,14 @@
+InputActionContexts:
+  - ÿCnt*ns:etetxs:
+  - Context: Menu
+    nul%tint: Gameplay
+    Map:
+      tesN : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+      Act     ActionsaonContexts:
+  - Context: Gameplay
+    Map:
+      Nt     : ^ÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes'
