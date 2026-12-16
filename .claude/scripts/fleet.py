@@ -61,9 +61,9 @@ Subcommands:
 
 The staged loop (#2048, docs/process/task-loop.md; goals in docs/process/stage-goals.md):
   launch <slug> --stage A|B|C|D      one stage session; B runs on another provider than A, read-only,
-         [--provider claude|codex|agy] and writes FINDINGS.md; D needs --event. Each run is recorded
-         [--model M] [--effort E]    in ledger.json `stages` (the per-PR ledger)
-         [--event TEXT]
+         [--provider claude|codex|agy] and writes FINDINGS.md; D needs --event, and A/B/C append it
+         [--model M] [--effort E]    to the goal as an orchestrator message (refused without --stage).
+         [--event TEXT]              Each run is recorded in ledger.json `stages` (the per-PR ledger)
   dispatch [--apply]                 per worktree with a STATE.md: launch B, C or a D per new event
                                      (CodeRabbit review, red CI once every check is terminal, a
                                      conflict, a GPU grant); never into a live session, a hold, a
@@ -1612,6 +1612,10 @@ def parse_launch_id(output: str) -> str | None:
 
 
 def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Path) -> int:
+    if args.event is not None:
+        print("refused: --event needs --stage A|B|C|D (a whole-loop launch uses start-work's fixed /goal)",
+              file=sys.stderr)
+        return 1
     slug = args.slug
     ws.classify(tree, base, repo)
     if tree.status != "incomplete-standby":
@@ -3077,8 +3081,11 @@ def launch_locked(args, base: str, repo: str) -> int:
             print(f"refused: stage A starts a standby worktree, or relaunches an interrupted A; {args.slug} is "
                   f"{tree.status}", file=sys.stderr)
             return 1
-    if args.stage == "D" and not args.event:
+    if args.stage == "D" and not (args.event and args.event.strip()):
         print("refused: a stage D launch needs --event TEXT (dispatch passes the one it saw)", file=sys.stderr)
+        return 1
+    if args.stage != "D" and args.event is not None and not args.event.strip():
+        print("refused: --event cannot be empty", file=sys.stderr)
         return 1
     if args.stage == "B" and args.provider and args.provider == a_stage_provider(runs, tree.path):
         print(f"refused: stage B runs on another provider than stage A's ({args.provider}): task-loop, the stages",
@@ -3713,7 +3720,8 @@ def main() -> int:
     p.add_argument("--provider", choices=st.PROVIDERS, help="default: A's provider; stage B another one than A's")
     p.add_argument("--model", help="default: HANDOVER.md's line (Claude), Astra (Codex), Carbon/agy's Opus (agy)")
     p.add_argument("--effort")
-    p.add_argument("--event", help="stage D: the event the session handles, in prose")
+    p.add_argument("--event", help="stage D (required): the event the session handles; stages A-C (optional): "
+                                   "message from the orchestrator appended to the goal (refused without --stage)")
     p = sub.add_parser("dispatch", help="the staged loop's event dispatcher: which stage each worktree needs next")
     p.add_argument("--apply", action="store_true", help="launch them (the watcher's call); without it, only print")
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")

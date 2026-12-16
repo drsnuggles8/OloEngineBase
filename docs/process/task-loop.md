@@ -100,7 +100,10 @@ Earlier ledger rows keep the effort each run used.
 The dispatcher reports a blocked or interrupted stage to the orchestrator. An exited worker
 that left an earlier ID behind counts as interrupted even if an operator updated the provider.
 A relaunch is `launch <slug> --stage X`. A D
-relaunch passes the original `--event`, and an A relaunch is allowed into the worktree its
+relaunch passes the original `--event`; `--event` on stage A, B or C appends a
+`Message from the orchestrator:` section after the stage body for every provider (for example, an
+owner decision clearing a blocker), and `--event` without `--stage` or with empty text is refused.
+An A relaunch is allowed into the worktree its
 interrupted A left dirty: the new A keeps those edits. A hand-launched C is refused until a B run for
 `STATE.md`'s head wrote findings, and is keyed on that head. Stage B writes no `STATE.md`: it cannot write
 at all, so the dispatcher marks it done after a successful exit with nonempty findings and starts C. That mark moves

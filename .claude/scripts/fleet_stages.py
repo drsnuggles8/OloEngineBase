@@ -175,7 +175,8 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
     """The prompt a stage session starts with. Claude gets it as a `/goal` (the evaluator keeps the
     session going until the stage's exit condition) except stage B, a one-shot `claude -p`. `head`
     (B and C) is the commit the run is recorded for: B reviews it and C fixes its findings, even if
-    HEAD moves after the launch."""
+    HEAD moves after the launch. Stage D substitutes `event` into `{event}`; stages A-C append it
+    after the stage body as `Message from the orchestrator: <event>`."""
     if stage not in goals:
         raise ValueError(f"no `## {stage}` goal in {GOALS_FILE}")
     body = goals[stage].replace("{slug}", slug)
@@ -188,9 +189,16 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
             raise ValueError(f"stage {stage} needs a handoff ID in its goal")
         body = body.replace("{handoff}", handoff)
     if stage == "D":
-        if not event:
+        if not event or not event.strip():
             raise ValueError("a stage D session needs its event")
-        body = body.replace("{event}", event)
+        if "{event}" not in body:
+            raise ValueError(f"stage D goal in {GOALS_FILE} has no `{{event}}` placeholder")
+        body = body.replace("{event}", event.strip())
+    elif event is not None:
+        note = event.strip()
+        if not note:
+            raise ValueError(f"stage {stage} --event cannot be empty")
+        body = f"{body}\n\nMessage from the orchestrator: {note}"
     if provider == "claude":
         return body if stage == "B" else f"/goal {body}"
     tool = {"codex": "Codex", "agy": "Antigravity"}[provider]
