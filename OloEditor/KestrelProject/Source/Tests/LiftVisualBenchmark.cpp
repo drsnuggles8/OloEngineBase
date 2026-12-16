@@ -522,6 +522,15 @@ namespace Kestrel::Tests
             u32 First;
             u32 Count;
             bool Visible;
+
+            void Begin(Scene& scene, LiftVisuals::World& world, bool loadModels) const
+            {
+                // Rewind to the drive start, even for the second half. Starting
+                // at First would restart the damped swing partway through.
+                LiftVisuals::Present(scene, world, kStart, loadModels);
+                if (First > 0)
+                    LiftVisuals::Present(scene, world, kStart + First / 60.0, loadModels);
+            }
         };
 
         // Reverse the order for the second half to balance clock drift.
@@ -553,6 +562,33 @@ namespace Kestrel::Tests
                     ASSERT_GT(seen[i][1], 0u);
                     EXPECT_EQ(seen[i][0] < seen[i][1], i < pairs / 2);
                 }
+            }
+        }
+
+        TEST(LiftVisualBenchmark, SecondHalfKeepsTheUninterruptedDrivePhase)
+        {
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false));
+            LiftVisuals::World world;
+            LiftVisuals::Present(*scene, world, kStart, false);
+            for (u32 frame = 1; frame <= 84; ++frame)
+                LiftVisuals::Present(*scene, world, kStart + frame / 60.0, false);
+            ASSERT_EQ(world.Lines.size(), kLines);
+            const auto id = world.Lines.begin()->first;
+            ASSERT_FALSE(world.Lines.at(id).Grips.IsEmpty());
+            const auto expected = world.Lines.at(id).Grips[0];
+            for (const auto& block : TimingBlocks(120))
+            {
+                block.Begin(*scene, world, false);
+                for (u32 i = 0; i < (block.First == 0 ? 84u : 25u); ++i)
+                    LiftVisuals::Present(*scene, world, kStart + (block.First + i) / 60.0, false);
+                if (block.First == 0)
+                    continue;
+                const auto& line = world.Lines.at(id);
+                ASSERT_FALSE(line.Grips.IsEmpty());
+                EXPECT_NEAR(line.Displayed - line.Started, 1.4, 1e-8);
+                for (i32 axis = 0; axis < 4; ++axis)
+                    EXPECT_LT(glm::distance(line.Grips[0][axis], expected[axis]), 1e-4f);
             }
         }
 
@@ -652,6 +688,21 @@ namespace Kestrel::Tests
                 View.SetRenderingEnabled(true);
             }
 
+            void CheckCarrierMotion(u64 owner, u64 grip, glm::vec4 expected)
+            {
+                bool found = false;
+                for (u32 i = 0; const auto* link = Renderer3D::GetGPUSceneDrawLink(i); ++i)
+                {
+                    if (link->m_InstanceKey.m_EntityId != owner || link->m_InstanceKey.m_InstanceId != grip)
+                        continue;
+                    ASSERT_TRUE(link->m_Resolved);
+                    const auto motion = link->m_CurrentTransform[3] - link->m_PreviousTransform[3];
+                    EXPECT_LT(glm::distance(motion, expected), 1e-3f);
+                    found = true;
+                }
+                EXPECT_TRUE(found);
+            }
+
             // Look at the same paused world from two cameras in one frame,
             // then move the origin while the carriers and guests are live.
             void CheckViews()
@@ -682,21 +733,25 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(CheckFraming());
                 // This paused carrier changed world coordinates, not pose.
                 // Verify history on the committed record the draw reads.
-                const auto& line = Sample->Lines.begin()->second;
+                const auto record = Sample->Lines.begin()->first;
+                const auto& line = Sample->Lines.at(record);
+                const auto owner = line.Moving;
                 const auto grip = static_cast<u64>(line.FirstCarrier) + 1;
-                bool found = false;
-                for (u32 i = 0; const auto* link = Renderer3D::GetGPUSceneDrawLink(i); ++i)
-                {
-                    if (link->m_InstanceKey.m_EntityId != line.Moving || link->m_InstanceKey.m_InstanceId != grip)
-                        continue;
-                    ASSERT_TRUE(link->m_Resolved);
-                    EXPECT_LT(glm::distance(link->m_PreviousTransform[3], link->m_CurrentTransform[3]), 1e-3f);
-                    found = true;
-                }
-                EXPECT_TRUE(found);
+                const auto before = line.Grips[0][3];
+                ASSERT_NO_FATAL_FAILURE(CheckCarrierMotion(owner, grip, glm::vec4(0)));
                 ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_Rebased.png")));
+                // Move on the return rebase. Grips are absolute, so their
+                // delta excludes the shift and cannot pass with lost history.
                 View.RebaseOrigin(-shift);
                 Overview();
+                ASSERT_NO_FATAL_FAILURE(Show(1));
+                const auto& moved = Sample->Lines.at(record);
+                ASSERT_EQ(moved.Moving, owner);
+                ASSERT_EQ(static_cast<u64>(moved.FirstCarrier) + 1, grip);
+                ASSERT_FALSE(moved.Grips.IsEmpty());
+                const auto delta = moved.Grips[0][3] - before;
+                ASSERT_GT(glm::length(delta), 0.1f);
+                ASSERT_NO_FATAL_FAILURE(CheckCarrierMotion(owner, grip, delta));
                 ASSERT_NO_FATAL_FAILURE(Show(0));
                 EXPECT_EQ(StateDigest::Compute(View), digest);
                 std::cout << "[LiftViews] " << Name << " main=" << main.LastRenderedFrameSerial << " station=" << other.LastRenderedFrameSerial
@@ -922,7 +977,7 @@ namespace Kestrel::Tests
                         if (late)
                             break;
                         // Rewinding rebuilds transient owners. Bind only afterwards.
-                        LiftVisuals::Present(View, World, kStart + block.First / 60.0, true);
+                        block.Begin(View, World, true);
                         DrawToggle toggle;
                         ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World, part));
                         const bool visible = block.Visible;
@@ -948,15 +1003,17 @@ namespace Kestrel::Tests
                             ASSERT_FALSE(::testing::Test::HasFatalFailure());
                             if (log)
                                 ASSERT_NO_FATAL_FAILURE(log->Resolve());
+                            if (!log && block.First == 0 && i + 1 == warmup)
+                                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((visible ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
+                            // TimeDraw already checked both queries. Only retained
+                            // samples need a positive GL submission lead.
+                            if (i < warmup)
+                                continue;
                             if (result.Milliseconds <= 0.0)
                             {
                                 late = true;
                                 break;
                             }
-                            if (!log && block.First == 0 && i + 1 == warmup)
-                                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((visible ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
-                            if (i < warmup)
-                                continue;
                             const u32 pair = block.First + i - warmup;
                             times[pair][visible ? 0 : 1] = result;
                             if (log)

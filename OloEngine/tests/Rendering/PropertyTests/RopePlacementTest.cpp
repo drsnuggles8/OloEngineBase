@@ -2,9 +2,11 @@
 
 #include "OloEnginePCH.h"
 
+#include "OloEngine/Containers/Array.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
+#include "OloEngine/Renderer/Instancing/LinkedInstancePackets.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
 #include <gtest/gtest.h>
@@ -184,6 +186,38 @@ namespace OloEngine::Tests
         const auto* held = commit(next, cameraOrigin, -glm::vec3(shift));
         ASSERT_NE(held, nullptr);
         CheckFrame(DecodeGPUSceneTransform(held->PreviousTransform), current);
+    }
+
+    TEST(RopePlacement, LinkedPacketsKeepTheTailAndItsHistory)
+    {
+        constexpr u32 limit = CommandBucketConfig::kMaxDispatchableMeshInstances;
+        TArray<InstanceData> members;
+        TArray<u32> links;
+        members.SetNum(limit + 1);
+        links.SetNum(limit + 1);
+        for (u32 i = 0; i <= limit; ++i)
+        {
+            members[i].Transform[3].x = static_cast<f32>(i);
+            links[i] = limit - i;
+        }
+        u32 packets = 0;
+        u32 seen = 0;
+        const auto check = [&](auto batch, auto refs)
+        {
+            ASSERT_EQ(batch.size(), packets == 0 ? limit : 1u);
+            ASSERT_EQ(refs.size(), batch.size());
+            ++packets;
+            for (sizet i = 0; i < batch.size(); ++i, ++seen)
+            {
+                EXPECT_FLOAT_EQ(batch[i].Transform[3].x, static_cast<f32>(seen));
+                EXPECT_EQ(refs[i], limit - seen);
+            }
+        };
+        EXPECT_FALSE(ForEachLinkedInstancePacket({ members.GetData(), limit + 1 }, { links.GetData(), limit }, check));
+        EXPECT_EQ(packets, 0u);
+        ASSERT_TRUE(ForEachLinkedInstancePacket({ members.GetData(), limit + 1 }, { links.GetData(), limit + 1 }, check));
+        EXPECT_EQ(packets, 2u);
+        EXPECT_EQ(seen, limit + 1);
     }
 
     TEST(RopePlacement, DispatchShiftsOnlyUnlinkedPosesAndCountsRejectedLinks)

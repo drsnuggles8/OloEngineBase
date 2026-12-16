@@ -12,6 +12,7 @@
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Commands/CommandBucket.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GBuffer.h"
@@ -198,6 +199,8 @@ namespace OloEngine::Tests
                 EXPECT_EQ(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(members.Num()));
                 EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
                 EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+                if (members.Num() > static_cast<i32>(CommandBucketConfig::kMaxDispatchableMeshInstances))
+                    EXPECT_GE(CommandDispatch::GetGPUSceneConsumedDrawCount(), 2u);
                 EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
             }
             // GPU Scene advances history on the next physical frame.
@@ -342,7 +345,6 @@ namespace OloEngine::Tests
             if (!Env::IsTruthy("OLO_LIFT_MATRIX"))
                 return;
             ASSERT_NO_FATAL_FAILURE(CheckCell(path, kStation, {}));
-            ASSERT_NO_FATAL_FAILURE(CheckCell(path, kOverview, {}));
             for (const u32 samples : { 1u, 2u, 4u, 8u })
             {
                 if (samples > 1 && path != RenderingPath::Deferred)
@@ -357,6 +359,12 @@ namespace OloEngine::Tests
                     ASSERT_NO_FATAL_FAILURE(CheckCell(path, kSide, { mode, UpscalerTechnique::Temporal, samples }));
                 }
             }
+            // Put a full draw of in-frustum subpixel cubes ahead of the red
+            // grip. Clamping a single packet would erase the marker entirely.
+            const auto filler = glm::scale(glm::translate(glm::mat4(1), glm::vec3(0, 5, 0)), glm::vec3(0.001f));
+            for (u32 i = 0; i < CommandBucketConfig::kMaxDispatchableMeshInstances; ++i)
+                m_Strands.Add(MakeRopeInstance(static_cast<u64>(m_Strands.Num()) + 1, filler, glm::vec4(1)));
+            ASSERT_NO_FATAL_FAILURE(CheckCell(path, kOverview, {}));
         }
 
       private:

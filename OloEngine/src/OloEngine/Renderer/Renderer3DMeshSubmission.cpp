@@ -9,6 +9,7 @@
 #include "OloEngine/Renderer/Renderer3DInternal.h"
 #include "OloEngine/Renderer/Renderer3DDrawHelpers.h"
 #include "OloEngine/Renderer/Instancing/GPUFrustumCuller.h"
+#include "OloEngine/Renderer/Instancing/LinkedInstancePackets.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionCuller.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
@@ -1384,9 +1385,17 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         if (instances.empty())
             return nullptr;
-        if (!drawLinks.empty() && drawLinks.size() != instances.size())
+        if (!drawLinks.empty() && (drawLinks.size() != instances.size() || drawLinks.size() > CommandBucketConfig::kMaxDispatchableMeshInstances))
         {
-            OLO_CORE_ERROR("DrawMeshInstanced: expected one draw link per instance");
+            // Each slice fits a single draw. As with the overlay route, own
+            // submission here and leave no packet for the caller to resubmit.
+            const auto submit = [&](auto members, auto links)
+            {
+                if (auto* packet = DrawMeshInstanced(mesh, members, material, isStatic, ownerKey, links))
+                    SubmitPacket(packet);
+            };
+            if (!ForEachLinkedInstancePacket(instances, drawLinks, submit))
+                OLO_CORE_ERROR("DrawMeshInstanced: expected one draw link per instance");
             return nullptr;
         }
 
