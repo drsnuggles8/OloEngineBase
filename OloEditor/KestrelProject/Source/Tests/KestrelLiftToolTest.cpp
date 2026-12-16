@@ -390,6 +390,42 @@ namespace Kestrel::Tests
         EXPECT_EQ(frame.Riders.at(rider).Grip, grip);
     }
 
+    TEST_F(KestrelLiftTool, DoubleChairKeepsTheProjectedSeatWhenLoadingMissesASlot)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 220 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        Apply(scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 1, 0 });
+        constexpr u64 rider = Lifts::kGuestRiderBit | 11;
+        ASSERT_TRUE(Lifts::Join(scene, built.Segment, rider, Lifts::Skill::Beginner));
+
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, start, false);
+        LiftVisuals::Present(scene, frame, start + 59.99, false);
+        ASSERT_TRUE(frame.Riders.contains(rider));
+        const auto projected = frame.Riders.at(rider);
+        ASSERT_GE(projected.Grip, 0);
+        AdvanceTo(scene, start + 60);
+        LiftVisuals::Present(scene, frame, start + 60, false);
+        const auto* lifts = Lifts::Find(scene);
+        ASSERT_NE(lifts, nullptr);
+        const auto* lift = Lifts::FindLift(*lifts, built.Segment);
+        ASSERT_NE(lift, nullptr);
+        ASSERT_EQ(lift->SeatsMissedToday, 1u);
+        ASSERT_TRUE(frame.Riders.contains(rider));
+        const auto& committed = frame.Riders.at(rider);
+        EXPECT_EQ(projected.Grip, committed.Grip);
+        // Only 10 ms of travel at 2.2 m/s, with no switch across the chair.
+        EXPECT_NEAR(glm::distance(projected.Transform[3], committed.Transform[3]), 0.022, 0.001);
+    }
+
     TEST_F(KestrelLiftTool, DoubleChairStartsTestingBetweenTicksWithoutSkippingGrips)
     {
         auto& scene = *m_Scene;

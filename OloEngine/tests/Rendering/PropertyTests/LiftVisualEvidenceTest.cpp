@@ -13,11 +13,14 @@
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/GBuffer.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -178,7 +181,7 @@ namespace OloEngine::Tests
             batch.InvalidateMergedCache();
         }
 
-        void Capture(const EditorCamera& camera, const std::string& name, Frame& pixels)
+        void Capture(const EditorCamera& camera, Frame& pixels)
         {
             RunEditorFrames(camera, 1);
             // Only the first frame after a move carries motion vectors.
@@ -193,7 +196,6 @@ namespace OloEngine::Tests
             ASSERT_EQ(width, kWidth);
             ASSERT_EQ(height, kHeight);
             ASSERT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4u);
-            Save(pixels, name);
         }
 
         void CheckCell(RenderingPath path, const View& view, Cell cell)
@@ -204,6 +206,16 @@ namespace OloEngine::Tests
             const std::string label = std::string(ToToken(path)) + "_" + view.Name + "_" + kModes[static_cast<sizet>(cell.Mode)] +
                                       (temporal ? "_Temporal_" : "_Spatial_") + std::to_string(cell.Samples) + "x_";
             SCOPED_TRACE(label);
+            // Both the settings layer and GBuffer::Create can clamp a request.
+            const u32 settingLimit = Renderer3D::GetMaxMSAASamples();
+            const u32 framebufferLimit = std::max(1u, RenderCommand::GetMaxFramebufferSamples());
+            const u32 limit = settingLimit ? std::min(settingLimit, framebufferLimit) : framebufferLimit;
+            if (cell.Samples > limit)
+            {
+                std::cout << "[LiftUnsupported] " << TestRenderBackend::EvidenceName("Lift") << label
+                          << " requested=" << cell.Samples << " max=" << limit << '\n';
+                return;
+            }
             auto& settings = Renderer3D::GetRendererSettings();
             settings.Path = path;
             settings.ShowGrid = false;
@@ -222,23 +234,41 @@ namespace OloEngine::Tests
             camera.SetPose(view.Eye, 0.0f, view.Pitch);
             const std::string name = TestRenderBackend::EvidenceName("Lift") + label;
             Frame off, start, moved, held;
+            u32 samples = 0;
+            const auto capture = [&](Frame& pixels)
+            {
+                ASSERT_NO_FATAL_FAILURE(Capture(camera, pixels));
+                const auto& resolution = Renderer3D::GetUpscaleResolution();
+                ASSERT_TRUE(resolution.Latched);
+                ASSERT_EQ(resolution.Path, path);
+                samples = resolution.SceneSampleCount;
+                if (path == RenderingPath::Deferred)
+                {
+                    const auto* pass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+                    ASSERT_TRUE(pass && pass->GetGBuffer());
+                    samples = pass->GetGBuffer()->GetSampleCount();
+                }
+                ASSERT_EQ(samples, cell.Samples);
+                ASSERT_EQ(resolution.SceneSampleCount, samples);
+            };
             auto& batch = m_Owner.GetComponent<InstancedMeshComponent>();
             batch.Instances.Reset();
             batch.InvalidateMergedCache();
-            ASSERT_NO_FATAL_FAILURE(Capture(camera, TestRenderBackend::EvidenceName("LiftOff") + label + "Start", off));
+            ASSERT_NO_FATAL_FAILURE(capture(off));
             Publish(kTravel);
-            ASSERT_NO_FATAL_FAILURE(Capture(camera, name + "Start", start));
+            ASSERT_NO_FATAL_FAILURE(capture(start));
             Publish(kTravel + kStep);
-            ASSERT_NO_FATAL_FAILURE(Capture(camera, name + "Moved", moved));
+            ASSERT_NO_FATAL_FAILURE(capture(moved));
             Publish(kTravel + kStep);
-            ASSERT_NO_FATAL_FAILURE(Capture(camera, name + "Held", held));
+            ASSERT_NO_FATAL_FAILURE(capture(held));
 
             const auto& resolution = Renderer3D::GetUpscaleResolution();
-            ASSERT_TRUE(resolution.Latched);
-            EXPECT_EQ(resolution.Path, path);
             EXPECT_EQ(resolution.Mode, cell.Mode);
             EXPECT_EQ(resolution.Technique, cell.Technique);
-            EXPECT_EQ(resolution.SceneSampleCount, settings.Deferred.MSAASampleCount);
+            Save(off, TestRenderBackend::EvidenceName("LiftOff") + label + "Start");
+            Save(start, name + "Start");
+            Save(moved, name + "Moved");
+            Save(held, name + "Held");
             const auto result = resolution.Result;
             if (cell.Mode == UpscaleMode::Off)
             {
@@ -279,7 +309,7 @@ namespace OloEngine::Tests
             const f64 drift = glm::distance(b, Marker(held));
             const f64 expected = projected(kTravel + kStep) - projected(kTravel);
             std::cout << "[Lift] " << name << " scene=" << width << "x" << height << " display=" << kWidth << "x" << kHeight
-                      << " samples=" << resolution.SceneSampleCount << " technique=" << ToToken(result.Resolved)
+                      << " samples=" << samples << " technique=" << ToToken(result.Resolved)
                       << " fallback=" << ToToken(result.Fallback) << " coverage_px=" << coverage << " motion_px=" << motion
                       << " start_x_px=" << a.x << " predicted_x_px=" << projected(kTravel)
                       << " grip_dx_px=" << b.x - a.x << " predicted_dx_px=" << expected << " held_drift_px=" << drift << '\n';

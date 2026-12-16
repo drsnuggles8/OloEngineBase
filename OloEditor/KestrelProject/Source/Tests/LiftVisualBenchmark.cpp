@@ -49,6 +49,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -756,30 +757,6 @@ namespace Kestrel::Tests
                 result = FrameTimer::Interval(begin, end, static_cast<u64>(submitted), timer.Copies > 0);
             }
 
-            void TimePair(FrameTimer& timer, DrawToggle& toggle, bool capture, std::array<FrameTimer::Result, 2>& times)
-            {
-                for (;;)
-                {
-                    for (u32 arm = 0; arm < 2; ++arm)
-                    {
-                        const bool show = arm == 0;
-                        if (!show)
-                            toggle.Flip();
-                        ASSERT_NO_FATAL_FAILURE(TimeDraw(timer, times[arm]));
-                        if (capture)
-                            ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((show ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
-                        if (!show)
-                            toggle.Flip();
-                    }
-                    if (times[0].Milliseconds > 0.0 && times[1].Milliseconds > 0.0)
-                        return;
-                    std::cout << "[LiftBenchmark] " << Name << " late GL submission, retry pair with more work queued, copies=" << timer.Copies << '\n';
-                    ASSERT_GT(timer.Copies, 0u);
-                    ASSERT_LT(timer.Copies, 512u) << "Cannot isolate GPU time from CPU submission";
-                    timer.Copies *= 2;
-                }
-            }
-
             // Estimate geometric overdraw at the overview, outside timing.
             // Count front-facing triangle hits before depth testing at pixel
             // centres. Excludes terrain, text, MSAA and GPU fill conventions.
@@ -832,9 +809,115 @@ namespace Kestrel::Tests
                 std::cout << "[LiftCoverage] " << Name << " " << part << " covered=" << covered << " hits=" << samples << '\n';
             }
 
-            // Separate diagnostic sweep. Never mix the component controls or
-            // draw recording overhead into the acceptance samples. The pool
-            // resolves a previous frame at BeginFrame, so join by frame ID.
+            // The pool resolves a previous frame at BeginFrame. Buffer each
+            // diagnostic block so a late GL submission cannot leave orphan rows.
+            struct ProfileLog
+            {
+                std::ostringstream Frames, Passes;
+                u64 Pending = 0;
+
+                void Resolve()
+                {
+                    if (!Pending)
+                        return;
+                    const auto sample = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                    ASSERT_EQ(sample.FrameNumber, Pending);
+                    ASSERT_FALSE(sample.IsStale());
+                    ASSERT_FALSE(sample.Passes.IsEmpty());
+                    for (const auto& pass : sample.Passes)
+                    {
+                        Passes << Pending << ",\"" << pass.Name.ToView() << "\"," << pass.IsSubPass << ','
+                               << static_cast<int>(pass.Queue) << ',' << pass.Sample.IsValid() << ',';
+                        if (pass.Sample.IsValid())
+                            Passes << pass.Sample.GpuMs;
+                        Passes << '\n';
+                    }
+                    Pending = 0;
+                }
+
+                void Record(std::string_view part, u32 pair, bool visible, FrameTimer::Result result)
+                {
+                    const auto& profiler = RendererProfiler::GetInstance();
+                    Pending = GPUPassTimerPool::GetInstance().GetCurrentFrameNumber();
+                    ASSERT_NE(Pending, 0u);
+                    const auto& draws = profiler.GetInstancedDrawRecords();
+                    u64 triangles = 0;
+                    for (const auto& draw : draws)
+                        triangles += static_cast<u64>(draw.m_IndexCount / 3) * draw.m_InstanceCount;
+                    const auto& stats = Renderer3D::GetGPUSceneStats();
+                    Frames << Pending << ',' << part << ',' << pair << ',' << visible << ',' << result.Milliseconds
+                           << ',' << result.LeadNs << ',' << profiler.GetCurrentFrameData().m_DrawCalls << ',' << draws.Num() << ',' << triangles << ','
+                           << stats.m_Instances.m_Live << ',' << stats.m_UploadBytes << '\n';
+                }
+            };
+
+            using Pair = std::array<FrameTimer::Result, 2>;
+
+            // GPU Scene retires unstaged records. Run each arm continuously
+            // and discard the transition plus warmup. Pair by machine instant.
+            void TimeBlocks(FrameTimer& timer, u32 warmup, std::vector<Pair>& times, std::string_view part, ProfileLog* log)
+            {
+                for (;;)
+                {
+                    if (log)
+                        *log = ProfileLog{};
+                    bool late = false;
+                    for (u32 arm = 0; arm < 2 && !late; ++arm)
+                    {
+                        // Rewinding rebuilds transient owners. Bind only afterwards.
+                        LiftVisuals::Present(View, World, kStart, true);
+                        DrawToggle toggle;
+                        ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World, part));
+                        const bool visible = arm == 0;
+                        if (log && visible && !toggle.Batches.empty())
+                            ASSERT_NO_FATAL_FAILURE(Coverage(toggle, part));
+                        for (u32 i = 0; i < warmup + times.size(); ++i)
+                        {
+                            LiftVisuals::Present(View, World, kStart + i / 60.0, true);
+                            if (!visible)
+                                toggle.Flip();
+                            FrameTimer::Result result;
+                            if (log)
+                                RendererProfiler::GetInstance().SetRecordInstancedDraws(true);
+                            TimeDraw(timer, result);
+                            if (log)
+                                RendererProfiler::GetInstance().SetRecordInstancedDraws(false);
+                            // Restore for Present, without submitting a visible frame.
+                            if (!visible)
+                                toggle.Flip();
+                            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                            if (log)
+                                ASSERT_NO_FATAL_FAILURE(log->Resolve());
+                            if (result.Milliseconds <= 0.0)
+                            {
+                                late = true;
+                                break;
+                            }
+                            if (!log && i + 1 == warmup)
+                                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((visible ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
+                            if (i < warmup)
+                                continue;
+                            times[i - warmup][arm] = result;
+                            if (log)
+                                ASSERT_NO_FATAL_FAILURE(log->Record(part, i - warmup, visible, result));
+                        }
+                    }
+                    if (!late)
+                        break;
+                    std::cout << "[LiftBenchmark] " << Name << " late GL submission, retry both blocks, copies=" << timer.Copies << '\n';
+                    ASSERT_GT(timer.Copies, 0u);
+                    ASSERT_LT(timer.Copies, 512u) << "Cannot isolate GPU time from CPU submission";
+                    timer.Copies *= 2;
+                }
+                if (log)
+                {
+                    GPU.Frame([&]()
+                              { Draw(); });
+                    ASSERT_NO_FATAL_FAILURE(log->Resolve());
+                }
+            }
+
+            // Keep component controls and draw recording out of acceptance.
             void Profile()
             {
                 FrameTimer timer;
@@ -844,105 +927,35 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(frames && passes);
                 frames << "frame,part,pair,on,total_ms,lead_ns,draws,instanced_draws,triangles,live_instances,upload_bytes\n";
                 passes << "frame,pass,subpass,queue,valid,gpu_ms\n";
-                auto& profiler = RendererProfiler::GetInstance();
-                auto& pool = GPUPassTimerPool::GetInstance();
-                u64 pending = 0;
-                const auto resolve = [&]()
-                {
-                    if (!pending)
-                        return;
-                    const auto sample = pool.GetLastFrameTimings();
-                    ASSERT_EQ(sample.FrameNumber, pending);
-                    ASSERT_FALSE(sample.IsStale());
-                    ASSERT_FALSE(sample.Passes.IsEmpty());
-                    for (const auto& pass : sample.Passes)
-                    {
-                        passes << pending << ",\"" << pass.Name.ToView() << "\"," << pass.IsSubPass << ','
-                               << static_cast<int>(pass.Queue) << ',' << pass.Sample.IsValid() << ',';
-                        if (pass.Sample.IsValid())
-                            passes << pass.Sample.GpuMs;
-                        passes << '\n';
-                    }
-                };
                 for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Bullwheels and signals", "Lift station" })
                 {
-                    // Rewind before binding. A rewind rebuilds transient owners.
-                    LiftVisuals::Present(View, World, kStart, true);
-                    DrawToggle toggle;
-                    ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World, part));
-                    if (!toggle.Batches.empty())
-                        ASSERT_NO_FATAL_FAILURE(Coverage(toggle, part));
-                    for (u32 pair = 0; pair < 16; ++pair)
-                    {
-                        LiftVisuals::Present(View, World, kStart + pair / 60.0, true);
-                        for (u32 arm = 0; arm < 2; ++arm)
-                        {
-                            if (arm)
-                                toggle.Flip();
-                            FrameTimer::Result result;
-                            do
-                            {
-                                profiler.SetRecordInstancedDraws(true);
-                                TimeDraw(timer, result);
-                                profiler.SetRecordInstancedDraws(false);
-                                ASSERT_FALSE(::testing::Test::HasFatalFailure());
-                                ASSERT_NO_FATAL_FAILURE(resolve());
-                                pending = 0;
-                                if (result.Milliseconds > 0.0)
-                                    break;
-                                ASSERT_GT(timer.Copies, 0u);
-                                ASSERT_LT(timer.Copies, 512u);
-                                timer.Copies *= 2;
-                            } while (true);
-                            pending = pool.GetCurrentFrameNumber();
-                            ASSERT_NE(pending, 0u);
-                            const auto& draws = profiler.GetInstancedDrawRecords();
-                            u64 triangles = 0;
-                            for (const auto& draw : draws)
-                                triangles += static_cast<u64>(draw.m_IndexCount / 3) * draw.m_InstanceCount;
-                            const auto& stats = Renderer3D::GetGPUSceneStats();
-                            frames << pending << ',' << part << ',' << pair << ',' << (arm == 0) << ',' << result.Milliseconds
-                                   << ',' << result.LeadNs << ',' << profiler.GetCurrentFrameData().m_DrawCalls << ',' << draws.Num() << ',' << triangles << ','
-                                   << stats.m_Instances.m_Live << ',' << stats.m_UploadBytes << '\n';
-                            if (arm)
-                                toggle.Flip();
-                        }
-                    }
+                    ProfileLog log;
+                    std::vector<Pair> times(16);
+                    ASSERT_NO_FATAL_FAILURE(TimeBlocks(timer, 4, times, part, &log));
+                    frames << log.Frames.view();
+                    passes << log.Passes.view();
                 }
-                GPU.Frame([&]()
-                          { Draw(); });
-                ASSERT_NO_FATAL_FAILURE(resolve());
                 ASSERT_TRUE(frames.flush() && passes.flush());
             }
 
-            // Bracket all draws and uploads, including work before the graph.
-            // A retry reuses both current and previous carrier transforms.
             void Measure(u32 warmup, u32 pairs)
             {
-                DrawToggle toggle;
-                ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World));
                 const auto digest = StateDigest::Compute(View);
                 FrameTimer timer;
                 ASSERT_NO_FATAL_FAILURE(timer.Init(GPU.Window != nullptr));
+                std::vector<Pair> times(pairs);
+                ASSERT_NO_FATAL_FAILURE(TimeBlocks(timer, warmup, times, "all", nullptr));
                 std::ofstream out(Directory / ("Lift_" + Name + ".csv"));
                 ASSERT_TRUE(out);
                 out << "pair,on_ms,off_ms,delta_ms,gl_copies,on_lead_ns,off_lead_ns\n";
                 std::vector<f64> on, off, delta;
-                for (u32 i = 0; i < warmup + pairs; ++i)
+                for (u32 i = 0; i < pairs; ++i)
                 {
-                    // Same machine instant in the on and off arms. All
-                    // simulation state remains frozen throughout the test.
-                    const f64 elapsed = static_cast<f64>(i) / 60.0;
-                    LiftVisuals::Present(View, World, kStart + elapsed, true);
-                    std::array<FrameTimer::Result, 2> times{};
-                    ASSERT_NO_FATAL_FAILURE(TimePair(timer, toggle, i + 1 == warmup, times));
-                    if (i < warmup)
-                        continue;
-                    const auto& [visible, hidden] = times;
+                    const auto& [visible, hidden] = times[i];
                     on.push_back(visible.Milliseconds);
                     off.push_back(hidden.Milliseconds);
                     delta.push_back(on.back() - off.back());
-                    out << i - warmup << ',' << on.back() << ',' << off.back() << ',' << delta.back() << ','
+                    out << i << ',' << on.back() << ',' << off.back() << ',' << delta.back() << ','
                         << timer.Copies << ',' << visible.LeadNs << ',' << hidden.LeadNs << '\n';
                 }
                 out.flush();

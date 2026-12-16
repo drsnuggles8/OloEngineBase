@@ -515,6 +515,8 @@ namespace Kestrel::LiftVisuals
             const f64 interval = machine.IntervalMs * 0.001;
             for (f64 pass = interval - (lift.CarrierPhaseMs % machine.IntervalMs) * 0.001; pass <= elapsed && line.Queue > 0; pass += interval)
             {
+                // Dispatch records only successful boardings for this pass.
+                u32 boarded = 0;
                 for (u32 slot = 0; slot < machine.CarrierCapacity && line.Queue > 0; ++slot)
                 {
                     const auto& front = lift.Queue[lift.Queue.Num() - static_cast<i32>(line.Queue)];
@@ -522,7 +524,8 @@ namespace Kestrel::LiftVisuals
                     if (credit < 100)
                         continue;
                     credit -= 100;
-                    PlaceRider(world, line, front, elapsed - pass, slot, unload);
+                    PlaceRider(world, line, front, elapsed - pass, boarded, unload);
+                    ++boarded;
                     --line.Queue;
                 }
             }
