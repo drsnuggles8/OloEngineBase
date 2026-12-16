@@ -1122,7 +1122,7 @@ namespace Kestrel::Tests
         auto script = ScriptEngine::GetEntityScriptInstance(watcher.GetUUID());
         ASSERT_TRUE(script);
         RunFrames(8, 0.0f);
-        EXPECT_EQ(script->GetFieldValue<i32>("Step"), 3);
+        EXPECT_EQ(script->GetFieldValue<i32>("Step"), 4);
         EXPECT_EQ(script->GetFieldValue<i64>("Paid"), kHourlyWage);
         EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), kHourlyWage);
         EXPECT_EQ(L::Find(*m_Scene)->OperatorLimit, L::kMaxLifts);

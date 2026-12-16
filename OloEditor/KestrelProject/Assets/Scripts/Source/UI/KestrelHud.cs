@@ -310,6 +310,51 @@ namespace Kestrel.UI
                 m_Advance.Close();
         }
 
+        // World picking selects a construction object. Keep that selection for
+        // test/open/close, even while showing the registered segment's status.
+        private ILiftView SelectedLift()
+        {
+            if (m_SelectedLift >= 0)
+                return m_View.FindLift(m_SelectedLift);
+            if (m_SelectedBuilding != 0 && SelectedBuildingId != 0 && m_View.Lifts != null)
+                foreach (ILiftView row in m_View.Lifts)
+                    if (row is IOperatorCoverage coverage && coverage.ConstructionObject == m_SelectedBuilding)
+                        return row;
+            return null;
+        }
+
+        private void HandleOperatorInput()
+        {
+            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Dock?.IsMenuOpen == true ||
+                m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true || m_BuildMode?.IsToolActive == true)
+                return;
+
+            if (Input.IsKeyJustPressed(KeyCode.Home))
+                ApplyOperatorKey(SelectedLift(), KeyCode.Home);
+            else if (Input.IsKeyJustPressed(KeyCode.PageDown))
+                ApplyOperatorKey(SelectedLift(), KeyCode.PageDown);
+            else if (Input.IsKeyJustPressed(KeyCode.PageUp))
+                ApplyOperatorKey(SelectedLift(), KeyCode.PageUp);
+        }
+
+        internal static bool ApplyOperatorKey(ILiftView lift, KeyCode key)
+        {
+            if (!(lift is IOperatorCoverage staff) || staff.FixtureStaffing)
+                return false;
+
+            // From automatic, one step down should affect the current pool even
+            // on a one-lift mountain. The simulation owns the resulting assignments.
+            uint limit = staff.OperatorLimit;
+            uint next = key switch
+            {
+                KeyCode.Home => NativeLifts.Automatic,
+                KeyCode.PageDown => Math.Max(1u, limit == NativeLifts.Automatic ? staff.Hired : limit) - 1,
+                KeyCode.PageUp when limit < NativeLifts.Automatic => limit + 1,
+                _ => limit
+            };
+            return next != limit && NativeLifts.SetOperatorLimit(next).Accepted;
+        }
+
         private void HandlePanelInput()
         {
             // Esc cancels a build tool first, then closes the advance dialog. The tool
@@ -325,6 +370,7 @@ namespace Kestrel.UI
                 Select(-1, 0);
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
+            HandleOperatorInput();
 
             // N opens what the newest notification is about, without the mouse.
             int keyed = !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
@@ -512,7 +558,7 @@ namespace Kestrel.UI
 
         private void PresentInfoPanel()
         {
-            ILiftView lift = m_SelectedLift >= 0 ? m_View.FindLift(m_SelectedLift) : null;
+            ILiftView lift = SelectedLift();
             IBuildingView building = lift == null && m_SelectedBuilding != 0 ? m_View.FindBuilding(m_SelectedBuilding) : null;
             if (lift == null && building == null && (m_SelectedLift >= 0 || m_SelectedBuilding != 0))
                 Select(-1, 0); // the selected thing is gone (an undone building): do not reopen on redo

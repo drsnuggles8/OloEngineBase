@@ -249,6 +249,18 @@ namespace Kestrel.UI
             if (lift.OperatingCostPerDay is long daily)
                 text.Append($"Operating cost {KestrelMoney.FormatMoney(daily)} per day\n");
             text.Append(lift.Staff is int staff ? $"Staff {Number(staff)}\n" : "Staff unavailable\n");
+            if (lift is IOperatorCoverage coverage)
+            {
+                if (coverage.FixtureStaffing)
+                    text.Append("Test coverage, no wages\n");
+                else
+                {
+                    string limit = coverage.OperatorLimit == NativeLifts.Automatic ? "auto" : Number(coverage.OperatorLimit);
+                    text.Append($"Resort limit {limit}  |  {Number(coverage.Hired)} hired, {Number(coverage.OnDuty)} on duty\n");
+                    text.Append($"Wage {KestrelMoney.FormatMoney(coverage.HourlyWage)}/hour per operator\n");
+                    text.Append("PgUp/PgDn change limit  |  Home auto\n");
+                }
+            }
             if (lift.PowerKilowatts is float power)
                 text.Append($"Power {power.ToString(power < 10 ? "0.#" : "N0", s_Culture)} kW\n");
             text.Append($"Length {Number(lift.LengthM)} m, vertical {Number(lift.VerticalM)} m");

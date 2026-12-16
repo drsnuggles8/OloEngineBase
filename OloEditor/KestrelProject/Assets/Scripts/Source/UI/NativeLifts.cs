@@ -41,7 +41,7 @@ namespace Kestrel.UI
             LiftCause.UnderConstruction => "under construction or closed by the operator",
             LiftCause.TestRun => "test run, no public riders until it opens",
             LiftCause.TemporaryClosure => "temporarily closed",
-            LiftCause.NoOperators => "no operator. Raise the resort limit in Details",
+            LiftCause.NoOperators => "no operator. See details",
             LiftCause.OutOfSeason => "out of season",
             LiftCause.AfterHours => "outside operating hours",
             LiftCause.UnknownType => "its lift type is not in this world's content",

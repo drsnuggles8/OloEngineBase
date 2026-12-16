@@ -60,6 +60,11 @@ Permission to open a record does not guarantee public service. The resort fills 
 the hiring limit, in ascending segment ID order. A closure or removal frees the slot immediately.
 A reopened line competes in the same order. No individual roster work is required.
 
+Select a lift and choose **Show details** to see its assignment, the resort's hiring limit,
+the number hired and on duty, and the hourly wage. **Page Down** lowers the limit by one,
+starting from the number hired when automatic. **Page Up** raises it by one. **Home** returns
+to automatic hiring. These keys apply to the whole resort while lift details have focus.
+
 The limit applies resort-wide. Zero suspends service and the maximum (4,096) restores automatic
 hiring. When coverage is lost, the lift refuses new riders immediately. At the next simulated
 tick the queue returns to the bottom and riders on the line are handed back at the top, just
