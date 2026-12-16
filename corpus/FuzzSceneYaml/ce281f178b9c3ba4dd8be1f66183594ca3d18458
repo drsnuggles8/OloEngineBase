@@ -1,6 +1,0 @@
-Scene: Win!dFuz    WindFuzz
-Version: 2
-Entities:
-  - Entity: 1236
-    N- E: 1236
-    StreamingVolumeComponent: true
