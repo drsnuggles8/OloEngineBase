@@ -15,6 +15,18 @@ def timer(idx):
 
 
 class CampaignTest(unittest.TestCase):
+    def test_visual_controls_preserve_every_setting_and_paired_filter_keeps_both_sides(self):
+        schedule = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))["schedule_cells"]
+        for backend in ("opengl", "vulkan"):
+            full = list(schedule("visual", backend, 2, 30, None, None))
+            off = list(schedule("visual", backend, 2, 30, None, "Terrain"))
+            self.assertEqual(len(off), 117)
+            self.assertEqual(off, [dict(cell, arm="Terrain") for cell in full])
+            close = list(schedule("visual", backend, 2, 30, "close", "NoUI"))
+            self.assertEqual(close, [dict(cell, arm="NoUI") for cell in full if cell["pose"] == "close"])
+            pair = list(schedule("arms", backend, 2, 120, "cuts", "Terrain"))
+            self.assertEqual([cell["arm"] for cell in pair], ["Full", "Terrain", "Terrain", "Full"])
+
     def test_population_ladder_is_paired_in_fresh_process_order(self):
         capture = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))
         ladder = list(capture["cells"]("ladder", "opengl", 2, 120))

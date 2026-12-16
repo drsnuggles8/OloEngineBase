@@ -60,6 +60,19 @@ def cells(campaign, backend, pairs, frames):
                                        pair=f"{pose}-{arm}-{count}", trial=trial, side=side)
 
 
+def schedule_cells(campaign, backend, pairs, frames, pose, arm):
+    for cell in cells(campaign, backend, pairs, frames):
+        if pose and cell["pose"] != pose:
+            continue
+        if arm and campaign == "visual":
+            # A visual control repeats the exact cameras and settings without
+            # adding the timed paired campaign's trial and side fields.
+            cell["arm"] = arm
+        elif arm and not cell.get("pair", "").endswith(f"-{arm}-{cell['population']}"):
+            continue
+        yield cell
+
+
 def capture(exe, directory, request, hardware, timing):
     filename = directory / "request.json"
     filename.write_text(json.dumps(request, indent=2))
@@ -120,9 +133,7 @@ def main():
                        "arms": 120}.get(args.campaign, 1000)
     if args.frames < 1 or args.pairs < 2 or args.pairs % 2:
         parser.error("use positive frames and an even number of AB/BA pairs")
-    schedule = [c for c in cells(args.campaign, args.backend, args.pairs, args.frames)
-                if (not args.pose or c["pose"] == args.pose)
-                and (not args.arm or c.get("pair", "").endswith(f"-{args.arm}-{c['population']}"))]
+    schedule = list(schedule_cells(args.campaign, args.backend, args.pairs, args.frames, args.pose, args.arm))
     if not schedule:
         parser.error("no matching cells")
     if args.plan_only:

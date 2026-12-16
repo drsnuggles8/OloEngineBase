@@ -137,6 +137,13 @@ upload per mesh part before LOD selection. GPU scene instance writes are a separ
 Near, mid and far draw together. The paired GPU difference describes the population rung.
 It cannot assign costs to individual LOD draws. No per-LOD timers are available.
 
+Run `--campaign visual` once with the default Full scene and again with `--arm Terrain`
+and a separate output directory for the matching Off images. Match path, mode and pose.
+Use `--arm NoUI` to isolate the HUD. The Forward+ graph skips clustered light culling
+when the sun is the only light. Verify active culling separately with a local light.
+Foliage readbacks can skip frames. A null `overflowFrames` means incomplete coverage.
+Use `observedOverflowFrames`, `foliageReadbacks` and `firstFrameDropped` to describe what was seen.
+
 Check the Full and Off images for moving chairs and guests, station visibility, tree holes,
 snow and three readable panels. Inspect the cuts and zoom separately. For a live editor Play preview,
 set `OLO_KESTREL_PREVIEW=tour` (or any individual pose name) in the editor process,
