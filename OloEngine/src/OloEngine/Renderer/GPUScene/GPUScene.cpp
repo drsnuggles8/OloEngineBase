@@ -745,6 +745,23 @@ namespace OloEngine
         m_Impl->m_ForgetMotionHistory = true;
     }
 
+    bool GPUScene::HasOwner(u64 ownerToken) const
+    {
+        return m_Impl->m_HasOwner && m_Impl->m_OwnerToken == ownerToken;
+    }
+
+    void GPUScene::ShiftOrigin(const glm::vec3& shift)
+    {
+        const glm::vec4 offset(shift, 0.0f);
+        for (auto& slot : m_Impl->m_Instances.m_Slots)
+        {
+            if (slot.m_Live)
+            {
+                slot.m_Input.m_WorldTransform[3] += offset;
+            }
+        }
+    }
+
     void GPUScene::ReportFoliageCensus(const GPUSceneFoliageStats& census)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ReportFoliageCensus requires BeginExtraction");

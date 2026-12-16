@@ -105,9 +105,12 @@ namespace OloEngine
                 // one asset instance share a sub-key: the bake writes one region
                 // for two surfaces sitting in different places, and the second
                 // shades from the first's charts.
-                const auto addInstances = [&](std::span<InstanceData> instances, u64 sourceNamespace)
+                const auto addInstances = [&](std::span<InstanceData> instances, u64 sourceNamespace,
+                                              const glm::vec3& originOffset)
                 {
                     (void)InstancedMeshComponent::EnsureStableIDs(instances);
+                    const bool applyOffset = glm::dot(originOffset, originOffset) > 0.0f;
+                    const glm::vec4 offsetVec(originOffset, 0.0f);
                     for (const InstanceData& instance : instances)
                     {
                         // EnsureStableIDs guarantees non-zero, but a zero here
@@ -117,20 +120,31 @@ namespace OloEngine
                         {
                             continue;
                         }
+                        glm::mat4 worldTransform = instance.Transform;
+                        if (applyOffset)
+                        {
+                            worldTransform[3] -= offsetVec;
+                        }
                         LightmapReceiver receiver{ uuid, instance.StableID | sourceNamespace, handle,
-                                                   imc.MeshSource, instance.Transform, overrideMaterial,
+                                                   imc.MeshSource, worldTransform, overrideMaterial,
                                                    LightmapReceiverKind::Instance };
                         receiver.Tint = InstanceTint(instance.Color);
+                        if (sourceNamespace == InstancedMeshComponent::AssetStableIDNamespace)
+                        {
+                            receiver.CanonicalWorldPosition = glm::dvec3(instance.Transform[3]);
+                            receiver.HasCanonicalWorldPosition = true;
+                        }
                         receivers.Add(std::move(receiver));
                     }
                 };
 
-                addInstances({ imc.Instances.GetData(), static_cast<sizet>(imc.Instances.Num()) }, 0);
+                addInstances({ imc.Instances.GetData(), static_cast<sizet>(imc.Instances.Num()) }, 0, glm::vec3(0.0f));
                 if (imc.PlacementAssetHandle != 0)
                 {
                     if (auto placement = AssetManager::GetAsset<InstancePlacementAsset>(imc.PlacementAssetHandle))
                     {
-                        addInstances(placement->GetInstances(), InstancedMeshComponent::AssetStableIDNamespace);
+                        addInstances(placement->GetInstances(), InstancedMeshComponent::AssetStableIDNamespace,
+                                     scene.GetWorldOrigin());
                     }
                 }
             }

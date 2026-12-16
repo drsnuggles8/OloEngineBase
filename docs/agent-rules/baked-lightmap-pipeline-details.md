@@ -232,6 +232,11 @@ its acceptance criteria live there. Read the issue before re-deriving the design
   **This makes §3's replace-don't-add rule load-bearing rather than theoretical.** A lightmapped
   exterior pixel whose bake now contains the sky bounce must not also take the realtime IBL rung,
   or the sky is counted twice.
+- **Authoritative `f64` canonical positions for floating-origin rebase staleness (#2054).**
+  `BakePositionMatches` (`SceneLightmap.cpp`) compares canonical `f64` receiver and light positions
+  with a rebased-magnitude `f32` ULP tolerance, leaving three accepted `f32`-drift limits: drift
+  left behind by a far round trip, `f32` `m_WorldOrigin` rounding on non-power-of-two rebase deltas
+  at large origins, and tolerance exceeding ~6 cm beyond ~131 km (`2^17` m). Follow-up: #2054.
 
 ---
 

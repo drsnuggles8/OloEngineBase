@@ -700,6 +700,7 @@ namespace OloEngine
         asset->SetBakeKey(settings.BakeKey);
         asset->SetTexelData(std::move(texels));
         asset->SetEntries(TArray<LightmapEntityEntry>(prepared.Entries));
+        asset->SetBakePositions(TArray<LightmapBakePosition>(settings.BakePositions));
 
         result.Asset = asset;
         result.Success = true;

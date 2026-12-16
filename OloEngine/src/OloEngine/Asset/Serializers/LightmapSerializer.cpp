@@ -81,6 +81,12 @@ namespace OloEngine
                                sourceName, lightmap.GetEntries().Num(), OLmapFormat::MaxEntryCount);
                 return false;
             }
+            if (static_cast<u64>(lightmap.GetBakePositions().Num()) > OLmapFormat::MaxPositionCount)
+            {
+                OLO_CORE_ERROR("LightmapSerializer: '{}' bake position count {} exceeds the format cap {}",
+                               sourceName, lightmap.GetBakePositions().Num(), OLmapFormat::MaxPositionCount);
+                return false;
+            }
             return true;
         }
     } // anonymous namespace
@@ -98,7 +104,7 @@ namespace OloEngine
         if (!lightmap.Validate())
         {
             OLO_CORE_ERROR("LightmapSerializer: refusing to serialize '{}' — asset failed validation "
-                           "(inconsistent texel buffer, non-finite texel, or bad entity entry)",
+                           "(inconsistent texel buffer, non-finite texel, bad entity entry, or invalid bake position)",
                            sourceName);
             return false;
         }
@@ -109,10 +115,12 @@ namespace OloEngine
 
         u64 const texelBytes = lightmap.GetExpectedTexelCount() * sizeof(f32);
         u64 const entryBytes = static_cast<u64>(lightmap.GetEntries().Num()) * sizeof(LightmapEntityEntry);
-        u64 const payloadSize = 3u * sizeof(OLmapFormat::SectionFrame) +
+        u64 const positionBytes = static_cast<u64>(lightmap.GetBakePositions().Num()) * sizeof(LightmapBakePosition);
+        u64 const payloadSize = static_cast<u64>(OLmapFormat::kSectionCount) * sizeof(OLmapFormat::SectionFrame) +
                                 sizeof(OLmapFormat::InfoSection) +
                                 texelBytes +
-                                sizeof(OLmapFormat::EntityTableHeader) + entryBytes;
+                                sizeof(OLmapFormat::EntityTableHeader) + entryBytes +
+                                sizeof(OLmapFormat::PositionTableHeader) + positionBytes;
         if (payloadSize > OLmapFormat::MaxUncompressedPayloadSize)
         {
             OLO_CORE_ERROR("LightmapSerializer: '{}' payload size {} exceeds the format cap {}",
@@ -161,6 +169,22 @@ namespace OloEngine
             if (entryBytes > 0)
             {
                 AppendBytes(payload, lightmap.GetEntries().GetData(), static_cast<sizet>(entryBytes));
+            }
+        }
+
+        // Section 3: PositionTable
+        {
+            OLmapFormat::SectionFrame frame;
+            frame.SectionId = std::to_underlying(OLmapFormat::SectionType::PositionTable);
+            frame.ByteCount = sizeof(OLmapFormat::PositionTableHeader) + positionBytes;
+            AppendBytes(payload, &frame, sizeof(frame));
+
+            OLmapFormat::PositionTableHeader positionHeader;
+            positionHeader.PositionCount = static_cast<u32>(lightmap.GetBakePositions().Num());
+            AppendBytes(payload, &positionHeader, sizeof(positionHeader));
+            if (positionBytes > 0)
+            {
+                AppendBytes(payload, lightmap.GetBakePositions().GetData(), static_cast<sizet>(positionBytes));
             }
         }
 
@@ -389,7 +413,59 @@ namespace OloEngine
             }
         }
 
-        // ── Trailing bytes are corruption under strict v1 framing ──
+        // ── Section 3: PositionTable ──
+        OLmapFormat::PositionTableHeader positionHeader;
+        if (!reader.Read(&frame, sizeof(frame)) ||
+            frame.SectionId != std::to_underlying(OLmapFormat::SectionType::PositionTable) ||
+            frame.ByteCount < sizeof(positionHeader) ||
+            !reader.Read(&positionHeader, sizeof(positionHeader)))
+        {
+            OLO_CORE_ERROR("LightmapSerializer: '{}' PositionTable section is missing or malformed", sourceName);
+            return false;
+        }
+        if (positionHeader.PositionCount > OLmapFormat::MaxPositionCount)
+        {
+            OLO_CORE_ERROR("LightmapSerializer: '{}' bake position count {} exceeds the cap {}",
+                           sourceName, positionHeader.PositionCount, OLmapFormat::MaxPositionCount);
+            return false;
+        }
+        u64 const positionBytes = static_cast<u64>(positionHeader.PositionCount) * sizeof(LightmapBakePosition);
+        if (frame.ByteCount != sizeof(positionHeader) + positionBytes)
+        {
+            OLO_CORE_ERROR("LightmapSerializer: '{}' PositionTable size does not match its position count", sourceName);
+            return false;
+        }
+        if (positionBytes > reader.Remaining())
+        {
+            OLO_CORE_ERROR("LightmapSerializer: '{}' PositionTable claims {} position bytes but only {} payload "
+                           "bytes remain — corrupt or hostile header, refusing to allocate",
+                           sourceName, positionBytes, reader.Remaining());
+            return false;
+        }
+        TArray<LightmapBakePosition> bakePositions(static_cast<i32>(positionHeader.PositionCount));
+        if (positionBytes > 0 && !reader.Read(bakePositions.GetData(), static_cast<sizet>(positionBytes)))
+        {
+            OLO_CORE_ERROR("LightmapSerializer: '{}' is truncated inside the PositionTable section", sourceName);
+            return false;
+        }
+        for (const auto& pos : bakePositions)
+        {
+            bool valid = true;
+            for (glm::length_t c = 0; c < 3; ++c)
+            {
+                valid = valid && std::isfinite(pos.CanonicalPosition[c]) &&
+                        std::isfinite(pos.RebasedMagnitude[c]) && pos.RebasedMagnitude[c] >= 0.0f;
+            }
+            if (!valid)
+            {
+                OLO_CORE_ERROR("LightmapSerializer: '{}' has a bake position with a non-finite coordinate "
+                               "or invalid rebased magnitude — rejecting the file",
+                               sourceName);
+                return false;
+            }
+        }
+
+        // ── Trailing bytes are corruption under strict framing ──
         if (reader.Remaining() != 0)
         {
             OLO_CORE_ERROR("LightmapSerializer: '{}' has {} unexpected trailing payload bytes", sourceName, reader.Remaining());
@@ -402,6 +478,7 @@ namespace OloEngine
         lightmap->SetBakeKey(info.BakeKey);
         lightmap->SetTexelData(std::move(texels));
         lightmap->SetEntries(std::move(entries));
+        lightmap->SetBakePositions(std::move(bakePositions));
         outLightmap = lightmap;
         return true;
     }
@@ -429,9 +506,9 @@ namespace OloEngine
             return false;
         }
 
-        OLO_CORE_TRACE("LightmapSerializer: wrote '{}' ({} bytes, {}x{} x{} pages, {} entries)",
+        OLO_CORE_TRACE("LightmapSerializer: wrote '{}' ({} bytes, {}x{} x{} pages, {} entries, {} positions)",
                        path.filename().string(), bytes.size(), lightmap->GetWidth(), lightmap->GetHeight(),
-                       lightmap->GetPageCount(), lightmap->GetEntries().Num());
+                       lightmap->GetPageCount(), lightmap->GetEntries().Num(), lightmap->GetBakePositions().Num());
         return true;
     }
 

@@ -54,11 +54,12 @@ namespace OloEngine
         // every lightmap sample (the bake key hashes counts/bounds, not UV
         // values, so it would not catch the mismatch).
 
-        // The staleness key the caller computed over the scene state this bake
-        // captures (static entities, lights, environment, settings). Stored in
-        // the asset verbatim; the runtime refuses to sample when it no longer
-        // matches the live scene. 0 = caller did not provide one.
+        // The staleness key and canonical positions the caller computed over
+        // the scene state this bake captures (static entities, lights,
+        // environment, settings). Stored in the asset verbatim; the runtime
+        // refuses to sample when the live scene drifts outside tolerance.
         u64 BakeKey = 0;
+        TArray<LightmapBakePosition> BakePositions;
     };
 
     // One static RECEIVER to bake. Gathered by the caller (the Scene-side wiring

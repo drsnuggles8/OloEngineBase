@@ -8,7 +8,7 @@
 namespace OloEngine
 {
     // ============================================================================
-    // .olmap Binary Lightmap Format — Version 2 (issue #439, extended by #867)
+    // .olmap Binary Lightmap Format — Version 3 (issue #439, #867, #2039)
     //
     // Layout:
     //   [FileHeader]
@@ -17,11 +17,14 @@ namespace OloEngine
     // The payload is a sequence of framed sections, each
     //   [SectionFrame { SectionId, ByteCount }] [ByteCount bytes of payload]
     // in this fixed order, each exactly once:
-    //   Section 0 Info        — InfoSection (atlas dimensions, page count, bake key)
-    //   Section 1 Texels      — raw f32 RGBA data, ByteCount = PageCount*W*H*16
-    //   Section 2 EntityTable — EntityTableHeader + EntryCount × LightmapEntityEntry
-    //                           (LightmapEntityEntry: Renderer/LightmapAsset.h, 48 bytes,
-    //                           layout pinned by static_asserts there)
+    //   Section 0 Info          — InfoSection (atlas dimensions, page count, non-positional bake key)
+    //   Section 1 Texels        — raw f32 RGBA data, ByteCount = PageCount*W*H*16
+    //   Section 2 EntityTable   — EntityTableHeader + EntryCount × LightmapEntityEntry
+    //                             (LightmapEntityEntry: Renderer/LightmapAsset.h, 48 bytes,
+    //                             layout pinned by static_asserts there)
+    //   Section 3 PositionTable — PositionTableHeader + PositionCount × LightmapBakePosition
+    //                             (LightmapBakePosition: Renderer/LightmapAsset.h, 40 bytes,
+    //                             layout pinned by static_asserts there)
     //
     // All multi-byte values are little-endian. FileHeader::Checksum is the
     // CRC32 of the payload bytes as stored on disk (i.e. of the COMPRESSED
@@ -40,12 +43,14 @@ namespace OloEngine
     namespace OLmapFormat
     {
         constexpr u32 MagicNumber = 0x504D4C4F; // "OLMP" in little-endian
-        // v2 (issue #867): LightmapEntityEntry gained a `SubKey` lane and grew
-        // 32 -> 48 bytes, so the EntityTable section's stride changed. Per the
-        // versioning note above both constants move together and v1 files are
-        // rejected outright — the cost is one re-bake, not a migration path.
-        constexpr u32 CurrentVersion = 2;
-        constexpr u32 MinSupportedVersion = 2; // == CurrentVersion, on purpose — see header comment
+        // v3 (issue #2039): added Section 3 PositionTable storing per-receiver
+        // and per-light canonical f64 positions + rebased magnitudes so
+        // staleness compares positions with a rebased-magnitude f32 ULP
+        // tolerance instead of requiring bit-equal position hashes across
+        // floating-origin rebases. Per the versioning note above both constants
+        // move together and v1/v2 files are rejected outright — re-bake instead.
+        constexpr u32 CurrentVersion = 3;
+        constexpr u32 MinSupportedVersion = 3; // == CurrentVersion, on purpose — see header comment
 
         constexpr u32 FlagCompressed = 1; // Bit 0: payload is zlib-compressed
 
@@ -55,6 +60,7 @@ namespace OloEngine
         constexpr u32 MaxDimension = 16384;
         constexpr u32 MaxPageCount = 8;
         constexpr u32 MaxEntryCount = 1'000'000;
+        constexpr u32 MaxPositionCount = 2'000'000;
         // Allocation bound for the decompressed payload, checked before any
         // buffer is sized from a header field. Bounds practical v1 atlases
         // (an 8192² f32 RGBA page is 1 GiB); a hostile header cannot ask for
@@ -71,7 +77,7 @@ namespace OloEngine
         constexpr u64 MaxUncompressedPayloadSize = 2'000'000'000; // 2 GB
         constexpr u64 MaxCompressedPayloadSize = 2'000'000'000;   // 2 GB
 
-        // Section identifiers. The v1 reader requires exactly these three, in
+        // Section identifiers. The reader requires exactly these four, in
         // order — an unknown id is corruption, not an extension point (strict
         // versioning above: new sections come with a version bump).
         enum class SectionType : u16
@@ -79,7 +85,8 @@ namespace OloEngine
             Info = 0,
             Texels = 1,
             EntityTable = 2,
-            Count = 3 // sentinel
+            PositionTable = 3,
+            Count = 4 // sentinel
         };
 
         constexpr auto kSectionCount = std::to_underlying(SectionType::Count);
@@ -119,6 +126,13 @@ namespace OloEngine
             u32 EntryCount = 0;
             u32 Pad0 = 0;
         };
+
+        // Section 3 payload header; followed by PositionCount × LightmapBakePosition.
+        struct PositionTableHeader
+        {
+            u32 PositionCount = 0;
+            u32 Pad0 = 0;
+        };
     } // namespace OLmapFormat
 
     // ── Compile-time ABI guards for wire-format structs ──────────────
@@ -139,5 +153,9 @@ namespace OloEngine
     static_assert(std::is_trivially_copyable_v<OLmapFormat::EntityTableHeader>);
     static_assert(std::is_standard_layout_v<OLmapFormat::EntityTableHeader>);
     static_assert(sizeof(OLmapFormat::EntityTableHeader) == 8);
+
+    static_assert(std::is_trivially_copyable_v<OLmapFormat::PositionTableHeader>);
+    static_assert(std::is_standard_layout_v<OLmapFormat::PositionTableHeader>);
+    static_assert(sizeof(OLmapFormat::PositionTableHeader) == 8);
 
 } // namespace OloEngine
