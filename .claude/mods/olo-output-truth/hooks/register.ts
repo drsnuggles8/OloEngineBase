@@ -7,7 +7,7 @@ const LOG_TOOLS = ['Bash', 'PowerShell', 'Read'] as const
 
 const FS_READ_LIMIT = 4 * 1024 * 1024
 const TAIL_BYTES = 3_000_000
-const REPEAT_WINDOW_MS = 10 * 60 * 1000
+export const REPEAT_WINDOW_MS = 10 * 60 * 1000
 
 // The same finding is reported once per window: re-reading a log to look at its errors
 // should not repeat the banner every time. Module state; a reload clears it, which costs
