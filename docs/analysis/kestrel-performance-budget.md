@@ -67,6 +67,40 @@ or missing category stays open. Repeat before and after each layer replacement, 
 driver change or renderer change through CP6. Keep the prior run and explain any baseline
 change. Report overruns to the owner before changing scope.
 
+## Windows correctness checkpoint, 2026-12-16
+
+Keep the 16.6 ms gate open. Release `bd6e881a53` ran on a Windows 11 RTX 4090, driver
+621.47. The [visual campaigns](../../OloEditor/KestrelProject/Benchmarks/README.md)
+overlapped other work. Each captured 30 synthetic frames after 96 warm-up frames.
+These runs cannot establish a frame budget or an integrated memory peak.
+
+| API | Full views of 117 | Terrain controls of 117 | Valid Full GPU intervals | Full foliage readbacks | Highest tracked GPU bytes in Full |
+|---|---:|---:|---:|---:|---:|
+| OpenGL | 52 | 117 | 1,560 | 1,469 | 3,134,100,705 |
+| Vulkan | 54 including an isolated replay | 117 | 1,620 | 1,342 | 4,514,566,800 |
+
+Each Full interval submitted 20,000 synthetic skiers. Each control submitted zero.
+No captured interval reported an arena overflow. No observed foliage sample reported
+drops. Of ten Full cut sequences, eight returned the first frame's counter. It was
+missing for OpenGL Deferred and Vulkan Forward+ at 67% scale. Never fill gaps with
+samples from warm-up or drain. OpenGL memory is a tracker estimate. Vulkan also
+records device counters separately.
+
+At 67% scale all three paths on both APIs kept the three HUD panels inside the
+rendered rectangle after the viewport fix. The sun-only scene selects the Forward+
+graph but has no local lights to cull. In editor Play, adding one point light at the
+valley station in a private copy activated Forward+ on both APIs. The 300-frame tours
+started with 21,313 submitted skiers and ended with 21,289. The packaged launcher
+ran its C# startup script and displayed all three credits on both APIs. The timed
+package tour is still owed.
+
+**Open Vulkan fault.** The first Deferred zoom at 67% failed during overlapping
+captures. The device reported an invalid write at address zero with the last
+graphics checkpoints at GTAO. This identifies neither the writer nor the cause.
+Eight fresh isolated processes completed the same cell and produced identical PNGs.
+Retain the failure alongside the replay. Recheck with crash instrumentation before
+using this path as a stability baseline.
+
 ## Published Windows evidence checked 2026-12-16
 
 | Device | Vulkan 1.4 | VK_EXT_descriptor_heap |
