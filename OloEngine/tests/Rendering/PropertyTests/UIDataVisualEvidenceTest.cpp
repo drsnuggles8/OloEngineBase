@@ -96,7 +96,18 @@ namespace OloEngine::Tests
             auto& menu = dropdown.AddComponent<UIDropdownComponent>();
             menu.m_BackgroundColor = { 1, 0, 0, 1 };
             menu.m_Options.SetNum(2);
+            menu.m_Options[0].m_Label = "North";
+            menu.m_Options[1].m_Label = "South";
+            menu.m_SelectedIndex = 1;
             menu.m_IsOpen = true;
+            auto field = AddWidget(canvas, { 880, 20 }, { 160, 36 });
+            field.GetComponent<UIDataComponent>().m_Source.clear();
+            field.AddComponent<UIInputFieldComponent>().m_Text = "Station";
+            auto empty = AddWidget(canvas, { 1060, 20 }, { 160, 36 });
+            empty.GetComponent<UIDataComponent>().m_Source.clear();
+            auto& placeholder = empty.AddComponent<UIInputFieldComponent>();
+            placeholder.m_Placeholder = "Search";
+            placeholder.m_PlaceholderColor = { 1, 1, 1, 1 };
             auto tip = AddWidget(canvas, { 1200, 630 }, { 70, 80 });
             tip.GetComponent<UIDataComponent>().m_Tooltip = "A long translated name near the edge of the viewport";
             tip.AddComponent<UIPanelComponent>();
@@ -165,6 +176,7 @@ namespace OloEngine::Tests
             checkChart("bars", 390, 560);
 
             u32 popup = 0, escaped = 0;
+            u32 selectedInk = 0, optionInk = 0, fieldInk = 0, placeholderInk = 0;
             u32 changed = 0, ink = 0, clipped = 0, tooltip = 0;
             for (u32 y = 0; y < h; ++y)
                 for (u32 x = 0; x < w; ++x)
@@ -175,6 +187,19 @@ namespace OloEngine::Tests
                     ++changed;
                     const auto px = static_cast<f32>(x) / scale;
                     const auto py = static_cast<f32>(y) / scale;
+                    // Measure white glyphs away from the dropdown arrow. The
+                    // red popup and the dark fields alone cannot satisfy this.
+                    if (on[i] > 170 && on[i + 1] > 170 && on[i + 2] > 170)
+                    {
+                        if (px > 652 && px < 795 && py > 21 && py < 49)
+                            ++selectedInk;
+                        if (px > 652 && px < 795 && py > 51 && py < 79)
+                            ++optionInk;
+                        if (px > 881 && px < 1039 && py > 21 && py < 55)
+                            ++fieldInk;
+                        if (px > 1061 && px < 1219 && py > 21 && py < 55)
+                            ++placeholderInk;
+                    }
                     if (px > 660 && px < 810 && on[i] > 200 && on[i + 1] < 30 && on[i + 2] < 30)
                     {
                         if (py > 80 && py < 99)
@@ -192,6 +217,12 @@ namespace OloEngine::Tests
             std::cout << "[UIData] " << cell << " changed=" << changed << " HUD ink=" << ink
                       << " leaked ink=" << clipped << " tooltip=" << tooltip << " rows=" << state->Window.Count << '\n';
             std::cout << "[UIData] " << cell << " popup=" << popup << " escaped=" << escaped << '\n';
+            std::cout << "[UIData] " << cell << " selected=" << selectedInk << " option=" << optionInk
+                      << " field=" << fieldInk << " placeholder=" << placeholderInk << '\n';
+            EXPECT_GT(selectedInk, 50u);
+            EXPECT_GT(optionInk, 50u);
+            EXPECT_GT(fieldInk, 50u);
+            EXPECT_GT(placeholderInk, 50u);
             EXPECT_GT(popup, 100u);
             EXPECT_EQ(escaped, 0u);
             EXPECT_GT(changed, 10000u);
