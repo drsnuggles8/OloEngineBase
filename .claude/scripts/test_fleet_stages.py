@@ -841,6 +841,74 @@ class RunLifecycleTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_whole_loop_shares_ownership_checks_and_launch_lock(self):
+        import io
+        from unittest import mock
+        args = mock.Mock(slug="x", stage=None, dry_run=False, ignore_hold=False)
+        tree = mock.Mock(branch="feature/x", path=str(self.root), status="incomplete-standby")
+        (self.root / "HANDOVER.md").write_text("**Opus 5.5, effort high**")
+        pending = fleet.pending_launch(self.root, "x")
+        pending.parent.mkdir()
+        ledger = self.root / "ledger.json"
+        run = dict(stage="A", pid=42, provider="codex")
+        fleet.save(ledger, {"stages": {"x": [run]}})
+        with (mock.patch.object(fleet, "fleet_dir", return_value=self.root),
+              mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+              mock.patch.object(fleet.ws, "classify"),
+              mock.patch.object(fleet, "sessions", return_value=[]) as sessions,
+              mock.patch.object(fleet, "process_alive", return_value=True),
+              mock.patch.object(fleet, "claude_exe", return_value="claude"),
+              mock.patch.object(fleet, "ensure_mcp_approval", return_value="ok"),
+              mock.patch.object(fleet, "start_claude_bg", return_value=(0, "abc", None, "busy")) as start,
+              mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+            def launch():
+                return fleet.cmd_launch(args, str(REPO), "o/r")
+
+            self.assertEqual(launch(), 1)
+            run["ended"] = "t"
+            fleet.save(ledger, {"stages": {"x": [run]}})
+            pending.touch()
+            self.assertEqual(launch(), 1)
+            pending.unlink()
+            for status in ("busy", "blocked", "idle"):
+                sessions.return_value = [dict(cwd=tree.path, status=status)]
+                self.assertEqual(launch(), 1)
+            sessions.return_value = []
+            with fleet.dispatch_lock(self.root), mock.patch.object(fleet.time, "monotonic", side_effect=[0, 601]):
+                self.assertEqual(launch(), 1)
+            start.assert_not_called()
+            self.assertEqual(launch(), 0)
+            start.assert_called_once()
+            self.assertFalse(pending.exists())
+            self.assertEqual(fleet.load(ledger, {})["launches"]["x"]["session_id"], "abc")
+
+    def test_hold_cannot_be_saved_inside_launch_admission(self):
+        from unittest import mock
+        args = mock.Mock(slug="x", after_pr=[], note="pause")
+        with (mock.patch.object(fleet, "fleet_dir", return_value=self.root),
+              fleet.dispatch_lock(self.root), mock.patch.object(fleet.time, "monotonic", side_effect=[0, 601])):
+            with self.assertRaisesRegex(RuntimeError, "dispatch.lock"):
+                fleet.cmd_hold(args, "base", "o/r")
+        self.assertFalse((self.root / "ledger.json").exists())
+
+    def test_only_a_definite_start_failure_clears_the_marker(self):
+        import io
+        from unittest import mock
+        pending = self.root / "pending"
+        with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            pending.touch()
+            code, *_ = fleet.start_claude_bg([str(self.root / "missing.exe")], str(self.root), pending)
+            self.assertEqual(code, 1)
+            self.assertFalse(pending.exists())
+            pending.touch()
+            code, *_ = fleet.start_claude_bg([sys.executable, "-c", "print('no session id')"], str(self.root), pending)
+            self.assertEqual(code, 1)
+            self.assertTrue(pending.exists())
+            with mock.patch.object(fleet.subprocess.Popen, "communicate", side_effect=OSError("lost stdout")):
+                with self.assertRaises(OSError):
+                    fleet.start_claude_bg([sys.executable, "-c", "pass"], str(self.root), pending)
+            self.assertTrue(pending.exists())
+
     def test_provider_edit_cannot_complete_an_idle_or_interrupted_round(self):
         import io
         from unittest import mock
@@ -939,11 +1007,49 @@ class RunLifecycleTest(unittest.TestCase):
         path.write_bytes(header + b"repaired")
         self.assertEqual(fleet.run_status(self.run, idle, str(self.root)).handoff, "done")
 
+    def success(self, log):
+        marker = Path(log + ".ok")
+        marker.touch()
+        return str(marker)
+
+    def test_failed_publication_and_missing_transcript_do_not_block_other_trees(self):
+        from unittest import mock
+        runs, paths = {}, {}
+        for slug in ("broken", "healthy"):
+            tree = self.root / slug
+            tree.mkdir()
+            paths[slug] = str(tree)
+            log = str(tree / "review")
+            Path(st.run_findings(log)).write_text("None.", encoding="utf-8")
+            runs[slug] = [dict(stage="B", provider="codex", log=log, review_ok=self.success(log))]
+        (self.root / "broken" / st.FINDINGS_FILE).mkdir()
+        with mock.patch.object(fleet, "stage_tokens", side_effect=[FileNotFoundError("gone"), "123"]):
+            lines, _ = fleet.finalize_runs({"stages": runs}, [], [], paths)
+        self.assertTrue(all(r[0].get("ended") for r in runs.values()))
+        self.assertIsNone(runs["broken"][0]["tokens"])
+        self.assertEqual(runs["healthy"][0]["tokens"], "123")
+        self.assertTrue(any("broken" in line and "cannot publish" in line for line in lines), lines)
+        self.assertEqual((self.root / "healthy" / st.FINDINGS_FILE).read_text(), "None.")
+
+    def test_unavailable_agy_does_not_hide_other_meters(self):
+        from unittest import mock
+        with (mock.patch.object(fleet, "stage_exes", return_value=EXES),
+              mock.patch.object(fleet, "CLAUDE_USAGE", self.root / "absent"),
+              mock.patch.object(fleet, "CODEX_SESSIONS", self.root),
+              mock.patch.object(fleet.subprocess, "run", side_effect=PermissionError("denied"))):
+            meters = {m.name: m for m in fleet.gather_usage(self.root)}
+        self.assertTrue({"claude", "codex"} <= meters.keys())
+        for name in st.AGY_POOLS.values():
+            self.assertIn("denied", meters[name].error)
+
     def test_findings_count_only_from_the_review_of_this_head(self):
         old, new = str(self.root / "s-B-1"), str(self.root / "s-B-2")
         Path(st.run_findings(old)).write_text("### a.py:1 - bug\n", encoding="utf-8")
         runs = [{"stage": "B", "events": ["stage:B:aaaaaaaaaaaa"], "log": old, "ended": "t"},
                 {"stage": "B", "events": ["stage:B:bbbbbbbbbbbb"], "log": new, "ended": "t"}]
+        self.assertFalse(fleet.findings_ready(runs, "aaaaaaaaaaaa0000"))  # no proof of exit on old rows
+        for run in runs:
+            run["review_ok"] = self.success(run["log"])
         self.assertTrue(fleet.findings_ready(runs, "aaaaaaaaaaaa0000"))
         self.assertFalse(fleet.findings_ready(runs, "bbbbbbbbbbbb0000"))  # its own review wrote nothing
         Path(st.run_findings(new)).write_text("None.\n", encoding="utf-8")
@@ -955,7 +1061,7 @@ class RunLifecycleTest(unittest.TestCase):
         base = str(self.root / "runs-s-B-1")
         Path(st.run_findings(base)).write_text("### a.py:1 - bug\n", encoding="utf-8")
         (self.root / "s").mkdir()
-        ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base,
+        ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base, "review_ok": self.success(base),
                                     "started": "2026-12-14T22:00:00+00:00"}]}}
         lines, _ = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")}, publish=False)
         self.assertFalse((self.root / "s" / st.FINDINGS_FILE).exists())
@@ -969,8 +1075,8 @@ class RunLifecycleTest(unittest.TestCase):
         Path(st.run_findings(empty_base)).write_text("", encoding="utf-8")
         (self.root / "s").mkdir()
         (self.root / "t").mkdir()
-        ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base, "started": "2026-12-14T22:00:00+00:00"}],
-                             "t": [{"stage": "B", "provider": "codex", "pid": 0, "log": empty_base, "started": "2026-12-14T22:00:00+00:00"}]}}
+        ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base, "review_ok": self.success(base), "started": "2026-12-14T22:00:00+00:00"}],
+                             "t": [{"stage": "B", "provider": "codex", "pid": 0, "log": empty_base, "review_ok": self.success(empty_base), "started": "2026-12-14T22:00:00+00:00"}]}}
         lines, _ = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s"), "t": str(self.root / "t")})
         self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"), "### a.py:1 - bug\n")
         self.assertFalse((self.root / "t" / st.FINDINGS_FILE).exists())  # a review that wrote nothing hands over nothing
@@ -987,7 +1093,7 @@ class RunLifecycleTest(unittest.TestCase):
         (self.root / "s").mkdir()
         (self.root / "s" / st.FINDINGS_FILE).write_text("### this head\n", encoding="utf-8")
         fix = {"stage": "C", "provider": "claude", "session_id": "c", "started": "2026-12-14T22:30:00+00:00"}
-        ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base,
+        ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base, "review_ok": self.success(base),
                                     "started": "2026-12-14T22:00:00+00:00"}, fix]}}
         with mock.patch.object(fleet, "run_status", lambda run, live, path: fleet.RunStatus(run is fix)):
             fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})
@@ -1050,6 +1156,17 @@ class DispatchPassTest(unittest.TestCase):
               mock.patch.object(fleet, "stage_exes", lambda: {}),
               mock.patch.object(fleet, "local_now", lambda: datetime.fromisoformat("2026-12-14T23:01:00+01:00"))):
             return fleet.dispatch_pass("base", "o/r", apply, None, None)
+
+    def test_idle_whole_loop_worker_is_not_hidden_by_a_finished_stage(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n")
+            ended = dict(stage="A", provider="claude", background=True, session_id="abc", ended="t")
+            fleet.save(root / "ledger.json", {"stages": {"x": [ended]}})
+            live = [dict(id="abc", status="idle", cwd=tmp), dict(id="def", status="idle", cwd=tmp)]
+            decisions, _ = self.run_pass(root, False, live, {"x": dict(kind="feature", path=tmp)})
+            self.assertEqual(decisions[0].text, "a stage session is running")
 
     def test_stop_runs_after_the_ledger_is_saved_and_unlocked(self):
         import subprocess
@@ -1124,6 +1241,77 @@ class DispatchOneTest(unittest.TestCase):
                 decision, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, ledger, [], {}, {}, False, None,
                                                  0.0, [], {"prs": {}})
         return decision
+
+    def test_gate_requires_a_fresh_open_green_pr_even_at_the_same_commit(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text(STATE, encoding="utf-8")
+            rec = dict(kind="feature", path=tmp, open_pr=2050)
+            cached = {"prs": {"2050": pr(gate=True)}}
+            ok = dict(state="OPEN", headRefOid=self.HEAD, mergeable="MERGEABLE",
+                      statusCheckRollup=[dict(name="build", status="COMPLETED", conclusion="SUCCESS")])
+            for change, threads, expected in (({}, 0, "launch"), ({}, 1, "wait"), ({}, None, "wait"),
+                                              (dict(headRefOid="a" * 40), 0, "wait"), (dict(state="CLOSED"), 0, "wait"),
+                                              (dict(mergeable="UNKNOWN"), 0, "wait"), (dict(statusCheckRollup=[]), 0, "wait"),
+                                              (dict(statusCheckRollup=[dict(status="QUEUED")]), 0, "wait"),
+                                              (dict(statusCheckRollup=[dict(conclusion="FAILURE")]), 0, "wait")):
+                with (mock.patch.object(fleet, "run_json", return_value={**ok, **change}),
+                      mock.patch.object(fleet, "unresolved_threads", return_value=threads),
+                      mock.patch.object(fleet, "newest_coderabbit_review", return_value=None),
+                      mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                      mock.patch.object(fleet, "stage_meter", return_value="codex")):
+                    decision, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, {}, [], {}, EXES,
+                                                     False, None, 0.0, [], cached)
+                self.assertEqual(decision.action, expected, (change, threads, decision))
+            self.assertIn("Immediately before writing `next: done`", GoalTest.goals["D"])
+            (Path(tmp) / st.STATE_FILE).write_text(STATE.replace("stage: C", "stage: D"), encoding="utf-8")
+            prev = dict(stage="D", provider="codex", events=["gate:" + self.HEAD[:12]], ended="t")
+            with (mock.patch.object(fleet, "run_json", return_value=ok),
+                  mock.patch.object(fleet, "unresolved_threads", return_value=0),
+                  mock.patch.object(fleet, "newest_coderabbit_review", return_value=None),
+                  mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "stage_meter", return_value="codex")):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, {"stages": {"x": [prev]}},
+                                          [], {}, EXES, False, None, 0.0, [], cached)
+                self.assertEqual(d.events, prev["events"], "a closing D that deferred must be retryable")
+
+    def test_legacy_partial_review_gets_one_fresh_attempt_before_c(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: C\nhead: " + self.HEAD)
+            rec = dict(kind="feature", path=tmp)
+            old = dict(stage="B", provider="codex", log=str(Path(tmp) / "old"),
+                       events=["stage:B:" + self.HEAD[:12]], ended="t")
+            Path(st.run_findings(old["log"])).write_text("partial")
+            runs = [old]
+            with (mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "stage_meter", return_value="codex")):
+                def route():
+                    return fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, {"stages": {"x": runs}},
+                                              [], {}, EXES, False, None, 0.0, [], {"prs": {}})[0]
+                self.assertEqual(route().stage, "B")
+                runs.append({**old, "log": str(Path(tmp) / "new"), "review_ok": str(Path(tmp) / "ok")})
+                self.assertEqual(route().action, "report")
+                Path(st.run_findings(runs[-1]["log"])).write_text("None.")
+                Path(runs[-1]["review_ok"]).touch()
+                self.assertEqual(route().stage, "C")
+
+    def test_cached_ready_list_cannot_override_the_current_hold(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: " + self.HEAD)
+            rec = dict(kind="feature", path=tmp)
+            ledger = {"holds": {"x": {"after_prs": [7]}}}
+            for ready, status, expected in ((["x"], "OPEN", "wait"), ([], "MERGED", "launch")):
+                with (mock.patch.object(fleet, "pr_state", return_value=status),
+                      mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                      mock.patch.object(fleet, "stage_meter", return_value="codex")):
+                    d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, ledger, [], {}, EXES,
+                                              False, None, 0.0, [], {"prs": {}, "ready_to_launch": ready})
+                self.assertEqual(d.action, expected, d)
 
     def test_an_absent_or_incomplete_handoff_never_reaches_launch(self):
         for state in ("", "stage: A\nstatus: done\nnext: B\n", "stage: D\nstatus: done\nnext: D\n"):
@@ -1329,10 +1517,10 @@ class DispatchOneTest(unittest.TestCase):
                 for stage in "BCD":
                     args = argparse.Namespace(slug="x", stage=stage, provider=None, model=None, effort=None,
                                               event="review", dry_run=False, ignore_hold=False)
-                    self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                    self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 1)
                 usage.assert_not_called()
                 args.ignore_hold = True
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 0)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 0)
 
     def test_interruption_after_spawn_blocks_both_launch_routes(self):
         import argparse
@@ -1351,9 +1539,9 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "spawn_detached", return_value=4242) as spawn,
                   mock.patch.object(fleet, "process_start", side_effect=KeyboardInterrupt)):
                 with self.assertRaises(KeyboardInterrupt):
-                    fleet.cmd_launch_stage(args, "base", "o/r")
+                    fleet.cmd_launch(args, "base", "o/r")
                 self.assertTrue(fleet.load(fleet.pending_launch(root, "x"), {})["handoff"])
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 1)
                 decision, _ = fleet.dispatch_one("base", "o/r", root, "x", {"kind": "feature", "path": tmp},
                                                  {}, [], {}, {}, True, None, 0, [], {"prs": {}})
                 self.assertEqual(decision.action, "report")
@@ -1410,9 +1598,9 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "gather_usage", return_value=[]),
                   mock.patch.object(fleet, "stage_provider", return_value="codex"),
                   mock.patch.object(fleet, "launch_stage", return_value=0) as launch):
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 1)
                 Path(run["review_ok"]).touch()
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 0)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 0)
                 launch.assert_called_once()
             self.assertEqual(ledger.read_bytes(), before)
             self.assertFalse((root / st.FINDINGS_FILE).exists())
@@ -1440,7 +1628,7 @@ class DispatchOneTest(unittest.TestCase):
                       mock.patch.object(fleet, "findings_ready", lambda runs, head: reviewed and head == "a" * 40),
                       mock.patch.object(fleet, "launch_stage", lambda *a, **k: calls.append(a) or 0),
                       mock.patch("sys.stderr", io.StringIO()) as err):
-                    self.assertEqual(fleet.launch_stage_locked(args, "base", "o/r"), expect, err.getvalue())
+                    self.assertEqual(fleet.launch_locked(args, "base", "o/r"), expect, err.getvalue())
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][8], ["stage:C:" + "a" * 12])  # STATE.md's head, not the checked-out one
             self.assertEqual(calls[0][-1], "a" * 40)
@@ -1475,19 +1663,19 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "stop_finished_session", return_value=[]) as stop,
                   mock.patch.object(fleet, "launch_stage", side_effect=launch) as spawn):
                 path.write_text("stage: D\nstatus: done\nhandoff: wrong\n", encoding="utf-8")
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 1)
                 spawn.assert_not_called()
                 path.write_text("stage: D\nstatus: done\nhandoff: first\n", encoding="utf-8")
                 args.dry_run = True
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 0)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 0)
                 stop.assert_not_called()
                 args.dry_run = False
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 0)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 0)
                 stop.assert_called_once()
                 self.assertTrue(fleet.load(ledger, {})["stages"]["x"][0]["ended"])
 
     def test_a_hand_launch_reads_state_md_s_provider_and_pins_a_named_one(self):
-        # Neon on #2050's fix: nothing pinned `launch_stage_locked`'s wiring to the provider choice.
+        # Neon on #2050's fix: nothing pinned `launch_locked`'s wiring to the provider choice.
         import argparse
         import io
         import tempfile
@@ -1509,7 +1697,7 @@ class DispatchOneTest(unittest.TestCase):
                                         lambda *a, **k: seen.append(k.get("state_provider")) or (a[4] or "codex")),
                       mock.patch.object(fleet, "launch_stage", lambda *a, **k: launched.append((a[5], k)) or 0),
                       mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
-                    self.assertEqual(fleet.launch_stage_locked(args, "base", "o/r"), 0)
+                    self.assertEqual(fleet.launch_locked(args, "base", "o/r"), 0)
                 self.assertEqual(seen, ["codex"])
                 self.assertEqual(launched, [(wanted or "codex", {"pinned": bool(wanted)})])
             # and launch_stage records the pin in the ledger row
@@ -1555,7 +1743,9 @@ class DispatchOneTest(unittest.TestCase):
             for head, text in (("a", "findings of a\n"), ("b", "findings of b\n")):
                 log = str(fdir / f"x-B-{head}")
                 Path(st.run_findings(log)).write_text(text, encoding="utf-8")
-                runs.append({"stage": "B", "provider": "codex", "events": [f"stage:B:{head * 12}"], "ended": "t", "log": log})
+                Path(log + ".ok").touch()
+                runs.append({"stage": "B", "provider": "codex", "events": [f"stage:B:{head * 12}"],
+                             "ended": "t", "log": log, "review_ok": log + ".ok"})
             spawned = []
 
             def start_c(cmd, cwd):
@@ -1805,7 +1995,7 @@ class DispatchOneTest(unittest.TestCase):
                           mock.patch.object(fleet, "handover_worker", lambda p: None),
                           mock.patch.object(fleet, "spawn_detached", lambda cmd, cwd: spawned.append(cmd) or 4242),
                           mock.patch.object(fleet, "process_start", lambda pid: "t"),
-                          mock.patch.object(fleet, "start_claude_bg", lambda argv, cwd: spawned.append(argv) or (0, "s", None, "started")),
+                          mock.patch.object(fleet, "start_claude_bg", lambda argv, cwd, pending: spawned.append(argv) or (0, "s", None, "started")),
                           mock.patch.object(fleet, "report_bg_state", lambda *a: 0),
                           mock.patch.object(fleet, "ensure_mcp_approval", lambda *a: ""),
                           mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
@@ -1846,7 +2036,7 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertTrue(decision.text.startswith("deferred:"))
                 self.assertIn(str(path), decision.text)
                 self.assertIn(f"UTF-8 at byte {path.stat().st_size - 2}", decision.text)
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 1)
                 self.assertIn("refused:", err.getvalue())
                 self.assertIn("UTF-8", err.getvalue())
 
@@ -1864,7 +2054,7 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "gather_usage", return_value=[]),
                   mock.patch.object(fleet, "state_snapshot", side_effect=RuntimeError("unstable")),
                   mock.patch("sys.stderr", io.StringIO()) as err):
-                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 1)
                 self.assertIn("refused: unstable", err.getvalue())
 
     def test_state_set_refuses_invalid_provider_or_pr_and_preserves_state_on_failure(self):
@@ -1882,6 +2072,10 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
                 self.assertIn("refused: provider", err.getvalue())
                 self.assertEqual(fleet.state_stamp(tmp), before)
+                for edit in ("stage=E", "status=oops", "next=E", "head=", "pr=", "next="):
+                    args.set = [edit]
+                    self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1, edit)
+                    self.assertEqual(fleet.state_stamp(tmp), before)
                 for bad in ("²", "9" * 5000):
                     args.set = ["status=blocked", "pr=" + bad]
                     self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
@@ -1963,6 +2157,21 @@ class GpuClaimViewTest(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(fleet, "live_holder_waits", lambda base, g: waits):
             return fleet.gpu_claim_view("base", gpu, "x", set(handled), self.now, kind)
+
+    def test_only_owed_cells_route_again_on_resumption(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "x", "correctness", 60, self.now)
+        old = fleet.grant_of(gpu["holder"])
+        handled = {"gpu:" + old}
+        state = st.parse_state(STATE.replace("holds: none", "holds: gpu pc correctness"))
+        fleet.gpu_release(gpu, "x", self.now, hold_for=5)
+        self.assertEqual(decide(state, pr=pr(), handled=handled, **self.view(gpu, handled)).action, "wait")
+        fleet.gpu_claim(gpu, "x", "correctness", 60, self.now)
+        view = self.view(gpu, handled)
+        event = "gpu:" + fleet.grant_of(gpu["holder"])
+        self.assertEqual(decide(state, pr=pr(), handled=handled, **view).events, [event])
+        self.assertEqual(decide(state, pr=pr(), handled=handled | {event}, **view).action, "wait")
+        self.assertEqual(decide(st.parse_state(STATE), pr=pr(), handled=handled, **view).action, "wait")
 
     def test_the_last_check_before_a_launch_compares_the_kind_too(self):
         # Codex on #2050's fix: a renewal as another kind keeps the grant ID.
@@ -2055,6 +2264,7 @@ class DisposableTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             git = lambda *a: ws.run(["git", "-C", tmp, *a])  # noqa: E731
             git("init", "-q")
+            git("config", "status.renames", "true")
             git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i")
             Path(tmp, "notes.md").write_text("n\n", encoding="utf-8")
             git("add", "notes.md")

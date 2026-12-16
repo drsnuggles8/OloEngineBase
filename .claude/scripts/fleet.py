@@ -1563,36 +1563,14 @@ def parse_launch_id(output: str) -> str | None:
     return match.group(1) if match else None
 
 
-def cmd_launch(args, base: str, repo: str) -> int:
-    if getattr(args, "stage", None):
-        return cmd_launch_stage(args, base, repo)
+def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Path) -> int:
     slug = args.slug
-    trees = [t for t in ws.list_worktrees(base) if t.branch == f"feature/{slug}"]
-    if not trees:
-        print(f"refused: no worktree on feature/{slug}", file=sys.stderr)
-        return 1
-    tree = trees[0]
     ws.classify(tree, base, repo)
     if tree.status != "incomplete-standby":
         print(f"refused: {slug} is {tree.status}, not incomplete-standby ({'; '.join(tree.reasons)}). "
               "A started task is resumed, not relaunched: `claude --bg --resume <session-id>` from its worktree.",
               file=sys.stderr)
         return 1
-    live = [s for s in sessions() if norm(s.get("cwd", "")) == norm(tree.path)]
-    if live:
-        print(f"refused: a session already runs there: {[s.get('name') for s in live]}", file=sys.stderr)
-        return 1
-
-    fdir = fleet_dir(base)
-    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
-    hold = ledger.get("holds", {}).get(slug)
-    if hold and not args.ignore_hold:
-        merged = {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"}
-        if not hold_cleared(hold, merged):
-            print(f"refused: {slug} is held ({hold}); merged so far: {sorted(merged)}. "
-                  "Pass --ignore-hold only on the user's word.", file=sys.stderr)
-            return 1
-
     handover_path = Path(tree.path) / "HANDOVER.md"
     if not handover_path.is_file():
         print(f"refused: {handover_path} is missing: a worker needs its handover", file=sys.stderr)
@@ -1614,7 +1592,10 @@ def cmd_launch(args, base: str, repo: str) -> int:
         print("dry run: would also ensure MCP approval and run:", " ".join(cmd[1:-1]), "'<goal>'")
         return 0
     print(ensure_mcp_approval(base, Path(tree.path)))
-    code, session_id, uuid, state = start_claude_bg(cmd, tree.path)
+    pending = pending_launch(fdir, slug)
+    pending.parent.mkdir(exist_ok=True)
+    save(pending, {"stage": "whole", "provider": "claude", "started": now_iso()})
+    code, session_id, uuid, state = start_claude_bg(cmd, tree.path, pending)
     if code:
         return code
     with ledger_lock(fdir):
@@ -1626,17 +1607,25 @@ def cmd_launch(args, base: str, repo: str) -> int:
             ledger["launches"][slug]["session_uuid"] = uuid
         ledger.get("holds", {}).pop(slug, None)
         save(fdir / "ledger.json", ledger)
+    pending.unlink()
     return report_bg_state(session_id, uuid, state)
 
 
-def start_claude_bg(cmd: list[str], cwd: str) -> tuple[int, str | None, str | None, str]:
-    """Run a `claude --bg` command and wait up to LAUNCH_SETTLE_SECONDS for its session to show up.
-    -> (exit code, short id, full UUID or None, state). A non-zero code means the launch failed."""
-    result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    print(result.stdout.strip())
-    session_id = parse_launch_id(result.stdout)
-    if result.returncode != 0 or not session_id:
-        print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
+def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str | None, str | None, str]:
+    """Clear the marker only on process creation failure. After Popen succeeds a worker may exist."""
+    try:
+        child = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True, encoding="utf-8", errors="replace")
+    except OSError as err:
+        pending.unlink(missing_ok=True)
+        print(f"launch failed: {err}", file=sys.stderr)
+        return 1, None, None, "?"
+    with child:
+        stdout, stderr = child.communicate()
+    print(stdout.strip())
+    session_id = parse_launch_id(stdout)
+    if child.returncode != 0 or not session_id:
+        print(f"launch failed (exit {child.returncode}): {stderr.strip()}", file=sys.stderr)
         return 1, None, None, "?"
     state, uuid = "?", None
     deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
@@ -1735,7 +1724,7 @@ def cmd_pause(args, base: str, repo: str) -> int:
     failed = 0
     for slug, tree, session in stop:
         uuid = session.get("sessionId")
-        with ledger_lock(fdir):
+        with dispatch_lock(fdir, wait=600.0), ledger_lock(fdir):
             ledger = load_ledger(fdir)
             ledger.setdefault("holds", {})[slug] = {
                 "after_prs": [], "note": f"paused: {args.reason}", "since": now,
@@ -1806,6 +1795,11 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
 
 
 def resume_one(base: str, slug: str, args) -> int:
+    with nullcontext() if args.dry_run else dispatch_lock(fleet_dir(base), wait=600.0):
+        return resume_locked(base, slug, args)
+
+
+def resume_locked(base: str, slug: str, args) -> int:
     tree = worktree_for(base, slug)
     if not tree:
         print(f"refused: no worktree for {slug}", file=sys.stderr)
@@ -2201,24 +2195,30 @@ def cmd_coderabbit(args, base: str, repo: str) -> int:
     return 0
 
 
+def on_hold(ledger: dict, slug: str, repo: str) -> bool:
+    hold = ledger.get("holds", {}).get(slug)
+    return hold is not None and not hold_cleared(
+        hold, {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"})
+
+
 def cmd_hold(args, base: str, repo: str) -> int:
     if not args.after_pr and not args.note:
         print("refused: a hold needs --after-pr and/or --note", file=sys.stderr)
         return 1
     fdir = fleet_dir(base)
-    with ledger_lock(fdir):
+    with dispatch_lock(fdir, wait=600.0), ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         ledger.setdefault("holds", {})[args.slug] = {
             "after_prs": sorted(set(args.after_pr or [])), "note": args.note or "", "since": now_iso(),
         }
         save(fdir / "ledger.json", ledger)
-    print(f"held {args.slug}: {ledger['holds'][args.slug]}")
+    print(f"held {args.slug}: {ledger['holds'][args.slug]} (future launches only, any admitted worker continues)")
     return 0
 
 
 def cmd_release(args, base: str, repo: str) -> int:
     fdir = fleet_dir(base)
-    with ledger_lock(fdir):
+    with dispatch_lock(fdir, wait=600.0), ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         dropped = ledger.get("holds", {}).pop(args.slug, None)
         save(fdir / "ledger.json", ledger)
@@ -2545,6 +2545,8 @@ def gather_usage(fdir: Path, max_age: int = USAGE_MAX_AGE, refresh: bool = False
             meters += st.agy_meters(out.stdout)
         except subprocess.TimeoutExpired:
             meters += [st.Meter(name, error="`agy usage` timed out") for name in st.AGY_POOLS.values()]
+        except OSError as err:
+            meters += [st.Meter(name, error=f"cannot start `agy usage`: {err}") for name in st.AGY_POOLS.values()]
     save(cache, {"at": now_iso(), "meters": [vars(m) for m in meters]})
     return meters
 
@@ -2657,15 +2659,25 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             if status.alive:
                 continue
             run["ended"] = now_iso()
-            found = completed_review(run) if run.get("stage") == "B" else None
             fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
-            if found and slug in paths and not fixing:
-                # A running C fixes the findings its launch put in place: a late B is not copied over them.
-                if publish:
-                    shutil.copyfile(found, Path(paths[slug]) / st.FINDINGS_FILE)  # B is read-only: hand its answer over
-                lines.append(f"findings {slug}: {found.name} -> {st.FINDINGS_FILE}")
+            if run.get("stage") == "B" and slug in paths and not fixing:
+                # C restores its selected review separately and refuses to start if that copy fails.
+                target = Path(paths[slug]) / st.FINDINGS_FILE
+                try:
+                    if found := completed_review(run):
+                        if publish:
+                            with temporary_sibling(target) as tmp:
+                                shutil.copyfile(found, tmp)
+                                os.replace(tmp, target)
+                        lines.append(f"findings {slug}: {found.name} -> {st.FINDINGS_FILE}")
+                except OSError as err:
+                    lines.append(f"warning: {slug}: cannot publish {target}: {err}")
             run["usage_after"] = weekly_snapshot(meters)
-            run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
+            try:
+                run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
+            except OSError as err:
+                run["tokens"] = None
+                lines.append(f"warning: {slug}: token data unavailable: {err}")
             lines.append(f"stage-ended {slug}: {run['stage']} on {run['provider']} ({run.get('model')})")
             if publish and status.handoff:
                 cleanup.append((slug, run, status))
@@ -2893,7 +2905,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         print(f"refused: cannot publish {findings}: {err}", file=sys.stderr)
         return 1
     if cmd.background:
-        code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree)
+        code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree, pending)
         if code:
             return code
         run.update(background=True, session_id=session_id, session_uuid=uuid)
@@ -2921,21 +2933,31 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     return report_bg_state(run["session_id"], run.get("session_uuid"), state) if cmd.background else 0
 
 
-def cmd_launch_stage(args, base: str, repo: str) -> int:
-    """`launch --stage X`. Under dispatch.lock unless a dry run: the watcher's pass and a manual
+def cmd_launch(args, base: str, repo: str) -> int:
+    """Whole-loop and staged launches. Under dispatch.lock unless a dry run: the watcher's pass and a manual
     launch both check for a live run, allocate the run's paths, spawn and record it, so they must
     not interleave."""
     try:
         if args.dry_run:
-            return launch_stage_locked(args, base, repo)
+            return launch_locked(args, base, repo)
         with dispatch_lock(fleet_dir(base), wait=600.0):
-            return launch_stage_locked(args, base, repo)
+            return launch_locked(args, base, repo)
     except RuntimeError as err:
         print(f"refused: {err}", file=sys.stderr)
         return 1
 
 
-def launch_stage_locked(args, base: str, repo: str) -> int:
+def session_owns_tree(session: dict, runs: list[dict]) -> bool:
+    # An idle whole-loop worker may be waiting for a background job. Only staged workers
+    # have a separate liveness check (run_status) that can prove an idle handoff.
+    if session_status(session) != "idle":
+        return True
+    identity = session.get("sessionId") or session.get("uuid") or session.get("id") or ""
+    return not any(r.get("background") and r.get("session_id") and identity.startswith(r["session_id"])
+                   for r in runs)
+
+
+def launch_locked(args, base: str, repo: str) -> int:
     trees = [t for t in ws.list_worktrees(base) if t.branch == f"feature/{args.slug}"]
     if not trees:
         print(f"refused: no worktree on feature/{args.slug}", file=sys.stderr)
@@ -2948,11 +2970,17 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
     ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
     live = sessions()
     runs = ledger.get("stages", {}).get(args.slug, [])
-    busy = [s.get("name") for s in live if norm(s.get("cwd", "")) == norm(tree.path) and session_status(s) in ("busy", "blocked")]
+    busy = [s.get("name") for s in live if norm(s.get("cwd", "")) == norm(tree.path) and session_owns_tree(s, runs)]
     running = [r for r in runs if not r.get("ended") and run_alive(r, live, tree.path)]
     if busy or running:
         print(f"refused: a session already runs there: {busy or [r['stage'] + ' ' + r['provider'] for r in running]}", file=sys.stderr)
         return 1
+    if not args.ignore_hold and on_hold(ledger, args.slug, repo):
+        print(f"refused: {args.slug} is held ({ledger['holds'][args.slug]}). Pass --ignore-hold only on the user's word.",
+              file=sys.stderr)
+        return 1
+    if not args.stage:
+        return launch_whole_locked(args, base, repo, tree, fdir)
     if args.stage == "A":
         ws.classify(tree, base, repo)
         # A relaunch of an interrupted A finds its own uncommitted edits: the new session keeps
@@ -2962,10 +2990,6 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
             print(f"refused: stage A starts a standby worktree, or relaunches an interrupted A; {args.slug} is "
                   f"{tree.status}", file=sys.stderr)
             return 1
-    hold = ledger.get("holds", {}).get(args.slug)
-    if hold and not args.ignore_hold and not hold_cleared(hold, {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"}):
-        print(f"refused: {args.slug} is held ({hold}). Pass --ignore-hold only on the user's word.", file=sys.stderr)
-        return 1
     if args.stage == "D" and not args.event:
         print("refused: a stage D launch needs --event TEXT (dispatch passes the one it saw)", file=sys.stderr)
         return 1
@@ -3063,11 +3087,15 @@ def worktree_head(worktree: str) -> str:
 
 
 def completed_review(run: dict) -> Path | None:
-    # Pre-upgrade reviews have no exit marker. Keep their existing handoff contract.
-    if not run.get("log") or ("review_ok" in run and not Path(run["review_ok"]).is_file()):
+    # A legacy transcript can be a prefix from a stopped review. Only the wrapper proves exit zero.
+    if not run.get("log") or not run.get("review_ok") or not Path(run["review_ok"]).is_file():
         return None
     path = Path(st.run_findings(run["log"]))
     return path if path.is_file() and path.stat().st_size > 0 else None
+
+
+def latest_review(runs: list[dict], key: str) -> dict | None:
+    return next((r for r in reversed(runs) if r.get("stage") == "B" and key in (r.get("events") or [])), None)
 
 
 def head_findings(runs: list[dict], head: str | None) -> Path | None:
@@ -3076,7 +3104,7 @@ def head_findings(runs: list[dict], head: str | None) -> Path | None:
     if not head:
         return None
     key = f"stage:B:{head[:12]}"
-    run = next((r for r in reversed(runs) if r.get("stage") == "B" and key in (r.get("events") or [])), None)
+    run = latest_review(runs, key)
     return completed_review(run) if run and run.get("ended") else None
 
 
@@ -3164,7 +3192,7 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
     for slug, rec in sorted(cur["worktrees"].items()):
         try:
             decision, launched_weight = dispatch_one(base, repo, fdir, slug, rec, ledger, meters, by_name, exes,
-                                                     apply, b_provider, load_now, log, cur)
+                                                     apply, b_provider, load_now, log, cur, live_sessions=live)
         except Exception as err:  # noqa: BLE001  (one worktree's failure must not starve the rest)
             decision, launched_weight = st.Decision(slug, "report", text=f"dispatch failed: {type(err).__name__}: {err}"), 0.0
         if decision is not None:
@@ -3173,9 +3201,23 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
     return decisions, log
 
 
+def closing_gate_problem(repo: str, number: int, head: str) -> str | None:
+    """A cached green view nominates a candidate. Confirm it on GitHub before routing the closing D."""
+    fresh = run_json(["gh", "pr", "view", str(number), "--repo", repo, "--json",
+                      "state,headRefOid,mergeable,statusCheckRollup"])
+    if not fresh or fresh.get("state") != "OPEN" or not (fresh.get("headRefOid") or "").startswith(head):
+        return "PR closed, unreadable or at another head"
+    if not fresh.get("statusCheckRollup"):
+        return "no checks reported"
+    _, missing = gate_status({"mergeable": fresh.get("mergeable"),
+                              "checks": summarize_checks(fresh["statusCheckRollup"]),
+                              "threads": unresolved_threads(repo, number)})
+    return ", ".join(missing) or None
+
+
 def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger: dict, meters: list[st.Meter],
                  by_name: dict, exes: dict, apply: bool, b_provider: str | None, load_now: float, log: list[str],
-                 cur: dict) -> tuple[st.Decision | None, float]:
+                 cur: dict, *, live_sessions: list[dict] | None = None) -> tuple[st.Decision | None, float]:
     """One worktree's decision, and the capacity weight it added by launching a Claude stage."""
     if rec.get("kind") != "feature":
         return None, 0.0
@@ -3200,8 +3242,11 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                 reply = newest_open_reply(repo, rec["open_pr"], st.thread_round_start(runs))
             except RuntimeError as err:
                 log.append(f"warning: CodeRabbit replies on #{rec['open_pr']} unknown: {err}")
-    busy = (rec.get("session") or {}).get("status") in ("busy", "blocked")
-    held = slug in ledger.get("holds", {}) and slug not in cur.get("ready_to_launch", [])
+    # The summary keeps only one session. An idle staged predecessor can hide another owner.
+    here = ([rec["session"]] if rec.get("session") else []) if live_sessions is None else [
+        s for s in live_sessions if norm(s.get("cwd", "")) == norm(rec["path"])]
+    busy = any(session_owns_tree(s, runs) for s in here)
+    held = on_hold(ledger, slug, repo)
     live = busy or any(not r.get("ended") for r in runs)
     if not (live or held):  # decide() waits on a live session or a hold before anything it would report
         if rec.get("open_pr") and pr is None and (state or {}).get("next") != "done":
@@ -3229,7 +3274,17 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     gpu = gpu_claim_view(base, ledger.get("gpu") or empty_gpu(), slug, handled, local_now(), st.held_gpu_kind(state)) \
         if state and st.holds_gpu_claim(state) else {"gpu_grant": None}
     interrupted = st.interrupted_run(runs, state, state_mtime, stamp)
-    ready = findings_ready(runs, (state or {}).get("head"))
+    head = (state or {}).get("head") or ""
+    ready = findings_ready(runs, head)
+    if not ready and (state or {}).get("next") in ("B", "C"):
+        # Retire an unproven legacy review once. A failed wrapped retry still needs intervention.
+        key = f"stage:B:{head[:12]}"
+        last = latest_review(runs, key)
+        if last and last.get("ended") and "review_ok" not in last:
+            handled.discard(key)
+    if (state or {}).get("next") == "D" and (state or {}).get("stage") == "D":
+        # The closing worker can discover a new rerun/thread and return to D at the same head.
+        handled.discard(f"gate:{head[:12]}")
     decision = st.decide(slug, state, held=held, live=live,
                          findings_ready=ready, pr=pr, newest_review=newest,
                          handled=handled, interrupted=interrupted, newest_reply=reply, **gpu)
@@ -3292,6 +3347,9 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         if load_now + weight > CAPACITY_CAP:
             return st.Decision(slug, "wait", decision.stage, decision.events,
                                f"deferred: Claude capacity is full (load {load_now:g} + {weight:g} > {CAPACITY_CAP:g})"), 0.0
+    if any(key.startswith("gate:") for key in decision.events):
+        if problem := closing_gate_problem(repo, rec["open_pr"], pr["head"]):
+            return st.Decision(slug, "wait", "D", text=f"closing gate deferred: {problem}"), 0.0
     if not apply:
         return decision, 0.0
     grant = gpu.get("gpu_grant")
@@ -3485,6 +3543,8 @@ def cmd_state(args, base: str, repo: str) -> int:
                 if values.get("head") == "HEAD":
                     values["head"] = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
                 text = st.set_state(path.read_text(encoding="utf-8") if path.is_file() else "", values)
+                if problems := st.state_problems(st.parse_state(text)):
+                    raise RuntimeError("; ".join(problems))
                 with temporary_sibling(path) as tmp:
                     tmp.write_text(text, encoding="utf-8")
                     os.replace(tmp, path)

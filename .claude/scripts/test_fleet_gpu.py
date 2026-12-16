@@ -681,6 +681,25 @@ class GrantScopedCommandsTest(unittest.TestCase):
         self.assertIn("already queued", message)
         self.assertEqual(json.dumps(gpu, sort_keys=True), before, "its kind and --not-before stay")
 
+    def test_resuming_a_reservation_invalidates_the_previous_round(self):
+        for resume in ("claim", "extend"):
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "x", "timing", 40, at(23))
+            old = fleet.grant_of(gpu["holder"])
+            fleet.gpu_release(gpu, "x", at(23, 10), hold_for=10)
+            if resume == "claim":
+                fleet.gpu_claim(gpu, "x", "timing", 40, at(23, 11))
+            else:
+                fleet.gpu_extend(gpu, "x", 40, at(23, 11))
+            current = fleet.grant_of(gpu["holder"])
+            self.assertNotEqual(current, old, resume)
+            before = json.dumps(gpu, sort_keys=True)
+            self.assertEqual(fleet.gpu_extend(gpu, "x", 5, at(23, 12), grant=old)[0], fleet.GPU_NO_CLAIM)
+            self.assertEqual(fleet.gpu_release(gpu, "x", at(23, 12), grant=old)[0], fleet.GPU_NO_CLAIM)
+            self.assertEqual(json.dumps(gpu, sort_keys=True), before)
+            fleet.gpu_extend(gpu, "x", 20, at(23, 13), grant=current)
+            self.assertEqual(fleet.grant_of(gpu["holder"]), current)
+
     def test_grant_scoped_commands_leave_a_reservation_alone(self):
         # Codex on #2050's fix: `release --hold-for` keeps the grant, but the box is a chain's next run.
         gpu = fleet.empty_gpu()

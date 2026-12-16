@@ -103,6 +103,13 @@ def grant_of(entry: dict) -> str:
     return entry.get("grant_id") or entry.get("since") or entry.get("promoted_at") or "held"
 
 
+def _new_grant(holder: dict, now: datetime) -> None:
+    """A new owner or a new run after a reservation invalidates the previous round's commands."""
+    holder["grant_id"] = uuid4().hex
+    holder["promoted_at"] = now.isoformat()
+    holder.pop("acked_at", None)
+
+
 def _other_grant(slug: str, h: dict | None, grant: str) -> str | None:
     """Why a command scoped to `grant` leaves `slug`'s claim alone, or None when `h` holds under it
     and is not reserved. A reservation (`release --hold-for`) keeps its grant but is a chain's next
@@ -392,12 +399,10 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
         if h and h["slug"] == slug:
             elapsed = max(0, int((now - parse_time(h["since"])).total_seconds() // 60))
             previous = owner(h)
+            reserved = is_reserved(h)
             apply(h, elapsed)
-            if owner(h) != previous:
-                # The previous worker may still be acting on its grant.
-                h["grant_id"] = uuid4().hex
-                h["promoted_at"] = now.isoformat()
-                h.pop("acked_at", None)
+            if reserved or owner(h) != previous:
+                _new_grant(h, now)
             h.pop("not_before", None)
             role = "holds" if key == "holder" else "shares"
             return GPU_GRANTED, f"granted: {slug} {role} the GPU ({kind}), now until ~{claim_end(h):%H:%M}"
@@ -469,7 +474,8 @@ def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime, grant: str | N
         return refusal
     h["minutes"] = _elapsed_up(h, now) + minutes
     h.pop("estimate", None)  # the old estimate was for the old end; the extension's max is the new one
-    h.pop("reserved_at", None)
+    if h.pop("reserved_at", None):
+        _new_grant(h, now)
     return GPU_GRANTED, f"extended: {slug} holds the GPU ({h['kind']}) until ~{claim_end(h):%H:%M}"
 
 

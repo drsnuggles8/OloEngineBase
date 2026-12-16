@@ -131,7 +131,9 @@ for the session it was given in, so a later stage asks again.
     python .claude/scripts/fleet.py ledger <slug>                 # the per-PR ledger
     python .claude/scripts/fleet.py usage                         # the three providers' quota meters
 
-Every manual stage respects fleet holds. Under the dispatch lock, a manual launch persists
+Whole-loop and staged launches check live workers, pending launches and current holds under
+the same dispatch lock. A hold saved first prevents launch until cleared. A hold saved after
+admission applies to future launches and does not stop that worker. A manual stage persists
 finished predecessors before a new handoff can replace theirs. A launch leaves
 `<git-common-dir>/olo-fleet/runs/<slug>.launching.json` until the ledger records the worker.
 If interrupted, both launch routes stop for reconciliation. Check the marker's log, event and
@@ -140,8 +142,9 @@ If the run is recorded, remove only its leftover marker. Otherwise confirm the w
 and inspect its work before archiving the marker and logs and deciding whether to relaunch.
 Never retry while an unrecorded worker might still run.
 
-For new B runs the review runner writes a unique success marker only on exit zero. A partial
-file alone never advances C. Runs already recorded before this upgrade keep their old checks.
+The B runner writes a unique success marker only on exit zero. A partial file alone never
+advances C. When a review predates the marker requirement, dispatch requests a fresh B for
+that head. If that attempt fails, inspect the log before relaunching B.
 
 The dispatcher launches B after A (never on A's provider: a hand-run `launch --stage B
 --provider` naming it is refused), C once the B run for the current head has written its findings
@@ -165,7 +168,8 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
   window ran out first, or that holds as another kind than `holds:` names, is reported;
 - once nothing else is pending and `STATE.md` holds for no GPU claim, the machine half of the
   Phase 6 gate (MERGEABLE, every check `SUCCESS`, no open thread). That closing D confirms items
-  4–7, runs Phase 7 and sets `next: done`, after which nothing more starts.
+  4–7 and runs Phase 7. Dispatch checks items 1–3 live before launching it. D checks them
+  again immediately before setting `next: done`. If they no longer hold, keep `next: D`.
 
 Several events at once go to one D session (5c: one push). **While dispatch is active, operators
 must use `fleet.py state <slug> --set status=blocked` or the corresponding `--set` for other
@@ -441,8 +445,9 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   handle the round's other events, then, as the last step, queue it again
   (without `--wait`, a side claim with its `--for <slug>`, and `--not-before 23:00` when a timing
   run no longer fits before 08:00) and keep `holds:`. A line under another grant (the claim was
-  released and granted again) also runs no cell, but is not queued again: that grant starts its own
-  round. A grant for a stage before the PR (A) goes first,
+  released and granted again) also runs no cell. Leave the new grant for its own round.
+  Resuming a reservation by claim or extension gives the next run a fresh grant. Keep `holds:`
+  for cells still owed and clear it when they have run. A grant for a stage before the PR (A) goes first,
   without a PR: that D commits without pushing and writes `stage: D` with the `next:` it found (B or
   C; an A's `next: D` goes back to B), which is the one stage D state valid without a `pr:`, so the
   interrupted loop carries on where it stopped. With an open PR sent back to B or C, the grant also

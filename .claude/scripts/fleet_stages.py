@@ -542,7 +542,8 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
         # (re-review, matrix, bug accounting, design validation) and Phase 7, then `next: done`.
         out.append((f"gate:{head}", f"the machine half of the Phase 6 gate holds at {head} (MERGEABLE, every check "
                                     "SUCCESS, 0 unresolved threads): confirm items 4-7 on the PR body, post the "
-                                    "self-review comment, run Phase 7, and set `next: done`"))
+                                    "self-review comment and run Phase 7 if the live gate still holds. Recheck "
+                                    "items 1-3 before setting `next: done`. Otherwise keep `next: D`"))
     return [(k, t) for k, t in out if k not in handled]
 
 

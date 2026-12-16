@@ -99,6 +99,10 @@ test('a later session sees the background test failure even after the notificati
   await notify('a', '<task-notification><summary>Background command without a path</summary></task-notification>',
     'Agent "Audit" finished')
   expect(run().logPath).toBe('C:/T/b1.output')
+  present = false
+  await notify('unreadable', '', 'Background command "tests" completed (exit code 0)')
+  expect(run().logPath).toBe('C:/T/b1.output')
+  present = true
   await notify('b', '<task-notification><summary>Agent finished</summary><output-file>a.output</output-file></task-notification>',
     'Background command "tests" completed (exit code 0)')
   expect(run().logPath).toBeNull()

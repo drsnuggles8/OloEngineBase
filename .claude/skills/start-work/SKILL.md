@@ -251,7 +251,8 @@ this conversation:
     HEAD, fix or explain each finding, verify and open the PR with all evidence.
   - D — STATE.md's provider, else the last manual A/C/D provider pin, falling back to A.
     Reuse A's model when on A's provider. Read STATE.md and handle one event. Update the PR
-    and hand off to D until the closing gate passes. Commit a pre-PR GPU round locally.
+    if one exists. Use the event's return stage when it names one, otherwise D until the
+    closing gate passes. Commit a pre-PR GPU round locally and return to B or C as directed.
   - C and D — before pushing once, review the session's fix diff against REVIEW.md and
     the PR's finding categories, then obtain a read-only review by another model family.
     Fix valid findings, rerun affected tests and record the result in STATE.md and
