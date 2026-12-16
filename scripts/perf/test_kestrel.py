@@ -44,12 +44,12 @@ class StressTest(unittest.TestCase):
         self.header = dict(buildId="release", commit="a" * 10, request=copy.deepcopy(self.req), schema=1, scene="KestrelStress", seed=42,
                            backend="opengl", path="Forward", fingerprint="abc", samples=1,
                            upscaler="native", renderScale=1, hardware=dict(gpu="rx", driver="mesa"),
-                           startSecond=0, startEvents=0, requestedRate=60, beforeCpu=14, beforeGpu=5)
+                           startSecond=41400, fixedDtSeconds=1/60, startEvents=0, requestedRate=60, beforeCpu=14, beforeGpu=5)
         self.rows = [dict(index=i, cpuId=i+15, foliage=timer(i+5), arenaOverflows=0, draws=15,
                           completedMs=10+i, workWallMs=9, rendererCpuMs=4, presentMs=0, fenceMs=0,
                           trackedBytes=500, rssBytes=100, sceneUploadBytes=50, instanceUploadBytes=30, crowdInputBytes=100,
                           crowdMappingMs=1, animatedSubmissionMs=1, extractionMs=2, simMs=1,
-                          second=60*i, events=i, saturatedWindows=0, skiing=14000, queued=2000,
+                          second=41400+60*i, events=i, saturatedWindows=0, skiing=14000, queued=2000,
                           riding=4000, deciding=0, resting=2, arrived=25000, members=20000,
                           active=20000, submitted=20000) for i in range(3)]
         self.end = dict(completed=3, resolution=[1920,1080], droppedTimers=0, unstamped=0,
@@ -100,7 +100,7 @@ class StressTest(unittest.TestCase):
 
     def test_refusals(self):
         for target, key, value in (
-            (self.header, "scene", "KestrelShell"), (self.header, "backend", "vulkan"),
+            (self.header, "startSecond", 41460), (self.header, "scene", "KestrelShell"), (self.header, "backend", "vulkan"),
             (self.header, "fingerprint", ""), (self.header, "commit", "b" * 10), (self.req, "pose", "station"),
             (self.rows[1], "cpuId", 15), (self.rows[1], "active", 19999),
             (self.rows[1], "draws", 0), (self.rows[1], "submitted", 19999),

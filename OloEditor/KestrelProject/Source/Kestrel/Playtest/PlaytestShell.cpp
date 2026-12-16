@@ -176,10 +176,12 @@ namespace Kestrel
             m_BenchmarkStart = m_LastFrame;
         }
         const u32 index = m_Steps < kWarmup ? 0u : m_Steps - kWarmup;
-        const f32 delta = m_BenchmarkSamples.IsEmpty() ? 1.0f / 60.0f : m_BenchmarkSamples.Last() / 1000.0f;
-        m_Run->Step(scene, Stress::Camera("tour", index, Stress::PassFrames), delta);
-        if (m_Steps >= kWarmup)
+        const auto pose = Stress::Camera("tour", index, Stress::PassFrames);
+        if (m_Steps < kWarmup)
+            m_Run->Prime(scene, pose);
+        else
         {
+            m_Run->Step(scene, pose, Stress::FixedStep);
             m_MinActive = std::min(m_MinActive, m_Run->Counts().Active());
             m_SimulationTotal += m_Run->SimulationMs();
         }

@@ -52,6 +52,9 @@ def analyse(request, header, rows, end):
                 "unexplained upscale fallback")
 
     empty = request["arm"] in ("NoCrowd", "Terrain")
+    if speed:
+        require(header["startSecond"] == 41400 and abs(header["fixedDtSeconds"] - 1 / 60) < 1e-8,
+                "warm-up moved the busy window or wrong replay step")
     previous = header["startSecond"]
     events = header["startEvents"]
     for i, row in enumerate(rows):

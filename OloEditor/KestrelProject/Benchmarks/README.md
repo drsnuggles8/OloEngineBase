@@ -113,6 +113,13 @@ window. Only the two busy views at native settings are the baseline.
 | calibrate, arms | Synthetic 20k A/A then Full minus each single omission and Terrain. Alternate AB and BA. Two pairs are exploratory. Use enough independent pairs for an interval |
 | ladder | Five strategy poses by 5k, 20k, 50k, 100k and 200k synthetic skiers, each paired with NoCrowd |
 
+Warm graphics at the first pose with the clock held at 11:30. Advancing speed 5
+during the 96 warm-up frames could carry the world past closing before the end
+of the profile. Both the package and evidence host feed the manifest's fixed
+1/60-second step per measured frame. The achieved rate divides actual simulated
+progress by measured wall time. Report a miss when a slow renderer cannot keep
+up. The interactive editor preview follows live frame deltas.
+
 The synthetic mover has no guest world. It uses precomputed paths, seeded phase and 4 m/s
 chair stand-ins. Integrated starts the CP1 January 1958 stress fixture at 11:30, seed 42.
 The sandbox's 1950 start is unchanged. The 23,000 daily visitors are a demand input.

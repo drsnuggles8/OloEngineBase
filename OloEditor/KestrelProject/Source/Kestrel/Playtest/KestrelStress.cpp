@@ -385,14 +385,17 @@ namespace Kestrel::Stress
             instances[i]->SetNum(sizes[i], EAllowShrinking::No);
     }
 
+    void Run::Prime(Scene& view, Pose pose)
+    {
+        if (m_Time > 0.0f)
+            throw std::logic_error("cannot interleave warm-up and measured frames");
+        Present(view, pose);
+    }
+
     void Run::Step(Scene& view, Pose pose, f32 elapsed)
     {
         if (!std::isfinite(elapsed) || elapsed <= 0.0f)
             throw std::invalid_argument("invalid stress frame duration");
-        auto camera = view.GetPrimaryCameraEntity();
-        auto& transform = camera.GetComponent<TransformComponent>();
-        transform.Translation = pose.Position;
-        transform.SetRotationEuler({ -glm::radians(pose.Pitch), glm::radians(pose.Yaw), 0 });
         m_Time += elapsed;
         if (m_World)
         {
@@ -403,6 +406,15 @@ namespace Kestrel::Stress
             if (m_Counts.Active() < 20'000)
                 throw std::runtime_error("fewer than 20000 active guests in busy window");
         }
+        Present(view, pose);
+    }
+
+    void Run::Present(Scene& view, Pose pose)
+    {
+        auto camera = view.GetPrimaryCameraEntity();
+        auto& transform = camera.GetComponent<TransformComponent>();
+        transform.Translation = pose.Position;
+        transform.SetRotationEuler({ -glm::radians(pose.Pitch), glm::radians(pose.Yaw), 0 });
         const auto start = Wall::now();
         Submit(view);
         m_MappingMs = Milliseconds(start);

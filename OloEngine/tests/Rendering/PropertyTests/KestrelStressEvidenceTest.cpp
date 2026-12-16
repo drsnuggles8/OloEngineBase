@@ -160,6 +160,7 @@ namespace OloEngine::Tests
             ASSERT_TRUE(manifest) << error;
             ASSERT_EQ(manifest->ScenePath.ToView(), Stress::ScenePath);
             ASSERT_EQ(manifest->Seed, Stress::Seed);
+            ASSERT_NEAR(manifest->FixedDtSeconds, Stress::FixedStep, 1e-8f);
             ASSERT_EQ(manifest->Width, 1920u);
             ASSERT_EQ(manifest->Height, 1080u);
             ASSERT_EQ(manifest->Cameras.Num(), 7);
@@ -226,18 +227,21 @@ namespace OloEngine::Tests
         ASSERT_EQ(std::string(MountainEvidence::PathName(GetParam())), m_Cell.at("path").get<std::string>());
         const auto fingerprint = GameModuleHost::GetActiveContentFingerprint();
         ASSERT_TRUE(fingerprint);
+        const auto initial = m_Run.Counts();
         for (u32 i = 0; i < m_Warmup; ++i)
         {
-            m_Run.Step(GetScene(), Stress::Camera(m_Pose, 0, count), 1.0f / 60);
+            m_Run.Prime(GetScene(), Stress::Camera(m_Pose, 0, count));
             RunFramesInFlight(1);
         }
         const auto& resolution = Renderer3D::GetUpscaleResolution();
         const auto first = Benchmark::SnapshotTimingValidity();
         const auto beforeCpu = RendererProfiler::GetInstance().GetCurrentFrameNumber();
         const auto start = m_Run.Counts();
+        ASSERT_EQ(initial.Second, start.Second);
+        ASSERT_EQ(initial.Events, start.Events);
         const auto path = MountainEvidence::PathName(Renderer3D::GetRendererSettings().Path);
         const Json header{
-            { "schema", 1 }, { "buildId", BuildInfo::GetBuildId() }, { "commit", BuildInfo::GetGitHash() }, { "request", m_Cell }, { "scene", std::filesystem::path(GetScene().GetName()).stem().string() }, { "seed", Stress::Seed }, { "backend", backend }, { "path", path }, { "hardware", Hardware() }, { "warmup", m_Warmup }, { "fingerprint", fingerprint->ToString() }, { "beforeGpu", first.CurrentFrameId }, { "beforeCpu", beforeCpu }, { "startSecond", start.Second }, { "startEvents", start.Events }, { "requestedRate", start.RequestedRate }, { "renderScale", Renderer3D::GetRenderScale() }, { "samples", resolution.SceneSampleCount }, { "upscaler", TemporalUpscalePolicy::ToToken(resolution.Result.Resolved) }, { "fallback", TemporalUpscalePolicy::ToToken(resolution.Result.Fallback) }
+            { "schema", 1 }, { "buildId", BuildInfo::GetBuildId() }, { "commit", BuildInfo::GetGitHash() }, { "request", m_Cell }, { "scene", std::filesystem::path(GetScene().GetName()).stem().string() }, { "seed", Stress::Seed }, { "backend", backend }, { "path", path }, { "hardware", Hardware() }, { "warmup", m_Warmup }, { "fixedDtSeconds", Stress::FixedStep }, { "fingerprint", fingerprint->ToString() }, { "beforeGpu", first.CurrentFrameId }, { "beforeCpu", beforeCpu }, { "startSecond", start.Second }, { "startEvents", start.Events }, { "requestedRate", start.RequestedRate }, { "renderScale", Renderer3D::GetRenderScale() }, { "samples", resolution.SceneSampleCount }, { "upscaler", TemporalUpscalePolicy::ToToken(resolution.Result.Resolved) }, { "fallback", TemporalUpscalePolicy::ToToken(resolution.Result.Fallback) }
         };
         out << header.dump() << '\n';
         tracker.BeginPeakWindow();
@@ -253,16 +257,16 @@ namespace OloEngine::Tests
         {
             const auto ms = std::chrono::duration<f64, std::milli>(now - previous).count();
             frames.back()["completedMs"] = ms;
-            return static_cast<f32>(ms * 0.001);
         };
         for (u32 i = 0; i < count; ++i)
         {
             const auto before = Benchmark::GroomFrameTick();
             const auto pose = Stress::Camera(m_Pose, i, count);
             const auto begin = Clock::now();
-            const auto elapsed = i == 0 ? 1.0f / 60 : closeInterval(begin);
+            if (i > 0)
+                closeInterval(begin);
             previous = begin;
-            m_Run.Step(GetScene(), pose, m_Run.World() ? elapsed : 1.0f / 60);
+            m_Run.Step(GetScene(), pose, Stress::FixedStep);
             RunFramesInFlight(1);
             const auto wall = std::chrono::duration<f64, std::milli>(Clock::now() - begin).count();
             auto sample = Benchmark::SnapshotMeasuredFrame(m_Pose, i, wall);

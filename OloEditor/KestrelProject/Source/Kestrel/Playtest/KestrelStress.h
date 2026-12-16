@@ -17,6 +17,7 @@ namespace Kestrel::Stress
     inline constexpr u32 Buildings = 40;
     inline constexpr auto ScenePath = "Scenes/KestrelStress.olo";
     inline constexpr u32 PassFrames = 300;
+    inline constexpr f32 FixedStep = 1.0f / 60.0f;
     inline constexpr std::array<std::string_view, 8> Arms{
         "Full", "NoForest", "NoCrowd", "NoLifts", "NoBuildings", "NoWeather", "NoUI", "Terrain"
     };
@@ -77,6 +78,8 @@ namespace Kestrel::Stress
     {
       public:
         void Start(OloEngine::Scene& view, Options options);
+        // Warm the graphics caches at the starting instant, even at speed 5.
+        void Prime(OloEngine::Scene& view, Pose pose);
         void Step(OloEngine::Scene& view, Pose pose, f32 elapsed);
         [[nodiscard]] const Activity& Counts() const
         {
@@ -100,6 +103,7 @@ namespace Kestrel::Stress
         }
 
       private:
+        void Present(OloEngine::Scene& view, Pose pose);
         void Populate(OloEngine::Scene& view);
         void Submit(OloEngine::Scene& view);
         Options m_Options;
