@@ -114,6 +114,15 @@ def analyse(request, header, rows, end):
     require(sorted(resolved) == list(range(start + 1, start + n + 1)), "incomplete GPU interval")
     memory = end["memory"]
     peak = number(memory["trackedPeakBytes"], "VRAM high water", 1)
+    heaps = memory.get("deviceLocalHeaps")
+    require(isinstance(heaps, list), "missing device-local heaps")
+    for heap in heaps:
+        require(isinstance(heap, dict) and type(heap.get("bytes")) is int and heap["bytes"] >= 0,
+                "invalid device-local heap usage")
+    # One snapshot across all local heaps. It can reveal a threshold crossing
+    # the tracker missed, but overlaps tracked allocations and has no peak history.
+    snapshot = sum(heap["bytes"] for heap in heaps) if heaps else None
+    high = max(peak, snapshot) if snapshot is not None else peak
     number(memory["rssPeakBytes"], "RSS high water", 1)
     require(memory["owners"], "missing allocation owners")
     elapsed = sum(r["completedMs"] for r in rows)
@@ -140,7 +149,7 @@ def analyse(request, header, rows, end):
                           minActive=min(r["active"] for r in rows), finalSecond=previous,
                           events=events, digest=end["digest"])
     return dict(times=times, simulation=simulation, peakTrackedBytes=peak,
-                peakRssBytes=memory["rssPeakBytes"], deviceHeaps=memory["deviceLocalHeaps"],
+                peakRssBytes=memory["rssPeakBytes"], deviceHeaps=heaps, deviceLocalSnapshotBytes=snapshot,
                 memoryBasis="tracked estimate" if header["backend"] == "opengl" else "tracked plus separate device counters",
                 passMs={name: dict(stats(values), samples=len(values)) for name, values in passes.items()},
                 headroomMs=16.6 - times["completedMs"]["p95"],
@@ -149,8 +158,8 @@ def analyse(request, header, rows, end):
                 observedOverflowFrames=observed_overflows if foliage else None,
                 firstFrameDropped=foliage.get(before_foliage + 1) if foliage else None,
                 foliageReadbacks=len(foliage), outsideWindow=excluded, visibleByTier=end["visibility"],
-                trigger434=request["preset"] == "default" and request["arm"] == "Full" and peak > 5_000_000_000,
-                trigger1343=peak > 6_000_000_000)
+                trigger434=request["preset"] == "default" and request["arm"] == "Full" and high > 5_000_000_000,
+                trigger1343=high > 6_000_000_000)
 
 
 def load(directory):
@@ -224,12 +233,14 @@ def report(root):
         require(set(server) == set(range(1, 6)), "incomplete server ladder")
     (root / "report.json").write_text(json.dumps(dict(runs=runs, paired=paired, server=server),
                                                   indent=2, allow_nan=False))
-    print("| Run | wall p50 | p95 | p99 | GPU p95 | VRAM GB | RSS GB | headroom ms |")
-    print("|---|---:|---:|---:|---:|---:|---:|---:|")
+    print("| Run | wall p50 | p95 | p99 | GPU p95 | Tracked peak GB | Local heap snapshot GB | RSS GB | headroom ms |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     for key, r in runs.items():
         wall = r["times"]["completedMs"]
+        snapshot = r["deviceLocalSnapshotBytes"]
+        local_gb = "n/a" if snapshot is None else f"{snapshot/1e9:.3f}"
         print(f"| {key} | {wall['p50']:.3f} | {wall['p95']:.3f} | {wall.get('p99', 'n/a')} | "
-              f"{r['times']['gpuMs']['p95']:.3f} | {r['peakTrackedBytes']/1e9:.3f} | "
+              f"{r['times']['gpuMs']['p95']:.3f} | {r['peakTrackedBytes']/1e9:.3f} | {local_gb} | "
               f"{r['peakRssBytes']/1e9:.3f} | {r['headroomMs']:.3f} |")
 
 

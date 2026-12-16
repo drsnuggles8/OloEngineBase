@@ -79,8 +79,36 @@ class StressTest(unittest.TestCase):
         self.assertEqual(result["times"]["parentPassSumMs"]["p50"], 7)
         self.assertTrue(result["trigger434"])
         self.assertFalse(result["trigger1343"])
+        self.assertIsNone(result["deviceLocalSnapshotBytes"])
         self.assertEqual(result["simulation"]["minActive"], 20000)
         self.assertEqual(result["outsideWindow"], 1)
+
+    def test_device_local_snapshot_can_cross_the_budget_independently_of_the_tracker(self):
+        self.req.update(backend="vulkan", path="Deferred", mode="msaa4")
+        self.header.update(request=self.req, backend="vulkan", path="Deferred", samples=4)
+        memory = self.end["memory"]
+        memory.update(trackedPeakBytes=4_514_566_800,
+                      deviceLocalHeaps=[dict(bytes=5_126_647_808, budget=24_505_221_120)])
+        result = self.result()
+        self.assertTrue(result["trigger434"])
+        self.assertFalse(result["trigger1343"])
+        self.assertEqual(result["peakTrackedBytes"], 4_514_566_800)
+        self.assertEqual(result["deviceLocalSnapshotBytes"], 5_126_647_808)
+        self.assertEqual(result["deviceHeaps"], memory["deviceLocalHeaps"])
+
+        memory["deviceLocalHeaps"] = [dict(bytes=4_000_000_000), dict(bytes=1_000_000_000)]
+        self.assertFalse(self.result()["trigger434"])
+        memory["deviceLocalHeaps"][1]["bytes"] = 2_000_000_000
+        self.assertFalse(self.result()["trigger1343"])
+        memory["deviceLocalHeaps"][1]["bytes"] += 1
+        self.assertTrue(self.result()["trigger1343"])
+        self.req["preset"] = "ultra"
+        self.assertFalse(self.result()["trigger434"])
+        self.assertTrue(self.result()["trigger1343"])
+        for invalid in (-1, float("nan"), True, None):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "heap"):
+                memory["deviceLocalHeaps"][0]["bytes"] = invalid
+                self.result()
 
     def test_foliage_counts_only_measured_ids_even_when_retired_in_the_tail(self):
         self.header["beforeFoliage"] = 20
