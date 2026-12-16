@@ -923,7 +923,7 @@ class RunLifecycleTest(unittest.TestCase):
         import io
         from unittest import mock
         pending = self.root / "pending"
-        with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+        with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as errors:
             pending.touch()
             code, *_ = fleet.start_claude_bg([str(self.root / "missing.exe")], str(self.root), pending)
             self.assertEqual(code, 1)
@@ -932,6 +932,7 @@ class RunLifecycleTest(unittest.TestCase):
             code, *_ = fleet.start_claude_bg([sys.executable, "-c", "print('no session id')"], str(self.root), pending)
             self.assertEqual(code, 1)
             self.assertTrue(pending.exists())
+            self.assertIn(str(pending), errors.getvalue())
             with mock.patch.object(fleet, "CLAUDE_COMMAND_SECONDS", 0.1):
                 code, *_ = fleet.start_claude_bg([sys.executable, "-c", "import time; time.sleep(20)"], str(self.root), pending)
                 self.assertEqual(code, 1)
@@ -952,19 +953,31 @@ class RunLifecycleTest(unittest.TestCase):
             self.assertTrue(pending.exists())
 
     def test_failed_session_discovery_cannot_finalize_a_predecessor(self):
+        import io
         import subprocess
         from unittest import mock
+        tree = mock.Mock(branch="feature/x", path=str(self.root), status="incomplete-dirty")
+        ledger = {"stages": {"x": [{**self.run, "stage": "A"}]}}
+        fleet.save_ledger(self.root, ledger)
         with (mock.patch.object(fleet, "fleet_dir", return_value=self.root),
+              mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+              mock.patch.object(fleet.ws, "classify") as classify,
+              mock.patch("sys.stderr", io.StringIO()),
               mock.patch.object(fleet, "gather_view", return_value={}),
               mock.patch.object(fleet, "claude_exe", return_value="claude"),
               mock.patch.object(fleet, "claude_command") as command,
               mock.patch.object(fleet, "finalize_runs") as finalize):
-            for code, output in [(1, "[]"), (0, "null"), (0, ""), (0, "[{}]")]:
+            for code, output in [(1, "[]"), (0, "null"), (0, ""), (0, "[{}]"),
+                                 (0, '[{"cwd":"elsewhere","id":"abc12345"}, {"id":"missing-cwd"}]')]:
                 command.return_value = subprocess.CompletedProcess([], code, output, "")
                 with self.assertRaisesRegex(RuntimeError, "cannot list Claude sessions"):
                     fleet.dispatch("base", "o/r", True, None)
                 self.assertGreater(command.call_args.kwargs["timeout"], 0)
+                args = mock.Mock(slug="x", stage="A", dry_run=False)
+                self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 1)
+            classify.assert_not_called()
             finalize.assert_not_called()
+            self.assertEqual(fleet.load_ledger(self.root), ledger)
             command.return_value = subprocess.CompletedProcess([], 0, "[]", "")
             self.assertEqual(fleet.sessions(), [])
 

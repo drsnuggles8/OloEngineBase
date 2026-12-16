@@ -862,8 +862,10 @@ def claude_command(cmd: list[str], *, timeout: float, cwd: str | None = None,
                 raise RuntimeError(f"claude {action} failed ({type(exc).__name__}, limit {timeout}s)") from exc
             out.seek(0)
             err.seek(0)
-            return subprocess.CompletedProcess(cmd, code, out.read().decode("utf-8", "replace"),
-                                               err.read().decode("utf-8", "replace"))
+            # Read a snapshot even if a descendant still writes to an inherited handle.
+            stdout = out.read(os.fstat(out.fileno()).st_size).decode("utf-8", "replace")
+            stderr = err.read(os.fstat(err.fileno()).st_size).decode("utf-8", "replace")
+            return subprocess.CompletedProcess(cmd, code, stdout, stderr)
     except OSError as exc:
         if child is None and pending is not None:
             pending.unlink(missing_ok=True)
@@ -879,8 +881,10 @@ def sessions() -> list[dict]:
         data = json.loads(result.stdout)
     except ValueError as exc:
         raise RuntimeError("cannot list Claude sessions: invalid JSON") from exc
-    if not isinstance(data, list) or not all(isinstance(s, dict) and s.get("cwd") and
-                                             (s.get("id") or s.get("sessionId")) for s in data):
+    # A row missing its cwd might own any of the candidate worktrees.
+    if not isinstance(data, list) or not all(isinstance(s, dict) and isinstance(s.get("cwd"), str) and s["cwd"]
+                                             and isinstance(s.get("id") or s.get("sessionId"), str)
+                                             and (s.get("id") or s.get("sessionId")) for s in data):
         raise RuntimeError("cannot list Claude sessions: incomplete session listing")
     return data
 
@@ -1661,18 +1665,26 @@ def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str |
         result = claude_command(cmd, cwd=cwd, pending=pending, timeout=CLAUDE_COMMAND_SECONDS)
     except RuntimeError as err:
         print(f"launch failed: {err}", file=sys.stderr)
+        if pending.exists():
+            print(f"check for a running worker before clearing {pending}", file=sys.stderr)
         return 1, None, None, "?"
     print(result.stdout.strip())
     session_id = parse_launch_id(result.stdout)
     if result.returncode != 0 or not session_id:
         print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
+        print(f"check for a running worker before clearing {pending}", file=sys.stderr)
         return 1, None, None, "?"
     state, uuid = "?", None
     deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
     while time.monotonic() < deadline:
         time.sleep(5)
-        mine = [s for s in sessions() if ((s.get("id") or s.get("sessionId") or "").startswith(session_id)
-                                          and norm(s.get("cwd", "")) == norm(cwd))]
+        try:
+            live = sessions()
+        except RuntimeError as err:
+            print(f"warning: launched {session_id}, still checking its state: {err}", file=sys.stderr)
+            continue
+        mine = [s for s in live if ((s.get("id") or s.get("sessionId") or "").startswith(session_id)
+                                     and norm(s.get("cwd", "")) == norm(cwd))]
         state = session_status(mine[0]) if mine else "not listed"
         uuid = uuid or (mine[0].get("sessionId") if mine else None)
         if state in ("blocked", "busy") and uuid:
@@ -1845,7 +1857,7 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
         if run.get("ended") or not run_alive(run, live, worktree):
             continue
         # Only the conversation we are about to stop can be replaced by resume.
-        if (running and run.get("background") and run.get("session_id") and uuid.startswith(run["session_id"])
+        if (running and run.get("background") and len(run.get("session_id") or "") >= 6 and uuid.startswith(run["session_id"])
                 and (not run.get("session_uuid") or run["session_uuid"] == uuid)):
             continue
         raise ValueError(f"a stage worker already runs in {worktree}")
@@ -1897,9 +1909,15 @@ def resume_locked(base: str, slug: str, args) -> int:
         stopped = claude_command([claude_exe(), "stop", plan["stop"]], timeout=CLAUDE_COMMAND_SECONDS)
         deadline = time.monotonic() + 60
         still = True
-        while time.monotonic() < deadline:
+        while not stopped.returncode and time.monotonic() < deadline:
+            try:
+                live = sessions()
+            except RuntimeError as err:
+                print(f"warning: cannot confirm stop of {plan['stop']}: {err}", file=sys.stderr)
+                time.sleep(2)
+                continue
             still = any(norm(s.get("cwd", "")) == norm(tree.path) and session_status(s) not in TERMINAL_SESSIONS
-                        for s in sessions())
+                        for s in live)
             if not still:
                 break
             time.sleep(2)

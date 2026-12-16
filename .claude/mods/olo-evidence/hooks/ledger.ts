@@ -470,7 +470,7 @@ export function prProblems(
     if (outcome.state === 'running') {
       problems.push({
         rule: 'still-running',
-        message: `${run.kind} ${run.config} ${run.scope} has not finished (${outcome.detail}). Push and open the PR only after every local check has finished.`,
+        message: `${run.kind} ${run.config} ${run.scope} has not finished (${outcome.detail}). If the process ended without a final result, re-run the check. Push and open the PR only after every local check has finished.`,
         waivedBy: [APPROVAL_MARKER],
       })
     }

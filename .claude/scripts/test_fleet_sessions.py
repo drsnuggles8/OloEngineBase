@@ -227,6 +227,11 @@ class ResumeRunTest(unittest.TestCase):
                 self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
                 listing.return_value = [{**row, "id": "other"}]
                 self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
+                listing.return_value = [row]
+                for bad in ({"session_id": "a"}, {"session_id": uuid[:8], "session_uuid": uuid[:8] + "-other"}):
+                    run = {"provider": "claude", "stage": "A", "background": True, **bad}
+                    fleet.save_ledger(fdir, {**LEDGER, "stages": {GROOM: [run]}})
+                    self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
 
     def test_exact_stage_resume_confirms_stop_and_preserves_a_timed_out_launch(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -238,13 +243,14 @@ class ResumeRunTest(unittest.TestCase):
             fleet.save_ledger(fdir, {**LEDGER, "stages": {GROOM: [stage]}, "holds": {GROOM: {"note": "paused"}}})
             with (mock.patch.object(fleet, "fleet_dir", return_value=fdir),
                   mock.patch.object(fleet, "worktree_for", return_value=mock.Mock(path=tmp)),
-                  mock.patch.object(fleet, "sessions", side_effect=[[row], []]) as listing,
+                  mock.patch.object(fleet, "sessions", side_effect=[[row], RuntimeError("listing failed"), []]) as listing,
+                  mock.patch.object(fleet.time, "sleep"),
                   mock.patch.object(fleet, "claude_exe", return_value="claude"),
                   mock.patch.object(fleet, "claude_command", side_effect=[subprocess.CompletedProcess([], 0, "", ""),
                                                                          RuntimeError("timeout")]) as cli,
                   mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
                 self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
-            self.assertEqual(listing.call_count, 2)
+            self.assertEqual(listing.call_count, 3)
             self.assertEqual([c.args[0][1] for c in cli.call_args_list], ["stop", "--bg"])
             self.assertTrue(all(c.kwargs["timeout"] > 0 for c in cli.call_args_list))
             self.assertTrue(fleet.pending_launch(fdir, GROOM).exists())
@@ -265,12 +271,12 @@ class ResumeRunTest(unittest.TestCase):
 
             new_row = {"id": "46c67165", "sessionId": "46c67165-fd78-4a91-8f55-e644f59294ad", "cwd": GROOM_PATH,
                        "kind": "background", "status": "busy"}
-            listings = iter([[], [new_row]])
+            listings = [[], RuntimeError("listing failed"), [new_row]]
             args = mock.Mock(prompt=None, prompt_file=None, dry_run=False, session=None)
             out = io.StringIO()
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
                   mock.patch.object(fleet, "worktree_for", lambda base, slug: ws.Worktree(path=GROOM_PATH, head="h", branch=f"feature/{GROOM}")),
-                  mock.patch.object(fleet, "sessions", lambda: next(listings, [new_row])),
+                  mock.patch.object(fleet, "sessions", side_effect=listings),
                   mock.patch.object(fleet, "claude_exe", lambda: "claude"),
                   mock.patch.object(fleet, "claude_command", fake_run), mock.patch.object(fleet.time, "sleep", lambda s: None),
                   mock.patch("sys.stdout", out)):
