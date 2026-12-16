@@ -188,9 +188,14 @@ class GoalTest(unittest.TestCase):
         self.assertIn("the PR body (when a PR exists)", text)  # a pre-PR round has no PR body to keep
 
     def test_stage_d_without_an_event_is_refused(self):
-        for bad in (None, "", "   "):
-            with self.assertRaises(ValueError):
-                st.goal_text(self.goals, "D", "claude", "s", bad, handoff="id")
+        with self.assertRaises(ValueError):
+            st.goal_text(self.goals, "D", "claude", "s", handoff="id")
+
+    def test_stage_d_preserves_event_text_and_refuses_missing_placeholder(self):
+        # Issue #2064 compatibility: Stage D preserves indentation/whitespace verbatim and refuses a missing `{event}`.
+        for raw in ("  indented event  ", "   "):
+            text = st.goal_text(self.goals, "D", "claude", "s", raw, handoff="id")
+            self.assertIn(f"The event: {raw}.", text, repr(raw))
         missing_placeholder = {**self.goals, "D": "Stage D. `stage: D` and `handoff: {handoff}`"}
         with self.assertRaisesRegex(ValueError, "event"):
             st.goal_text(missing_placeholder, "D", "claude", "s", "review", handoff="id")
@@ -208,6 +213,25 @@ class GoalTest(unittest.TestCase):
                 for blank in ("", "   "):
                     with self.assertRaisesRegex(ValueError, "event"):
                         st.goal_text(self.goals, stage, provider, "s", blank, "abc123", handoff="id")
+
+    def test_older_worktree_loop_doc_fallback_preserves_paths_in_event(self):
+        # Stage B finding on #2064: loop_doc_for must not corrupt `docs/process/task-loop.md` inside --event.
+        script_doc = "C:/repos/base/docs/process/task-loop.md"
+        note = "Owner approved editing C:/repos/feature/docs/process/task-loop.md"
+        for stage in st.STAGES:
+            for provider in st.PROVIDERS:
+                goal = st.goal_text(self.goals, stage, provider, "s", note, "abc123", handoff="id",
+                                    loop_doc=script_doc)
+                self.assertIn(f"{script_doc}, stage {stage}", goal, (stage, provider))
+                self.assertIn(note, goal, (stage, provider))
+                self.assertNotIn(f"C:/repos/feature/{script_doc}", goal, (stage, provider))
+        # Direct loop_doc_for() on a completed A-C goal also leaves the orchestrator message untouched.
+        for stage in ("A", "B", "C"):
+            raw = st.goal_text(self.goals, stage, "claude", "s", note, "abc123", handoff="id")
+            rewritten = st.loop_doc_for(raw, "# loop\n\n## Phase 0\n", script_doc)
+            self.assertIn(f"{script_doc}, stage {stage}", rewritten, stage)
+            self.assertTrue(rewritten.endswith(f"\n\nMessage from the orchestrator: {note}"), stage)
+            self.assertNotIn(f"C:/repos/feature/{script_doc}", rewritten, stage)
 
 
 class ProviderTest(unittest.TestCase):
@@ -1764,7 +1788,7 @@ class DispatchOneTest(unittest.TestCase):
                     ("A", ("", "   "), "empty"),
                     ("B", ("", "   "), "empty"),
                     ("C", ("", "   "), "empty"),
-                    ("D", (None, "", "   "), "needs --event"),
+                    ("D", (None, ""), "needs --event"),
             ):
                 for bad in bad_events:
                     args = argparse.Namespace(slug="x", stage=stage, provider="codex", model=None, effort=None,
@@ -1781,6 +1805,59 @@ class DispatchOneTest(unittest.TestCase):
                     self.assertEqual(code, 1, (stage, bad))
                     self.assertIn("refused:", err.getvalue(), (stage, bad))
                     self.assertIn(expect_msg, err.getvalue(), (stage, bad))
+
+    def test_launch_stage_older_worktree_keeps_event_paths_intact(self):
+        # End-to-end check for Stage B finding 1: launch_stage on a worktree lacking `## The stages`.
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            head = "a" * 40
+            (root / st.STATE_FILE).write_text(
+                f"stage: B\nstatus: done\nnext: C\nhead: {head}\npr: 7\nholds: none\n", encoding="utf-8"
+            )
+            event = "Owner approved editing C:/repos/feature/docs/process/task-loop.md"
+            script_doc = (fleet.SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix()
+            for stage, key in (("A", ["stage:A"]), ("B", [f"stage:B:{head[:12]}"]),
+                               ("C", [f"stage:C:{head[:12]}"]), ("D", ["manual:t"])):
+                for provider in st.PROVIDERS:
+                    out = io.StringIO()
+                    with (mock.patch.object(fleet, "stage_exes", return_value=EXES),
+                          mock.patch.object(fleet, "handover_worker",
+                                            return_value=("claude", "claude-opus-5-5", "high")),
+                          mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()) as err):
+                        code = fleet.launch_stage("base", root, "x", tmp, stage, provider, None, None,
+                                                  key, event, [], dry_run=True, head=head)
+                    self.assertEqual(code, 0, (stage, provider, err.getvalue()))
+                    printed = out.getvalue()
+                    self.assertIn(f"{script_doc}, stage {stage}", printed, (stage, provider))
+                    self.assertIn(event, printed, (stage, provider))
+                    self.assertNotIn(f"C:/repos/feature/{script_doc}", printed, (stage, provider))
+
+    def test_repeated_event_flag_is_refused_by_cli_parser(self):
+        # Stage B finding on #2064: repeated --event must not silently drop earlier messages.
+        import io
+        from unittest import mock
+        parser = fleet.build_parser()
+        single = parser.parse_args(["launch", "x", "--stage", "A", "--event", "only once"])
+        self.assertEqual(single.event, "only once")
+        omitted = parser.parse_args(["launch", "x", "--stage", "A"])
+        self.assertIsNone(omitted.event)
+        for argv in (
+                ["launch", "x", "--stage", "A", "--event", "Do not edit Foo.cpp", "--event", "Owner approved Bar.cpp"],
+                ["launch", "x", "--stage", "B", "--event", "", "--event", "second"],
+                ["launch", "x", "--stage", "C", "--event", "one", "--event", "two"],
+                ["launch", "x", "--stage", "D", "--event", "one", "--event", "two"],
+                ["launch", "x", "--event", "one", "--event", "two"],
+        ):
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                with self.assertRaises(SystemExit) as ctx:
+                    parser.parse_args(argv)
+            self.assertEqual(ctx.exception.code, 2, argv)
+            self.assertIn("--event", err.getvalue(), argv)
+            self.assertIn("only once", err.getvalue(), argv)
 
     def test_manual_stages_respect_a_fleet_hold(self):
         import argparse
