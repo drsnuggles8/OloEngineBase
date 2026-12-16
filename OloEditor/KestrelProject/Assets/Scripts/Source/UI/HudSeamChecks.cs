@@ -103,6 +103,13 @@ namespace Kestrel.UI
 
         private static readonly StringBuilder s_Failures = new StringBuilder();
 
+        public static void CheckReturnLink(ulong id, uint expected)
+        {
+            uint link = InternalCalls.Construction_GetOperation(id, out _, out _, out _, out _);
+            if (link != expected)
+                throw new InvalidOperationException($"Construction {id} has link {link}, expected {expected}.");
+        }
+
         // The native fixture invokes this with the two live records published.
         public static void CheckFirstDescent()
         {
@@ -424,6 +431,7 @@ namespace Kestrel.UI
             ExpectEqual("Test complete   Ctrl+G open", InfoPanel.TestStatus(0), "open only when ready");
             ExpectEqual("Missing piste from top to base", InfoPanel.Connection(1, LiftCause.None), "no return");
             ExpectEqual("No base access at bottom station", InfoPanel.Connection(2, LiftCause.None), "missing access");
+            ExpectEqual("Return piste closed", InfoPanel.Connection(3, LiftCause.None), "closed return");
             ExpectEqual("NoOperators   No lift staff", InfoPanel.Connection(0, LiftCause.NoOperators), "sandbox hold");
             ExpectEqual("Closed", InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Label, "red is closed");
             ExpectEqual("Test run", InfoPanel.BuildingBadge(BuildingLifecycle.TestRun, BuildingClosures.None).Label, "yellow is a test run");

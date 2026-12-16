@@ -21,10 +21,12 @@
 
 #include <nlohmann/json.hpp>
 
-#include <fstream>
+#include <algorithm>
 #include <cstddef>
+#include <fstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -398,6 +400,117 @@ namespace Kestrel::Tests
         (void)checks.InvokeMethod(nullptr, method, nullptr, &threw);
         ScriptEngine::OnRuntimeStop();
         EXPECT_FALSE(threw) << "CheckFirstDescent reports the failed view or command in the Mono log.";
+    }
+
+    TEST(KestrelFixture, FirstDescentPanelFollowsTheSelectedBranchAndItsClosures)
+    {
+        ASSERT_TRUE(StartScriptRuntimeOnce());
+        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start.json"),
+                                             LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
+        scene->OnRuntimeStart();
+        UseOneTickPerStep(*scene);
+        const auto* site = Construction::Find(*scene);
+        ASSERT_TRUE(site);
+        ScriptClass checks("Kestrel.UI", "HudSeamChecks");
+        auto* method = checks.GetMethod("CheckReturnLink", 2);
+        ASSERT_NE(method, nullptr);
+        const auto check = [&](u64 id, u32 expected)
+        {
+            void* args[] = { &id, &expected };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, method, args, &threw);
+            EXPECT_FALSE(threw) << "record " << id << ", expected link " << expected;
+        };
+        auto& queue = scene->GetGameState().Commands;
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = queue.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            RunEditorSteps(*scene, 1);
+            const auto result = queue.GetOutcome(receipt.Id);
+            ASSERT_EQ(result.Status, GameCommandStatus::Applied) << result.Reason;
+        };
+        const auto build = [&](PisteNetwork::TrailCommand trail, std::string_view name)
+        {
+            ASSERT_LT(name.size(), trail.Name.size());
+            trail.Name.fill(0);
+            std::ranges::copy(name, trail.Name.begin());
+            const auto quote = Construction::GetTrailPreview(*scene, trail);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            trail.QuotedCost = quote.Cost;
+            trail.TerrainSource = quote.Required.TerrainSource;
+            trail.ForestSource = quote.Required.ForestSource;
+            apply(PisteNetwork::kBuildTrail, trail);
+        };
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const auto tow = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
+        ASSERT_TRUE(tow);
+        auto run = FirstDescent::Run(*scene, *tow);
+        auto upper = run;
+        upper.To = 0;
+        upper.Count = 3;
+        upper.Points[2].Z = -194'300;
+        ASSERT_NO_FATAL_FAILURE(build(upper, "High Meadow"));
+        const u64 high = site->Records.Last().Id;
+        check(tow->Record, 1); // No way back yet.
+        check(high, 1);
+        auto lower = run;
+        glm::vec3 join{ upper.Points[2].X / 100.0f, 0.0f, upper.Points[2].Z / 100.0f };
+        lower.From = PisteNetwork::SnapTrailPoint(*scene, join);
+        ASSERT_NE(lower.From, 0u);
+        lower.Count = 3;
+        lower.Points[0] = upper.Points[2];
+        lower.Points[1] = run.Points[2];
+        lower.Points[2] = run.Points[3];
+        ASSERT_NO_FATAL_FAILURE(build(lower, "Low Meadow"));
+        const u64 low = site->Records.Last().Id;
+        for (const auto id : { tow->Record, high, low })
+        {
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ id }));
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ id }));
+        }
+        for (const auto id : { tow->Record, high, low })
+            check(id, 0);
+
+        // A separate run down the other side of the lift must earn its own green.
+        run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        run.Points[1].X = 30'300;
+        run.Points[2].X = 30'300;
+        ASSERT_NO_FATAL_FAILURE(build(run, "West Meadow"));
+        const u64 west = site->Records.Last().Id;
+        check(west, 3);
+        check(tow->Record, 0);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ west }));
+        check(west, 3);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ west }));
+        check(west, 0);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ low, Construction::Weather }));
+        check(high, 3);
+        check(low, 3);
+        check(tow->Record, 0);
+        check(west, 0);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ west, Construction::Weather }));
+        check(tow->Record, 3);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ low, 0 }));
+        check(tow->Record, 0);
+        check(west, 3);
+
+        // Replace the split course with a single parallel piste on the same ground.
+        for (const auto id : { low, high })
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ id }));
+        check(tow->Record, 3);
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *tow)));
+        const u64 direct = site->Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ direct }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ direct }));
+        check(direct, 0);
+        check(west, 3);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ west, 0 }));
+        check(west, 0);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ west }));
+        check(west, 3);
+        check(tow->Record, 0);
+        scene->OnRuntimeStop();
     }
 #endif
 

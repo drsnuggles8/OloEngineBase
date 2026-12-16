@@ -174,8 +174,6 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
   --config KestrelProject/Fixtures/cp1-lifts-batch.json --report ../build-cached/cp1-lifts.json
 ```
 
-<a id="guest-fixture"></a>
-
 ## First Descent lab
 
 Run the [playable fixture](../../Fixtures/cp1-first-descent.json) against the same
@@ -228,6 +226,8 @@ from a fixture and from a save. `run_headless.py --verify` exports their traces
 from the full test XML, runs OloServer for each and compares their final digests
 and domain parts. The separate save during testing and deliberate guest RNG
 divergence exercise resume and the comparison's negative control.
+
+<a id="guest-fixture"></a>
 
 ## Guest fixture
 
