@@ -123,7 +123,7 @@ namespace Kestrel::Tests
         // A world that starts at 00:00 on Monday 6 January 1958 (in the ski season,
         // late enough for every 1950-65 lift type), with every lift technology
         // researched and the test-only staffing policy.
-        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30, bool withSnow = false)
+        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30, bool withSnow = false, bool fixtureStaff = true)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             // Flat and 8 km square: room for each lift's whole line (#1990).
@@ -153,7 +153,8 @@ namespace Kestrel::Tests
             scene.OnUpdateRuntime(Timestep{ 0.0f });
             for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
                 Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
-            Apply(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
+            if (fixtureStaff)
+                Apply(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
         }
 
         // A construction record of `kind` (a lift's or a trail's, #1990): a straight
@@ -383,7 +384,7 @@ namespace Kestrel::Tests
     // is open and runs join its stations to the base area.
     TEST_F(KestrelGuests, GuestsRideALiftTheLiftToolBuilt)
     {
-        StartWorld(*m_Scene);
+        StartWorld(*m_Scene, 60, 8 * 60 + 30, false, false);
         Mountain mountain(*m_Scene);
         const std::array<glm::vec2, 2> line{ glm::vec2{ 200.0f, 100.0f }, glm::vec2{ 200.0f, 900.0f } };
         auto command = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.t_bar"), 0, line, kLiftCorridor);
@@ -411,6 +412,17 @@ namespace Kestrel::Tests
         const auto* lift = L::FindLift(*L::Find(*m_Scene), built->Segment);
         ASSERT_NE(lift, nullptr);
         EXPECT_GT(lift->BoardedToday, 0u) << "guests rode the lift the tool built";
+        EXPECT_GT(lift->DeliveredToday, 0u);
+        ASSERT_GT(lift->OnLine(), 0u);
+        Apply(*m_Scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ 0 });
+        const u64 boarded = lift->BoardedToday;
+        RunUntil(*m_Scene, At(11, 5));
+        EXPECT_EQ(lift->BoardedToday, boarded);
+        EXPECT_EQ(lift->QueueLength() + lift->OnLine(), 0u);
+        ExpectConserved(*m_Scene);
+        Apply(*m_Scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ L::kMaxLifts });
+        RunUntil(*m_Scene, At(12));
+        EXPECT_GT(lift->BoardedToday, boarded);
         ExpectConserved(*m_Scene);
     }
 

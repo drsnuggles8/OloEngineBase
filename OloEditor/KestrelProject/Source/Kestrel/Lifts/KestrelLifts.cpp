@@ -39,7 +39,8 @@ namespace Kestrel::Lifts
         constexpr Ledger::BookKey kBook = Construction::kBook;
 
         // 1: lifts, queues, riders on the line, the day's figures (#1743).
-        constexpr u32 kSaveVersion = 1;
+        // 2: operator contracts and payroll (#1750).
+        constexpr u32 kSaveVersion = 2;
         // A queue or a line longer than this is a malformed save, not a busy lift:
         // above kMaxQueue, and above the riders the fastest demand puts on the
         // longest line (100 000 an hour for its ride of up to 56 hours).
@@ -124,9 +125,8 @@ namespace Kestrel::Lifts
             return LiftSegment(scene, segment) != nullptr;
         }
 
-        // The gates in their documented order, for a lift whose type resolves.
-        // `phase` is the operating phase at the instant asked about.
-        Status Evaluate(const Scene& scene, const Component& lifts, const Lift& lift, bool typeKnown, OperatingPhase phase)
+        // A machine must pass the same gates to hire an operator and to run.
+        Status Eligibility(const Scene& scene, const Lift& lift, bool typeKnown)
         {
             auto stopped = [](StopCause cause)
             { return Status{ LiftState::Stopped, cause }; };
@@ -153,7 +153,47 @@ namespace Kestrel::Lifts
             }
             if (availability->Closures != 0)
                 return stopped(StopCause::TemporaryClosure);
-            if (lifts.Staffing != StaffingPolicy::FixtureSatisfied)
+            return { LiftState::Running, StopCause::None };
+        }
+
+        // Hire by contract, not by tick. A single pass issues unique slots to
+        // eligible lines, including while paused. Changes to the sorted list
+        // and policy invalidate the roster directly. A closed line releases its
+        // slot for the next eligible ID. No per-guest search through the pool.
+        void Reconcile(const Scene& scene, const Component& lifts, const ContentDatabase* content)
+        {
+            auto& roster = lifts.Roster;
+            const auto* site = Construction::Find(scene);
+            const u64 construction = site ? site->Revision : 0;
+            const u64 network = PisteNetwork::RevisionOf(scene);
+            const u64 fingerprint = content ? content->GetFingerprint().Value : 0;
+            if (roster.Valid && roster.Construction == construction && roster.Network == network && roster.Content == fingerprint)
+                return;
+
+            roster = { .Construction = construction, .Network = network, .Content = fingerprint, .Valid = true };
+            if (content)
+            {
+                const auto models = content->GetDefinitions(Content::kEconomyModel);
+                if (!models.IsEmpty())
+                    roster.HourlyWage = models[0]->GetInteger("OperatorHourlyWage").value_or(0);
+            }
+            const u32 limit = lifts.Staffing == StaffingPolicy::Required && roster.HourlyWage > 0 ? lifts.OperatorLimit : 0;
+            for (const Lift& line : lifts.Operated)
+            {
+                line.OperatorSlot = 0;
+                if (roster.Hired < limit && Eligibility(scene, line, MachineFor(content, line).has_value()).Cause == StopCause::None)
+                    line.OperatorSlot = ++roster.Hired;
+            }
+        }
+
+        Status Evaluate(const Scene& scene, const Component& lifts, const Lift& lift, bool typeKnown, OperatingPhase phase)
+        {
+            const Status eligible = Eligibility(scene, lift, typeKnown);
+            if (eligible.Cause != StopCause::None)
+                return eligible;
+            auto stopped = [](StopCause cause)
+            { return Status{ LiftState::Stopped, cause }; };
+            if (lifts.Staffing == StaffingPolicy::Required && lift.OperatorSlot == 0)
                 return stopped(StopCause::NoOperators);
             if (phase == OperatingPhase::LiftsOpen)
                 return { LiftState::Running, StopCause::None };
@@ -369,7 +409,7 @@ namespace Kestrel::Lifts
             unposted = owed;
             if (!std::exchange(reported, true))
                 OLO_ERROR("[Kestrel.Lifts] The ledger refused the lifts' {} cost ({}): {} minor units stay owed and are retried every tick.",
-                          category == Ledger::ExpenseCategory::Energy ? "energy" : "maintenance", Ledger::Describe(error), owed);
+                          Ledger::GetAccountInfo(Ledger::ToAccount(category)).Name, Ledger::Describe(error), owed);
         }
 
         // ── The clock listener ──────────────────────────────────────────────
@@ -380,11 +420,12 @@ namespace Kestrel::Lifts
             if (!lifts)
                 return Clock::kNever;
             // A refused posting is retried every tick, lifts or not.
-            if (lifts->UnpostedEnergy > 0 || lifts->UnpostedMaintenance > 0)
+            if (lifts->UnpostedEnergy > 0 || lifts->UnpostedMaintenance > 0 || lifts->UnpostedWages > 0)
                 return from;
             if (lifts->Operated.IsEmpty())
                 return Clock::kNever;
             const auto content = Content::ForScene(scene);
+            Reconcile(scene, *lifts, content.Raw());
             // A tick that holds any open second counts as open: hours need not lie
             // on the tick grid, and the lift must not miss the part after opening.
             const bool opens = Calendar::PhaseSecondsBetween(from, from + config.TickSeconds, config).LiftsOpen > 0;
@@ -426,7 +467,7 @@ namespace Kestrel::Lifts
 
         // [start, start + seconds) within one operating phase.
         void TickSegment(Scene& scene, Component& lifts, const ContentDatabase* content, const CalendarConfig& config, u64 start,
-                         u32 seconds, i64& energy, i64& maintenance)
+                         u32 seconds, i64& energy, i64& maintenance, i64& wages)
         {
             const OperatingPhase phase = Calendar::PhaseAt(start, config);
             for (Lift& lift : lifts.Operated)
@@ -452,6 +493,10 @@ namespace Kestrel::Lifts
                 u32 running = seconds;
                 if (status.State == LiftState::Closing && lift.QueueLength() == 0 && lift.OnLine() == 0)
                     running = static_cast<u32>(std::min<u64>(seconds, lastArrival - start));
+                // Only actual operators draw pay, including the last queue
+                // after hours. The fixture never creates a paid worker.
+                if (lift.OperatorSlot != 0)
+                    wages += Accrue(lifts.Roster.HourlyWage, running, lifts.WageRemainder);
                 const i64 segmentEnergy = Accrue(machine->EnergyPerHour, running, lift.EnergyRemainder);
                 const i64 segmentMaintenance = Accrue(machine->MaintenancePerHour, running, lift.MaintenanceRemainder);
                 lift.CostToday += segmentEnergy + segmentMaintenance;
@@ -466,6 +511,8 @@ namespace Kestrel::Lifts
             if (!lifts)
                 return;
             const auto content = Content::ForScene(scene);
+            Reconcile(scene, *lifts, content.Raw());
+            i64 wages = 0;
             i64 energy = 0;
             i64 maintenance = 0;
             // Hours need not lie on the tick grid: each part of the tick runs in its
@@ -473,11 +520,12 @@ namespace Kestrel::Lifts
             for (u64 at = start, end = start + seconds; at < end;)
             {
                 const u64 next = std::min(end, NextPhaseBoundary(at, config));
-                TickSegment(scene, *lifts, content.Raw(), config, at, static_cast<u32>(next - at), energy, maintenance);
+                TickSegment(scene, *lifts, content.Raw(), config, at, static_cast<u32>(next - at), energy, maintenance, wages);
                 at = next;
             }
             const CalendarDate date = Calendar::DateOf(start, config);
             const Ledger::LedgerMonth month{ date.Year, date.Month };
+            Post(scene, month, Ledger::ExpenseCategory::Wages, lifts->UnpostedWages, lifts->WageErrorReported, wages);
             Post(scene, month, Ledger::ExpenseCategory::Energy, lifts->UnpostedEnergy, lifts->EnergyErrorReported, energy);
             Post(scene, month, Ledger::ExpenseCategory::Maintenance, lifts->UnpostedMaintenance, lifts->MaintenanceErrorReported, maintenance);
             ++lifts->Revision;
@@ -522,6 +570,7 @@ namespace Kestrel::Lifts
                 return verdict;
             Component& lifts = *FindWritable(scene);
             const auto at = std::ranges::find(lifts.Operated, command.Lift, &Lift::Id);
+            lifts.Roster.Valid = false;
             lifts.Operated.RemoveAt(static_cast<i32>(at - lifts.Operated.begin()));
             ++lifts.Revision;
             return Verdict::Accept();
@@ -654,6 +703,7 @@ namespace Kestrel::Lifts
             }
             u8 staffing = static_cast<u8>(lifts.Staffing);
             ar << staffing << lifts.LoadingDisruption << lifts.NextTestRider << lifts.UnpostedEnergy << lifts.UnpostedMaintenance;
+            ar << lifts.OperatorLimit << lifts.WageRemainder << lifts.UnpostedWages;
             u32 count = static_cast<u32>(lifts.Operated.Num());
             ar << count;
             if (ar.IsLoading())
@@ -666,6 +716,7 @@ namespace Kestrel::Lifts
                     ar.SetError();
                     return;
                 }
+                lifts.Roster = {};
                 lifts.Staffing = static_cast<StaffingPolicy>(staffing);
                 // A load may land on a component that already holds lifts: start
                 // from fresh records, so no derived count or cache survives it.
@@ -705,7 +756,13 @@ namespace Kestrel::Lifts
                 for (const Rider& rider : lift.Queue)
                     ++lift.Queued[static_cast<u32>(rider.Level)];
             }
-            if (lifts.UnpostedEnergy < 0 || lifts.UnpostedMaintenance < 0 || lifts.NextTestRider == 0)
+            // The clock stops at a failed month boundary. Even 31 days of
+            // round-the-clock shifts at capacity fit, with room for a tick.
+            constexpr i64 maxPayroll = 31LL * 24 * kMaxLifts * Content::kMaxOperatorWage;
+            static_assert(maxPayroll > 0 && maxPayroll < std::numeric_limits<i64>::max() / 2);
+            if (lifts.OperatorLimit > kMaxLifts || lifts.WageRemainder >= kSecondsPerHour ||
+                lifts.UnpostedWages < 0 || lifts.UnpostedWages > maxPayroll ||
+                lifts.UnpostedEnergy < 0 || lifts.UnpostedMaintenance < 0 || lifts.NextTestRider == 0)
             {
                 OLO_ERROR("[Kestrel.Lifts] The save's lift policy is inconsistent; the load is refused.");
                 lifts = {};
@@ -797,6 +854,7 @@ namespace Kestrel::Lifts
                 lifts->PublishedNetwork == network && lifts->PublishedContent == fingerprint &&
                 lifts->PublishedPhase == static_cast<u8>(phase) && views.GetVersion(kView) != 0)
                 return;
+            Reconcile(scene, *lifts, content.Raw());
             RefreshBuiltAt(scene, *lifts, construction);
             auto rows = views.BeginPublish(kView, static_cast<u32>(lifts->Operated.Num()));
             auto policy = views.BeginPublish(kPolicyView, 1);
@@ -830,12 +888,17 @@ namespace Kestrel::Lifts
             const auto averageWait = rows.Column<u32>("AverageWaitSecondsToday");
             const auto costToday = rows.Column<i64>("CostToday");
             const auto costPerHour = rows.Column<i64>("CostPerHour");
+            u32 onDuty = 0;
+            const auto staff = rows.Column<u32>("Staff");
             const auto power = rows.Column<u32>("PowerWatts");
             for (i32 row = 0; row < lifts->Operated.Num(); ++row)
             {
                 const Lift& lift = lifts->Operated[row];
                 const auto& machine = MachineFor(content.Raw(), lift);
                 const Status status = Evaluate(scene, *lifts, lift, machine.has_value(), phase);
+                staff[row] = lift.OperatorSlot != 0 ? 1u : 0u;
+                if (status.State == LiftState::Running || status.State == LiftState::Closing)
+                    onDuty += staff[row];
                 ids[row] = lift.Id;
                 types[row] = ContentRef::FromId(lift.Type.ToView()).Value;
                 objects[row] = lift.ConstructionObject;
@@ -864,6 +927,11 @@ namespace Kestrel::Lifts
                 costPerHour[row] = machine ? machine->EnergyPerHour + machine->MaintenancePerHour : 0;
                 power[row] = machine ? machine->PowerWatts : 0;
             }
+            policy.Column<u32>("OperatorLimit")[0] = lifts->OperatorLimit;
+            policy.Column<u32>("Hired")[0] = lifts->Roster.Hired;
+            policy.Column<u32>("OnDuty")[0] = onDuty;
+            policy.Column<i64>("HourlyWage")[0] = lifts->Roster.HourlyWage;
+            policy.Column<i64>("UnpostedWages")[0] = lifts->UnpostedWages;
             policy.Column<u32>("Staffing")[0] = static_cast<u32>(lifts->Staffing);
             policy.Column<u32>("LoadingDisruption")[0] = lifts->LoadingDisruption ? 1u : 0u;
             policy.Column<i64>("UnpostedCost")[0] = lifts->UnpostedEnergy + lifts->UnpostedMaintenance;
@@ -905,7 +973,7 @@ namespace Kestrel::Lifts
             case StopCause::TemporaryClosure:
                 return "Temporarily closed (daily, weather or safety closure).";
             case StopCause::NoOperators:
-                return "No lift operators: staff are not simulated yet (#1750).";
+                return "No lift operator. Raise the resort operator limit or restore automatic hiring.";
             case StopCause::OutOfSeason:
                 return "Out of season.";
             case StopCause::AfterHours:
@@ -1008,10 +1076,7 @@ namespace Kestrel::Lifts
 
     Status StatusOf(const Scene& scene, const Lift& lift)
     {
-        const Component* lifts = Find(scene);
-        const auto content = Content::ForScene(scene);
-        const Component empty;
-        return Evaluate(scene, lifts ? *lifts : empty, lift, MachineFor(content.Raw(), lift).has_value(), PhaseAt(scene, Clock::Now(scene)));
+        return StatusAt(scene, lift, Clock::Now(scene));
     }
 
     Status StatusAt(const Scene& scene, const Lift& lift, u64 at)
@@ -1019,6 +1084,8 @@ namespace Kestrel::Lifts
         const Component* lifts = Find(scene);
         const auto content = Content::ForScene(scene);
         const Component empty;
+        if (lifts)
+            Reconcile(scene, *lifts, content.Raw());
         return Evaluate(scene, lifts ? *lifts : empty, lift, MachineFor(content.Raw(), lift).has_value(), PhaseAt(scene, at));
     }
 
@@ -1065,6 +1132,7 @@ namespace Kestrel::Lifts
             return false;
         }
         const auto content = Content::ForScene(scene);
+        Reconcile(scene, *lifts, content.Raw());
         const Status status = Evaluate(scene, *lifts, *lift, MachineFor(content.Raw(), *lift).has_value(), PhaseAt(scene, at));
         if (status.State != LiftState::Running)
         {
@@ -1167,6 +1235,7 @@ namespace Kestrel::Lifts
         lift.RegisteredAt = Clock::Now(scene);
         const auto at = std::lower_bound(lifts.Operated.begin(), lifts.Operated.end(), lift.Id, [](const Lift& existing, u64 key)
                                          { return existing.Id < key; });
+        lifts.Roster.Valid = false;
         lifts.Operated.Insert(std::move(lift), static_cast<i32>(at - lifts.Operated.begin()));
         ++lifts.Revision;
         return Verdict::Accept();
@@ -1184,6 +1253,9 @@ namespace Kestrel::Lifts
         hasher.WriteU64(lifts.NextTestRider);
         hasher.WriteI64(lifts.UnpostedEnergy);
         hasher.WriteI64(lifts.UnpostedMaintenance);
+        hasher.WriteU32(lifts.OperatorLimit);
+        hasher.WriteU64(lifts.WageRemainder);
+        hasher.WriteI64(lifts.UnpostedWages);
         hasher.WriteU64(static_cast<u64>(lifts.Operated.Num()));
         for (const Lift& lift : lifts.Operated)
         {
@@ -1220,6 +1292,18 @@ namespace Kestrel::Lifts
         }
     }
 
+    bool SettlePayroll(Scene& scene, i32 year, u32 month)
+    {
+        auto* lifts = FindWritable(scene);
+        if (!lifts || lifts->UnpostedWages == 0)
+            return true;
+        Post(scene, { year, month }, Ledger::ExpenseCategory::Wages, lifts->UnpostedWages, lifts->WageErrorReported, 0);
+        if (lifts->UnpostedWages != 0)
+            return false;
+        ++lifts->Revision;
+        return true;
+    }
+
     Clock::SceneListener ClockListener()
     {
         // The running costs it posts write the ledger's channel, which the
@@ -1253,17 +1337,28 @@ namespace Kestrel::Lifts
                 lifts.LoadingDisruption = command.Enabled != 0;
                 ++lifts.Revision;
             });
+        registry.AddCommand<SetOperatorLimitCommand>(
+            std::string(kSetOperatorLimitCommand), [](const Scene&, const SetOperatorLimitCommand& command)
+            { return command.Limit <= kMaxLifts ? Verdict::Accept() : Verdict::Refuse("The operator limit exceeds the maximum lift count."); },
+            [](Scene& scene, const SetOperatorLimitCommand& command)
+            {
+                Component& lifts = Ensure(scene);
+                lifts.OperatorLimit = command.Limit;
+                lifts.Roster.Valid = false;
+                ++lifts.Revision;
+            });
         registry.AddCommand<SatisfyStaffingCommand>(
             std::string(kSatisfyStaffingCommand), [](const Scene&, const SatisfyStaffingCommand& command)
             { return ValidateSwitch(command.Enabled, command.Reserved); },
             [](Scene& scene, const SatisfyStaffingCommand& command)
             {
                 Component& lifts = Ensure(scene);
+                lifts.Roster.Valid = false;
                 lifts.Staffing = command.Enabled != 0 ? StaffingPolicy::FixtureSatisfied : StaffingPolicy::Required;
                 ++lifts.Revision;
                 if (command.Enabled != 0)
                     OLO_WARN("[Kestrel.Lifts] The test-only staffing fixture policy is on: lifts run without operators. "
-                             "It stands in for staff until #1750 and is never a game default.");
+                             "This bypass pays no wages and is never a game default.");
             });
         registry.AddCommand<SetDemandCommand>(std::string(kSetDemandCommand), &ValidateDemand, [](Scene& scene, const SetDemandCommand& command)
                                               {
@@ -1300,10 +1395,16 @@ namespace Kestrel::Lifts
                                   { "AverageWaitSecondsToday", GameViewColumnType::U32 },
                                   { "CostToday", GameViewColumnType::I64 },
                                   { "CostPerHour", GameViewColumnType::I64 },
+                                  { "Staff", GameViewColumnType::U32 },
                                   { "PowerWatts", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kPolicyView),
                                 { { "Staffing", GameViewColumnType::U32 },
                                   { "LoadingDisruption", GameViewColumnType::U32 },
+                                  { "OperatorLimit", GameViewColumnType::U32 },
+                                  { "Hired", GameViewColumnType::U32 },
+                                  { "OnDuty", GameViewColumnType::U32 },
+                                  { "HourlyWage", GameViewColumnType::I64 },
+                                  { "UnpostedWages", GameViewColumnType::I64 },
                                   { "UnpostedCost", GameViewColumnType::I64 } } });
     }
 } // namespace Kestrel::Lifts

@@ -108,7 +108,10 @@ month after acquisition. The final month writes the asset down to its residual v
 The ledger's resolution is the month (`LedgerMonth { Year, Month }`). The calendar (#1842) says which
 month it is; the ledger never reads a clock, uses no randomness and no floats, so it is the same at every
 time speed, frame rate and camera ([G-17](guests-and-networks.md#g-17)).
-Before delivering `MonthEnd`, the ledger listener settles queued season-pass revenue, active loan interest
+The last tick posts operator pay as a Wages debit and Cash credit to the construction book.
+Before delivering `MonthEnd`, the listener retries any outstanding wages in the outgoing month.
+A refusal pauses the clock at that boundary. A successful tick payment stays posted even if the
+subsequent close fails. The ledger listener then settles queued season-pass revenue, active loan interest
 and maturities for the closing month (`Economy::SettleMonthClose`, #1751), then `CloseThrough` posts
 scheduled depreciation and advances each book's inclusive closed-through month together, and
 `Economy::EvaluateMonthCloseDistress` evaluates distress on the completed closing balance sheet. If either

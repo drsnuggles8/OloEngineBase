@@ -28,7 +28,7 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 
 The five buildings are the values the build mode carried as C# literals before #1843, unchanged, except that the ski school now needs the Ski school technology (#1752); the First-aid hut (#1752) needs Mountain first aid. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
 
-Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the machine from the `LiftType` fields and the HUD reads its `Kestrel.Lifts` view. The HUD seam fixture carries sample lift values for presenter tests. Staffing per lift type becomes a field, with a schema version bump, when staff (#1750) need it.
+Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the machine from the `LiftType` fields and the HUD reads its `Kestrel.Lifts` view. The HUD seam fixture carries sample lift values for presenter tests. All lift types require one operator under the resort policy (#1750).
 
 ### LiftType
 
@@ -105,7 +105,7 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 
 ### PassProduct, LoanProduct and EconomyModel
 
-File: `Economy.olocontent`. Schema version 1 (#1751, [economy](../gameplay/economy.md#native-module-contract-1751)). Money amounts (`DefaultPrice`, `ReferencePrice`, `MinDraw`, `MaxPrincipal`, `MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`) are authored in whole currency units and scaled ×100 into minor units on build ([D-8](../gameplay/economy.md#d-8)). Every value in `Economy.olocontent` is an unselected placeholder proposal under EXP-05, EXP-07 and EXP-10.
+File: `Economy.olocontent`. EconomyModel version 2 adds `OperatorHourlyWage` (#1750), a whole amount from 1 to 10,000 per hour. PassProduct and LoanProduct use schema version 1 (#1751, [economy](../gameplay/economy.md#native-module-contract-1751)). Money amounts (`OperatorHourlyWage`, `DefaultPrice`, `ReferencePrice`, `MinDraw`, `MaxPrincipal`, `MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`) are authored in whole currency units and scaled ×100 into minor units on build ([D-8](../gameplay/economy.md#d-8)). Every value in `Economy.olocontent` is an unselected placeholder proposal under EXP-05, EXP-07 and EXP-10.
 
 `PassProduct` (`kestrel.pass.*`):
 

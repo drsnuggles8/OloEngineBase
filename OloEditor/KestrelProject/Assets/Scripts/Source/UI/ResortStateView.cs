@@ -184,6 +184,17 @@ namespace Kestrel.UI
         }
     }
 
+    /// <summary>The native resort policy shared by all operated lifts.</summary>
+    internal interface IOperatorCoverage
+    {
+        ulong ConstructionObject { get; }
+        uint OperatorLimit { get; }
+        uint Hired { get; }
+        uint OnDuty { get; }
+        long HourlyWage { get; }
+        bool FixtureStaffing { get; }
+    }
+
     /// <summary>Read-only facts about one lift, as the simulation knows them. A
     /// value the simulation does not produce yet is null, never a made-up default.</summary>
     public interface ILiftView
@@ -215,7 +226,7 @@ namespace Kestrel.UI
         /// <summary>Running cost so far today, in minor units, or null.</summary>
         long? RunningCostToday { get; }
         long? OperatingCostPerDay { get; }
-        /// <summary>Null until staff exist (#1750).</summary>
+        /// <summary>Operators assigned to this lift. Zero for an uncovered or fixture lift.</summary>
         int? Staff { get; }
         /// <summary>The drive's power in kilowatts, or null when the lift's machine is unknown.</summary>
         float? PowerKilowatts { get; }

@@ -53,10 +53,27 @@ A lift runs when every gate is open. The first shut one, in this order, is its `
 | `NoOperators` | the staffing policy is satisfied |
 | `OutOfSeason`, `AfterHours` | the clock is in the operating day of the ski season |
 
-**Staffing.** The game requires operators, and staff do not exist until #1750, so no lift runs in a
-new game. `Kestrel.Test.SatisfyLiftStaffing` sets the explicit test-only `FixtureSatisfied` policy,
-logs a warning, and the `Kestrel.LiftPolicy` view publishes it. It is never a default. When #1750
-lands, an unstaffed lift stays at `NoOperators`.
+**Operator coverage (#1750).** New sandbox hires one operator per eligible lift automatically.
+A lift qualifies when its machine resolves, its line matches the construction record and the
+record is green with no temporary closure. Testing a line pays only the construction test fee.
+Permission to open a record does not guarantee public service. The resort fills its pool up to
+the hiring limit, in ascending segment ID order. A closure or removal frees the slot immediately.
+A reopened line competes in the same order. No individual roster work is required.
+
+The limit applies resort-wide. Zero suspends service and the maximum (4,096) restores automatic
+hiring. When coverage is lost, the lift refuses new riders immediately. At the next simulated
+tick the queue returns to the bottom and riders on the line are handed back at the top, just
+as for other hard stops. Changing a policy while paused moves no riders and spends no money.
+Only the explicit test command selects `FixtureSatisfied`. It warns, bypasses the operator
+gate and supplies no paid workers. Clearing it restores the saved hiring limit.
+
+A contract reserves a slot outside opening hours. Pay accrues only during public operation,
+including the time to finish the closing queue. Each operator earns the pinned economy model's
+`OperatorHourlyWage` (initial tuning of 5 whole units per hour). The resort carries the remainder
+of minor-unit seconds divided by 3,600 across shifts, removals and saves. Each tick posts whole
+minor units to [Wages](ledger.md#time) separately from the machine costs. A refusal keeps the
+debt until a successful retry, even after the last lift is gone. Rate and priority are tuning
+assumptions for EXP-07 and EXP-14, subject to owner playtesting.
 
 **The end of the day.** After the operating day the queue closes to newcomers and the lift, in state
 `Closing`, serves the riders already in it, then stops once its line is empty. It costs its running
@@ -96,6 +113,7 @@ view), is logged once and retried every tick.
 | `Kestrel.RegisterLift` | segment, `LiftType` handle, construction object, length and rise in metres | registers a lift for operation. Refused for a type not in the content or not researched (the [research](research.md) reason), a segment that is not a lift segment, a missing construction object or one that is not a lift-kind [construction record](construction-transactions.md#records), a type other than the record's, a length or rise more than 1 m from the record's line on the ground, or a record another lift already runs on (#1990), a length outside 1 to 20 000 m, a rise above the length, or a segment already registered |
 | `Kestrel.RemoveLift` | lift | refused while riders queue or ride |
 | `Kestrel.SetLiftLoadingDisruption` | 1 or 0 | G-07's toggle |
+| `Kestrel.SetOperatorLimit` | unsigned limit, 0 to 4,096 | set resort-wide coverage |
 | `Kestrel.Test.SatisfyLiftStaffing` | 1 or 0 | test-only staffing policy |
 | `Kestrel.Test.SetLiftDemand` | lift, riders an hour, beginner and intermediate percent | the test rider source |
 
@@ -115,19 +133,20 @@ needs at its loading shares; the joining rider's own missed seats and the lift's
 counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
-`PowerWatts`.
-`Kestrel.LiftPolicy` has one row: `Staffing`, `LoadingDisruption`, `UnpostedCost`. The day's figures
+`PowerWatts` and `Staff` (0 or 1 assigned).
+`Kestrel.LiftPolicy` publishes `Staffing`, `OperatorLimit`, `Hired`, `OnDuty` (currently paid),
+`HourlyWage`, `UnpostedWages`, `LoadingDisruption` and `UnpostedCost` (machine costs only). The day's figures
 reset at midnight. The queue overlay (#1861) reads the same view.
 
 The HUD's services line reads them: lifts running, riders an hour against capacity, and the longest
 queue with its wait. The lift panel names the cause in words, including slow loading ("less skilled
-riders missed 18 % of the seats today") and demand above capacity. Condition (#1864) and staff (#1750)
-show as unavailable; there is no revenue line, because passes are sold for the domain, not per lift
-(#1751).
+riders missed 18 % of the seats today") and demand above capacity. Condition (#1864) remains unavailable.
+The lift has no revenue line because passes are sold for the domain (#1751).
 
 ## Save and digest
 
-The lifts are a save-game block (format 1): the policy, then every lift with its demand, accumulators,
+Block format 2 stores the policies, wage remainder and unpaid wages. Operator slots and counts
+are rebuilt from the eligible lift IDs, policy and pinned definitions. Each lift keeps its demand, accumulators,
 queue, line, remainders, today's figures and the last hour's boardings. A save from another format, or
 one this module could not have written (out of order, a line not in arrival order, an accumulator out of
 range, a skill outside the enum, a rise above the length), refuses the whole load with an error. The

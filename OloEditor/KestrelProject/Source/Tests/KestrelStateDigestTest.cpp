@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(21); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751)
+            hasher.WriteU32(22); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -168,6 +168,9 @@ namespace Kestrel::Tests
             hasher.WriteBool(true);
             hasher.WriteU64(1);
             hasher.WriteI64(0);
+            hasher.WriteI64(0);
+            hasher.WriteU32(4'096);
+            hasher.WriteU64(0);
             hasher.WriteI64(0);
             hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.PisteNetwork");
@@ -301,7 +304,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v21@6f4320ce665e75c0:b8e08139a8532d31");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v22@c81eeb8a8b5550ad:0a94200da905d15f");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

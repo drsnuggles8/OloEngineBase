@@ -37,6 +37,7 @@
 #include <array>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,6 +56,7 @@ namespace Kestrel::Tests
         // The worlds start at 00:00 on Monday 6 January 1958: inside the ski
         // season, and late enough for every 1950-65 lift type.
         constexpr i32 kStartYear = 1958;
+        constexpr i64 kHourlyWage = 500; // Economy.olocontent, 5 whole units
 
         constexpr u64 At(u32 hour, u32 minute = 0)
         {
@@ -357,7 +359,7 @@ namespace Kestrel::Tests
     // opened it carries riders.
     TEST_F(KestrelLifts, AYellowLiftTakesNoPublicRiders)
     {
-        StartWorld(*m_Scene);
+        StartWorld(*m_Scene, kStartYear, false);
         const u64 object = AddLift(*m_Scene, 30, "kestrel.lift.t_bar", 0, false);
         ASSERT_EQ(C::QueryAvailability(*m_Scene, object)->Status, C::Lifecycle::Yellow);
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 30, 2'000, 30, 30 });
@@ -367,6 +369,8 @@ namespace Kestrel::Tests
         RunUntil(*m_Scene, At(10));
         const L::Lift& yellow = LiftOf(*m_Scene, 30);
         EXPECT_EQ(yellow.QueueLength(), 0u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 30, "Staff"), 0u);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), 0);
         EXPECT_EQ(yellow.BoardedToday, 0u);
         EXPECT_EQ(Published<u32>(*m_Scene, 30, "State"), static_cast<u32>(L::LiftState::TestRun));
         EXPECT_EQ(Published<u32>(*m_Scene, 30, "Cause"), static_cast<u32>(L::StopCause::TestRun));
@@ -426,28 +430,149 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
-    // The staffing gate: until #1750 no lift runs in the game. The fixture policy
-    // is explicit and test-only; a new world requires staff.
-    TEST_F(KestrelLifts, WithoutTheTestStaffingPolicyNoLiftRuns)
+    TEST_F(KestrelLifts, NewSandboxHiresOperatorsAndPaysOnlyForService)
     {
         StartWorld(*m_Scene, kStartYear, false);
-        ASSERT_NE(L::Find(*m_Scene), nullptr) << "a new world has its lifts record from the first instant";
-        EXPECT_EQ(L::Find(*m_Scene)->Staffing, L::StaffingPolicy::Required) << "never a default";
         AddLift(*m_Scene, 50, "kestrel.lift.rope_tow", 0);
-        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 50, 500, 0, 0 });
-        const Ledger::Money energy = Balance(*m_Scene, Ledger::Account::Energy);
-        RunUntil(*m_Scene, At(10));
-        EXPECT_EQ(LiftOf(*m_Scene, 50).BoardedToday, 0u);
-        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Energy), energy);
-        EXPECT_EQ(Published<u32>(*m_Scene, 50, "State"), static_cast<u32>(L::LiftState::Stopped));
-        EXPECT_EQ(Published<u32>(*m_Scene, 50, "Cause"), static_cast<u32>(L::StopCause::NoOperators));
-        EXPECT_NE(L::Describe(L::StopCause::NoOperators).find("#1750"), std::string_view::npos);
-        EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u32>(L::kPolicyView, "Staffing")[0], static_cast<u32>(L::StaffingPolicy::Required));
+        const auto& views = m_Scene->GetGameState().Views;
+        ASSERT_EQ(L::Find(*m_Scene)->Staffing, L::StaffingPolicy::Required);
+        RunUntil(*m_Scene, At(8, 30));
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), 0);
+        EXPECT_EQ(Published<u32>(*m_Scene, 50, "Staff"), 1u);
+        EXPECT_EQ(views.GetColumn<u32>(L::kPolicyView, "Hired")[0], 1u);
+        EXPECT_EQ(views.GetColumn<u32>(L::kPolicyView, "OnDuty")[0], 1u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 50, "State"), static_cast<u32>(L::LiftState::Running));
+        const auto report = [&]
+        { return Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, { kStartYear, 1 }); };
+        const auto before = report();
+        const auto cash = Balance(*m_Scene, Ledger::Account::Cash);
+        RunUntil(*m_Scene, At(8, 31));
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), kHourlyWage / 60);
+        EXPECT_EQ(L::Find(*m_Scene)->WageRemainder, kHourlyWage * 60 % kHour);
+        RunUntil(*m_Scene, At(9, 30));
+        const auto after = report();
+        EXPECT_EQ(after.Flow(Ledger::Account::Wages), kHourlyWage);
+        const i64 spent = LiftOf(*m_Scene, 50).CostToday + kHourlyWage;
+        EXPECT_EQ(after.OperatingExpenses - before.OperatingExpenses, spent);
+        EXPECT_EQ(before.NetProfit - after.NetProfit, spent);
+        EXPECT_EQ(before.NetCashFlow - after.NetCashFlow, spent);
+        EXPECT_EQ(cash - Balance(*m_Scene, Ledger::Account::Cash), spent);
+        RunUntil(*m_Scene, At(23));
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), 8 * kHourlyWage);
+        EXPECT_EQ(views.GetColumn<u32>(L::kPolicyView, "OnDuty")[0], 0u);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
 
+    TEST_F(KestrelLifts, LimitedPoolFollowsEligibleIdsAndFixtureDoesNotHire)
+    {
+        StartWorld(*m_Scene, kStartYear, false);
+        AddLift(*m_Scene, 52, "kestrel.lift.rope_tow", 0);
+        const auto first = AddLift(*m_Scene, 51, "kestrel.lift.rope_tow", 1);
+        RunUntil(*m_Scene, At(9));
+        const auto automatic = StateDigest::Compute(*m_Scene);
+        const auto limit = [&](u32 value)
+        { Apply(*m_Scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ value }); };
+        ExpectRefused(*m_Scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ L::kMaxLifts + 1 }, "limit");
+        limit(1);
+        EXPECT_NE(StateDigest::Compute(*m_Scene), automatic);
+        EXPECT_EQ(Published<u32>(*m_Scene, 51, "Staff"), 1u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 52, "Staff"), 0u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 52, "Cause"), static_cast<u32>(L::StopCause::NoOperators));
+        std::string reason;
+        EXPECT_FALSE(L::Join(*m_Scene, 52, 1, L::Skill::Expert, &reason));
+        EXPECT_NE(reason.find("limit"), std::string::npos);
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ first, 1, 0 });
+        EXPECT_EQ(Published<u32>(*m_Scene, 51, "Cause"), static_cast<u32>(L::StopCause::TemporaryClosure));
+        EXPECT_EQ(Published<u32>(*m_Scene, 52, "Staff"), 1u);
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ first, 0, 0 });
+        EXPECT_EQ(Published<u32>(*m_Scene, 51, "Staff"), 1u);
+        Apply(*m_Scene, L::kRemoveCommand, L::RemoveLiftCommand{ 51 });
+        EXPECT_EQ(Published<u32>(*m_Scene, 52, "Staff"), 1u);
+        limit(0);
+        const auto wages = Balance(*m_Scene, Ledger::Account::Wages);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 52, 500, 0, 0 });
+        RunUntil(*m_Scene, At(10));
+        EXPECT_EQ(LiftOf(*m_Scene, 52).BoardedToday, 0u);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), wages);
         Apply(*m_Scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
         RunUntil(*m_Scene, At(11));
-        EXPECT_GT(LiftOf(*m_Scene, 50).BoardedToday, 0u);
+        EXPECT_GT(LiftOf(*m_Scene, 52).BoardedToday, 0u);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), wages);
         EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u32>(L::kPolicyView, "Staffing")[0], static_cast<u32>(L::StaffingPolicy::FixtureSatisfied));
+        Apply(*m_Scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 0, 0 });
+        EXPECT_EQ(Published<u32>(*m_Scene, 52, "Cause"), static_cast<u32>(L::StopCause::NoOperators));
+        RunUntil(*m_Scene, At(11, 1));
+        EXPECT_EQ(LiftOf(*m_Scene, 52).OnLine(), 0u);
+        EXPECT_EQ(LiftOf(*m_Scene, 52).QueueLength(), 0u);
+        limit(L::kMaxLifts);
+        EXPECT_EQ(Published<u32>(*m_Scene, 52, "State"), static_cast<u32>(L::LiftState::Running));
+    }
+
+    TEST_F(KestrelLifts, UnpaidShiftStopsMonthCloseAndRetriesOnceAcrossSave)
+    {
+        StartWorld(*m_Scene, kStartYear, false, { .Month = 1, .Day = 31 });
+        AddLift(*m_Scene, 53, "kestrel.lift.rope_tow", 0);
+        RunUntil(*m_Scene, At(8, 30));
+        auto& ledger = *Ledger::Find(*m_Scene);
+        const auto repaired = ledger;
+        constexpr Ledger::LedgerMonth january{ kStartYear, 1 };
+        ASSERT_EQ(Ledger::CloseThrough(ledger, january), Ledger::PostingError::None);
+        RunUntil(*m_Scene, At(8, 31));
+        EXPECT_EQ(L::Find(*m_Scene)->UnpostedWages, kHourlyWage / 60);
+        Apply(*m_Scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ 0 });
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(StateDigest::Compute(*restored), before);
+        for (auto scene : { m_Scene, restored })
+        {
+            EXPECT_EQ(L::StatusOf(*scene, LiftOf(*scene, 53)).Cause, L::StopCause::NoOperators);
+            RunUntil(*scene, At(24));
+            EXPECT_EQ(Clock::Find(*scene)->Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+            EXPECT_EQ(Balance(*scene, Ledger::Account::Wages), 0);
+            *Ledger::Find(*scene) = repaired;
+            RunUntil(*scene, At(25));
+            const auto& books = *Ledger::Find(*scene);
+            EXPECT_EQ(L::Find(*scene)->UnpostedWages, 0);
+            EXPECT_EQ(Ledger::MonthSummary(books, C::kBook, january).Flow(Ledger::Account::Wages), kHourlyWage / 60);
+            EXPECT_EQ(Ledger::MonthSummary(books, C::kBook, { kStartYear, 2 }).Flow(Ledger::Account::Wages), 0);
+            EXPECT_EQ(Ledger::CheckInvariants(books), "");
+        }
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelLifts, PartialShiftAndActiveRidersSurviveUntilTheFinancialYearTurns)
+    {
+        StartWorld(*m_Scene, kStartYear, false, { .Month = 4, .Day = 14 });
+        AddLift(*m_Scene, 54, "kestrel.lift.rope_tow", 0);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 54, 600, 0, 0 });
+        Apply(*m_Scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ 1 });
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_GT(LiftOf(*m_Scene, 54).OnLine(), 0u);
+        ASSERT_GT(L::Find(*m_Scene)->WageRemainder, 0u);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        for (auto scene : { m_Scene, restored })
+        {
+            RunUntil(*scene, At(10, 30));
+            EXPECT_EQ(Balance(*scene, Ledger::Account::Wages), 2 * kHourlyWage);
+            RunUntil(*scene, At(24));
+            const i64 wages = Balance(*scene, Ledger::Account::Wages);
+            EXPECT_GE(wages, 8 * kHourlyWage);
+            EXPECT_EQ(L::StatusOf(*scene, LiftOf(*scene, 54)).Cause, L::StopCause::OutOfSeason);
+            RunUntil(*scene, 17 * kSecondsPerDay + kHour);
+            const auto& ledger = *Ledger::Find(*scene);
+            EXPECT_EQ(Balance(*scene, Ledger::Account::Wages), wages);
+            EXPECT_EQ(Ledger::YearSummary(ledger, C::kBook, kStartYear - 1).Flow(Ledger::Account::Wages), wages);
+            EXPECT_EQ(Ledger::YearSummary(ledger, C::kBook, kStartYear).Flow(Ledger::Account::Wages), 0);
+        }
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
     }
 
     // The operating day: at closing time the queue closes to newcomers, the lift
@@ -859,8 +984,8 @@ namespace Kestrel::Tests
 
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 1u) << "the format version leads the block";
-        for (const u32 other : { 0u, 2u })
+        ASSERT_EQ(savedVersion, 2u) << "the format version leads the block";
+        for (const u32 other : { 1u, 3u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -869,6 +994,25 @@ namespace Kestrel::Tests
             info->SerializeSaveGame(reader, &loaded);
             EXPECT_TRUE(reader.IsError()) << "format " << other << " is refused";
             EXPECT_TRUE(loaded.Operated.IsEmpty()) << "and leaves nothing behind";
+        }
+
+        for (u32 field = 0; field < 4; ++field)
+        {
+            auto broken = lifts;
+            if (field == 0)
+                broken.OperatorLimit = L::kMaxLifts + 1;
+            if (field == 1)
+                broken.WageRemainder = kHour;
+            if (field == 2)
+                broken.UnpostedWages = -1;
+            if (field == 3)
+                broken.UnpostedWages = std::numeric_limits<i64>::max();
+            const auto payload = write(broken);
+            FMemoryReader reader(payload);
+            KestrelLiftsComponent loaded;
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_TRUE(reader.IsError()) << field;
+            EXPECT_TRUE(loaded.Operated.IsEmpty());
         }
 
         // Each of these is written by nothing this module does.
@@ -959,6 +1103,23 @@ namespace Kestrel::Tests
     class KestrelLiftsHud : public KestrelScriptTest
     {
     };
+
+    TEST_F(KestrelLiftsHud, ManagedPolicyChangesCoverageAndReadsPostedWages)
+    {
+        StartWorld(*m_Scene, kStartYear, false);
+        AddLift(*m_Scene, 120, "kestrel.lift.t_bar", 0);
+        RunUntil(*m_Scene, At(9, 30));
+        Entity watcher = m_Scene->CreateEntity("Operator coverage");
+        watcher.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.OperatorCoverageChecks";
+        ScriptEngine::OnCreateEntity(watcher);
+        auto script = ScriptEngine::GetEntityScriptInstance(watcher.GetUUID());
+        ASSERT_TRUE(script);
+        RunFrames(8, 0.0f);
+        EXPECT_EQ(script->GetFieldValue<i32>("Step"), 3);
+        EXPECT_EQ(script->GetFieldValue<i64>("Paid"), kHourlyWage);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Wages), kHourlyWage);
+        EXPECT_EQ(L::Find(*m_Scene)->OperatorLimit, L::kMaxLifts);
+    }
 
     TEST_F(KestrelLiftsHud, TheServicesLineShowsTheLiftsQueueAndWait)
     {

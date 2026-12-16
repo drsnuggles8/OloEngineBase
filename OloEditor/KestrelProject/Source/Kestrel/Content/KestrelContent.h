@@ -37,6 +37,7 @@ namespace Kestrel::Content
     inline constexpr std::string_view kTechNode = "TechNode";
     inline constexpr std::string_view kPassProduct = "PassProduct";
     inline constexpr std::string_view kLoanProduct = "LoanProduct";
+    inline constexpr i64 kMaxOperatorWage = 1'000'000; // minor units per hour
     inline constexpr std::string_view kEconomyModel = "EconomyModel";
     inline constexpr std::string_view kClimateMonth = "ClimateMonth";
     inline constexpr std::string_view kClimateStation = "ClimateStation";

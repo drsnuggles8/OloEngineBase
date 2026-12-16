@@ -217,7 +217,8 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kEconomyModel);
-            schema.Version = 1;
+            schema.Version = 2;
+            schema.Fields.Add(F::Integer("OperatorHourlyWage").Range(i64{ 1 }, kMaxOperatorWage / Ledger::kMinorUnitsPerWhole).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole));
             schema.IdPrefix = "kestrel.economy.";
             schema.Fields.Add(F::String("Name").Presentation());
             schema.Fields.Add(F::Integer("BaseDailyCandidates").Range(i64{ 0 }, i64{ 1'000'000 }));
