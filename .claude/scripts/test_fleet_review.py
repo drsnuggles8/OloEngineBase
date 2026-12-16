@@ -319,7 +319,7 @@ class CodeRabbitPr1900Test(unittest.TestCase):
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
                   mock.patch.object(fleet, "worktree_for", lambda base, slug: ws.Worktree(path=GROOM_PATH, head="h", branch=f"feature/{GROOM}")),
                   mock.patch.object(fleet, "sessions", lambda: [row]), mock.patch.object(fleet, "claude_exe", lambda: "claude"),
-                  mock.patch.object(fleet.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1, "", "no")),
+                  mock.patch.object(fleet, "claude_command", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1, "", "no")),
                   mock.patch.object(fleet.time, "sleep", lambda s: None), mock.patch.object(fleet.time, "monotonic", lambda: next(clock)),
                   mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
                 code = fleet.resume_one("C:/repos/Base", GROOM, mock.Mock(prompt=None, prompt_file=None, dry_run=False, session=None))
@@ -378,7 +378,7 @@ class CodeRabbitFollowUpTest(unittest.TestCase):
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
                   mock.patch.object(fleet, "worktree_for", lambda base, slug: ws.Worktree(path=GROOM_PATH, head="h", branch=f"feature/{GROOM}")),
                   mock.patch.object(fleet, "sessions", lambda: next(listings, [])), mock.patch.object(fleet, "claude_exe", lambda: "claude"),
-                  mock.patch.object(fleet.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1, "", "no")),
+                  mock.patch.object(fleet, "claude_command", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1, "", "no")),
                   mock.patch.object(fleet.time, "sleep", lambda s: None),
                   mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
                 code = fleet.resume_one("C:/repos/Base", GROOM, mock.Mock(prompt=None, prompt_file=None, dry_run=False, session=None))
@@ -489,7 +489,7 @@ class SessionProvenanceEndToEndTest(unittest.TestCase):
             err = io.StringIO()
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "sessions", lambda: [row]),
                   mock.patch.object(fleet.ws, "list_worktrees", lambda base: trees), mock.patch.object(fleet, "claude_exe", lambda: "claude"),
-                  mock.patch.object(fleet.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "denied")),
+                  mock.patch.object(fleet, "claude_command", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "denied")),
                   mock.patch.object(fleet, "git_last_commit", lambda path: "abc subject"),
                   mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err)):
                 code = fleet.cmd_pause(mock.Mock(all=False, slug=GROOM, reason="usage", kind="usage", handoff_file=None), "B", "o/r")

@@ -190,9 +190,9 @@ repository, so a worktree session reads and writes the base repo's store (verifi
 
 ## 5. Hand over to a fresh session in the worktree (once per task)
 
-A worker runs its own Claude process and does not inherit this conversation, so the handover is
-a file. The worker's contract is `docs/process/task-loop.md`: it runs to a green, self-reviewed,
-thread-clean PR and stops there. Merging and closing stay the user's.
+Write one handover for the [staged loop](../../../docs/process/task-loop.md#the-stages).
+Each session stops at its own goal. The watcher starts the next session. Merging and closing
+stay with the user.
 
 **5a. Write `HANDOVER.md` at the worktree root** (git-ignored) for a reader who knows nothing about
 this conversation:
@@ -201,9 +201,10 @@ this conversation:
   the leverage tier for non-issue work), the phase and why it was picked, including any departure
   from the development policy's allocation.
 - **Branch / worktree**: `feature/<slug>` at `<path>`, based on `origin/master` @ `<sha>`.
-- **Recommended model + effort**: per [model-rubric.md](model-rubric.md), as a bold
-  `**<Model> <version>, effort <level>**` line (`**Opus 5.5, effort high**`), then one line of why.
-  `fleet.py launch` reads the model and effort from that exact form and refuses to guess without it.
+- **Recommended model + effort**. Put A's choice alone on the first line under
+  `## Recommended model + effort`, followed by the reason. Use [the rubric](model-rubric.md)
+  and the spelling the launcher reads, for example `**Opus 5.5, effort high**` for Claude,
+  `Astra 6.3, effort high` for Codex or `Gemini 4 Neon, high` for Antigravity.
 - **Start condition** (only when there is one): which PRs must merge first, in prose. Also record
   it in §5b's hold.
 - **Registry snapshot**: the off-limits list from §2. For N > 1, also every sibling task launched in
@@ -235,15 +236,34 @@ this conversation:
   edit` form. Leave the section out of every other task, and do not open the design documents for one.
 - **State**: what is already done and verified (usually nothing).
 - **Next steps**: the concrete first actions.
-- **The loop**: "Follow `docs/process/task-loop.md`, Phase 0 through Phase 7." Add only what this
-  task overrides or extends ("visual evidence from four angles", "tick each acceptance checkbox
-  with evidence; the PR's `Closes #N` shuts it on merge").
+- **The loop**. Include this section with the literal heading so the orchestrator selects
+  staged launch. Fill in A's model and any task-specific obligations.
+
+  ```markdown
+  ## The loop
+  Follow docs/process/task-loop.md in short stages. No stage waits for CI or CodeRabbit.
+  - A — <provider, model and effort above>. Read HANDOVER.md, implement, verify and commit
+    locally. Write STATE.md with the head, evidence, bugs, holds and next stage.
+  - B — another provider than A. Prefer Codex for Claude work and Claude otherwise,
+    falling back to the remaining available provider under quota. Review the specified
+    commit read-only. Return findings for fleet to publish as FINDINGS.md.
+  - C — A's model and effort in a fresh session. Check STATE.md and FINDINGS.md against
+    HEAD, fix or explain each finding, verify and open the PR with all evidence.
+  - D — STATE.md's provider, else the last manual A/C/D provider pin, falling back to A.
+    Reuse A's model when on A's provider. Read STATE.md and handle one event. Update the PR
+    if one exists. Use the event's return stage when it names one, otherwise D until the
+    closing gate passes. Commit a pre-PR GPU round locally and return to B or C as directed.
+  - C and D — before pushing once, review the session's fix diff against REVIEW.md and
+    the PR's finding categories, then obtain a read-only review by another model family.
+    Fix valid findings, rerun affected tests and record the result in STATE.md and
+    fleet.py ledger <slug> --fix-review. Write the goal's handoff ID with terminal status.
+  ```
 - **Guardrails**: one line: "`CLAUDE.md` → *Committing and publishing* applies; on this `feature/*`
   branch commit, `git push -u origin feature/<slug>` and opening the PR are pre-authorized." Do not
   restate the rules: `CLAUDE.md` loads in every session and `olo-command-guards` enforces them.
   **A worker that runs in Codex or another non-Claude agent** gets the same line, extended to name
   `AGENTS.md`: "`CLAUDE.md` → *Committing and publishing* applies, with the manual duties in
-  `AGENTS.md`; …". Add one line near the top: "This task runs in Codex: run task-loop Phase 0's
+  `AGENTS.md`; …". For Codex stages add "In Codex, run task-loop Phase 0's
   probe as `AGENTS.md` → *Hooks and mods* says; the Codex hook adapter must refuse it." Before
   launching a Codex worker, check that the adapter is installed:
   `node .claude/mods/codex/install.mts --check` from the base checkout. If it is not, the worker
@@ -252,25 +272,33 @@ this conversation:
   *Running in Codex* section that also says: build and run only this worktree's own binaries, never a sibling
   worktree's (`AGENTS.md` → *Hooks and mods* → **Own binaries only**); and never post
   `@coderabbitai review`, because the orchestrator schedules the hourly review slots.
+  Antigravity skips the probe and performs the manual duties in `AGENTS.md`.
 
 **5b. Launch the worker in the background**, unless it has a start condition:
 
-    python "$BASE/.claude/scripts/fleet.py" launch <slug>                    # no start condition
+    python "$BASE/.claude/scripts/fleet.py" launch <slug> --stage A         # no start condition
     python "$BASE/.claude/scripts/fleet.py" hold <slug> --after-pr <N> [<N> ...]   # start condition
 
-`launch` starts `claude --bg -n <slug>` in the worktree, with the HANDOVER's model and effort, auto
+`launch --stage A` reads the provider from the model line. For Claude it starts
+`claude --bg -n <slug>` in the worktree, with the HANDOVER's model and effort, auto
 mode and the §5c goal. It copies the base repo's MCP approval into the worktree's git-ignored
 `.claude/settings.local.json`; without it, the "New MCP server found" dialog blocks a fresh
 background session. It then reports the session's state. **Exit 2 means `blocked`**: give the user
 the `claude attach <id>` line it printed. A held worktree is launched by `/orchestrate` once its PRs
-merge, or by hand with `launch`. The user watches a worker with `claude attach <slug>`, or
+merge, or by hand with `launch <slug> --stage A`. The user watches a Claude worker with `claude attach <slug>`, or
 `claude agents` for all of them.
 
 **Only when the user asks to drive a task by hand**, open a window instead:
 `code-insiders -n <path>` (fall back to `code -n`), and give them §5c's manual steps.
 
-**5c. Kickoff.** `fleet.py launch` passes this goal itself, read from the line below: it is the
-single source, so edit it only here. For a window the user drives, the user runs `/model <model>`,
+**5c. Kickoff.** `fleet.py launch <slug> --stage X` reads the matching A, B, C or D goal
+from [stage-goals.md](../../../docs/process/stage-goals.md). Edit the four goals there.
+The launcher supplies the slug, the reviewed commit for B/C, the event for D and the terminal
+handoff ID for A/C/D. Use `--dry-run` to inspect the rendered goal. The watcher handles
+follow-up launches. A manual D needs `--event "<one round>"`.
+
+**Whole-loop compatibility only.** A launch without `--stage` still reads the single legacy
+goal below. For a window the user drives, the user runs `/model <model>`,
 `/effort <level>` and `/rename <slug>` (so `--resume` finds the session by name after a reboot),
 checks the session is in auto mode, then pastes it. The worker runs unattended for hours (CI alone
 is ~1.5–2 h), and `/goal` keeps it going: a separate evaluator checks the condition after every
