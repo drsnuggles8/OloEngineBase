@@ -81,11 +81,12 @@ test('a later session sees the background test failure even after the notificati
   mock.clock(on, { now: 1 })
   const store = world(on, () => '')
   let present = true
+  let output = FAILED_TESTS.split('[  FAILED  ]')[0]
   on('fs.stat', () => {
     if (!present) throw new Error('gone')
-    return { value: { kind: 'file', size: FAILED_TESTS.length, mtimeMs: 0, isLink: false } }
+    return { value: { kind: 'file', size: output.length, mtimeMs: 0, isLink: false } }
   })
-  on('fs.read', () => ({ value: FAILED_TESTS }))
+  on('fs.read', () => ({ value: output }))
   const text = 'Command running in background with ID: b1. Output is being written to: C:/T/b1.output'
   on('tool.call', () => ({ result: { stdout: text, stderr: '', interrupted: false }, text }))
   await $.tool.call({ tool: 'Bash', command: 'OloEngine-Tests.exe --gtest_filter=Water.*' })
@@ -103,6 +104,9 @@ test('a later session sees the background test failure even after the notificati
   await notify('unreadable', '', 'Background command "tests" completed (exit code 0)')
   expect(run().logPath).toBe('C:/T/b1.output')
   present = true
+  await notify('running', '', 'Background command "tests" completed (exit code 0)')
+  expect(run().logPath).toBe('C:/T/b1.output')
+  output = FAILED_TESTS
   await notify('b', '<task-notification><summary>Agent finished</summary><output-file>a.output</output-file></task-notification>',
     'Background command "tests" completed (exit code 0)')
   expect(run().logPath).toBeNull()

@@ -451,7 +451,8 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
             f"`--wait`, so its grant starts the next round; if it exits 4 (a timing run that no longer fits before "
             f"08:00), add `--not-before 23:00`; if it exits 1, read its message: the slug still holds this grant, then "
             f"{release} and queue it again; it holds under another grant or is reserved between runs, then "
-            f"queue nothing, that grant or chain has its own round. Any `--grant` command that exits 1 because "
+            f"queue nothing, that grant or chain has its own round. If there is no matching release, stop requeuing "
+            f"and report that in STATE.md. Any `--grant` command that exits 1 because "
             f"the claim is reserved between runs ends this round's GPU part as (c) does: no cell, nothing queued. Every `gpu "
             f"extend` and `gpu release` of this round carries `--grant {g}`, so it never touches a replacement "
             f"grant of the same slug. A claim this round still holds under its own grant, not reserved, and cannot use is released "
@@ -619,10 +620,11 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
                                                  "it again (`fleet.py gpu claim`), or write `holds: none` with the reason")
         checks = pr.get("checks") or {}
         cancelled, runs = cancelled_checks(pr)
-        if cancelled and not checks.get("pending") and set(checks.get("failed") or []) <= set(cancelled):
-            # Every red check was cancelled; a real failure beside them already had its event.
+        if cancelled and not checks.get("pending"):
+            # Any real failure beside the cancellations already had its event.
+            qualifier = ", none failed" if set(checks.get("failed") or []) <= set(cancelled) else ""
             rerun = "; ".join(f"`gh run rerun --failed {r}`" for r in runs) or "`gh run rerun --failed <run>`"
-            return Decision(slug, "report", text=f"checks cancelled at {(pr.get('head') or '')[:12]}, none failed: {', '.join(cancelled)}. "
+            return Decision(slug, "report", text=f"checks cancelled at {(pr.get('head') or '')[:12]}{qualifier}: {', '.join(cancelled)}. "
                                                  f"No session is launched for a cancel: re-run them ({rerun}) "
                                                  "once whoever cancelled them is done, or push")
         return Decision(slug, "wait", text="no new event" + (f"; GPU claim {gpu_pending}" if gpu and gpu_pending else ""))

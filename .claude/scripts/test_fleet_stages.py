@@ -406,7 +406,8 @@ class DispatchTest(unittest.TestCase):
     def test_a_real_failure_beside_a_cancel_is_keyed_on_the_failure(self):
         mixed = pr(checks={"failed": ["UBSan", "Steam"], "pending": []},
                    rollup=[{"name": "UBSan", "conclusion": "FAILURE", "startedAt": "2026-12-15T08:00:00Z"},
-                           {"name": "Steam", "conclusion": "CANCELLED", "startedAt": "2026-12-15T09:00:00Z"}])
+                           {"name": "Steam", "conclusion": "CANCELLED", "startedAt": "2026-12-15T09:00:00Z",
+                            "detailsUrl": "https://github.com/o/r/actions/runs/42/job/7"}])
         d = decide(self.c_done, pr=mixed)
         self.assertEqual((d.action, d.events), ("launch", [st.ci_key("0123456789ab", ["UBSan@2026-12-15T08:00:00Z"])]))
         self.assertIn("these failed: UBSan (cancelled, not failed: Steam)", d.text)
@@ -423,7 +424,10 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(decide(self.c_done, pr=stale, handled={st.ci_key("0123456789ab", ["build@2026-12-15T08:00:00Z"])}).action, "wait")
         # Once the failure's event is handled, the cancel beside it is not reported as "none failed".
         d = decide(self.c_done, pr=mixed, handled={st.ci_key("0123456789ab", ["UBSan@2026-12-15T08:00:00Z"])})
-        self.assertEqual(d.action, "wait")
+        self.assertEqual(d.action, "report")
+        self.assertIn("Steam", d.text)
+        self.assertIn("gh run rerun --failed 42", d.text)
+        self.assertNotIn("none failed", d.text)
         # A failed name the rollup cannot place still counts as failed.
         unplaced = pr(checks={"failed": ["Windows"], "pending": []}, rollup=[])
         self.assertEqual(decide(self.c_done, pr=unplaced).action, "launch")
@@ -928,10 +932,41 @@ class RunLifecycleTest(unittest.TestCase):
             code, *_ = fleet.start_claude_bg([sys.executable, "-c", "print('no session id')"], str(self.root), pending)
             self.assertEqual(code, 1)
             self.assertTrue(pending.exists())
-            with mock.patch.object(fleet.subprocess.Popen, "communicate", side_effect=OSError("lost stdout")):
-                with self.assertRaises(OSError):
-                    fleet.start_claude_bg([sys.executable, "-c", "pass"], str(self.root), pending)
+            with mock.patch.object(fleet, "CLAUDE_COMMAND_SECONDS", 0.1):
+                code, *_ = fleet.start_claude_bg([sys.executable, "-c", "import time; time.sleep(20)"], str(self.root), pending)
+                self.assertEqual(code, 1)
             self.assertTrue(pending.exists())
+
+    def test_launcher_cleanup_has_its_own_deadline_and_keeps_the_marker(self):
+        import subprocess
+        from unittest import mock
+        pending = self.root / "pending"
+        pending.touch()
+        with mock.patch.object(fleet.subprocess, "Popen") as start:
+            child = start.return_value
+            child.wait.side_effect = subprocess.TimeoutExpired("claude", 1)
+            with self.assertRaisesRegex(RuntimeError, "cleanup failed"):
+                fleet.claude_command(["claude", "--bg"], timeout=1, pending=pending)
+            child.kill.assert_called_once()
+            self.assertEqual(child.wait.call_args_list, [mock.call(timeout=1), mock.call(timeout=5)])
+            self.assertTrue(pending.exists())
+
+    def test_failed_session_discovery_cannot_finalize_a_predecessor(self):
+        import subprocess
+        from unittest import mock
+        with (mock.patch.object(fleet, "fleet_dir", return_value=self.root),
+              mock.patch.object(fleet, "gather_view", return_value={}),
+              mock.patch.object(fleet, "claude_exe", return_value="claude"),
+              mock.patch.object(fleet, "claude_command") as command,
+              mock.patch.object(fleet, "finalize_runs") as finalize):
+            for code, output in [(1, "[]"), (0, "null"), (0, ""), (0, "[{}]")]:
+                command.return_value = subprocess.CompletedProcess([], code, output, "")
+                with self.assertRaisesRegex(RuntimeError, "cannot list Claude sessions"):
+                    fleet.dispatch("base", "o/r", True, None)
+                self.assertGreater(command.call_args.kwargs["timeout"], 0)
+            finalize.assert_not_called()
+            command.return_value = subprocess.CompletedProcess([], 0, "[]", "")
+            self.assertEqual(fleet.sessions(), [])
 
     def test_provider_edit_cannot_complete_an_idle_or_interrupted_round(self):
         import io
@@ -1025,7 +1060,7 @@ class RunLifecycleTest(unittest.TestCase):
         self.assertEqual(status.handoff, "done")
         path.write_bytes(header + b"\xff\nmore notes")
         with (mock.patch.object(fleet.time, "sleep"),
-              mock.patch.object(fleet.subprocess, "run", side_effect=AssertionError("unexpected stop"))):
+              mock.patch.object(fleet, "claude_command", side_effect=AssertionError("unexpected stop"))):
             self.assertTrue(fleet.run_status(self.run, idle, str(self.root)).alive)
             self.assertIn("unreadable", fleet.stop_finished_session("s", self.run, status, str(self.root))[0])
         path.write_bytes(header + b"repaired")
@@ -1132,7 +1167,7 @@ class RunLifecycleTest(unittest.TestCase):
                                              ("done", "done", "changed"), ("done", None, "unreadable")):
             path.write_text(f"stage: D\nstatus: {initial}\nhead: b\n", encoding="utf-8")
             ledger = {"stages": {"s": [dict(self.run)]}}
-            with mock.patch.object(fleet.subprocess, "run", side_effect=AssertionError("unexpected stop")):
+            with mock.patch.object(fleet, "claude_command", side_effect=AssertionError("unexpected stop")):
                 _, cleanup = fleet.finalize_runs(ledger, idle, [], {"s": str(self.root)})
                 self.assertTrue(ledger["stages"]["s"][0]["ended"])
                 if replacement:
@@ -1159,7 +1194,7 @@ class RunLifecycleTest(unittest.TestCase):
             self.assertIn("missing CLI", fleet.stop_finished_session("s", self.run, status, str(self.root))[0])
         for err in (subprocess.TimeoutExpired("claude", 60), FileNotFoundError("claude"), None):
             with (mock.patch.object(fleet, "claude_exe", return_value="claude"),
-                  mock.patch.object(fleet.subprocess, "run", side_effect=err,
+                  mock.patch.object(fleet, "claude_command", side_effect=err,
                                     return_value=subprocess.CompletedProcess([], 1, "", "x")) as run):
                 lines = fleet.stop_finished_session("s", self.run, status, str(self.root))
             self.assertIn("not stopped", lines[0])
@@ -1211,7 +1246,7 @@ class DispatchPassTest(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, "", "")
 
             with (mock.patch.object(fleet, "claude_exe", return_value="claude"),
-                  mock.patch.object(fleet.subprocess, "run", stop)):
+                  mock.patch.object(fleet, "claude_command", stop)):
                 _, log = self.run_pass(fdir, True, [{"id": "abc12345", "status": "idle"}], {"x": {"path": tmp}})
             self.assertTrue(any("stopped x:" in line and "abc12345" in line for line in log), log)
 
@@ -2100,7 +2135,8 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
                 self.assertIn("refused: provider", err.getvalue())
                 self.assertEqual(fleet.state_stamp(tmp), before)
-                for edit in ("stage=E", "status=oops", "next=E", "head=", "pr=", "next="):
+                for edit in ("stage=E", "status=oops", "next=E", "head=", "pr=", "next=", "stats=blocked",
+                             "provider", "=value", "handoff", "holds=none\nstats=blocked"):
                     args.set = [edit]
                     self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1, edit)
                     self.assertEqual(fleet.state_stamp(tmp), before)
@@ -2298,6 +2334,7 @@ class DisposableTest(unittest.TestCase):
             git = lambda *a: ws.run(["git", "-C", tmp, *a])  # noqa: E731
             git("init", "-q")
             git("config", "status.renames", "true")
+            git("config", "commit.gpgSign", "false")
             git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "i")
             Path(tmp, "notes.md").write_text("n\n", encoding="utf-8")
             git("add", "notes.md")

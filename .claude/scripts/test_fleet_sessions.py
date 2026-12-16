@@ -197,6 +197,59 @@ class ResumeRunTest(unittest.TestCase):
     """The orchestrator's case of 2026-11-30: resuming abad362d came back as 46c67165 with full
     history. The ledger must then record the new full id, not keep the old short one."""
 
+    def test_resume_checks_pending_and_pid_owners_even_with_a_resumable_conversation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            uuid = "abad362d-042f-4b3c-a278-424f98a96584"
+            args = mock.Mock(prompt=None, prompt_file=None, dry_run=True, session=uuid)
+            row = {"id": uuid[:8], "sessionId": uuid, "kind": "background", "cwd": tmp, "status": "busy"}
+            stage = {"provider": "codex", "stage": "A", "pid": 42, "pid_start": "start"}
+            fleet.save_ledger(fdir, {**LEDGER, "stages": {GROOM: [stage]}})
+            pending = fleet.pending_launch(fdir, GROOM)
+            pending.parent.mkdir()
+            with (mock.patch.object(fleet, "fleet_dir", return_value=fdir),
+                  mock.patch.object(fleet, "worktree_for", return_value=mock.Mock(path=tmp)),
+                  mock.patch.object(fleet, "sessions", return_value=[]) as listing,
+                  mock.patch.object(fleet, "process_alive", return_value=True) as alive,
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+                self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
+                alive.assert_called_with(42, "start")
+                listing.return_value = [row]
+                self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
+                alive.return_value = False
+                pending.touch()
+                self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
+                pending.unlink()
+                self.assertEqual(fleet.resume_one("base", GROOM, args), 0)
+                listing.return_value = [row, {**row, "sessionId": "other", "id": "other"}]
+                self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
+                listing.return_value = [{**row, "sessionId": None}]
+                self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
+                listing.return_value = [{**row, "id": "other"}]
+                self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
+
+    def test_exact_stage_resume_confirms_stop_and_preserves_a_timed_out_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            uuid = "abad362d-042f-4b3c-a278-424f98a96584"
+            args = mock.Mock(prompt=None, prompt_file=None, dry_run=False, session=uuid)
+            row = {"id": uuid[:8], "sessionId": uuid, "kind": "background", "cwd": tmp, "status": "busy"}
+            stage = {"provider": "claude", "stage": "D", "background": True, "session_id": uuid[:8], "session_uuid": uuid}
+            fleet.save_ledger(fdir, {**LEDGER, "stages": {GROOM: [stage]}, "holds": {GROOM: {"note": "paused"}}})
+            with (mock.patch.object(fleet, "fleet_dir", return_value=fdir),
+                  mock.patch.object(fleet, "worktree_for", return_value=mock.Mock(path=tmp)),
+                  mock.patch.object(fleet, "sessions", side_effect=[[row], []]) as listing,
+                  mock.patch.object(fleet, "claude_exe", return_value="claude"),
+                  mock.patch.object(fleet, "claude_command", side_effect=[subprocess.CompletedProcess([], 0, "", ""),
+                                                                         RuntimeError("timeout")]) as cli,
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+                self.assertEqual(fleet.resume_one("base", GROOM, args), 1)
+            self.assertEqual(listing.call_count, 2)
+            self.assertEqual([c.args[0][1] for c in cli.call_args_list], ["stop", "--bg"])
+            self.assertTrue(all(c.kwargs["timeout"] > 0 for c in cli.call_args_list))
+            self.assertTrue(fleet.pending_launch(fdir, GROOM).exists())
+            self.assertIn(GROOM, fleet.load_ledger(fdir)["holds"])
+
     def test_new_id_is_recorded_and_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
@@ -219,10 +272,11 @@ class ResumeRunTest(unittest.TestCase):
                   mock.patch.object(fleet, "worktree_for", lambda base, slug: ws.Worktree(path=GROOM_PATH, head="h", branch=f"feature/{GROOM}")),
                   mock.patch.object(fleet, "sessions", lambda: next(listings, [new_row])),
                   mock.patch.object(fleet, "claude_exe", lambda: "claude"),
-                  mock.patch.object(fleet.subprocess, "run", fake_run), mock.patch.object(fleet.time, "sleep", lambda s: None),
+                  mock.patch.object(fleet, "claude_command", fake_run), mock.patch.object(fleet.time, "sleep", lambda s: None),
                   mock.patch("sys.stdout", out)):
                 code = fleet.resume_one("C:/repos/Base", GROOM, args)
             self.assertEqual(code, fleet.RESUMED_AS_NEW_ID)
+            self.assertFalse(fleet.pending_launch(fdir, GROOM).exists())
             self.assertEqual(calls[0][:4], ["claude", "--bg", "--resume", "abad362d-042f-4b3c-a278-424f98a96584"])
             self.assertIn("--model", calls[0])
             saved = json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))
@@ -261,7 +315,7 @@ class PauseTest(unittest.TestCase):
                              kind="usage", handoff_file=None)
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "sessions", lambda: AGENTS),
                   mock.patch.object(fleet.ws, "list_worktrees", lambda base: self.trees()),
-                  mock.patch.object(fleet, "claude_exe", lambda: "claude"), mock.patch.object(fleet.subprocess, "run", fake_run),
+                  mock.patch.object(fleet, "claude_exe", lambda: "claude"), mock.patch.object(fleet, "claude_command", fake_run),
                   mock.patch.object(fleet, "git_last_commit", lambda path: "abc123 last subject"),
                   mock.patch("sys.stdout", io.StringIO())):
                 self.assertEqual(fleet.cmd_pause(args, "C:/repos/Base", "o/r"), 0)

@@ -236,6 +236,9 @@ async function freezeRunsOn($: EngineInterface, path: string, reason: 'completio
         return run
       }
       const outcome = log === undefined ? undefined : outcomeOf(run.kind, log)
+      if (reason === 'completion' && outcome?.state === 'running') {
+        return run
+      }
       if (outcome === undefined || outcome.state === 'unknown') {
         return reason === 'completion' ? run : { ...run, logPath: null }
       }

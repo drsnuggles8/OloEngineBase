@@ -668,6 +668,25 @@ class GrantScopedCommandsTest(unittest.TestCase):
         self.assertEqual(fleet.gpu_claim(free, "x", "correctness", 30, at(12, 30), after_grant=grant)[0], fleet.GPU_GRANTED)
         self.assertNotEqual(fleet.grant_of(free["holder"]), grant)
 
+    def test_a_scoped_release_can_only_requeue_until_the_next_claim_of_that_slug(self):
+        import tempfile
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "x", "timing", 30, at(23))
+        old = fleet.grant_of(gpu["holder"])
+        fleet.gpu_release(gpu, "x", at(23, 1), grant=old)
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet.save_ledger(Path(tmp), {"gpu": gpu})
+            gpu = fleet.load_ledger(Path(tmp)).get("gpu", fleet.empty_gpu())
+        self.assertEqual(fleet.gpu_claim(gpu, "x", "timing", 30, at(23, 2), after_grant=old)[0], fleet.GPU_GRANTED)
+        new = fleet.grant_of(gpu["holder"])
+        fleet.gpu_release(gpu, "x", at(23, 3), grant=new)
+        before = json.dumps(gpu, sort_keys=True)
+        self.assertEqual(fleet.gpu_claim(gpu, "x", "timing", 30, at(23, 4), after_grant=old)[0], fleet.GPU_NO_CLAIM)
+        self.assertEqual(json.dumps(gpu, sort_keys=True), before)
+        fleet.gpu_claim(gpu, "x", "timing", 30, at(23, 5), not_before_at=at(23, 20))
+        fleet.gpu_release(gpu, "x", at(23, 6))
+        self.assertEqual(fleet.gpu_claim(gpu, "x", "timing", 30, at(23, 7), after_grant=new)[0], fleet.GPU_NO_CLAIM)
+
     def test_a_requeue_leaves_a_claim_someone_else_queued(self):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "x", "correctness", 30, at(12))

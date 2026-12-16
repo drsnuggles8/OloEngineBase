@@ -107,6 +107,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
@@ -121,6 +122,7 @@ import fleet_stages as st  # noqa: E402  (the staged task loop, #2048)
 
 START_WORK_SKILL = Path(".claude/skills/start-work/SKILL.md")
 LAUNCH_SETTLE_SECONDS = 60
+CLAUDE_COMMAND_SECONDS = 60
 STATUS_JSON_VERSION = 1  # bump when a `status --json` key changes meaning; the olo-fleet mod checks it
 QUIET_TICKS = 3  # idle with an unchanged worktree for this many ticks in a row = "quiet" (stuck?)
 SUCCESS_CONCLUSIONS = {"SUCCESS"}
@@ -770,7 +772,7 @@ def ledger_lock(fdir: Path, timeout: float = 30.0):
 
 
 def save_ledger(fdir: Path, ledger: dict) -> None:
-    """Write the ledger, dropping a GPU state with no holder and no queue: a free box leaves no key."""
+    """Write the ledger, dropping GPU state only when no claim, window or scoped release remains."""
     if "gpu" in ledger and is_empty(ledger["gpu"]):
         ledger.pop("gpu")
     save(fdir / "ledger.json", ledger)
@@ -838,10 +840,49 @@ def claude_exe() -> str:
     return exe
 
 
+def claude_command(cmd: list[str], *, timeout: float, cwd: str | None = None,
+                   pending: Path | None = None) -> subprocess.CompletedProcess:
+    """Bound the CLI calls made under dispatch.lock. A background worker may inherit the
+    launcher's handles, so don't wait for EOF on pipes, even during timeout cleanup."""
+    action = cmd[1] if len(cmd) > 1 else "launch"
+    child = None
+    try:
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            child = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=err)
+            try:
+                code = child.wait(timeout=timeout)
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                # Popen.__exit__ would wait without a deadline. Kill only the CLI, not a
+                # worker it may already have started. Keep its marker for reconciliation.
+                try:
+                    child.kill()
+                    child.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired) as cleanup:
+                    raise RuntimeError(f"claude {action} failed and cleanup failed for PID {child.pid}") from cleanup
+                raise RuntimeError(f"claude {action} failed ({type(exc).__name__}, limit {timeout}s)") from exc
+            out.seek(0)
+            err.seek(0)
+            return subprocess.CompletedProcess(cmd, code, out.read().decode("utf-8", "replace"),
+                                               err.read().decode("utf-8", "replace"))
+    except OSError as exc:
+        if child is None and pending is not None:
+            pending.unlink(missing_ok=True)
+        raise RuntimeError(f"cannot run claude {action}: {exc}") from exc
+
+
 def sessions() -> list[dict]:
     """Every live session on this machine, interactive and background (`claude agents --json`)."""
-    data = run_json([claude_exe(), "agents", "--json"])
-    return data if isinstance(data, list) else []
+    result = claude_command([claude_exe(), "agents", "--json"], timeout=15)
+    if result.returncode:
+        raise RuntimeError(f"cannot list Claude sessions (exit {result.returncode}): {result.stderr.strip()[:200]}")
+    try:
+        data = json.loads(result.stdout)
+    except ValueError as exc:
+        raise RuntimeError("cannot list Claude sessions: invalid JSON") from exc
+    if not isinstance(data, list) or not all(isinstance(s, dict) and s.get("cwd") and
+                                             (s.get("id") or s.get("sessionId")) for s in data):
+        raise RuntimeError("cannot list Claude sessions: incomplete session listing")
+    return data
 
 
 def builds_running(cdir: Path) -> int:
@@ -1617,18 +1658,14 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
 def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str | None, str | None, str]:
     """Clear the marker only on process creation failure. After Popen succeeds a worker may exist."""
     try:
-        child = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 text=True, encoding="utf-8", errors="replace")
-    except OSError as err:
-        pending.unlink(missing_ok=True)
+        result = claude_command(cmd, cwd=cwd, pending=pending, timeout=CLAUDE_COMMAND_SECONDS)
+    except RuntimeError as err:
         print(f"launch failed: {err}", file=sys.stderr)
         return 1, None, None, "?"
-    with child:
-        stdout, stderr = child.communicate()
-    print(stdout.strip())
-    session_id = parse_launch_id(stdout)
-    if child.returncode != 0 or not session_id:
-        print(f"launch failed (exit {child.returncode}): {stderr.strip()}", file=sys.stderr)
+    print(result.stdout.strip())
+    session_id = parse_launch_id(result.stdout)
+    if result.returncode != 0 or not session_id:
+        print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
         return 1, None, None, "?"
     state, uuid = "?", None
     deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
@@ -1652,7 +1689,6 @@ def report_bg_state(session_id: str, uuid: str | None, state: str) -> int:
 
 
 CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
-RESUME_SETTLE_SECONDS = 60
 RESUMED_AS_NEW_ID = 5
 FULL_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")  # `resume` exit code: it runs, but under another id (the ledger now has it)
 
@@ -1753,8 +1789,7 @@ def pause_locked(args, base: str) -> int:
                 record_session(ledger.setdefault("launches", {}).setdefault(slug, {}), uuid)
             save_ledger(fdir, ledger)
         try:
-            result = subprocess.run([claude_exe(), "stop", session.get("id") or uuid], capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", timeout=60)
+            result = claude_command([claude_exe(), "stop", session.get("id") or uuid], timeout=CLAUDE_COMMAND_SECONDS)
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as err:
             failed += 1
             print(f"{slug}: held, but cannot stop session: {err}", file=sys.stderr)
@@ -1777,15 +1812,17 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
     copy), and the model and effort to pass. Raises ValueError when it cannot be done safely."""
     launch = ledger.get("launches", {}).get(slug) or {}
     paused = (ledger.get("holds", {}).get(slug) or {}).get("paused") or {}
-    here = [s for s in live if norm(s.get("cwd", "")) == norm(worktree)]
+    here = [s for s in live if norm(s.get("cwd", "")) == norm(worktree) and session_status(s) not in TERMINAL_SESSIONS]
     interactive = [s for s in here if s.get("kind") != "background"]
     if interactive:
         raise ValueError(f"an interactive session runs in {worktree} ('{interactive[0].get('name')}'): the user's window")
+    if len(here) > 1 or (here and not FULL_UUID.fullmatch(here[0].get("sessionId") or "")):
+        raise ValueError(f"cannot identify a single background conversation in {worktree}")
     running = here[0] if here else None
     short = launch.get("session_id") or paused.get("session_id")
     uuid = launch.get("session_uuid") or paused.get("session_uuid")
     note = None
-    if running and running.get("sessionId"):
+    if running:
         # The session running in the worktree IS the conversation, whatever the ledger says: on
         # 2026-11-30 the ledger still held abad362d while its resume, 46c67165, ran there, and
         # resuming the ledger's id would have stopped the live one and revived the old one.
@@ -1796,7 +1833,7 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
         raise ValueError(f"--session {session} is not a full session UUID; a short id resumes as a copy without "
                          "the saved model, effort and permission mode")
     if session:  # the user named the full id: it wins over the ledger, never over a running session
-        if running and running.get("sessionId") and running["sessionId"] != session:
+        if running and running["sessionId"] != session:
             raise ValueError(f"--session {session} is not the session running in {worktree} ({running['sessionId']})")
         uuid = session
     if not uuid and short:
@@ -1804,12 +1841,22 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
     if not uuid:
         raise ValueError(f"no full session id for {slug} (ledger short id {short or 'none'}); "
                          "find `<uuid>.jsonl` under ~/.claude/projects/<worktree>/ and pass --session")
+    for run in ledger.get("stages", {}).get(slug, []):
+        if run.get("ended") or not run_alive(run, live, worktree):
+            continue
+        # Only the conversation we are about to stop can be replaced by resume.
+        if (running and run.get("background") and run.get("session_id") and uuid.startswith(run["session_id"])
+                and (not run.get("session_uuid") or run["session_uuid"] == uuid)):
+            continue
+        raise ValueError(f"a stage worker already runs in {worktree}")
     model, effort = launch.get("model"), launch.get("effort")
     if not (model and effort) and handover:
         model, effort = parse_model_effort(handover) or (model, effort)
     if not (model and effort):
         raise ValueError(f"no model/effort for {slug} in the ledger or HANDOVER.md")
-    stop = running.get("id") or running.get("sessionId") if running else None
+    stop = running.get("id") or uuid if running else None
+    if stop and not uuid.startswith(stop):
+        raise ValueError(f"session id {stop} does not match the running conversation {uuid}")
     plan = {"uuid": uuid, "stop": stop, "model": model, "effort": effort}
     if note:
         plan["note"] = note
@@ -1826,6 +1873,8 @@ def resume_locked(base: str, slug: str, args) -> int:
         print(f"refused: no worktree for {slug}", file=sys.stderr)
         return 1
     fdir = fleet_dir(base)
+    if problem := launch_problem(fdir, slug):
+        raise RuntimeError(problem)
     handover = Path(tree.path) / "HANDOVER.md"
     try:
         plan = resume_plan(slug, load_ledger(fdir), sessions(), tree.path,
@@ -1845,12 +1894,12 @@ def resume_locked(base: str, slug: str, args) -> int:
         print("dry run: would run claude", " ".join(cmd[1:12]), "<prompt>" if prompt else "")
         return 0
     if plan["stop"]:
-        stopped = subprocess.run([claude_exe(), "stop", plan["stop"]], capture_output=True, text=True,
-                                 encoding="utf-8", errors="replace")
+        stopped = claude_command([claude_exe(), "stop", plan["stop"]], timeout=CLAUDE_COMMAND_SECONDS)
         deadline = time.monotonic() + 60
         still = True
         while time.monotonic() < deadline:
-            still = any(norm(s.get("cwd", "")) == norm(tree.path) for s in sessions())
+            still = any(norm(s.get("cwd", "")) == norm(tree.path) and session_status(s) not in TERMINAL_SESSIONS
+                        for s in sessions())
             if not still:
                 break
             time.sleep(2)
@@ -1858,18 +1907,12 @@ def resume_locked(base: str, slug: str, args) -> int:
             print(f"refused {slug}: session {plan['stop']} did not stop (claude stop exit {stopped.returncode}: "
                   f"{stopped.stderr.strip()[:160]}); nothing was resumed and the hold stays", file=sys.stderr)
             return 1
-    result = subprocess.run(cmd, cwd=tree.path, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    print(result.stdout.strip())
-    short = parse_launch_id(result.stdout)
-    if result.returncode != 0 or not short:
-        print(f"resume failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
-        return 1
-    new_uuid = None
-    deadline = time.monotonic() + RESUME_SETTLE_SECONDS
-    while time.monotonic() < deadline and not new_uuid:
-        time.sleep(3)
-        new_uuid = next((s.get("sessionId") for s in sessions() if (s.get("id") or "").startswith(short)), None)
-    new_uuid = new_uuid or find_session_uuid(short, tree.path, CLAUDE_PROJECTS)
+    pending = pending_launch(fdir, slug)
+    pending.parent.mkdir(exist_ok=True)
+    save(pending, {"stage": "resume", "provider": "claude", "resume": plan["uuid"], "started": now_iso()})
+    code, short, new_uuid, _ = start_claude_bg(cmd, tree.path, pending)
+    if code:
+        return code
     with ledger_lock(fdir):
         ledger = load_ledger(fdir)
         launch = ledger.setdefault("launches", {}).setdefault(slug, {})
@@ -1880,6 +1923,7 @@ def resume_locked(base: str, slug: str, args) -> int:
             launch.pop("session_uuid", None)  # it came back as another session whose full id is unknown yet
         dropped = ledger.get("holds", {}).pop(slug, None)
         save_ledger(fdir, ledger)
+    pending.unlink()
     if dropped:
         print(f"released the hold: {hold_text(dropped)}")
     if new_uuid == plan["uuid"] or (not new_uuid and plan["uuid"].startswith(short)):
@@ -2734,8 +2778,7 @@ def stop_finished_session(slug: str, run: dict, status: RunStatus, worktree: str
         return [f"left {slug}: finished {run['stage']} session {run['session_id']} idle (STATE.md "
                 f"{reason}); `claude stop {run['session_id']}` once it is no longer needed"]
     try:  # dispatch.lock is held: a hung stop must not hold up the fleet
-        result = subprocess.run([claude_exe(), "stop", run["session_id"]], capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", timeout=60)
+        result = claude_command([claude_exe(), "stop", run["session_id"]], timeout=CLAUDE_COMMAND_SECONDS)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as err:
         return [f"warning {slug}: finished session {run['session_id']} not stopped ({type(err).__name__}: {err})"]
     if result.returncode != 0:
@@ -3566,7 +3609,12 @@ def cmd_state(args, base: str, repo: str) -> int:
     if args.set:
         try:
             with dispatch_lock(fleet_dir(base), wait=600.0):
-                values = dict(item.partition("=")[::2] for item in args.set)
+                values = {}
+                for item in args.set:
+                    key, separator, value = item.partition("=")
+                    if not separator or key not in st.STATE_KEYS or item.splitlines() != [item]:
+                        raise RuntimeError(f"expected KEY=VALUE with KEY in {', '.join(st.STATE_KEYS)}, got {item!r}")
+                    values[key] = value
                 if values.get("provider") and values["provider"] not in st.PROVIDERS:
                     raise RuntimeError(f"provider `{values['provider']}` is not one of {', '.join(st.PROVIDERS)}")
                 if values.get("pr") and st.pr_number(values["pr"]) is None:

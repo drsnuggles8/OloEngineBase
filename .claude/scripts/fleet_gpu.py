@@ -80,9 +80,9 @@ def empty_gpu() -> dict:
 
 
 def is_empty(gpu: dict | None) -> bool:
-    """Nothing worth keeping: no holder, no co-holder, no queue and no override window."""
+    """Keep scoped releases until the next claim of that slug, even while the box is free."""
     gpu = gpu or {}
-    return not (gpu.get("holder") or gpu.get("co_holder") or gpu.get("queue") or gpu.get("window"))
+    return not (gpu.get("holder") or gpu.get("co_holder") or gpu.get("queue") or gpu.get("window") or gpu.get("released"))
 
 
 def holders(gpu: dict) -> list[dict]:
@@ -349,6 +349,8 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
         # Someone queued this slug after the round released it: that entry is theirs, kind and
         # --not-before included, and the requeue's purpose (a queued claim) already holds.
         return GPU_QUEUED, f"{slug} is already queued: the requeue after grant {after_grant} changed nothing"
+    if after_grant is not None and gpu.get("released", {}).get(slug) != after_grant:
+        return GPU_NO_CLAIM, f"{slug} has no matching release for grant {after_grant}, nothing was queued"
     if renewing:
         # A holder's renewal changes its claim NOW: a --not-before cannot defer it, and it must not
         # break a share (the other holder stays on the box).
@@ -407,6 +409,8 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
             role = "holds" if key == "holder" else "shares"
             return GPU_GRANTED, f"granted: {slug} {role} the GPU ({kind}), now until ~{claim_end(h):%H:%M}"
 
+    # Consume the release only on admission. A refused timing claim can retry with --not-before.
+    gpu.get("released", {}).pop(slug, None)
     queue = gpu.setdefault("queue", [])
     entry = next((e for e in queue if e["slug"] == slug), None)
     if entry is None:
@@ -521,6 +525,8 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
     for key in ("holder", "co_holder"):
         h = gpu.get(key)
         if h and h["slug"] == slug:
+            if grant is not None:
+                gpu.setdefault("released", {})[slug] = grant
             gpu[key] = None
             promoted = promote(gpu, now)
             if "co_holder" in gpu and not gpu["co_holder"]:
