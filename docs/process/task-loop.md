@@ -35,7 +35,7 @@ every few minutes, and that starts the next session when its event happens.
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
 | **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only | its answer, the findings file, is in `FINDINGS.md` |
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
-| **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | the event handled; its fix diff reviewed by itself and another model before the push (5c); pushed; PR body current |
+| **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
 Which rules each stage runs:
 
@@ -150,9 +150,16 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
   Phase 6 gate (MERGEABLE, every check `SUCCESS`, no open thread). That closing D confirms items
   4–7, runs Phase 7 and sets `next: done`, after which nothing more starts.
 
-Several events at once go to one D session (5c: one push). An automatic launch starts only on the
-`STATE.md` the pass decided on: any write since (a hand edit to `status: blocked` keeps the head)
-defers it with its event unhandled. A stage session that handed over `status: done` and sits idle
+Several events at once go to one D session (5c: one push). **While dispatch is active, operators
+must use `fleet.py state <slug> --set status=blocked` or the corresponding `--set` for other
+header changes.** It takes the same `dispatch.lock` as the B-to-C advance and launch. An edit
+that gets the lock second takes effect after the pass and cannot cancel a session already started.
+Pause dispatch for direct file edits. The dispatcher checks the `STATE.md` stamp before writing
+the advance and again after launch preparation. A detected change defers the launch and leaves
+the event unhandled. A direct edit after the last check can still be overwritten by the advance
+or arrive too late to prevent the launch.
+
+A stage session that handed over `status: done` and sits idle
 is stopped (`claude stop`) when its run is closed, so finished D sessions do not pile up beside the
 next one; one that handed over `blocked` is left for the person to attach to, and reported. It never launches twice for the same
 event, into a worktree with a live session or a hold, past the Claude capacity cap, or on a

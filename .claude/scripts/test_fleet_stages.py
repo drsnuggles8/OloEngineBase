@@ -880,7 +880,7 @@ class RunLifecycleTest(unittest.TestCase):
         (self.root / "s").mkdir()
         ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base,
                                     "started": "2026-12-14T22:00:00+00:00"}]}}
-        lines = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")}, publish=False)
+        lines, _ = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")}, publish=False)
         self.assertFalse((self.root / "s" / st.FINDINGS_FILE).exists())
         self.assertTrue(ledger["stages"]["s"][0].get("ended"))  # the caller's copy only
         self.assertTrue(any(line.startswith("findings s:") for line in lines))
@@ -894,7 +894,7 @@ class RunLifecycleTest(unittest.TestCase):
         (self.root / "t").mkdir()
         ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base, "started": "2026-12-14T22:00:00+00:00"}],
                              "t": [{"stage": "B", "provider": "codex", "pid": 0, "log": empty_base, "started": "2026-12-14T22:00:00+00:00"}]}}
-        lines = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s"), "t": str(self.root / "t")})
+        lines, _ = fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s"), "t": str(self.root / "t")})
         self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"), "### a.py:1 - bug\n")
         self.assertFalse((self.root / "t" / st.FINDINGS_FILE).exists())  # a review that wrote nothing hands over nothing
         self.assertTrue(all(r[0].get("ended") for r in ledger["stages"].values()))
@@ -912,45 +912,49 @@ class RunLifecycleTest(unittest.TestCase):
         fix = {"stage": "C", "provider": "claude", "session_id": "c", "started": "2026-12-14T22:30:00+00:00"}
         ledger = {"stages": {"s": [{"stage": "B", "provider": "codex", "pid": 0, "log": base,
                                     "started": "2026-12-14T22:00:00+00:00"}, fix]}}
-        with mock.patch.object(fleet, "run_alive", lambda run, live, path: run is fix):
+        with mock.patch.object(fleet, "run_status", lambda run, live, path: fleet.RunStatus(run is fix)):
             fleet.finalize_runs(ledger, [], [], {"s": str(self.root / "s")})
         self.assertEqual((self.root / "s" / st.FINDINGS_FILE).read_text(encoding="utf-8"), "### this head\n")
         self.assertTrue(ledger["stages"]["s"][0].get("ended"))  # the review is still closed
 
-    def test_a_handed_over_idle_session_is_stopped_when_its_run_closes(self):
-        # The orchestrator on #2050: three finished D sessions sat idle at once, each one still listed.
-        # Closing the run stops its session; a preview stops nothing; a failed stop is said.
+    def test_only_the_done_handoff_that_closed_the_run_can_stop_it(self):
+        from unittest import mock
+        path = self.root / st.STATE_FILE
+        idle = [{"id": "abc12345", "status": "idle", "state": "idle"}]
+        for initial, replacement, reason in (("blocked", "done", "blocked"), ("done", "blocked", "changed"),
+                                             ("done", "done", "changed"), ("done", None, "unreadable")):
+            path.write_text(f"stage: D\nstatus: {initial}\nhead: b\n", encoding="utf-8")
+            ledger = {"stages": {"s": [dict(self.run)]}}
+            with mock.patch.object(fleet.subprocess, "run", side_effect=AssertionError("unexpected stop")):
+                _, cleanup = fleet.finalize_runs(ledger, idle, [], {"s": str(self.root)})
+                self.assertTrue(ledger["stages"]["s"][0]["ended"])
+                if replacement:
+                    path.write_text(f"stage: D\nstatus: {replacement}\nhead: c\n", encoding="utf-8")
+                else:
+                    path.unlink()
+                line, = fleet.stop_finished_session(*cleanup[0], str(self.root))
+                self.assertIn("left s:", line)
+                self.assertIn(reason, line)
+        for live, publish in (([], True), (idle, False)):
+            path.write_text("stage: D\nstatus: done\nhead: b\n", encoding="utf-8")
+            _, cleanup = fleet.finalize_runs({"stages": {"s": [dict(self.run)]}}, live, [], {"s": str(self.root)},
+                                             publish=publish)
+            self.assertEqual(cleanup, [])
+
+    def test_cleanup_failures_leave_the_run_closed_and_warn(self):
         import subprocess
         from unittest import mock
-        (self.root / st.STATE_FILE).write_text("stage: D\nstatus: done\nhead: b\n", encoding="utf-8")
-        idle = [{"id": "abc12345", "status": "idle", "state": "idle"}]
-        for publish, code, stops, said in ((True, 0, 1, "stopped"), (False, 0, 0, None), (True, 1, 1, "failed")):
-            ledger = {"stages": {"s": [dict(self.run)]}}
-            calls = []
-            with (mock.patch.object(fleet, "claude_exe", lambda: "claude"),
-                  mock.patch.object(fleet.subprocess, "run",
-                                    lambda argv, **k: calls.append(argv) or subprocess.CompletedProcess(argv, code, "", "x"))):
-                lines = fleet.finalize_runs(ledger, idle, [], {"s": str(self.root)}, publish=publish)
-            self.assertTrue(ledger["stages"]["s"][0].get("ended"))
-            self.assertEqual(calls, [["claude", "stop", "abc12345"]] * stops)
-            if said:
-                self.assertTrue(any(said in line and "abc12345" in line for line in lines), lines)
-        (self.root / st.STATE_FILE).write_text("stage: D\nstatus: blocked\nhead: c\n", encoding="utf-8")
-        with mock.patch.object(fleet.subprocess, "run", lambda *a, **k: self.fail("a blocked hand-over is kept")):
-            lines = fleet.finalize_runs({"stages": {"s": [dict(self.run)]}}, idle, [], {"s": str(self.root)})
-        self.assertTrue(any(line.startswith("left s:") and "blocked" in line for line in lines), lines)
-        with mock.patch.object(fleet.subprocess, "run", lambda *a, **k: self.fail("a gone session is not stopped")):
-            fleet.finalize_runs({"stages": {"s": [dict(self.run)]}}, [], [], {"s": str(self.root)})
-            self.assertEqual(fleet.stop_finished_session("s", {"stage": "B", "pid": 1}, idle, str(self.root)), [])
-            self.assertIn("unreadable", fleet.stop_finished_session("s", self.run, idle, None)[0])
-            with mock.patch.object(fleet, "state_snapshot", mock.Mock(side_effect=RuntimeError("torn"))):
-                self.assertIn("unreadable", fleet.stop_finished_session("s", self.run, idle, str(self.root))[0])
-        # Neon on #2050's fix: dispatch.lock is held, so a hung or missing `claude` is said, not raised.
         (self.root / st.STATE_FILE).write_text("stage: D\nstatus: done\nhead: d\n", encoding="utf-8")
-        for err in (subprocess.TimeoutExpired("claude", 60), FileNotFoundError("claude")):
-            with (mock.patch.object(fleet, "claude_exe", lambda: "claude"),
-                  mock.patch.object(fleet.subprocess, "run", mock.Mock(side_effect=err)) as run):
-                lines = fleet.stop_finished_session("s", self.run, idle, str(self.root))
+        status = fleet.run_status(self.run, [{"id": "abc12345", "status": "idle"}], str(self.root))
+        with mock.patch.object(fleet, "state_snapshot", side_effect=RuntimeError("torn")):
+            self.assertIn("unreadable", fleet.stop_finished_session("s", self.run, status, str(self.root))[0])
+        with mock.patch.object(fleet, "claude_exe", side_effect=RuntimeError("missing CLI")):
+            self.assertIn("missing CLI", fleet.stop_finished_session("s", self.run, status, str(self.root))[0])
+        for err in (subprocess.TimeoutExpired("claude", 60), FileNotFoundError("claude"), None):
+            with (mock.patch.object(fleet, "claude_exe", return_value="claude"),
+                  mock.patch.object(fleet.subprocess, "run", side_effect=err,
+                                    return_value=subprocess.CompletedProcess([], 1, "", "x")) as run):
+                lines = fleet.stop_finished_session("s", self.run, status, str(self.root))
             self.assertIn("not stopped", lines[0])
             self.assertEqual(run.call_args.kwargs["timeout"], 60)
 
@@ -958,17 +962,40 @@ class RunLifecycleTest(unittest.TestCase):
 class DispatchPassTest(unittest.TestCase):
     """An applied dispatch pass promotes a due `--not-before` GPU claim, so its grant can start D."""
 
-    def run_pass(self, fdir: Path, apply: bool):
+    def run_pass(self, fdir: Path, apply: bool, live=None, trees=None):
         from unittest import mock
         with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
               mock.patch.object(fleet, "gather_view", lambda *a, **k: {}),
-              mock.patch.object(fleet, "sessions", lambda: []),
-              mock.patch.object(fleet, "attach_local", lambda *a: {"worktrees": {}, "prs": {}}),
+              mock.patch.object(fleet, "sessions", lambda: live or []),
+              mock.patch.object(fleet, "attach_local", lambda *a: {"worktrees": trees or {}, "prs": {}}),
               mock.patch.object(fleet, "gather_usage", lambda fdir: []),
               mock.patch.object(fleet, "capacity", lambda cur: {"load": 0.0}),
               mock.patch.object(fleet, "stage_exes", lambda: {}),
               mock.patch.object(fleet, "local_now", lambda: datetime.fromisoformat("2026-12-14T23:01:00+01:00"))):
             return fleet.dispatch_pass("base", "o/r", apply, None, None)
+
+    def test_stop_runs_after_the_ledger_is_saved_and_unlocked(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            (fdir / st.STATE_FILE).write_text("stage: D\nstatus: done\nhead: b\n", encoding="utf-8")
+            run = {"stage": "D", "provider": "claude", "background": True, "session_id": "abc12345",
+                   "started": "2026-12-14T22:00:00+00:00"}
+            ledger = fdir / "ledger.json"
+            ledger.write_text(json.dumps({"stages": {"x": [run]}}), encoding="utf-8")
+
+            def stop(argv, **kwargs):
+                self.assertEqual(argv, ["claude", "stop", "abc12345"])
+                with fleet.ledger_lock(fdir, timeout=0):
+                    self.assertTrue(json.loads(ledger.read_text(encoding="utf-8"))["stages"]["x"][0]["ended"])
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+            with (mock.patch.object(fleet, "claude_exe", return_value="claude"),
+                  mock.patch.object(fleet.subprocess, "run", stop)):
+                _, log = self.run_pass(fdir, True, [{"id": "abc12345", "status": "idle"}], {"x": {"path": tmp}})
+            self.assertTrue(any("stopped x:" in line and "abc12345" in line for line in log), log)
 
     def test_applied_pass_promotes_a_due_claim_and_a_dry_run_does_not(self):
         import tempfile
@@ -1353,6 +1380,24 @@ class DispatchOneTest(unittest.TestCase):
             launch.assert_not_called()
             self.assertEqual(path.read_text(encoding="utf-8"), blocked)
 
+            # The operator saves while the replacement header is being prepared.
+            path.write_text(state, encoding="utf-8")
+            render = st.set_state
+
+            def edit_while_rendering(text, values):
+                block(None)
+                return render(text, values)
+
+            with (mock.patch.object(fleet, "worktree_head", return_value=self.HEAD),
+                  mock.patch.object(fleet, "findings_ready", return_value=True),
+                  mock.patch.object(st, "set_state", edit_while_rendering),
+                  mock.patch.object(fleet, "launch_stage") as launch):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
+                                          {"stages": {"x": runs}}, [], {}, {}, True, None, 0.0, [], {"prs": {}})
+            self.assertEqual(d.action, "wait")
+            launch.assert_not_called()
+            self.assertEqual(path.read_text(encoding="utf-8"), blocked)
+
     def test_the_advance_hands_its_own_write_s_stamp_to_the_c_launch(self):
         # The pass's own B->C write changes the stamp: C is checked against that write, not deferred by it.
         import tempfile
@@ -1429,7 +1474,7 @@ class DispatchOneTest(unittest.TestCase):
                  [{"stage": "A", "provider": "claude", "model": "claude-opus-5-5", "effort": "high",
                    "events": ["stage:A"], "ended": "t"},
                   {"stage": "D", "provider": "claude", "events": ["review:t0"], "ended": "t"}])):
-            for edit, launched in ((True, False), (False, True)):
+            for edit, launched in (("early", False), ("late", False), ("torn", False), (None, True)):
                 with tempfile.TemporaryDirectory() as tmp:
                     path = Path(tmp) / st.STATE_FILE
                     path.write_text(state, encoding="utf-8")
@@ -1438,11 +1483,24 @@ class DispatchOneTest(unittest.TestCase):
 
                     def launch(*a, **k):
                         seen.append(k.get("expect_stamp"))
-                        if edit:  # the direct edit lands between the pass's read and the launch
+                        if edit == "early":  # the direct edit lands between the pass's read and the launch
                             path.write_text(state.replace("status: done", "status: blocked"), encoding="utf-8")
                         return real_launch(*a, **k)
+
+                    def prepare(meters):
+                        if edit == "late":
+                            path.write_text(state.replace("status: done", "status: blocked"), encoding="utf-8")
+                        return {}
+
+                    def final_stamp(worktree):
+                        if edit == "torn":
+                            raise RuntimeError("changing during launch preparation")
+                        return fleet.state_snapshot(worktree)[2]
+
                     pr = {"number": 7, "threads": 1, "checks": [], "mergeable": "MERGEABLE"}
                     with (mock.patch.object(fleet, "launch_stage", launch),
+                          mock.patch.object(fleet, "weekly_snapshot", prepare),
+                          mock.patch.object(fleet, "state_stamp", final_stamp),
                           mock.patch.object(fleet, "newest_coderabbit_review", lambda repo, n: "t1"),
                           mock.patch.object(fleet, "newest_open_reply", lambda *a: None),
                           mock.patch.object(fleet, "stage_exes", lambda: {"claude": "claude", "codex": "codex"}),
@@ -1465,6 +1523,43 @@ class DispatchOneTest(unittest.TestCase):
                         self.assertIn("STATE.md changed", d.text)
                         self.assertEqual(json.loads((Path(tmp) / "ledger.json").read_text(encoding="utf-8")),
                                          {"stages": {"x": runs}})  # the event stays unhandled
+
+    def test_unstable_manual_dry_run_refuses_without_taking_dispatch_lock(self):
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            args = mock.Mock(slug="x", stage="D", dry_run=True, event="retry")
+            tree = mock.Mock(branch="feature/x", path=tmp)
+            with (mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                  mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
+                  mock.patch.object(fleet, "dispatch_lock", side_effect=AssertionError("dry run took lock")),
+                  mock.patch.object(fleet, "sessions", return_value=[]),
+                  mock.patch.object(fleet, "gather_usage", return_value=[]),
+                  mock.patch.object(fleet, "state_snapshot", side_effect=RuntimeError("unstable")),
+                  mock.patch("sys.stderr", io.StringIO()) as err):
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                self.assertIn("refused: unstable", err.getvalue())
+
+    def test_state_set_rejects_bad_provider_before_writing_and_allows_clearing_it(self):
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / st.STATE_FILE
+            path.write_text(STATE, encoding="utf-8")
+            args = mock.Mock(slug="x", set=["status=blocked", "provider=gpt"])
+            with (mock.patch.object(fleet, "worktree_for", return_value=mock.Mock(path=tmp)),
+                  mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
+                  mock.patch("sys.stderr", io.StringIO()) as err, mock.patch("sys.stdout", io.StringIO())):
+                before = fleet.state_stamp(tmp)
+                self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
+                self.assertIn("refused: provider", err.getvalue())
+                self.assertEqual(fleet.state_stamp(tmp), before)
+                for provider in (*st.PROVIDERS, ""):
+                    args.set = ["provider=" + provider]
+                    self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)
+                    self.assertEqual(fleet.read_state(tmp)["provider"], provider)
 
     def test_state_set_cannot_write_inside_an_applied_dispatch(self):
         import io

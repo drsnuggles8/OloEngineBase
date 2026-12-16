@@ -109,6 +109,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -2571,7 +2572,14 @@ def weekly_snapshot(meters: list[st.Meter]) -> dict:
     return {m.name: m.weekly for m in meters if not m.error}
 
 
-def run_alive(run: dict, live: list[dict], worktree: str | None = None) -> bool:
+@dataclass(frozen=True)
+class RunStatus:
+    alive: bool
+    handoff: str | None = None
+    stamp: str | None = None
+
+
+def run_status(run: dict, live: list[dict], worktree: str | None = None) -> RunStatus:
     """A Claude `--bg` stage is alive while its session is busy or blocked, and also while it is idle
     without having handed over: a session waiting on a background build sits idle
     (next_quiet_ticks), and may have written a `status: working` checkpoint first. It is finished
@@ -2581,20 +2589,23 @@ def run_alive(run: dict, live: list[dict], worktree: str | None = None) -> bool:
     if run.get("session_id") and run.get("background"):
         mine = [s for s in live if (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
         if any(session_status(s) in ("busy", "blocked") for s in mine):
-            return True
+            return RunStatus(True)
         if not mine:
-            return False
+            return RunStatus(False)
         if not worktree:
-            return True
+            return RunStatus(True)
         try:
             state, mtime, stamp = state_snapshot(worktree)
-        except RuntimeError:
-            return True  # still being written: decide on the next pass
-        if state is None:
-            return True
-        handed_over = st.handed_over(run, state, mtime, stamp) and state.get("status") in ("done", "blocked")
-        return not handed_over
-    return bool(run.get("pid")) and process_alive(run["pid"], run.get("pid_start"))
+        except (RuntimeError, OSError):
+            return RunStatus(True)  # still being written: decide on the next pass
+        if state and state.get("status") in ("done", "blocked") and st.handed_over(run, state, mtime, stamp):
+            return RunStatus(False, state["status"], stamp)
+        return RunStatus(True)
+    return RunStatus(bool(run.get("pid")) and process_alive(run["pid"], run.get("pid_start")))
+
+
+def run_alive(run: dict, live: list[dict], worktree: str | None = None) -> bool:
+    return run_status(run, live, worktree).alive
 
 
 def stage_tokens(run: dict, worktree: str) -> str | None:
@@ -2619,14 +2630,18 @@ def stage_tokens(run: dict, worktree: str) -> str | None:
 
 
 def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths: dict[str, str],
-                  publish: bool = True) -> list[str]:
+                  publish: bool = True) -> tuple[list[str], list[tuple[str, dict, RunStatus]]]:
     """Close every stage run that is no longer alive: its end time, the meters after it, its tokens.
     With `publish` false (a `dispatch` preview, run on a copy of the ledger) it copies no
-    FINDINGS.md: a preview changes no file."""
+    FINDINGS.md. Return idle sessions for cleanup after the ledger has been saved and unlocked."""
     lines = []
+    cleanup = []
     for slug, runs in ledger.get("stages", {}).items():
         for run in runs:
-            if run.get("ended") or run_alive(run, live, paths.get(slug)):
+            if run.get("ended"):
+                continue
+            status = run_status(run, live, paths.get(slug))
+            if status.alive:
                 continue
             run["ended"] = now_iso()
             found = Path(st.run_findings(run["log"])) if run.get("stage") == "B" and run.get("log") else None
@@ -2639,32 +2654,33 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             run["usage_after"] = weekly_snapshot(meters)
             run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
             lines.append(f"stage-ended {slug}: {run['stage']} on {run['provider']} ({run.get('model')})")
-            if publish:
-                lines.extend(stop_finished_session(slug, run, live, paths.get(slug)))
-    return lines
+            if publish and status.handoff:
+                cleanup.append((slug, run, status))
+    return lines, cleanup
 
 
-def stop_finished_session(slug: str, run: dict, live: list[dict], worktree: str | None) -> list[str]:
+def stop_finished_session(slug: str, run: dict, status: RunStatus, worktree: str) -> list[str]:
     """A `--bg` stage that handed over sits idle in `claude agents` until stopped, and the next
     event's D starts beside it (three idle D sessions were seen at once on 2026-12-15). Its run is
     closed, so a session that handed over `status: done` is stopped; one that handed over
     `blocked` is left for the person to attach to, and said. A failed stop is said, not skipped."""
-    if not (run.get("background") and run.get("session_id")):
-        return []
-    mine = [s for s in live if (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
-    if not mine:
-        return []  # already gone
-    try:
-        status = ((state_snapshot(worktree)[0] if worktree else None) or {}).get("status")
-    except RuntimeError:
-        status = None  # mid-write: not stopped, and said
-    if status != "done":
-        return [f"left {slug}: finished {run['stage']} session {run['session_id']} idle (STATE.md status "
-                f"{status or 'unreadable'}); `claude stop {run['session_id']}` once it is no longer needed"]
+    reason = "unreadable"
+    if status.handoff == "blocked":
+        reason = "blocked"
+    elif status.handoff == "done" and status.stamp:
+        try:
+            current = state_stamp(worktree)
+        except (RuntimeError, OSError):
+            current = None
+        if current:
+            reason = None if current == status.stamp else "changed"
+    if reason:
+        return [f"left {slug}: finished {run['stage']} session {run['session_id']} idle (STATE.md "
+                f"{reason}); `claude stop {run['session_id']}` once it is no longer needed"]
     try:  # dispatch.lock is held: a hung stop must not hold up the fleet
         result = subprocess.run([claude_exe(), "stop", run["session_id"]], capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as err:
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as err:
         return [f"warning {slug}: finished session {run['session_id']} not stopped ({type(err).__name__}: {err})"]
     if result.returncode != 0:
         return [f"warning {slug}: finished session {run['session_id']} not stopped "
@@ -2750,8 +2766,8 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
                  dry_run: bool, head: str | None = None, *, expect_stamp: str | None = None,
                  pinned: bool = False) -> int:
     """Start one stage session and record it in the ledger's `stages` list (the per-PR ledger).
-    `expect_stamp` is the STATE.md stamp an automatic launch was decided on: any write since (a
-    direct edit to `status: blocked` keeps the head) starts nothing and returns STALE_HANDOFF.
+    `expect_stamp` is the STATE.md stamp an automatic launch was decided on. Recheck it before
+    preparation and again just before spawning. Only locked edits serialize with the spawn.
     `pinned` records a provider named by hand (`launch --provider`), which a later D keeps."""
     exes = stage_exes()
     if provider not in exes:
@@ -2787,7 +2803,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     found = head_findings(runs, head) if stage == "C" and not dry_run else None
     try:
         state, _, stamp = state_snapshot(worktree)
-    except RuntimeError as err:
+    except (RuntimeError, OSError) as err:
         if expect_stamp is None:
             print(f"refused: {err}", file=sys.stderr)
             return 1
@@ -2816,6 +2832,14 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         run["pinned_provider"] = True
     if provider == "claude":
         print(ensure_mcp_approval(base, Path(worktree)))
+    if expect_stamp is not None:
+        try:
+            current = state_stamp(worktree)
+        except (RuntimeError, OSError):
+            current = None
+        if current != expect_stamp:
+            print(f"deferred: STATE.md changed while preparing stage {stage}", file=sys.stderr)
+            return STALE_HANDOFF
     if cmd.background:
         code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree)
         if code:
@@ -2847,9 +2871,9 @@ def cmd_launch_stage(args, base: str, repo: str) -> int:
     """`launch --stage X`. Under dispatch.lock unless a dry run: the watcher's pass and a manual
     launch both check for a live run, allocate the run's paths, spawn and record it, so they must
     not interleave."""
-    if args.dry_run:
-        return launch_stage_locked(args, base, repo)
     try:
+        if args.dry_run:
+            return launch_stage_locked(args, base, repo)
         with dispatch_lock(fleet_dir(base), wait=600.0):
             return launch_stage_locked(args, base, repo)
     except RuntimeError as err:
@@ -3038,7 +3062,7 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
         before = json.dumps(ledger, sort_keys=True)
         # A preview decides on what an applied pass would see, but in memory: no run is closed in
         # the ledger and no FINDINGS.md is written.
-        log = finalize_runs(ledger, live, meters, paths, publish=apply)
+        log, cleanup = finalize_runs(ledger, live, meters, paths, publish=apply)
         if apply:  # a claim queued with --not-before is promoted here too, not only by a saving `status`
             now = local_now()
             gpu = ledger.setdefault("gpu", empty_gpu())
@@ -3046,6 +3070,8 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             promote(gpu, now)
             if log or json.dumps(ledger, sort_keys=True) != before:
                 save(fdir / "ledger.json", ledger)
+    for slug, run, status in cleanup:
+        log.extend(stop_finished_session(slug, run, status, paths[slug]))
     by_name = {m.name: m for m in meters}
     exes = stage_exes()
     decisions = []
@@ -3140,12 +3166,12 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         if apply:
             path = Path(rec["path"]) / st.STATE_FILE
             try:
-                # Read, then check, then write: an edit before the check defers. A hand edit takes no
-                # lock, so one landing between the check and the write is the only window left.
-                text = path.read_text(encoding="utf-8")
+                # Operator edits use state --set under this same dispatch.lock. Direct edits can
+                # still race the write, so finish preparing the text before the last check.
+                text = st.set_state(path.read_text(encoding="utf-8"), values)
                 if state_stamp(rec["path"]) != stamp:
                     return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
-                path.write_text(st.set_state(text, values), encoding="utf-8", newline="\n")
+                path.write_text(text, encoding="utf-8", newline="\n")
                 written, _, stamp = state_snapshot(rec["path"])  # the launch below checks against this write
             except (RuntimeError, OSError, ValueError):  # mid-write, replaced, or cut inside a UTF-8 character
                 written = None
@@ -3361,6 +3387,8 @@ def cmd_state(args, base: str, repo: str) -> int:
         try:
             with dispatch_lock(fleet_dir(base), wait=600.0):
                 values = dict(item.partition("=")[::2] for item in args.set)
+                if values.get("provider") and values["provider"] not in st.PROVIDERS:
+                    raise RuntimeError(f"provider `{values['provider']}` is not one of {', '.join(st.PROVIDERS)}")
                 if values.get("head") == "HEAD":
                     values["head"] = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
                 path.write_text(st.set_state(path.read_text(encoding="utf-8") if path.is_file() else "", values), encoding="utf-8")
