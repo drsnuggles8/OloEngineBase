@@ -1336,6 +1336,47 @@ class DispatchOneTest(unittest.TestCase):
             self.assertEqual(calls[0][8], ["stage:C:" + "a" * 12])  # STATE.md's head, not the checked-out one
             self.assertEqual(calls[0][-1], "a" * 40)
 
+    def test_manual_launch_closes_only_its_predecessor_before_replacing_the_handoff(self):
+        import argparse
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / st.STATE_FILE
+            ledger = Path(tmp) / "ledger.json"
+            tree = fleet.ws.Worktree(path=tmp, head="a" * 40, branch="feature/x")
+            run = dict(stage="D", provider="claude", background=True, session_id="abc", handoff="first")
+            idle = [{"id": "abc123", "status": "idle"}]
+            fleet.save(ledger, {"stages": {"x": [run], "other": [run]}})
+            args = argparse.Namespace(slug="x", stage="D", provider="codex", model=None, effort=None,
+                                      event="review", dry_run=False, ignore_hold=False)
+
+            def launch(*a, **k):
+                rows = fleet.load(ledger, {})["stages"]
+                self.assertNotIn("ended", rows["other"][0])
+                self.assertEqual(bool(rows["x"][0].get("ended")), not args.dry_run)
+                if not args.dry_run:
+                    path.write_text("stage: D\nstatus: done\nhandoff: second\n", encoding="utf-8")
+                return 0
+
+            with (mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                  mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
+                  mock.patch.object(fleet, "sessions", return_value=idle),
+                  mock.patch.object(fleet, "gather_usage", return_value=[]),
+                  mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "stop_finished_session", return_value=[]) as stop,
+                  mock.patch.object(fleet, "launch_stage", side_effect=launch) as spawn):
+                path.write_text("stage: D\nstatus: done\nhandoff: wrong\n", encoding="utf-8")
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                spawn.assert_not_called()
+                path.write_text("stage: D\nstatus: done\nhandoff: first\n", encoding="utf-8")
+                args.dry_run = True
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 0)
+                stop.assert_not_called()
+                args.dry_run = False
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 0)
+                stop.assert_called_once()
+                self.assertTrue(fleet.load(ledger, {})["stages"]["x"][0]["ended"])
+
     def test_a_hand_launch_reads_state_md_s_provider_and_pins_a_named_one(self):
         # Neon on #2050's fix: nothing pinned `launch_stage_locked`'s wiring to the provider choice.
         import argparse

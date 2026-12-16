@@ -2940,6 +2940,22 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
               file=sys.stderr)
         return 1
     meters = gather_usage(fdir)
+    if not args.dry_run and any(not r.get("ended") for r in runs):
+        # A new handoff would make an idle predecessor look live again. Close only this
+        # worktree's rows, reloading under ledger.lock to preserve concurrent ledger edits.
+        with ledger_lock(fdir):
+            ledger = load(fdir / "ledger.json", {})
+            runs = ledger.get("stages", {}).get(args.slug, [])
+            lines, cleanup = finalize_runs({"stages": {args.slug: runs}}, live, meters, {args.slug: tree.path})
+            if lines:
+                save(fdir / "ledger.json", ledger)
+        for slug, run, status in cleanup:
+            lines.extend(stop_finished_session(slug, run, status, tree.path))
+        for line in lines:
+            print(line)
+        if any(not r.get("ended") for r in runs):
+            print("refused: a predecessor is still running", file=sys.stderr)
+            return 1
     notes: list[str] = []
     state_now = state_snapshot(tree.path)[0] or {}
     provider = stage_provider(args.stage, runs, meters, stage_exes(), args.provider, tree.path,
