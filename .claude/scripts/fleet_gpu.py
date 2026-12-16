@@ -279,6 +279,8 @@ def expire(gpu: dict, now: datetime, alive) -> list[str]:
         h = gpu.get(key)
         if h and h.get("pid") and not alive(int(h["pid"]), h.get("pid_start")):
             notes.append(f"gpu-auto-released {h['slug']}: its process {h['pid']} exited")
+            # A round already running under this grant may still need to requeue its work.
+            gpu.setdefault("released", {})[h["slug"]] = grant_of(h)
             gpu[key] = None
         elif is_reserved(h) and claim_end(h) <= now:
             notes.append(f"gpu-reservation-ended {h['slug']}: its --hold-for ran out at {claim_end(h):%H:%M} with no new claim")

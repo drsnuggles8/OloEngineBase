@@ -668,6 +668,21 @@ class GrantScopedCommandsTest(unittest.TestCase):
         self.assertEqual(fleet.gpu_claim(free, "x", "correctness", 30, at(12, 30), after_grant=grant)[0], fleet.GPU_GRANTED)
         self.assertNotEqual(fleet.grant_of(free["holder"]), grant)
 
+    def test_pid_exit_allows_each_holder_to_requeue_once(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "x", "correctness", 30, at(12), pid=41, shareable=True)
+        fleet.gpu_claim(gpu, "y", "correctness", 30, at(12), pid=42, shareable=True)
+        grants = {gpu[key]["slug"]: fleet.grant_of(gpu[key]) for key in ("holder", "co_holder")}
+        fleet.expire(gpu, at(12, 1), lambda pid, start: False)
+        now = at(12, 2)
+        for slug, grant in grants.items():
+            with self.subTest(slug=slug):
+                code, message = fleet.gpu_claim(gpu, slug, "correctness", 30, now, after_grant=grant)
+                self.assertEqual(code, fleet.GPU_GRANTED, message)
+                self.assertEqual(fleet.gpu_release(gpu, slug, now)[0], 0)
+                code, _ = fleet.gpu_claim(gpu, slug, "correctness", 30, now, after_grant=grant)
+                self.assertEqual(code, fleet.GPU_NO_CLAIM)
+
     def test_a_scoped_release_can_only_requeue_until_the_next_claim_of_that_slug(self):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "x", "timing", 30, at(23))
