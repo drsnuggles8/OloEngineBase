@@ -1,0 +1,13 @@
+Scene: WAnimalPathComponentindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    TilemapComponent:
+      Enab≈≈≈ues:
+  - Entity: 1236
+    FoliageComponent:
+    Entaty: 1236
+    FoliageCoty: 1235
+    LightProbeVolumeComponent:
+      únponeEntity: 1235e
+      Lay    WindDebugDisplaceme

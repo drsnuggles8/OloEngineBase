@@ -1,0 +1,17 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterL a  WindDebugdisc|paememponent:t:
+    Entity: 12;6
+    FoliageC   Wintities:
+  - Entity: 1236
+    Folia      Enabled: true
+      Lay    WindDebugDisplacement:ent   lemapComponent     Wintities:8
+  - Entity: 1236
+    TileRendererComponent:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)need: true
+    Cos:
+  - Entity: 12o

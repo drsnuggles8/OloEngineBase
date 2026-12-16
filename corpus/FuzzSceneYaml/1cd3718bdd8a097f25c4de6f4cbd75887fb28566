@@ -1,0 +1,20 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWndBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßß   WindLeafWeighßßßßßßßßßßßßßßt: 2
+          WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: truInstancedMeshCompoedMeshComponente
+      Layers:
+        - N   ighdStiffness: .nan
+          WindBranhWeißßßßßßßßßßßßßßt: 2ÿÿ
+          DecorrelatedVariation: true

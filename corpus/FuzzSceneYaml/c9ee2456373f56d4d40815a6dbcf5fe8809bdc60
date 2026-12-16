@@ -1,0 +1,24 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1435
+    MaterialComprmponent:
+      E    ÿÿÿÿtity: 1235
+    SphereColl0der3DComponent:
+      WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L a  WindDdbugdisc|   Entities:
+  - Entity: 1235
+    MaterialC E   y   L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      Restitution:
+  - Entity: 0617
+    MaterialComponenTextComponentt:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComtonent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿCompyent:
+        - Name:
