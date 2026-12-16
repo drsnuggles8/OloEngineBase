@@ -166,11 +166,15 @@ export function backgroundOutputPath(toolText: string): string | null {
 }
 
 // Match olo-output-truth's parseTaskNotification. Plugins cannot import each other's files.
-export function shellOutputFile(text: string): string | undefined {
-  if (!text.includes('<task-notification>')) return undefined
-  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(text)?.[1]?.trim() ?? ''
-  if (!/^Background command\b/.test(summary)) return undefined
-  return /<output-file>([^<]+)<\/output-file>/.exec(text)?.[1]?.trim() || undefined
+export function shellOutputFiles(text: string): string[] {
+  const paths = new Set<string>()
+  for (const [, block] of text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)) {
+    if (!block) continue
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(block)?.[1]?.trim() ?? ''
+    const path = /<output-file>([^<]+)<\/output-file>/.exec(block)?.[1]?.trim()
+    if (path && /^Background command\b/.test(summary)) paths.add(path)
+  }
+  return [...paths]
 }
 
 // ---------------------------------------------------------------- outcome ---

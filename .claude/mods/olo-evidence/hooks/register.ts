@@ -13,7 +13,7 @@ import {
   markersOf,
   outcomeOf,
   parseInvocations,
-  shellOutputFile,
+  shellOutputFiles,
   pipelines,
   prBodySource,
   prProblems,
@@ -62,8 +62,7 @@ export const register: Register = on => {
     const text = e.message.content.filter(
       (b): b is { type: 'text'; text: string } => b.type === 'text' && typeof (b as { text?: unknown }).text === 'string',
     ).map(b => b.text).join('\n')
-    const path = shellOutputFile(text)
-    if (path) {
+    for (const path of shellOutputFiles(text)) {
       await settle($, () => freezeRunsOn($, path))
     }
     return next(e)

@@ -1388,6 +1388,35 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual((root / st.FINDINGS_FILE).exists(), result == 0)
                 fleet.save(root / "ledger.json", ledger)
 
+    def test_c_preview_sees_an_exited_successful_b_before_the_watcher_closes_it(self):
+        import argparse
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / st.STATE_FILE).write_text(f"stage: A\nstatus: done\nnext: B\nhead: {self.HEAD}\n", encoding="utf-8")
+            run = dict(stage="B", provider="agy", log=str(root / "b"), review_ok=str(root / "b.ok"),
+                       events=["stage:B:" + self.HEAD[:12]])
+            Path(st.run_findings(run["log"])).write_text("review", encoding="utf-8")
+            ledger = root / "ledger.json"
+            fleet.save(ledger, {"stages": {"x": [run]}})
+            before = ledger.read_bytes()
+            tree = fleet.ws.Worktree(path=tmp, head=self.HEAD, branch="feature/x")
+            args = argparse.Namespace(slug="x", stage="C", provider=None, model=None, effort=None,
+                                      event=None, dry_run=True, ignore_hold=False)
+            with (mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                  mock.patch.object(fleet, "fleet_dir", return_value=root),
+                  mock.patch.object(fleet, "sessions", return_value=[]),
+                  mock.patch.object(fleet, "gather_usage", return_value=[]),
+                  mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "launch_stage", return_value=0) as launch):
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                Path(run["review_ok"]).touch()
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 0)
+                launch.assert_called_once()
+            self.assertEqual(ledger.read_bytes(), before)
+            self.assertFalse((root / st.FINDINGS_FILE).exists())
+
     def test_a_hand_launched_c_needs_findings_for_states_head_and_is_keyed_on_it(self):
         # Codex on #2050's fix: a manual C keyed on a moved HEAD consumed that head's C event, and one
         # at a head no review covered (a GPU round's commit) was told FINDINGS.md reviewed it.
