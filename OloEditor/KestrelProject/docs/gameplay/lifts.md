@@ -159,6 +159,50 @@ range, a skill outside the enum, a rise above the length), refuses the whole loa
 covers the same fields. `KestrelReplayTest`'s `Lifts` scenario replays lift commands to the same
 digest at every speed, budget, camera and preset, and on the editor's fixed-step path.
 
+## Operator controls in Play
+
+To repeat the #1750 check, start a fresh KestrelStart in Release OloEditor, build a rope tow
+from **Build → Lifts**, close the menu, press Escape to leave the tool and select the bottom
+station on the map. Use Ctrl+T to pay for a test and Ctrl+G to open. Choose **Show details**.
+Advance into service hours and pause. Use Page Down twice, Page Up and Home.
+
+On 16 December 2026 both OpenGL and Vulkan started with one hire and nobody on duty before
+opening hours. At 09:52 and 09:50 respectively the lift was running with one operator on duty
+at 5 per hour. The input sequence applied limits 0, 1 and 4096 (automatic). The second Page Down
+at zero submitted nothing. The lift stopped with the no-operator explanation at zero and ran
+again at one. Page Down also submitted nothing in the summary, Build menu, Advance dialog,
+Research panel, lift tool and piste name field. With the pointer over the world the page keys
+also zoomed the camera, an input conflict still to fix.
+
+The two command traces used world seed `5423832947860261937` and content
+`kestrel-content-v1:42a031abd40dc37e`. Neither used fixture staffing. These runs had no guests.
+The boarding refusal and recovery check with passengers is
+`KestrelGuests.GuestsRideALiftTheLiftToolBuilt`.
+
+The expanded panel previously covered the Build button. After moving the panel below the bar
+and fitting the details into seven lines, the gap to the dock measured **5 px at 1280×720 and
+8 px at 1920×1080** in all 216 live captures on a Windows RTX 4090. Measure the two facing
+edges on the left of the dock in the runtime camera image. Each row covers both resolutions,
+1× and 4× MSAA requests and nine settings per pair (native, then spatial and temporal requests
+at Quality, Balanced, Performance and Ultra Performance). Values below are effective scene
+samples and resolved techniques. The last column gives the largest absolute RGB channel
+difference out of 255 in the translucent panel against native at the same sample setting,
+at 720p and 1080p respectively.
+
+| Backend and path | Play frames | Samples | Temporal request | Max difference |
+| --- | --- | --- | --- | --- |
+| OpenGL Forward | 16533–17684 | 1 | Temporal | 4 / 7 |
+| OpenGL Forward+ | 21580–22481 | 1 | Temporal | 4 / 7 |
+| OpenGL Deferred | 25453–26752 | 1, 4 | Temporal at 1×, spatial at 4× | 4 / 7 |
+| Vulkan Forward | 8668–9873 | 1 | Spatial | 3 / 7 |
+| Vulkan Forward+ | 13167–14114 | 1 | Spatial | 5 / 7 |
+| Vulkan Deferred | 18273–19182 | 1, 4 | Spatial | 4 / 6 |
+
+The MSAA control affects the deferred G-buffer. The editor reported temporal reconstruction
+unavailable on Vulkan and after MSAA resolve. Both logs had zero errors and zero Vulkan
+validation IDs. This checks technical behavior. The owner still needs to judge whether the
+staffing controls and cost are understandable without coaching.
+
 ## Scale
 
 The `kestrel.cp1.lifts` [headless fixture](../validation/headless-fixture.md#lift-fixture) runs 48
