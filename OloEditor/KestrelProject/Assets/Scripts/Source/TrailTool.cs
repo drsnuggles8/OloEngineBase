@@ -55,7 +55,9 @@ namespace Kestrel
         private string m_Label, m_Region;
         private string m_Title;
         private (int Selection, int Count, int Width, ulong Snap, ulong Join, ulong Rule, string Name) m_TitleKey;
-        private int m_DefaultWidth = 24;
+        // Leave lateral room for a short surface lift's towers on a first sketch.
+        // A player adjustment persists across the next sketch.
+        private int m_DefaultWidth = 12;
         private bool m_Waiting;
         private string m_Problem, m_PreviewRefusal, m_CommandRefusal, m_Assessed;
         internal string Refusal => EditRefusal ?? m_CommandRefusal ?? m_PreviewRefusal;
@@ -370,6 +372,8 @@ namespace Kestrel
                 request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Quote), $"{m_Name} built   Assessed {m_Assessed}   Advertised {m_Label}");
                 TrackSubmission(request);
             }
+            if (Refusal != null && Refusal.Contains("tower stands inside the trail"))
+                return $"{m_Title}\nTower inside piste. Move the bend farther out or use [ to narrow the selected point.";
             string verdict = Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   X select   Shift-click move   Del remove";
             return $"{m_Title}   Assessed {m_Assessed ?? "—"}\n{verdict}";
         }

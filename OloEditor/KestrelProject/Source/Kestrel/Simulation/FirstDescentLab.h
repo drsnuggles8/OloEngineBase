@@ -36,7 +36,7 @@ namespace Kestrel::FirstDescent
         command.Points[1] = { 38'100, -207'000 };
         command.Points[2] = { 38'100, kBase.Z };
         command.Points[3] = kBase;
-        std::fill_n(command.WidthsCm.begin(), command.Count, 1'600u);
+        std::fill_n(command.WidthsCm.begin(), command.Count, 1'200u);
         std::ranges::copy(std::string_view("Larch Meadow"), command.Name.begin());
         const auto quote = Construction::GetTrailPreview(scene, command);
         if (!quote.Verdict.Accepted)

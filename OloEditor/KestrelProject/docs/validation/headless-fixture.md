@@ -196,8 +196,8 @@ follows one test duration later. The [day run](../../Fixtures/cp1-first-descent-
 ends at 18:00. No manual visitor source runs on this map.
 
 The 600-seat/hour tow offers one seat every six seconds before missed boardings.
-The piste has 332 m of centre line at 16 m wide, or 5,312 m². Its three segments
-hold 12 + 81 + 12 skiers at the trail tool's experimental 50 m² each. At 6 m/s
+The piste has 332 m of centre line at 12 m wide, or 3,984 m². Its three segments
+hold 9 + 60 + 9 skiers at the trail tool's experimental 50 m² each. At 6 m/s
 the three individually rounded travel times total 57 s. A roughly 106 s ride
 including unloading plus the descent gives about 27 guests in motion at rated
 capacity, before waiting, decisions, skill differences and breaks. The queue

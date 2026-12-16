@@ -184,7 +184,7 @@ namespace Kestrel
             {
                 double angle = System.Math.PI * i / 8;
                 var point = new Vector3(m_Base.X + m_AccessRadius * (float)System.Math.Cos(angle), GroundTop,
-                                        m_Base.Y + m_AccessRadius * (float)System.Math.Sin(angle)) - offset;
+                                        m_Base.Y + m_AccessRadius * (float)System.Math.Sin(angle)) + offset * -1.0f;
                 if (TryTerrainRay(point, s_Down, GroundTop - GroundBottom, out RaycastHit ground))
                     Scene.CreateBuildBox("Valley access", ground.Position + new Vector3(0, 2, 0), new Vector3(1, 5, 1),
                                          new Vector4(0.03f, 0.32f, 0.85f, 1), runtimeOwned: true);

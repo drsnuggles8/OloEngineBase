@@ -5,6 +5,8 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -724,10 +726,24 @@ namespace Kestrel
             const auto* ledger = Ledger::Find(scene);
             const auto* book = ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
             const i64 passSales = book ? Ledger::Balance(*book, Ledger::Account::PassSales) : -1;
+            // The economy sells season passes independently of day visitors.
+            // Count each product's posted revenue once, never a holder's visit.
+            const auto* economy = Economy::Find(scene);
+            i64 seasonSales = 0;
+            if (const auto content = Content::ForScene(scene); economy && content)
+            {
+                for (const auto& pass : economy->Passes)
+                {
+                    const auto* definition = content->Find(pass.ProductId.ToView());
+                    if (definition && definition->GetString("Kind").value_or("Day") == "Season")
+                        seasonSales += pass.RevenueToday;
+                }
+            }
             if (firstDay)
-                invariants["guest_revenue_posted"] = guests->UnpostedRevenue == 0 && passSales == guests->RevenueToday
+                invariants["guest_revenue_posted"] = guests->UnpostedRevenue == 0 && (!economy || economy->UnpostedSeasonRevenue == 0) &&
+                                                             passSales == guests->RevenueToday + seasonSales
                                                          ? Json(true)
-                                                         : Json("the day-pass revenue is not all in the ledger's PassSales");
+                                                         : Json("day and season revenue do not reconcile to PassSales");
             if (firstDay)
             {
                 const auto food = book ? Ledger::Balance(*book, Ledger::Account::FoodAndBeverage) : -1;
@@ -768,6 +784,7 @@ namespace Kestrel
                 { "rerouted", guests->ReroutedToday },
                 { "turned_away", guests->TurnedAwayToday },
                 { "revenue_minor", guests->RevenueToday },
+                { "season_sales_minor", seasonSales },
                 { "pass_sales_minor", passSales },
                 { "average_mood", census.Present > 0 ? static_cast<f64>(census.MoodSum) / census.Present : 0.0 },
                 { "lifts", Lifts::Find(scene) ? Lifts::Find(scene)->Operated.Num() : 0 },

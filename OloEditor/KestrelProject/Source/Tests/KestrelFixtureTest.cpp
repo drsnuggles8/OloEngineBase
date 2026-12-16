@@ -296,6 +296,31 @@ namespace Kestrel::Tests
         EXPECT_EQ(piste.Trail.From, built->Top);
         EXPECT_EQ(piste.Trail.To, built->Bottom);
         EXPECT_EQ(piste.Trail.Name.ToView(), "Larch Meadow");
+
+        // Test the authored opening shot against the actual ground. The
+        // controller's zero yaw looks along -Z, towards the upper meadow.
+        const auto camera = scene->TryGetEntityWithUUID(UUID(173'000'000'000'001));
+        ASSERT_TRUE(camera);
+        const auto view = glm::inverse(camera->GetComponent<TransformComponent>().GetTransform());
+        const auto& line = site->Records[0].Shape.Points;
+        const auto base = Construction::GroundHeight(*scene, line[0]);
+        const auto summit = Construction::GroundHeight(*scene, line.Last());
+        ASSERT_TRUE(base && summit);
+        EXPECT_GT(*summit, *base);
+        const auto project = [&](glm::vec2 p, f32 y)
+        {
+            const auto eye = view * glm::vec4(p.x, y, p.y, 1.0f);
+            EXPECT_LT(eye.z, 0.0f);
+            return 0.5f + 0.5f * eye.y / (eye.z * std::tan(glm::radians(22.5f)));
+        };
+        const f32 topY = project(line.Last(), *summit);
+        const f32 bottomY = project(line[0], *base);
+        EXPECT_GT(topY, 0.0f);
+        EXPECT_LT(topY, bottomY);
+        EXPECT_LT(bottomY, 1.0f);
+        RecordProperty("summit_screen_y", std::to_string(topY));
+        RecordProperty("base_screen_y", std::to_string(bottomY));
+        RecordProperty("rise_m", std::to_string(*summit - *base));
         EXPECT_TRUE(piste.EverOpened);
         EXPECT_TRUE(site->Records[0].EverOpened);
         const auto* lifts = Lifts::Find(*scene);
@@ -347,7 +372,8 @@ namespace Kestrel::Tests
         ASSERT_TRUE(guests);
         EXPECT_TRUE(guests->Sources.IsEmpty());
         EXPECT_GT(guests->ArrivedToday, 0u);
-        EXPECT_EQ(guests->Present.Num(), 0);
+        // Departed records stay addressable for the rest of the day.
+        EXPECT_EQ(Guests::CensusOf(*guests).Present, 0u);
         EXPECT_EQ(tow->QueueLength() + tow->OnLine(), 0u);
         EXPECT_EQ(guests->LeftToday[static_cast<u32>(Guests::Departure::Recovered)], 0u);
         Json metrics = Json::object(), invariants = Json::object();

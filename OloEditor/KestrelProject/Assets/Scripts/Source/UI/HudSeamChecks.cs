@@ -415,6 +415,10 @@ namespace Kestrel.UI
 
         private static void BuildingStatusIsInWordsFromTheLifecycle()
         {
+            var sketch = new TrailTool();
+            sketch.Place(new Vector3(342, 0, -2070), 2, false);
+            sketch.Place(new Vector3(381, 0, -2070), 0, false);
+            ExpectEqual(1200u, sketch.Payload(1, 2).Widths[0], "a first piste leaves room beside the tow");
             ExpectEqual(BadgeTone.Alert, InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Tone, "closed is red");
             ExpectEqual("Testing   60 sim s left", InfoPanel.TestStatus(60), "the clock owns the countdown");
             ExpectEqual("Test complete   Ctrl+G open", InfoPanel.TestStatus(0), "open only when ready");
