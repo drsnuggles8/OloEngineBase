@@ -2904,35 +2904,6 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     if provider not in exes:
         print(f"refused: the {provider} CLI is not installed (no {provider} on PATH)", file=sys.stderr)
         return 1
-    handover = Path(worktree) / "HANDOVER.md"
-    try:
-        a_run = next((r for r in reversed(load(fdir / "ledger.json", {}).get("stages", {}).get(slug, []))
-                      if r.get("stage") == "A"), None)
-        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
-        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
-                                       engine=st.engine_work(changed))
-        goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
-        if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
-            raise ValueError(f"stage {stage} needs an event for the selected head")
-        handoff = uuid4().hex if stage != "B" else None
-        goal = st.goal_text(goals, stage, provider, slug, event_text, head, handoff=handoff)
-        doc = Path(worktree) / st.LOOP_DOC
-        goal = st.loop_doc_for(goal, doc.read_text(encoding="utf-8") if doc.is_file() else None,
-                               (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix())
-    except (ValueError, OSError) as err:
-        print(f"refused: {err}", file=sys.stderr)
-        return 1
-    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
-    runs = ledger.get("stages", {}).get(slug, [])
-    runs_dir = fdir / "runs"
-    runs_dir.mkdir(exist_ok=True)
-    run_base = str(runs_dir / f"{slug}-{stage}-{st.next_run_index(runs, stage)}")
-    uuid = str(uuid4()) if provider == "claude" and stage == "B" else None
-    cmd = st.launch_command(provider, stage, slug, worktree, model, effort, goal, run_base, exes, uuid)
-    shown = [a if a != goal else "'<goal>'" for a in cmd.argv]
-    print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")
-    print("  " + " ".join(shown) + (f" < {cmd.stdin}" if cmd.stdin else "") + (f" > {cmd.stdout}" if cmd.stdout else ""))
-    found = head_findings(runs, head) if stage == "C" and not dry_run else None
     try:
         state, _, stamp = state_snapshot(worktree)
     except (RuntimeError, OSError) as err:
@@ -2946,6 +2917,33 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     if stage == "C" and (state or {}).get("head") != head:
         print(f"refused: STATE.md changed since selecting stage C for {head}", file=sys.stderr)
         return 1
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    runs = ledger.get("stages", {}).get(slug, [])
+    try:
+        a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
+        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
+                                       engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
+        goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
+        if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
+            raise ValueError(f"stage {stage} needs an event for the selected head")
+        handoff = uuid4().hex if stage != "B" else None
+        goal = st.goal_text(goals, stage, provider, slug, event_text, head, handoff=handoff)
+        doc = Path(worktree) / st.LOOP_DOC
+        goal = st.loop_doc_for(goal, doc.read_text(encoding="utf-8") if doc.is_file() else None,
+                               (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix())
+    except (ValueError, OSError) as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+    runs_dir = fdir / "runs"
+    runs_dir.mkdir(exist_ok=True)
+    run_base = str(runs_dir / f"{slug}-{stage}-{st.next_run_index(runs, stage)}")
+    uuid = str(uuid4()) if provider == "claude" and stage == "B" else None
+    cmd = st.launch_command(provider, stage, slug, worktree, model, effort, goal, run_base, exes, uuid)
+    shown = [a if a != goal else "'<goal>'" for a in cmd.argv]
+    print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")
+    print("  " + " ".join(shown) + (f" < {cmd.stdin}" if cmd.stdin else "") + (f" > {cmd.stdout}" if cmd.stdout else ""))
+    found = head_findings(runs, head) if stage == "C" and not dry_run else None
     if dry_run:
         print("dry run: nothing started. Goal:\n" + goal)
         return 0
@@ -2977,21 +2975,20 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     except OSError as err:
         print(f"refused: cannot record launch at {pending}: {err}", file=sys.stderr)
         return 1
-    # C restores its own B review. Recheck after the copy, even on a manual C launch.
+    # C restores its own B review. Every launch can depend on STATE.md's effort.
     findings = Path(worktree) / st.FINDINGS_FILE
     try:
         with temporary_sibling(findings) if found else nullcontext() as tmp:
             if found:
                 shutil.copyfile(found, tmp)
-            if expect_stamp is not None or found:
-                try:
-                    current = state_stamp(worktree)
-                except (RuntimeError, OSError):
-                    current = None
-                if current != stamp:
-                    pending.unlink()
-                    print(f"deferred: STATE.md changed while preparing stage {stage}", file=sys.stderr)
-                    return STALE_HANDOFF if expect_stamp is not None else 1
+            try:
+                unchanged = state_stamp(worktree) == stamp
+            except (RuntimeError, OSError):
+                unchanged = False
+            if not unchanged:
+                pending.unlink()
+                print(f"deferred: STATE.md changed while preparing stage {stage}", file=sys.stderr)
+                return STALE_HANDOFF if expect_stamp is not None else 1
             if found:
                 os.replace(tmp, findings)
     except OSError as err:

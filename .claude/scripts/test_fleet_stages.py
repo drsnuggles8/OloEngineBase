@@ -47,6 +47,15 @@ def pr(**kw):
 
 
 class StateFileTest(unittest.TestCase):
+    def test_effort_is_optional_and_only_four_levels_are_valid(self):
+        for value in ("low", "medium", "high", "xhigh", ""):
+            state = st.parse_state(st.set_state(STATE, {"effort": value}))
+            self.assertEqual(state.get("effort"), value)
+            self.assertEqual(st.state_problems(state), [])
+        bad = st.parse_state(st.set_state(STATE, {"effort": "max"}))
+        self.assertIn("effort", " ".join(st.state_problems(bad)))
+        self.assertEqual(decide(bad, pr=pr()).action, "report")
+
     def test_bad_pr_cannot_abort_a_snapshot(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -272,6 +281,10 @@ class ProviderTest(unittest.TestCase):
             st.stage_model("A", "claude", None)
         a_run = {"stage": "A", "provider": "codex", "model": "gpt-6.3-astra", "effort": "xhigh"}
         self.assertEqual(st.stage_model("C", "codex", None, a_run=a_run), ("gpt-6.3-astra", "xhigh"))
+        self.assertEqual(st.stage_model("C", "codex", None, a_run=a_run, state_effort="low"), ("gpt-6.3-astra", "low"))
+        self.assertEqual(st.stage_model("C", "codex", None, a_run=a_run, state_effort=""), ("gpt-6.3-astra", "xhigh"))
+        with self.assertRaisesRegex(ValueError, "STATE.md: effort"):
+            st.stage_model("D", "codex", None, state_effort="max")
         self.assertEqual(st.stage_model("B", "codex", None, a_run=a_run), ("gpt-6.3-astra", "high"))
 
 
@@ -1293,6 +1306,63 @@ class DispatchPassTest(unittest.TestCase):
 class DispatchOneTest(unittest.TestCase):
     """fleet.dispatch_one on a real worktree directory: the wiring decide() gets, with and without a GPU hold."""
 
+    def test_effort_for_manual_launches_and_watcher_preserves_a_history(self):
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / st.STATE_FILE
+            path.write_text(st.set_state(STATE, {"effort": "medium"}), encoding="utf-8")
+            a = {"stage": "A", "provider": "codex", "model": "gpt-6.3-astra", "effort": "xhigh",
+                 "events": ["stage:A"], "ended": "t"}
+            ledger = {"stages": {"x": [a]}}
+            fleet.save_ledger(root, ledger)
+            tree = fleet.ws.Worktree(path=tmp, head="0123456789abcdef", branch="feature/x")
+            tree.status = "incomplete-standby"
+            args = mock.Mock(slug="x", dry_run=True, ignore_hold=False, event="retry")
+            with (mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                  mock.patch.object(fleet.ws, "classify"),
+                  mock.patch.object(fleet, "fleet_dir", return_value=root),
+                  mock.patch.object(fleet, "sessions", return_value=[]),
+                  mock.patch.object(fleet, "gather_usage", return_value=[]),
+                  mock.patch.object(fleet, "stage_exes", return_value=EXES),
+                  mock.patch.object(fleet, "handover_worker", return_value=("claude", "claude-opus-5-5", "high")),
+                  mock.patch.object(fleet, "newest_coderabbit_review", return_value="t1"),
+                  mock.patch.object(fleet, "newest_open_reply", return_value=None),
+                  mock.patch.object(fleet, "spawn_detached", return_value=4242) as spawn,
+                  mock.patch.object(fleet, "process_start", return_value="t"),
+                  mock.patch("sys.stdout", new_callable=io.StringIO) as out, mock.patch("sys.stderr", io.StringIO())):
+                for stage, provider, model, effort, option in (
+                        ("A", "claude", None, None, "--effort medium"),
+                        ("D", "codex", None, None, "model_reasoning_effort=medium"),
+                        ("D", "codex", None, "low", "model_reasoning_effort=low"),
+                        ("D", "codex", "custom", None, "model_reasoning_effort=medium"),
+                        ("D", "agy", None, None, "--effort medium"),
+                        ("B", "claude", None, None, "--effort high")):
+                    with self.subTest(stage=stage, provider=provider, effort=effort):
+                        args.stage, args.provider, args.model, args.effort = stage, provider, model, effort
+                        start = out.tell()
+                        self.assertEqual(fleet.launch_locked(args, "base", "o/r"), 0)
+                        self.assertIn(option, out.getvalue()[start:].split("Goal:", 1)[0])
+                # Even a manual launch must not use a superseded effort after preparing the command.
+                args.stage, args.provider, args.dry_run = "D", "codex", False
+
+                def change_effort(_):
+                    path.write_text(st.set_state(STATE, {"effort": "low"}), encoding="utf-8")
+                    return {}
+
+                with mock.patch.object(fleet, "weekly_snapshot", side_effect=change_effort):
+                    self.assertEqual(fleet.launch_locked(args, "base", "o/r"), 1)
+                spawn.assert_not_called()
+                path.write_text(st.set_state(STATE, {"effort": "medium"}), encoding="utf-8")
+                rec = {"kind": "feature", "path": tmp, "open_pr": 2050}
+                view = {"prs": {"2050": {"number": 2050, "threads": 1, "checks": [], "mergeable": "MERGEABLE"}}}
+                d, _ = fleet.dispatch_one("base", "o/r", root, "x", rec, ledger, [], {}, EXES, True, None, 0.0, [], view)
+                self.assertEqual((d.action, d.stage), ("launch", "D"), d.text)
+                self.assertIn("model_reasoning_effort=medium", spawn.call_args.args[0].argv)
+                self.assertEqual([r["effort"] for r in fleet.load_ledger(root)["stages"]["x"]], ["xhigh", "medium"])
+
     HEAD = "0123456789abcdef" + "0" * 24  # the head every STATE.md here names: the worktree is checked out at it
 
     def setUp(self):
@@ -2149,7 +2219,7 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertIn("refused: provider", err.getvalue())
                 self.assertEqual(fleet.state_stamp(tmp), before)
                 for edit in ("stage=E", "status=oops", "next=E", "head=", "pr=", "next=", "stats=blocked",
-                             "provider", "=value", "handoff", "holds=none\nstats=blocked"):
+                             "provider", "effort=max", "=value", "handoff", "holds=none\nstats=blocked"):
                     args.set = [edit]
                     self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1, edit)
                     self.assertEqual(fleet.state_stamp(tmp), before)
@@ -2157,12 +2227,13 @@ class DispatchOneTest(unittest.TestCase):
                     args.set = ["status=blocked", "pr=" + bad]
                     self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
                     self.assertEqual(fleet.state_stamp(tmp), before)
-                args.set = ["stage=D", "status=done", "handoff=new"]
+                args.set = ["stage=D", "status=done", "handoff=new", "effort=low"]
                 with mock.patch.object(os, "replace", side_effect=PermissionError("busy")):
                     self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
                 self.assertEqual(fleet.state_stamp(tmp), before)
                 self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)
                 self.assertEqual(fleet.read_state(tmp)["handoff"], "new")
+                self.assertEqual(fleet.read_state(tmp)["effort"], "low")
                 for status in ("working", "blocked"):
                     args.set = ["status=" + status, "handoff="]
                     self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)

@@ -28,14 +28,15 @@ STAGES = ("A", "B", "C", "D")
 PROVIDERS = ("claude", "codex", "agy")
 STATE_FILE = "STATE.md"
 FINDINGS_FILE = "FINDINGS.md"
-STATE_KEYS = ("stage", "status", "next", "head", "pr", "provider", "holds", "handoff")
+STATE_KEYS = ("stage", "status", "next", "head", "pr", "provider", "effort", "holds", "handoff")
+STATE_EFFORTS = ("low", "medium", "high", "xhigh")
 REQUIRED_KEYS = ("stage", "status", "next", "head")
 STATUSES = ("working", "done", "blocked")
 NEXTS = ("B", "C", "D", "done")
 GOALS_FILE = Path("docs/process/stage-goals.md")
 
 # Each provider's default model when HANDOVER.md's bold model line names another provider (a review
-# by another provider than A's). agy encodes the effort in the model name.
+# by another provider than A's). agy's model names include a default effort.
 PROVIDER_DEFAULTS = {
     "claude": {"model": "claude-opus-5-5", "effort": "high"},  # when HANDOVER names another provider
     "codex": {"model": "gpt-6.3-astra", "effort": "high"},
@@ -80,6 +81,12 @@ def parse_state(text: str) -> dict:
     return out
 
 
+def effort_problem(value: str | None) -> str | None:
+    if value and value not in STATE_EFFORTS:
+        return f"effort `{value}` is not one of {', '.join(STATE_EFFORTS)}"
+    return None
+
+
 def state_problems(state: dict) -> list[str]:
     """What a stage must fix before the dispatcher can act on its STATE.md."""
     problems = [f"missing `{k}:`" for k in REQUIRED_KEYS if not state.get(k)]
@@ -91,6 +98,8 @@ def state_problems(state: dict) -> list[str]:
         problems.append(f"next `{state['next']}` is not one of {', '.join(NEXTS)}")
     if state.get("provider") and state["provider"] not in PROVIDERS:  # stage D runs on it
         problems.append(f"provider `{state['provider']}` is not one of {', '.join(PROVIDERS)}")
+    if problem := effort_problem(state.get("effort")):
+        problems.append(problem)
     if state.get("stage") in ("C", "D") and not state.get("pr") and not pre_pr_gpu_round(state):
         problems.append(f"stage {state['stage']} has no `pr:` number")
     if state.get("next") == "done" and holds_gpu_claim(state):
@@ -255,11 +264,14 @@ def handover_worker(text: str) -> tuple[str, str, str | None] | None:
 
 def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None] | None,
                 model: str | None = None, effort: str | None = None,
-                a_run: dict | None = None, engine: bool = False) -> tuple[str, str | None]:
-    """(model, effort) for a stage launch: explicit arguments win, then stage A's recorded run on
-    the same provider (a fixing stage keeps A's model and effort), then HANDOVER.md's line when it
-    names this provider; otherwise Codex runs Astra, and agy reviews with its Claude pool's Opus
-    (engine or renderer work) or Neon (anything else) and fixes with its Claude pool. Claude without a HANDOVER line is refused, as `launch` does."""
+                a_run: dict | None = None, engine: bool = False, *, state_effort: str | None = None) -> tuple[str, str | None]:
+    """Explicit arguments win. Outside B, apply STATE.md's effort before considering A's
+    recorded run on this provider. Fall back to the matching HANDOVER.md line or provider
+    defaults. Claude requires a model when the handover has no recommendation."""
+    if problem := effort_problem(state_effort):
+        raise ValueError(f"STATE.md: {problem}")
+    if stage != "B":
+        effort = effort or state_effort or None
     if model:
         return model, effort
     if a_run and stage != "B" and a_run.get("provider") == provider and a_run.get("model"):
@@ -272,8 +284,8 @@ def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None]
         return PROVIDER_DEFAULTS["claude"]["model"], effort or PROVIDER_DEFAULTS["claude"]["effort"]
     if provider == "agy":
         if stage == "B":
-            return (AGY_ENGINE_REVIEW_MODEL if engine else AGY_REVIEW_MODEL), None
-        return AGY_FIX_MODEL, None
+            return (AGY_ENGINE_REVIEW_MODEL if engine else AGY_REVIEW_MODEL), effort
+        return AGY_FIX_MODEL, effort
     return PROVIDER_DEFAULTS["codex"]["model"], effort or PROVIDER_DEFAULTS["codex"]["effort"]
 
 
@@ -317,6 +329,8 @@ def launch_command(provider: str, stage: str, slug: str, worktree: str, model: s
         return LaunchCommand(argv + ["-"], stdin=goal_file, stdout=run_base + ".log", stderr=run_base + ".err.log")
     if provider == "agy":
         argv = [exes["agy"], "--dangerously-skip-permissions", "--model", model]
+        if effort:
+            argv += ["--effort", effort]
         if stage == "B":
             return LaunchCommand(argv + ["--mode", "plan", "--output-format", "text"], stdin=goal_file,
                                  stdout=findings, stderr=run_base + ".err.log")

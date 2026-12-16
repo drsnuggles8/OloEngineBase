@@ -73,6 +73,7 @@ handoff: <id>               copy from this launch's goal only when handing over
 pr: <number>                from stage C on
 holds: none | gpu pc <kind> | after-pr <N> | <a person's decision>
 provider: claude | codex | agy    the provider stage D runs on (optional; the stage table's D row says what applies without it)
+effort: low | medium | high | xhigh    optional override for A, C and D
 
 ## Build and test commands
 ## Verification matrix — run / owed
@@ -89,6 +90,12 @@ For a blocker, record the reason under *Notes* and write the same run's ID with 
 Leave the ID unchanged during operator edits and working checkpoints. An idle worker stays live
 until its stage, ID and terminal status match. Older launches without IDs still use the file
 stamp or modification time.
+
+Use `fleet.py state <slug> --set effort=medium` to change the effort for future A, C and D
+launches by hand or by the watcher. An explicit `launch --effort` wins for that launch.
+Otherwise the header overrides both A's recorded effort and the recommendation in `HANDOVER.md`.
+Clear it with `--set effort=` to restore the usual defaults. B ignores the override.
+Earlier ledger rows keep the effort each run used.
 
 The dispatcher reports a blocked or interrupted stage to the orchestrator. An exited worker
 that left an earlier ID behind counts as interrupted even if an operator updated the provider.
