@@ -76,6 +76,15 @@ The mods run inside subagents as well as the main session: a refusal and an `olo
 annotation both reached an Agent-tool subagent (verified 2026-10-20), so the task loop's subagents
 are covered by the same guards.
 
+## In Codex
+
+Codex runs the mods through `.claude/mods/codex/adapter.mts`, a Codex command hook that calls the
+mods' exported functions. Install it with `node .claude/mods/codex/install.mts` from the base
+checkout, then the owner trusts its three hooks once in interactive Codex. **Do not register this
+folder as a Codex plugin marketplace.** Codex 0.177.3 removed plugin hooks, so such a registration
+runs nothing and prints seven parse warnings per session. What is ported, what is not and why, and
+the trust step: [codex-hook-adapter.md](codex-hook-adapter.md).
+
 ## What the VS Code extension shows
 
 Measured on 2026-10-10 with extension 2.1.295:
@@ -94,6 +103,10 @@ Measured on 2026-10-10 with extension 2.1.295:
 - **`$` can only be passed to a function declared at the top level of the same file.** A closure
   that receives `$` makes the module fail to load. Keep shared state at module level, and accept
   that a reload resets it.
+- **A pre-run or post-run decision is an exported function of `register.ts`** (`guardCommand`,
+  `beforeCall`, `afterCall`), because the Codex adapter calls it too. Change the rule there, not
+  in the adapter, and keep the file free of TypeScript that Node cannot strip (parameter
+  properties, enums, namespaces).
 - **Keep the logic in a pure file with its own tests.** `register.ts` only wires events. In
   `claude plugin test`:
   - The kit has no clock, store, file system or process access. Use `mock.clock(on)`.

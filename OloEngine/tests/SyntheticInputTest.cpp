@@ -319,3 +319,70 @@ TEST_F(SyntheticInputTest, ATapBetweenTwoFramePollsStillReachesTheNextStep)
     EXPECT_TRUE(Input::WasKeyReleasedSinceScriptTick(Key::Space));
     Input::EndScriptTick();
 }
+
+TEST_F(SyntheticInputTest, TextRetainsInputOrderAndDuplicatesUntilTheScriptTickEnds)
+{
+    Input::EndScriptTick();
+    Input::OnCharTyped('b');
+    Input::OnCharTyped('a');
+    Input::Update();
+    Input::OnCharTyped('a');
+    Input::OnCharTyped(0xE9);
+    Input::Update();
+    const auto text = Input::TypedSinceScriptTick();
+    ASSERT_EQ(text.size(), 4u);
+    EXPECT_EQ(text[0], static_cast<u32>('b'));
+    EXPECT_EQ(text[1], static_cast<u32>('a'));
+    EXPECT_EQ(text[2], static_cast<u32>('a'));
+    EXPECT_EQ(text[3], 0xE9u);
+    EXPECT_EQ(Input::TypedSinceScriptTick().size(), 4u);
+    Input::EndScriptTick();
+    EXPECT_TRUE(Input::TypedSinceScriptTick().empty());
+    Input::Update();
+}
+
+TEST_F(SyntheticInputTest, EditingKeysAndTextStayInCallbackOrderBetweenTicks)
+{
+    Input::EndScriptTick();
+    Input::OnKeyAction(Key::Backspace, true);
+    Input::OnKeyAction(Key::Backspace, false);
+    Input::OnCharTyped('B');
+    Input::Update();
+    Input::OnCharTyped('B');
+    Input::OnKeyAction(Key::Backspace, true);
+    Input::OnKeyAction(Key::KPEnter, true);
+    Input::OnKeyAction(Key::Escape, true);
+    const auto text = Input::TypedSinceScriptTick();
+    ASSERT_EQ(text.size(), 6u);
+    EXPECT_EQ(text[0], 8u);
+    EXPECT_EQ(text[1], static_cast<u32>('B'));
+    EXPECT_EQ(text[2], static_cast<u32>('B'));
+    EXPECT_EQ(text[3], 8u);
+    EXPECT_EQ(text[4], 13u);
+    EXPECT_EQ(text[5], 27u);
+    Input::EndScriptTick();
+    EXPECT_TRUE(Input::TypedSinceScriptTick().empty());
+    Input::Update();
+    Input::Update();
+}
+
+TEST_F(SyntheticInputTest, BackspaceRepeatsEditTextWithoutAnotherKeyEdge)
+{
+    Input::EndScriptTick();
+    Input::OnCharTyped('a');
+    Input::OnKeyRepeat(Key::Backspace);
+    Input::OnCharTyped('b');
+    Input::OnKeyRepeat(Key::Backspace);
+    Input::OnKeyRepeat(Key::B);
+    EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Backspace));
+    EXPECT_FALSE(Input::WasKeyReleasedSinceScriptTick(Key::Backspace));
+    const auto text = Input::TypedSinceScriptTick();
+    ASSERT_EQ(text.size(), 4u);
+    EXPECT_EQ(text[0], static_cast<u32>('a'));
+    EXPECT_EQ(text[1], 8u);
+    EXPECT_EQ(text[2], static_cast<u32>('b'));
+    EXPECT_EQ(text[3], 8u);
+    Input::EndScriptTick();
+    Input::Update();
+    Input::Update();
+}

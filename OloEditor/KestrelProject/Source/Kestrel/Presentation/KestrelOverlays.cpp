@@ -86,6 +86,7 @@ namespace Kestrel::Overlays
         {
             std::string_view Id;
             std::string_view Name;
+            std::string_view Convention;
             i64 Rank = 0;
             f64 MaxGradient = 0.0;
             glm::vec3 Color{ 0.5f };
@@ -99,6 +100,7 @@ namespace Kestrel::Overlays
             {
                 Grade grade;
                 grade.Id = std::string_view(rule->Id);
+                grade.Convention = rule->GetString("Convention").value_or("");
                 grade.Name = rule->GetString("Name").value_or(grade.Id);
                 grade.Rank = rule->GetInteger("Rank").value_or(0);
                 grade.MaxGradient = rule->GetNumber("MaxGradientPercent").value_or(0.0);
@@ -113,6 +115,23 @@ namespace Kestrel::Overlays
                           if (a.MaxGradient < b.MaxGradient || b.MaxGradient < a.MaxGradient)
                               return a.MaxGradient < b.MaxGradient;
                           return a.Id < b.Id; });
+            return grades;
+        }
+
+        // A slope map has one set of bands. Follow the sketch's convention,
+        // falling back to the first in the tool's region ordering.
+        TArray<Grade> SlopeGrades(const ContentDatabase& content, u64 rating)
+        {
+            auto grades = Grades(content);
+            if (grades.IsEmpty())
+                return grades;
+            const auto* selected = content.Find(ContentRef{ rating });
+            const auto first = std::ranges::min_element(grades, {}, &Grade::Convention);
+            const auto convention = selected && selected->Type.ToView() == Content::kPisteRule
+                                        ? selected->GetString("Convention").value_or(first->Convention)
+                                        : first->Convention;
+            grades.RemoveAll([&](const Grade& grade)
+                             { return grade.Convention != convention; });
             return grades;
         }
 
@@ -178,9 +197,10 @@ namespace Kestrel::Overlays
         {
             RunAssessment result;
             result.Assessed = FindGrade(grades, std::string_view(piste.Assessed));
-            // The rules carry no minimum width yet (EXP-05): a zero width is the
-            // network's "width not checked", reported once, not a broken run.
-            for (const auto& issue : network.ValidatePiste(piste.Key, 0, content))
+            // The construction tool supplies a minimum even when the regional
+            // rules omit one. Unbound lab corridors may lack a width policy.
+            const bool built = !piste.Segments.IsEmpty() && network.GetCorridors().at(piste.Segments[0]).Edge.ConstructionObject != 0;
+            for (const auto& issue : network.ValidatePiste(piste.Key, built ? PisteNetwork::kTrailMinimumWidthCm : 0, content))
             {
                 if (issue.Reason == PisteNetwork::GeometryReason::InvalidMinimumWidth)
                     result.WidthUnchecked = true;
@@ -520,7 +540,7 @@ namespace Kestrel::Overlays
             return true;
         }
 
-        bool SlopeField(const Scene& scene, TerrainOverlayField& field, u64& terrainId, std::string& reason)
+        bool SlopeField(const Scene& scene, TerrainOverlayField& field, u64& terrainId, std::string& reason, u64 rating)
         {
             const auto* site = Construction::Find(scene);
             if (!site)
@@ -536,7 +556,7 @@ namespace Kestrel::Overlays
             if (!Construction::ReadParcelGradients(scene, *site, gradients, cells, reason))
                 return false;
             TArray<f32> bounds;
-            for (const Grade& grade : Grades(*content))
+            for (const Grade& grade : SlopeGrades(*content, rating))
             {
                 const auto bound = static_cast<f32>(grade.MaxGradient);
                 if (bound > 0.0f && (bounds.IsEmpty() || bound > bounds.Last()))
@@ -620,12 +640,13 @@ namespace Kestrel::Overlays
             return true;
         }
 
-        bool DescribeSlope(const ContentDatabase& content, Description& out)
+        bool DescribeSlope(const ContentDatabase& content, Description& out, u64 rating)
         {
-            out.Legend.Title = "Slope";
+            const auto grades = SlopeGrades(content, rating);
+            out.Legend.Title = grades.IsEmpty() ? FString("Slope") : FString(std::format("Slope ({})", grades[0].Convention));
             f32 last = 0.0f;
             u32 band = 0;
-            for (const Grade& grade : Grades(content))
+            for (const Grade& grade : grades)
             {
                 const auto bound = static_cast<f32>(grade.MaxGradient);
                 if (!(bound > last))
@@ -725,14 +746,14 @@ namespace Kestrel::Overlays
 
         // One line per legend class: "<pattern index>\t<pattern name>\t<r> <g> <b>\t<label>",
         // then a line "--", then the notes. The title is the first line.
-        MonoString* ScriptGetDescription(u32 kind)
+        MonoString* ScriptGetDescription(u32 kind, u64 rating)
         {
             const Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene || !ValidKind(kind) || static_cast<Kind>(kind) == Kind::None)
                 return nullptr;
             Description description;
             std::string reason;
-            if (!Describe(*scene, static_cast<Kind>(kind), description, reason))
+            if (!Describe(*scene, static_cast<Kind>(kind), description, reason, rating))
                 return ToMono("Unavailable\n--\n" + reason);
             std::string text = Escape(std::string_view(description.Legend.Title)) + '\n';
             for (const auto& entry : description.Legend.Classes)
@@ -746,7 +767,7 @@ namespace Kestrel::Overlays
 
         // The field `kind` shows, its size and the terrain entity it covers; null when
         // built, the reason otherwise. The engine's TerrainOverlay draws it (C#).
-        MonoString* ScriptGetField(u32 kind, MonoArray** classes, u32* width, u32* height, u64* terrain)
+        MonoString* ScriptGetField(u32 kind, u64 rating, MonoArray** classes, u32* width, u32* height, u64* terrain)
         {
             *classes = nullptr;
             *width = 0;
@@ -759,7 +780,7 @@ namespace Kestrel::Overlays
                 return ToMono("Unknown overlay.");
             TerrainOverlayField field;
             std::string reason;
-            if (!BuildField(*scene, static_cast<Kind>(kind), field, *terrain, reason))
+            if (!BuildField(*scene, static_cast<Kind>(kind), field, *terrain, reason, rating))
                 return ToMono(reason);
             MonoArray* array = ::mono_array_new(::mono_domain_get(), ::mono_get_byte_class(), static_cast<uintptr_t>(field.Classes.Num()));
             std::memcpy(::mono_array_addr_with_size(array, 1, 0), field.Classes.GetData(), static_cast<sizet>(field.Classes.Num()));
@@ -777,7 +798,7 @@ namespace Kestrel::Overlays
 #endif
     } // namespace
 
-    bool Describe(const Scene& scene, Kind kind, Description& out, std::string& reason)
+    bool Describe(const Scene& scene, Kind kind, Description& out, std::string& reason, u64 rating)
     {
         out = {};
         if (kind == Kind::None || kind >= Kind::Count)
@@ -794,17 +815,17 @@ namespace Kestrel::Overlays
         if (!content)
             return false;
         if (kind == Kind::Slope)
-            return DescribeSlope(*content, out);
+            return DescribeSlope(*content, out, rating);
         DescribeRuns(scene, *content, out);
         return true;
     }
 
-    bool BuildField(const Scene& scene, Kind kind, TerrainOverlayField& field, u64& terrain, std::string& reason)
+    bool BuildField(const Scene& scene, Kind kind, TerrainOverlayField& field, u64& terrain, std::string& reason, u64 rating)
     {
         switch (kind)
         {
             case Kind::Slope:
-                return SlopeField(scene, field, terrain, reason);
+                return SlopeField(scene, field, terrain, reason, rating);
             case Kind::RunDifficulty:
                 return RunField(scene, field, terrain, reason);
             case Kind::SnowDepth:

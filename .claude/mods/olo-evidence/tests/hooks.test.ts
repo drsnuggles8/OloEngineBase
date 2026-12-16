@@ -1,6 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { sameLogPath } from '../hooks/ledger'
+import { afterCall, beforeCall, forgetIdentity } from '../hooks/register'
+
 // Beneath the plugin: git answers for a feature branch that changed a shader, a store in
 // memory, and a tool layer that "runs" whatever it is asked.
 function world(on: On, stdoutFor: (argv: string) => string) {
@@ -54,6 +57,24 @@ test('a failing run is recorded and blocks gh pr create until a green re-run and
   expect(allowed.text).toBe('https://github.com/o/r/pull/1')
 })
 
+test('a tee pipeline freezes the previous owners of both the complete log and the preview', async ($, on) => {
+  forgetIdentity()
+  mock.clock(on, { now: 1 })
+  const store = world(on, () => '')
+  on('fs.stat', () => ({ value: { kind: 'file', size: FAILED_TESTS.length, mtimeMs: 0, isLink: false } }))
+  on('fs.read', () => ({ value: FAILED_TESTS }))
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false }, text: '' }))
+  for (const file of ['full.log', 'preview.log']) {
+    await $.tool.call({ tool: 'Bash', command: `ctest > ${file}` })
+  }
+  await $.tool.call({ tool: 'Bash', command: 'ctest | tee full.log | head -n 5 > preview.log' })
+  const ledger = [...store.values()][0] as { runs: { logPath: string | null }[] }
+  expect(ledger.runs.map(r => r.logPath)).toEqual([null, null, 'full.log'])
+  await $.tool.call({ tool: 'Bash', command: 'ctest -R A | tee a.log && ctest -R B | tee b.log' })
+  const updated = [...store.values()][0] as typeof ledger
+  expect(updated.runs.slice(-2).map(r => r.logPath)).toEqual(['a.log', 'b.log'])
+})
+
 test('ordinary commands are untouched and record nothing', async ($, on) => {
   mock.clock(on, { now: 1 })
   const store = world(on, () => '')
@@ -100,6 +121,38 @@ test('a run that shares a log file with a later run keeps the outcome the log he
   expect(why).toContain('Water.B')
 })
 
+test('a command starting with a comment line still freezes earlier evidence on its redirect log', async ($, on) => {
+  mock.clock(on, { now: Date.UTC(2026, 9, 10, 12) })
+  world(on, () => '')
+  const key = (p: string) => p.replace(/\\/g, '/').toLowerCase()
+  const files = new Map<string, string>()
+  on('fs.stat', ($, e) => {
+    const text = files.get(key(e.path))
+    return text === undefined ? { deny: 'ENOENT' } : { value: { kind: 'file', size: text.length, mtimeMs: 0, isLink: false } }
+  })
+  on('fs.read', ($, e) => {
+    const text = files.get(key(e.path))
+    return text === undefined ? { deny: 'ENOENT' } : { value: text }
+  })
+  let nextLog = '0% tests passed, 1 tests failed out of 1\n\nThe following tests FAILED:\n\t  1 - ScopeA (Failed)\n'
+  on('tool.call', ($, e) => {
+    const command = (e as { command?: string }).command ?? ''
+    if (command.includes('> C:/t/run.log')) {
+      files.set(key('C:/t/run.log'), nextLog)
+    }
+    return { result: { stdout: '', stderr: '', interrupted: false }, text: '' }
+  })
+
+  await $.tool.call({ tool: 'Bash', command: 'ctest -C Debug -R A > C:/t/run.log 2>&1' })
+  nextLog = '100% tests passed, 0 tests failed out of 1\n'
+  await $.tool.call({ tool: 'Bash', command: '# run B\nctest -C Debug -R B > C:/t/run.log 2>&1' })
+
+  const refused = await $.tool.call({ tool: 'Bash', command: 'gh pr create --title t --body "Tests green."' })
+  const why = String(refused.deny ?? refused.text)
+  expect(why).toContain('ScopeA')
+  expect(why).not.toContain('ctest -R B')
+})
+
 test('a failure while recording never re-runs or fails the call it records', async ($, on) => {
   mock.clock(on, { now: 1 })
   on('store.get', () => ({ value: undefined }))
@@ -119,4 +172,79 @@ test('a failure while recording never re-runs or fails the call it records', asy
   const r = await $.tool.call({ tool: 'Bash', command: 'cmake --build build-cached --config Debug' })
   expect(r.text).toBe('ok')
   expect(calls).toBe(1)
+})
+
+test('sameLogPath keeps run.log and RUN.log distinct on case-sensitive paths, and freezeRunsOn respects it', async () => {
+  expect(sameLogPath('/t/run.log', '/t/RUN.log', false)).toBe(false)
+  expect(sameLogPath('C:/t/run.log', 'C:/t/RUN.log', true)).toBe(true)
+
+  forgetIdentity()
+  const store = new Map<string, unknown>()
+  const fakeEngine = {
+    process: {
+      run: async (argv: readonly string[]) => {
+        const line = argv.join(' ')
+        if (line.includes('--show-toplevel')) return { exitCode: 0, stdout: '/repos/x\n', stderr: '' }
+        if (line.includes('--abbrev-ref')) return { exitCode: 0, stdout: 'feature/x\n', stderr: '' }
+        return { exitCode: 0, stdout: '', stderr: '' }
+      },
+    },
+    fs: {
+      stat: async () => ({ kind: 'file' as const, size: FAILED_TESTS.length }),
+      read: async () => FAILED_TESTS,
+      exists: async () => true,
+    },
+    store: {
+      get: async (k: string) => store.get(k),
+      set: async (k: string, v: unknown) => {
+        store.set(k, v)
+      },
+    },
+    clock: { now: async () => 1000 },
+    ui: { toast: () => undefined },
+    plugin: { root: '' },
+  }
+  await afterCall(
+    fakeEngine as never,
+    { tool: 'Bash', command: 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=Water.* > /t/run.log 2>&1', toolUseId: 't1' },
+    { text: '', isError: false },
+    { propagateErrors: true },
+  )
+  // On a case-sensitive filesystem, redirecting to /t/RUN.log must not freeze /t/run.log.
+  await beforeCall(
+    fakeEngine as never,
+    'build-cached/OloEngine/tests/Release/OloEngine-Tests.exe --gtest_filter=Water.* > /t/RUN.log 2>&1',
+    { imageViewsRecorded: false, caseInsensitivePaths: false },
+    { propagateErrors: true },
+  )
+  const ledger = [...store.values()][0] as { runs: { logPath: string | null }[] }
+  expect(ledger.runs[0]?.logPath).toBe('/t/run.log')
+
+  // With propagateErrors, a store write failure throws; without it, Claude Code's best-effort path swallows it.
+  const failingEngine = {
+    ...fakeEngine,
+    store: {
+      get: async (k: string) => store.get(k),
+      set: async () => {
+        throw new Error('disk full')
+      },
+    },
+  }
+  let threw = false
+  try {
+    await afterCall(
+      failingEngine as never,
+      { tool: 'Bash', command: 'cmake --build build-cached --config Debug', toolUseId: 't2' },
+      { text: 'ninja: no work to do.', isError: false },
+      { propagateErrors: true },
+    )
+  } catch (error) {
+    threw = String(error).includes('disk full')
+  }
+  expect(threw).toBe(true)
+  await afterCall(
+    failingEngine as never,
+    { tool: 'Bash', command: 'cmake --build build-cached --config Debug', toolUseId: 't3' },
+    { text: 'ninja: no work to do.', isError: false },
+  )
 })

@@ -59,6 +59,117 @@ Entities:
         - { Name: Meadow, BaseColor: [0.20, 0.31, 0.11], Roughness: 0.94, TilingScale: 1200 }
         - { Name: Rock, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
         - { Name: Snow, BaseColor: [0.88, 0.91, 0.96], Roughness: 0.71, TilingScale: 1600 }
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Spruce
+          MeshPath: Assets/Models/Conifers/Spruce.obj
+          Density: 0.009
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          MinHeight: 13
+          MaxHeight: 22
+          GroundOffset: -0.45
+          MinScale: 0.84
+          MaxScale: 1.16
+          ViewDistance: 105
+          FadeStartDistance: 36
+          LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 32
+          DensityLodEndDistance: 84
+          DensityLodMinFraction: 0.18
+          DensityLodFadeFraction: 0.12
+          DensityLodMaxScale: 1.0
+          UseAuthoredMesh: true
+          MeshViewDistance: 40
+          MeshFadeStartDistance: 28
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.055, 0.151, 0.075]
+          Roughness: 0.86
+          UseImpostor: true
+          ImpostorStartDistance: 76
+          ImpostorTransitionBand: 24
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          CastShadows: true
+        - Name: Larch
+          MeshPath: Assets/Models/Conifers/Larch.obj
+          Density: 0.003
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1230
+          AltitudeFeather: 165
+          MinHeight: 12
+          MaxHeight: 20
+          GroundOffset: -0.45
+          MinScale: 0.84
+          MaxScale: 1.16
+          ViewDistance: 105
+          FadeStartDistance: 36
+          LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 32
+          DensityLodEndDistance: 84
+          DensityLodMinFraction: 0.18
+          DensityLodFadeFraction: 0.12
+          DensityLodMaxScale: 1.0
+          UseAuthoredMesh: true
+          MeshViewDistance: 40
+          MeshFadeStartDistance: 28
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.152, 0.268, 0.084]
+          Roughness: 0.86
+          UseImpostor: true
+          ImpostorStartDistance: 76
+          ImpostorTransitionBand: 24
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          CastShadows: true
+        - Name: Pine
+          MeshPath: Assets/Models/Conifers/Pine.obj
+          Density: 0.003
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1300
+          AltitudeFeather: 165
+          MinHeight: 9
+          MaxHeight: 16
+          GroundOffset: -0.45
+          MinScale: 0.84
+          MaxScale: 1.16
+          ViewDistance: 105
+          FadeStartDistance: 36
+          LodStochasticCoverage: true
+          UseDensityLod: true
+          DensityLodStartDistance: 32
+          DensityLodEndDistance: 84
+          DensityLodMinFraction: 0.18
+          DensityLodFadeFraction: 0.12
+          DensityLodMaxScale: 1.0
+          UseAuthoredMesh: true
+          MeshViewDistance: 40
+          MeshFadeStartDistance: 28
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.070, 0.185, 0.124]
+          Roughness: 0.86
+          UseImpostor: true
+          ImpostorStartDistance: 76
+          ImpostorTransitionBand: 24
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          CastShadows: true
     KestrelGeoReferenceComponent:
       LatitudeDegrees: 47.36
       LongitudeDegrees: 12.68
@@ -72,6 +183,11 @@ Entities:
       Parcel: 173000000000003
       RightHolder: 1
       OpeningCapital: 10000
+  - Entity: 175100000000001
+    TagComponent:
+      Tag: Resort Economy
+    KestrelEconomyComponent:
+      DistressSetting: 1
   - Entity: 173000000000004
     TagComponent:
       Tag: Sun
@@ -120,6 +236,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 0
       Children:
+        - 173000000000008
         - 173000000000006
         - 173000000000007
     UICanvasComponent:
@@ -133,6 +250,20 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [0, 0]
       Pivot: [0, 0]
+  - Entity: 173000000000008
+    TagComponent:
+      Tag: Build Readout
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [12, -12]
+      SizeDelta: [808, 120]
+      Pivot: [0, 1]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.075, 0.095, 0.88]
   - Entity: 173000000000006
     TagComponent:
       Tag: Build Status
@@ -143,7 +274,7 @@ Entities:
       AnchorMin: [0, 1]
       AnchorMax: [0, 1]
       AnchoredPosition: [24, -84]
-      SizeDelta: [900, 52]
+      SizeDelta: [784, 48]
       Pivot: [0, 1]
     UITextComponent:
       Text: "Undo 0   Redo 0"
@@ -160,10 +291,10 @@ Entities:
       AnchorMin: [0, 1]
       AnchorMax: [0, 1]
       AnchoredPosition: [24, -24]
-      SizeDelta: [1100, 54]
+      SizeDelta: [784, 54]
       Pivot: [0, 1]
     UITextComponent:
-      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\n1-5 select   ·   Click place   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nSelected building   ·   Ctrl+T test   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+M replace   ·   Ctrl+Delete demolish"
+      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\nT draw piste   ·   1-5 buildings   ·   Click place   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuilding + Ctrl   ·   T test   ·   G open   ·   L close   ·   M replace   ·   Delete demolish"
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6

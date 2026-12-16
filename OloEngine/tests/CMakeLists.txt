@@ -1122,6 +1122,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/GLCubeMapSeamlessTest.cpp
 		Rendering/PropertyTests/DecalOITLifecycleEvidenceTest.cpp
 		Rendering/PropertyTests/TerrainDataOverlayEvidenceTest.cpp
+		Rendering/PropertyTests/ForestEvidenceTest.cpp
 		Rendering/PropertyTests/MountainTerrainEvidenceTest.cpp
 		Rendering/PropertyTests/GPUReadbackStatsEvidenceTest.cpp
 		Rendering/PropertyTests/TestFailureCapture.cpp
@@ -1286,6 +1287,7 @@ add_executable(OloEngine-Tests
 		# Procedural Terrain Generation Tests
 		Terrain/DriftIslandSplatCoverageTest.cpp
 		Terrain/TerrainGeneratorTest.cpp
+		Terrain/CorridorMaskTest.cpp
 		Terrain/TerrainLayerTextureContractTest.cpp
 		Terrain/TerrainLodMetricTest.cpp
 		Terrain/TerrainProfileTest.cpp
@@ -1302,6 +1304,7 @@ add_executable(OloEngine-Tests
 		# Real-world elevation import (#1732)
 		Terrain/ElevationImportTest.cpp
 		Terrain/GeoTiffInventoryTest.cpp
+		Terrain/ForestTest.cpp
 		Terrain/KestrelSliceTerrainTest.cpp
 		Asset/KestrelArtPipelineTest.cpp
 		# Morph Target Tests
@@ -2403,20 +2406,23 @@ if(OLO_WITH_VULKAN)
 	# docs/agent-rules/vulkan-software-driver-ci.md for the scene budget.
 	add_test(NAME OloEngine-Tests_VulkanSceneHeavy
 		COMMAND OloEngine-Tests --olo-rhi=vulkan
-			"--gtest_filter=AllPaths/TerrainShadowFromChunks.*:AllPaths/TerrainShadowUntessellated.*:AllPaths/MountainTerrainEvidence.*:AllPaths/DriftIslandPaths.*:AllIslands/DriftEveryIslandPaths.*:AllCells/RendererMemoryAdmissionEvidence.*:RendererMemoryAdmissionTransitions.*:MultiViewFoliage.SingleViewFoliageRepro"
+			"--gtest_filter=AllPaths/TerrainShadowFromChunks.*:AllPaths/TerrainShadowUntessellated.*:AllPaths/MountainTerrainEvidence.*:AllPaths/ForestEvidence.*:ForestContract.*:AllPaths/DriftIslandPaths.*:AllIslands/DriftEveryIslandPaths.*:AllCells/RendererMemoryAdmissionEvidence.*:RendererMemoryAdmissionTransitions.*:MultiViewFoliage.SingleViewFoliageRepro"
 			${_olo_vk_scene_args}
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
 	set_tests_properties(OloEngine-Tests_VulkanSceneHeavy PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600)
 endif()
 
-# Three discovery passes over one binary, each a disjoint slice by gtest filter
-# (positive patterns, then `-` negatives): the mesh-cache offenders (serialised,
-# and they load a full model so they weigh double too) and the heavy set
-# (weighted and scheduled first) are registered PER CASE by gtest_discover_tests;
-# everything else -- the light majority whose whole cost is process start-up --
-# is registered PER SUITE by cmake/OloSuiteDiscovery.cmake, one process per
-# suite (sharded past 40 cases). Every case lands in exactly one pass; the
-# script's own filter is the negation of the other two.
+# gtest_discover_tests forwards the binary's stderr. MSBuild treats Tracy's
+# intermittent "ERROR: SymInitialize FAILED" as a failed post-build command
+# even when the listing exits 0 (#2046). Let CTest discover the three per-case
+# sets on Visual Studio. OloSuiteDiscovery captures stderr itself, so the
+# remaining light suites can still be discovered at link time.
+if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT DEFINED CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE)
+	set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+endif()
+
+# The mesh-cache, Sandbox registry and heavy filters are disjoint. The suite
+# pass below excludes all three so every case lands in exactly one pass.
 gtest_discover_tests(OloEngine-Tests
 	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor
 	DISCOVERY_TIMEOUT 120

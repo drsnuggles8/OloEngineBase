@@ -1,0 +1,106 @@
+# KESTREL economy definitions (issue #1751): pass products (E-03), loan
+# products (E-08, AUD-11) and daily demand / distress parameters (G-03, AUD-11).
+# Schemas: PassProduct v1, LoanProduct v1, EconomyModel v1,
+# OloEditor/KestrelProject/docs/validation/content-definitions.md.
+#
+# Money amounts are authored in whole 1950s currency units and scaled x100 into
+# ledger minor units when the content database is built (decision D-8, #1988).
+#
+# PLACEHOLDER PROPOSALS (EXP-05, EXP-07, EXP-10). Every price, elasticity,
+# candidate pool, return share, snow/weather threshold, loan rate and distress
+# limit here is an unselected tunable for owner balancing and CP2 playtesting,
+# never a settled requirement. The demand model never reads a star rating (G-03).
+Definitions:
+  # Pass products (E-03).
+  - Type: PassProduct
+    Id: kestrel.pass.day_pass
+    SchemaVersion: 1
+    Name: Day pass
+    Kind: Day
+    DefaultPrice: 5
+    ReferencePrice: 5
+    ExpectedVisitsPerSeason: 1
+    ElasticityBasisPoints: 1600
+
+  - Type: PassProduct
+    Id: kestrel.pass.season_pass
+    SchemaVersion: 1
+    Name: Season pass
+    Kind: Season
+    DefaultPrice: 60
+    ReferencePrice: 60
+    ExpectedVisitsPerSeason: 12
+    ElasticityBasisPoints: 1600
+
+  # Loan products (E-08, AUD-11).
+  - Type: LoanProduct
+    Id: kestrel.loan.bank_credit
+    SchemaVersion: 1
+    Name: Local bank credit line
+    Availability: Standard
+    AnnualInterestBasisPoints: 500
+    TermMonths: 36
+    MinDraw: 500
+    MaxPrincipal: 25000
+
+  - Type: LoanProduct
+    Id: kestrel.loan.mountain_development
+    SchemaVersion: 1
+    Name: Alpine development loan
+    Availability: Standard
+    AnnualInterestBasisPoints: 350
+    TermMonths: 120
+    MinDraw: 2000
+    MaxPrincipal: 60000
+
+  - Type: LoanProduct
+    Id: kestrel.loan.distress_restructuring
+    SchemaVersion: 1
+    Name: Emergency restructuring credit
+    Availability: Distress
+    AnnualInterestBasisPoints: 750
+    TermMonths: 48
+    MinDraw: 500
+    MaxPrincipal: 15000
+
+  # Demand and distress model (G-03, AUD-11; EXP-05, EXP-07, EXP-10 proposals).
+  - Type: EconomyModel
+    Id: kestrel.economy.slice_1950s
+    SchemaVersion: 1
+    Name: Slice Valley 1950s demand and distress
+    BaseDailyCandidates: 480
+    SeasonPassCandidates: 36
+    BeginnerSharePercent: 35
+    IntermediateSharePercent: 40
+    NoVisitUtility: 12
+    BaseVisitUtility: 18
+    MatchedTerrainUtility: 10
+    CapacityReferenceRidersPerHour: 600
+    CapacityUtilityMax: 16
+    DailyNoisePoints: 2
+    SatisfiedReturnThreshold: 650
+    ReturnRateBasisPoints: 3500
+    ReturnDailyVisitBasisPoints: 1500
+    ReturnLoyaltyUtility: 8
+    SeasonPassDailyVisitBasisPoints: 1200
+    PriceMoodPenaltyPerReference: 45
+    GoodSnowWaterMm: 100
+    MinSkiableSnowWaterMm: 25
+    PowderSnowUtility: 8
+    ThinSnowPenalty: 14
+    StormWindMetresPerSecond: 10.0
+    ColdDayCelsius: -12.0
+    RainTemperatureCelsius: 2.0
+    BadWeatherPenalty: 10
+    ClearWeatherBonus: 5
+    WeekdayDemandBp: 7500
+    FridayDemandBp: 10000
+    SaturdayDemandBp: 16500
+    SundayDemandBp: 15000
+    EarlySeasonDemandBp: 8500
+    PeakSeasonDemandBp: 12500
+    SpringSeasonDemandBp: 9500
+    MaxStandardDebt: 75000
+    IlliquidityCashThreshold: 2000
+    SoftDistressCreditLimit: 15000
+    DistressGraceMonths: 2

@@ -9,6 +9,7 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Right drag or Q/E | Orbit. Right drag also changes pitch |
 | Wheel or Page Up/Down | Zoom between 20 m and the full mountain view |
 | 1–5 | Select ticket office, ski school, restaurant, parking, or hut |
+| T | Start drawing a piste |
 | L | Select the lift tool's next unlocked lift type; past the last, put it away ([lift tool](#lift-construction)) |
 | **Build** in the dock | Open the build menu: choose a building by name and price ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-overlays)) |
 | **Slope**, **Runs** in the dock | Show the slope or run-difficulty overlay on the whole mountain |
@@ -16,6 +17,20 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Ctrl+Z / Ctrl+Y | Undo the selected building, or the newest step that can still be undone; redo the last correction |
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
 | Left click a lift (no tool active) | Open its info panel |
+
+## Trail construction
+
+Choose **Build → Draw a piste** or press **T**. Use **Slope** to plan a descent. Click the mountain from start to finish. The two rails mark the corridor edges and the yellow post marks the selected point. Use **X** to cycle through points, **Shift-click** to move one, **[** and **]** to adjust its width and **Delete** to remove it. New points inherit the selected width.
+
+Press **F2**, type a name and press **Enter** to keep it. Text follows the active keyboard layout. Hold Backspace to delete repeatedly. A rejected purchase keeps its reason visible until the next edit or retry. **R** cycles the loaded rating choices. Check the advertised and assessed ratings, steepest gradient, cost and any refusal on the status line. Press **Enter** to build when the line is valid. **Esc** cancels the sketch. Editing a sketch is free.
+
+Open **Runs** to inspect the named piste. To branch, press **T** again and move close to an existing control point or station. **Snap** shows the node number. Start there and snap the other end to a downstream point to rejoin. Two trails need a junction where they cross. Passing under an aerial lift requires enough clearance above the skiers across the full overlap. The preview explains a refusal. **Ctrl+Z** refunds an eligible placement, **Ctrl+Y** rebuilds it. Undo a dependent branch first.
+
+To test, open or close a trail, select its name under **Build → Built** and use **Ctrl+T**, **Ctrl+G** or **Ctrl+L**. The first opening ends the refund period. **Ctrl+Delete** pays for demolition after opening.
+
+On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` and supply a CPU splatmap. The trail mask is combined with the painted weights in the scene's foliage snapshot. Undo regenerates the trees from the remaining designs. The full mountain forest and earthworks are separate tasks (#1734, #1855).
+
+To reproduce the forest check, run `python OloEditor/KestrelProject/Fixtures/make_trail_lab.py` from the repository root. Open the printed scene path in the KESTREL editor and enter Play. This 768 m test parcel uses the sandbox pines and a synthetic 30% descent. Draw down the fall line with Blue selected, read the refusal, choose Red and build. Branch between two interior points, then undo twice to restore the forest. The generator writes only into `build-cached/`.
 
 ## Lift construction
 
@@ -61,7 +76,7 @@ in words (`Closed`, `Test run`, `Open`, `Closed for now: <cause>`).
 The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Paid`,
 `Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
-block is version 5 (version 4 held buildings only, before the generic record of #1990); any other
+block is version 7 (version 5 introduced generic records); any other
 version fails the load. Buildings are one kind of [construction record](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records);
 lifts, trails, grading and clearing use the same commands.
 

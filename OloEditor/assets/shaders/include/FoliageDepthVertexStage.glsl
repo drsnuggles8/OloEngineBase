@@ -135,7 +135,8 @@ void main()
 
     // Collapse whole instances this draw does not own — see the same guard in
     // FoliageInstanceVertexStage.glsl.
-    if ((isAuthoredMesh ? (v_MeshCoverage <= 0.0) : (v_MeshCoverage >= 1.0)) || densityAlpha <= 0.0)
+    bool outsideCasterRange = u_ViewDistance > 0.0 && lodDist > u_ViewDistance;
+    if (outsideCasterRange || (isAuthoredMesh ? (v_MeshCoverage <= 0.0) : (v_MeshCoverage >= 1.0)) || densityAlpha <= 0.0)
     {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     }

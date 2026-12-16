@@ -50,3 +50,31 @@ without the horizon and checks the overlay at native and 60% render scale plus
 4× MSAA on Deferred. Forward paths have no MSAA control. See the
 [terrain guide](../../../docs/guides/terrain-at-scale.md) for the sampling and
 editing contract.
+
+## Forest
+
+Use [Forest.olo](Forest.olo) to exercise the start scene's conifers over the
+same five poses. The test compares the layer settings with the game scene
+after resolving the project prefix. The same renderer runs in both scenes.
+
+On the idle self-hosted RX 5600 XT dispatch
+`gh workflow run gpu-conformance-amd.yml --ref <branch> -f forest_benchmark=true`.
+The [capture script](../../../scripts/perf/capture-amd-mountain.py) uses the
+unmodified mountain as the control, including its caster work. The workflow
+uploads the six independent traces in `mountain-benchmark-amd`.
+Run `python scripts/perf/report-mountain.py <capture-folder> --forest`.
+Compare the median and nearest-rank p95 of the complete per-frame foliage
+sums in each pair. Each sum adds the nonnegative change in
+`ScenePass/Color` at the matching control index to include canopy shading. A whole-frame
+difference also includes changes to downstream passes, so the report gives
+that separately. The five timed poses match the terrain benchmark. The extra
+close view and the cut sequence use synchronous readbacks for correctness only.
+
+Run `--gtest_filter=AllPaths/ForestEvidence.*` on both backends. Inspect
+`Forest_*` against `ForestOff_*`, especially the ridge skyline, the two edges
+of the gameplay field in Massif, and the 30 m strip in ValleyCleared. The
+[shared sequence](../../../OloEngine/tests/Rendering/PropertyTests/StrategyCameraSequence.h)
+visits eight discontinuous poses and then zooms out and in for 65 frames
+without settling between cuts. Each frame checks the active cull streams,
+including both card and mesh demand. The stats ring also records drops across
+all views. Use this same path in #1757 with the combined workload.

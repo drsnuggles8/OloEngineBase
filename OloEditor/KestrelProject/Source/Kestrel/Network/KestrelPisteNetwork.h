@@ -26,6 +26,7 @@ namespace OloEngine
 namespace Kestrel::PisteNetwork
 {
     using Id = u64;
+    inline constexpr u32 kTrailMinimumWidthCm = 400; // EXP-05 proposal for constructed runs.
     inline constexpr sizet kMaxCorridorSamples = 128;
     inline constexpr sizet kMaxPisteSegments = 256;
     inline constexpr sizet kPisteNameStorage = 128;
@@ -297,6 +298,7 @@ namespace Kestrel::PisteNetwork
 
       private:
         friend void RegisterNetwork(OloEngine::GameModuleRegistry& registry);
+        friend struct TrailDraft;
         friend std::string_view CheckLiftLine(const OloEngine::Scene& scene, const LiftLineEdit& edit);
         friend std::string_view AddLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
         friend void RemoveLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
@@ -331,6 +333,11 @@ namespace Kestrel::PisteNetwork
     };
 
     [[nodiscard]] const Network* Find(const OloEngine::Scene& scene);
+    // Check both ends of a removed connection, skipping its ID if the
+    // pending removal is still in the graph.
+    [[nodiscard]] std::string_view CheckTrailJunctions(const OloEngine::Scene& scene, const Network& network, Id from, Id to, Id removing = 0);
+    // Publish a fully validated draft at the same command point as its site and ledger.
+    void CommitTrail(OloEngine::Scene& scene, Network&& network);
     // Changes with every network edit and load; 0 without a network.
     [[nodiscard]] u64 RevisionOf(const OloEngine::Scene& scene);
 

@@ -31,6 +31,9 @@ namespace OloEngine
         TArray<FoliageLayer> Layers;
         TArray<f32> Heights;
         FoliagePlacement::MaskSnapshot Masks;
+        // For a forest the exact placements have already been rasterised
+        // into the pending canopy. Reuse them for identity and compaction.
+        TArray<TArray<FoliagePlacement::Placement>> ForestRows;
         TArray<FFoliageGenerationLayerSpec> Specs;
         Ref<FFoliageCanonicalState> Previous;
         u32 Resolution = 0;

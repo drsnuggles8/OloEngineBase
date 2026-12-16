@@ -43,12 +43,12 @@ namespace Kestrel::Overlays
 
     // Describe `kind` from the world's pinned content and the piste network.
     // False, with `reason`, when the world has no content to describe it from.
-    [[nodiscard]] bool Describe(const OloEngine::Scene& scene, Kind kind, Description& out, std::string& reason);
+    [[nodiscard]] bool Describe(const OloEngine::Scene& scene, Kind kind, Description& out, std::string& reason, u64 rating = 0);
 
     // The field `kind` shows, over the construction parcel's terrain, whose entity
     // UUID is `terrain`. Classes index Describe's legend.
     [[nodiscard]] bool BuildField(const OloEngine::Scene& scene, Kind kind, OloEngine::TerrainOverlayField& field, u64& terrain,
-                                  std::string& reason);
+                                  std::string& reason, u64 rating = 0);
 
     // Changes whenever what `kind` shows may have changed: the piste network or
     // the content for run difficulty, the content for slope, the hourly

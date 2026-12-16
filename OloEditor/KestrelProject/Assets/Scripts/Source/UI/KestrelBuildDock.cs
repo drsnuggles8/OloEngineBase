@@ -71,7 +71,7 @@ namespace Kestrel.UI
             BuildToolCatalog catalog = m_BuildMode?.Catalog;
             // The selected tool: a building's index, or a lift type's after every building's.
             int lift = m_BuildMode?.Lifts.SelectedIndex ?? -1;
-            int selected = catalog?.Selected >= 0 ? catalog.Selected : lift >= 0 ? 10_000 + lift : -1;
+            int selected = m_BuildMode?.DrawingTrail == true ? -2 : catalog?.Selected >= 0 ? catalog.Selected : lift >= 0 ? 10_000 + lift : -1;
             return (m_Tab, m_Page, catalog?.Revision ?? 0, selected, catalog?.Buildings.Length ?? 0, m_Resort.Money,
                     m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
                     m_BuildMode?.LastCommandMessage, m_BuildMode?.RefusalsVersion ?? 0);
@@ -169,11 +169,22 @@ namespace Kestrel.UI
                 int row = m_Page * MenuRows + i;
                 if (!m_RowClicks[i].Poll() || row >= m_Shown.Length || !m_Shown[row].Enabled)
                     continue;
-                if (m_Tab == BuildMenuTab.Buildings)
-                    m_BuildMode?.SelectBuilding(m_Shown[row].Id);
+                if (m_Tab == BuildMenuTab.Built && ulong.TryParse(m_Shown[row].Id, out ulong id) && m_BuildMode?.SelectBuiltTrail(id) == true)
+                    SetMenuOpen(false);
+                else if (m_Tab == BuildMenuTab.Buildings)
+                {
+                    if (m_Shown[row].Id == "kestrel.work.trail")
+                    {
+                        m_BuildMode?.SelectTrail();
+                        SetMenuOpen(false);
+                    }
+                    else
+                        m_BuildMode?.SelectBuilding(m_Shown[row].Id);
+                }
                 else if (m_Tab == BuildMenuTab.Lifts)
                     m_BuildMode?.SelectLift(m_Shown[row].Id);
             }
+            m_Overlays.SelectRating(m_BuildMode?.TrailRating ?? 0);
             m_Overlays.Update(dt);
             if (m_NotesMoreClick.Poll())
             {
@@ -232,8 +243,12 @@ namespace Kestrel.UI
             switch (m_Tab)
             {
                 case BuildMenuTab.Buildings:
-                    return m_BuildMode?.Catalog is BuildToolCatalog catalog ? BuildMenuModel.Buildings(catalog, m_Resort.Money)
-                                                                             : Array.Empty<BuildMenuRow>();
+                    if (!(m_BuildMode?.Catalog is BuildToolCatalog catalog))
+                        return Array.Empty<BuildMenuRow>();
+                    var tools = new List<BuildMenuRow>(BuildMenuModel.Buildings(catalog, m_Resort.Money));
+                    tools.Add(new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", true, m_BuildMode.DrawingTrail,
+                                              "Click to place points. Snap to branch or rejoin."));
+                    return tools.ToArray();
                 case BuildMenuTab.Lifts:
                     if (m_LiftRevision != GameContent.Revision)
                     {
@@ -288,7 +303,9 @@ namespace Kestrel.UI
                 BuildMenuRow row = m_Shown[index];
                 if (m_RowButtons[i] != null)
                 {
-                    m_RowButtons[i].Interactable = row.Enabled && m_Tab == BuildMenuTab.Buildings;
+                    bool trail = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
+                                 m_BuildMode?.Construction.IsNamedTrail(id) == true;
+                    m_RowButtons[i].Interactable = row.Enabled && (m_Tab == BuildMenuTab.Buildings || m_Tab == BuildMenuTab.Lifts || trail);
                     StyleToggle(m_RowButtons[i], row.Selected);
                 }
                 SetText(m_RowGlyph[i], row.Glyph);

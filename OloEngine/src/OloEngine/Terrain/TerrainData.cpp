@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <format>
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <fstream>
@@ -17,6 +18,37 @@
 
 namespace OloEngine
 {
+    u64 TerrainData::NextRuntimeId() noexcept
+    {
+        static std::atomic<u64> s_NextRuntimeId{ 1 };
+        return s_NextRuntimeId.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    bool TerrainData::SetForestMask(std::optional<ForestMask> mask)
+    {
+        if (!m_Recipe || (mask && !mask->IsValid()))
+            return false;
+        m_Recipe->Forest = std::move(mask);
+        return true;
+    }
+    bool TerrainData::SetForestClearings(std::span<const ForestCorridor> corridors)
+    {
+        if (corridors.size() > static_cast<sizet>(std::numeric_limits<i32>::max()) ||
+            !std::ranges::all_of(corridors, &ForestCorridor::IsValid))
+            return false;
+        if (std::ranges::equal(corridors, GetForestClearings(), [](const auto& a, const auto& b)
+                               { return Math::BitwiseEqual(a.From, b.From) && Math::BitwiseEqual(a.To, b.To) &&
+                                        Math::BitwiseEqual(a.Width, b.Width); }))
+            return true;
+        TArray<ForestCorridor> replacement;
+        replacement.Reserve(static_cast<i32>(corridors.size()));
+        for (const auto& segment : corridors)
+            replacement.Add(segment);
+        m_Clearings = std::move(replacement);
+        ++m_ClearingRevision;
+        return true;
+    }
+
     std::string TerrainRecipe::TileName(i32 x, i32 z)
     {
         return std::format("tile_{}_{}.png", x, z);
@@ -43,10 +75,36 @@ namespace OloEngine
             const auto heightmap = root.at("Terrain").at("Heightmap").get<std::string>();
             if (!leaf(heightmap) || !heightmap.ends_with(".png"))
                 return std::nullopt;
+            TerrainRecipe recipe{ parent / heightmap, {}, 0 };
+            if (const auto& terrain = root.at("Terrain"); terrain.contains("Forest"))
+            {
+                const auto& forest = terrain.at("Forest");
+                const auto& seed = forest.at("Seed");
+                const auto& openings = forest.at("Openings");
+                if (!seed.is_number_unsigned() || seed > std::numeric_limits<u32>::max() ||
+                    !openings.is_array() || openings.size() > 128)
+                    return std::nullopt;
+                auto& mask = recipe.Forest.emplace();
+                mask.Seed = seed.get<u32>();
+                mask.PatchMetres = forest.at("PatchMetres").get<f32>();
+                mask.CasterDistance = forest.at("CasterDistance").get<f32>();
+                if (!std::isfinite(mask.PatchMetres) || mask.PatchMetres < 1.0f ||
+                    !std::isfinite(mask.CasterDistance) || mask.CasterDistance <= 0.0f)
+                    return std::nullopt;
+                for (const auto& brush : openings)
+                {
+                    if (!brush.is_array() || brush.size() != 3)
+                        return std::nullopt;
+                    const glm::vec3 disk{ brush.at(0).get<f32>(), brush.at(1).get<f32>(), brush.at(2).get<f32>() };
+                    if (!std::isfinite(disk.x) || !std::isfinite(disk.y) || !std::isfinite(disk.z) || disk.z < 1.0f)
+                        return std::nullopt;
+                    mask.Openings.Add(disk);
+                }
+            }
             if (root.contains("Crops") && !root.at("Crops").is_object())
                 return std::nullopt;
             if (!root.contains("Crops") || !root.at("Crops").contains("Horizon"))
-                return TerrainRecipe{ parent / heightmap, {}, 0 };
+                return recipe;
             const auto& horizon = root.at("Crops").at("Horizon");
             const auto directory = horizon.at("Directory").get<std::string>();
             const auto& radius = horizon.at("RadiusTiles");
@@ -61,7 +119,10 @@ namespace OloEngine
             // queue and the resident set before issuing any streaming work.
             if (!leaf(directory) || !radius.is_number_unsigned() || radius < 1 || radius > 4)
                 return std::nullopt;
-            return TerrainRecipe{ parent / heightmap, parent / directory, radius.get<i32>(), resolution.get<u32>() };
+            recipe.HorizonDirectory = parent / directory;
+            recipe.Radius = radius.get<i32>();
+            recipe.TileResolution = resolution.get<u32>();
+            return recipe;
         }
         catch (const nlohmann::json::exception&)
         {
@@ -226,6 +287,7 @@ namespace OloEngine
         m_Resolution = data->m_Resolution;
         m_Heights = std::move(data->m_Heights);
         m_Recipe = std::move(data->m_Recipe);
+        (void)SetForestClearings({});
         UploadToGPU();
         OLO_CORE_INFO("TerrainData: Loaded {}x{} heightmap from '{}'", m_Resolution, m_Resolution, path);
         return true;
@@ -236,6 +298,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         m_Recipe.reset();
+        (void)SetForestClearings({});
         m_Resolution = resolution;
         m_Heights.Init(defaultHeight, static_cast<sizet>(resolution) * resolution);
         UploadToGPU();
@@ -248,6 +311,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         m_Recipe.reset();
+        (void)SetForestClearings({});
         m_Resolution = resolution;
         sizet totalPixels = static_cast<sizet>(resolution) * resolution;
         m_Heights.SetNum(totalPixels, EAllowShrinking::No);

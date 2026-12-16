@@ -17,12 +17,7 @@ namespace OloEngine
         for (const auto& layer : Layers)
             bytes += layer.Instances.GetAllocatedSize() + layer.CullTable.Words.GetAllocatedSize();
         if (Canonical)
-        {
-            const auto& registry = Canonical->Registry;
-            bytes += registry.GetRecords().GetAllocatedSize() + registry.GetGroups().GetAllocatedSize();
-            for (const auto& group : registry.GetGroups())
-                bytes += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
-        }
+            bytes += Canonical->Registry.GetCanonicalArrayBytes();
         return bytes;
     }
 
@@ -35,7 +30,7 @@ namespace OloEngine
             input->IdentityCopied.store(true, std::memory_order_release);
             return {};
         }
-        if (input->Specs.Num() != input->Layers.Num())
+        if (input->Specs.Num() != input->Layers.Num() || (!input->ForestRows.IsEmpty() && input->ForestRows.Num() != input->Layers.Num()))
         {
             input->IdentityCopied.store(true, std::memory_order_release);
             return {};
@@ -66,20 +61,22 @@ namespace OloEngine
                 continue;
             const auto& spec = input->Specs[index];
             auto& output = result->Layers[index];
-            FoliagePlacement::GenerateLayer(layer, static_cast<u32>(index), input->Heights, input->Resolution,
-                                            input->Masks, input->WorldSizeX, input->WorldSizeZ, input->HeightScale, placements);
+            if (input->ForestRows.IsEmpty())
+                FoliagePlacement::GenerateLayer(layer, static_cast<u32>(index), input->Heights, input->Resolution,
+                                                input->Masks, input->WorldSizeX, input->WorldSizeZ, input->HeightScale, placements);
+            const auto& rows = input->ForestRows.IsEmpty() ? placements : input->ForestRows[index];
             finish(result->PlacementMs);
             if (input->Cancelled.load(std::memory_order_relaxed))
                 return {};
             registry.BeginLayer(static_cast<u32>(index), layer, FoliagePlacement::SeedForLayer(static_cast<u32>(index)),
                                 FoliagePlacement::SpacingForDensity(layer.Density), input->WorldSizeX, input->WorldSizeZ,
                                 spec.Representation, spec.VariantUnavailable, spec.BoundsProfile);
-            output.Instances.Reserve(placements.Num());
-            for (i32 rowIndex = 0; rowIndex < placements.Num(); ++rowIndex)
+            output.Instances.Reserve(rows.Num());
+            for (i32 rowIndex = 0; rowIndex < rows.Num(); ++rowIndex)
             {
                 if ((rowIndex & 4095) == 0 && input->Cancelled.load(std::memory_order_relaxed))
                     return {};
-                const auto& placement = placements[rowIndex];
+                const auto& placement = rows[rowIndex];
                 registry.AddInstance(placement.m_CellX, placement.m_CellZ, placement.m_Row, static_cast<u32>(rowIndex));
                 auto row = placement.m_Row;
                 row.RotationHeight.w = FoliageWindPhase(registry.GetRecords().Last().m_Id);

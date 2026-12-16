@@ -33,41 +33,15 @@ export const register: Register = on => {
     if (command.length === 0) {
       return next(e)
     }
-
-    const branch = /\bpush\b/.test(command) ? await currentBranch($) : undefined
-    const bodyVotes = await bodyFilePullVotes($, command)
-    const refused = [...refusals(command, branch), ...bodyVotes.filter(v => !v.isApproved)]
-    if (refused.length > 0) {
-      $.ui.toast(`olo-command-guards refused: ${refused.map(v => v.rule).join(', ')}`, { timeoutMs: 6000 })
-      return { deny: formatRefusal(refused) }
+    const verdict = await guardCommand($, command)
+    if (verdict.deny !== undefined) {
+      return { deny: verdict.deny }
     }
-
-    const approvedGated = [...checkCommand(command, branch), ...bodyVotes].filter(v => v.isGated && v.isApproved)
-    if (approvedGated.length > 0) {
-      await audit($, command, approvedGated.map(v => v.rule))
-    }
-
-    // Memory no-pr-before-local-checks-finish: push and open the PR only once every
-    // local build and test run of this worktree has finished.
-    if (publishes(command) && !publishingApproved(command)) {
-      const running = await runningLocalChecks($)
-      if (running.length > 0) {
-        const list = running.map(r => `${r.name} (pid ${r.pid})`).join(', ')
-        return {
-          deny:
-            `olo-command-guards refused this command:\n- Local checks of this worktree are still running: ${list}. ` +
-            'Push and open the PR only after every local build and test run has finished and passed (the user asked for this: no CI overlapping a running local build). ' +
-            'Wait for them; draft the PR body meanwhile.',
-        }
-      }
-    }
-
-    if (!isTimingRun(command)) {
+    if (verdict.note === undefined) {
       return next(e)
     }
-    const note = await loadBeforeTiming($)
     const ran = await next(e)
-    return note === undefined || ran.deny !== undefined ? ran : { ...ran, context: [...(ran.context ?? []), note] }
+    return ran.deny !== undefined ? ran : { ...ran, context: [...(ran.context ?? []), verdict.note] }
   }).catch(($, e, next) => {
     // The guard itself failed (a process query, a parse). Fall back to the pure text
     // rules alone, which need nothing from the engine, rather than refusing every
@@ -76,9 +50,55 @@ export const register: Register = on => {
       return next(e)
     }
     const command = typeof e.command === 'string' ? e.command : ''
-    const refused = refusals(command)
-    return refused.length > 0 ? { deny: formatRefusal(refused) } : next(e)
+    const fallback = fallbackVerdict(command)
+    return fallback.deny !== undefined ? { deny: fallback.deny } : next(e)
   })
+}
+
+/** What the guard decides about a shell command before it runs: a refusal, or a note to attach to its result. */
+export type GuardVerdict = { deny?: string; note?: string }
+
+/**
+ * The whole pre-run decision for one shell command. Claude Code's `tool.call` hook above and the
+ * Codex adapter (`../../codex/`) both call it, so the two agents refuse the same commands with
+ * the same text.
+ */
+export async function guardCommand($: EngineInterface, command: string): Promise<GuardVerdict> {
+  const branch = /\bpush\b/.test(command) ? await currentBranch($) : undefined
+  const bodyVotes = await bodyFilePullVotes($, command)
+  const refused = [...refusals(command, branch), ...bodyVotes.filter(v => !v.isApproved)]
+  if (refused.length > 0) {
+    $.ui.toast(`olo-command-guards refused: ${refused.map(v => v.rule).join(', ')}`, { timeoutMs: 6000 })
+    return { deny: formatRefusal(refused) }
+  }
+
+  const approvedGated = [...checkCommand(command, branch), ...bodyVotes].filter(v => v.isGated && v.isApproved)
+  if (approvedGated.length > 0) {
+    await audit($, command, approvedGated.map(v => v.rule))
+  }
+
+  // Memory no-pr-before-local-checks-finish: push and open the PR only once every
+  // local build and test run of this worktree has finished.
+  if (publishes(command) && !publishingApproved(command)) {
+    const running = await runningLocalChecks($)
+    if (running.length > 0) {
+      const list = running.map(r => `${r.name} (pid ${r.pid})`).join(', ')
+      return {
+        deny:
+          `olo-command-guards refused this command:\n- Local checks of this worktree are still running: ${list}. ` +
+          'Push and open the PR only after every local build and test run has finished and passed (the user asked for this: no CI overlapping a running local build). ' +
+          'Wait for them; draft the PR body meanwhile.',
+      }
+    }
+  }
+
+  return isTimingRun(command) ? { note: await loadBeforeTiming($) } : {}
+}
+
+/** The verdict when `guardCommand` itself failed: the pure text rules alone, which need nothing from the engine. */
+export function fallbackVerdict(command: string): GuardVerdict {
+  const refused = refusals(command)
+  return refused.length > 0 ? { deny: formatRefusal(refused) } : {}
 }
 
 /**
