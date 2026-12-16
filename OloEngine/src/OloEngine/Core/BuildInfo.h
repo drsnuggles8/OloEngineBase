@@ -12,7 +12,7 @@ namespace OloEngine::BuildInfo
     /// outside a git checkout (a source tarball, or a stripped CI archive).
     const char* GetGitHash();
 
-    /// `git describe --tags --always --dirty` at configure time — falls back to
+    /// `git describe --tags --always --dirty` at build time — falls back to
     /// the abbreviated hash when the checkout has no tags, and is suffixed
     /// "-dirty" when the working tree had uncommitted changes. "unknown" outside
     /// a git checkout.
@@ -22,7 +22,7 @@ namespace OloEngine::BuildInfo
     const char* GetBuildTimestamp();
 
     /// Whether the working tree had uncommitted changes to tracked files at
-    /// configure time (`git diff-index --quiet HEAD --`, the same check
+    /// build time (`git diff-index --quiet HEAD --`, the same check
     /// `git describe --dirty` uses internally). Computed independently of
     /// GetGitDescribe()'s text — a real tag can legitimately end in "-dirty"
     /// without the tree actually being dirty, so this must never be derived

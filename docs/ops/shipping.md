@@ -111,9 +111,9 @@ depot under Steam's own Proton compatibility layer, which needs no second depot 
 
 *"The piece whose absence hurts most after launch and costs least to add before it."*
 
-`OloEngine/src/OloEngine/Core/BuildInfo.{h,cpp}` exposes the version + git identity baked in at
-CMake configure time (root `CMakeLists.txt`, computed once and passed to `OloEngine`'s compile
-definitions):
+`OloEngine/src/OloEngine/Core/BuildInfo.{h,cpp}` exposes the configured version and timestamp.
+Every engine build runs `cmake/BuildIdentity.cmake` to refresh Git state before compiling
+`BuildInfo.cpp`. Keep the checkout unchanged throughout the build.
 
 - `BuildInfo::GetEngineVersion()` — the static semver (`CMAKE_PROJECT_VERSION`, currently
   `"0.0.1"`).
@@ -124,14 +124,14 @@ definitions):
   display-only — see `IsWorkingTreeDirty()` below for why nothing parses its `-dirty` suffix.
 - `BuildInfo::GetBuildTimestamp()` — the UTC configure-time timestamp, ISO 8601.
 - `BuildInfo::IsWorkingTreeDirty()` — whether the working tree had uncommitted changes to tracked
-  files at configure time, computed independently via `git diff-index --quiet HEAD --` (the same
+  files at build time, computed independently via `git diff-index --quiet HEAD --` (the same
   check `git describe --dirty` uses internally) rather than by string-matching a `-dirty` suffix on
   `GetGitDescribe()`'s text. That distinction matters: a real, permitted git tag literally named
   `release-dirty` would make a perfectly clean checkout's `describe` output end in `-dirty` too, so
   parsing the string can't tell "dirty tree" from "tag that happens to end that way" apart.
   Only `diff-index`'s exit 1 counts as dirty; when git cannot answer (no checkout, a source
   archive, or exit 128 for a repository owned by another user, as in a container build) the flag
-  is `false`.
+  is `false` and the hash is `unknown`.
 - `BuildInfo::GetBuildId()` — `"<version>+<git hash>"`, with a `-dirty` suffix appended when
   `IsWorkingTreeDirty()` is true — the one string every bug report should be able to quote. Falls
   back to just the version when the hash is `"unknown"` (no dangling `+unknown` suffix).
