@@ -20,6 +20,8 @@
 #include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
@@ -48,6 +50,8 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -277,6 +281,10 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, kStart + 60, 0));
                 ASSERT_GT(Lifts::Find(scene)->Operated.Last().OnLine(), 0u);
             }
+        }
+
+        void EnableView(Scene& scene)
+        {
             auto& sun = scene.CreateEntity("Sun").AddComponent<DirectionalLightComponent>();
             sun.m_Direction = glm::normalize(glm::vec3(0.15f, -0.75f, -1.0f));
             sun.m_Intensity = 2.0f;
@@ -287,6 +295,71 @@ namespace Kestrel::Tests
             scene.OnViewportResize(kWidth, kHeight);
             Renderer3D::OnWindowResize(kWidth, kHeight);
             scene.SetRenderingEnabled(true);
+        }
+
+        TArray<u64> AllOwners(const LiftVisuals::World& world)
+        {
+            TArray<u64> owners(world.SharedOwners);
+            for (const auto& [id, line] : world.Lines)
+                owners.Append(line.Owners);
+            return owners;
+        }
+
+        TEST(LiftVisualBenchmark, TenLinesKeepEveryPartWithoutShadowSubmissions)
+        {
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false));
+            LiftVisuals::World world;
+            LiftVisuals::Present(*scene, world, kStart, false);
+            ASSERT_EQ(world.Lines.size(), kLines);
+            std::map<std::string, std::pair<i32, i32>> counts;
+            for (const u64 owner : AllOwners(world))
+            {
+                auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner));
+                ASSERT_TRUE(entity);
+                auto& batch = entity->GetComponent<InstancedMeshComponent>();
+                EXPECT_FALSE(batch.CastShadows);
+                auto& [groups, members] = counts[entity->GetName()];
+                ++groups;
+                members += batch.Instances.Num();
+                for (i32 i = 0; i < batch.Instances.Num(); ++i)
+                    EXPECT_EQ(batch.Instances[i].StableID, static_cast<u64>(i + 1));
+            }
+            for (const auto& [part, count] : counts)
+                std::cout << "[LiftLayout] " << part << " batches=" << count.first << " instances=" << count.second << '\n';
+            EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, 680));
+            EXPECT_EQ(counts["Lift tower"], std::make_pair(3, 30));
+            EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
+            EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 860));
+            const auto owners = world.SharedOwners;
+            ASSERT_FALSE(owners.IsEmpty());
+            const auto carrier = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.begin()->second.Moving));
+            ASSERT_TRUE(carrier);
+            const auto before = carrier->GetComponent<InstancedMeshComponent>().Instances;
+            ASSERT_EQ(before.Num(), 680);
+            LiftVisuals::Present(*scene, world, kStart + 0.1, false);
+            ASSERT_EQ(world.SharedOwners, owners);
+            const glm::vec3 shift(-200, 12, 400);
+            LiftVisuals::RebaseWorld(*scene, world, shift);
+            for (const auto& [id, line] : world.Lines)
+            {
+                ASSERT_EQ(line.Grips.Num(), 68);
+                auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
+                ASSERT_TRUE(entity);
+                const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
+                ASSERT_GE(line.FirstCarrier, 0);
+                ASSERT_LE(line.FirstCarrier + line.Grips.Num(), instances.Num());
+                for (i32 i = 0; i < line.Grips.Num(); ++i)
+                {
+                    const auto& member = instances[line.FirstCarrier + i];
+                    EXPECT_LT(glm::distance(member.Transform[3], line.Grips[i][3] + glm::vec4(shift, 0)), 1e-4f);
+                    EXPECT_LT(glm::distance(member.PrevTransform[3], before[line.FirstCarrier + i].Transform[3] + glm::vec4(shift, 0)), 1e-4f);
+                }
+            }
+            scene->DestroyEntity(*scene->TryGetEntityWithUUID(OloEngine::UUID(owners[0])));
+            LiftVisuals::Present(*scene, world, kStart + 0.2, false);
+            for (const auto owner : owners)
+                EXPECT_FALSE(scene->TryGetEntityWithUUID(OloEngine::UUID(owner)));
         }
 
         void Capture(const std::filesystem::path& file)
@@ -312,27 +385,39 @@ namespace Kestrel::Tests
         {
             std::vector<std::pair<InstancedMeshComponent*, TArray<InstanceData>>> Batches;
             std::vector<std::pair<TextComponent*, std::string>> Labels;
-            void Bind(Scene& scene, const LiftVisuals::World& world)
+            void Bind(Scene& scene, const LiftVisuals::World& world, std::string_view part = "all")
             {
-                for (const auto& [id, line] : world.Lines)
+                u64 triangles = 0;
+                for (const u64 owner : AllOwners(world))
                 {
-                    for (const u64 owner : line.Owners)
+                    auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(owner));
+                    ASSERT_TRUE(entity);
+                    if (part != "all" && entity->GetName() != part)
+                        continue;
+                    if (entity->HasComponent<InstancedMeshComponent>())
                     {
-                        auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(owner));
-                        ASSERT_TRUE(entity);
-                        if (entity->HasComponent<InstancedMeshComponent>())
-                        {
-                            auto& group = entity->GetComponent<InstancedMeshComponent>();
-                            ASSERT_TRUE(group.MeshSource);
-                            ASSERT_FALSE(group.Instances.IsEmpty());
-                            Batches.emplace_back(&group, TArray<InstanceData>{});
-                        }
-                        else
-                        {
-                            ASSERT_TRUE(entity->HasComponent<TextComponent>());
-                            Labels.emplace_back(&entity->GetComponent<TextComponent>(), std::string{});
-                        }
+                        auto& group = entity->GetComponent<InstancedMeshComponent>();
+                        ASSERT_TRUE(group.MeshSource);
+                        ASSERT_FALSE(group.Instances.IsEmpty());
+                        ASSERT_EQ(group.MeshSource->GetSubmeshes().Num(), 1);
+                        ASSERT_TRUE(group.MeshSource->IsBuilt());
+                        ASSERT_FALSE(group.CastShadows);
+                        triangles += static_cast<u64>(group.MeshSource->GetSubmeshes()[0].m_IndexCount / 3) * group.Instances.Num();
+                        Batches.emplace_back(&group, TArray<InstanceData>{});
                     }
+                    else
+                    {
+                        ASSERT_TRUE(entity->HasComponent<TextComponent>());
+                        Labels.emplace_back(&entity->GetComponent<TextComponent>(), std::string{});
+                    }
+                }
+                ASSERT_FALSE(Batches.empty() && Labels.empty());
+                if (part == "all")
+                {
+                    // Same 680 chairs, 30 towers and 4,360 boxes as before batching.
+                    ASSERT_EQ(triangles, 680u * 808 + 30u * 8044 + 4360u * 12);
+                    ASSERT_EQ(Labels.size(), 2 * kLines);
+                    ASSERT_EQ(Batches.size(), 15u);
                 }
             }
             void Flip()
@@ -502,9 +587,11 @@ namespace Kestrel::Tests
                     auto entity = View.TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
                     ASSERT_TRUE(entity);
                     const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
-                    ASSERT_EQ(instances.Num(), line.Grips.Num());
-                    for (const auto& member : instances)
+                    ASSERT_GE(line.FirstCarrier, 0);
+                    ASSERT_LE(line.FirstCarrier + line.Grips.Num(), instances.Num());
+                    for (i32 i = 0; i < line.Grips.Num(); ++i)
                     {
+                        const auto& member = instances[line.FirstCarrier + i];
                         const auto clip = projection * member.Transform[3];
                         ASSERT_GT(clip.w, 0.0f);
                         ASSERT_LT(std::abs(clip.x), clip.w * 0.99f);
@@ -693,6 +780,141 @@ namespace Kestrel::Tests
                 }
             }
 
+            // Estimate geometric overdraw at the overview, outside timing.
+            // Count front-facing triangle hits before depth testing at pixel
+            // centres. Excludes terrain, text, MSAA and GPU fill conventions.
+            void Coverage(const DrawToggle& selection, std::string_view part) const
+            {
+                std::vector<u32> hits(kWidth * kHeight);
+                const auto edge = [](glm::vec2 a, glm::vec2 b, glm::vec2 p)
+                { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); };
+                for (const auto& entry : selection.Batches)
+                {
+                    const auto& mesh = *entry.first->MeshSource;
+                    const auto& indices = mesh.GetIndices();
+                    std::vector<glm::vec2> points;
+                    for (const auto& member : entry.first->Instances)
+                    {
+                        const auto mvp = Camera.GetViewProjection() * member.Transform;
+                        points.clear();
+                        for (const auto& vertex : mesh.GetVertices())
+                        {
+                            const auto p = mvp * glm::vec4(vertex.Position, 1);
+                            ASSERT_GT(p.w, 0.0f);
+                            points.push_back((glm::vec2(p) / p.w + 1.0f) * glm::vec2(kWidth, kHeight) * 0.5f);
+                        }
+                        for (i32 i = 0; i + 2 < indices.Num(); i += 3)
+                        {
+                            const auto a = points.at(indices[i]);
+                            const auto b = points.at(indices[i + 1]);
+                            const auto c = points.at(indices[i + 2]);
+                            if (edge(a, b, c) <= 0.0f)
+                                continue;
+                            const auto low = glm::ivec2(glm::clamp(glm::min(a, glm::min(b, c)), glm::vec2(0), glm::vec2(kWidth, kHeight)));
+                            const auto high = glm::ivec2(glm::clamp(glm::max(a, glm::max(b, c)), glm::vec2(0), glm::vec2(kWidth - 1, kHeight - 1)));
+                            for (i32 y = low.y; y <= high.y; ++y)
+                                for (i32 x = low.x; x <= high.x; ++x)
+                                {
+                                    const glm::vec2 p(x + 0.5f, y + 0.5f);
+                                    if (edge(a, b, p) >= 0 && edge(b, c, p) >= 0 && edge(c, a, p) >= 0)
+                                        ++hits[y * kWidth + x];
+                                }
+                        }
+                    }
+                }
+                u32 covered = 0;
+                u64 samples = 0;
+                for (const auto n : hits)
+                {
+                    covered += n > 0;
+                    samples += n;
+                }
+                std::cout << "[LiftCoverage] " << Name << " " << part << " covered=" << covered << " hits=" << samples << '\n';
+            }
+
+            // Separate diagnostic sweep. Never mix the component controls or
+            // draw recording overhead into the acceptance samples. The pool
+            // resolves a previous frame at BeginFrame, so join by frame ID.
+            void Profile()
+            {
+                FrameTimer timer;
+                ASSERT_NO_FATAL_FAILURE(timer.Init(GPU.Window != nullptr));
+                std::ofstream frames(Directory / ("Frames_" + Name + ".csv"));
+                std::ofstream passes(Directory / ("Passes_" + Name + ".csv"));
+                ASSERT_TRUE(frames && passes);
+                frames << "frame,part,pair,on,total_ms,lead_ns,draws,instanced_draws,triangles,live_instances,upload_bytes\n";
+                passes << "frame,pass,subpass,queue,valid,gpu_ms\n";
+                auto& profiler = RendererProfiler::GetInstance();
+                auto& pool = GPUPassTimerPool::GetInstance();
+                u64 pending = 0;
+                const auto resolve = [&]()
+                {
+                    if (!pending)
+                        return;
+                    const auto sample = pool.GetLastFrameTimings();
+                    ASSERT_EQ(sample.FrameNumber, pending);
+                    ASSERT_FALSE(sample.IsStale());
+                    ASSERT_FALSE(sample.Passes.IsEmpty());
+                    for (const auto& pass : sample.Passes)
+                    {
+                        passes << pending << ",\"" << pass.Name.ToView() << "\"," << pass.IsSubPass << ','
+                               << static_cast<int>(pass.Queue) << ',' << pass.Sample.IsValid() << ',';
+                        if (pass.Sample.IsValid())
+                            passes << pass.Sample.GpuMs;
+                        passes << '\n';
+                    }
+                };
+                for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Bullwheels and signals", "Lift station" })
+                {
+                    // Rewind before binding. A rewind rebuilds transient owners.
+                    LiftVisuals::Present(View, World, kStart, true);
+                    DrawToggle toggle;
+                    ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World, part));
+                    if (!toggle.Batches.empty())
+                        ASSERT_NO_FATAL_FAILURE(Coverage(toggle, part));
+                    for (u32 pair = 0; pair < 16; ++pair)
+                    {
+                        LiftVisuals::Present(View, World, kStart + pair / 60.0, true);
+                        for (u32 arm = 0; arm < 2; ++arm)
+                        {
+                            if (arm)
+                                toggle.Flip();
+                            FrameTimer::Result result;
+                            do
+                            {
+                                profiler.SetRecordInstancedDraws(true);
+                                TimeDraw(timer, result);
+                                profiler.SetRecordInstancedDraws(false);
+                                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                                ASSERT_NO_FATAL_FAILURE(resolve());
+                                pending = 0;
+                                if (result.Milliseconds > 0.0)
+                                    break;
+                                ASSERT_GT(timer.Copies, 0u);
+                                ASSERT_LT(timer.Copies, 512u);
+                                timer.Copies *= 2;
+                            } while (true);
+                            pending = pool.GetCurrentFrameNumber();
+                            ASSERT_NE(pending, 0u);
+                            const auto& draws = profiler.GetInstancedDrawRecords();
+                            u64 triangles = 0;
+                            for (const auto& draw : draws)
+                                triangles += static_cast<u64>(draw.m_IndexCount / 3) * draw.m_InstanceCount;
+                            const auto& stats = Renderer3D::GetGPUSceneStats();
+                            frames << pending << ',' << part << ',' << pair << ',' << (arm == 0) << ',' << result.Milliseconds
+                                   << ',' << result.LeadNs << ',' << profiler.GetCurrentFrameData().m_DrawCalls << ',' << draws.Num() << ',' << triangles << ','
+                                   << stats.m_Instances.m_Live << ',' << stats.m_UploadBytes << '\n';
+                            if (arm)
+                                toggle.Flip();
+                        }
+                    }
+                }
+                GPU.Frame([&]()
+                          { Draw(); });
+                ASSERT_NO_FATAL_FAILURE(resolve());
+                ASSERT_TRUE(frames.flush() && passes.flush());
+            }
+
             // Bracket all draws and uploads, including work before the graph.
             // A retry reuses both current and previous carrier transforms.
             void Measure(u32 warmup, u32 pairs)
@@ -769,6 +991,7 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(gpu.Cook());
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, length, capture));
+            EnableView(*scene);
             LiftRun run{ gpu, *scene };
             run.WithGuests = capture;
             run.Directory = directory;
@@ -785,7 +1008,11 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(run.Sequence());
                 }
                 else
+                {
                     ASSERT_NO_FATAL_FAILURE(run.Measure(warmup, samples));
+                    if (Env::IsTruthy("OLO_LIFT_PROFILE"))
+                        ASSERT_NO_FATAL_FAILURE(run.Profile());
+                }
             }
         }
     } // namespace

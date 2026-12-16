@@ -41,13 +41,16 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<f32> Ground;
         OloEngine::TArray<u64> Owners;
         u64 Moving = 0;
+        i32 FirstCarrier = 0;
         u64 Signals = 0;
+        i32 FirstSignal = 0;
         std::array<u64, 2> Labels{};
     };
 
     struct World
     {
         std::unordered_map<u64, Line> Lines;       // construction object
+        OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
     };

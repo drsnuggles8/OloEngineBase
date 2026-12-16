@@ -11,6 +11,7 @@
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Commands/CommandBucket.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
@@ -25,8 +26,10 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <numbers>
 #include <unordered_set>
+#include <utility>
 
 namespace Kestrel::LiftVisuals
 {
@@ -148,17 +151,17 @@ namespace Kestrel::LiftVisuals
 
         // Every owner is a transient scene entity. No views, renderer passes or
         // saves own a second copy of this history.
-        Entity Owner(Scene& scene, Line& line, const std::string& name)
+        Entity Owner(Scene& scene, TArray<u64>& owners, const std::string& name)
         {
             Entity entity = scene.CreateEntity(name);
             scene.MarkRuntimeOwned(entity);
-            line.Owners.Add(static_cast<u64>(entity.GetUUID()));
+            owners.Add(static_cast<u64>(entity.GetUUID()));
             return entity;
         }
 
-        InstancedMeshComponent& Batch(Scene& scene, Line& line, const std::string& name, const Ref<MeshSource>& source)
+        InstancedMeshComponent& Batch(Scene& scene, TArray<u64>& owners, const std::string& name, const Ref<MeshSource>& source)
         {
-            auto owner = Owner(scene, line, name);
+            auto owner = Owner(scene, owners, name);
             auto& batch = owner.AddComponent<InstancedMeshComponent>();
             batch.CastShadows = false;
             batch.MeshSource = source;
@@ -175,13 +178,22 @@ namespace Kestrel::LiftVisuals
             return result;
         }
 
-        // Alter only the shaft between the fixed footing and the intact head.
-        // Never mutate an imported source shared by two towers.
-        Ref<MeshSource> Tower(const Ref<MeshSource>& model, f32 nominal, f32 height)
+        // The rigid instancing path uses one material for every section.
+        // Keep every triangle, but submit the combined index range once.
+        Ref<MeshSource> RigidMesh(TArray<Vertex> vertices, TArray<u32> indices)
         {
-            if (!model || std::abs(nominal - height) < 1e-4f)
-                return model;
-            TArray<Vertex> vertices(model->GetVertices());
+            Submesh whole;
+            whole.m_IndexCount = static_cast<u32>(indices.Num());
+            whole.m_VertexCount = static_cast<u32>(vertices.Num());
+            auto mesh = Ref<MeshSource>::Create(std::move(vertices), std::move(indices));
+            mesh->AddSubmesh(whole);
+            mesh->Build();
+            return mesh;
+        }
+
+        // Alter only the shaft between the fixed footing and the intact head.
+        void FitTower(TArray<Vertex>& vertices, f32 nominal, f32 height)
+        {
             const f32 shoulder = nominal > 2.0f ? nominal - 1.6f : 0.65f;
             constexpr f32 base = 0.25f;
             const f32 stretch = 1.0f + (height - nominal) / (shoulder - base);
@@ -195,14 +207,43 @@ namespace Kestrel::LiftVisuals
                     vertex.Normal = glm::normalize(vertex.Normal);
                 }
             }
-            auto shaped = Ref<MeshSource>::Create(std::move(vertices), TArray<u32>(model->GetIndices()));
-            shaped->SetSubmeshes(model->GetSubmeshes());
-            TArray<Ref<Material>> materials;
-            for (const auto& material : model->GetImportedMaterials())
-                materials.Add(material);
-            shaped->SetImportedMaterials(std::move(materials));
-            shaped->Build();
-            return shaped;
+        }
+
+        Ref<MeshSource> RigidPart(u64 asset, bool loadModels, f32 nominal = 0, f32 height = 0)
+        {
+            const auto model = Part(asset, loadModels);
+            if (!model)
+                return {};
+            TArray<Vertex> vertices(model->GetVertices());
+            if (std::abs(nominal - height) >= 1e-4f)
+                FitTower(vertices, nominal, height);
+            return RigidMesh(std::move(vertices), model->GetIndices());
+        }
+
+        // The cable never deforms after construction. Bake the same cube
+        // faces, normals and UVs relative to the first contact instead of
+        // extracting a GPU scene record per four metres on both runs.
+        Ref<MeshSource> Cable(const MeshSource& cube, const RopePath& rope, glm::vec3 anchor)
+        {
+            const auto chords = rope.Strands(0.075f, kCable);
+            TArray<Vertex> vertices;
+            TArray<u32> indices;
+            vertices.Reserve(chords.Num() * cube.GetVertices().Num());
+            indices.Reserve(chords.Num() * cube.GetIndices().Num());
+            for (const auto& chord : chords)
+            {
+                const auto base = static_cast<u32>(vertices.Num());
+                auto local = chord.Transform;
+                local[3] -= glm::vec4(anchor, 0);
+                for (const auto& vertex : cube.GetVertices())
+                {
+                    vertices.Add(Vertex{ glm::vec3(local * glm::vec4(vertex.Position, 1)),
+                                         glm::normalize(glm::mat3(chord.Normal) * vertex.Normal), vertex.TexCoord });
+                }
+                for (const u32 index : cube.GetIndices())
+                    indices.Add(base + index);
+            }
+            return RigidMesh(std::move(vertices), std::move(indices));
         }
 
         // A compact drive frame, boarding deck and spoked wheel. Even at an
@@ -241,45 +282,17 @@ namespace Kestrel::LiftVisuals
 
         void CreateOwners(Scene& scene, Line& line, bool loadModels)
         {
-            const auto& parts = PartsFor(line.Machine);
-            const auto cube = loadModels ? MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource() : Ref<MeshSource>{};
-            auto& strand = Batch(scene, line, "Lift rope", cube);
-            strand.Instances = line.Rope.Strands(0.075f, kCable);
-            for (i32 i = 0; i < 2; ++i)
-                AddStation(line, strand.Instances, i);
-            const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
-            for (auto& member : strand.Instances)
-            {
-                member.Transform[3] -= origin;
-                member.PrevTransform = member.Transform;
-                member.Normal = glm::transpose(glm::inverse(member.Transform));
-            }
-            const auto tower = line.Layout.TowerCount() > 0 ? Part(parts.TowerAsset, loadModels) : Ref<MeshSource>{};
-            std::unordered_map<f32, u64> byHeight;
-            for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
-            {
-                const auto& support = line.Layout.Supports[i];
-                const auto height = static_cast<f32>(support.Height);
-                auto [it, added] = byHeight.try_emplace(height);
-                if (added)
-                {
-                    Batch(scene, line, "Lift tower", Tower(tower, parts.Height, height));
-                    it->second = line.Owners.Last();
-                }
-                auto owner = *scene.TryGetEntityWithUUID(UUID(it->second));
-                auto frame = SupportFrame(line, support);
-                frame[3] -= origin;
-                owner.GetComponent<InstancedMeshComponent>().Instances.Add(MakeRopeInstance(static_cast<u64>(i), frame, glm::vec4(1)));
-            }
-            Batch(scene, line, line.Tow ? "Rope bindings" : "Lift carriers", line.Tow ? cube : Part(parts.CarrierAsset, loadModels));
-            line.Moving = line.Owners.Last();
-            Batch(scene, line, "Bullwheels and signals", cube);
-            line.Signals = line.Owners.Last();
+            const auto anchor = glm::vec3(line.Rope.Points()[0].Position);
+            const auto mesh = loadModels ? Cable(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
+                                                 line.Rope, anchor)
+                                         : Ref<MeshSource>{};
+            auto& strand = Batch(scene, line.Owners, "Lift rope", mesh);
+            strand.Instances.Add(MakeRopeInstance(1, glm::translate(glm::mat4(1), scene.AbsoluteToRebased(anchor)), kCable));
             if (loadModels)
             {
                 for (i32 i = 0; i < 2; ++i)
                 {
-                    auto label = Owner(scene, line, "Lift station");
+                    auto label = Owner(scene, line.Owners, "Lift station");
                     line.Labels[i] = line.Owners.Last();
                     const auto& s = i == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
                     auto& transform = label.GetComponent<TransformComponent>();
@@ -287,6 +300,80 @@ namespace Kestrel::LiftVisuals
                     transform.Scale = glm::vec3(0.46f);
                     label.AddComponent<TextComponent>().DropShadow = true;
                 }
+            }
+        }
+
+        void Clear(Scene& scene, const TArray<u64>& owners)
+        {
+            for (const u64 id : owners)
+            {
+                if (auto owner = scene.TryGetEntityWithUUID(UUID(id)))
+                    scene.DestroyEntity(*owner);
+            }
+        }
+
+        // Pack whole lines into stable ranges only when the layout changes.
+        // New owners start fresh motion histories, so removing one line
+        // cannot give its old slot's velocity to a different lift.
+        void PackLines(Scene& scene, World& world, bool loadModels)
+        {
+            Clear(scene, world.SharedOwners);
+            world.SharedOwners.Reset();
+            if (world.Lines.empty())
+                return;
+            const auto cube = loadModels ? MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource() : Ref<MeshSource>{};
+            const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
+            std::map<std::pair<u64, f32>, u64> batches;
+            const auto group = [&](u64& id, i32 count, const char* name, auto source) -> InstancedMeshComponent&
+            {
+                constexpr i32 limit = CommandBucketConfig::kMaxDispatchableMeshInstances;
+                if (id)
+                {
+                    auto& existing = scene.TryGetEntityWithUUID(UUID(id))->GetComponent<InstancedMeshComponent>();
+                    if (existing.Instances.Num() <= limit - count)
+                        return existing;
+                }
+                auto& created = Batch(scene, world.SharedOwners, name, source());
+                id = world.SharedOwners.Last();
+                return created;
+            };
+            u64 stations = 0;
+            for (auto& [record, line] : world.Lines)
+            {
+                const auto& parts = PartsFor(line.Machine);
+                for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
+                {
+                    const auto& support = line.Layout.Supports[i];
+                    const auto height = static_cast<f32>(support.Height);
+                    auto& id = batches[{ parts.TowerAsset, height }];
+                    auto& towers = group(id, 1, "Lift tower", [&]()
+                                         { return RigidPart(parts.TowerAsset, loadModels, parts.Height, height); });
+                    auto frame = SupportFrame(line, support);
+                    frame[3] -= origin;
+                    towers.Instances.Add(MakeRopeInstance(static_cast<u64>(towers.Instances.Num() + 1), frame, glm::vec4(1)));
+                }
+                auto& moving = batches[{ parts.CarrierAsset, 0.0f }];
+                auto& carriers = group(moving, line.Grips.Num(), line.Tow ? "Rope bindings" : "Lift carriers",
+                                       [&]()
+                                       { return line.Tow ? cube : RigidPart(parts.CarrierAsset, loadModels); });
+                line.Moving = moving;
+                line.FirstCarrier = carriers.Instances.Num();
+                carriers.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
+
+                TArray<InstanceData> fixed;
+                for (i32 end = 0; end < 2; ++end)
+                    AddStation(line, fixed, end);
+                constexpr i32 signals = 2 * (4 + 1); // four spokes and one arm per terminal
+                auto& boxes = group(stations, fixed.Num() + signals, "Bullwheels and signals", [&]()
+                                    { return cube; });
+                for (auto& member : fixed)
+                {
+                    member.Transform[3] -= origin;
+                    boxes.Instances.Add(MakeRopeInstance(static_cast<u64>(boxes.Instances.Num() + 1), member.Transform, member.Color));
+                }
+                line.Signals = stations;
+                line.FirstSignal = boxes.Instances.Num();
+                boxes.Instances.SetNum(line.FirstSignal + signals);
             }
         }
 
@@ -452,12 +539,7 @@ namespace Kestrel::LiftVisuals
             {
                 transform[3] -= origin;
                 auto& list = batch.Instances;
-                const auto member = MakeRopeInstance(static_cast<u64>(index + 1), transform, tint,
-                                                     reset || index >= list.Num() ? nullptr : &list[index].Transform);
-                if (index >= list.Num())
-                    list.Add(member);
-                else
-                    list[index] = member;
+                list[index] = MakeRopeInstance(static_cast<u64>(index + 1), transform, tint, reset ? nullptr : &list[index].Transform);
             };
             const auto state = line.Status.State;
             const bool stopped = state == Lifts::LiftState::Stopped;
@@ -476,12 +558,12 @@ namespace Kestrel::LiftVisuals
                     const f32 drop = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f;
                     frame = glm::scale(frame, glm::vec3(1, std::max(drop, 0.1f) / 2.97f, 1));
                 }
-                write(carriers, i, frame, line.Tow ? signal : glm::vec4(1));
+                write(carriers, line.FirstCarrier + i, frame, line.Tow ? signal : glm::vec4(1));
             }
             carriers.InvalidateMergedCache();
             const auto label = state == Lifts::LiftState::Closing ? std::string("Closing") : stopped || testing ? std::string(Lifts::Describe(line.Status.Cause))
                                                                                                                 : std::format("Open   {} waiting   {} riding", line.Queue, line.Occupied);
-            i32 slot = 0;
+            i32 slot = line.FirstSignal;
             for (i32 end = 0; end < 2; ++end)
             {
                 const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
@@ -510,14 +592,6 @@ namespace Kestrel::LiftVisuals
             wheels.InvalidateMergedCache();
         }
 
-        void Clear(Scene& scene, const Line& line)
-        {
-            for (const u64 id : line.Owners)
-            {
-                if (auto owner = scene.TryGetEntityWithUUID(UUID(id)))
-                    scene.DestroyEntity(*owner);
-            }
-        }
     } // namespace
 
     void Present(Scene& scene, World& world, f64 displayed, bool loadModels)
@@ -535,12 +609,12 @@ namespace Kestrel::LiftVisuals
                 operated.emplace(lift.ConstructionObject, &lift);
         }
         std::unordered_set<u64> present;
+        bool repack = std::ranges::any_of(world.SharedOwners, [&](u64 id)
+                                          {
+            const auto entity = scene.TryGetEntityWithUUID(UUID(id));
+            return !entity || !entity->HasComponent<InstancedMeshComponent>(); });
         if (site && content)
         {
-            // The player can orbit to either side of a lift. Keep both signs
-            // facing the gameplay camera without rotating the station parts.
-            const Entity camera = loadModels ? scene.GetPrimaryCameraEntity() : Entity{};
-            const auto labelRotation = camera ? scene.ComputeWorldTRS(camera).Rotation : glm::quat(1, 0, 0, 0);
             for (const auto& record : site->Records)
             {
                 if (!record.Present || record.Kind != Construction::Kind::Lift || record.Supports.Num() < 2)
@@ -549,12 +623,13 @@ namespace Kestrel::LiftVisuals
                 const auto* lift = it == operated.end() ? nullptr : it->second;
                 const u64 key = GeometryKey(record, content->GetFingerprint().Value, lift);
                 auto& line = world.Lines[record.Id];
-                const bool reset = line.Fingerprint != key || line.Owners.IsEmpty() || displayed < line.Displayed ||
+                const bool reset = line.Fingerprint != key || line.Owners.IsEmpty() || loadModels != (line.Labels[0] != 0) || displayed < line.Displayed ||
                                    std::ranges::any_of(line.Owners, [&](u64 id)
                                                        { return !scene.TryGetEntityWithUUID(UUID(id)); });
                 if (reset)
                 {
-                    Clear(scene, line);
+                    repack = true;
+                    Clear(scene, line.Owners);
                     line = Line{};
                     const auto* type = content->Find(record.Definition.ToView());
                     const auto geometry = type ? LiftLine::GeometryOf(*type) : std::nullopt;
@@ -582,22 +657,29 @@ namespace Kestrel::LiftVisuals
                     Board(world, line, *lift, now, lifts->LoadingDisruption);
                     world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
                 }
-                Publish(scene, line, reset, labelRotation);
             }
         }
         std::erase_if(world.Lines, [&](const auto& item)
                       {
             if (present.contains(item.first))
                 return false;
-            Clear(scene, item.second);
+            repack = true;
+            Clear(scene, item.second.Owners);
             return true; });
+        if (repack)
+            PackLines(scene, world, loadModels);
+        // Face both signs towards the gameplay camera without rotating the station.
+        const Entity camera = loadModels ? scene.GetPrimaryCameraEntity() : Entity{};
+        const auto labelRotation = camera ? scene.ComputeWorldTRS(camera).Rotation : glm::quat(1, 0, 0, 0);
+        for (const auto& [id, line] : world.Lines)
+            Publish(scene, line, repack, labelRotation);
     }
 
     void RebaseWorld(Scene& scene, const World& world, glm::vec3 shift)
     {
-        for (const auto& [id, line] : world.Lines)
+        const auto shiftOwners = [&](const TArray<u64>& owners)
         {
-            for (const u64 owner : line.Owners)
+            for (const u64 owner : owners)
             {
                 auto entity = scene.TryGetEntityWithUUID(UUID(owner));
                 if (!entity || !entity->HasComponent<InstancedMeshComponent>())
@@ -611,7 +693,10 @@ namespace Kestrel::LiftVisuals
                 }
                 batch.InvalidateMergedCache();
             }
-        }
+        };
+        shiftOwners(world.SharedOwners);
+        for (const auto& [id, line] : world.Lines)
+            shiftOwners(line.Owners);
     }
 
     void Register(GameModuleRegistry& registry)

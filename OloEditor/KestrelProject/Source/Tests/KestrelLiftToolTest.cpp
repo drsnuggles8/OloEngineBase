@@ -257,13 +257,15 @@ namespace Kestrel::Tests
                                                 { return glm::distance(expected, point.Position) < 1e-4; }));
             }
             const auto moving = visual.Moving;
-            const auto owners = visual.Owners;
+            auto owners = visual.Owners;
+            owners.Append(world.SharedOwners);
             present();
             EXPECT_EQ(world.Lines.at(built.Record).Moving, moving);
             EXPECT_EQ(StateDigest::Compute(*m_Scene), digest);
             Apply(*m_Scene, C::kUndo, C::ObjectCommand{ built.Record });
             present();
             EXPECT_TRUE(world.Lines.empty());
+            EXPECT_TRUE(world.SharedOwners.IsEmpty());
             for (const u64 id : owners)
                 EXPECT_FALSE(m_Scene->TryGetEntityWithUUID(UUID(id)));
         }
