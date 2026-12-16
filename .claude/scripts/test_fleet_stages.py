@@ -862,6 +862,18 @@ class RunLifecycleTest(unittest.TestCase):
             self.assertTrue(fleet.run_alive(self.run, idle, str(self.root)))  # never closed on a torn read
         self.assertEqual(fleet.state_snapshot(str(self.root / "none")), (None, None, None))
 
+    def test_snapshot_retries_a_cut_utf8_note_and_stamps_the_complete_read(self):
+        from unittest import mock
+        path = self.root / st.STATE_FILE
+        complete = (STATE + "café").encode("utf-8")
+        path.write_bytes(complete[:-1])
+        with mock.patch.object(fleet.time, "sleep", side_effect=lambda _: path.write_bytes(complete)) as retry:
+            state, mtime, stamp = fleet.state_snapshot(str(self.root))
+        retry.assert_called_once()
+        self.assertEqual(state, st.parse_state(STATE))
+        ns = path.stat().st_mtime_ns
+        self.assertEqual((mtime, stamp), (ns / 1e9, st.state_stamp(complete, ns)))
+
     def test_findings_count_only_from_the_review_of_this_head(self):
         old, new = str(self.root / "s-B-1"), str(self.root / "s-B-2")
         Path(st.run_findings(old)).write_text("### a.py:1 - bug\n", encoding="utf-8")
@@ -1523,6 +1535,31 @@ class DispatchOneTest(unittest.TestCase):
                         self.assertIn("STATE.md changed", d.text)
                         self.assertEqual(json.loads((Path(tmp) / "ledger.json").read_text(encoding="utf-8")),
                                          {"stages": {"x": runs}})  # the event stays unhandled
+
+    def test_cut_utf8_in_notes_defers_dispatch_and_refuses_manual_launch(self):
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / st.STATE_FILE
+            path.write_bytes(b"stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: none\n\n## Notes\n\xe2\x80")
+            ledger = {"stages": {"x": [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"}]}}
+            tree = mock.Mock(branch="feature/x", path=tmp)
+            args = mock.Mock(slug="x", stage="D", dry_run=False, event="retry")
+            with (mock.patch.object(fleet.time, "sleep"),
+                  mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                  mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
+                  mock.patch.object(fleet, "sessions", return_value=[]),
+                  mock.patch.object(fleet, "gather_usage", return_value=[]),
+                  mock.patch.object(fleet, "launch_stage", side_effect=AssertionError("started")),
+                  mock.patch("sys.stderr", io.StringIO()) as err):
+                decision, weight = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
+                                                       ledger, [], {}, EXES, True, None, 0.0, [], {"prs": {}})
+                self.assertEqual((decision.action, weight), ("wait", 0.0))
+                self.assertIn("UTF-8", decision.text)
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                self.assertIn("refused:", err.getvalue())
+                self.assertIn("UTF-8", err.getvalue())
 
     def test_unstable_manual_dry_run_refuses_without_taking_dispatch_lock(self):
         import io

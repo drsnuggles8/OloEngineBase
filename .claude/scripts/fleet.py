@@ -2545,8 +2545,8 @@ def gather_usage(fdir: Path, max_age: int = USAGE_MAX_AGE, refresh: bool = False
 def state_snapshot(worktree: str) -> tuple[dict | None, float | None, str | None]:
     """STATE.md's header, mtime and stamp (st.state_stamp) from one read, (None, None, None) when
     the worktree has none. The bytes and the mtime come from the same open handle, and a write
-    during the read (the mtime or size moved) reads again, so a header from one write is never
-    paired with another write's stamp: that pairing could close a live round on a stale `done`."""
+    during the read (the mtime or size moved) reads again. A writer can also pause partway through
+    a UTF-8 character in the notes, leaving stable bytes and a complete but premature `done`."""
     path = Path(worktree) / st.STATE_FILE
     for _ in range(5):
         try:
@@ -2556,11 +2556,17 @@ def state_snapshot(worktree: str) -> tuple[dict | None, float | None, str | None
                 after = os.fstat(handle.fileno())
         except FileNotFoundError:
             return None, None, None
-        if (before.st_mtime_ns, before.st_size) == (after.st_mtime_ns, after.st_size) and len(data) == after.st_size:
-            return (st.parse_state(data.decode("utf-8", errors="replace")), after.st_mtime_ns / 1e9,
-                    st.state_stamp(data, after.st_mtime_ns))
+        if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size) or len(data) != after.st_size:
+            reason = "kept changing while it was read"
+        else:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError as err:
+                reason = f"contains invalid UTF-8 at byte {err.start}"
+            else:
+                return st.parse_state(text), after.st_mtime_ns / 1e9, st.state_stamp(data, after.st_mtime_ns)
         time.sleep(0.05)
-    raise RuntimeError(f"{path} kept changing while it was read")
+    raise RuntimeError(f"{path} {reason}")
 
 
 def state_stamp(worktree: str) -> str | None:
@@ -3097,7 +3103,10 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     """One worktree's decision, and the capacity weight it added by launching a Claude stage."""
     if rec.get("kind") != "feature":
         return None, 0.0
-    state, state_mtime, stamp = state_snapshot(rec["path"])  # one read: header, mtime and stamp agree
+    try:
+        state, state_mtime, stamp = state_snapshot(rec["path"])  # one read: header, mtime and stamp agree
+    except RuntimeError as err:
+        return st.Decision(slug, "wait", text=f"deferred: {err}"), 0.0
     runs = ledger.get("stages", {}).get(slug, [])
     if not state and not runs:
         return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
