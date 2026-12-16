@@ -187,16 +187,36 @@ namespace Kestrel::World
             Closed
         };
 
-        Link ValleyLink(const Scene& scene, const Construction::Record& selected, u64 at, u32& cause)
+        struct ReturnStatus
+        {
+            Link State = Link::Missing;
+            Lifts::StopCause Cause = Lifts::StopCause::None;
+
+            // For equal routes prefer a running lift. Otherwise its stopped
+            // neighbour's cause can hide the closure of their shared piste.
+            constexpr bool BetterThan(ReturnStatus other) const
+            {
+                if (State == other.State)
+                    return Cause == Lifts::StopCause::None && other.Cause != Lifts::StopCause::None;
+                if (State == Link::Connected || other.State == Link::Missing)
+                    return true;
+                return State == Link::Closed && other.State == Link::NoAccess;
+            }
+        };
+
+        static_assert(ReturnStatus{ Link::Closed }.BetterThan({ Link::Closed, Lifts::StopCause::UnderConstruction }));
+        static_assert(!ReturnStatus{ Link::Closed, Lifts::StopCause::UnderConstruction }.BetterThan({ Link::Closed }));
+
+        ReturnStatus ValleyLink(const Scene& scene, const Construction::Record& selected, u64 at)
         {
             const auto* network = PisteNetwork::Find(scene);
             if (!network)
-                return Link::Missing;
+                return {};
             const auto& graph = network->GetGraph();
             const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
             const auto* lifts = Lifts::Find(scene);
             const u64 requiredTrail = selected.Trail.Piste ? selected.Id : 0;
-            Link best = Link::Missing;
+            ReturnStatus best;
             for (const auto& [id, line] : graph.Segments)
             {
                 if (line.Kind != PisteNetwork::SegmentKind::Lift || !line.ConstructionObject ||
@@ -207,26 +227,21 @@ namespace Kestrel::World
                     continue;
                 const bool access = FirstDescent::HasAccess(*network, bottom);
                 if (!access && !requiredTrail)
-                    return Link::NoAccess;
+                    return { Link::NoAccess };
                 const bool connected = access && HasReturn(graph, line, requiredTrail, availability);
                 if (!connected && !HasReturn(graph, line, requiredTrail))
                     continue;
 
-                // A shared piste may serve several lifts. Prefer a running
-                // connection over a stopped one, then a closed return over none.
-                if (!connected)
-                {
-                    if (best == Link::Connected || (!access && best != Link::Missing))
-                        continue;
-                    best = access ? Link::Closed : Link::NoAccess;
-                }
-                else
-                    best = Link::Connected;
                 const auto* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
-                const auto stop = lift ? Lifts::StatusAt(scene, *lift, at).Cause : Lifts::StopCause::NotInNetwork;
-                cause = static_cast<u32>(stop);
-                if (connected && stop == Lifts::StopCause::None)
-                    break;
+                ReturnStatus candidate;
+                candidate.State = access ? Link::Closed : Link::NoAccess;
+                if (connected)
+                    candidate.State = Link::Connected;
+                candidate.Cause = lift ? Lifts::StatusAt(scene, *lift, at).Cause : Lifts::StopCause::NotInNetwork;
+                if (connected && candidate.Cause == Lifts::StopCause::None)
+                    return candidate;
+                if (candidate.BetterThan(best))
+                    best = candidate;
             }
             return best;
         }
@@ -255,7 +270,11 @@ namespace Kestrel::World
             if (!trail && found->Kind != Construction::Kind::Lift)
                 return 0;
             if (site->Parcel == FirstDescent::kParcel)
-                return static_cast<u32>(ValleyLink(*scene, *found, at, *cause));
+            {
+                const auto result = ValleyLink(*scene, *found, at);
+                *cause = static_cast<u32>(result.Cause);
+                return static_cast<u32>(result.State);
+            }
             const auto built = LiftTool::FindBuilt(*scene, trail ? found->Trail.FromOwner : id);
             if (!built)
                 return 1; // no lift at the head of the run
