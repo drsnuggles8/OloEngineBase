@@ -179,9 +179,20 @@ namespace OloEngine::Tests
                 const auto& resolution = Renderer3D::GetUpscaleResolution();
                 EXPECT_TRUE(resolution.Latched);
                 EXPECT_EQ(resolution.Path, path);
-                EXPECT_EQ(resolution.SceneSampleCount, mode.Samples);
+                // This control sets deferred MSAA. The two forward paths keep
+                // a single-sample scene even when the deferred setting is 4x.
+                EXPECT_EQ(resolution.DeferredMSAASampleCount, mode.Samples);
+                const u32 sceneSamples = path == RenderingPath::Deferred ? mode.Samples : 1u;
+                EXPECT_EQ(resolution.SceneSampleCount, sceneSamples);
+                if (sceneSamples > 1u)
+                {
+                    const auto gbuffer = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::GBufferMS);
+                    ASSERT_TRUE(gbuffer);
+                    EXPECT_EQ(gbuffer->GetSpecification().Samples, sceneSamples);
+                }
                 const auto color = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
                 ASSERT_TRUE(color);
+                EXPECT_EQ(color->GetSpecification().Samples, 1u);
                 std::cout << "[UIData] " << cell << " actual path=" << static_cast<int>(resolution.Path)
                           << " samples=" << resolution.SceneSampleCount << " internal=" << color->GetActiveViewportWidth() << 'x' << color->GetActiveViewportHeight() << '\n';
                 if (mode.Upscale == UpscaleMode::Quality)
