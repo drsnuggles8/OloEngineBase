@@ -197,7 +197,7 @@ namespace Kestrel
         {
             bool lab = GameState.ReadColumn("Kestrel.LiftPolicy", "Staffing", ref m_Staffing) == 1 && m_Staffing[0] == 1;
             if (lab)
-                return "First Descent lab   ·   Test operators   ·   Guests arrive 08:30–11:30";
+                return "First Descent lab   ·   Test operators   ·   Guests arrive 08:30 to 11:30";
             if (GameState.GetRowCount("Kestrel.ConstructionRecords") != 0 ||
                 GameState.ReadColumn("Kestrel.Clock", "Now", ref m_ClockNow) != 1 || m_ClockNow[0] >= 30300)
                 return "Sandbox   ·   No lift operators";
