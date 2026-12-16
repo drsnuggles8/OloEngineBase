@@ -1,0 +1,2 @@
+Definitions:
+  - {Type: Thing, Id:x, Schem,  FCo0, Needs: [fuzFlag, z,.don]}
