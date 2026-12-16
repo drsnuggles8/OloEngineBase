@@ -225,6 +225,18 @@ namespace OloEngine::PathTracing
         void AddSpotLight(const SpotLightComponent& light, const glm::vec3& position, const glm::vec3& worldDirection);
         void AddSphereAreaLight(const SphereAreaLightComponent& light, const glm::vec3& position);
 
+        // Light acceptance predicates shared with SceneLightmapRuntime's bake
+        // signature so a light the builder rejects (non-finite pose/fields or
+        // non-positive intensity/radius) affects neither the bake key nor the
+        // persisted position table.
+        [[nodiscard]] static bool IsDirectionalLightAccepted(const DirectionalLightComponent& light) noexcept;
+        [[nodiscard]] static bool IsPointLightAccepted(const PointLightComponent& light,
+                                                       const glm::vec3& position) noexcept;
+        [[nodiscard]] static bool IsSpotLightAccepted(const SpotLightComponent& light,
+                                                      const glm::vec3& position) noexcept;
+        [[nodiscard]] static bool IsSphereAreaLightAccepted(const SphereAreaLightComponent& light,
+                                                            const glm::vec3& position) noexcept;
+
         // Convenience: walk a live Scene. Every entity carrying a
         // MeshComponent with a set m_MeshSource — minus skinned entities
         // (SkeletonComponent; the animated path owns those and DDGI likewise

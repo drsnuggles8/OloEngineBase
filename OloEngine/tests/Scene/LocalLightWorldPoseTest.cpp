@@ -304,7 +304,7 @@ namespace OloEngine::Tests
     {
         LightRig rig = MakeRig(true);
         const SceneLightmapSettings settings = rig.World->GetLightmapSettings();
-        const u64 original = SceneLightmapRuntime::ComputeBakeKey(*rig.World, settings);
+        const LightmapBakeSignature original = SceneLightmapRuntime::ComputeBakeSignature(*rig.World, settings);
 
         // The lights' own components are untouched: only the parent moves, and
         // with it the place every light shines from.
@@ -312,13 +312,15 @@ namespace OloEngine::Tests
         auto& parent = tower.GetComponent<TransformComponent>();
         parent.Translation += glm::vec3(0.0f, 0.0f, 3.0f);
         rig.World->PropagateWorldTransforms();
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*rig.World, settings), original)
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            original, SceneLightmapRuntime::ComputeBakeSignature(*rig.World, settings)))
             << "the parent moved every light the bake integrated; the bake must read as stale";
 
         parent.Translation -= glm::vec3(0.0f, 0.0f, 3.0f);
         parent.SetRotationEuler(kParentEuler + glm::vec3(0.0f, glm::radians(45.0f), 0.0f));
         rig.World->PropagateWorldTransforms();
-        EXPECT_NE(SceneLightmapRuntime::ComputeBakeKey(*rig.World, settings), original)
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            original, SceneLightmapRuntime::ComputeBakeSignature(*rig.World, settings)))
             << "turning the parent moved and re-aimed its lights; the bake must read as stale";
     }
 } // namespace OloEngine::Tests

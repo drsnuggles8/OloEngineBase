@@ -8,13 +8,18 @@
 // kept its fox assets resident for the rest of the AMD nightly.
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
+#include <gtest/gtest-spi.h>
 
+#include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Asset/InstancePlacementAsset.h"
 #include "OloEngine/Project/Project.h"
 
+#include "ProjectIsolation.h"
 #include "TestTempDir.h"
 
 #include <filesystem>
+#include <string>
 
 namespace
 {
@@ -183,4 +188,107 @@ TEST_F(ProjectIsolationRegistryProbe, ASwitchesProjectsAfterCheckingTheRestoredO
 TEST_F(ProjectIsolationRegistryProbe, BSwitchesProjectsAfterCheckingTheRestoredOneKeptItsRegistry)
 {
     CheckThenSwitchProjects();
+}
+
+// ── RAII guards & loud memory-only asset leak enforcement ────────────────────
+
+TEST(ProjectIsolationGuardTest, ScopedProjectRestoreRestoresProjectAndAssetManagerOnExit)
+{
+    namespace ProjectIsolation = OloEngine::Tests::ProjectIsolation;
+    const std::filesystem::path outerDir = OloEngine::Tests::TempDir("outer-project");
+    const std::filesystem::path innerDir = OloEngine::Tests::TempDir("inner-project");
+    std::error_code ec;
+    std::filesystem::create_directories(outerDir / "Assets", ec);
+    ASSERT_FALSE(ec);
+
+    // Outer guard ensures this test itself leaves whatever state it found.
+    ProjectIsolation::ScopedProjectRestore outerRestore;
+    Ref<Project> outerProject = Project::NewInMemory(outerDir, ProjectConfig{});
+    Ref<EditorAssetManager> outerAssets = Ref<EditorAssetManager>::Create();
+    Project::SetAssetManager(outerAssets);
+    ASSERT_EQ(Project::GetActive().Raw(), outerProject.Raw());
+    ASSERT_EQ(Project::GetAssetManager().Raw(), outerAssets.Raw());
+
+    {
+        ProjectIsolation::ScopedProjectRestore innerRestore;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(innerDir, "InnerTemp"));
+        ASSERT_NE(Project::GetActive().Raw(), outerProject.Raw());
+        ASSERT_NE(Project::GetAssetManager().Raw(), outerAssets.Raw());
+    }
+
+    EXPECT_EQ(Project::GetActive().Raw(), outerProject.Raw())
+        << "ScopedProjectRestore did not restore the previously active Project";
+    ASSERT_TRUE(Project::HasAssetManager());
+    EXPECT_EQ(Project::GetAssetManager().Raw(), outerAssets.Raw())
+        << "ScopedProjectRestore did not restore the previously active AssetManager";
+    EXPECT_FALSE(std::filesystem::exists(outerDir / "AssetRegistry.oar"))
+        << "temporary asset manager wrote its registry into the restored project directory";
+    // Drop local refs before outerRestore restores the previous process state.
+    outerAssets.Reset();
+    outerProject.Reset();
+}
+
+TEST(ProjectIsolationGuardTest, ScopedMemoryAssetGuardUnregistersAddedAssetsAndKeepsBaseline)
+{
+    namespace ProjectIsolation = OloEngine::Tests::ProjectIsolation;
+    ProjectIsolation::ScopedProjectRestore projectRestore;
+    ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+        OloEngine::Tests::TempDir("mem-guard"), "MemGuard"));
+
+    auto baselineAsset = Ref<InstancePlacementAsset>::Create();
+    const AssetHandle baselineHandle = AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(baselineAsset);
+    ASSERT_NE(static_cast<u64>(baselineHandle), 0u);
+
+    AssetHandle scopedHandle = 0;
+    {
+        ProjectIsolation::ScopedMemoryAssetGuard guard;
+        auto scopedAsset = Ref<InstancePlacementAsset>::Create();
+        scopedHandle = AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(scopedAsset);
+        ASSERT_NE(static_cast<u64>(scopedHandle), 0u);
+        EXPECT_TRUE(ProjectIsolation::SnapshotMemoryAssets().contains(scopedHandle));
+    }
+
+    const auto after = ProjectIsolation::SnapshotMemoryAssets();
+    EXPECT_TRUE(after.contains(baselineHandle)) << "ScopedMemoryAssetGuard removed a pre-existing baseline asset";
+    EXPECT_FALSE(after.contains(scopedHandle)) << "ScopedMemoryAssetGuard leaked a memory-only asset on scope exit";
+    AssetManager::RemoveAsset(baselineHandle);
+}
+
+TEST(ProjectIsolationGuardTest, MemoryOnlyAssetLeakInReusedAssetManagerFailsLoudlyAndCleansUp)
+{
+    namespace ProjectIsolation = OloEngine::Tests::ProjectIsolation;
+    ProjectIsolation::ScopedProjectRestore projectRestore;
+    ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+        OloEngine::Tests::TempDir("mem-leak-check"), "MemLeakCheck"));
+
+    auto baselineAsset = Ref<InstancePlacementAsset>::Create();
+    const AssetHandle baselineHandle = AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(baselineAsset);
+    ASSERT_NE(static_cast<u64>(baselineHandle), 0u);
+    const auto baseline = ProjectIsolation::SnapshotMemoryAssets();
+
+    std::string detail;
+    EXPECT_EQ(ProjectIsolation::DescribeMemoryAssetLeak(baseline, baseline, detail), 0u);
+    EXPECT_TRUE(detail.empty());
+
+    auto leakedAsset = Ref<InstancePlacementAsset>::Create();
+    const AssetHandle leakedHandle = AssetManager::AddMemoryOnlyAsset<InstancePlacementAsset>(leakedAsset);
+    ASSERT_NE(static_cast<u64>(leakedHandle), 0u);
+
+    EXPECT_EQ(ProjectIsolation::DescribeMemoryAssetLeak(baseline, ProjectIsolation::SnapshotMemoryAssets(), detail),
+              1u);
+    EXPECT_NE(detail.find("leaked memory-only asset"), std::string::npos) << detail;
+
+    // The same check ProjectIsolationListener runs on OnTestEnd must both fail
+    // loudly and unregister the leaked asset while preserving the baseline.
+    u32 reportedLeaks = 0u;
+    EXPECT_NONFATAL_FAILURE(
+        reportedLeaks = ProjectIsolation::CheckAndRestoreMemoryAssets(baseline, "SimulatedLeakingTest", __FILE__,
+                                                                      __LINE__),
+        "Memory-only asset leak in active AssetManager");
+    EXPECT_EQ(reportedLeaks, 1u);
+
+    const auto after = ProjectIsolation::SnapshotMemoryAssets();
+    EXPECT_TRUE(after.contains(baselineHandle)) << "CheckAndRestoreMemoryAssets removed a baseline asset";
+    EXPECT_FALSE(after.contains(leakedHandle)) << "CheckAndRestoreMemoryAssets failed to remove the leaked asset";
+    AssetManager::RemoveAsset(baselineHandle);
 }

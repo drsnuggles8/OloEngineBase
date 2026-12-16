@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
+#include "ProjectIsolation.h"
 #include "TestTempDir.h"
+#include <optional>
 
 // =============================================================================
 // StaticMeshColliderGenerationTest — honors StaticMesh::m_GenerateColliders.
@@ -176,6 +178,7 @@ class StaticMeshColliderGenerationTest : public ::testing::Test
                     "  ScriptModulePath: \"\"\n";
         }
 
+        m_ProjectGuard.emplace();
         ASSERT_TRUE(Project::Load(projectFile))
             << "Project::Load failed for temp project at " << m_TempDir.string();
 
@@ -187,11 +190,13 @@ class StaticMeshColliderGenerationTest : public ::testing::Test
     void TearDown() override
     {
         m_AssetManager.Reset();
+        m_ProjectGuard.reset();
         std::error_code ec;
         fs::remove_all(m_TempDir, ec);
     }
 
     fs::path m_TempDir;
+    std::optional<OloEngine::Tests::ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
     Ref<EditorAssetManager> m_AssetManager;
 
     static bool s_OwnsJolt;

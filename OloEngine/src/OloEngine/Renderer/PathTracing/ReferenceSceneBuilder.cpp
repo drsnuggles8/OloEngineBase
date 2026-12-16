@@ -41,9 +41,34 @@ namespace OloEngine::PathTracing
             return true;
         }
 
-        [[nodiscard]] bool IsFinite(const glm::vec3& v)
+        [[nodiscard]] bool IsFinite(const glm::vec3& v) noexcept
         {
             return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
+        [[nodiscard]] bool IsDirectionalLightFinite(const DirectionalLightComponent& light) noexcept
+        {
+            return IsFinite(light.m_Direction) && IsFinite(light.m_Color) && std::isfinite(light.m_Intensity);
+        }
+
+        [[nodiscard]] bool IsPointLightFinite(const PointLightComponent& light, const glm::vec3& position) noexcept
+        {
+            return IsFinite(position) && IsFinite(light.m_Color) && std::isfinite(light.m_Intensity) &&
+                   std::isfinite(light.m_Attenuation) && std::isfinite(light.m_Range);
+        }
+
+        [[nodiscard]] bool IsSphereAreaLightFinite(const SphereAreaLightComponent& light,
+                                                   const glm::vec3& position) noexcept
+        {
+            return IsFinite(position) && IsFinite(light.m_Color) && std::isfinite(light.m_Intensity) &&
+                   std::isfinite(light.m_Radius) && std::isfinite(light.m_Range);
+        }
+
+        [[nodiscard]] bool IsSpotLightFinite(const SpotLightComponent& light, const glm::vec3& position) noexcept
+        {
+            return IsFinite(position) && IsFinite(light.m_Color) && std::isfinite(light.m_Intensity) &&
+                   std::isfinite(light.m_Attenuation) && std::isfinite(light.m_Range) &&
+                   std::isfinite(light.m_InnerCutoff) && std::isfinite(light.m_OuterCutoff);
         }
 
         // Extract one submesh's triangle soup in MESH-LOCAL space.
@@ -351,6 +376,29 @@ namespace OloEngine::PathTracing
     // falloff conventions.
     // -------------------------------------------------------------------------
 
+    bool ReferenceSceneBuilder::IsDirectionalLightAccepted(const DirectionalLightComponent& light) noexcept
+    {
+        return IsDirectionalLightFinite(light) && (light.m_Intensity > 0.0f);
+    }
+
+    bool ReferenceSceneBuilder::IsPointLightAccepted(const PointLightComponent& light,
+                                                     const glm::vec3& position) noexcept
+    {
+        return IsPointLightFinite(light, position) && (light.m_Intensity > 0.0f);
+    }
+
+    bool ReferenceSceneBuilder::IsSpotLightAccepted(const SpotLightComponent& light,
+                                                    const glm::vec3& position) noexcept
+    {
+        return IsSpotLightFinite(light, position) && (light.m_Intensity > 0.0f);
+    }
+
+    bool ReferenceSceneBuilder::IsSphereAreaLightAccepted(const SphereAreaLightComponent& light,
+                                                          const glm::vec3& position) noexcept
+    {
+        return IsSphereAreaLightFinite(light, position) && (light.m_Intensity > 0.0f) && (light.m_Radius > 0.0f);
+    }
+
     void ReferenceSceneBuilder::AddDirectionalLight(const DirectionalLightComponent& light)
     {
         if (m_Consumed)
@@ -362,7 +410,7 @@ namespace OloEngine::PathTracing
         // silently — reject at the seam so both the AddScene walk and direct
         // callers are covered. A raster frame lit by such a light is garbage
         // anyway, so skipping it here costs no meaningful parity.
-        if (!IsFinite(light.m_Direction) || !IsFinite(light.m_Color) || !std::isfinite(light.m_Intensity))
+        if (!IsDirectionalLightFinite(light))
         {
             OLO_CORE_WARN("ReferenceSceneBuilder::AddDirectionalLight: non-finite direction {}, "
                           "color {}, or intensity {} — light skipped",
@@ -371,7 +419,7 @@ namespace OloEngine::PathTracing
         }
         // Zero-intensity contributes nothing in either world. `!(x > 0)` also
         // drops negative intensities.
-        if (!(light.m_Intensity > 0.0f))
+        if (!IsDirectionalLightAccepted(light))
         {
             return;
         }
@@ -402,15 +450,14 @@ namespace OloEngine::PathTracing
             return;
         }
         // Non-finite rejection at the seam — see AddDirectionalLight.
-        if (!IsFinite(position) || !IsFinite(light.m_Color) || !std::isfinite(light.m_Intensity) ||
-            !std::isfinite(light.m_Attenuation) || !std::isfinite(light.m_Range))
+        if (!IsPointLightFinite(light, position))
         {
             OLO_CORE_WARN("ReferenceSceneBuilder::AddPointLight: non-finite position {}, color {}, "
                           "intensity {}, attenuation {}, or range {} — light skipped",
                           position, light.m_Color, light.m_Intensity, light.m_Attenuation, light.m_Range);
             return;
         }
-        if (!(light.m_Intensity > 0.0f))
+        if (!IsPointLightAccepted(light, position))
         {
             return;
         }
@@ -437,15 +484,14 @@ namespace OloEngine::PathTracing
             OLO_CORE_ERROR("ReferenceSceneBuilder::AddSphereAreaLight on a consumed builder");
             return;
         }
-        if (!IsFinite(position) || !IsFinite(light.m_Color) || !std::isfinite(light.m_Intensity) ||
-            !std::isfinite(light.m_Radius) || !std::isfinite(light.m_Range))
+        if (!IsSphereAreaLightFinite(light, position))
         {
             OLO_CORE_WARN("ReferenceSceneBuilder::AddSphereAreaLight: non-finite position {}, color {}, intensity {}, "
                           "radius {}, or range {} — light skipped",
                           position, light.m_Color, light.m_Intensity, light.m_Radius, light.m_Range);
             return;
         }
-        if (!(light.m_Intensity > 0.0f) || !(light.m_Radius > 0.0f))
+        if (!IsSphereAreaLightAccepted(light, position))
         {
             return;
         }
@@ -482,9 +528,7 @@ namespace OloEngine::PathTracing
         // m_Direction is deliberately NOT rejected: SanitizeSpotLightDirection
         // owns that case (non-finite/zero falls back to -Z, matching
         // Scene.cpp's packing bit-for-bit).
-        if (!IsFinite(position) || !IsFinite(light.m_Color) || !std::isfinite(light.m_Intensity) ||
-            !std::isfinite(light.m_Attenuation) || !std::isfinite(light.m_Range) ||
-            !std::isfinite(light.m_InnerCutoff) || !std::isfinite(light.m_OuterCutoff))
+        if (!IsSpotLightFinite(light, position))
         {
             OLO_CORE_WARN("ReferenceSceneBuilder::AddSpotLight: non-finite position {}, color {}, "
                           "intensity {}, attenuation {}, range {}, or cutoffs ({}, {}) — light skipped",
@@ -492,7 +536,7 @@ namespace OloEngine::PathTracing
                           light.m_InnerCutoff, light.m_OuterCutoff);
             return;
         }
-        if (!(light.m_Intensity > 0.0f))
+        if (!IsSpotLightAccepted(light, position))
         {
             return;
         }

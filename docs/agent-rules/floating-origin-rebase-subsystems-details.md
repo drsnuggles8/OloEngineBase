@@ -133,15 +133,66 @@ the terrain on screen, and raycasts missed it until the next physics sync replac
 `RebaseOrigin` now adds `shift` to each record's model translation; its rotation and baked shape
 basis do not change under a uniform translation (rule 1).
 
+## 6. InstancedMeshComponent — shift inline instances and offset asset-backed merges
+
+An `InstancedMeshComponent` draws from two world-space sources (`Scene::ResolveInstancedBatch`):
+inline `Instances` owned by the component and an optional shared `InstancePlacementAsset`
+referenced by `PlacementAssetHandle`. Neither is transformed by the owner entity's
+`TransformComponent`, so before issue #2039 a floating-origin rebase left every instanced scatter
+batch `|shift|` metres behind and gave its next frame's motion vectors a `|shift|`-sized velocity
+spike.
+
+- **Inline placements (`InstancedMeshComponent::Instances`)**: `Scene::RebaseOrigin(shift)` shifts
+  both `Transform[3]` and `PrevTransform[3]` by `glm::vec4(shift, 0.0f)` in place. Because the
+  inline-only fast path submits `Instances` directly with no copy, inline batches follow the rebase
+  immediately without invalidating `EnsureStableIDs` or copying the buffer.
+- **Shared placement assets (`PlacementAssetHandle`)**: an `InstancePlacementAsset` is shared across
+  scenes and is **never** mutated by a rebase. Instead, `Scene::ResolveInstancedBatch` copies the
+  asset slice into `_MergedCache.Data` and subtracts `glm::vec4(m_WorldOrigin, 0.0f)` from each
+  copied asset instance's `Transform[3]` and `PrevTransform[3]` (leaving the inline prefix
+  untouched, since `RebaseOrigin` already shifted it). `SceneLightmapGather` applies the same
+  `-scene.GetWorldOrigin()` offset to asset-backed receivers.
+- **`_MergedCache` fingerprint**: `InstancedMeshComponent::MergedCache` records `WorldOrigin` and
+  checks `Math::BitwiseEqual(cache.WorldOrigin, m_WorldOrigin)` in `cacheValid`. Without the origin
+  in the fingerprint, a warm cache built before the rebase keeps serving pre-rebase coordinates.
+- **Renderer pose history**: `Renderer3D::DrawMeshInstanced` (both CPU- and GPU-culled),
+  `GPUScene`, `CrowdRenderer` and the camera's `PrevViewProjectionMatrix` all retain last frame's
+  world-space transforms across frames. `Scene::RebaseOrigin` calls
+  `Renderer3D::ShiftOriginPoseHistory(GetGPUSceneOwnerToken(), shift)` so when this scene owns the
+  live GPU Scene, `PrevEntityTransforms`/`CurrEntityTransforms`,
+  `PrevInstanceTransforms`/`CurrInstanceTransforms`, live `GPUScene` instance slots and every view's
+  `PrevViewProjectionMatrix`/`CullPrevViewProjectionMatrix` translate into the rebased frame, and
+  `LastPoseHistoryResetFrame` advances so scene-owned crowd caches drop pre-rebase transforms. The
+  first frame after a rebase then reports true per-object motion (zero for static scatter) instead
+  of a shift-sized velocity spike.
+- **No module-side double-shift**: game modules must not shift `InstancedMeshComponent::Instances`
+  again inside `GameModuleRegistry::RebaseWorld`, because `Scene::RebaseOrigin` already shifted them
+  before invoking the module callback.
+- **Lightmap bake staleness (known limits, follow-up #2054)**: `BakePositionMatches` in
+  `SceneLightmap.cpp` compares canonical `f64` receiver and light positions with a rebased-magnitude
+  `f32` ULP tolerance, which carries three accepted `f32`-drift limits until authoritative `f64`
+  canonical positions land in #2054: (1) drift left behind in `TransformComponent::Translation` by a
+  far round trip can mark an untouched bake stale on return; (2) `m_WorldOrigin` is `f32`, so
+  non-power-of-two rebase deltas at large origins add rounding outside `RebasedMagnitude`; and
+  (3) beyond ~131 km (`2^17` m) rebased magnitude, the tolerance exceeds ~6 cm on all axes and can
+  miss real edits of that size.
 
 - `OloEngine/tests/Functional/Scene/WorldOriginRebasePhysicsTest.cpp` — cloth (rigid vertex shift +
   no CPU-cache pop), world-anchored Fixed joint (applies, anchor follows, body not yanked), pulley
   (pivots shifted, rebuilt, bodies sane), and a many-rebase traversal asserting absolute-trajectory
   *continuity* (a missed shift shows as a ~`|shift|` jump).
+- `OloEngine/tests/Functional/Scene/WorldOriginRebaseInstancedTest.cpp` — inline, asset-backed and
+  mixed `InstancedMeshComponent` batches across `RebaseOrigin` and runtime auto-rebase, shared-asset
+  independence across two scenes at different origins, and moving-instance `PrevTransform`
+  continuity.
 - `OloEngine/tests/Functional/Navigation/WorldOriginRebaseNavTest.cpp` — an agent reaches its target
   in absolute space *across* a rebase (navmesh/crowd/target rebased consistently).
 - `OloEngine/tests/Rendering/PropertyTests/WorldOriginRebaseVisualEvidenceTest.cpp` — no visible pop at
   50 km, and no pop across a multi-rebase traversal (RMSE between consecutive frames).
+- `OloEngine/tests/Rendering/PropertyTests/InstancedRebaseVisualEvidenceTest.cpp` — inline
+  (CPU-culled) and asset-backed (GPU-culled) batches stay put (`RMSE < 5.0`) with zero shift-sized
+  velocity (`peak < 1e-3`) on the very first frame after `RebaseOrigin`, across OpenGL and Vulkan in
+  Forward, Forward+ and Deferred.
 - `OloEngine/tests/Scene/WorldOriginRebaseBenchmarkTest.cpp` — rebase cost vs. entity count.
 - Terrain streaming has no headless guard (async/file-based); verify the un-stacking + rebase in the
   editor.
