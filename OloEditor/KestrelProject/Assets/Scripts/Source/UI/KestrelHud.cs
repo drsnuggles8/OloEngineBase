@@ -332,7 +332,8 @@ namespace Kestrel.UI
         private void HandleOperatorInput()
         {
             if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Dock?.IsMenuOpen == true ||
-                m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true || m_BuildMode?.IsToolActive == true)
+                m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true ||
+                m_BuildMode?.IsToolActive == true || BuildToolWasActiveAtTickStart())
                 return;
 
             if (Input.IsKeyJustPressed(KeyCode.Home))
@@ -366,7 +367,7 @@ namespace Kestrel.UI
             // Esc cancels a build tool first, then closes the advance dialog. The tool
             // state is the one from before this tick, so the answer does not depend
             // on which script ran first.
-            bool escape = Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolHadEscape();
+            bool escape = Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart();
             if (escape && m_Advance.IsOpen)
             {
                 m_Advance.Close();
@@ -391,9 +392,9 @@ namespace Kestrel.UI
             }
         }
 
-        // Esc belongs to an active build tool. The answer is the tool state from
-        // before this tick's input, whichever of the two scripts ran first.
-        private bool BuildToolHadEscape()
+        // A tool cancelled by Escape still owns input for the rest of the tick,
+        // whichever of the two scripts ran first.
+        private bool BuildToolWasActiveAtTickStart()
         {
             if (m_BuildMode == null)
                 return false;

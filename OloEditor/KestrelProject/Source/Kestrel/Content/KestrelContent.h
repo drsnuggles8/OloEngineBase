@@ -16,6 +16,7 @@
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Content/ContentSchema.h"
+#include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 
