@@ -71,35 +71,47 @@ change. Report overruns to the owner before changing scope.
 
 Keep the 16.6 ms gate open. Release `bd6e881a53` ran on a Windows 11 RTX 4090, driver
 621.47. The [visual campaigns](../../OloEditor/KestrelProject/Benchmarks/README.md)
-overlapped other work. Each captured 30 synthetic frames after 96 warm-up frames.
-These runs cannot establish a frame budget or an integrated memory peak.
+covered nine camera sequences per setting. Forward, Forward+ and Deferred each ran
+native, 67% scale, spatial and temporal requests. Deferred also ran 4× MSAA.
+All Vulkan temporal requests fell back to spatial (`backendNotOpenGL`). Each cell
+captured 30 synthetic frames after 96 warm-up frames. Some runs overlapped other
+work. These results cannot establish a frame budget or an integrated memory peak.
 
 | API | Full views of 117 | Terrain controls of 117 | Valid Full GPU intervals | Full foliage readbacks | Highest tracked GPU bytes in Full |
 |---|---:|---:|---:|---:|---:|
-| OpenGL | 52 | 117 | 1,560 | 1,469 | 3,134,100,705 |
-| Vulkan | 54 including an isolated replay | 117 | 1,620 | 1,342 | 4,514,566,800 |
+| OpenGL | 117 | 117 | 3,510 | 3,347 | 3,134,318,033 |
+| Vulkan | 117 including two isolated replays | 117 | 3,510 | 3,093 | 4,514,566,800 |
 
 Each Full interval submitted 20,000 synthetic skiers. Each control submitted zero.
-No captured interval reported an arena overflow. No observed foliage sample reported
-drops. Of ten Full cut sequences, eight returned the first frame's counter. It was
-missing for OpenGL Deferred and Vulkan Forward+ at 67% scale. Never fill gaps with
-samples from warm-up or drain. OpenGL memory is a tracker estimate. Vulkan also
-records device counters separately.
+All 234 Full/Terrain pairs differed above the HUD by more than 12/255 in at least
+559,972 pixels. Every Full image had at least 129 bright pixels in each of the
+three dark HUD panels. No retained interval reported an arena overflow. No
+observed foliage sample reported drops. Only 23 of 26
+Full cut sequences returned the first frame's foliage counter. It was missing for
+OpenGL Deferred and Vulkan Forward+ at 67% scale and Vulkan Forward with spatial
+upscaling. Missing samples remain unknown.
 
-At 67% scale all three paths on both APIs kept the three HUD panels inside the
-rendered rectangle after the viewport fix. The sun-only scene selects the Forward+
-graph but has no local lights to cull. In editor Play, adding one point light at the
-valley station in a private copy activated Forward+ on both APIs. The 300-frame tours
-started with 21,313 submitted skiers and ended with 21,289. The packaged launcher
-ran its C# startup script and displayed all three credits on both APIs. The timed
-package tour is still owed.
+**Flag #434 for the Vulkan Deferred close-up with 4× MSAA.** On the default preset,
+`0113-close-Full-20000-s0` reported a device-local heap snapshot of 5,126,647,808
+bytes alongside the 4,514,566,800-byte tracker peak. The native 1× close-up
+(`0077-close-Full-20000-s0`) reported 4,760,170,496 heap bytes. Check the heap
+snapshot and tracker peak independently. They overlap, so never add them. OpenGL has only the tracker
+estimate. Recheck both configurations under a quiet integrated workload.
 
-**Open Vulkan fault.** The first Deferred zoom at 67% failed during overlapping
-captures. The device reported an invalid write at address zero with the last
-graphics checkpoints at GTAO. This identifies neither the writer nor the cause.
-Eight fresh isolated processes completed the same cell and produced identical PNGs.
-Retain the failure alongside the replay. Recheck with crash instrumentation before
-using this path as a stability baseline.
+Editor Play covered all six API and path combinations. The sun-only scene has no
+local lights to cull. Adding one point light in a private copy activated Forward+
+on both APIs. The 300-frame tours went from 21,313 to 21,289 submitted skiers.
+The Vulkan Deferred tour and close replay at `591545adfc` yielded 34 fresh
+screenshots after excluding nine stale ones. Close views show stippled conifers
+and skiers intersecting the hut. The packaged launcher ran its C# startup script
+and displayed all three credits on both APIs. The timed package tour is still owed.
+
+**Two Vulkan device losses remain open.** The first Deferred 67% zoom and native
+valley launches failed during overlapping captures. Both reported an invalid write
+at address zero and graphics checkpoints at GTAO. Both requests passed in isolation.
+An instrumented build at `591545adfc` with Nsight Aftermath armed completed eight isolated
+replays of each request without another loss. Keep the failed launches alongside
+the replays. The writer and cause remain unknown.
 
 ## Published Windows evidence checked 2026-12-16
 
