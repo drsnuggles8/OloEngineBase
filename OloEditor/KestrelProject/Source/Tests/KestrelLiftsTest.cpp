@@ -537,8 +537,14 @@ namespace Kestrel::Tests
             RunUntil(*scene, At(25));
             const auto& books = *Ledger::Find(*scene);
             EXPECT_EQ(L::Find(*scene)->UnpostedWages, 0);
-            EXPECT_EQ(Ledger::MonthSummary(books, C::kBook, january).Flow(Ledger::Account::Wages), kHourlyWage / 60);
-            EXPECT_EQ(Ledger::MonthSummary(books, C::kBook, { kStartYear, 2 }).Flow(Ledger::Account::Wages), 0);
+            const auto closed = Ledger::MonthSummary(books, C::kBook, january);
+            const auto next = Ledger::MonthSummary(books, C::kBook, { kStartYear, 2 });
+            EXPECT_EQ(closed.Flow(Ledger::Account::Wages), kHourlyWage / 60);
+            EXPECT_EQ(closed.Flow(Ledger::Account::Energy), ContentInteger("kestrel.lift.rope_tow", "EnergyCostPerHour") / 60);
+            EXPECT_EQ(closed.Flow(Ledger::Account::Maintenance), ContentInteger("kestrel.lift.rope_tow", "MaintenanceCostPerHour") / 60);
+            EXPECT_EQ(next.Flow(Ledger::Account::Wages), 0);
+            EXPECT_EQ(next.Flow(Ledger::Account::Energy), 0);
+            EXPECT_EQ(next.Flow(Ledger::Account::Maintenance), 0);
             EXPECT_EQ(Ledger::CheckInvariants(books), "");
         }
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));

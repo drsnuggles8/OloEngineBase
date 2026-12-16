@@ -200,8 +200,8 @@ namespace Kestrel::Lifts
     [[nodiscard]] const KestrelLiftsComponent* Find(const OloEngine::Scene& scene);
     KestrelLiftsComponent& Ensure(OloEngine::Scene& scene);
 
-    // The outgoing month cannot close with wages still due.
-    [[nodiscard]] bool SettlePayroll(OloEngine::Scene& scene, i32 year, u32 month);
+    // The outgoing month cannot close with lift expenses still due.
+    [[nodiscard]] bool SettleExpenses(OloEngine::Scene& scene, i32 year, u32 month);
     [[nodiscard]] const Lift* FindLift(const KestrelLiftsComponent& lifts, u64 id);
     // Whether a registered lift follows this construction record (#1990): such
     // a record is not replaced under it, and no second lift registers on it.

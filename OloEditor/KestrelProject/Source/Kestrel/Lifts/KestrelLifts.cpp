@@ -414,13 +414,25 @@ namespace Kestrel::Lifts
 
         // ── The clock listener ──────────────────────────────────────────────
 
+        bool HasArrears(const Component& lifts)
+        {
+            return lifts.UnpostedEnergy > 0 || lifts.UnpostedMaintenance > 0 || lifts.UnpostedWages > 0;
+        }
+
+        void PostExpenses(Scene& scene, Component& lifts, Ledger::LedgerMonth month, i64 wages, i64 energy, i64 maintenance)
+        {
+            Post(scene, month, Ledger::ExpenseCategory::Wages, lifts.UnpostedWages, lifts.WageErrorReported, wages);
+            Post(scene, month, Ledger::ExpenseCategory::Energy, lifts.UnpostedEnergy, lifts.EnergyErrorReported, energy);
+            Post(scene, month, Ledger::ExpenseCategory::Maintenance, lifts.UnpostedMaintenance, lifts.MaintenanceErrorReported, maintenance);
+        }
+
         u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
         {
             const Component* lifts = Find(scene);
             if (!lifts)
                 return Clock::kNever;
             // A refused posting is retried every tick, lifts or not.
-            if (lifts->UnpostedEnergy > 0 || lifts->UnpostedMaintenance > 0 || lifts->UnpostedWages > 0)
+            if (HasArrears(*lifts))
                 return from;
             if (lifts->Operated.IsEmpty())
                 return Clock::kNever;
@@ -525,9 +537,7 @@ namespace Kestrel::Lifts
             }
             const CalendarDate date = Calendar::DateOf(start, config);
             const Ledger::LedgerMonth month{ date.Year, date.Month };
-            Post(scene, month, Ledger::ExpenseCategory::Wages, lifts->UnpostedWages, lifts->WageErrorReported, wages);
-            Post(scene, month, Ledger::ExpenseCategory::Energy, lifts->UnpostedEnergy, lifts->EnergyErrorReported, energy);
-            Post(scene, month, Ledger::ExpenseCategory::Maintenance, lifts->UnpostedMaintenance, lifts->MaintenanceErrorReported, maintenance);
+            PostExpenses(scene, *lifts, month, wages, energy, maintenance);
             ++lifts->Revision;
         }
 
@@ -1292,16 +1302,17 @@ namespace Kestrel::Lifts
         }
     }
 
-    bool SettlePayroll(Scene& scene, i32 year, u32 month)
+    bool SettleExpenses(Scene& scene, i32 year, u32 month)
     {
         auto* lifts = FindWritable(scene);
-        if (!lifts || lifts->UnpostedWages == 0)
+        if (!lifts || !HasArrears(*lifts))
             return true;
-        Post(scene, { year, month }, Ledger::ExpenseCategory::Wages, lifts->UnpostedWages, lifts->WageErrorReported, 0);
-        if (lifts->UnpostedWages != 0)
-            return false;
+
+        // A retry can succeed for just one account. Post clears each balance
+        // separately so another retry never charges a successful one again.
+        PostExpenses(scene, *lifts, { year, month }, 0, 0, 0);
         ++lifts->Revision;
-        return true;
+        return !HasArrears(*lifts);
     }
 
     Clock::SceneListener ClockListener()
