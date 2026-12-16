@@ -85,6 +85,7 @@ namespace OloEngine::Functional
         m_AudioEnabled = false;
         m_AssetManagerEnabled = false;
         m_AssetProjectDir.clear();
+        m_ProjectGuard.reset();
 
         // Functional default is headless (ADR 0002): no GL context, so don't let
         // OnUpdateRuntime fall into the renderer branch when a Primary
@@ -110,19 +111,6 @@ namespace OloEngine::Functional
 
     void FunctionalTest::TearDown()
     {
-        if (m_AssetManagerEnabled)
-        {
-            // We deliberately don't remove m_AssetProjectDir here:
-            // Project::s_AssetManager is a static Ref<> that we can't null
-            // out via the public API (SetAssetManager asserts non-null).
-            // Its EditorAssetManager destructor will run on next-test
-            // overwrite or at process exit, and tries to SerializeAssetRegistry
-            // back to disk on the way out. Pulling the directory out from
-            // under it spams the log with "Failed to open file" errors and
-            // can interact badly with the file watcher's pending tasks. The
-            // OS will reclaim <temp>/OloEngineFunctional itself.
-            m_AssetManagerEnabled = false;
-        }
         if (m_AudioEnabled)
         {
             // Un-install the scene's manager from the global AudioPlayback
@@ -151,6 +139,11 @@ namespace OloEngine::Functional
         // tick) is the renderer's scene state, and the renderer's scene switch
         // drops it (#1689), as SetUp does for the world this test inherited.
         Renderer3D::ResetSceneState();
+        if (m_AssetManagerEnabled || m_ProjectGuard.has_value())
+        {
+            m_ProjectGuard.reset();
+            m_AssetManagerEnabled = false;
+        }
         // Physics3DSystem singleton is intentionally left alive across tests
         // within a process — CreateInstance/DestroyInstance is per-process,
         // not per-test, and JoltScene Initialize/Shutdown handles per-test
@@ -362,6 +355,10 @@ namespace OloEngine::Functional
 
         // Hand the project to the engine. Project::Load reads the file,
         // populates ProjectConfig, and sets m_ProjectDirectory = parent path.
+        if (!m_ProjectGuard.has_value())
+        {
+            m_ProjectGuard.emplace();
+        }
         ASSERT_TRUE(Project::Load(m_AssetProjectDir / "FunctionalTest.oloproj"))
             << "Project::Load failed for temp project at " << m_AssetProjectDir.string();
 

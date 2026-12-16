@@ -30,7 +30,9 @@
 #include "PropertyTests/RendererAttachedTest.h" // brings Renderer3D up (FrameDataBufferManager)
 
 #include <gtest/gtest.h>
+#include "ProjectIsolation.h"
 #include "TestTempDir.h"
+#include <optional>
 
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Core/Base.h"
@@ -94,28 +96,15 @@ namespace
 
     // A minimal project + asset manager: Renderer3D::OnAssetReloaded asks the AssetManager for
     // the asset's generation, which asserts without one.
-    void EnsureProject()
+    void EnsureProject(std::optional<OloEngine::Tests::ProjectIsolation::ScopedProjectRestore>& guard)
     {
-        if (Project::GetActive() && Project::GetAssetManager())
+        if (Project::GetActive() && Project::HasAssetManager())
         {
             return;
         }
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        fs::path const projectDir = OloEngine::Tests::TempDir("project");
-        fs::create_directories(projectDir / "Assets", ec);
-        {
-            std::ofstream proj(projectDir / "Rejection.oloproj");
-            proj << "Project:\n"
-                    "  Name: VirtualMeshRegistryRejection\n"
-                    "  StartScene: \"\"\n"
-                    "  AssetDirectory: \"Assets\"\n"
-                    "  ScriptModulePath: \"\"\n";
-        }
-        ASSERT_TRUE(Project::Load(projectDir / "Rejection.oloproj"));
-        auto assetManager = Ref<EditorAssetManager>::Create();
-        assetManager->Initialize(false); // no file watcher in tests
-        Project::SetAssetManager(assetManager);
+        guard.emplace();
+        ASSERT_TRUE(OloEngine::Tests::ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("project"), "VirtualMeshRegistryRejection"));
     }
 } // namespace
 
@@ -193,7 +182,8 @@ TEST(VirtualMeshRegistryReload, MeshSourceHotReloadInvalidatesTheBakedClusterDag
 {
     // Headless: registration + invalidation are CPU-side (the GPU pools are only touched by
     // PrepareFrame).
-    EnsureProject();
+    std::optional<OloEngine::Tests::ProjectIsolation::ScopedProjectRestore> projectGuard;
+    EnsureProject(projectGuard);
 
     auto& registry = VirtualMeshRegistry::Get();
 

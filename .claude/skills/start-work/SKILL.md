@@ -243,10 +243,13 @@ this conversation:
   restate the rules: `CLAUDE.md` loads in every session and `olo-command-guards` enforces them.
   **A worker that runs in Codex or another non-Claude agent** gets the same line, extended to name
   `AGENTS.md`: "`CLAUDE.md` → *Committing and publishing* applies, with the manual duties in
-  `AGENTS.md`; …". Add one line near the top: "This task runs in Codex: skip task-loop Phase 0's mod
-  probe and follow the manual equivalents in `AGENTS.md`." Without it the worker stops at Phase 0,
-  because the probe cannot be refused outside Claude Code. Give the handover a *Running in Codex*
-  section that also says: build and run only this worktree's own binaries, never a sibling
+  `AGENTS.md`; …". Add one line near the top: "This task runs in Codex: run task-loop Phase 0's
+  probe as `AGENTS.md` → *Hooks and mods* says; the Codex hook adapter must refuse it." Before
+  launching a Codex worker, check that the adapter is installed:
+  `node .claude/mods/codex/install.mts --check` from the base checkout. If it is not, the worker
+  stops at Phase 0; install it and have the owner trust it first
+  ([codex-hook-adapter.md](../../../docs/agent-rules/codex-hook-adapter.md)). Give the handover a
+  *Running in Codex* section that also says: build and run only this worktree's own binaries, never a sibling
   worktree's (`AGENTS.md` → *Hooks and mods* → **Own binaries only**); and never post
   `@coderabbitai review`, because the orchestrator schedules the hourly review slots.
 

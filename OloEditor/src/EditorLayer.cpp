@@ -6720,7 +6720,10 @@ namespace OloEngine
         // streams deterministically before ITS key check).
         // Over the SAME receiver list, not a fresh gather: the two must agree,
         // and re-walking would also repeat the O(scene) instance scan.
-        bakeSettings.BakeKey = SceneLightmapRuntime::ComputeBakeKey(*scene, lmSettings, { receivers.GetData(), static_cast<sizet>(receivers.Num()) });
+        LightmapBakeSignature bakeSignature = SceneLightmapRuntime::ComputeBakeSignature(
+            *scene, lmSettings, { receivers.GetData(), static_cast<sizet>(receivers.Num()) });
+        bakeSettings.BakeKey = bakeSignature.Key;
+        bakeSettings.BakePositions = std::move(bakeSignature.Positions);
 
         // ── Capture the reference world (game thread — reads ECS + mesh data) ──
         //
@@ -6915,7 +6918,8 @@ namespace OloEngine
             result.Asset->GetWidth(), result.Asset->GetHeight(), result.Asset->GetPageCount(),
             result.Asset->GetBakeKey(),
             std::move(result.Asset->GetTexelData()),
-            std::move(result.Asset->GetEntries()));
+            std::move(result.Asset->GetEntries()),
+            std::move(result.Asset->GetBakePositions()));
         if (!stored)
         {
             if (mcpBake)

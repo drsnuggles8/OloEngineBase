@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
+#include "ProjectIsolation.h"
 #include "TestTempDir.h"
+#include <optional>
 
 // =============================================================================
 // EnvironmentSerializerTest — asset-registry path-resolution for EnvMap.
@@ -70,6 +72,7 @@ class EnvironmentSerializerTest : public ::testing::Test
                     "  ScriptModulePath: \"\"\n";
         }
 
+        m_ProjectGuard.emplace();
         ASSERT_TRUE(Project::Load(projectFile))
             << "Project::Load failed for temp project at " << m_TempDir.string();
 
@@ -84,6 +87,7 @@ class EnvironmentSerializerTest : public ::testing::Test
     void TearDown() override
     {
         m_AssetManager.Reset();
+        m_ProjectGuard.reset();
         // No remove_all: TempDir() empties this directory at the start of every
         // test, and the process root is swept at exit — so wiping here is dead
         // work that also defeats --olo-keep-temp.
@@ -99,6 +103,7 @@ class EnvironmentSerializerTest : public ::testing::Test
     }
 
     fs::path m_TempDir;
+    std::optional<OloEngine::Tests::ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
     Ref<EditorAssetManager> m_AssetManager;
 };
 
