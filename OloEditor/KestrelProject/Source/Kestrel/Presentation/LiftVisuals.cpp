@@ -1,0 +1,607 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Presentation/LiftVisuals.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Wind/WindSystem.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <numbers>
+#include <unordered_set>
+
+namespace Kestrel::LiftVisuals
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        constexpr glm::vec3 kUp(0, 1, 0);
+        constexpr glm::vec4 kCable(0.055f, 0.045f, 0.04f, 1);
+        constexpr glm::vec4 kSteel(0.19f, 0.24f, 0.24f, 1);
+        constexpr glm::vec4 kTimber(0.45f, 0.22f, 0.09f, 1);
+        constexpr f32 kReturnRise = 1.25f;
+
+        // Registry handles and the #1930 attachment table in Assets/Models/Lifts.
+        struct Parts
+        {
+            std::string_view Tower;
+            u64 TowerAsset;
+            std::string_view Carrier;
+            u64 CarrierAsset;
+            f32 Height;
+            f32 Gauge;
+        };
+
+        constexpr std::array<Parts, 4> kParts{ {
+            { "Models/Lifts/RopeTow/RopeTowPost.gltf", 3329121325424926832ull, {}, 0, 1.12f, 1.8f },
+            { "Models/Lifts/TBar/TBarTower.gltf", 7873262816215073066ull, "Models/Lifts/TBar/TBarCarrier.gltf", 13465312571516695807ull, 7.41f, 3.0f },
+            { "Models/Lifts/SingleChair/SingleChairTower.gltf", 2289705150573591279ull, "Models/Lifts/SingleChair/SingleChairCarrier.gltf", 4762551842555874171ull, 8.91f, 2.4f },
+            { "Models/Lifts/DoubleChair/DoubleChairTower.gltf", 11941075941283540225ull, "Models/Lifts/DoubleChair/DoubleChairCarrier.gltf", 16709541330268048486ull, 10.91f, 4.2f },
+        } };
+
+        const Parts& PartsFor(const Lifts::Machine& machine)
+        {
+            return kParts[(machine.Aerial ? 2 : 0) + (machine.CarrierCapacity > 1 ? 1 : 0)];
+        }
+
+        u64 GeometryKey(const Construction::Record& record, u64 fingerprint, const Lifts::Lift* lift)
+        {
+            CanonicalHasher hash;
+            hash.WriteString(record.Definition.ToView());
+            hash.WriteU64(fingerprint);
+            hash.WriteU64(record.Asset);
+            hash.WriteU64(lift ? lift->Id : 0);
+            hash.WriteU64(lift ? lift->RegisteredAt : 0);
+            if (lift)
+                hash.WriteString(lift->Type.ToView());
+            for (const glm::vec2 p : record.Shape.Points)
+            {
+                hash.WriteF32(p.x);
+                hash.WriteF32(p.y);
+            }
+            for (const auto& support : record.Supports)
+            {
+                hash.WriteF32(support.Distance);
+                hash.WriteF32(support.Ground);
+                hash.WriteF32(support.Height);
+            }
+            return hash.Finish();
+        }
+
+        bool BuildPath(const Scene& scene, Line& line, const LiftLine::Geometry& geometry)
+        {
+            // Include the exact stored contact on each train. In between, use
+            // the same loaded catenary the crossing and clearance checks used.
+            const auto& layout = line.Layout;
+            TArray<glm::dvec3> centres;
+            for (i32 i = 1; i < layout.Supports.Num(); ++i)
+            {
+                const auto& a = layout.Supports[i - 1];
+                const auto& b = layout.Supports[i];
+                const f64 span = b.Distance - a.Distance;
+                if (!std::isfinite(span) || span <= 0.0 || b.Distance > LiftLine::kMaxLineMetres)
+                    return false;
+                const i32 n = std::max(2, static_cast<i32>(std::ceil(span / 4.0)));
+                for (i32 j = i == 1 ? 0 : 1; j <= n; ++j)
+                {
+                    const f64 d = j == n ? b.Distance : a.Distance + span * j / n;
+                    const auto p = layout.PointAt(d);
+                    centres.Add({ p.x, LiftLine::RopeHeightAt(layout, geometry, d, true), p.y });
+                }
+            }
+            line.Rope = RopePath::Build({ centres.GetData(), static_cast<sizet>(centres.Num()) },
+                                        line.Gauge, line.Tow ? kReturnRise : 0.0);
+            if (line.Rope.Length() <= 0.0)
+                return false;
+            if (!line.Machine.Aerial)
+            {
+                // Skis follow the snow under the uphill strand. The recoil
+                // cable can extend without dragging the guest into the air.
+                const auto* site = Construction::Find(scene);
+                const i32 n = static_cast<i32>(std::ceil(layout.Horizontal / LiftLine::kProfileStep));
+                for (i32 j = 0; j <= n; ++j)
+                {
+                    const f64 fraction = static_cast<f64>(j) / n;
+                    const auto point = layout.PointAt(layout.Horizontal * fraction);
+                    const auto dir = layout.Direction();
+                    const auto at = point + glm::dvec2(dir.y, -dir.x) * (0.5 * line.Gauge);
+                    const auto ground = Construction::ReadGroundHeight(scene, *site, glm::vec2(at));
+                    line.Ground.Add(ground.value_or(static_cast<f32>(layout.Supports[0].Ground + fraction * layout.Rise)));
+                }
+            }
+            return true;
+        }
+
+        f32 GroundAt(const Line& line, glm::vec3 position)
+        {
+            const f64 along = glm::dot(glm::dvec2(position.x, position.z) - line.Layout.Bottom, line.Layout.Direction());
+            const f64 index = std::clamp(along / line.Layout.Horizontal, 0.0, 1.0) * (line.Ground.Num() - 1);
+            const auto i = std::min(static_cast<i32>(index), line.Ground.Num() - 2);
+            return glm::mix(line.Ground[i], line.Ground[i + 1], static_cast<f32>(index - i));
+        }
+
+        glm::mat4 SupportFrame(const Line& line, const LiftLine::Support& support)
+        {
+            const auto p = line.Layout.PointAt(support.Distance);
+            return glm::rotate(glm::translate(glm::mat4(1), glm::vec3(p.x, support.Ground, p.y)),
+                               static_cast<f32>(line.Layout.Heading()), kUp);
+        }
+
+        // Every owner is a transient scene entity. No views, renderer passes or
+        // saves own a second copy of this history.
+        Entity Owner(Scene& scene, Line& line, const std::string& name)
+        {
+            Entity entity = scene.CreateEntity(name);
+            scene.MarkRuntimeOwned(entity);
+            line.Owners.Add(static_cast<u64>(entity.GetUUID()));
+            return entity;
+        }
+
+        InstancedMeshComponent& Batch(Scene& scene, Line& line, const std::string& name, const Ref<MeshSource>& source)
+        {
+            auto owner = Owner(scene, line, name);
+            auto& batch = owner.AddComponent<InstancedMeshComponent>();
+            batch.CastShadows = false;
+            batch.MeshSource = source;
+            return batch;
+        }
+
+        Ref<MeshSource> Part(u64 handle, bool loadModels)
+        {
+            if (!loadModels || !Project::HasAssetManager())
+                return {};
+            auto result = AssetManager::GetAsset<MeshSource>(AssetHandle(handle));
+            if (!result)
+                OLO_CORE_ERROR("[Kestrel] Lift part {} could not be loaded", handle);
+            return result;
+        }
+
+        // Alter only the shaft between the fixed footing and the intact head.
+        // Never mutate an imported source shared by two towers.
+        Ref<MeshSource> Tower(const Ref<MeshSource>& model, f32 nominal, f32 height)
+        {
+            if (!model || std::abs(nominal - height) < 1e-4f)
+                return model;
+            TArray<Vertex> vertices(model->GetVertices());
+            const f32 shoulder = nominal > 2.0f ? nominal - 1.6f : 0.65f;
+            constexpr f32 base = 0.25f;
+            const f32 stretch = 1.0f + (height - nominal) / (shoulder - base);
+            for (auto& vertex : vertices)
+            {
+                const f32 y = vertex.Position.y;
+                vertex.Position.y += (height - nominal) * glm::clamp((y - base) / (shoulder - base), 0.0f, 1.0f);
+                if (y > base && y < shoulder && glm::length(vertex.Normal) > 1e-6f)
+                {
+                    vertex.Normal.y /= stretch;
+                    vertex.Normal = glm::normalize(vertex.Normal);
+                }
+            }
+            auto shaped = Ref<MeshSource>::Create(std::move(vertices), TArray<u32>(model->GetIndices()));
+            shaped->SetSubmeshes(model->GetSubmeshes());
+            TArray<Ref<Material>> materials;
+            for (const auto& material : model->GetImportedMaterials())
+                materials.Add(material);
+            shaped->SetImportedMaterials(std::move(materials));
+            shaped->Build();
+            return shaped;
+        }
+
+        // A compact drive frame, boarding deck and spoked wheel. Even at an
+        // end-cap the ground contact fits inside the reserved corridor.
+        void AddStation(Line& line, TArray<InstanceData>& parts, i32 end)
+        {
+            const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
+            const auto base = SupportFrame(line, support);
+            const f32 height = static_cast<f32>(support.Height);
+            const f32 radius = line.Gauge * 0.5f;
+            const f32 deck = line.Machine.Aerial ? height - 2.48f : 0.0f;
+            const auto box = [&](glm::vec3 point, glm::vec3 size, glm::vec4 color, f32 yaw = 0.0f)
+            {
+                const auto model = glm::scale(glm::rotate(glm::translate(base, point), yaw, kUp), size);
+                parts.Add(MakeRopeInstance(static_cast<u64>(parts.Num() + 1), model, color));
+            };
+            box({ 0, 0, 0 }, { 1.0f, 0.9f, 1.0f }, kSteel);
+            box({ 0, height * 0.5f, 0 }, { 0.46f, height, 0.46f }, kTimber);
+            if (line.Machine.Aerial)
+            {
+                box({ radius, deck - 0.1f, 0 }, { 1.8f, 0.2f, 2.8f }, kTimber);
+                for (f32 z : { -0.85f, 0.85f })
+                    box({ radius, (deck - 0.5f) * 0.5f, z }, { 0.22f, deck + 0.5f, 0.22f }, kSteel);
+            }
+            box({ 0, height + 0.2f, 0 }, { 0.8f, 0.65f, 0.8f }, kSteel);
+            constexpr f32 pi = std::numbers::pi_v<f32>;
+            const f32 rise = line.Tow ? kReturnRise : 0.0f;
+            for (int i = 0; i < 32; ++i)
+            {
+                const f32 angle = pi * static_cast<f32>(i) / 16.0f;
+                const f32 y = height + 0.5f * rise * (1.0f - std::cos(angle));
+                const f32 r = radius - 0.08f;
+                box({ r * std::cos(angle), y, -r * std::sin(angle) }, { 0.12f, 0.15f, radius * 0.21f }, kSteel, angle);
+            }
+        }
+
+        void CreateOwners(Scene& scene, Line& line, bool loadModels)
+        {
+            const auto& parts = PartsFor(line.Machine);
+            const auto cube = loadModels ? MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource() : Ref<MeshSource>{};
+            auto& strand = Batch(scene, line, "Lift rope", cube);
+            strand.Instances = line.Rope.Strands(0.075f, kCable);
+            for (i32 i = 0; i < 2; ++i)
+                AddStation(line, strand.Instances, i);
+            const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
+            for (auto& member : strand.Instances)
+            {
+                member.Transform[3] -= origin;
+                member.PrevTransform = member.Transform;
+                member.Normal = glm::transpose(glm::inverse(member.Transform));
+            }
+            const auto tower = line.Layout.TowerCount() > 0 ? Part(parts.TowerAsset, loadModels) : Ref<MeshSource>{};
+            std::unordered_map<f32, u64> byHeight;
+            for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
+            {
+                const auto& support = line.Layout.Supports[i];
+                const auto height = static_cast<f32>(support.Height);
+                auto [it, added] = byHeight.try_emplace(height);
+                if (added)
+                {
+                    Batch(scene, line, "Lift tower", Tower(tower, parts.Height, height));
+                    it->second = line.Owners.Last();
+                }
+                auto owner = *scene.TryGetEntityWithUUID(UUID(it->second));
+                auto frame = SupportFrame(line, support);
+                frame[3] -= origin;
+                owner.GetComponent<InstancedMeshComponent>().Instances.Add(MakeRopeInstance(static_cast<u64>(i), frame, glm::vec4(1)));
+            }
+            Batch(scene, line, line.Tow ? "Rope bindings" : "Lift carriers", line.Tow ? cube : Part(parts.CarrierAsset, loadModels));
+            line.Moving = line.Owners.Last();
+            Batch(scene, line, "Bullwheels and signals", cube);
+            line.Signals = line.Owners.Last();
+            if (loadModels)
+            {
+                for (i32 i = 0; i < 2; ++i)
+                {
+                    auto label = Owner(scene, line, "Lift station");
+                    line.Labels[i] = line.Owners.Last();
+                    const auto& s = i == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
+                    auto& transform = label.GetComponent<TransformComponent>();
+                    transform.Translation = scene.AbsoluteToRebased(glm::vec3(SupportFrame(line, s)[3]) + kUp * static_cast<f32>(s.Height + 1.5));
+                    transform.Scale = glm::vec3(0.46f);
+                    label.AddComponent<TextComponent>().DropShadow = true;
+                }
+            }
+        }
+
+        // Reconstruct the nearest dispatch epoch from the saved millisecond
+        // remainder. The simulation deliberately stores no revolution count.
+        void Advance(Line& line, const Lifts::Lift* lift, f64 now, f64 displayed, f64 testStart, bool wind)
+        {
+            const auto& machine = line.Machine;
+            const f64 speed = machine.RopeSpeedMm * 0.001;
+            const f64 pitch = speed * machine.IntervalMs * 0.001;
+            const CarrierInstances grips(line.Rope, pitch);
+            const bool stopped = line.Status.State == Lifts::LiftState::Stopped;
+            const bool testing = line.Status.State == Lifts::LiftState::TestRun;
+            const f64 elapsed = stopped ? 0.0 : std::max(displayed - now, 0.0);
+            const f64 phase = testing ? std::max(0.0, displayed - testStart) : (lift ? lift->CarrierPhaseMs * 0.001 : 0.0) + elapsed;
+            const bool reset = line.Displayed < 0.0 || displayed < line.Displayed;
+            if (reset)
+                line.Travel = phase * speed;
+            else if (!stopped)
+            {
+                const f64 expected = line.Travel + (displayed - line.Displayed) * speed;
+                line.Travel = expected + std::remainder(phase * speed - expected, pitch);
+            }
+            if (stopped)
+                line.Started = -1.0;
+            else if (line.Started < 0.0 || reset)
+                line.Started = displayed;
+            // The simulation retains a held line's FIFO until the tick that
+            // unloads it. Keep the riders at the held instant until then.
+            if (!stopped || reset)
+                line.RiderTime = displayed;
+            line.Displayed = displayed;
+            line.Grips.SetNum(grips.Count());
+            line.Arcs.SetNum(grips.Count());
+            for (i32 id = 0; id < grips.Count(); ++id)
+            {
+                const f64 arc = grips.Arc(id, line.Travel);
+                line.Arcs[id] = arc;
+                auto frame = line.Rope.Grip(arc);
+                // A short, damped response to starting the drive, plus the
+                // ambient crosswind. Never decide to close the lift here.
+                if (line.SwingLimit > 0.0f && !stopped)
+                {
+                    const f32 t = static_cast<f32>(displayed - line.Started);
+                    const auto velocity = wind ? WindSystem::GetWindAtPoint(Renderer3D::GetWindSettings(), glm::vec3(frame[3]),
+                                                                            static_cast<f32>(std::fmod(displayed, 86400.0)))
+                                               : glm::vec3(0);
+                    const f32 lateral = glm::dot(velocity, glm::vec3(frame[0])) * 0.004f;
+                    const f32 start = 0.04f * std::sin(3.0f * t) * std::exp(-0.7f * t);
+                    const f32 bound = std::min(line.SwingLimit, 0.1f);
+                    frame = glm::rotate(frame, std::clamp(lateral + start, -bound, bound), glm::vec3(0, 0, 1));
+                }
+                line.Grips[id] = frame;
+            }
+        }
+
+        // Dispatch floors the pass second. Choose the closest actual pass
+        // instead of putting the skier at a separately interpolated position.
+        void PlaceRider(World& world, Line& line, const Lifts::Rider& rider, f64 age, u32 seat, f64 unload)
+        {
+            const f64 speed = line.Machine.RopeSpeedMm * 0.001;
+            const f64 pitch = speed * line.Machine.IntervalMs * 0.001;
+            const i32 count = line.Grips.Num();
+            if (count == 0)
+                return;
+            const auto cycles = static_cast<i64>(std::round((speed * age - line.Travel) / pitch));
+            const i32 id = static_cast<i32>((cycles % count + count) % count);
+            RiderPose pose;
+            pose.Lift = line.Lift;
+            const f32 across = line.Tow ? 0.29f : (line.Machine.CarrierCapacity > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f);
+            if (age >= unload || line.Arcs[id] > line.Rope.Outgoing())
+            {
+                // Several carriers can clear the platform in one tick. Keep
+                // their occupants gliding apart while they await handoff,
+                // otherwise clamping to the unload time stacks every row.
+                const f64 leaving = std::max(0.0, age - unload);
+                const f64 ramp = line.Machine.UnloadSeconds;
+                const f32 exit = static_cast<f32>(std::min(leaving, ramp) + 0.2 * std::max(0.0, leaving - ramp));
+                const f32 deck = line.Machine.Aerial ? static_cast<f32>(line.Layout.Supports.Last().Height) - 2.48f : 0.0f;
+                const f32 height = deck * static_cast<f32>(1.0 - std::min(1.0, leaving / std::max(1.0, ramp)));
+                pose.Transform = glm::translate(SupportFrame(line, line.Layout.Supports.Last()),
+                                                glm::vec3(0.5f * line.Gauge + across, height, 0.5f + exit));
+            }
+            else
+            {
+                ++line.Occupied;
+                pose.Grip = id;
+                pose.Seated = line.Machine.Aerial;
+                const auto& grip = line.Grips[id];
+                // Chair clip pelvis 0.595 above the root, slats 1.89 below
+                // the grip. The authored backrest is on local +Z.
+                if (pose.Seated)
+                    pose.Transform = glm::translate(grip, glm::vec3(across, -2.40f, -0.42f));
+                else
+                {
+                    pose.Transform = glm::translate(grip, glm::vec3(across, 0, line.Tow ? -0.26f : 0.12f));
+                    pose.Transform[3].y = GroundAt(line, glm::vec3(grip[3]));
+                }
+            }
+            world.Riders.insert_or_assign(rider.Id, pose);
+        }
+
+        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption)
+        {
+            line.Queue = lift.QueueLength();
+            line.Occupied = 0;
+            const auto& machine = line.Machine;
+            const f64 ride = Lifts::RideSeconds(machine, lift.LengthMetres);
+            const f64 unload = ride - machine.UnloadSeconds;
+            u32 seat = 0;
+            for (i32 i = static_cast<i32>(lift.LineHead); i < lift.Line.Num(); ++i)
+            {
+                const auto& rider = lift.Line[i];
+                seat = i > static_cast<i32>(lift.LineHead) && lift.Line[i - 1].Since == rider.Since ? seat + 1 : 0;
+                PlaceRider(world, line, rider, line.RiderTime + ride - static_cast<f64>(rider.Since), seat, unload);
+            }
+
+            // Between ticks only project seats already waiting in the FIFO,
+            // using the machine's loading credit. No synthetic arrivals. The
+            // next tick replaces every prediction with the actual passengers.
+            if (line.Status.State != Lifts::LiftState::Running && line.Status.State != Lifts::LiftState::Closing)
+                return;
+            u32 credit = lift.LoadCredit;
+            const f64 elapsed = line.Displayed - now;
+            const f64 interval = machine.IntervalMs * 0.001;
+            for (f64 pass = interval - (lift.CarrierPhaseMs % machine.IntervalMs) * 0.001; pass <= elapsed && line.Queue > 0; pass += interval)
+            {
+                for (u32 slot = 0; slot < machine.CarrierCapacity && line.Queue > 0; ++slot)
+                {
+                    const auto& front = lift.Queue[lift.Queue.Num() - static_cast<i32>(line.Queue)];
+                    credit += disruption ? machine.LoadingPercent[static_cast<u32>(front.Level)] : 100u;
+                    if (credit < 100)
+                        continue;
+                    credit -= 100;
+                    PlaceRider(world, line, front, elapsed - pass, slot, unload);
+                    --line.Queue;
+                }
+            }
+        }
+
+        void Publish(Scene& scene, const Line& line, bool reset)
+        {
+            const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
+            auto moving = *scene.TryGetEntityWithUUID(UUID(line.Moving));
+            auto signals = *scene.TryGetEntityWithUUID(UUID(line.Signals));
+            auto& carriers = moving.GetComponent<InstancedMeshComponent>();
+            auto& wheels = signals.GetComponent<InstancedMeshComponent>();
+            const auto write = [&](InstancedMeshComponent& batch, i32 index, glm::mat4 transform, glm::vec4 tint)
+            {
+                transform[3] -= origin;
+                auto& list = batch.Instances;
+                const auto member = MakeRopeInstance(static_cast<u64>(index + 1), transform, tint,
+                                                     reset || index >= list.Num() ? nullptr : &list[index].Transform);
+                if (index >= list.Num())
+                    list.Add(member);
+                else
+                    list[index] = member;
+            };
+            const auto state = line.Status.State;
+            const bool stopped = state == Lifts::LiftState::Stopped;
+            const bool testing = state == Lifts::LiftState::TestRun;
+            const glm::vec4 signal = stopped ? glm::vec4(0.9f, 0.06f, 0.025f, 1) : testing ? glm::vec4(1, 0.65f, 0.02f, 1)
+                                                                                           : glm::vec4(0.1f, 0.6f, 0.28f, 1);
+            for (i32 i = 0; i < line.Grips.Num(); ++i)
+            {
+                auto frame = line.Grips[i];
+                if (line.Tow)
+                    frame = glm::scale(frame, glm::vec3(0.11f, 0.11f, 0.65f));
+                else if (line.Machine.Aerial)
+                    frame = glm::rotate(frame, std::numbers::pi_v<f32>, kUp);
+                else if (line.Arcs[i] <= line.Rope.Outgoing())
+                {
+                    const f32 drop = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f;
+                    frame = glm::scale(frame, glm::vec3(1, std::max(drop, 0.1f) / 2.97f, 1));
+                }
+                write(carriers, i, frame, line.Tow ? signal : glm::vec4(1));
+            }
+            carriers.InvalidateMergedCache();
+            const auto label = state == Lifts::LiftState::Closing ? std::string("Closing") : stopped || testing ? std::string(Lifts::Describe(line.Status.Cause))
+                                                                                                                : std::format("Open   {} waiting   {} riding", line.Queue, line.Occupied);
+            i32 slot = 0;
+            for (i32 end = 0; end < 2; ++end)
+            {
+                const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
+                auto hub = glm::translate(SupportFrame(line, support), kUp * static_cast<f32>(support.Height));
+                if (line.Tow)
+                    hub = glm::translate(hub, kUp * (0.5f * kReturnRise));
+                const auto angle = static_cast<f32>(std::remainder(-2.0 * line.Travel / line.Gauge, 2 * std::numbers::pi));
+                for (i32 spoke = 0; spoke < 4; ++spoke)
+                {
+                    const auto spin = glm::rotate(hub, angle + static_cast<f32>(spoke) * std::numbers::pi_v<f32> * 0.25f, kUp);
+                    write(wheels, slot++, glm::scale(spin, glm::vec3(line.Gauge - 0.12f, 0.09f, 0.12f)), spoke == 0 ? signal : kSteel);
+                }
+                // Semaphore position distinguishes test, open and shut in monochrome.
+                auto arm = glm::translate(hub, kUp * 0.75f);
+                arm = glm::rotate(arm, stopped ? 0.0f : testing ? 0.75f
+                                                                : 1.57f,
+                                  glm::vec3(0, 0, 1));
+                write(wheels, slot++, glm::scale(arm, glm::vec3(1.7f, 0.22f, 0.22f)), signal);
+                if (line.Labels[end])
+                {
+                    auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
+                    entity.GetComponent<TextComponent>().TextString = label;
+                }
+            }
+            wheels.InvalidateMergedCache();
+        }
+
+        void Clear(Scene& scene, const Line& line)
+        {
+            for (const u64 id : line.Owners)
+            {
+                if (auto owner = scene.TryGetEntityWithUUID(UUID(id)))
+                    scene.DestroyEntity(*owner);
+            }
+        }
+    } // namespace
+
+    void Present(Scene& scene, World& world, f64 displayed, bool loadModels)
+    {
+        world.Riders.clear();
+        world.Boarded.clear();
+        const auto* site = Construction::Find(scene);
+        const auto* lifts = Lifts::Find(scene);
+        const auto content = Content::ForScene(scene);
+        const auto now = static_cast<f64>(Clock::Now(scene));
+        std::unordered_map<u64, const Lifts::Lift*> operated;
+        if (lifts)
+        {
+            for (const auto& lift : lifts->Operated)
+                operated.emplace(lift.ConstructionObject, &lift);
+        }
+        std::unordered_set<u64> present;
+        if (site && content)
+        {
+            for (const auto& record : site->Records)
+            {
+                if (!record.Present || record.Kind != Construction::Kind::Lift || record.Supports.Num() < 2)
+                    continue;
+                const auto it = operated.find(record.Id);
+                const auto* lift = it == operated.end() ? nullptr : it->second;
+                const u64 key = GeometryKey(record, content->GetFingerprint().Value, lift);
+                auto& line = world.Lines[record.Id];
+                const bool reset = line.Fingerprint != key || line.Owners.IsEmpty() || displayed < line.Displayed ||
+                                   std::ranges::any_of(line.Owners, [&](u64 id)
+                                                       { return !scene.TryGetEntityWithUUID(UUID(id)); });
+                if (reset)
+                {
+                    Clear(scene, line);
+                    line = Line{};
+                    const auto* type = content->Find(record.Definition.ToView());
+                    const auto geometry = type ? LiftLine::GeometryOf(*type) : std::nullopt;
+                    const auto* drive = lift ? content->Find(lift->Type.ToView()) : type;
+                    const auto machine = drive ? Lifts::MachineOf(*drive) : std::nullopt;
+                    auto layout = Construction::LiftLineOf(scene, record.Id);
+                    if (!geometry || !machine || !layout)
+                        continue;
+                    line.Layout = std::move(*layout);
+                    line.Machine = *machine;
+                    line.Gauge = PartsFor(*machine).Gauge;
+                    line.Tow = !machine->Aerial && machine->CarrierCapacity == 1;
+                    line.SwingLimit = static_cast<f32>(geometry->SwingRadians);
+                    line.Fingerprint = key;
+                    line.Lift = lift ? lift->Id : 0;
+                    if (!BuildPath(scene, line, *geometry))
+                        continue;
+                    CreateOwners(scene, line, loadModels);
+                }
+                present.insert(record.Id);
+                line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
+                Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, loadModels);
+                if (lift)
+                {
+                    Board(world, line, *lift, now, lifts->LoadingDisruption);
+                    world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
+                }
+                Publish(scene, line, reset);
+            }
+        }
+        std::erase_if(world.Lines, [&](const auto& item)
+                      {
+            if (present.contains(item.first))
+                return false;
+            Clear(scene, item.second);
+            return true; });
+    }
+
+    void RebaseWorld(Scene& scene, const World& world, glm::vec3 shift)
+    {
+        for (const auto& [id, line] : world.Lines)
+        {
+            for (const u64 owner : line.Owners)
+            {
+                auto entity = scene.TryGetEntityWithUUID(UUID(owner));
+                if (!entity || !entity->HasComponent<InstancedMeshComponent>())
+                    continue;
+                auto& batch = entity->GetComponent<InstancedMeshComponent>();
+                for (auto& instance : batch.Instances)
+                {
+                    instance.Transform[3] += glm::vec4(shift, 0);
+                    instance.PrevTransform[3] += glm::vec4(shift, 0);
+                    instance.Normal = glm::transpose(glm::inverse(instance.Transform));
+                }
+                batch.InvalidateMergedCache();
+            }
+        }
+    }
+
+    void Register(GameModuleRegistry& registry)
+    {
+        for (const auto& part : kParts)
+        {
+            registry.AddPackagedContent(std::string(part.Tower));
+            if (!part.Carrier.empty())
+                registry.AddPackagedContent(std::string(part.Carrier));
+        }
+    }
+} // namespace Kestrel::LiftVisuals

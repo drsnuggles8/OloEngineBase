@@ -1,0 +1,60 @@
+#pragma once
+
+#include "Kestrel/Lifts/KestrelLiftLine.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "OloEngine/Renderer/Instancing/RopeRenderer.h"
+
+#include <array>
+#include <unordered_map>
+
+namespace Kestrel::LiftVisuals
+{
+    // One sample per displayed world frame. All positions here are absolute,
+    // including the attachment shared by the carrier and its occupants.
+    struct RiderPose
+    {
+        glm::mat4 Transform{ 1.0f };
+        u64 Lift = 0;
+        i32 Grip = -1; // unloading
+        bool Seated = false;
+    };
+
+    struct Line
+    {
+        OloEngine::RopePath Rope;
+        LiftLine::Layout Layout;
+        Lifts::Machine Machine;
+        Lifts::Status Status;
+        u64 Fingerprint = 0;
+        u64 Lift = 0;
+        u32 Queue = 0;
+        u32 Occupied = 0;
+        f32 Gauge = 0.0f;
+        f32 SwingLimit = 0.0f;
+        bool Tow = false;
+        f64 Travel = 0.0;
+        f64 Displayed = -1.0;
+        f64 RiderTime = -1.0;
+        f64 Started = -1.0;
+        OloEngine::TArray<glm::mat4> Grips;
+        OloEngine::TArray<f64> Arcs;
+        OloEngine::TArray<f32> Ground;
+        OloEngine::TArray<u64> Owners;
+        u64 Moving = 0;
+        u64 Signals = 0;
+        std::array<u64, 2> Labels{};
+    };
+
+    struct World
+    {
+        std::unordered_map<u64, Line> Lines;       // construction object
+        std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
+        std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
+    };
+
+    // The same CPU path is used by the headless contract tests. loadModels
+    // controls only asset and GPU access, never the pose or simulation.
+    void Present(OloEngine::Scene& scene, World& world, f64 displayed, bool loadModels);
+    void RebaseWorld(OloEngine::Scene& scene, const World& world, glm::vec3 shift);
+    void Register(OloEngine::GameModuleRegistry& registry);
+} // namespace Kestrel::LiftVisuals

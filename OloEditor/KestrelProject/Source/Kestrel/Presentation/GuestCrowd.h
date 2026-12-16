@@ -15,6 +15,7 @@
 // (section "On screen").
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
@@ -72,6 +73,7 @@ namespace Kestrel::GuestCrowd
         f32 Seconds = 0.0f;
         f32 Hold = -1.0f;
         u8 Body = 0;
+        f32 Roll = 0.0f;
     };
 
     // ── The read-only presentation world ────────────────────────────────────
@@ -87,8 +89,8 @@ namespace Kestrel::GuestCrowd
         f32 Length = 0.0f;
     };
 
-    // Where a lift's riders are drawn: its stations and the ground profile under
-    // the line. #1744 replaces Ride() with its carriers' positions.
+    // Queue positions and the fallback for a network-only fixture with no
+    // engineered construction record. Built lifts use the carrier frame.
     struct Line
     {
         glm::vec3 Bottom{ 0.0f };
@@ -117,6 +119,7 @@ namespace Kestrel::GuestCrowd
     // or digested. Riders are re-read every frame (queues move every tick).
     struct ProxyWorld
     {
+        LiftVisuals::World Cableways;
         std::unordered_map<u64, Path> Runs;
         std::unordered_map<u64, Line> Lifts;
         std::unordered_map<u64, glm::vec3> Nodes; // node positions, metres, with their heights
@@ -172,6 +175,9 @@ namespace Kestrel::GuestCrowd
     // it on the wall clock (the frame hook, which skipped frames do not reach). `loadModels` false leaves the owners without a model (headless tests:
     // the members are still built and written). Never writes simulation state.
     void Present(OloEngine::Scene& scene, f32 realSeconds, bool loadModels);
+
+    // The sample the current crowd members were built from, until the next Present.
+    [[nodiscard]] const LiftVisuals::World* LiftFrame(const OloEngine::Scene& scene);
 
     // The crowd members the owners hold now, per body (0 before the first Present).
     [[nodiscard]] std::array<std::span<const OloEngine::InstanceData>, kBodyCount> Members(const OloEngine::Scene& scene);

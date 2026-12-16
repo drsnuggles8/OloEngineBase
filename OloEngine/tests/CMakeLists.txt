@@ -2036,6 +2036,8 @@ add_executable(OloEngine-Tests
 		# one-draw-per-actor path, measured against a same-input control render.
 		Rendering/PropertyTests/CrowdCullTest.cpp
 		Rendering/PropertyTests/CrowdVisualEvidenceTest.cpp
+		Rendering/PropertyTests/RopePlacementTest.cpp
+		Rendering/PropertyTests/LiftVisualEvidenceTest.cpp
 		Rendering/PropertyTests/SkinnedCrowdBatchingVisualEvidenceTest.cpp
 		# Script-driven runtime spawning (issue #643): the deferred entity-command
 		# queue driven from Lua through real Scene::OnUpdateRuntime ticks, under

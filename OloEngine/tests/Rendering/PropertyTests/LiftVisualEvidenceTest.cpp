@@ -1,0 +1,342 @@
+// OLO_TEST_LAYER: L8
+
+// The generic cable fixture uses a single red grip to measure screen-space
+// travel independently of background pixels, temporal jitter and the cable.
+// Run in both test processes. OLO_LIFT_MATRIX=1 adds the other two views,
+// upscale requests, Deferred MSAA and fallback rows to the native side view.
+
+#include "OloEnginePCH.h"
+
+#include "RendererAttachedTest.h"
+#include "TestRenderBackend.h"
+
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/Instancing/RopeRenderer.h"
+#include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Renderer/Upscaling/TemporalUpscalePolicy.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <gtest/gtest.h>
+#include <stb_image/stb_image_write.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace OloEngine::Tests
+{
+    namespace
+    {
+        constexpr u32 kWidth = 1920;
+        constexpr u32 kHeight = 1080;
+        constexpr f64 kTravel = 6.0;
+        constexpr f64 kStep = 1.1; // 0.5 s at 2.2 m/s, on one straight chord
+        constexpr f64 kPitch = 12.0;
+        constexpr std::array<glm::dvec3, 5> kSamples{
+            glm::dvec3(-20, 6, 0), glm::dvec3(-10, 6, 0), glm::dvec3(0, 10, 0),
+            glm::dvec3(10, 9, 0), glm::dvec3(20, 12, 0)
+        };
+
+        struct View
+        {
+            const char* Name;
+            glm::vec3 Eye;
+            f32 Pitch;
+        };
+        constexpr View kSide{ "Side", { 0, 10, 34 }, 0.10f };
+        constexpr View kStation{ "Station", { -14, 9, 14 }, 0.22f };
+        constexpr View kOverview{ "Overview", { 0, 40, 28 }, 0.85f };
+
+        using Frame = std::vector<u8>;
+
+        u32 ChangedPixels(const Frame& a, const Frame& b)
+        {
+            u32 count = 0;
+            for (sizet i = 0; i < a.size(); i += 4)
+            {
+                // A 10 % change in any channel excludes subtle dither.
+                if (std::abs(a[i] - b[i]) > 25 || std::abs(a[i + 1] - b[i + 1]) > 25 || std::abs(a[i + 2] - b[i + 2]) > 25)
+                    ++count;
+            }
+            return count;
+        }
+
+        // Full-frame centroid of the one red contact marker. Use excess red
+        // as the weight so that reconstructed edges contribute fractionally.
+        glm::dvec2 Marker(const Frame& frame)
+        {
+            glm::dvec2 sum(0);
+            f64 total = 0.0;
+            for (sizet i = 0; i < frame.size(); i += 4)
+            {
+                const int red = frame[i] - std::max(frame[i + 1], frame[i + 2]);
+                if (red <= 30)
+                    continue;
+                sum += static_cast<f64>(red) * glm::dvec2((i / 4) % kWidth, (i / 4) / kWidth);
+                total += red;
+            }
+            EXPECT_GT(total, 0.0) << "Missing red grip";
+            return sum / std::max(1.0, total);
+        }
+
+        void Save(const Frame& pixels, const std::string& name)
+        {
+            const std::filesystem::path dir = std::filesystem::path("assets") / "tests" / "visual";
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            ASSERT_FALSE(ec) << ec.message();
+            const std::string file = (dir / (name + ".png")).string();
+            constexpr int stride = static_cast<int>(kWidth * 4);
+            // RHI readback is bottom row first on both backends.
+            Frame topDown(pixels.size());
+            for (u32 row = 0; row < kHeight; ++row)
+                std::copy_n(pixels.data() + (kHeight - 1 - row) * stride, stride, topDown.data() + row * stride);
+            ASSERT_NE(::stbi_write_png(file.c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight), 4, topDown.data(), stride), 0) << file;
+        }
+
+        struct Cell
+        {
+            UpscaleMode Mode = UpscaleMode::Off;
+            UpscalerTechnique Technique = UpscalerTechnique::Spatial;
+            u32 Samples = 1;
+        };
+    } // namespace
+
+    class LiftVisualEvidence : public RendererAttachedTest
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            EnableRendering(kWidth, kHeight);
+            GetScene().SetLightGizmosVisible(false);
+            GetScene().SetGridVisible(false);
+            GetScene().SetWorldAxisHelperVisible(false);
+            Entity sun = GetScene().CreateEntity("Sun");
+            auto& light = sun.AddComponent<DirectionalLightComponent>();
+            light.m_Direction = glm::normalize(glm::vec3(0.15f, -0.75f, -1.0f));
+            light.m_Intensity = 2.0f;
+            light.m_Color = glm::vec3(1.0f);
+
+            m_Owner = GetScene().CreateEntity("Cable");
+            auto& batch = m_Owner.AddComponent<InstancedMeshComponent>();
+            const auto cube = MeshPrimitives::CreateCube();
+            ASSERT_TRUE(cube);
+            batch.MeshSource = cube->GetMeshSource();
+            batch.CastShadows = false;
+            m_Path = RopePath::Build(kSamples, 4.0);
+            ASSERT_GT(m_Path.Outgoing(), 40.0);
+            m_Strands = m_Path.Strands(0.09f, glm::vec4(0.4f, 0.45f, 0.5f, 1));
+        }
+
+        // Same owner, mesh and IDs throughout. Two runs of cable, a grip,
+        // hanger and seat per carrier. Only the leading grip is red.
+        void Publish(f64 travel)
+        {
+            auto& batch = m_Owner.GetComponent<InstancedMeshComponent>();
+            auto& members = batch.Instances;
+            const CarrierInstances grips(m_Path, kPitch);
+            if (members.IsEmpty())
+                members = m_Strands;
+            i32 slot = m_Strands.Num();
+            const auto part = [&](const glm::mat4& grip, glm::vec3 offset, glm::vec3 size, glm::vec4 colour)
+            {
+                const glm::mat4 model = glm::scale(glm::translate(grip, offset), size);
+                const u64 id = static_cast<u64>(slot) + 1;
+                if (slot < members.Num())
+                    members[slot] = MakeRopeInstance(id, model, colour, &members[slot].Transform);
+                else
+                    members.Add(MakeRopeInstance(id, model, colour));
+                ++slot;
+            };
+            for (i32 i = 0; i < grips.Count(); ++i)
+            {
+                const glm::mat4 grip = m_Path.Grip(grips.Arc(i, travel));
+                constexpr glm::vec4 blue(0.04f, 0.42f, 1, 1);
+                part(grip, glm::vec3(0), glm::vec3(0.55f), i == 0 ? glm::vec4(1, 0.01f, 0.01f, 1) : blue);
+                part(grip, { 0, -1, 0 }, { 0.11f, 2, 0.11f }, glm::vec4(0.7f, 0.7f, 0.7f, 1));
+                part(grip, { 0, -2, 0 }, { 1.2f, 0.25f, 0.7f }, blue);
+            }
+            batch.InvalidateMergedCache();
+        }
+
+        void Capture(const EditorCamera& camera, const std::string& name, Frame& pixels)
+        {
+            RunEditorFrames(camera, 1);
+            // Only the first frame after a move carries motion vectors.
+            auto& batch = m_Owner.GetComponent<InstancedMeshComponent>();
+            for (auto& member : batch.Instances)
+                member.PrevTransform = member.Transform;
+            batch.InvalidateMergedCache();
+            RunEditorFrames(camera, Renderer3D::IsTemporalUpscaleActive() ? 11u : 2u);
+            u32 width = 0;
+            u32 height = 0;
+            ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+            ASSERT_EQ(width, kWidth);
+            ASSERT_EQ(height, kHeight);
+            ASSERT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4u);
+            Save(pixels, name);
+        }
+
+        void CheckCell(RenderingPath path, const View& view, Cell cell)
+        {
+            using namespace TemporalUpscalePolicy;
+            constexpr std::array kModes{ "Off", "Quality", "Balanced", "Performance", "UltraPerformance" };
+            const bool temporal = cell.Technique == UpscalerTechnique::Temporal;
+            const std::string label = std::string(ToToken(path)) + "_" + view.Name + "_" + kModes[static_cast<sizet>(cell.Mode)] +
+                                      (temporal ? "_Temporal_" : "_Spatial_") + std::to_string(cell.Samples) + "x_";
+            SCOPED_TRACE(label);
+            auto& settings = Renderer3D::GetRendererSettings();
+            settings.Path = path;
+            settings.ShowGrid = false;
+            settings.Deferred.MSAASampleCount = cell.Samples;
+            auto& post = Renderer3D::GetPostProcessSettings();
+            post.Upscale = cell.Mode;
+            post.Technique = cell.Technique;
+            post.AutoExposureEnabled = false;
+            post.Exposure = 1.0f;
+            post.TAAEnabled = false;
+            post.BloomEnabled = false;
+            Renderer3D::ApplyRendererSettings();
+
+            EditorCamera camera(45.0f, static_cast<f32>(kWidth) / kHeight, 0.05f, 200.0f);
+            camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+            camera.SetPose(view.Eye, 0.0f, view.Pitch);
+            const std::string name = TestRenderBackend::EvidenceName("Lift") + label;
+            Frame off, start, moved, held;
+            auto& batch = m_Owner.GetComponent<InstancedMeshComponent>();
+            batch.Instances.Reset();
+            batch.InvalidateMergedCache();
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, TestRenderBackend::EvidenceName("LiftOff") + label + "Start", off));
+            Publish(kTravel);
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, name + "Start", start));
+            Publish(kTravel + kStep);
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, name + "Moved", moved));
+            Publish(kTravel + kStep);
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, name + "Held", held));
+
+            const auto& resolution = Renderer3D::GetUpscaleResolution();
+            ASSERT_TRUE(resolution.Latched);
+            EXPECT_EQ(resolution.Path, path);
+            EXPECT_EQ(resolution.Mode, cell.Mode);
+            EXPECT_EQ(resolution.Technique, cell.Technique);
+            EXPECT_EQ(resolution.SceneSampleCount, settings.Deferred.MSAASampleCount);
+            const auto result = resolution.Result;
+            if (cell.Mode == UpscaleMode::Off)
+            {
+                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Native);
+            }
+            else if (!temporal || resolution.SceneSampleCount > 1 || TestRenderBackend::IsVulkanProcess())
+            {
+                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Spatial);
+                if (temporal)
+                {
+                    EXPECT_EQ(result.Fallback, resolution.SceneSampleCount > 1 ? TemporalFallback::MSAAResolved : TemporalFallback::BackendNotOpenGL);
+                }
+            }
+            else if (result.Resolved != ResolvedUpscaler::Temporal)
+            {
+                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Spatial);
+                EXPECT_EQ(result.Fallback, TemporalFallback::UpscalerUnavailable);
+            }
+            const auto scene = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(scene);
+            const u32 width = scene->GetActiveViewportWidth();
+            const u32 height = scene->GetActiveViewportHeight();
+            const f32 scale = UpscaleModeToRenderScale(cell.Mode);
+            EXPECT_EQ(width, static_cast<u32>(std::floor(kWidth * scale)));
+            EXPECT_EQ(height, static_cast<u32>(std::floor(kHeight * scale)));
+
+            // Independent analytic motion. First chord runs along +X at y=6,
+            // z=-2. A pitch-only camera leaves X horizontal at fixed depth.
+            const auto projected = [&](f64 travel)
+            {
+                const glm::vec4 clip = camera.GetViewProjection() * glm::vec4(-20.0f + static_cast<f32>(travel), 6, -2, 1);
+                return 0.5 * (1.0 + static_cast<f64>(clip.x) / clip.w) * kWidth;
+            };
+            const u32 coverage = ChangedPixels(start, off);
+            const u32 motion = ChangedPixels(moved, start);
+            const glm::dvec2 a = Marker(start);
+            const glm::dvec2 b = Marker(moved);
+            const f64 drift = glm::distance(b, Marker(held));
+            const f64 expected = projected(kTravel + kStep) - projected(kTravel);
+            std::cout << "[Lift] " << name << " scene=" << width << "x" << height << " display=" << kWidth << "x" << kHeight
+                      << " samples=" << resolution.SceneSampleCount << " technique=" << ToToken(result.Resolved)
+                      << " fallback=" << ToToken(result.Fallback) << " coverage_px=" << coverage << " motion_px=" << motion
+                      << " grip_dx_px=" << b.x - a.x << " predicted_dx_px=" << expected << " held_drift_px=" << drift << '\n';
+            // Even the overview projects the marker alone to >10 px per
+            // side. Allow one coarsest internal texel for jitter/reconstruction
+            // at each endpoint, still well below one full step of travel.
+            EXPECT_GT(coverage, 100u);
+            EXPECT_GT(motion, 50u);
+            const f64 texel = 1.0 / scale;
+            EXPECT_NEAR(a.x, projected(kTravel), 2.0 * texel);
+            EXPECT_NEAR(b.x - a.x, expected, 2.0 * texel);
+            EXPECT_LE(drift, texel);
+        }
+
+        void Sweep(RenderingPath path)
+        {
+            ASSERT_NO_FATAL_FAILURE(CheckCell(path, kSide, {}));
+            if (!Env::IsTruthy("OLO_LIFT_MATRIX"))
+                return;
+            ASSERT_NO_FATAL_FAILURE(CheckCell(path, kStation, {}));
+            ASSERT_NO_FATAL_FAILURE(CheckCell(path, kOverview, {}));
+            for (const u32 samples : { 1u, 2u, 4u, 8u })
+            {
+                if (samples > 1 && path != RenderingPath::Deferred)
+                    break;
+                if (samples > 1)
+                {
+                    ASSERT_NO_FATAL_FAILURE(CheckCell(path, kSide, { UpscaleMode::Off, UpscalerTechnique::Spatial, samples }));
+                }
+                for (const auto mode : { UpscaleMode::Quality, UpscaleMode::Balanced, UpscaleMode::Performance, UpscaleMode::UltraPerformance })
+                {
+                    ASSERT_NO_FATAL_FAILURE(CheckCell(path, kSide, { mode, UpscalerTechnique::Spatial, samples }));
+                    ASSERT_NO_FATAL_FAILURE(CheckCell(path, kSide, { mode, UpscalerTechnique::Temporal, samples }));
+                }
+            }
+        }
+
+      private:
+        Entity m_Owner;
+        RopePath m_Path;
+        TArray<InstanceData> m_Strands;
+    };
+
+    TEST_F(LiftVisualEvidence, Forward)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Sweep(RenderingPath::Forward);
+    }
+
+    TEST_F(LiftVisualEvidence, ForwardPlus)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Sweep(RenderingPath::ForwardPlus);
+    }
+
+    TEST_F(LiftVisualEvidence, Deferred)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Sweep(RenderingPath::Deferred);
+    }
+} // namespace OloEngine::Tests

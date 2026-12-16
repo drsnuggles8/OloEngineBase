@@ -12,6 +12,7 @@
 #include "Kestrel/KestrelModule.h"
 
 #include "OloEngine/Core/Interactivity.h"
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
@@ -39,8 +40,18 @@
 
 namespace Kestrel::Tests
 {
+    // Let the offline rendering fixture run from a clean extraction on a
+    // machine that has neither the checkout nor the toolchain.
+    std::filesystem::path EditorRoot()
+    {
+        static const auto root = std::filesystem::absolute(OloEngine::Env::Get("OLO_LIFT_EDITOR_ROOT").value_or(OLO_TEST_EDITOR_ROOT));
+        return root;
+    }
+
     std::filesystem::path ProjectDirectory()
     {
+        if (OloEngine::Env::Get("OLO_LIFT_EDITOR_ROOT"))
+            return EditorRoot() / "KestrelProject";
         return std::filesystem::path{ OLO_GAME_PROJECT_DIR };
     }
 
@@ -161,10 +172,10 @@ namespace
         // Mono class libraries) relative to OloEditor/. Tests must not depend on where
         // the binary was started from.
         std::error_code ec;
-        std::filesystem::current_path(OLO_TEST_EDITOR_ROOT, ec);
+        std::filesystem::current_path(Kestrel::Tests::EditorRoot(), ec);
         if (ec)
         {
-            std::fprintf(stderr, "Kestrel-Tests: cannot enter %s: %s\n", OLO_TEST_EDITOR_ROOT, ec.message().c_str());
+            std::fprintf(stderr, "Kestrel-Tests: cannot enter %s: %s\n", Kestrel::Tests::EditorRoot().string().c_str(), ec.message().c_str());
             return EXIT_FAILURE;
         }
 

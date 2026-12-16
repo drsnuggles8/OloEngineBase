@@ -119,7 +119,7 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kQueueFirstRow = 2.0f;
         constexpr f32 kQueueRowMetres = 1.1f;
         constexpr f32 kQueueColumnMetres = 1.0f;
-        // A chair rider's seat above the ground until #1744 draws the rope.
+        // Only network fixtures without a built line need a nominal ride.
         constexpr f32 kSeatMetres = 5.0f;
         constexpr f32 kSeatRampMetres = 20.0f;
         // Riders sharing a carrier sit this far apart across the line.
@@ -326,6 +326,18 @@ namespace Kestrel::GuestCrowd
 
         bool MapWithLift(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
         {
+            const auto& sample = world.Cableways;
+            if (const auto it = sample.Riders.find(guest.Id); it != sample.Riders.end() && it->second.Lift == guest.Where)
+            {
+                const auto& pose = it->second;
+                out.Position = glm::vec3(pose.Transform[3]);
+                out.Yaw = YawOf(glm::vec3(pose.Transform[2]));
+                out.Roll = std::atan2(pose.Transform[0].y, pose.Transform[1].y);
+                out.Pose = pose.Grip < 0 ? Clip::Queue : pose.Seated ? Clip::Chair
+                                                                     : Clip::TBar;
+                out.Seconds = animation + 10.0f * Unit(guest.Id, 3);
+                return true;
+            }
             const auto found = world.Lifts.find(guest.Where);
             if (found == world.Lifts.end())
                 return false;
@@ -371,7 +383,9 @@ namespace Kestrel::GuestCrowd
             // In the queue, rows of three behind the bottom station facing the
             // lift. A guest the lift has just handed back within this tick
             // stands at the head until the guests take it.
-            const u32 index = place ? place->Index : 0;
+            const auto boarded = sample.Boarded.find(guest.Where);
+            const u32 ahead = boarded == sample.Boarded.end() ? 0u : boarded->second;
+            const u32 index = place ? place->Index - std::min(ahead, place->Index) : 0;
             const f32 row = kQueueFirstRow + kQueueRowMetres * static_cast<f32>(index / kQueueColumns);
             const f32 column = kQueueColumnMetres * (static_cast<f32>(index % kQueueColumns) - 1.0f);
             glm::vec3 at = line.Bottom - forward * row + across * column;
@@ -735,7 +749,12 @@ namespace Kestrel::GuestCrowd
         // transpose(inverse(T)) of a rigid T: the same rotation, and -(R^T t) in the bottom row.
         member.Normal = glm::mat4(glm::vec4(c, 0.0f, -sn, -(c * t.x - sn * t.z)), glm::vec4(0.0f, 1.0f, 0.0f, -t.y),
                                   glm::vec4(sn, 0.0f, c, -(sn * t.x + c * t.z)), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
-        member.PrevTransform = previous ? *previous : transform;
+        if (std::abs(proxy.Roll) > 1e-7f)
+        {
+            member.Transform = glm::rotate(transform, proxy.Roll, glm::vec3(0, 0, 1));
+            member.Normal = glm::transpose(glm::inverse(member.Transform));
+        }
+        member.PrevTransform = previous ? *previous : member.Transform;
         member.StableID = stableId;
         const auto pose = static_cast<u32>(proxy.Pose);
         member.SetCrowdClipIndex(clips.Index[pose]);
@@ -790,15 +809,15 @@ namespace Kestrel::GuestCrowd
         }
         if (!found)
         {
-            // A world without guests gets no crowd entities.
-            if (!Guests::Find(scene))
+            // Empty lifts run even before the first guest arrives.
+            if (!Guests::Find(scene) && !Lifts::Find(scene) && !Construction::Find(scene))
                 return;
             Entity root = scene.CreateEntity("Kestrel Guest Crowd");
             scene.MarkRuntimeOwned(root);
             found = &root.AddComponent<CrowdState>();
         }
         auto& state = *found;
-        if (!state.Created)
+        if (!state.Created && Guests::Find(scene))
             CreateOwners(scene, state, loadModels);
 
         // Real seconds since the last presentation: measured here when the
@@ -851,6 +870,9 @@ namespace Kestrel::GuestCrowd
         }
         state.Displayed = displayed;
 
+        LiftVisuals::Present(scene, state.World.Cableways, displayed, loadModels);
+        if (!state.Created)
+            return;
         Refresh(scene, state.World);
 
         std::array<InstancedMeshComponent*, kBodyCount> owners{};
@@ -881,6 +903,14 @@ namespace Kestrel::GuestCrowd
         }
     }
 
+    const LiftVisuals::World* LiftFrame(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        if (roots.begin() == roots.end())
+            return nullptr;
+        return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
+    }
+
     std::array<std::span<const InstanceData>, kBodyCount> Members(const Scene& scene)
     {
         std::array<std::span<const InstanceData>, kBodyCount> out{};
@@ -907,6 +937,7 @@ namespace Kestrel::GuestCrowd
             return;
         const auto& state = roots.get<CrowdState>(*roots.begin());
         const glm::vec4 offset(shift, 0.0f);
+        LiftVisuals::RebaseWorld(scene, state.World.Cableways, shift);
         for (const UUID id : state.Owners)
         {
             auto found = scene.TryGetEntityWithUUID(id);

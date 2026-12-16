@@ -1,0 +1,597 @@
+// OLO_TEST_LAYER: L6
+
+// Run this test in its own process with OLO_LIFT_BENCH=gl or vulkan.
+// OLO_LIFT_CAPTURE=1 takes the operational sequence instead of measuring.
+// The owner machine decides the budget. A developer GPU only reports a trend.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Research/KestrelResearch.h"
+
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
+#include "OloEngine/Asset/AssetPackBuilder.h"
+#include "OloEngine/Asset/AssetRegistry.h"
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/GraphicsContext.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/Renderer.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Task/Scheduler.h"
+
+#include <GLFW/glfw3.h>
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <stb_image/stb_image_write.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace OloEngine;
+        using namespace ConstructionFixture;
+        constexpr u32 kWidth = 1920;
+        constexpr u32 kHeight = 1080;
+        constexpr u32 kLines = 10;
+        constexpr f32 kLeft = 50;
+        constexpr f32 kBack = 20;
+        constexpr f32 kStepZ = 23;
+        constexpr f32 kFront = kBack + kStepZ * (kLines - 1);
+        constexpr u64 kStart = 9 * 3600;
+
+        // A private renderer lifetime. Only the requested benchmark process
+        // initializes a context. Release every model before the device.
+        struct Device
+        {
+            GLFWwindow* Window = nullptr;
+            Scope<GraphicsContext> Context;
+            Ref<EditorAssetManager> Assets;
+            Ref<RuntimeAssetManager> Cooked;
+            bool Started = false;
+
+            void Start(bool vulkan)
+            {
+                if (vulkan)
+                {
+                    RendererAPI::SetAPI(RendererAPI::API::Vulkan);
+                    RenderCommand::RecreateForSelectedBackend();
+                    Context = GraphicsContext::CreateWindowless(kWidth, kHeight);
+                }
+                else
+                {
+                    ASSERT_TRUE(glfwInit());
+                    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+                    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+                    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
+                    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+                    Window = glfwCreateWindow(1, 1, "KESTREL lift benchmark", nullptr, nullptr);
+                    ASSERT_NE(Window, nullptr);
+                    Context = GraphicsContext::Create(Window);
+                }
+                ASSERT_TRUE(Context);
+                Context->Init();
+                Renderer::Init(RendererType::Renderer3D);
+                Started = true;
+                LowLevelTasks::FScheduler::Get().StartWorkers();
+                Renderer3D::ResetSceneState();
+                Assets = Ref<EditorAssetManager>::Create();
+                Assets->InitializeReadOnly();
+                Project::SetAssetManager(Assets);
+            }
+
+            // A second capture process can exercise exactly the same scene
+            // against a real pack. Check the identities before rendering so
+            // neither a loose fallback nor a placeholder counts as a pass.
+            void Cook()
+            {
+                AssetRegistry published;
+                ASSERT_TRUE(published.Deserialize(ProjectDirectory() / "AssetRegistry.oar"));
+                AssetRegistry selected;
+                for (const auto handle : published.GetAssetHandlesOfType(AssetType::ContentDefinitions))
+                    ASSERT_TRUE(selected.AddAsset(published.GetMetadata(handle)));
+                for (const auto handle : published.GetAssetHandlesOfType(AssetType::MeshSource))
+                {
+                    const auto metadata = published.GetMetadata(handle);
+                    const auto file = std::filesystem::path(metadata.FilePath).generic_string();
+                    if (file.starts_with("Assets/Models/Lifts/") && (file.ends_with("Tower.gltf") ||
+                                                                     file.ends_with("Post.gltf") || file.ends_with("Carrier.gltf")))
+                        ASSERT_TRUE(selected.AddAsset(metadata));
+                }
+                const auto models = selected.GetAssetHandlesOfType(AssetType::MeshSource);
+                ASSERT_EQ(models.size(), 7u);
+                AssetPackBuilder::BuildSettings settings;
+                settings.m_OutputPath = FreshTempDir("Lifts") / "Lifts.olopack";
+                settings.m_IncludeScriptModule = false;
+                settings.m_IncludeLocalizationFiles = false;
+                std::atomic<f32> progress = 0.0f;
+                const auto built = AssetPackBuilder::BuildFromRegistry(selected, settings, progress);
+                ASSERT_TRUE(built.m_Success) << built.m_ErrorMessage;
+                Cooked = Ref<RuntimeAssetManager>::Create(false);
+                ASSERT_TRUE(Cooked->LoadAssetPack(settings.m_OutputPath));
+                Project::SetAssetManager(Cooked);
+                for (const auto handle : models)
+                {
+                    const auto asset = Cooked->GetAsset(handle);
+                    ASSERT_TRUE(asset);
+                    ASSERT_EQ(asset->GetAssetType(), AssetType::MeshSource);
+                    const auto model = asset.As<MeshSource>();
+                    ASSERT_TRUE(model);
+                    ASSERT_EQ(static_cast<u64>(model->GetHandle()), static_cast<u64>(handle));
+                    ASSERT_FALSE(model->GetVertices().IsEmpty());
+                    std::cout << "[LiftPack] handle=" << static_cast<u64>(handle) << " vertices=" << model->GetVertices().Num() << '\n';
+                }
+            }
+
+            ~Device()
+            {
+                if (Cooked)
+                {
+                    Cooked->Shutdown();
+                    Project::SetAssetManager(Assets);
+                    Cooked.Reset();
+                }
+                if (Assets)
+                {
+                    Assets->UnloadLoadedAssets();
+                    Assets->Shutdown();
+                    Project::RestoreActive(Project::GetActive(), nullptr);
+                    Assets.Reset();
+                }
+                if (Started)
+                {
+                    LowLevelTasks::FScheduler::Get().StopWorkers();
+                    Renderer::Shutdown();
+                }
+                Context.reset();
+                if (Window)
+                {
+                    glfwDestroyWindow(Window);
+                    glfwTerminate();
+                }
+            }
+
+            // Vulkan owns the recording bracket. A callback which did not
+            // complete must fail, even if the context caught the exception.
+            template<typename F>
+            void Frame(F&& draw)
+            {
+                if (!Context->DrivesFrameRendering())
+                    return draw();
+                bool completed = false;
+                Context->SetFrameRenderCallback([&](const GraphicsContext::FrameRenderTarget&)
+                                                {
+                    draw();
+                    completed = true;
+                    return true; });
+                Context->SwapBuffers();
+                Context->SetFrameRenderCallback({});
+                ASSERT_TRUE(completed);
+            }
+        };
+
+        // Build through the player's command. No synthetic construction
+        // records, hidden carrier cap, or per-view copy of the simulation.
+        void BuildLines(Scene& scene, f32 length, bool capture)
+        {
+            scene.SetRenderingEnabled(false);
+            scene.PinGameContent();
+            auto terrain = scene.CreateEntityWithUUID(OloEngine::UUID(kTerrainId), "Parcel");
+            auto& surface = terrain.AddComponent<TerrainComponent>();
+            surface.m_WorldSizeX = surface.m_WorldSizeZ = 2048.0f;
+            auto& site = scene.CreateEntityWithUUID(OloEngine::UUID(kSiteId), "Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 10'000'000;
+            auto& start = Clock::Ensure(scene);
+            start.StartYear = 1960;
+            start.StartMonth = 1;
+            start.StartDay = 6;
+            scene.PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(scene);
+            clock.Pacing.Speed = 0;
+            clock.State.Now = 0;
+            clock.DriveTimeOfDay = false;
+            clock.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            const auto content = GameModuleHost::GetActiveContent();
+            ASSERT_TRUE(content && content->Database);
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
+            {
+                const auto* definition = content->Database->Find(tech);
+                ASSERT_NE(definition, nullptr);
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, Research::kResearchCommand,
+                                              Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
+            }
+            ASSERT_NO_FATAL_FAILURE(Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+            std::array<u64, kLines> records{};
+            for (u32 i = 0; i < kLines; ++i)
+            {
+                const f32 z = kBack + kStepZ * static_cast<f32>(i);
+                auto command = Shaped(scene, C::Kind::Lift, "kestrel.lift.double_chair", { { kLeft, z }, { kLeft + length, z } }, kLiftCorridor);
+                command.Uses = C::QuotePlacement(scene, command).Required;
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, LiftTool::kBuildCommand, command));
+                records[i] = C::Find(scene)->Records.Last().Id;
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kTest, C::ObjectCommand{ records[i] }));
+            }
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, site.TestDurationSeconds, 0));
+            for (const u64 record : records)
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ record }));
+            ASSERT_NO_FATAL_FAILURE(Apply(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ kStart, 0, 0 }));
+            for (u32 step = 0; step < kStart / 60 && Clock::Now(scene) < kStart; ++step)
+                scene.OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(scene), kStart);
+            ASSERT_NE(Lifts::Find(scene), nullptr);
+            ASSERT_EQ(Lifts::Find(scene)->Operated.Num(), static_cast<i32>(kLines));
+            for (const auto& lift : Lifts::Find(scene)->Operated)
+                ASSERT_EQ(Lifts::StatusOf(scene, lift).State, Lifts::LiftState::Running);
+            if (capture)
+            {
+                // Give the foreground line a queue of expert fixture skiers.
+                // The actual dispatch listener decides who boards. No guest
+                // assets or crowd work enter the incremental lift timings.
+                const u64 segment = Lifts::Find(scene)->Operated.Last().Id;
+                auto& guests = Guests::Ensure(scene);
+                for (u64 serial = 1; serial <= 24; ++serial)
+                {
+                    Guests::Guest guest;
+                    guest.Id = Lifts::kGuestRiderBit | serial;
+                    guest.Act = Guests::Activity::WithLift;
+                    guest.Where = segment;
+                    ASSERT_TRUE(Lifts::Join(scene, segment, guest.Id, Lifts::Skill::Expert));
+                    guests.Present.Add(guest);
+                }
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, kStart + 60, 0));
+                ASSERT_GT(Lifts::Find(scene)->Operated.Last().OnLine(), 0u);
+            }
+            auto& sun = scene.CreateEntity("Sun").AddComponent<DirectionalLightComponent>();
+            sun.m_Direction = glm::normalize(glm::vec3(0.15f, -0.75f, -1.0f));
+            sun.m_Intensity = 2.0f;
+            scene.SetGridVisible(false);
+            scene.SetWorldAxisHelperVisible(false);
+            scene.SetLightGizmosVisible(false);
+            scene.SetIs3DModeEnabled(true);
+            scene.OnViewportResize(kWidth, kHeight);
+            Renderer3D::OnWindowResize(kWidth, kHeight);
+            scene.SetRenderingEnabled(true);
+        }
+
+        void Capture(const std::filesystem::path& file)
+        {
+            const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
+            ASSERT_TRUE(target);
+            ASSERT_EQ(target->GetSpecification().Width, kWidth);
+            ASSERT_EQ(target->GetSpecification().Height, kHeight);
+            constexpr u32 row = kWidth * 4;
+            std::vector<u8> pixels(row * kHeight);
+            ASSERT_TRUE(RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data()));
+            if (RHI::RenderTargetRowsAreBottomUp())
+            {
+                for (u32 y = 0; y < kHeight / 2; ++y)
+                    std::swap_ranges(pixels.data() + row * y, pixels.data() + row * (y + 1), pixels.data() + row * (kHeight - 1 - y));
+            }
+            ASSERT_NE(stbi_write_png(file.string().c_str(), kWidth, kHeight, 4, pixels.data(), row), 0);
+        }
+
+        // Hide every renderable on the runtime owners, including the text.
+        // On both arms the same scene has the same simulation and camera.
+        struct DrawToggle
+        {
+            std::vector<std::pair<InstancedMeshComponent*, TArray<InstanceData>>> Batches;
+            std::vector<std::pair<TextComponent*, std::string>> Labels;
+            void Bind(Scene& scene, const LiftVisuals::World& world)
+            {
+                for (const auto& [id, line] : world.Lines)
+                {
+                    for (const u64 owner : line.Owners)
+                    {
+                        auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(owner));
+                        ASSERT_TRUE(entity);
+                        if (entity->HasComponent<InstancedMeshComponent>())
+                        {
+                            auto& group = entity->GetComponent<InstancedMeshComponent>();
+                            ASSERT_TRUE(group.MeshSource);
+                            ASSERT_FALSE(group.Instances.IsEmpty());
+                            Batches.emplace_back(&group, TArray<InstanceData>{});
+                        }
+                        else
+                        {
+                            ASSERT_TRUE(entity->HasComponent<TextComponent>());
+                            Labels.emplace_back(&entity->GetComponent<TextComponent>(), std::string{});
+                        }
+                    }
+                }
+            }
+            void Flip()
+            {
+                for (auto& [batch, other] : Batches)
+                {
+                    std::swap(batch->Instances, other);
+                    batch->InvalidateMergedCache();
+                }
+                for (auto& [label, other] : Labels)
+                    label->TextString.swap(other);
+            }
+        };
+
+        struct LiftRun
+        {
+            LiftRun(Device& gpu, Scene& view)
+                : GPU(gpu), View(view)
+            {
+            }
+
+            Device& GPU;
+            Scene& View;
+            LiftVisuals::World World;
+            const LiftVisuals::World* Sample = &World;
+            bool WithGuests = false;
+            EditorCamera Camera{ 45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 1600.0f };
+            std::filesystem::path Directory;
+            std::string Name;
+            f32 Length = 0.0f;
+
+            void Configure(RenderingPath path)
+            {
+                auto& settings = Renderer3D::GetRendererSettings();
+                settings.Path = path;
+                settings.ShowGrid = false;
+                settings.Deferred.MSAASampleCount = 1;
+                auto& post = Renderer3D::GetPostProcessSettings();
+                post.Upscale = UpscaleMode::Off;
+                post.AutoExposureEnabled = false;
+                post.Exposure = 1;
+                post.TAAEnabled = false;
+                Renderer3D::ApplyRendererSettings();
+                Camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+                Overview();
+            }
+
+            void Overview()
+            {
+                Camera.Focus({ kLeft + 0.5f * Length, 5, (kFront + kBack) * 0.5f }, 530.0f, 0.0f, 1.15f);
+            }
+
+            void Draw()
+            {
+                View.OnUpdateEditor(Timestep{ 1.0f / 60.0f }, Camera);
+            }
+
+            void Show(f64 elapsed)
+            {
+                GPU.Frame([&]()
+                          {
+                    if (WithGuests)
+                    {
+                        Clock::Ensure(View).Pacing.OwedMicroseconds = static_cast<u64>(elapsed * 1'000'000);
+                        GuestCrowd::Present(View, 0.0f, true);
+                        Sample = GuestCrowd::LiftFrame(View);
+                        ASSERT_NE(Sample, nullptr);
+                        ASSERT_FALSE(Sample->Riders.empty());
+                    }
+                    else
+                        LiftVisuals::Present(View, World, kStart + elapsed, true);
+                    Draw(); });
+            }
+
+            void CheckFraming()
+            {
+                ASSERT_EQ(Sample->Lines.size(), kLines);
+                const auto projection = Camera.GetViewProjection();
+                u32 count = 0;
+                for (const auto& [id, line] : Sample->Lines)
+                {
+                    ASSERT_FALSE(line.Grips.IsEmpty());
+                    ASSERT_EQ(line.Status.State, Lifts::LiftState::Running);
+                    auto entity = View.TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
+                    ASSERT_TRUE(entity);
+                    const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
+                    ASSERT_EQ(instances.Num(), line.Grips.Num());
+                    for (const auto& member : instances)
+                    {
+                        const auto clip = projection * member.Transform[3];
+                        ASSERT_GT(clip.w, 0.0f);
+                        ASSERT_LT(std::abs(clip.x), clip.w * 0.99f);
+                        ASSERT_LT(std::abs(clip.y), clip.w * 0.99f);
+                        ++count;
+                    }
+                }
+                std::cout << "[LiftBenchmark] " << Name << " 1920x1080 native, " << Sample->Lines.size() << " lines, " << count
+                          << " carrier origins in frame, " << Length << " m per line\n";
+            }
+
+            void Closure(u32 mask)
+            {
+                View.SetRenderingEnabled(false);
+                for (const auto& [id, line] : Sample->Lines)
+                    ASSERT_NO_FATAL_FAILURE(Apply(View, C::kSetClosures, C::ClosuresCommand{ id, mask, 0 }));
+                View.SetRenderingEnabled(true);
+            }
+
+            void Sequence()
+            {
+                static constexpr std::array names{ "Start", "Running", "Closed", "Held", "Restart" };
+                std::map<u64, glm::vec4> previous;
+                for (u32 step = 0; step < names.size(); ++step)
+                {
+                    if (step == 2 || step == 4)
+                        ASSERT_NO_FATAL_FAILURE(Closure(step == 2 ? static_cast<u32>(C::Safety) : 0u));
+                    const bool held = step == 2 || step == 3;
+                    const auto shot = [&](const char* angle)
+                    {
+                        ASSERT_NO_FATAL_FAILURE(Show(step));
+                        ASSERT_NO_FATAL_FAILURE(Show(step));
+                        ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_" + angle + "_" + names[step] + ".png")));
+                    };
+                    Overview();
+                    ASSERT_NO_FATAL_FAILURE(shot("Overview"));
+                    Camera.Focus({ kLeft + 3, 3.5f, kFront }, 17.0f, 0.5f, 0.31f);
+                    ASSERT_NO_FATAL_FAILURE(shot("Station"));
+                    Camera.Focus({ kLeft + 65, 6, kFront }, 45.0f, 0.0f, 0.12f);
+                    ASSERT_NO_FATAL_FAILURE(shot("Side"));
+                    for (const auto& [id, line] : Sample->Lines)
+                    {
+                        ASSERT_EQ(line.Status.State, held ? Lifts::LiftState::Stopped : Lifts::LiftState::Running);
+                        const auto position = line.Grips[0][3];
+                        if (held)
+                        {
+                            EXPECT_EQ(line.Status.Cause, Lifts::StopCause::TemporaryClosure);
+                            EXPECT_LT(glm::distance(position, previous.at(id)), 1e-4f);
+                        }
+                        else if (step > 0)
+                            EXPECT_GT(glm::distance(position, previous.at(id)), 0.1f);
+                        previous[id] = position;
+                        std::cout << "[LiftCapture] " << Name << " " << names[step] << " second=" << line.Displayed << " record=" << id
+                                  << " cause=" << Lifts::Describe(line.Status.Cause) << " mps=" << (held ? 0.0 : line.Machine.RopeSpeedMm * 0.001)
+                                  << " queue=" << line.Queue << " on=" << line.Occupied << " travel=" << line.Travel
+                                  << " grip=" << position.x << "," << position.y << "," << position.z << '\n';
+                    }
+                }
+            }
+
+            // Bracket the entire submission, including uploads which precede
+            // the render graph. Both backends return nanoseconds. Wait only
+            // outside the measured interval, never attribute a lagged sample
+            // to a different arm, and fail rather than record missing as zero.
+            void Measure(u32 warmup, u32 pairs)
+            {
+                DrawToggle toggle;
+                ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World));
+                const auto digest = StateDigest::Compute(View);
+                struct Timestamps
+                {
+                    std::array<RHI::ResourceHandle, 2> Handles{};
+                    ~Timestamps()
+                    {
+                        RenderCommand::DeleteQueries(Handles);
+                    }
+                } stamps;
+                RenderCommand::CreateQueries(RHI::QueryType::Timestamp, stamps.Handles);
+                std::ofstream out(Directory / ("Lift_" + Name + ".csv"));
+                ASSERT_TRUE(out);
+                out << "pair,on_ms,off_ms,delta_ms\n";
+                std::vector<f64> on, off, delta;
+                for (u32 i = 0; i < warmup + pairs; ++i)
+                {
+                    // Same machine instant in the on and off arms. All
+                    // simulation state remains frozen throughout the test.
+                    const f64 elapsed = static_cast<f64>(i) / 60.0;
+                    std::array<f64, 2> ms{};
+                    for (u32 arm = 0; arm < 2; ++arm)
+                    {
+                        const bool show = arm == 0;
+                        if (!show)
+                            toggle.Flip();
+                        bool valid = false;
+                        GPU.Frame([&]()
+                                  {
+                            const bool start = RenderCommand::WriteTimestamp(stamps.Handles[0]);
+                            if (show)
+                                LiftVisuals::Present(View, World, kStart + elapsed, true);
+                            Draw();
+                            valid = RenderCommand::WriteTimestamp(stamps.Handles[1]) && start; });
+                        ASSERT_TRUE(valid);
+                        RenderCommand::WaitForDeviceIdle();
+                        u64 begin = 0;
+                        u64 end = 0;
+                        ASSERT_TRUE(RenderCommand::TryGetQueryResultU64(stamps.Handles[0], begin));
+                        ASSERT_TRUE(RenderCommand::TryGetQueryResultU64(stamps.Handles[1], end));
+                        ASSERT_GT(end, begin);
+                        ms[arm] = static_cast<f64>(end - begin) * 1e-6;
+                        if (i + 1 == warmup)
+                            ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((show ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
+                        if (!show)
+                            toggle.Flip();
+                    }
+                    if (i < warmup)
+                        continue;
+                    on.push_back(ms[0]);
+                    off.push_back(ms[1]);
+                    delta.push_back(ms[0] - ms[1]);
+                    out << i - warmup << ',' << ms[0] << ',' << ms[1] << ',' << delta.back() << '\n';
+                }
+                out.flush();
+                ASSERT_TRUE(out);
+                ASSERT_EQ(StateDigest::Compute(View), digest);
+                ASSERT_NO_FATAL_FAILURE(CheckFraming());
+                const auto report = [&](const char* series, std::vector<f64>& values)
+                {
+                    std::sort(values.begin(), values.end());
+                    const sizet n = values.size();
+                    const auto median = 0.5 * (values[n / 2] + values[(n - 1) / 2]);
+                    const auto p95 = values[(95 * n + 99) / 100 - 1];
+                    std::cout << "[LiftBenchmark] " << Name << " " << series << " n=" << n
+                              << " median_ms=" << median << " p95_ms=" << p95 << '\n';
+                };
+                report("on", on);
+                report("off", off);
+                report("delta", delta);
+            }
+        };
+
+        TEST(LiftVisualBenchmark, TenToolBuiltLines)
+        {
+            const auto backend = Env::Get("OLO_LIFT_BENCH");
+            if (!backend)
+                GTEST_SKIP() << "Opt in on a reserved GPU with OLO_LIFT_BENCH=gl or vulkan";
+            ASSERT_TRUE(*backend == "gl" || *backend == "vulkan");
+            const bool capture = Env::IsTruthy("OLO_LIFT_CAPTURE");
+            const std::filesystem::path directory = Env::Get("OLO_LIFT_OUTPUT").value_or("assets/tests/visual");
+            std::filesystem::create_directories(directory);
+            std::ifstream input(ProjectDirectory() / "Fixtures/ten-lifts.json");
+            ASSERT_TRUE(input);
+            const auto fixture = nlohmann::json::parse(input);
+            ASSERT_EQ(fixture.at("lines").get<u32>(), kLines);
+            const auto length = fixture.at("metres").get<f32>();
+            ASSERT_TRUE(std::isfinite(length));
+            ASSERT_FLOAT_EQ(length, 600.0f);
+            const auto warmup = fixture.at("warmup_pairs").get<u32>();
+            const auto samples = fixture.at("sample_pairs").get<u32>();
+            ASSERT_TRUE(warmup >= 10 && warmup <= 120 && samples >= 100 && samples <= 600);
+
+            Device gpu;
+            ASSERT_FALSE(Project::HasAssetManager());
+            ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
+            if (Env::IsTruthy("OLO_LIFT_COOKED"))
+                ASSERT_NO_FATAL_FAILURE(gpu.Cook());
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, length, capture));
+            LiftRun run{ gpu, *scene };
+            run.WithGuests = capture;
+            run.Directory = directory;
+            run.Length = length;
+            for (const auto path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+            {
+                run.Name = *backend + "_" + std::string(ToToken(path));
+                run.Configure(path);
+                ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
+                ASSERT_NO_FATAL_FAILURE(run.CheckFraming());
+                if (capture)
+                    ASSERT_NO_FATAL_FAILURE(run.Sequence());
+                else
+                    ASSERT_NO_FATAL_FAILURE(run.Measure(warmup, samples));
+            }
+        }
+    } // namespace
+} // namespace Kestrel::Tests
