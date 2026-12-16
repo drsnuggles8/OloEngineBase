@@ -19,6 +19,7 @@
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Asset/InstancePlacementAsset.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
@@ -715,6 +716,7 @@ namespace OloEngine::Tests
         auto runtime = Ref<SceneLightmapRuntime>::Create();
         runtime->Resolve(*scene);
         ASSERT_FALSE(runtime->IsStale());
+        ASSERT_EQ(runtime->GetAtlasSize(), 4u);
 
         // Plain 1 km rebase: non-dyadic coordinates must keep the signature
         // valid and Resolve must not falsely mark the bake stale.
@@ -725,6 +727,7 @@ namespace OloEngine::Tests
         runtime->Invalidate();
         runtime->Resolve(*scene);
         EXPECT_FALSE(runtime->IsStale()) << "Resolve falsely marked a valid bake stale after 1024 m rebase";
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
 
         // Second hop along Z (default 2048 m rebase threshold).
         scene->RebaseOrigin(glm::vec3{ 0.0f, 0.0f, -2048.0f });
@@ -828,6 +831,7 @@ namespace OloEngine::Tests
         auto runtime = Ref<SceneLightmapRuntime>::Create();
         runtime->Resolve(*scene);
         ASSERT_FALSE(runtime->IsStale());
+        ASSERT_EQ(runtime->GetAtlasSize(), 4u);
 
         // 1 m edit on static mesh near rebased origin must stale the bake.
         wall.GetComponent<TransformComponent>().Translation.x = 1.0f;
@@ -843,6 +847,7 @@ namespace OloEngine::Tests
         runtime->Invalidate();
         runtime->Resolve(*scene);
         EXPECT_FALSE(runtime->IsStale());
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
 
         // 1 m edit on inline instance near rebased origin must stale the bake.
         inlineImc.Instances[0].Transform[3].x = 1.0f;
@@ -856,6 +861,7 @@ namespace OloEngine::Tests
         runtime->Invalidate();
         runtime->Resolve(*scene);
         EXPECT_FALSE(runtime->IsStale());
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
 
         // 1 m edit on asset-backed instance at worldOrigin = 2^24 in the -X
         // direction (`-1.0f - 2^24 == -2^24` in f32) pins HasCanonicalWorldPosition:
@@ -871,6 +877,7 @@ namespace OloEngine::Tests
         runtime->Invalidate();
         runtime->Resolve(*scene);
         EXPECT_FALSE(runtime->IsStale());
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
 
         // 1 m edit on point light near rebased origin must stale the bake.
         light.GetComponent<TransformComponent>().Translation.x = 1.0f;
@@ -886,6 +893,7 @@ namespace OloEngine::Tests
         runtime->Invalidate();
         runtime->Resolve(*scene);
         EXPECT_FALSE(runtime->IsStale());
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
     }
 
     // Regression for PR #2053 review defect #1: any fixed-grid position hash
@@ -935,6 +943,7 @@ namespace OloEngine::Tests
             auto runtime = Ref<SceneLightmapRuntime>::Create();
             runtime->Resolve(scene);
             EXPECT_FALSE(runtime->IsStale());
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
             return runtime;
         };
 
@@ -960,11 +969,13 @@ namespace OloEngine::Tests
             scene->RebaseOrigin(glm::vec3{ -1024.0f, 0.0f, 0.0f });
             resolveAfterThrottle(*runtime, *scene);
             EXPECT_FALSE(runtime->IsStale()) << "Scenario 1: steady-state Resolve staled on x = 0.0005f + (-1024 m)";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
             EXPECT_EQ(runtime->GetResolveGeneration(), genBefore)
                 << "pure rebase should stay on the steady-state Resolve fast path";
             runtime->Invalidate();
             runtime->Resolve(*scene);
             EXPECT_FALSE(runtime->IsStale()) << "Scenario 1: x = 0.0005f + (-1024 m) rebase falsely staled bake";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
 
             // 5 cm edit at origin must stale the bake even without Invalidate(),
             // and moving the wall back must un-stale it on the next recheck.
@@ -981,6 +992,7 @@ namespace OloEngine::Tests
             scene->PropagateWorldTransforms();
             resolveAfterThrottle(*runtime, *scene);
             EXPECT_FALSE(runtime->IsStale()) << "restoring wall to baked position failed to un-stale Resolve";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
         }
 
         // Scenario 2: Negative half-mm coordinate (x = -0.0005f) + 2048 m rebase.
@@ -996,9 +1008,11 @@ namespace OloEngine::Tests
             scene->RebaseOrigin(glm::vec3{ -2048.0f, 0.0f, 0.0f });
             resolveAfterThrottle(*runtime, *scene);
             EXPECT_FALSE(runtime->IsStale()) << "Scenario 2: steady-state Resolve staled on x = -0.0005f + (-2048 m)";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
             runtime->Invalidate();
             runtime->Resolve(*scene);
             EXPECT_FALSE(runtime->IsStale()) << "Scenario 2: x = -0.0005f + (-2048 m) rebase falsely staled bake";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
         }
 
         // Scenario 3: RotatedChildPointLight + (+4096 m) rebase.
@@ -1027,10 +1041,12 @@ namespace OloEngine::Tests
             resolveAfterThrottle(*runtime, *scene);
             EXPECT_FALSE(runtime->IsStale())
                 << "Scenario 3: steady-state Resolve staled on RotatedChildPointLight + (+4096 m)";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
             runtime->Invalidate();
             runtime->Resolve(*scene);
             EXPECT_FALSE(runtime->IsStale())
                 << "Scenario 3: RotatedChildPointLight + (+4096 m) rebase falsely staled bake";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
         }
 
         // Scenario 4: Large 50 km rebase at x = 0.1f.
@@ -1046,9 +1062,11 @@ namespace OloEngine::Tests
             scene->RebaseOrigin(glm::vec3{ -50000.0f, 0.0f, 0.0f });
             resolveAfterThrottle(*runtime, *scene);
             EXPECT_FALSE(runtime->IsStale()) << "Scenario 4: steady-state Resolve staled on x = 0.1f + (-50000 m)";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
             runtime->Invalidate();
             runtime->Resolve(*scene);
             EXPECT_FALSE(runtime->IsStale()) << "Scenario 4: x = 0.1f + (-50000 m) rebase falsely staled bake";
+            EXPECT_EQ(runtime->GetAtlasSize(), 4u);
         }
 
         // Direct 5 cm edit at origin (no prior rebase) must stale Resolve().
@@ -1069,5 +1087,309 @@ namespace OloEngine::Tests
             runtime->Resolve(*scene);
             EXPECT_TRUE(runtime->IsStale()) << "5 cm edit at origin failed to stale Resolve";
         }
+    }
+
+    TEST(SceneLightmapStaleness, DistantXCoordinateDoesNotHideOneCentimeterEditOnY)
+    {
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("lightmap-per-axis-tolerance"), "LightmapPerAxis"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
+
+        Ref<MeshSource> cubeSource;
+        if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+            cubeSource = cube->GetMeshSource();
+        ASSERT_TRUE(cubeSource);
+
+        Ref<Scene> scene = Ref<Scene>::Create();
+        Entity wall = scene->CreateEntity("DistantWall");
+        wall.GetComponent<TransformComponent>().Translation = glm::vec3(50000.0f, 0.0f, 0.0f);
+        auto& mesh = wall.AddComponent<MeshComponent>();
+        mesh.m_MeshSource = cubeSource;
+        mesh.m_LightmapStatic = true;
+
+        Entity light = scene->CreateEntity("DistantPointLight");
+        light.GetComponent<TransformComponent>().Translation = glm::vec3(50000.0f, 0.0f, 0.0f);
+        auto& pl = light.AddComponent<PointLightComponent>();
+        pl.m_Intensity = 8.0f;
+        pl.m_Range = 20.0f;
+
+        scene->PropagateWorldTransforms();
+        for (const LightmapReceiver& r : GatherLightmapReceivers(*scene))
+            ASSERT_TRUE(PrepareReceiverForBake(r));
+
+        SceneLightmapSettings settings = scene->GetLightmapSettings();
+        const LightmapBakeSignature sigBefore = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        ASSERT_NE(sigBefore.Key, 0u);
+
+        TArray<f32> texels;
+        texels.SetNumZeroed(4 * 4 * 4);
+        TArray<LightmapEntityEntry> entries;
+        LightmapEntityEntry entry;
+        entry.EntityUUID = static_cast<u64>(wall.GetUUID());
+        entry.SubKey = 0;
+        entry.Page = 0;
+        entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        entries.Add(entry);
+        Ref<LightmapAsset> asset = Ref<LightmapAsset>::Create(
+            4u, 4u, 1u, sigBefore.Key, std::move(texels), std::move(entries),
+            TArray<LightmapBakePosition>(sigBefore.Positions));
+        const AssetHandle handle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(asset);
+        ASSERT_NE(static_cast<u64>(handle), 0u);
+        settings.LightmapAsset = handle;
+        scene->SetLightmapSettings(settings);
+
+        auto runtime = Ref<SceneLightmapRuntime>::Create();
+        runtime->Resolve(*scene);
+        ASSERT_FALSE(runtime->IsStale());
+        ASSERT_EQ(runtime->GetAtlasSize(), 4u);
+
+        // Moving the point light from (50000, 0, 0) to (50000, 0.01, 0) must
+        // stale the bake: X's 50 km float spacing must not widen Y's tolerance.
+        light.GetComponent<TransformComponent>().Translation.y = 0.01f;
+        scene->PropagateWorldTransforms();
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "distant X coordinate hid a 1 cm point-light edit on Y";
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_TRUE(runtime->IsStale()) << "Resolve did not stale on a 1 cm point-light Y edit at X = 50000";
+
+        // Restoring the light restores the resolved atlas, and rebasing along X
+        // by -50000 m keeps the bake fresh while still catching a 1 cm Y edit on
+        // the static receiver.
+        light.GetComponent<TransformComponent>().Translation.y = 0.0f;
+        scene->PropagateWorldTransforms();
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale());
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
+
+        scene->RebaseOrigin(glm::vec3{ -50000.0f, 0.0f, 0.0f });
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale()) << "rebasing along X falsely staled a valid bake";
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
+
+        wall.GetComponent<TransformComponent>().Translation.y = 0.01f;
+        scene->PropagateWorldTransforms();
+        EXPECT_FALSE(SceneLightmapRuntime::SignaturesMatch(
+            sigBefore, SceneLightmapRuntime::ComputeBakeSignature(*scene, settings)))
+            << "baked X = 50000 magnitude hid a 1 cm receiver edit on Y after rebase";
+    }
+
+    TEST(SceneLightmapStaleness, NonFiniteReceiverIsExcludedFromBakeSignatureAndValidAsset)
+    {
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("lightmap-nonfinite-receiver"), "LightmapNonFiniteReceiver"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
+
+        Ref<MeshSource> cubeSource;
+        if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+            cubeSource = cube->GetMeshSource();
+        ASSERT_TRUE(cubeSource);
+
+        Ref<Scene> scene = Ref<Scene>::Create();
+        Entity validWall = scene->CreateEntity("ValidWall");
+        validWall.GetComponent<TransformComponent>().Translation = glm::vec3(1.0f, 2.0f, 3.0f);
+        auto& validMesh = validWall.AddComponent<MeshComponent>();
+        validMesh.m_MeshSource = cubeSource;
+        validMesh.m_LightmapStatic = true;
+
+        scene->PropagateWorldTransforms();
+        for (const LightmapReceiver& r : GatherLightmapReceivers(*scene))
+            ASSERT_TRUE(PrepareReceiverForBake(r));
+
+        SceneLightmapSettings settings = scene->GetLightmapSettings();
+        const LightmapBakeSignature baselineSig = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        ASSERT_NE(baselineSig.Key, 0u);
+        ASSERT_EQ(baselineSig.Positions.Num(), 1);
+
+        // Add a static mesh with a NaN translation and an inline instance with
+        // an Inf translation; both are skipped by Prepare and ReferenceSceneBuilder.
+        Entity nanWall = scene->CreateEntity("NaNWall");
+        nanWall.GetComponent<TransformComponent>().Translation =
+            glm::vec3(std::numeric_limits<f32>::quiet_NaN(), 0.0f, 0.0f);
+        auto& nanMesh = nanWall.AddComponent<MeshComponent>();
+        nanMesh.m_MeshSource = cubeSource;
+        nanMesh.m_LightmapStatic = true;
+
+        Entity infBatch = scene->CreateEntity("InfInstancedBatch");
+        auto& infImc = infBatch.AddComponent<InstancedMeshComponent>();
+        infImc.MeshSource = cubeSource;
+        infImc.LightmapStatic = true;
+        {
+            InstanceData badInst;
+            badInst.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(std::numeric_limits<f32>::infinity(), 0.0f, 0.0f));
+            badInst.StableID = 42;
+            infImc.Instances.Add(badInst);
+        }
+
+        scene->PropagateWorldTransforms();
+        const LightmapBakeSignature sigWithBad = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        EXPECT_EQ(sigWithBad.Key, baselineSig.Key)
+            << "skipped non-finite receivers must not alter the bake key";
+        EXPECT_EQ(sigWithBad.Positions.Num(), baselineSig.Positions.Num())
+            << "skipped non-finite receivers must not append entries to the position table";
+
+        TArray<f32> texels;
+        texels.SetNumZeroed(4 * 4 * 4);
+        TArray<LightmapEntityEntry> entries;
+        LightmapEntityEntry entry;
+        entry.EntityUUID = static_cast<u64>(validWall.GetUUID());
+        entry.SubKey = 0;
+        entry.Page = 0;
+        entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        entries.Add(entry);
+        Ref<LightmapAsset> asset = Ref<LightmapAsset>::Create(
+            4u, 4u, 1u, sigWithBad.Key, std::move(texels), std::move(entries),
+            TArray<LightmapBakePosition>(sigWithBad.Positions));
+        ASSERT_TRUE(asset->Validate()) << "persisted bake asset with skipped non-finite receiver failed Validate()";
+
+        std::vector<u8> encoded;
+        EXPECT_TRUE(LightmapSerializer::EncodeToBytes(*asset, encoded, "nonfinite-receiver-bake"))
+            << "LightmapSerializer refused a bake whose only bad receiver was skipped";
+
+        const AssetHandle handle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(asset);
+        ASSERT_NE(static_cast<u64>(handle), 0u);
+        settings.LightmapAsset = handle;
+        scene->SetLightmapSettings(settings);
+
+        auto runtime = Ref<SceneLightmapRuntime>::Create();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale());
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
+
+        // Repairing the previously NaN receiver brings it into the bake set and stales the bake.
+        nanWall.GetComponent<TransformComponent>().Translation = glm::vec3(4.0f, 0.0f, 0.0f);
+        scene->PropagateWorldTransforms();
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_TRUE(runtime->IsStale());
+    }
+
+    TEST(SceneLightmapStaleness, RejectedPositionalLightsAreExcludedFromBakeSignature)
+    {
+        ProjectIsolation::ScopedProjectRestore projectGuard;
+        ASSERT_TRUE(ProjectIsolation::ScopedProjectRestore::MountTempProject(
+            OloEngine::Tests::TempDir("lightmap-rejected-lights"), "LightmapRejectedLights"));
+        ProjectIsolation::ScopedMemoryAssetGuard memoryAssetGuard;
+
+        Ref<MeshSource> cubeSource;
+        if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+            cubeSource = cube->GetMeshSource();
+        ASSERT_TRUE(cubeSource);
+
+        Ref<Scene> scene = Ref<Scene>::Create();
+        Entity wall = scene->CreateEntity("Wall");
+        wall.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 1.0f, 0.0f);
+        auto& mesh = wall.AddComponent<MeshComponent>();
+        mesh.m_MeshSource = cubeSource;
+        mesh.m_LightmapStatic = true;
+
+        Entity validLight = scene->CreateEntity("ValidLight");
+        validLight.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 3.0f, 0.0f);
+        auto& validPoint = validLight.AddComponent<PointLightComponent>();
+        validPoint.m_Intensity = 5.0f;
+        validPoint.m_Range = 15.0f;
+
+        scene->PropagateWorldTransforms();
+        for (const LightmapReceiver& r : GatherLightmapReceivers(*scene))
+            ASSERT_TRUE(PrepareReceiverForBake(r));
+
+        SceneLightmapSettings settings = scene->GetLightmapSettings();
+        const LightmapBakeSignature baselineSig = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        ASSERT_NE(baselineSig.Key, 0u);
+        ASSERT_EQ(baselineSig.Positions.Num(), 2);
+
+        // Parent + child at X = 2e38f each: local translations are finite, but
+        // composed world position overflows to +inf so ReferenceSceneBuilder skips them.
+        Entity farParent = scene->CreateEntity("OverflowParent");
+        farParent.GetComponent<TransformComponent>().Translation = glm::vec3(2.0e38f, 0.0f, 0.0f);
+
+        Entity overflowPoint = scene->CreateEntity("OverflowPoint");
+        overflowPoint.GetComponent<TransformComponent>().Translation = glm::vec3(2.0e38f, 0.0f, 0.0f);
+        auto& op = overflowPoint.AddComponent<PointLightComponent>();
+        op.m_Intensity = 5.0f;
+        op.m_Range = 10.0f;
+        overflowPoint.SetParent(farParent);
+
+        Entity overflowSpot = scene->CreateEntity("OverflowSpot");
+        overflowSpot.GetComponent<TransformComponent>().Translation = glm::vec3(2.0e38f, 0.0f, 0.0f);
+        auto& os = overflowSpot.AddComponent<SpotLightComponent>();
+        os.m_Intensity = 5.0f;
+        os.m_Range = 10.0f;
+        overflowSpot.SetParent(farParent);
+
+        Entity overflowSphere = scene->CreateEntity("OverflowSphere");
+        overflowSphere.GetComponent<TransformComponent>().Translation = glm::vec3(2.0e38f, 0.0f, 0.0f);
+        auto& oa = overflowSphere.AddComponent<SphereAreaLightComponent>();
+        oa.m_Intensity = 5.0f;
+        oa.m_Range = 10.0f;
+        oa.m_Radius = 0.5f;
+        overflowSphere.SetParent(farParent);
+
+        // Also root lights with non-finite color or non-finite range, and a directional light with Inf intensity.
+        Entity nanColorPoint = scene->CreateEntity("NaNColorPoint");
+        nanColorPoint.GetComponent<TransformComponent>().Translation = glm::vec3(1.0f, 2.0f, 0.0f);
+        auto& ncp = nanColorPoint.AddComponent<PointLightComponent>();
+        ncp.m_Intensity = 4.0f;
+        ncp.m_Color = glm::vec3(std::numeric_limits<f32>::quiet_NaN(), 1.0f, 1.0f);
+
+        Entity infRangePoint = scene->CreateEntity("InfRangePoint");
+        infRangePoint.GetComponent<TransformComponent>().Translation = glm::vec3(2.0f, 2.0f, 0.0f);
+        auto& irp = infRangePoint.AddComponent<PointLightComponent>();
+        irp.m_Intensity = 4.0f;
+        irp.m_Range = std::numeric_limits<f32>::infinity();
+
+        Entity infDir = scene->CreateEntity("InfDirLight");
+        auto& idl = infDir.AddComponent<DirectionalLightComponent>();
+        idl.m_Intensity = std::numeric_limits<f32>::infinity();
+
+        scene->PropagateWorldTransforms();
+        const LightmapBakeSignature sigWithRejected = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        EXPECT_EQ(sigWithRejected.Key, baselineSig.Key)
+            << "lights rejected by ReferenceSceneBuilder must not alter the bake key";
+        EXPECT_EQ(sigWithRejected.Positions.Num(), baselineSig.Positions.Num())
+            << "lights rejected by ReferenceSceneBuilder must not append entries to the position table";
+
+        TArray<f32> texels;
+        texels.SetNumZeroed(4 * 4 * 4);
+        TArray<LightmapEntityEntry> entries;
+        LightmapEntityEntry entry;
+        entry.EntityUUID = static_cast<u64>(wall.GetUUID());
+        entry.SubKey = 0;
+        entry.Page = 0;
+        entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        entries.Add(entry);
+        Ref<LightmapAsset> asset = Ref<LightmapAsset>::Create(
+            4u, 4u, 1u, sigWithRejected.Key, std::move(texels), std::move(entries),
+            TArray<LightmapBakePosition>(sigWithRejected.Positions));
+        ASSERT_TRUE(asset->Validate()) << "asset containing signature with skipped lights failed Validate()";
+
+        std::vector<u8> encoded;
+        EXPECT_TRUE(LightmapSerializer::EncodeToBytes(*asset, encoded, "rejected-lights-bake"));
+
+        const AssetHandle handle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(asset);
+        ASSERT_NE(static_cast<u64>(handle), 0u);
+        settings.LightmapAsset = handle;
+        scene->SetLightmapSettings(settings);
+
+        auto runtime = Ref<SceneLightmapRuntime>::Create();
+        runtime->Resolve(*scene);
+        EXPECT_FALSE(runtime->IsStale());
+        EXPECT_EQ(runtime->GetAtlasSize(), 4u);
+
+        // Bringing one overflowed light back into finite world space makes it
+        // accepted while the remaining overflowed siblings stay excluded.
+        overflowPoint.GetComponent<TransformComponent>().Translation = glm::vec3(-2.0e38f, 4.0f, 0.0f);
+        scene->PropagateWorldTransforms();
+        const LightmapBakeSignature sigRepaired = SceneLightmapRuntime::ComputeBakeSignature(*scene, settings);
+        EXPECT_NE(sigRepaired.Key, baselineSig.Key);
+        EXPECT_EQ(sigRepaired.Positions.Num(), baselineSig.Positions.Num() + 1);
+        runtime->Invalidate();
+        runtime->Resolve(*scene);
+        EXPECT_TRUE(runtime->IsStale());
     }
 } // namespace OloEngine::Tests

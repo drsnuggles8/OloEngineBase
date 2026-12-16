@@ -23,7 +23,7 @@ namespace OloEngine
     //                             (LightmapEntityEntry: Renderer/LightmapAsset.h, 48 bytes,
     //                             layout pinned by static_asserts there)
     //   Section 3 PositionTable — PositionTableHeader + PositionCount × LightmapBakePosition
-    //                             (LightmapBakePosition: Renderer/LightmapAsset.h, 32 bytes,
+    //                             (LightmapBakePosition: Renderer/LightmapAsset.h, 40 bytes,
     //                             layout pinned by static_asserts there)
     //
     // All multi-byte values are little-endian. FileHeader::Checksum is the

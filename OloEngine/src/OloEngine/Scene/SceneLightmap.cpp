@@ -9,6 +9,7 @@
 #include "OloEngine/Renderer/LightmapAsset.h"
 #include "OloEngine/Renderer/LightmapPageEncoding.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/PathTracing/ReferenceSceneBuilder.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/SubmeshMaterialResolve.h"
 #include "OloEngine/Scene/Components.h"
@@ -77,19 +78,44 @@ namespace OloEngine
             hasher.Mix(material.GetRoughnessFactor());
         }
 
+        [[nodiscard]] bool IsFiniteVec3(const glm::vec3& v) noexcept
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
+        [[nodiscard]] bool IsFiniteDVec3(const glm::dvec3& v) noexcept
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
+        [[nodiscard]] bool IsFiniteMat4(const glm::mat4& m) noexcept
+        {
+            for (glm::length_t c = 0; c < 4; ++c)
+            {
+                for (glm::length_t r = 0; r < 4; ++r)
+                {
+                    if (!std::isfinite(m[c][r]))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
         [[nodiscard]] glm::dvec3 CanonicalAbsolutePosition(const glm::vec3& rebasedPos,
                                                            const glm::vec3& worldOrigin) noexcept
         {
             return glm::dvec3(rebasedPos) + glm::dvec3(worldOrigin);
         }
 
-        [[nodiscard]] f32 RebasedPositionMagnitude(const glm::vec3& rebasedPos) noexcept
+        [[nodiscard]] glm::vec3 RebasedPositionMagnitude(const glm::vec3& rebasedPos) noexcept
         {
-            if (!std::isfinite(rebasedPos.x) || !std::isfinite(rebasedPos.y) || !std::isfinite(rebasedPos.z))
+            if (!IsFiniteVec3(rebasedPos))
             {
-                return std::numeric_limits<f32>::quiet_NaN();
+                return glm::vec3(std::numeric_limits<f32>::quiet_NaN());
             }
-            return std::max({ std::abs(rebasedPos.x), std::abs(rebasedPos.y), std::abs(rebasedPos.z) });
+            return glm::vec3(std::abs(rebasedPos.x), std::abs(rebasedPos.y), std::abs(rebasedPos.z));
         }
 
         [[nodiscard]] LightmapBakePosition MakeRebasedBakePosition(const glm::vec3& rebasedPos,
@@ -121,25 +147,27 @@ namespace OloEngine
         // - Non-power-of-two rebase deltas at large worldOrigin: m_WorldOrigin is f32,
         //   so its own rounding error is not bounded by RebasedMagnitude and can mark an
         //   untouched bake stale.
-        // - Beyond ~131 km (2^17 m) rebased magnitude: the 4 * ULP scalar margin exceeds
-        //   ~6 cm on every axis, so real ~6 cm edits can go undetected.
+        // - Beyond ~131 km (2^17 m) rebased magnitude on an axis: the 4 * ULP margin
+        //   exceeds ~6 cm on that axis, so real ~6 cm edits along it can go undetected.
         [[nodiscard]] bool BakePositionMatches(const LightmapBakePosition& baked,
                                                const LightmapBakePosition& live) noexcept
         {
-            if (!std::isfinite(baked.RebasedMagnitude) || baked.RebasedMagnitude < 0.0f ||
-                !std::isfinite(live.RebasedMagnitude) || live.RebasedMagnitude < 0.0f)
-            {
-                return false;
-            }
-            const f32 maxRebasedMagnitude = std::max(baked.RebasedMagnitude, live.RebasedMagnitude);
-            const f64 ulp = Float32Ulp(maxRebasedMagnitude);
-            if (!std::isfinite(ulp))
-            {
-                return false;
-            }
-            const f64 tolerance = kPositionToleranceFloorMeters + kPositionToleranceUlpMultiplier * ulp;
             for (glm::length_t c = 0; c < 3; ++c)
             {
+                const f32 bakedMag = baked.RebasedMagnitude[c];
+                const f32 liveMag = live.RebasedMagnitude[c];
+                if (!std::isfinite(bakedMag) || bakedMag < 0.0f ||
+                    !std::isfinite(liveMag) || liveMag < 0.0f)
+                {
+                    return false;
+                }
+                const f32 maxRebasedMagnitude = std::max(bakedMag, liveMag);
+                const f64 ulp = Float32Ulp(maxRebasedMagnitude);
+                if (!std::isfinite(ulp))
+                {
+                    return false;
+                }
+                const f64 tolerance = kPositionToleranceFloorMeters + kPositionToleranceUlpMultiplier * ulp;
                 const f64 a = baked.CanonicalPosition[c];
                 const f64 b = live.CanonicalPosition[c];
                 if (!std::isfinite(a) || !std::isfinite(b))
@@ -191,6 +219,35 @@ namespace OloEngine
             for (const LightmapReceiver& receiver : receivers)
             {
                 const Ref<MeshSource>& source = receiver.Mesh;
+                if (!source || !IsFiniteMat4(receiver.WorldTransform))
+                {
+                    // LightmapBaker::Prepare and ReferenceSceneBuilder::AddMeshEntity
+                    // both skip receivers with non-finite transforms while baking the
+                    // remaining scene; exclude them here so a skipped receiver never
+                    // poisons the persisted PositionTable and blocks saving the bake.
+                    continue;
+                }
+
+                LightmapBakePosition positionEntry;
+                if (receiver.HasCanonicalWorldPosition)
+                {
+                    if (!IsFiniteDVec3(receiver.CanonicalWorldPosition))
+                    {
+                        continue;
+                    }
+                    // Asset-backed instances read their un-rebased authored
+                    // transform directly, so they incur zero f32 rebase
+                    // drift regardless of m_WorldOrigin.
+                    positionEntry = LightmapBakePosition{ receiver.CanonicalWorldPosition, glm::vec3(0.0f), 0u };
+                }
+                else
+                {
+                    positionEntry = MakeRebasedBakePosition(glm::vec3(receiver.WorldTransform[3]), worldOrigin);
+                    if (!IsFiniteDVec3(positionEntry.CanonicalPosition) || !IsFiniteVec3(positionEntry.RebasedMagnitude))
+                    {
+                        continue;
+                    }
+                }
 
                 hasher.Mix(static_cast<u64>(receiver.EntityUUID));
                 // The sub-key is hashed for its own sake, not just as a
@@ -209,9 +266,10 @@ namespace OloEngine
                 hasher.Mix(bounds.Max);
 
                 // Hash rotation/scale/w bit-exactly in the non-positional key,
-                // and record canonical f64 translation + rebased magnitude in
-                // the bake record's PositionTable so floating-origin rebases
-                // never stale a valid bake while genuine position edits always do.
+                // and record canonical f64 translation + per-axis rebased
+                // magnitude in the bake record's PositionTable so floating-origin
+                // rebases never stale a valid bake while genuine position edits
+                // always do.
                 glm::mat4 linearTransform = receiver.WorldTransform;
                 linearTransform[3].x = 0.0f;
                 linearTransform[3].y = 0.0f;
@@ -219,17 +277,7 @@ namespace OloEngine
                 hasher.Mix(linearTransform);
                 if (outPositions)
                 {
-                    if (receiver.HasCanonicalWorldPosition)
-                    {
-                        // Asset-backed instances read their un-rebased authored
-                        // transform directly, so they incur zero f32 rebase
-                        // drift regardless of m_WorldOrigin.
-                        outPositions->Add(LightmapBakePosition{ receiver.CanonicalWorldPosition, 0.0f, 0u });
-                    }
-                    else
-                    {
-                        outPositions->Add(MakeRebasedBakePosition(glm::vec3(receiver.WorldTransform[3]), worldOrigin));
-                    }
+                    outPositions->Add(positionEntry);
                 }
 
                 // An instance's tint multiplies what the bake bounces off it (issue
@@ -278,7 +326,7 @@ namespace OloEngine
                              [&](auto& view, const KeyedEntity& keyed)
                              {
                                  const auto& l = view.template get<DirectionalLightComponent>(keyed.Handle);
-                                 if (!(l.m_Intensity > 0.0f))
+                                 if (!PathTracing::ReferenceSceneBuilder::IsDirectionalLightAccepted(l))
                                      return; // invisible to the bake ⇒ invisible to the key
                                  hasher.Mix(1u);
                                  hasher.Mix(keyed.Uuid);
@@ -290,14 +338,17 @@ namespace OloEngine
                              [&](auto& view, const KeyedEntity& keyed)
                              {
                                  const auto& l = view.template get<PointLightComponent>(keyed.Handle);
-                                 if (!(l.m_Intensity > 0.0f))
+                                 const Scene::LocalLightWorldPose pose = scene.GetLocalLightWorldPose(keyed.Handle);
+                                 if (!PathTracing::ReferenceSceneBuilder::IsPointLightAccepted(l, pose.Position))
+                                     return;
+                                 const LightmapBakePosition pos = MakeRebasedBakePosition(pose.Position, worldOrigin);
+                                 if (!IsFiniteDVec3(pos.CanonicalPosition) || !IsFiniteVec3(pos.RebasedMagnitude))
                                      return;
                                  hasher.Mix(2u);
                                  hasher.Mix(keyed.Uuid);
                                  if (outPositions)
                                  {
-                                     outPositions->Add(MakeRebasedBakePosition(
-                                         scene.GetLocalLightWorldPose(keyed.Handle).Position, worldOrigin));
+                                     outPositions->Add(pos);
                                  }
                                  hasher.Mix(l.m_Color);
                                  hasher.Mix(l.m_Intensity);
@@ -308,14 +359,17 @@ namespace OloEngine
                              [&](auto& view, const KeyedEntity& keyed)
                              {
                                  const auto& l = view.template get<SpotLightComponent>(keyed.Handle);
-                                 if (!(l.m_Intensity > 0.0f))
-                                     return;
                                  const Scene::LocalLightWorldPose pose = scene.GetLocalLightWorldPose(keyed.Handle);
+                                 if (!PathTracing::ReferenceSceneBuilder::IsSpotLightAccepted(l, pose.Position))
+                                     return;
+                                 const LightmapBakePosition pos = MakeRebasedBakePosition(pose.Position, worldOrigin);
+                                 if (!IsFiniteDVec3(pos.CanonicalPosition) || !IsFiniteVec3(pos.RebasedMagnitude))
+                                     return;
                                  hasher.Mix(3u);
                                  hasher.Mix(keyed.Uuid);
                                  if (outPositions)
                                  {
-                                     outPositions->Add(MakeRebasedBakePosition(pose.Position, worldOrigin));
+                                     outPositions->Add(pos);
                                  }
                                  hasher.Mix(pose.ToWorldDirection(l.m_Direction));
                                  hasher.Mix(l.m_Color);
@@ -332,15 +386,17 @@ namespace OloEngine
                              [&](auto& view, const KeyedEntity& keyed)
                              {
                                  const auto& l = view.template get<SphereAreaLightComponent>(keyed.Handle);
-                                 // The builder's own rejection: no light, no radius.
-                                 if (!(l.m_Intensity > 0.0f) || !(l.m_Radius > 0.0f))
+                                 const Scene::LocalLightWorldPose pose = scene.GetLocalLightWorldPose(keyed.Handle);
+                                 if (!PathTracing::ReferenceSceneBuilder::IsSphereAreaLightAccepted(l, pose.Position))
+                                     return;
+                                 const LightmapBakePosition pos = MakeRebasedBakePosition(pose.Position, worldOrigin);
+                                 if (!IsFiniteDVec3(pos.CanonicalPosition) || !IsFiniteVec3(pos.RebasedMagnitude))
                                      return;
                                  hasher.Mix(4u);
                                  hasher.Mix(keyed.Uuid);
                                  if (outPositions)
                                  {
-                                     outPositions->Add(MakeRebasedBakePosition(
-                                         scene.GetLocalLightWorldPose(keyed.Handle).Position, worldOrigin));
+                                     outPositions->Add(pos);
                                  }
                                  hasher.Mix(l.m_Color);
                                  hasher.Mix(l.m_Intensity);

@@ -149,12 +149,13 @@ namespace OloEngine
             // placements are copied fresh.
             glm::vec3 WorldOrigin{ 0.0f };
             // SceneLightmapRuntime resolve generation whose regions are already
-            // written into the instance buffer (issue #867). Zero means "never
-            // applied", which is also what a rebuilt cache resets to. Filling N
-            // regions is N hash lookups, and a scatter batch is tens of
-            // thousands of instances — far too much to redo every frame for a
-            // value that only changes when the bake is re-resolved.
+            // written into the instance buffer (issue #867). Zero means "no
+            // regions applied". Paired with `LightmapRegionsDirty` so resetting
+            // or rebuilding the cache still forces reconciliation even when the
+            // wanted generation is 0 (e.g. LightmapStatic cleared before a
+            // rebase, or a mixed batch copying previously stamped inline lanes).
             u64 LightmapResolveGeneration = 0;
+            bool LightmapRegionsDirty = false;
             // Whether Scene's render loop has already said that this
             // component's instances carry an alpha the renderer does not apply
             // (issue #1691). Cleared when a looked-at set has none, so a

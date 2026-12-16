@@ -88,16 +88,16 @@ namespace OloEngine
     struct LightmapBakePosition
     {
         glm::dvec3 CanonicalPosition{ 0.0 }; // f64 canonical un-rebased world position
-        f32 RebasedMagnitude = 0.0f;         // max(|x|,|y|,|z|) in rebased frame at capture (0 when already canonical)
-        u32 Pad0 = 0;                        // explicit padding — keeps wire layout deterministic (32 bytes)
+        glm::vec3 RebasedMagnitude{ 0.0f };  // per-axis |pos| in rebased frame at capture (0 when already canonical)
+        u32 Pad0 = 0;                        // explicit padding — keeps wire layout deterministic (40 bytes)
     };
 
     static_assert(std::is_trivially_copyable_v<LightmapBakePosition>);
     static_assert(std::is_standard_layout_v<LightmapBakePosition>);
-    static_assert(sizeof(LightmapBakePosition) == 32);
+    static_assert(sizeof(LightmapBakePosition) == 40);
     static_assert(offsetof(LightmapBakePosition, CanonicalPosition) == 0);
     static_assert(offsetof(LightmapBakePosition, RebasedMagnitude) == 24);
-    static_assert(offsetof(LightmapBakePosition, Pad0) == 28);
+    static_assert(offsetof(LightmapBakePosition, Pad0) == 36);
 
     // Baked GI lightmap atlas (issue #439).
     //
@@ -294,14 +294,11 @@ namespace OloEngine
             {
                 for (glm::length_t c = 0; c < 3; ++c)
                 {
-                    if (!std::isfinite(pos.CanonicalPosition[c]))
+                    if (!std::isfinite(pos.CanonicalPosition[c]) ||
+                        !std::isfinite(pos.RebasedMagnitude[c]) || pos.RebasedMagnitude[c] < 0.0f)
                     {
                         return false;
                     }
-                }
-                if (!std::isfinite(pos.RebasedMagnitude) || pos.RebasedMagnitude < 0.0f)
-                {
-                    return false;
                 }
             }
             return true;

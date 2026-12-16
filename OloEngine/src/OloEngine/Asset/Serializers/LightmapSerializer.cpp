@@ -450,10 +450,11 @@ namespace OloEngine
         }
         for (const auto& pos : bakePositions)
         {
-            bool valid = std::isfinite(pos.RebasedMagnitude) && pos.RebasedMagnitude >= 0.0f;
+            bool valid = true;
             for (glm::length_t c = 0; c < 3; ++c)
             {
-                valid = valid && std::isfinite(pos.CanonicalPosition[c]);
+                valid = valid && std::isfinite(pos.CanonicalPosition[c]) &&
+                        std::isfinite(pos.RebasedMagnitude[c]) && pos.RebasedMagnitude[c] >= 0.0f;
             }
             if (!valid)
             {

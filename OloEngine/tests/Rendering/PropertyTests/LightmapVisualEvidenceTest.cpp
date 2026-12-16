@@ -1219,6 +1219,18 @@ namespace OloEngine::Tests
             RunFrames(2);
             EXPECT_GT(imc.Instances[0].LightmapScaleOffset.x, 0.0f)
                 << "re-marking Lightmap Static did not restore the batch's regions";
+
+            // Clearing Lightmap Static and rebasing before the next frame must
+            // still clear the stamped lanes even though RebaseOrigin invalidates
+            // _MergedCache (issue #2039 / PR #2053 review).
+            imc.LightmapStatic = false;
+            scene.RebaseOrigin(glm::vec3{ -2048.0f, 0.0f, 0.0f });
+            RunFrames(2);
+            for (const InstanceData& instance : imc.Instances)
+            {
+                EXPECT_FLOAT_EQ(instance.LightmapScaleOffset.x, 0.0f)
+                    << "un-marking Lightmap Static + RebaseOrigin left a stale atlas region in the instance buffer";
+            }
         }
     }
 

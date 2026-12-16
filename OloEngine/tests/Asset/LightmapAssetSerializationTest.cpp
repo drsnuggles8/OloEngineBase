@@ -106,9 +106,9 @@ namespace
         lightmap->SetEntries(std::move(entries));
 
         TArray<LightmapBakePosition> positions;
-        positions.Add(LightmapBakePosition{ glm::dvec3(0.0005, 1.7, -0.1), 1.7f, 0u });
-        positions.Add(LightmapBakePosition{ glm::dvec3(16777217.0, 2.5, -4096.25), 0.0f, 0u });
-        positions.Add(LightmapBakePosition{ glm::dvec3(-50000.125, 3.0, 2048.5), 50000.125f, 0u });
+        positions.Add(LightmapBakePosition{ glm::dvec3(0.0005, 1.7, -0.1), glm::vec3(0.0005f, 1.7f, 0.1f), 0u });
+        positions.Add(LightmapBakePosition{ glm::dvec3(16777217.0, 2.5, -4096.25), glm::vec3(0.0f), 0u });
+        positions.Add(LightmapBakePosition{ glm::dvec3(-50000.125, 3.0, 2048.5), glm::vec3(50000.125f, 3.0f, 2048.5f), 0u });
         lightmap->SetBakePositions(std::move(positions));
 
         return lightmap;
@@ -498,7 +498,14 @@ TEST_F(LightmapAssetSerializationTest, SerializeRefusesInvalidBakePositions)
     }
     {
         auto source = MakeBakedLightmap();
-        source->GetBakePositions()[0].RebasedMagnitude = -1.0f;
+        source->GetBakePositions()[0].RebasedMagnitude.y = -1.0f;
+        EXPECT_FALSE(source->Validate());
+        EXPECT_FALSE(LightmapSerializer::SerializeToFile(AbsolutePath(), source));
+        EXPECT_FALSE(fs::exists(AbsolutePath()));
+    }
+    {
+        auto source = MakeBakedLightmap();
+        source->GetBakePositions()[0].RebasedMagnitude.z = std::numeric_limits<f32>::quiet_NaN();
         EXPECT_FALSE(source->Validate());
         EXPECT_FALSE(LightmapSerializer::SerializeToFile(AbsolutePath(), source));
         EXPECT_FALSE(fs::exists(AbsolutePath()));

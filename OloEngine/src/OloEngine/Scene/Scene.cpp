@@ -4905,10 +4905,12 @@ namespace OloEngine
             if (cache.InlineSize != inlineCount || cache.InlineDataPtr != inlineDataPtr ||
                 cache.PlacementHandle != imc.PlacementAssetHandle || cache.AssetSize != 0)
             {
-                // The instance set changed, so any lightmap regions
-                // written into it belong to a different set (issue
-                // #867). Zero the stamp so the fill below re-runs.
+                // The instance set changed or was invalidated (e.g. rebase), so
+                // any lightmap regions written into it may be stale (issue #867).
+                // Mark dirty rather than only zeroing the generation so wanted==0
+                // (LightmapStatic cleared) still runs the clear loop.
                 cache.LightmapResolveGeneration = 0;
+                cache.LightmapRegionsDirty = true;
             }
             cache.InlineSize = inlineCount;
             cache.InlineDataPtr = inlineDataPtr;
@@ -4934,11 +4936,12 @@ namespace OloEngine
                                 static_cast<sizet>(cache.Data.Num()) == (inlineCount + assetCount);
         if (!cacheValid)
         {
-            // A rebuilt merge re-copies from the source lists, which
-            // never carried the regions this path writes into
-            // cache.Data — so the fill below has to run again
+            // A rebuilt merge re-copies from the source lists, which may carry
+            // previously stamped inline regions or lack current regions — mark
+            // dirty so reconciliation always runs, including when wanted==0
             // (issue #867).
             cache.LightmapResolveGeneration = 0;
+            cache.LightmapRegionsDirty = true;
             cache.Data.Reset();
             cache.Data.Reserve(static_cast<i32>(inlineCount + assetCount));
             cache.Data.Append(imc.Instances);
@@ -4967,6 +4970,59 @@ namespace OloEngine
             cache.WorldOrigin = m_WorldOrigin;
         }
         return { cache.Data.GetData(), static_cast<sizet>(cache.Data.Num()) };
+    }
+
+    void Scene::ReconcileInstancedLightmapRegions(
+        entt::entity entity,
+        InstancedMeshComponent& imc,
+        sizet inlineCount,
+        sizet totalCount) const
+    {
+        if (!m_LightmapRuntime || !m_Registry.all_of<IDComponent>(entity) || totalCount == 0 || inlineCount > totalCount)
+        {
+            return;
+        }
+
+        auto& cache = imc._MergedCache;
+        const sizet assetCount = totalCount - inlineCount;
+        const UUID uuid = m_Registry.get<IDComponent>(entity).ID;
+        const u64 wanted = imc.LightmapStatic ? m_LightmapRuntime->GetResolveGeneration() : 0;
+        if (cache.LightmapRegionsDirty || cache.LightmapResolveGeneration != wanted)
+        {
+            InstanceData* writable = nullptr;
+            if (assetCount == 0)
+            {
+                if (static_cast<sizet>(imc.Instances.Num()) < totalCount)
+                {
+                    return;
+                }
+                writable = imc.Instances.GetData();
+            }
+            else
+            {
+                if (static_cast<sizet>(cache.Data.Num()) < totalCount)
+                {
+                    return;
+                }
+                writable = cache.Data.GetData();
+            }
+
+            const bool covered =
+                imc.LightmapStatic && m_LightmapRuntime->HasAnyRegionForEntity(uuid);
+            for (sizet k = 0; k < totalCount; ++k)
+            {
+                // A stale bake, a cleared handle or an uncovered
+                // entity must RESET the lane, not leave the last
+                // resolve's regions addressing an atlas that is gone.
+                const u64 sourceNamespace =
+                    k < inlineCount ? 0 : InstancedMeshComponent::AssetStableIDNamespace;
+                writable[k].LightmapScaleOffset =
+                    covered ? m_LightmapRuntime->GetScaleOffset(uuid, writable[k].StableID | sourceNamespace)
+                            : glm::vec4(0.0f);
+            }
+            cache.LightmapResolveGeneration = wanted;
+            cache.LightmapRegionsDirty = false;
+        }
     }
 
     FluidWorld& Scene::GetFluidWorld()
@@ -18365,33 +18421,7 @@ namespace OloEngine
                 // now. The flag therefore selects the WANTED stamp rather than
                 // whether to run at all, and clearing it is just another state
                 // the fill has to converge on.
-                if (m_LightmapRuntime && m_Registry.all_of<IDComponent>(entity))
-                {
-                    const UUID uuid = m_Registry.get<IDComponent>(entity).ID;
-                    // 0 is "no regions applied", which is also the initial value —
-                    // so a batch that was never lightmap-static never runs the
-                    // loop, and one that stops being lightmap-static runs it
-                    // exactly once to zero the lanes.
-                    const u64 wanted = imc.LightmapStatic ? m_LightmapRuntime->GetResolveGeneration() : 0;
-                    if (cache.LightmapResolveGeneration != wanted)
-                    {
-                        const bool covered =
-                            imc.LightmapStatic && m_LightmapRuntime->HasAnyRegionForEntity(uuid);
-                        InstanceData* writable = (assetCount == 0) ? imc.Instances.GetData() : cache.Data.GetData();
-                        for (sizet k = 0; k < totalCount; ++k)
-                        {
-                            // A stale bake, a cleared handle or an uncovered
-                            // entity must RESET the lane, not leave the last
-                            // resolve's regions addressing an atlas that is gone.
-                            const u64 sourceNamespace =
-                                k < inlineCount ? 0 : InstancedMeshComponent::AssetStableIDNamespace;
-                            writable[k].LightmapScaleOffset =
-                                covered ? m_LightmapRuntime->GetScaleOffset(uuid, writable[k].StableID | sourceNamespace)
-                                        : glm::vec4(0.0f);
-                        }
-                        cache.LightmapResolveGeneration = wanted;
-                    }
-                }
+                ReconcileInstancedLightmapRegions(entity, imc, inlineCount, totalCount);
 
                 // One decision for the draw AND the canonical material record
                 // (issue #992): the instanced path never consults the imported

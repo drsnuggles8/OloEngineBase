@@ -32,8 +32,12 @@
 #include "OloEngine/Asset/InstancePlacementAsset.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/LightmapAsset.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/SceneLightmap.h"
+#include "OloEngine/Scene/SceneLightmapGather.h"
 #include "OloEngine/Scene/WorldOriginSettings.h"
 
 #include <glm/glm.hpp>
@@ -341,4 +345,108 @@ TEST_F(WorldOriginRebaseInstancedTest, MixedBatchInvalidatesMergedCacheWhenSmall
         << "stale _MergedCache served pre-rebase inline Transform after origin rounded";
     EXPECT_NEAR(after[0].PrevTransform[3].x, 0.5f, 1e-5f)
         << "stale _MergedCache served pre-rebase inline PrevTransform after origin rounded";
+}
+
+TEST_F(WorldOriginRebaseInstancedTest, ClearingLightmapStaticThenRebasingStillClearsStampedRegions)
+{
+    Ref<Mesh> cube = MeshPrimitives::CreateCube();
+    ASSERT_TRUE(cube && cube->GetMeshSource());
+
+    auto& inlineImc = m_InlineBatch.GetComponent<InstancedMeshComponent>();
+    inlineImc.MeshSource = cube->GetMeshSource();
+    inlineImc.LightmapStatic = true;
+
+    for (const LightmapReceiver& r : GatherLightmapReceivers(GetScene()))
+    {
+        ASSERT_TRUE(PrepareReceiverForBake(r));
+    }
+
+    SceneLightmapSettings lmSettings = GetScene().GetLightmapSettings();
+    const LightmapBakeSignature sig = SceneLightmapRuntime::ComputeBakeSignature(GetScene(), lmSettings);
+    ASSERT_NE(sig.Key, 0u);
+
+    TArray<f32> texels;
+    texels.SetNumZeroed(4 * 4 * 4);
+    TArray<LightmapEntityEntry> entries;
+    for (u64 id : { u64{ 1 }, u64{ 2 } })
+    {
+        LightmapEntityEntry entry;
+        entry.EntityUUID = static_cast<u64>(m_InlineBatch.GetUUID());
+        entry.SubKey = id;
+        entry.Page = 0;
+        entry.ScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        entries.Add(entry);
+    }
+    Ref<LightmapAsset> asset = Ref<LightmapAsset>::Create(
+        4u, 4u, 1u, sig.Key, std::move(texels), std::move(entries),
+        TArray<LightmapBakePosition>(sig.Positions));
+    const AssetHandle lightmapHandle = AssetManager::AddMemoryOnlyAsset<LightmapAsset>(asset);
+    ASSERT_NE(static_cast<u64>(lightmapHandle), 0u);
+    lmSettings.LightmapAsset = lightmapHandle;
+    GetScene().SetLightmapSettings(lmSettings);
+
+    auto runtime = GetScene().GetLightmapRuntime();
+    ASSERT_TRUE(runtime);
+    runtime->Invalidate();
+    runtime->Resolve(GetScene());
+    ASSERT_FALSE(runtime->IsStale());
+    ASSERT_EQ(runtime->GetAtlasSize(), 4u);
+
+    // 1. Warm the inline-only batch and stamp baked regions (as a GPU render
+    //    frame with an active lightmap atlas does). In headless mode IsValid()
+    //    is false because there is no GPU atlas texture, so stamp the lanes and
+    //    matching resolve generation directly after warming _MergedCache.
+    {
+        sizet inlineCount = 0;
+        const auto resolved = GetScene().ResolveInstancedBatch(inlineImc, nullptr, &inlineCount);
+        ASSERT_EQ(resolved.size(), 2u);
+        for (InstanceData& inst : inlineImc.Instances)
+        {
+            inst.LightmapScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+        }
+        inlineImc._MergedCache.LightmapResolveGeneration = runtime->GetResolveGeneration();
+        ASSERT_GT(inlineImc._MergedCache.LightmapResolveGeneration, 0u);
+    }
+
+    // 2. Clear LightmapStatic and rebase BEFORE the next reconcile: the rebase
+    //    invalidates _MergedCache, which must NOT fool reconciliation into
+    //    treating stale stamped regions as already cleared.
+    inlineImc.LightmapStatic = false;
+    GetScene().RebaseOrigin(glm::vec3{ -2048.0f, 0.0f, 0.0f });
+    {
+        sizet inlineCount = 0;
+        const auto resolved = GetScene().ResolveInstancedBatch(inlineImc, nullptr, &inlineCount);
+        ASSERT_EQ(resolved.size(), 2u);
+        GetScene().ReconcileInstancedLightmapRegions(static_cast<entt::entity>(m_InlineBatch), inlineImc,
+                                                     inlineCount, resolved.size());
+        for (const InstanceData& inst : resolved)
+        {
+            EXPECT_FLOAT_EQ(inst.LightmapScaleOffset.x, 0.0f)
+                << "clearing LightmapStatic before a rebase left stale baked regions in inline Instances";
+            EXPECT_FLOAT_EQ(inst.LightmapScaleOffset.y, 0.0f);
+        }
+        EXPECT_FALSE(inlineImc._MergedCache.LightmapRegionsDirty);
+    }
+
+    // 3. Mixed batch rebuild copying previously stamped inline instances while
+    //    LightmapStatic is false must also clear the copied regions in cache.Data.
+    for (InstanceData& inst : inlineImc.Instances)
+    {
+        inst.LightmapScaleOffset = glm::vec4(0.5f, 0.5f, 0.0f, 0.0f);
+    }
+    inlineImc.LightmapStatic = false;
+    inlineImc.PlacementAssetHandle = m_PlacementHandle;
+    {
+        sizet inlineCount = 0;
+        const auto resolved = GetScene().ResolveInstancedBatch(inlineImc, nullptr, &inlineCount);
+        ASSERT_EQ(resolved.size(), 4u);
+        GetScene().ReconcileInstancedLightmapRegions(static_cast<entt::entity>(m_InlineBatch), inlineImc,
+                                                     inlineCount, resolved.size());
+        for (const InstanceData& inst : resolved)
+        {
+            EXPECT_FLOAT_EQ(inst.LightmapScaleOffset.x, 0.0f)
+                << "rebuilding a mixed batch from stamped inline instances left stale baked regions in cache.Data";
+            EXPECT_FLOAT_EQ(inst.LightmapScaleOffset.y, 0.0f);
+        }
+    }
 }

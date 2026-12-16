@@ -1136,6 +1136,15 @@ namespace OloEngine
             bool* outStableInputsChanged = nullptr,
             sizet* outInlineCount = nullptr) const;
 
+        // Reconcile per-instance LightmapScaleOffset lanes in the active buffer
+        // (`imc.Instances` for inline-only batches, `imc._MergedCache.Data`
+        // otherwise) against `m_LightmapRuntime`.
+        void ReconcileInstancedLightmapRegions(
+            entt::entity entity,
+            InstancedMeshComponent& imc,
+            sizet inlineCount,
+            sizet totalCount) const;
+
         DialogueVariables& GetDialogueVariables()
         {
             return m_DialogueVariables;
