@@ -87,11 +87,19 @@ def analyse(request, header, rows, end):
     # Readbacks can trail the current interval. Never use warm-up IDs to fill a gap.
     start = header["beforeGpu"]
     resolved = {}
+    # Readbacks have their own frame counter. A ring retirement can skip
+    # intermediate values or repeat the latest completed frame.
+    before_foliage = header.get("beforeFoliage")
     foliage = {}
     excluded = 0
     for sample in [r["foliage"] for r in rows] + end["tail"]:
-        if sample["foliageId"] is not None:
-            foliage[sample["foliageId"]] = sample["foliageDropped"]
+        idx = sample["foliageId"]
+        if before_foliage is None or idx is None or not before_foliage < idx <= before_foliage + n:
+            continue
+        dropped = sample["foliageDropped"]
+        require(type(dropped) is int and dropped >= 0, "invalid foliage drop count")
+        require(foliage.setdefault(idx, dropped) == dropped, "inconsistent foliage readback")
+    observed_overflows = sum(v > 0 for v in foliage.values())
     for sample in end["timers"]:
         idx = sample["gpuId"]
         if not start < idx <= start + n:
@@ -137,7 +145,9 @@ def analyse(request, header, rows, end):
                 passMs={name: dict(stats(values), samples=len(values)) for name, values in passes.items()},
                 headroomMs=16.6 - times["completedMs"]["p95"],
                 misses=sum(r["completedMs"] > 16.6 for r in rows),
-                overflowFrames=sum(v > 0 for v in foliage.values()) if foliage else None,
+                overflowFrames=observed_overflows if len(foliage) == n else None,
+                observedOverflowFrames=observed_overflows if foliage else None,
+                firstFrameDropped=foliage.get(before_foliage + 1) if foliage else None,
                 foliageReadbacks=len(foliage), outsideWindow=excluded, visibleByTier=end["visibility"],
                 trigger434=request["preset"] == "default" and request["arm"] == "Full" and peak > 5_000_000_000,
                 trigger1343=peak > 6_000_000_000)

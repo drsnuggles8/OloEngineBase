@@ -18,6 +18,7 @@
 #include "OloEngine/Renderer/Benchmark/BenchmarkCapture.h"
 #include "OloEngine/Renderer/Benchmark/BenchmarkManifest.h"
 #include "OloEngine/Renderer/Benchmark/ResolvedFrameTrace.h"
+#include "OloEngine/Renderer/Debug/GPUReadbackStats.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
@@ -241,7 +242,28 @@ namespace OloEngine::Tests
         ASSERT_EQ(initial.Events, start.Events);
         const auto path = MountainEvidence::PathName(Renderer3D::GetRendererSettings().Path);
         const Json header{
-            { "schema", 1 }, { "buildId", BuildInfo::GetBuildId() }, { "commit", BuildInfo::GetGitHash() }, { "request", m_Cell }, { "scene", std::filesystem::path(GetScene().GetName()).stem().string() }, { "seed", Stress::Seed }, { "backend", backend }, { "path", path }, { "hardware", Hardware() }, { "warmup", m_Warmup }, { "fixedDtSeconds", Stress::FixedStep }, { "fingerprint", fingerprint->ToString() }, { "beforeGpu", first.CurrentFrameId }, { "beforeCpu", beforeCpu }, { "startSecond", start.Second }, { "startEvents", start.Events }, { "requestedRate", start.RequestedRate }, { "renderScale", Renderer3D::GetRenderScale() }, { "samples", resolution.SceneSampleCount }, { "upscaler", TemporalUpscalePolicy::ToToken(resolution.Result.Resolved) }, { "fallback", TemporalUpscalePolicy::ToToken(resolution.Result.Fallback) }
+            { "beforeFoliage", GPUReadbackStats::GetFrameIndex() },
+            { "schema", 1 },
+            { "buildId", BuildInfo::GetBuildId() },
+            { "commit", BuildInfo::GetGitHash() },
+            { "request", m_Cell },
+            { "scene", std::filesystem::path(GetScene().GetName()).stem().string() },
+            { "seed", Stress::Seed },
+            { "backend", backend },
+            { "path", path },
+            { "hardware", Hardware() },
+            { "warmup", m_Warmup },
+            { "fixedDtSeconds", Stress::FixedStep },
+            { "fingerprint", fingerprint->ToString() },
+            { "beforeGpu", first.CurrentFrameId },
+            { "beforeCpu", beforeCpu },
+            { "startSecond", start.Second },
+            { "startEvents", start.Events },
+            { "requestedRate", start.RequestedRate },
+            { "renderScale", Renderer3D::GetRenderScale() },
+            { "samples", resolution.SceneSampleCount },
+            { "upscaler", TemporalUpscalePolicy::ToToken(resolution.Result.Resolved) },
+            { "fallback", TemporalUpscalePolicy::ToToken(resolution.Result.Fallback) }
         };
         out << header.dump() << '\n';
         tracker.BeginPeakWindow();

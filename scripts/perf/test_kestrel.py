@@ -44,7 +44,8 @@ class StressTest(unittest.TestCase):
         self.header = dict(buildId="release", commit="a" * 10, request=copy.deepcopy(self.req), schema=1, scene="KestrelStress", seed=42,
                            backend="opengl", path="Forward", fingerprint="abc", samples=1,
                            upscaler="native", renderScale=1, hardware=dict(gpu="rx", driver="mesa"),
-                           startSecond=41400, fixedDtSeconds=1/60, startEvents=0, requestedRate=60, beforeCpu=14, beforeGpu=5)
+                           startSecond=41400, fixedDtSeconds=1/60, startEvents=0, requestedRate=60, beforeCpu=14, beforeGpu=5,
+                           beforeFoliage=5)
         self.rows = [dict(index=i, cpuId=i+15, foliage=timer(i+5), arenaOverflows=0, draws=15,
                           completedMs=10+i, workWallMs=9, rendererCpuMs=4, presentMs=0, fenceMs=0,
                           trackedBytes=500, rssBytes=100, sceneUploadBytes=50, instanceUploadBytes=30, crowdInputBytes=100,
@@ -68,6 +69,25 @@ class StressTest(unittest.TestCase):
         self.assertFalse(result["trigger1343"])
         self.assertEqual(result["simulation"]["minActive"], 20000)
         self.assertEqual(result["outsideWindow"], 1)
+
+    def test_foliage_counts_only_measured_ids_even_when_retired_in_the_tail(self):
+        self.header["beforeFoliage"] = 20
+        self.rows[0]["foliage"] = dict(foliageId=20, foliageDropped=2)
+        self.rows[1]["foliage"] = dict(foliageId=21, foliageDropped=7)
+        self.rows[2]["foliage"] = dict(foliageId=21, foliageDropped=7)
+        self.end["tail"] = [timer(22), timer(23), dict(foliageId=24, foliageDropped=3)]
+        result = self.result()
+        self.assertEqual(result["firstFrameDropped"], 7)
+        self.assertEqual(result["foliageReadbacks"], 3)
+        self.assertEqual(result["overflowFrames"], 1)
+        self.end["tail"].pop(0)
+        result = self.result()
+        self.assertEqual(result["foliageReadbacks"], 2)
+        self.assertEqual(result["observedOverflowFrames"], 1)
+        self.assertIsNone(result["overflowFrames"])
+        self.rows[2]["foliage"]["foliageDropped"] = 0
+        with self.assertRaisesRegex(ValueError, "inconsistent foliage"):
+            self.result()
 
     def test_short_traces_cannot_supply_a_tail_gate(self):
         self.assertNotIn("p99", report["stats"]([5] * 999))
