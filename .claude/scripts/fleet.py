@@ -238,6 +238,9 @@ def session_status(raw: dict) -> str:
     return status or state or "?"
 
 
+TERMINAL_SESSIONS = {"stopped", "failed", "finished", "completed", "exited"}
+
+
 def session_record(raw: dict | None) -> dict | None:
     if not raw:
         return None
@@ -1712,7 +1715,21 @@ def pause_targets(base: str, live: list[dict], slugs: list[str] | None) -> tuple
     return stop, skipped
 
 
+def serialized_command(base: str, action, *args, dry_run: bool = False) -> int:
+    """Order operator changes with applied dispatch. A lock timeout refuses the command."""
+    try:
+        with nullcontext() if dry_run else dispatch_lock(fleet_dir(base), wait=600.0):
+            return action(*args)
+    except RuntimeError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+
+
 def cmd_pause(args, base: str, repo: str) -> int:
+    return serialized_command(base, pause_locked, args, base)
+
+
+def pause_locked(args, base: str) -> int:
     """Stop background workers (the 5-hour usage limit) and hold each with what resume needs."""
     if not args.all and not args.slug:
         print("refused: name a slug or pass --all", file=sys.stderr)
@@ -1724,7 +1741,7 @@ def cmd_pause(args, base: str, repo: str) -> int:
     failed = 0
     for slug, tree, session in stop:
         uuid = session.get("sessionId")
-        with dispatch_lock(fdir, wait=600.0), ledger_lock(fdir):
+        with ledger_lock(fdir):
             ledger = load_ledger(fdir)
             ledger.setdefault("holds", {})[slug] = {
                 "after_prs": [], "note": f"paused: {args.reason}", "since": now,
@@ -1735,8 +1752,13 @@ def cmd_pause(args, base: str, repo: str) -> int:
             if uuid:
                 record_session(ledger.setdefault("launches", {}).setdefault(slug, {}), uuid)
             save_ledger(fdir, ledger)
-        result = subprocess.run([claude_exe(), "stop", session.get("id") or uuid], capture_output=True, text=True,
-                                encoding="utf-8", errors="replace")
+        try:
+            result = subprocess.run([claude_exe(), "stop", session.get("id") or uuid], capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace", timeout=60)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as err:
+            failed += 1
+            print(f"{slug}: held, but cannot stop session: {err}", file=sys.stderr)
+            continue
         if result.returncode != 0:
             failed += 1
             print(f"{slug}: held, but `claude stop` failed (exit {result.returncode}): {result.stderr.strip()[:200]}",
@@ -1795,8 +1817,7 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
 
 
 def resume_one(base: str, slug: str, args) -> int:
-    with nullcontext() if args.dry_run else dispatch_lock(fleet_dir(base), wait=600.0):
-        return resume_locked(base, slug, args)
+    return serialized_command(base, resume_locked, base, slug, args, dry_run=args.dry_run)
 
 
 def resume_locked(base: str, slug: str, args) -> int:
@@ -2202,11 +2223,15 @@ def on_hold(ledger: dict, slug: str, repo: str) -> bool:
 
 
 def cmd_hold(args, base: str, repo: str) -> int:
+    return serialized_command(base, hold_locked, args, base)
+
+
+def hold_locked(args, base: str) -> int:
     if not args.after_pr and not args.note:
         print("refused: a hold needs --after-pr and/or --note", file=sys.stderr)
         return 1
     fdir = fleet_dir(base)
-    with dispatch_lock(fdir, wait=600.0), ledger_lock(fdir):
+    with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         ledger.setdefault("holds", {})[args.slug] = {
             "after_prs": sorted(set(args.after_pr or [])), "note": args.note or "", "since": now_iso(),
@@ -2217,8 +2242,12 @@ def cmd_hold(args, base: str, repo: str) -> int:
 
 
 def cmd_release(args, base: str, repo: str) -> int:
+    return serialized_command(base, release_locked, args, base)
+
+
+def release_locked(args, base: str) -> int:
     fdir = fleet_dir(base)
-    with dispatch_lock(fdir, wait=600.0), ledger_lock(fdir):
+    with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         dropped = ledger.get("holds", {}).pop(args.slug, None)
         save(fdir / "ledger.json", ledger)
@@ -2602,7 +2631,8 @@ def run_status(run: dict, live: list[dict], worktree: str | None = None) -> RunS
     Every other stage is a process, alive while its pid runs
     with the same start time."""
     if run.get("session_id") and run.get("background"):
-        mine = [s for s in live if (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
+        mine = [s for s in live if session_status(s) not in TERMINAL_SESSIONS
+                and (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
         if any(session_status(s) in ("busy", "blocked") for s in mine):
             return RunStatus(True)
         if not mine:
@@ -2675,7 +2705,8 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             run["usage_after"] = weekly_snapshot(meters)
             try:
                 run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
-            except OSError as err:
+            except (OSError, ValueError, TypeError, AttributeError) as err:
+                # A rotated file or an unexpected JSON usage shape cannot undo a completed run.
                 run["tokens"] = None
                 lines.append(f"warning: {slug}: token data unavailable: {err}")
             lines.append(f"stage-ended {slug}: {run['stage']} on {run['provider']} ({run.get('model')})")
@@ -2937,20 +2968,16 @@ def cmd_launch(args, base: str, repo: str) -> int:
     """Whole-loop and staged launches. Under dispatch.lock unless a dry run: the watcher's pass and a manual
     launch both check for a live run, allocate the run's paths, spawn and record it, so they must
     not interleave."""
-    try:
-        if args.dry_run:
-            return launch_locked(args, base, repo)
-        with dispatch_lock(fleet_dir(base), wait=600.0):
-            return launch_locked(args, base, repo)
-    except RuntimeError as err:
-        print(f"refused: {err}", file=sys.stderr)
-        return 1
+    return serialized_command(base, launch_locked, args, base, repo, dry_run=args.dry_run)
 
 
 def session_owns_tree(session: dict, runs: list[dict]) -> bool:
     # An idle whole-loop worker may be waiting for a background job. Only staged workers
     # have a separate liveness check (run_status) that can prove an idle handoff.
-    if session_status(session) != "idle":
+    status = session_status(session)
+    if status in TERMINAL_SESSIONS:
+        return False
+    if status != "idle":
         return True
     identity = session.get("sessionId") or session.get("uuid") or session.get("id") or ""
     return not any(r.get("background") and r.get("session_id") and identity.startswith(r["session_id"])
@@ -3282,9 +3309,10 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         last = latest_review(runs, key)
         if last and last.get("ended") and "review_ok" not in last:
             handled.discard(key)
-    if (state or {}).get("next") == "D" and (state or {}).get("stage") == "D":
-        # The closing worker can discover a new rerun/thread and return to D at the same head.
-        handled.discard(f"gate:{head[:12]}")
+    gate_key = f"gate:{head[:12]}"
+    if state and state.get("next") == "D" and state.get("stage") == "D":
+        # A closing worker can discover a rerun or thread and return to D at the same head.
+        handled.discard(gate_key)
     decision = st.decide(slug, state, held=held, live=live,
                          findings_ready=ready, pr=pr, newest_review=newest,
                          handled=handled, interrupted=interrupted, newest_reply=reply, **gpu)
@@ -3347,9 +3375,12 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         if load_now + weight > CAPACITY_CAP:
             return st.Decision(slug, "wait", decision.stage, decision.events,
                                f"deferred: Claude capacity is full (load {load_now:g} + {weight:g} > {CAPACITY_CAP:g})"), 0.0
-    if any(key.startswith("gate:") for key in decision.events):
+    if gate_key in decision.events:
         if problem := closing_gate_problem(repo, rec["open_pr"], pr["head"]):
             return st.Decision(slug, "wait", "D", text=f"closing gate deferred: {problem}"), 0.0
+        if len(runs) >= 2 and all(gate_key in r.get("events", []) for r in runs[-2:]):
+            return st.Decision(slug, "report", "D", text="closing D deferred twice at this head. Inspect STATE.md "
+                                                       "and the last two runs before another manual D"), 0.0
     if not apply:
         return decision, 0.0
     grant = gpu.get("gpu_grant")

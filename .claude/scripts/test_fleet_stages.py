@@ -873,7 +873,7 @@ class RunLifecycleTest(unittest.TestCase):
             for status in ("busy", "blocked", "idle"):
                 sessions.return_value = [dict(cwd=tree.path, status=status)]
                 self.assertEqual(launch(), 1)
-            sessions.return_value = []
+            sessions.return_value = [dict(cwd=tree.path, status="stopped")]
             with fleet.dispatch_lock(self.root), mock.patch.object(fleet.time, "monotonic", side_effect=[0, 601]):
                 self.assertEqual(launch(), 1)
             start.assert_not_called()
@@ -882,14 +882,38 @@ class RunLifecycleTest(unittest.TestCase):
             self.assertFalse(pending.exists())
             self.assertEqual(fleet.load(ledger, {})["launches"]["x"]["session_id"], "abc")
 
-    def test_hold_cannot_be_saved_inside_launch_admission(self):
+    def test_operator_commands_refuse_lock_timeout_before_selecting_targets(self):
+        import io
         from unittest import mock
-        args = mock.Mock(slug="x", after_pr=[], note="pause")
+        args = mock.Mock(slug="x", after_pr=[], note="pause", all=True, handoff_file=None, dry_run=False)
         with (mock.patch.object(fleet, "fleet_dir", return_value=self.root),
-              fleet.dispatch_lock(self.root), mock.patch.object(fleet.time, "monotonic", side_effect=[0, 601])):
-            with self.assertRaisesRegex(RuntimeError, "dispatch.lock"):
-                fleet.cmd_hold(args, "base", "o/r")
+              mock.patch.object(fleet, "sessions") as sessions, fleet.dispatch_lock(self.root)):
+            for action, params in ((fleet.cmd_hold, (args, "base", "o/r")), (fleet.cmd_release, (args, "base", "o/r")),
+                                   (fleet.cmd_pause, (args, "base", "o/r")), (fleet.resume_one, ("base", "x", args))):
+                with (mock.patch.object(fleet.time, "monotonic", side_effect=[0, 601]),
+                      mock.patch("sys.stderr", io.StringIO()) as err):
+                    self.assertEqual(action(*params), 1)
+                    self.assertIn("dispatch.lock", err.getvalue())
+            sessions.assert_not_called()
         self.assertFalse((self.root / "ledger.json").exists())
+
+    def test_unexpected_usage_shape_does_not_prevent_run_completion(self):
+        from unittest import mock
+        run = dict(stage="D", provider="claude", session_uuid="id")
+        project = self.root / fleet.project_dir_name(str(self.root))
+        project.mkdir()
+        (project / "id.jsonl").write_bytes(b'\xff\n{"type":"assistant","message":{"usage":null}}\n')
+        with mock.patch.object(fleet, "CLAUDE_PROJECTS", self.root):
+            lines, _ = fleet.finalize_runs({"stages": {"x": [run]}}, [], [], {"x": str(self.root)})
+        self.assertTrue(run["ended"])
+        self.assertIsNone(run["tokens"])
+        self.assertTrue(any("token data unavailable" in line for line in lines))
+
+    def test_stopped_session_is_neither_a_live_run_nor_a_worktree_owner(self):
+        for status in ("stopped", "failed", "finished"):
+            session = {"status": status, "id": self.run["session_id"]}
+            self.assertFalse(fleet.run_alive(self.run, [session]))
+            self.assertFalse(fleet.session_owns_tree(session, [self.run]))
 
     def test_only_a_definite_start_failure_clears_the_marker(self):
         import io
@@ -1275,6 +1299,10 @@ class DispatchOneTest(unittest.TestCase):
                 d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, {"stages": {"x": [prev]}},
                                           [], {}, EXES, False, None, 0.0, [], cached)
                 self.assertEqual(d.events, prev["events"], "a closing D that deferred must be retryable")
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, {"stages": {"x": [prev, prev]}},
+                                          [], {}, EXES, False, None, 0.0, [], cached)
+                self.assertEqual(d.action, "report")
+                self.assertIn("deferred twice", d.text)
 
     def test_legacy_partial_review_gets_one_fresh_attempt_before_c(self):
         import tempfile
@@ -2086,6 +2114,11 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual(fleet.state_stamp(tmp), before)
                 self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)
                 self.assertEqual(fleet.read_state(tmp)["handoff"], "new")
+                for status in ("working", "blocked"):
+                    args.set = ["status=" + status, "handoff="]
+                    self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)
+                    self.assertEqual(fleet.read_state(tmp)["status"], status)
+                    self.assertEqual(fleet.read_state(tmp)["handoff"], "")
                 for provider in (*st.PROVIDERS, ""):
                     args.set = ["provider=" + provider]
                     self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)

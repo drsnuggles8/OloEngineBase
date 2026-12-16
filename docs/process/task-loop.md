@@ -170,6 +170,8 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
   Phase 6 gate (MERGEABLE, every check `SUCCESS`, no open thread). That closing D confirms items
   4–7 and runs Phase 7. Dispatch checks items 1–3 live before launching it. D checks them
   again immediately before setting `next: done`. If they no longer hold, keep `next: D`.
+  After two consecutive closing attempts at one head, dispatch reports the deferral for inspection.
+  Other events can still launch D.
 
 Several events at once go to one D session (5c: one push). **While dispatch is active, operators
 must use `fleet.py state <slug> --set status=blocked` or the corresponding `--set` for other
