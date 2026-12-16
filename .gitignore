@@ -30,6 +30,7 @@ __pycache__
 !OloEngine-ScriptCore/OloEngine-ScriptCore.csproj
 !OloEditor/SandboxProject/Assets/Scripts/Sandbox-Scripting.csproj
 !OloEditor/KestrelProject/Assets/Scripts/Kestrel-Scripting.csproj
+!OloEditor/UIDataProject/Assets/Scripts/UIData-Scripting.csproj
 /OloEditor/userprefs/recent-project
 **.nsight-gfxproj
 **.DotSettings

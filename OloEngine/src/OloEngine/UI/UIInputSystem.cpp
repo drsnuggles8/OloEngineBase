@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UIInputSystem.h"
+#include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 
 #include "OloEngine/Core/UTF8.h"
@@ -375,6 +376,8 @@ namespace OloEngine
                 auto& scrollView = view.get<UIScrollViewComponent>(entity);
                 const auto& resolved = view.get<UIResolvedRectComponent>(entity);
 
+                if (const auto* state = scene.GetUIData().Find(entity); state && !state->Contains(mousePos))
+                    continue;
                 if (!PointInRect(mousePos, resolved.m_Position, resolved.m_Size))
                 {
                     continue;
@@ -402,5 +405,6 @@ namespace OloEngine
                 }
             }
         }
+        scene.GetUIData().ProcessInput(scene, mousePos, mousePressed, consumed);
     }
 } // namespace OloEngine

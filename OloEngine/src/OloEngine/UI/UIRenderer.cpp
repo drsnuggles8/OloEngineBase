@@ -248,7 +248,7 @@ namespace OloEngine
     // measured byte-by-byte and lacked fallback, so any non-ASCII line drifted
     // out of alignment.
 
-    void UIRenderer::DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID, f32 canvasScale)
+    void UIRenderer::DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID, f32 canvasScale, bool fitCell)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -332,8 +332,39 @@ namespace OloEngine
                 {
                     line = line.substr(0, line.size() - 1);
                 }
+                const auto measure = [&](std::string_view value)
+                {
+                    return fontAsset->MeasureLine(value, static_cast<f32>(fsScale), text.m_Kerning) * scale;
+                };
+                if (fitCell && (end < sv.size() || measure(line) > size.x))
+                {
+                    // Binary search UTF-8 prefixes. Use dots available in the
+                    // built-in Latin-1 atlas, including for localized labels.
+                    if (measure("...") > size.x)
+                        return;
+                    sizet lo = 0, hi = line.size();
+                    std::string best = "...";
+                    while (lo < hi)
+                    {
+                        const sizet mid = lo + (hi - lo + 1) / 2;
+                        sizet cut = mid;
+                        while (cut && cut < line.size() && (static_cast<u8>(line[cut]) & 0xC0u) == 0x80u)
+                            --cut;
+                        auto candidate = std::string(line.substr(0, cut)) + "...";
+                        if (measure(candidate) <= size.x)
+                        {
+                            best = std::move(candidate);
+                            lo = mid;
+                        }
+                        else
+                            hi = mid - 1;
+                    }
+                    lines.Emplace(best);
+                    lineWidths.Add(measure(best));
+                    break;
+                }
                 lines.Emplace(line);
-                lineWidths.Add(fontAsset->MeasureLine(line, static_cast<f32>(fsScale), text.m_Kerning) * scale);
+                lineWidths.Add(measure(line));
                 start = end + 1;
             }
         }

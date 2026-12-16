@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UINavigationSystem.h"
+#include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Containers/Array.h"
 
 #include "OloEngine/Core/GamepadCodes.h"
@@ -44,7 +45,8 @@ namespace OloEngine
                 return entity.GetComponent<UIDropdownComponent>().m_Interactable;
             if (entity.HasComponent<UIInputFieldComponent>())
                 return entity.GetComponent<UIInputFieldComponent>().m_Interactable;
-            return false;
+            return entity.HasComponent<UIDataComponent>() &&
+                   (entity.HasComponent<UIScrollViewComponent>() || !entity.GetComponent<UIDataComponent>().m_Tooltip.empty());
         }
 
         // Gather every navigable widget with a resolved rect into `out`.
@@ -349,6 +351,8 @@ namespace OloEngine
         {
             // Left/Right adjusts a focused slider instead of moving focus.
             const bool sliderConsumed = AdjustFocusedSlider(scene, nav, navInput);
+            const bool rowMoved = (navInput.NavUp || navInput.NavDown) &&
+                                  scene.GetUIData().MoveSelection(scene.GetEntityByUUID(nav.GetFocus()), navInput.NavUp ? -1 : 1);
 
             glm::vec2 fromCenter{ 0.0f, 0.0f };
             bool focusInItems = false;
@@ -367,7 +371,7 @@ namespace OloEngine
             // (spawned pre-layout) is absent from `items`; navigating from a
             // {0,0} origin would jump to whatever sits nearest the screen corner.
             UUID target{ 0 };
-            if (focusInItems)
+            if (focusInItems && !rowMoved)
             {
                 if (navInput.NavUp)
                     target = BestInDirection(items, fromCenter, { 0.0f, -1.0f });
@@ -387,7 +391,10 @@ namespace OloEngine
         }
 
         if (navInput.Cancel)
+        {
             nav.ClearFocus();
+            scene.GetUIData().Dismiss();
+        }
 
         // 2. Dispatch value/click delegates for changes from any source. Runs
         //    BEFORE focus reflection so the mouse-click detector reads the honest

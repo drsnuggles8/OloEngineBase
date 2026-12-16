@@ -4270,6 +4270,7 @@ namespace OloEngine
         OLO_PROPERTY()
         glm::vec4 m_Color = { 1.0f, 1.0f, 1.0f, 1.0f };
         OLO_SERIALIZE(Reject, Min = 0, Max = 8)
+        OLO_PROPERTY(Name = "Alignment", Type = "int", Get = "static_cast<int>(comp.m_Alignment)", Set = "if ({v} >= 0 && {v} <= 8) comp.m_Alignment = static_cast<UITextAlignment>({v})")
         UITextAlignment m_Alignment = UITextAlignment::MiddleCenter;
         OLO_PROPERTY()
         f32 m_Kerning = 0.0f;
@@ -4437,16 +4438,54 @@ namespace OloEngine
         Both
     };
 
+    // Declarative presentation only. The per-scene cache owns the sort index,
+    // recycled row slots, live selection, tooltip and chart geometry.
+    struct UIDataComponent
+    {
+        OLO_PROPERTY(Name = "Source", Type = "string")
+        std::string m_Source;
+        OLO_PROPERTY(Name = "Columns", Type = "string")
+        std::string m_Columns;
+        OLO_PROPERTY(Name = "KeyColumn", Type = "string")
+        std::string m_KeyColumn;
+        OLO_PROPERTY(Name = "Property", Type = "string")
+        std::string m_Property;
+        OLO_PROPERTY(Name = "FormatKey", Type = "string")
+        std::string m_FormatKey;
+        OLO_PROPERTY(Name = "Tooltip", Type = "string")
+        std::string m_Tooltip;
+        OLO_PROPERTY(Name = "Style", Type = "string")
+        std::string m_Style;
+        OLO_PROPERTY(Name = "Theme", Type = "ulong", Get = "static_cast<u64>(comp.m_Theme)", Set = "comp.m_Theme = AssetHandle({v})")
+        AssetHandle m_Theme{ 0 };
+        OLO_PROPERTY()
+        OLO_SERIALIZE(Clamp, Min = 8, Max = 512)
+        i32 m_RowHeight = 24;
+        OLO_PROPERTY()
+        i32 m_SortColumn = -1;
+        OLO_PROPERTY()
+        bool m_Descending = false;
+        // 0 = no chart, 1 = lines, 2 = bars.
+        OLO_PROPERTY()
+        OLO_SERIALIZE(Reject, Min = 0, Max = 2)
+        i32 m_ChartType = 0;
+
+        auto operator==(const UIDataComponent&) const -> bool = default;
+    };
+
     struct UIScrollViewComponent
     {
         OLO_PROPERTY()
         glm::vec2 m_ScrollPosition = { 0.0f, 0.0f };
         OLO_PROPERTY()
         glm::vec2 m_ContentSize = { 0.0f, 0.0f }; // total scrollable content area
+        OLO_PROPERTY(Name = "ScrollDirection", Type = "int", Get = "static_cast<int>(comp.m_ScrollDirection)", Set = "if ({v} >= 0 && {v} <= 2) comp.m_ScrollDirection = static_cast<UIScrollDirection>({v})")
         UIScrollDirection m_ScrollDirection = UIScrollDirection::Vertical;
         OLO_PROPERTY()
         f32 m_ScrollSpeed = 20.0f;
+        OLO_PROPERTY()
         bool m_ShowHorizontalScrollbar = false;
+        OLO_PROPERTY()
         bool m_ShowVerticalScrollbar = true;
         glm::vec4 m_ScrollbarColor = { 0.4f, 0.4f, 0.4f, 0.6f };
         glm::vec4 m_ScrollbarTrackColor = { 0.15f, 0.15f, 0.15f, 0.3f };

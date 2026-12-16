@@ -46,7 +46,7 @@ namespace OloEngine
         // Widget draw helpers
         static void DrawImage(const glm::vec2& position, const glm::vec2& size, const UIImageComponent& image, int entityID = -1);
         static void DrawPanel(const glm::vec2& position, const glm::vec2& size, const UIPanelComponent& panel, int entityID = -1);
-        static void DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID = -1, f32 canvasScale = 1.0f);
+        static void DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID = -1, f32 canvasScale = 1.0f, bool fitCell = false);
         static void DrawButton(const glm::vec2& position, const glm::vec2& size, const UIButtonComponent& button, int entityID = -1);
         static void DrawSlider(const glm::vec2& position, const glm::vec2& size, const UISliderComponent& slider, int entityID = -1);
         static void DrawCheckbox(const glm::vec2& position, const glm::vec2& size, const UICheckboxComponent& checkbox, int entityID = -1);

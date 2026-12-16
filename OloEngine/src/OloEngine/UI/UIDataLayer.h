@@ -1,0 +1,95 @@
+#pragma once
+
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/UI/UIChart.h"
+#include "OloEngine/UI/UIRowWindow.h"
+#include "OloEngine/UI/UITheme.h"
+
+#include <entt/entity/entity.hpp>
+#include <optional>
+#include <unordered_map>
+
+namespace OloEngine
+{
+    class Entity;
+    class Scene;
+
+    struct UIRecord
+    {
+        u64 Key = 0;
+        u32 Index = 0;
+    };
+
+    // No entity, managed object, column or callback is retained here. The
+    // order is an index over the publication. Only the window owns labels.
+    struct UIDataState
+    {
+        UIDataComponent Binding;
+        u64 Version = 0;
+        u64 Locale = 0;
+        bool Seen = false;
+        bool ScrollView = false;
+        bool ManagedValid = false;
+        FString ManagedValue;
+        TArray<FString> Columns;
+        TArray<UIRecord> Order;
+        UIRowWindow Window;
+        TArray<UIRecord> Rows;
+        TArray<FString> Cells;
+        TArray<UIChartQuad> Chart;
+        std::optional<u64> Selected;
+        std::optional<u64> Hovered;
+        // Clip rect in the same display pixels used by layout and input.
+        bool Clipped = false;
+        glm::vec2 Min{}, Max{};
+        [[nodiscard]] bool Contains(glm::vec2 point) const
+        {
+            return point.x >= Min.x && point.x < Max.x && point.y >= Min.y && point.y < Max.y;
+        }
+
+        bool PointerOver = false;
+        bool Dismissed = false;
+        std::optional<UIStyle> Style;
+
+        [[nodiscard]] f32 Header() const;
+    };
+
+    class UIDataLayer
+    {
+      public:
+        // Opt-in measurement by a host. The UI-off arm leaves the compositor
+        // and the simulation running. Frame is the GPU timestamp pool's ID.
+        struct Sample
+        {
+            u64 Frame = 0;
+            f32 UpdateMs = 0;
+            f32 DrawMs = 0;
+            u32 Refreshed = 0;
+        };
+        bool Measure = false;
+        bool Enabled = true;
+        Sample LastSample;
+
+        // Run after layout so viewport size and canvas scale are current.
+        u32 Update(Scene& scene);
+        void ProcessInput(Scene& scene, glm::vec2 mouse, bool pressed, bool consumed);
+        void Dismiss();
+        [[nodiscard]] bool MoveSelection(Entity widget, i32 direction);
+        void Clear()
+        {
+            m_States.clear();
+        }
+        [[nodiscard]] sizet Size() const
+        {
+            return m_States.size();
+        }
+        [[nodiscard]] const UIDataState* Find(entt::entity id) const;
+
+        void Draw(entt::entity id, const UIResolvedRectComponent& rect) const;
+        void DrawTooltip(Scene& scene, glm::vec2 viewport) const;
+
+      private:
+        std::unordered_map<entt::entity, UIDataState> m_States;
+        glm::vec2 m_Mouse{};
+    };
+} // namespace OloEngine

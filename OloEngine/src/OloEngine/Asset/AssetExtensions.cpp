@@ -121,6 +121,7 @@ namespace OloEngine
         // needs no importer dependency to read: the decode is pure binary.
         s_ExtensionMap["ologroombinding"] = AssetType::GroomBinding;
         // A game's content definitions (issue #1843), checked together by ContentDatabase.
+        s_ExtensionMap["olotheme"] = AssetType::UITheme;
         s_ExtensionMap["olocontent"] = AssetType::ContentDefinitions;
         // Dense volumetric density grid (#724) — the cook-time OUTPUT of the
         // OpenVDB importer (OloEngine-VolumeCook, editor-only). Registered

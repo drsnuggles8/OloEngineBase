@@ -27,6 +27,7 @@
 #include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/PrimitiveMesh.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
@@ -1458,6 +1459,7 @@ namespace OloEngine
         if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
             scene.m_GPUSceneOwnerToken = staging->m_GPUSceneOwnerToken;
         scene.m_WorldOrigin = worldOrigin;
+        scene.GetUIData().Clear();
 
         // The native game module's per-scene state belongs to the world just
         // replaced (issue #1731): a command queued against it must not be applied

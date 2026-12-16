@@ -90,6 +90,7 @@ namespace OloEngine
     class SubtitleSystem;
     class GameplayEventBus;
     class UINavigation;
+    class UIDataLayer;
     class SystemScheduler;
     struct GameSceneState;
     struct GameNewWorldParams;
@@ -1420,6 +1421,10 @@ namespace OloEngine
         // or copied, Clear()ed on OnRuntimeStop. Driven by UINavigationSystem
         // each OnUpdateRuntime tick. Always non-null (constructed in the ctor).
         // Defined out-of-line so Scene.h only needs the forward declaration.
+        [[nodiscard]] UIDataLayer& GetUIData()
+        {
+            return *m_UIData;
+        }
         [[nodiscard]] UINavigation& GetUINavigation();
         [[nodiscard]] const UINavigation& GetUINavigation() const;
 
@@ -2664,6 +2669,7 @@ namespace OloEngine
         std::unique_ptr<GameplayEventBus> m_GameplayEventBus;
 
         // Runtime UI navigation state (runtime-only; never serialized/copied)
+        std::unique_ptr<UIDataLayer> m_UIData;
         std::unique_ptr<UINavigation> m_UINavigation;
 
         // Entity UUID -> entt::entity lookup map
