@@ -30,6 +30,7 @@ Extract the whole ZIP to a writable folder. Open a terminal there and run once
 .\RunBenchmark.cmd
 
 Leave the window open through shader preparation and the 300 frame tour.
+The benchmark sets a 1920x1080 window. Please leave it at that size.
 The game checks Vulkan capabilities and uses OpenGL for comparison with the Radeon run.
 The terminal prints the report path under %LOCALAPPDATA%\KESTREL\PlaytestReports.
 The report contains device and driver information, build, scene, counts and timings.

@@ -17,6 +17,7 @@
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
+#include "OloEngine/Task/NamedThreads.h"
 
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -32,6 +33,7 @@
 #include <optional>
 #include <utility>
 #include <glad/gl.h>
+#include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 #include <random>
@@ -153,6 +155,11 @@ namespace Kestrel
 
     void PlaytestShell::BenchmarkFrame(Scene& scene)
     {
+        // OnFrame sampled the actual framebuffer for the frame just drawn.
+        // Check every sample, including the last one before writing the report.
+        if (m_Width != Stress::Width || m_Height != Stress::Height)
+            throw std::runtime_error(std::format("Expected a 1920x1080 framebuffer, got {}x{}. Keep the benchmark window at its original size.", m_Width, m_Height));
+
         if (!m_Run)
         {
             m_Run.emplace().Start(scene, {});
@@ -396,7 +403,7 @@ namespace Kestrel
                 if (m_BenchmarkResult == BenchmarkResult::Completed)
                     ImGui::TextUnformatted("Benchmark finished. See %LOCALAPPDATA%/KESTREL/PlaytestReports.");
                 if (m_BenchmarkResult == BenchmarkResult::ReportFailed)
-                    ImGui::TextWrapped("The benchmark report could not be saved. See OloEngine.log for details.");
+                    ImGui::TextWrapped("Benchmark failed. Keep the window at 1920x1080 and check OloEngine.log for details.");
                 if (ImGui::Button("Credits", buttonSize))
                     m_ShowCredits = true;
                 if (ImGui::Button("Feedback (F8)", buttonSize))
@@ -416,6 +423,24 @@ namespace Kestrel
         m_LoadError = true;
     }
 
+    void BenchmarkWindow::Enter(GLFWwindow* window)
+    {
+        m_Maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
+        if (m_Maximized)
+            glfwRestoreWindow(window);
+        glfwGetWindowSize(window, &m_Width, &m_Height);
+        glfwSetWindowSize(window, Stress::Width, Stress::Height);
+    }
+
+    void BenchmarkWindow::Restore(GLFWwindow* window) const
+    {
+        if (glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE)
+            glfwRestoreWindow(window);
+        glfwSetWindowSize(window, m_Width, m_Height);
+        if (m_Maximized)
+            glfwMaximizeWindow(window);
+    }
+
     // ── The module's app shell (GameAppShell.h, issue #1983) ───────────────
     // OloRuntime calls these through the active module. The session below is the
     // shell's whole state between Start and Close; game thread only.
@@ -424,6 +449,7 @@ namespace Kestrel
         struct PlaytestSession
         {
             PlaytestShell Shell;
+            std::optional<BenchmarkWindow> PreviousWindow;
             std::unique_ptr<FeedbackPanel> Feedback;
             // What the launcher drew last frame; the next Frame acts on it.
             PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
@@ -437,6 +463,27 @@ namespace Kestrel
         };
 
         std::optional<PlaytestSession> s_Session;
+
+        // GLFW calls the resize callbacks synchronously on Windows. Run them
+        // between frames, outside Vulkan's command recording for the current scene.
+        void QueueBenchmarkResize(bool entering)
+        {
+            Tasks::EnqueueGameThreadTask([entering]()
+                                         {
+                if (!s_Session)
+                    return;
+                auto& previous = s_Session->PreviousWindow;
+                auto* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
+                if (entering)
+                {
+                    previous.emplace().Enter(window);
+                }
+                else if (previous)
+                {
+                    previous->Restore(window);
+                    previous.reset();
+                } }, "KestrelBenchmarkResize");
+        }
 
         [[nodiscard]] bool IsScene(const std::filesystem::path& path, const char* scene)
         {
@@ -475,7 +522,10 @@ namespace Kestrel
             {
                 // Only a scene the launcher asked for is reported refused.
                 if (IsScene(scene, Stress::ScenePath))
+                {
                     s_Session->Shell.BenchmarkFailed();
+                    QueueBenchmarkResize(false);
+                }
                 s_Session->Shell.ShowLoadError();
                 return;
             }
@@ -498,6 +548,7 @@ namespace Kestrel
             if (choice == Choice::Benchmark)
             {
                 session.Shell.StartBenchmark();
+                QueueBenchmarkResize(true);
                 session.Opening = true;
                 return GameAppShellRequest::Open(Stress::ScenePath);
             }
@@ -514,13 +565,14 @@ namespace Kestrel
                 }
                 if (!session.Benchmark && session.Shell.GetBenchmarkResult() != Result::Pending)
                 {
+                    QueueBenchmarkResize(false);
                     session.Opening = true;
                     return GameAppShellRequest::Open(PlaytestShell::ShellScene);
                 }
             }
             const auto benchmark = session.Shell.GetBenchmarkResult();
             if (session.Benchmark && benchmark == Result::ReportFailed)
-                return GameAppShellRequest::Fail("[Playtest] The benchmark report could not be saved.");
+                return GameAppShellRequest::Fail("[Playtest] Benchmark failed. See OloEngine.log for details.");
             if (choice == Choice::Quit || (session.Benchmark && benchmark == Result::Completed))
                 return GameAppShellRequest::Quit();
             if (choice == Choice::NewSandbox || choice == Choice::Continue)

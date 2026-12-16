@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+struct GLFWwindow;
+
 namespace OloEngine
 {
     class GameModuleRegistry;
@@ -28,6 +30,19 @@ namespace Kestrel
     // Registers the launcher as the module's app shell. Called by
     // RegisterGameModule on Windows.
     void RegisterPlaytestShell(OloEngine::GameModuleRegistry& registry);
+
+    // Keep the launcher's windowed size even when the tour starts maximized.
+    class BenchmarkWindow
+    {
+      public:
+        void Enter(GLFWwindow* window);
+        void Restore(GLFWwindow* window) const;
+
+      private:
+        int m_Width = 0;
+        int m_Height = 0;
+        bool m_Maximized = false;
+    };
 
     class PlaytestShell
     {

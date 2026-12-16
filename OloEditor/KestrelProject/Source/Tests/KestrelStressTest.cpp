@@ -15,9 +15,41 @@
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
 
+#ifdef _WIN32
+#include "Kestrel/Playtest/PlaytestShell.h"
+#include <GLFW/glfw3.h>
+#endif
+
 namespace Kestrel::Tests
 {
     using namespace OloEngine;
+
+#ifdef _WIN32
+    TEST(KestrelStress, TourUsesNative1080pAndRestoresLauncherSize)
+    {
+        ASSERT_TRUE(glfwInit());
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+        GLFWwindow* window = glfwCreateWindow(1280, 720, "Tour", nullptr, nullptr);
+        if (window)
+        {
+            BenchmarkWindow tour;
+            tour.Enter(window);
+            int width = 0, height = 0;
+            glfwGetFramebufferSize(window, &width, &height);
+            EXPECT_EQ(width, 1920);
+            EXPECT_EQ(height, 1080);
+            tour.Restore(window);
+            glfwGetFramebufferSize(window, &width, &height);
+            EXPECT_EQ(width, 1280);
+            EXPECT_EQ(height, 720);
+            glfwDestroyWindow(window);
+        }
+        else
+            ADD_FAILURE() << "Could not create the hidden launcher window";
+        glfwTerminate();
+    }
+#endif
 
     TEST(KestrelStress, PreservesStrategyCamerasAndCutEndpoints)
     {
@@ -44,6 +76,10 @@ namespace Kestrel::Tests
         const auto scene = YAML::LoadFile((root / Stress::ScenePath).string());
         const auto manifest = YAML::LoadFile((RepositoryRoot() / "OloEditor/assets/benchmark/manifests/kestrel-stress.yaml").string());
         EXPECT_EQ(manifest["Scene"].as<std::string>(), Stress::ScenePath);
+        const auto resolution = manifest["Output"]["Resolution"];
+        ASSERT_EQ(resolution.size(), 2u);
+        EXPECT_EQ(resolution[0].as<u32>(), Stress::Width);
+        EXPECT_EQ(resolution[1].as<u32>(), Stress::Height);
         EXPECT_EQ(manifest["Determinism"]["Seed"].as<u64>(), Stress::Seed);
         EXPECT_GE(manifest["Measurement"]["Frames"].as<u32>(), 1000u);
         EXPECT_EQ(scene["Scene"].as<std::string>(), "KestrelStress");

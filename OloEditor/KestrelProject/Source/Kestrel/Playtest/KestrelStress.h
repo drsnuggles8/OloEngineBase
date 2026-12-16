@@ -16,6 +16,8 @@ namespace Kestrel::Stress
     inline constexpr u32 Chairs = 80;
     inline constexpr u32 Buildings = 40;
     inline constexpr auto ScenePath = "Scenes/KestrelStress.olo";
+    inline constexpr u32 Width = 1920;
+    inline constexpr u32 Height = 1080;
     inline constexpr u32 PassFrames = 300;
     inline constexpr f32 FixedStep = 1.0f / 60.0f;
     inline constexpr std::array<std::string_view, 8> Arms{

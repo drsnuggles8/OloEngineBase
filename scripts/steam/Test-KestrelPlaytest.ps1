@@ -189,6 +189,7 @@ if ($Backend -ne 'Headless') {
             $fields += @('capability', 'work')
             $schema = 2
             if ($report.benchmarkScene -cne 'KestrelStress' -or $report.frameCount -ne 300 -or
+                $report.resolution.width -ne 1920 -or $report.resolution.height -ne 1080 -or
                 $report.population -lt 20000 -or $report.work.submittedToCrowd -lt 20000 -or
                 $report.work.camera -ne 'tour' -or $report.work.seed -ne 42 -or $report.work.arm -ne 'Full' -or
                 $report.simulationSpeed -ne 1 -or $report.work.simulationCpuMs -le 0 -or
