@@ -18,6 +18,7 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #include "OloEngine/Task/NamedThreads.h"
+#include "Platform/Windows/WindowsHWrapper.h"
 
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -428,7 +429,23 @@ namespace Kestrel
         m_Maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
         if (m_Maximized)
             glfwRestoreWindow(window);
+        glfwGetWindowPos(window, &m_X, &m_Y);
         glfwGetWindowSize(window, &m_Width, &m_Height);
+        m_Decorated = glfwGetWindowAttrib(window, GLFW_DECORATED) == GLFW_TRUE;
+
+        // A 1080p desktop has no spare height for the caption and borders.
+        // Stay windowed so the benchmark never changes the user's display mode.
+        const POINT center{ m_X + m_Width / 2, m_Y + m_Height / 2 };
+        MONITORINFO display{};
+        display.cbSize = sizeof(display);
+        glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_FALSE);
+        if (GetMonitorInfoW(MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST), &display))
+        {
+            const auto& bounds = display.rcMonitor;
+            const int x = bounds.left + std::max(0L, bounds.right - bounds.left - static_cast<int>(Stress::Width)) / 2;
+            const int y = bounds.top + std::max(0L, bounds.bottom - bounds.top - static_cast<int>(Stress::Height)) / 2;
+            glfwSetWindowPos(window, x, y);
+        }
         glfwSetWindowSize(window, Stress::Width, Stress::Height);
     }
 
@@ -436,6 +453,8 @@ namespace Kestrel
     {
         if (glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE)
             glfwRestoreWindow(window);
+        glfwSetWindowAttrib(window, GLFW_DECORATED, m_Decorated ? GLFW_TRUE : GLFW_FALSE);
+        glfwSetWindowPos(window, m_X, m_Y);
         glfwSetWindowSize(window, m_Width, m_Height);
         if (m_Maximized)
             glfwMaximizeWindow(window);

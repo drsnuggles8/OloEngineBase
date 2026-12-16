@@ -320,8 +320,9 @@ and synthetic verification with the private HTTPS fixture.
 The ZIP beside the staged KESTREL directory contains a README and one command,
 `.\RunBenchmark.cmd`. Extract it to a writable folder first. The command uses
 OpenGL for the optional Windows comparison, runs one bounded tour, prints the
-report path and exits. Both entry points set a 1920×1080 framebuffer for the
-tour and reject a size change. The menu restores the launcher window afterward.
+report path and exits. Both entry points use a borderless 1920×1080 window for
+the tour and reject a framebuffer size change. The menu restores the launcher
+window afterward.
 No upload is involved.
 Give the ZIP as `-Archive` to `scripts/steam/Test-KestrelBenchmark.ps1` with
 `-EvidenceDirectory <fresh-folder>` and `-Backend OpenGL` to check the actual command

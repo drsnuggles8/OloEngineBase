@@ -33,13 +33,23 @@ namespace Kestrel::Tests
         GLFWwindow* window = glfwCreateWindow(1280, 720, "Tour", nullptr, nullptr);
         if (window)
         {
+            int originalX = 0, originalY = 0;
+            glfwGetWindowPos(window, &originalX, &originalY);
+            EXPECT_EQ(glfwGetWindowAttrib(window, GLFW_DECORATED), GLFW_TRUE);
             BenchmarkWindow tour;
             tour.Enter(window);
+            EXPECT_EQ(glfwGetWindowAttrib(window, GLFW_DECORATED), GLFW_FALSE);
+            EXPECT_EQ(glfwGetWindowMonitor(window), nullptr);
             int width = 0, height = 0;
             glfwGetFramebufferSize(window, &width, &height);
             EXPECT_EQ(width, 1920);
             EXPECT_EQ(height, 1080);
             tour.Restore(window);
+            EXPECT_EQ(glfwGetWindowAttrib(window, GLFW_DECORATED), GLFW_TRUE);
+            int x = 0, y = 0;
+            glfwGetWindowPos(window, &x, &y);
+            EXPECT_EQ(x, originalX);
+            EXPECT_EQ(y, originalY);
             glfwGetFramebufferSize(window, &width, &height);
             EXPECT_EQ(width, 1280);
             EXPECT_EQ(height, 720);

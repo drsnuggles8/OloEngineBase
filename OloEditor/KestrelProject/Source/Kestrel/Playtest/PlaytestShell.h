@@ -39,8 +39,11 @@ namespace Kestrel
         void Restore(GLFWwindow* window) const;
 
       private:
+        int m_X = 0;
+        int m_Y = 0;
         int m_Width = 0;
         int m_Height = 0;
+        bool m_Decorated = false;
         bool m_Maximized = false;
     };
 
