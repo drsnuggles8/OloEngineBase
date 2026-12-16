@@ -874,6 +874,22 @@ class RunLifecycleTest(unittest.TestCase):
         ns = path.stat().st_mtime_ns
         self.assertEqual((mtime, stamp), (ns / 1e9, st.state_stamp(complete, ns)))
 
+    def test_invalid_byte_keeps_an_idle_session_alive_and_prevents_cleanup_until_repaired(self):
+        from unittest import mock
+        path = self.root / st.STATE_FILE
+        idle = [{"id": "abc12345", "status": "idle"}]
+        header = b"stage: D\nstatus: done\n\n## Notes\n"
+        path.write_bytes(header)
+        status = fleet.run_status(self.run, idle, str(self.root))
+        self.assertEqual(status.handoff, "done")
+        path.write_bytes(header + b"\xff\nmore notes")
+        with (mock.patch.object(fleet.time, "sleep"),
+              mock.patch.object(fleet.subprocess, "run", side_effect=AssertionError("unexpected stop"))):
+            self.assertTrue(fleet.run_status(self.run, idle, str(self.root)).alive)
+            self.assertIn("unreadable", fleet.stop_finished_session("s", self.run, status, str(self.root))[0])
+        path.write_bytes(header + b"repaired")
+        self.assertEqual(fleet.run_status(self.run, idle, str(self.root)).handoff, "done")
+
     def test_findings_count_only_from_the_review_of_this_head(self):
         old, new = str(self.root / "s-B-1"), str(self.root / "s-B-2")
         Path(st.run_findings(old)).write_text("### a.py:1 - bug\n", encoding="utf-8")
@@ -1437,7 +1453,13 @@ class DispatchOneTest(unittest.TestCase):
             (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
                                                    "holds: none\n", encoding="utf-8")
             torn = mock.Mock(side_effect=[fleet.state_snapshot(tmp), RuntimeError("kept changing")])
+
+            def cut_during_advance(text, values):
+                (Path(tmp) / st.STATE_FILE).write_bytes(text.encode("utf-8") + b"\n## Notes\n\xe2")
+                return text
+
             for patch in (mock.patch.object(fleet.st, "set_state", lambda text, values: text.replace("done", "blocked")),
+                          mock.patch.object(fleet.st, "set_state", cut_during_advance),
                           mock.patch.object(fleet, "state_snapshot", torn),
                           mock.patch.object(Path, "read_text", mock.Mock(side_effect=FileNotFoundError("gone"))),
                           mock.patch.object(Path, "read_text", mock.Mock(side_effect=UnicodeDecodeError("utf-8", b"\xe2", 0, 1, "cut")))):
@@ -1502,17 +1524,14 @@ class DispatchOneTest(unittest.TestCase):
                     def prepare(meters):
                         if edit == "late":
                             path.write_text(state.replace("status: done", "status: blocked"), encoding="utf-8")
-                        return {}
-
-                    def final_stamp(worktree):
                         if edit == "torn":
-                            raise RuntimeError("changing during launch preparation")
-                        return fleet.state_snapshot(worktree)[2]
+                            path.write_bytes(state.encode("utf-8") + b"\n## Notes\n\xe2")
+                        return {}
 
                     pr = {"number": 7, "threads": 1, "checks": [], "mergeable": "MERGEABLE"}
                     with (mock.patch.object(fleet, "launch_stage", launch),
                           mock.patch.object(fleet, "weekly_snapshot", prepare),
-                          mock.patch.object(fleet, "state_stamp", final_stamp),
+                          mock.patch.object(fleet.time, "sleep"),
                           mock.patch.object(fleet, "newest_coderabbit_review", lambda repo, n: "t1"),
                           mock.patch.object(fleet, "newest_open_reply", lambda *a: None),
                           mock.patch.object(fleet, "stage_exes", lambda: {"claude": "claude", "codex": "codex"}),
@@ -1546,7 +1565,7 @@ class DispatchOneTest(unittest.TestCase):
             ledger = {"stages": {"x": [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"}]}}
             tree = mock.Mock(branch="feature/x", path=tmp)
             args = mock.Mock(slug="x", stage="D", dry_run=False, event="retry")
-            with (mock.patch.object(fleet.time, "sleep"),
+            with (mock.patch.object(fleet.time, "sleep") as retry,
                   mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
                   mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
                   mock.patch.object(fleet, "sessions", return_value=[]),
@@ -1556,7 +1575,10 @@ class DispatchOneTest(unittest.TestCase):
                 decision, weight = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
                                                        ledger, [], {}, EXES, True, None, 0.0, [], {"prs": {}})
                 self.assertEqual((decision.action, weight), ("wait", 0.0))
-                self.assertIn("UTF-8", decision.text)
+                self.assertEqual(retry.call_count, 5)
+                self.assertTrue(decision.text.startswith("deferred:"))
+                self.assertIn(str(path), decision.text)
+                self.assertIn(f"UTF-8 at byte {path.stat().st_size - 2}", decision.text)
                 self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
                 self.assertIn("refused:", err.getvalue())
                 self.assertIn("UTF-8", err.getvalue())
