@@ -336,12 +336,30 @@ namespace Kestrel.UI
                 m_BuildMode?.IsToolActive == true || BuildToolWasActiveAtTickStart())
                 return;
 
+            KeyCode key;
             if (Input.IsKeyJustPressed(KeyCode.Home))
-                ApplyOperatorKey(SelectedLift(), KeyCode.Home);
+                key = KeyCode.Home;
             else if (Input.IsKeyJustPressed(KeyCode.PageDown))
-                ApplyOperatorKey(SelectedLift(), KeyCode.PageDown);
+                key = KeyCode.PageDown;
             else if (Input.IsKeyJustPressed(KeyCode.PageUp))
-                ApplyOperatorKey(SelectedLift(), KeyCode.PageUp);
+                key = KeyCode.PageUp;
+            else
+                return;
+
+            if (m_BuildMode == null || !ToolShortcutPressed())
+                ApplyOperatorKey(SelectedLift(), key);
+        }
+
+        // The HUD can run before StrategyBuildMode.UpdateToolAndHistory has
+        // activated the tool. Give its shortcuts priority in either order.
+        private static bool ToolShortcutPressed()
+        {
+            if (Input.IsKeyJustPressed(KeyCode.T) || Input.IsKeyJustPressed(KeyCode.L))
+                return true;
+            for (int i = 0; i < BuildToolCatalog.ToolKeys; ++i)
+                if (Input.IsKeyJustPressed((KeyCode)((int)KeyCode.D1 + i)))
+                    return true;
+            return false;
         }
 
         internal static bool ApplyOperatorKey(ILiftView lift, KeyCode key)
