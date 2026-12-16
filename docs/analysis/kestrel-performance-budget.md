@@ -106,7 +106,7 @@ screenshots after excluding nine stale ones. Close views show stippled conifers
 and skiers intersecting the hut. The packaged launcher ran its C# startup script
 and displayed all three credits on both APIs. The timed package tour is still owed.
 
-**Two Vulkan device losses remain open.** The first Deferred 67% zoom and native
+**[Two Vulkan device losses](https://github.com/drsnuggles8/OloEngineBase/issues/2057) remain open.** The first Deferred 67% zoom and native
 valley launches failed during overlapping captures. Both reported an invalid write
 at address zero and graphics checkpoints at GTAO. Both requests passed in isolation.
 An instrumented build at `591545adfc` with Nsight Aftermath armed completed eight isolated
