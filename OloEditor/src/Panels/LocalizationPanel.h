@@ -28,11 +28,9 @@ namespace OloEngine
 
         void OnImGuiRender(bool* p_open = nullptr);
 
-        // Optional: an explicit directory to scan via
-        // LocalizationManager::Initialize. Leaving this empty (the default)
-        // keeps whatever the engine already loaded; calling SetDirectory()
-        // with a path triggers a one-time scan on the next render.
-        void SetDirectory(const std::filesystem::path& dir);
+        // Load before opening the scene. Play and scripts use these tables
+        // even when the translation panel has never been displayed.
+        void LoadProjectLocales(const std::filesystem::path& dir);
 
       private:
         void RenderToolbar();
@@ -41,9 +39,6 @@ namespace OloEngine
         void RenderReportsSection();
         void RefreshKeyList();
         void RefreshLintCache();
-
-        std::filesystem::path m_PendingScanDir;
-        bool m_NeedsScan = false;
 
         // Source locale used as the reference for missing-translation
         // detection. Empty means "the alphabetically first loaded locale".

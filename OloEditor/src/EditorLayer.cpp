@@ -3616,43 +3616,8 @@ namespace OloEngine
             m_SaveGamePanel.OnImGuiRender(&m_ShowSaveGamePanel);
         }
 
-        // Localization Panel — lazy-init the locale set on first open, and
-        // re-init whenever the active project changes (so opening a second
-        // project picks up its own assets/localization/ tree rather than
-        // sticking with the first project's locales). The gate is the
-        // identity of Project::GetActive(); a process-lifetime `static bool`
-        // would silently break the second-project case.
         if (m_ShowLocalizationPanel)
-        {
-            static const Project* s_LastLocalizationProject = reinterpret_cast<const Project*>(0x1);
-            if (const Project* activeProject = Project::GetActive().Raw(); activeProject != s_LastLocalizationProject)
-            {
-                // Resolve the project's asset root + "localization" subdir
-                // into an absolute path. The hard-coded "assets/localization"
-                // only worked when the editor was launched from a CWD that
-                // happened to sit one level above the project's assets/
-                // directory — opening a project at a different path silently
-                // failed to find any locale files.
-                const std::filesystem::path localizationDir = activeProject
-                                                                  ? Project::GetAssetFileSystemPath("localization")
-                                                                  : std::filesystem::path{ "assets/localization" };
-                m_LocalizationPanel.SetDirectory(localizationDir);
-                s_LastLocalizationProject = activeProject;
-
-                // Restore the previously-selected locale or, on first launch,
-                // negotiate against the OS preference list. Persistence file
-                // lives under userprefs/ — separate from save games so it
-                // survives Save → New Game.
-                const std::filesystem::path prefsPath = "userprefs/locale.yaml";
-                if (!LocalizationManager::LoadActiveLocaleFromFile(prefsPath))
-                {
-                    const std::string negotiated = LocalizationManager::NegotiateLocale();
-                    if (!negotiated.empty())
-                        (void)LocalizationManager::SetCurrentLocale(negotiated);
-                }
-            }
             m_LocalizationPanel.OnImGuiRender(&m_ShowLocalizationPanel);
-        }
 
         // NavMesh Panel
         if (m_ShowNavMeshPanel)
@@ -4641,6 +4606,7 @@ namespace OloEngine
         }
 
         Project::New();
+        m_LocalizationPanel.LoadProjectLocales(Project::GetAssetFileSystemPath("localization"));
         ScriptEngine::SetProjectAssembly({});
         ResetEditorScene();
         m_DialogueEditorPanel.NewDialogue();
@@ -4695,6 +4661,7 @@ namespace OloEngine
         {
             OLO_CORE_INFO("[Editor] Opened project '{}' at '{}'", project->GetConfig().Name, path.string());
             ScriptEngine::SetProjectAssembly(project->GetConfig().ScriptModulePath);
+            m_LocalizationPanel.LoadProjectLocales(Project::GetAssetFileSystemPath("localization"));
             auto editorAssetManager = Ref<EditorAssetManager>::Create();
             editorAssetManager->Initialize();
             Project::SetAssetManager(editorAssetManager);
