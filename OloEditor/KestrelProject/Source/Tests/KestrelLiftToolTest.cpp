@@ -353,6 +353,65 @@ namespace Kestrel::Tests
         EXPECT_LT(glm::distance(instances[0].Transform[3], current.Transform[3] + glm::vec4(shift, 0)), 1e-5f);
     }
 
+    TEST_F(KestrelLiftTool, DoubleChairBoardsAtTheLowerStationOnAnExactPass)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 220 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, start, false);
+        const auto bottom = frame.Lines.at(built.Record).Grips[0][3];
+
+        // 125 * 8182 ms = 17 ticks and exactly 2.75 seconds. The selected
+        // grip can round to the last fraction of the lower turn instead of zero.
+        constexpr u64 tick = start + 17 * 60;
+        AdvanceTo(scene, tick, 0);
+        constexpr u64 rider = Lifts::kGuestRiderBit | 11;
+        ASSERT_TRUE(Lifts::Join(scene, built.Segment, rider, Lifts::Skill::Expert));
+        LiftVisuals::Present(scene, frame, tick + 2.74, false);
+        EXPECT_FALSE(frame.Riders.contains(rider));
+        LiftVisuals::Present(scene, frame, tick + 2.75, false);
+        ASSERT_TRUE(frame.Riders.contains(rider));
+        const auto grip = frame.Riders.at(rider).Grip;
+        ASSERT_GE(grip, 0);
+        const auto& line = frame.Lines.at(built.Record);
+        EXPECT_EQ(line.Occupied, 1u);
+        EXPECT_LT(glm::distance(line.Grips[grip][3], bottom), 1e-4f);
+        LiftVisuals::Present(scene, frame, tick + 2.76, false);
+        EXPECT_EQ(frame.Riders.at(rider).Grip, grip);
+    }
+
+    TEST_F(KestrelLiftTool, DoubleChairStartsTestingBetweenTicksWithoutSkippingGrips)
+    {
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 220 } }));
+        ASSERT_NE(built.Record, 0u);
+        LiftVisuals::World frame;
+        const auto sample = [&](f64 time) -> const LiftVisuals::Line&
+        {
+            LiftVisuals::Present(scene, frame, time, false);
+            return frame.Lines.at(built.Record);
+        };
+        ASSERT_EQ(sample(10.0).Status.State, Lifts::LiftState::Stopped);
+        const auto stopped = sample(10.0).Travel;
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        ASSERT_EQ(sample(10.1).Status.State, Lifts::LiftState::TestRun);
+        EXPECT_NEAR(sample(10.1).Travel - stopped, 0.22, 1e-6);
+        const auto before = sample(59.9).Travel;
+        AdvanceTo(scene, 60);
+        ASSERT_EQ(sample(60.0).Status.State, Lifts::LiftState::TestRun);
+        EXPECT_NEAR(sample(60.0).Travel - before, 0.22, 1e-6);
+        EXPECT_NEAR(sample(60.0).Travel - stopped, 50.0 * 2.2, 1e-6);
+    }
+
     TEST_F(KestrelLiftTool, DoubleChairRidersShareTheDriveThroughPauseHoldRestoreAndRestart)
     {
         auto& scene = *m_Scene;

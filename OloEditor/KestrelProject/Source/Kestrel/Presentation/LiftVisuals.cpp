@@ -305,18 +305,23 @@ namespace Kestrel::LiftVisuals
             // Freeze the same clock for the drive and its passengers. Resume
             // from that instant until a new tick supplies the actual phase.
             const f64 previousTime = line.RiderTime;
-            if (reset || line.RiderTime < now)
+            if (reset || testing || line.RiderTime < now)
                 line.RiderTime = stopped ? now : displayed;
             else if (!stopped)
                 line.RiderTime += displayed - line.Displayed;
-            const f64 elapsed = std::max(line.RiderTime - now, 0.0);
-            const f64 phase = testing ? std::max(0.0, displayed - testStart) : (lift ? lift->CarrierPhaseMs * 0.001 : 0.0) + elapsed;
-            if (reset)
-                line.Travel = phase * speed;
-            else if (!stopped)
+            if (testing)
             {
+                // Empty test runs have no dispatch phase. A test commanded
+                // between ticks must not replay the stopped part of the tick.
+                const f64 from = reset ? testStart : std::max(testStart, line.Displayed);
+                line.Travel += std::max(0.0, displayed - from) * speed;
+            }
+            else if (reset || !stopped)
+            {
+                const f64 elapsed = std::max(line.RiderTime - now, 0.0);
+                const f64 phase = (lift ? lift->CarrierPhaseMs * 0.001 : 0.0) + elapsed;
                 const f64 expected = line.Travel + (line.RiderTime - previousTime) * speed;
-                line.Travel = expected + std::remainder(phase * speed - expected, pitch);
+                line.Travel = reset ? phase * speed : expected + std::remainder(phase * speed - expected, pitch);
             }
             if (stopped)
                 line.Started = -1.0;
@@ -361,7 +366,11 @@ namespace Kestrel::LiftVisuals
             RiderPose pose;
             pose.Lift = line.Lift;
             const f32 across = line.Tow ? 0.29f : (line.Machine.CarrierCapacity > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f);
-            if (age >= unload || line.Arcs[id] > line.Rope.Outgoing())
+            // Compare distance from this dispatch before wrapping to the
+            // carrier ID. Just below zero is the bottom of the lift, even
+            // though the wrapped arc is nearly a full circuit.
+            const f64 distance = line.Travel + static_cast<f64>(cycles) * pitch;
+            if (age >= unload || distance > line.Rope.Outgoing())
             {
                 // Several carriers can clear the platform in one tick. Keep
                 // their occupants gliding apart while they await handoff,

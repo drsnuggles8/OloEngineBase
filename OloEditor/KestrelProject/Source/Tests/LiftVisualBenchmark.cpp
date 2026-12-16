@@ -33,6 +33,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Task/Scheduler.h"
 
+#include <glad/gl.h>
 #include <GLFW/glfw3.h>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -346,6 +347,76 @@ namespace Kestrel::Tests
             }
         };
 
+        // GL submits immediately. Keep the queue busy *before* the first
+        // timestamp, then prove the entire frame reached the GL server before
+        // that timestamp retired (ARB_timer_query, section 5.4). A late CPU
+        // submission invalidates both arms. Vulkan records both timestamps
+        // in the frame command buffer, so it needs no artificial queue.
+        struct FrameTimer
+        {
+            FrameTimer() = default;
+            FrameTimer(const FrameTimer&) = delete;
+            FrameTimer& operator=(const FrameTimer&) = delete;
+
+            std::array<RHI::ResourceHandle, 2> Stamps{};
+            std::array<RHI::ResourceHandle, 2> Scratch{};
+            static constexpr u64 kBytes = 32 * 1024 * 1024;
+            u32 Copies = 0;
+
+            void Init(bool openGL)
+            {
+                RenderCommand::CreateQueries(RHI::QueryType::Timestamp, Stamps);
+                if (!openGL)
+                    return;
+                for (auto& buffer : Scratch)
+                {
+                    buffer = RenderCommand::CreateBufferHandle();
+                    ASSERT_TRUE(buffer.IsValid());
+                    RenderCommand::AllocateBufferStorage(buffer, kBytes, RHI::MemoryResidency::DeviceLocal);
+                    RenderCommand::ClearBufferUInt(buffer, 0);
+                }
+                Copies = 16;
+            }
+
+            ~FrameTimer()
+            {
+                for (const auto buffer : Scratch)
+                    if (buffer.IsValid())
+                        RenderCommand::DeleteBuffer(buffer);
+                RenderCommand::DeleteQueries(Stamps);
+            }
+
+            void Prime() const
+            {
+                for (u32 i = 0; i < Copies; ++i)
+                    RenderCommand::CopyBufferSubData(Scratch[i % 2], Scratch[1 - i % 2], 0, 0, kBytes);
+            }
+
+            struct Result
+            {
+                f64 Milliseconds = 0;
+                u64 LeadNs = 0;
+            };
+
+            static Result Interval(u64 begin, u64 end, u64 submitted, bool openGL)
+            {
+                if (end <= begin || (openGL && (submitted == 0 || submitted >= begin)))
+                    return {};
+                return { static_cast<f64>(end - begin) * 1e-6, openGL ? begin - submitted : 0 };
+            }
+        };
+
+        TEST(LiftVisualBenchmark, RejectsFramesStillSubmittingWhenTheGLTimerStarted)
+        {
+            EXPECT_LE(FrameTimer::Interval(100, 500, 300, true).Milliseconds, 0.0);
+            EXPECT_LE(FrameTimer::Interval(100, 500, 100, true).Milliseconds, 0.0);
+            EXPECT_LE(FrameTimer::Interval(100, 500, 0, true).Milliseconds, 0.0);
+            const auto queued = FrameTimer::Interval(100, 500, 80, true);
+            EXPECT_EQ(queued.LeadNs, 20u);
+            EXPECT_NEAR(queued.Milliseconds, 0.0004, 1e-10);
+            EXPECT_NEAR(FrameTimer::Interval(100, 500, 0, false).Milliseconds, queued.Milliseconds, 1e-10);
+        }
+
         struct LiftRun
         {
             LiftRun(Device& gpu, Scene& view)
@@ -557,66 +628,88 @@ namespace Kestrel::Tests
                 }
             }
 
-            // Bracket the entire submission, including uploads which precede
-            // the render graph. Both backends return nanoseconds. Wait only
-            // outside the measured interval, never attribute a lagged sample
-            // to a different arm, and fail rather than record missing as zero.
+            void TimeDraw(const FrameTimer& timer, FrameTimer::Result& result)
+            {
+                bool valid = false;
+                GLint64 submitted = 0;
+                GPU.Frame([&]()
+                          {
+                    timer.Prime();
+                    const bool start = RenderCommand::WriteTimestamp(timer.Stamps[0]);
+                    Draw();
+                    valid = RenderCommand::WriteTimestamp(timer.Stamps[1]) && start;
+                    if (timer.Copies > 0)
+                    {
+                        glFlush();
+                        glGetInteger64v(GL_TIMESTAMP, &submitted);
+                    } });
+                ASSERT_TRUE(valid);
+                RenderCommand::WaitForDeviceIdle();
+                u64 begin = 0;
+                u64 end = 0;
+                ASSERT_TRUE(RenderCommand::TryGetQueryResultU64(timer.Stamps[0], begin));
+                ASSERT_TRUE(RenderCommand::TryGetQueryResultU64(timer.Stamps[1], end));
+                ASSERT_GT(end, begin);
+                if (timer.Copies > 0)
+                {
+                    ASSERT_GT(submitted, 0);
+                }
+                result = FrameTimer::Interval(begin, end, static_cast<u64>(submitted), timer.Copies > 0);
+            }
+
+            void TimePair(FrameTimer& timer, DrawToggle& toggle, bool capture, std::array<FrameTimer::Result, 2>& times)
+            {
+                for (;;)
+                {
+                    for (u32 arm = 0; arm < 2; ++arm)
+                    {
+                        const bool show = arm == 0;
+                        if (!show)
+                            toggle.Flip();
+                        ASSERT_NO_FATAL_FAILURE(TimeDraw(timer, times[arm]));
+                        if (capture)
+                            ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((show ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
+                        if (!show)
+                            toggle.Flip();
+                    }
+                    if (times[0].Milliseconds > 0.0 && times[1].Milliseconds > 0.0)
+                        return;
+                    std::cout << "[LiftBenchmark] " << Name << " late GL submission, retry pair with more work queued, copies=" << timer.Copies << '\n';
+                    ASSERT_GT(timer.Copies, 0u);
+                    ASSERT_LT(timer.Copies, 512u) << "Cannot isolate GPU time from CPU submission";
+                    timer.Copies *= 2;
+                }
+            }
+
+            // Bracket all draws and uploads, including work before the graph.
+            // A retry reuses both current and previous carrier transforms.
             void Measure(u32 warmup, u32 pairs)
             {
                 DrawToggle toggle;
                 ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World));
                 const auto digest = StateDigest::Compute(View);
-                struct Timestamps
-                {
-                    std::array<RHI::ResourceHandle, 2> Handles{};
-                    ~Timestamps()
-                    {
-                        RenderCommand::DeleteQueries(Handles);
-                    }
-                } stamps;
-                RenderCommand::CreateQueries(RHI::QueryType::Timestamp, stamps.Handles);
+                FrameTimer timer;
+                ASSERT_NO_FATAL_FAILURE(timer.Init(GPU.Window != nullptr));
                 std::ofstream out(Directory / ("Lift_" + Name + ".csv"));
                 ASSERT_TRUE(out);
-                out << "pair,on_ms,off_ms,delta_ms\n";
+                out << "pair,on_ms,off_ms,delta_ms,gl_copies,on_lead_ns,off_lead_ns\n";
                 std::vector<f64> on, off, delta;
                 for (u32 i = 0; i < warmup + pairs; ++i)
                 {
                     // Same machine instant in the on and off arms. All
                     // simulation state remains frozen throughout the test.
                     const f64 elapsed = static_cast<f64>(i) / 60.0;
-                    std::array<f64, 2> ms{};
-                    for (u32 arm = 0; arm < 2; ++arm)
-                    {
-                        const bool show = arm == 0;
-                        if (!show)
-                            toggle.Flip();
-                        bool valid = false;
-                        GPU.Frame([&]()
-                                  {
-                            const bool start = RenderCommand::WriteTimestamp(stamps.Handles[0]);
-                            if (show)
-                                LiftVisuals::Present(View, World, kStart + elapsed, true);
-                            Draw();
-                            valid = RenderCommand::WriteTimestamp(stamps.Handles[1]) && start; });
-                        ASSERT_TRUE(valid);
-                        RenderCommand::WaitForDeviceIdle();
-                        u64 begin = 0;
-                        u64 end = 0;
-                        ASSERT_TRUE(RenderCommand::TryGetQueryResultU64(stamps.Handles[0], begin));
-                        ASSERT_TRUE(RenderCommand::TryGetQueryResultU64(stamps.Handles[1], end));
-                        ASSERT_GT(end, begin);
-                        ms[arm] = static_cast<f64>(end - begin) * 1e-6;
-                        if (i + 1 == warmup)
-                            ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((show ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
-                        if (!show)
-                            toggle.Flip();
-                    }
+                    LiftVisuals::Present(View, World, kStart + elapsed, true);
+                    std::array<FrameTimer::Result, 2> times{};
+                    ASSERT_NO_FATAL_FAILURE(TimePair(timer, toggle, i + 1 == warmup, times));
                     if (i < warmup)
                         continue;
-                    on.push_back(ms[0]);
-                    off.push_back(ms[1]);
-                    delta.push_back(ms[0] - ms[1]);
-                    out << i - warmup << ',' << ms[0] << ',' << ms[1] << ',' << delta.back() << '\n';
+                    const auto& [visible, hidden] = times;
+                    on.push_back(visible.Milliseconds);
+                    off.push_back(hidden.Milliseconds);
+                    delta.push_back(on.back() - off.back());
+                    out << i - warmup << ',' << on.back() << ',' << off.back() << ',' << delta.back() << ','
+                        << timer.Copies << ',' << visible.LeadNs << ',' << hidden.LeadNs << '\n';
                 }
                 out.flush();
                 ASSERT_TRUE(out);
