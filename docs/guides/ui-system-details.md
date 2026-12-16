@@ -34,15 +34,23 @@ public class Counter : OloEngine.Entity
 }
 ```
 
+Attach this Lua script to the text widget. `OnCreate` receives the widget's entity ID.
+
 ```lua
-local data = entity:GetComponent("UIDataComponent")
-data.source = "Traffic"
-data.columns = "Waiting"
-data.formatKey = "traffic.count"
--- To read the same entity's C# auto-property instead
-data.source = ""
-data.property = "Count"
+local script = {}
+
+function script.OnCreate(id)
+    local data = entity_utils.get_component(id, "UIDataComponent")
+    data.source = "Traffic"
+    data.columns = "Waiting"
+    data.formatKey = "traffic.count"
+end
+
+return script
 ```
+
+To read the same entity's C# auto-property instead, replace the `source` and `columns`
+assignments with `data.source, data.property = "", "Count"`.
 
 Place `traffic.count: "Waiting {value}"` under `strings` in
 `Assets/localization/en.ololocale`. A format key uses the active string table and
@@ -78,17 +86,25 @@ table.Style = "Route";
 ```
 
 ```lua
-local tableData = entity:GetComponent("UIDataComponent")
-tableData.source, tableData.columns = "Traffic", "Route,Waiting"
-tableData.keyColumn, tableData.sortColumn = "Route", 1
-tableData.descending, tableData.rowHeight = true, 26
-tableData.theme, tableData.style = 192947, "Route"
-tableData.tooltip = "Route {key}"
+local script = {}
+
+function script.OnCreate(id)
+    local tableData = entity_utils.get_component(id, "UIDataComponent")
+    tableData.source, tableData.columns = "Traffic", "Route,Waiting"
+    tableData.keyColumn, tableData.sortColumn = "Route", 1
+    tableData.descending, tableData.rowHeight = true, 26
+    tableData.theme, tableData.style = 192947, "Route"
+    tableData.tooltip = "Route {key}"
+end
+
+return script
 ```
 
-On a separate rect without a scroll view, set `Source = "History"`, `Columns = "Flow"`
-and `ChartType = 1` in C# or `data.source, data.columns, data.chartType = "History", "Flow", 2`
-in Lua. Mode 1 draws lines in publication order. Mode 2 draws bars from zero.
+For a chart, add UI Data to a separate rect without a scroll view. In C# set
+`Source = "History"`, `Columns = "Flow"` and `ChartType = 1`. In Lua use the text widget's
+`OnCreate` above and replace all three assignments after the lookup with
+`data.source, data.columns, data.chartType = "History", "Flow", 2`.
+Mode 1 draws lines in publication order. Mode 2 draws bars from zero.
 Non-finite samples leave gaps. An empty view draws no history.
 
 ## Theme and tooltip
