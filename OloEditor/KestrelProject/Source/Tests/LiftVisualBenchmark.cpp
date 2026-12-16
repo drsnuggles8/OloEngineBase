@@ -386,10 +386,23 @@ namespace Kestrel::Tests
                 RenderCommand::DeleteQueries(Stamps);
             }
 
-            void Prime() const
+            bool Begin() const
             {
                 for (u32 i = 0; i < Copies; ++i)
                     RenderCommand::CopyBufferSubData(Scratch[i % 2], Scratch[1 - i % 2], 0, 0, kBytes);
+                const bool stamped = RenderCommand::WriteTimestamp(Stamps[0]);
+                if (!stamped || Copies == 0)
+                    return stamped;
+
+                // A timestamp observes prior work but does not stop independent
+                // draws overlapping the copies. Order both arms behind the
+                // start query on the server, leaving the client free to submit.
+                const GLsync ready = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                if (!ready)
+                    return false;
+                glWaitSync(ready, 0, GL_TIMEOUT_IGNORED);
+                glDeleteSync(ready);
+                return true;
             }
 
             struct Result
@@ -634,8 +647,7 @@ namespace Kestrel::Tests
                 GLint64 submitted = 0;
                 GPU.Frame([&]()
                           {
-                    timer.Prime();
-                    const bool start = RenderCommand::WriteTimestamp(timer.Stamps[0]);
+                    const bool start = timer.Begin();
                     Draw();
                     valid = RenderCommand::WriteTimestamp(timer.Stamps[1]) && start;
                     if (timer.Copies > 0)
