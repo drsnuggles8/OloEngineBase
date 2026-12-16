@@ -213,6 +213,27 @@ namespace OloEngine::Tests
             ASSERT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4u);
         }
 
+        static EditorCamera ConfigureCamera(RenderingPath path, const View& view, Cell cell)
+        {
+            auto& settings = Renderer3D::GetRendererSettings();
+            settings.Path = path;
+            settings.ShowGrid = false;
+            settings.Deferred.MSAASampleCount = cell.Samples;
+            auto& post = Renderer3D::GetPostProcessSettings();
+            post.Upscale = cell.Mode;
+            post.Technique = cell.Technique;
+            post.AutoExposureEnabled = false;
+            post.Exposure = 1.0f;
+            post.TAAEnabled = false;
+            post.BloomEnabled = false;
+            Renderer3D::ApplyRendererSettings();
+
+            EditorCamera camera(45.0f, static_cast<f32>(kWidth) / kHeight, 0.05f, 200.0f);
+            camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+            camera.SetPose(view.Eye, 0.0f, view.Pitch);
+            return camera;
+        }
+
         void CheckCell(RenderingPath path, const View& view, Cell cell)
         {
             using namespace TemporalUpscalePolicy;
@@ -231,22 +252,7 @@ namespace OloEngine::Tests
                           << " requested=" << cell.Samples << " max=" << limit << '\n';
                 return;
             }
-            auto& settings = Renderer3D::GetRendererSettings();
-            settings.Path = path;
-            settings.ShowGrid = false;
-            settings.Deferred.MSAASampleCount = cell.Samples;
-            auto& post = Renderer3D::GetPostProcessSettings();
-            post.Upscale = cell.Mode;
-            post.Technique = cell.Technique;
-            post.AutoExposureEnabled = false;
-            post.Exposure = 1.0f;
-            post.TAAEnabled = false;
-            post.BloomEnabled = false;
-            Renderer3D::ApplyRendererSettings();
-
-            EditorCamera camera(45.0f, static_cast<f32>(kWidth) / kHeight, 0.05f, 200.0f);
-            camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
-            camera.SetPose(view.Eye, 0.0f, view.Pitch);
+            const auto camera = ConfigureCamera(path, view, cell);
             const std::string name = TestRenderBackend::EvidenceName("Lift") + label;
             Frame off, start, moved, held;
             u32 samples = 0;
@@ -359,12 +365,35 @@ namespace OloEngine::Tests
                     ASSERT_NO_FATAL_FAILURE(CheckCell(path, kSide, { mode, UpscalerTechnique::Temporal, samples }));
                 }
             }
-            // Put a full draw of in-frustum subpixel cubes ahead of the red
-            // grip. Clamping a single packet would erase the marker entirely.
+            AppendFullDraw(m_Strands);
+            ASSERT_NO_FATAL_FAILURE(CheckCell(path, kOverview, {}));
+        }
+
+        static void AppendFullDraw(TArray<InstanceData>& members)
+        {
+            // A full draw of in-frustum subpixel cubes ahead of the red grip.
             const auto filler = glm::scale(glm::translate(glm::mat4(1), glm::vec3(0, 5, 0)), glm::vec3(0.001f));
             for (u32 i = 0; i < CommandBucketConfig::kMaxDispatchableMeshInstances; ++i)
-                m_Strands.Add(MakeRopeInstance(static_cast<u64>(m_Strands.Num()) + 1, filler, glm::vec4(1)));
-            ASSERT_NO_FATAL_FAILURE(CheckCell(path, kOverview, {}));
+                members.Add(MakeRopeInstance(static_cast<u64>(members.Num()) + 1, filler, glm::vec4(1)));
+        }
+
+        void CheckSingleMemberTail()
+        {
+            auto& batch = m_Owner.GetComponent<InstancedMeshComponent>();
+            auto& members = batch.Instances;
+            AppendFullDraw(members);
+            // Only the first member beyond the dispatch limit is red. Give it
+            // a distinct pose so reusing the first packet's link also fails.
+            constexpr u64 id = CommandBucketConfig::kMaxDispatchableMeshInstances + 1;
+            const auto pose = glm::scale(m_Path.Grip(kTravel), glm::vec3(0.55f));
+            members.Add(MakeRopeInstance(id, pose, glm::vec4(1, 0.01f, 0.01f, 1)));
+            batch.InvalidateMergedCache();
+            const auto camera = ConfigureCamera(RenderingPath::Forward, kSide, {});
+            Frame pixels;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, pixels));
+            Save(pixels, TestRenderBackend::EvidenceName("LiftLinkedTail"));
+            const glm::vec4 clip = camera.GetViewProjection() * pose[3];
+            EXPECT_NEAR(Marker(pixels).x, 0.5 * (1.0 + static_cast<f64>(clip.x) / clip.w) * kWidth, 2.0);
         }
 
       private:
@@ -372,6 +401,12 @@ namespace OloEngine::Tests
         RopePath m_Path;
         TArray<InstanceData> m_Strands;
     };
+
+    TEST_F(LiftVisualEvidence, LinkedDrawRendersSingleMemberTail)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckSingleMemberTail();
+    }
 
     TEST_F(LiftVisualEvidence, Forward)
     {
