@@ -69,6 +69,7 @@ stage: A | B | C | D        the stage that wrote it last
 status: done | working | blocked
 next: B | C | D | done      what the dispatcher starts next (D: on the next event)
 head: <full sha>            the commit this state describes (pushed from C on)
+handoff: <id>               copy from this launch's goal only when handing over
 pr: <number>                from stage C on
 holds: none | gpu pc <kind> | after-pr <N> | <a person's decision>
 provider: claude | codex | agy    the provider stage D runs on (optional; the stage table's D row says what applies without it)
@@ -81,13 +82,17 @@ provider: claude | codex | agy    the provider stage D runs on (optional; the st
 ## Notes for the next stage
 ```
 
-`fleet.py state <slug>` prints and checks the header; `fleet.py state <slug> --set stage=C
-status=done next=D head=HEAD pr=2050` writes it. A stage that cannot finish writes
-`status: blocked` and the reason under *Notes*: the dispatcher never relaunches a blocked or
-unfinished stage, it reports it to the orchestrator. It reports a stage run that ended without
-writing `STATE.md` (the file unchanged since its launch, or naming another stage) the same way, so
-an interrupted D round is not hidden behind its already-handled event; the launch records the file's
-mtime and hash, so the previous round's write in the same second does not pass for this one's. A relaunch is `launch <slug> --stage X`; a D
+`fleet.py state <slug>` prints and checks the header. Each A, C and D launch puts a unique
+`handoff:` ID in its goal and ledger row. Write that ID only in the final update, for example
+`fleet.py state <slug> --set stage=C status=done next=D head=HEAD pr=2050 handoff=<id>`.
+For a blocker, record the reason under *Notes* and write the same run's ID with `status: blocked`.
+Leave the ID unchanged during operator edits and working checkpoints. An idle worker stays live
+until its stage, ID and terminal status match. Older launches without IDs still use the file
+stamp or modification time.
+
+The dispatcher reports a blocked or interrupted stage to the orchestrator. An exited worker
+that left an earlier ID behind counts as interrupted even if an operator updated the provider.
+A relaunch is `launch <slug> --stage X`. A D
 relaunch passes the original `--event`, and an A relaunch is allowed into the worktree its
 interrupted A left dirty: the new A keeps those edits. A hand-launched C is refused until a B run for
 `STATE.md`'s head wrote findings, and is keyed on that head. Stage B writes no `STATE.md`: it cannot write
@@ -154,8 +159,9 @@ Several events at once go to one D session (5c: one push). **While dispatch is a
 must use `fleet.py state <slug> --set status=blocked` or the corresponding `--set` for other
 header changes.** It takes the same `dispatch.lock` as the B-to-C advance and launch. An edit
 that gets the lock second takes effect after the pass and cannot cancel a session already started.
-Pause dispatch for direct file edits. The dispatcher checks the `STATE.md` stamp before writing
-the advance and again after launch preparation. A detected change defers the launch and leaves
+Pause dispatch for direct file edits. The dispatcher prepares the B-to-C header and C's findings
+in temporary files. It checks the `STATE.md` stamp just before replacing each file and checks it
+after preparation for other automatic launches too. A detected change defers the launch and leaves
 the event unhandled. A direct edit after the last check can still be overwritten by the advance
 or arrive too late to prevent the launch.
 

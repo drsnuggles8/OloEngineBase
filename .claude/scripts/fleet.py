@@ -108,10 +108,11 @@ import shutil
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import worktree_status as ws  # noqa: E402  (the shared gate; same directory)
@@ -707,15 +708,21 @@ def load(path: Path, default: dict) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def save(path: Path, data: dict) -> None:
-    """Atomic replace. The temp name is the writer's own: every session's mod writes view.json,
-    and two writers sharing one temp file moved each other's half-written file into place."""
+@contextmanager
+def temporary_sibling(path: Path):
+    """Keep each writer's temporary file on the destination volume for atomic replacement.
+    Two writers sharing one temp file once moved each other's half-written view.json into place."""
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
     try:
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, path)
+        yield tmp
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def save(path: Path, data: dict) -> None:
+    with temporary_sibling(path) as tmp:
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, path)
 
 
 def _try_lock(handle) -> bool:
@@ -2589,8 +2596,8 @@ def run_status(run: dict, live: list[dict], worktree: str | None = None) -> RunS
     """A Claude `--bg` stage is alive while its session is busy or blocked, and also while it is idle
     without having handed over: a session waiting on a background build sits idle
     (next_quiet_ticks), and may have written a `status: working` checkpoint first. It is finished
-    once it is gone, or idle with a STATE.md written since its start that names its stage and a
-    terminal status (done or blocked). Every other stage is a process, alive while its pid runs
+    once it is gone, or idle with its own terminal STATE.md handoff (done or blocked).
+    Every other stage is a process, alive while its pid runs
     with the same start time."""
     if run.get("session_id") and run.get("background"):
         mine = [s for s in live if (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
@@ -2789,7 +2796,8 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
             raise ValueError(f"stage {stage} needs an event for the selected head")
-        goal = st.goal_text(goals, stage, provider, slug, event_text, head)
+        handoff = uuid4().hex if stage != "B" else None
+        goal = st.goal_text(goals, stage, provider, slug, event_text, head, handoff=handoff)
         doc = Path(worktree) / st.LOOP_DOC
         goal = st.loop_doc_for(goal, doc.read_text(encoding="utf-8") if doc.is_file() else None,
                                (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix())
@@ -2801,7 +2809,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     runs_dir = fdir / "runs"
     runs_dir.mkdir(exist_ok=True)
     run_base = str(runs_dir / f"{slug}-{stage}-{st.next_run_index(runs, stage)}")
-    uuid = str(__import__("uuid").uuid4()) if provider == "claude" and stage == "B" else None
+    uuid = str(uuid4()) if provider == "claude" and stage == "B" else None
     cmd = st.launch_command(provider, stage, slug, worktree, model, effort, goal, run_base, exes, uuid)
     shown = [a if a != goal else "'<goal>'" for a in cmd.argv]
     print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")
@@ -2823,29 +2831,38 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     if dry_run:
         print("dry run: nothing started. Goal:\n" + goal)
         return 0
-    if stage == "C":
-        # FINDINGS.md is shared: a later B for another head may have overwritten it. C fixes the
-        # findings of the head its goal names, so they are put back from that B run's own file.
-        if not found:
-            print(f"refused: no stage B review of {(head or 'none')[:12]} wrote findings for C to fix", file=sys.stderr)
-            return 1
-        shutil.copyfile(found, Path(worktree) / st.FINDINGS_FILE)
+    if stage == "C" and not found:
+        print(f"refused: no stage B review of {(head or 'none')[:12]} wrote findings for C to fix", file=sys.stderr)
+        return 1
     Path(run_base + ".goal.txt").write_text(goal, encoding="utf-8")
     run = {"stage": stage, "provider": provider, "model": model, "effort": effort, "events": events,
            "started": now_iso(), "log": run_base, "meter": st.meter_for(provider, model),
            "usage_before": weekly_snapshot(meters), "state_before": stamp}
+    if handoff:
+        run["handoff"] = handoff
     if pinned:
         run["pinned_provider"] = True
     if provider == "claude":
         print(ensure_mcp_approval(base, Path(worktree)))
-    if expect_stamp is not None:
-        try:
-            current = state_stamp(worktree)
-        except (RuntimeError, OSError):
-            current = None
-        if current != expect_stamp:
-            print(f"deferred: STATE.md changed while preparing stage {stage}", file=sys.stderr)
-            return STALE_HANDOFF
+    # C restores its own B review. Recheck after the copy, even on a manual C launch.
+    findings = Path(worktree) / st.FINDINGS_FILE
+    try:
+        with temporary_sibling(findings) if found else nullcontext() as tmp:
+            if found:
+                shutil.copyfile(found, tmp)
+            if expect_stamp is not None or found:
+                try:
+                    current = state_stamp(worktree)
+                except (RuntimeError, OSError):
+                    current = None
+                if current != stamp:
+                    print(f"deferred: STATE.md changed while preparing stage {stage}", file=sys.stderr)
+                    return STALE_HANDOFF if expect_stamp is not None else 1
+            if found:
+                os.replace(tmp, findings)
+    except OSError as err:
+        print(f"refused: cannot publish {findings}: {err}", file=sys.stderr)
+        return 1
     if cmd.background:
         code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree)
         if code:
@@ -3178,12 +3195,16 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
                 # Operator edits use state --set under this same dispatch.lock. Direct edits can
                 # still race the write, so finish preparing the text before the last check.
                 text = st.set_state(path.read_text(encoding="utf-8"), values)
-                if state_stamp(rec["path"]) != stamp:
-                    return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
-                path.write_text(text, encoding="utf-8", newline="\n")
+                with temporary_sibling(path) as tmp:
+                    tmp.write_text(text, encoding="utf-8", newline="\n")
+                    if state_stamp(rec["path"]) != stamp:
+                        return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
+                    os.replace(tmp, path)
                 written, _, stamp = state_snapshot(rec["path"])  # the launch below checks against this write
-            except (RuntimeError, OSError, ValueError):  # mid-write, replaced, or cut inside a UTF-8 character
+            except (RuntimeError, FileNotFoundError, ValueError):  # mid-write, replaced, or cut inside a UTF-8 character
                 written = None
+            except OSError as err:
+                return st.Decision(slug, "wait", "C", text=f"deferred: cannot advance {path}: {err}"), 0.0
             if written != {**state, **values}:
                 return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed during the advance"), 0.0
         state = {**state, **values}
@@ -3398,10 +3419,15 @@ def cmd_state(args, base: str, repo: str) -> int:
                 values = dict(item.partition("=")[::2] for item in args.set)
                 if values.get("provider") and values["provider"] not in st.PROVIDERS:
                     raise RuntimeError(f"provider `{values['provider']}` is not one of {', '.join(st.PROVIDERS)}")
+                if values.get("pr") and st.pr_number(values["pr"]) is None:
+                    raise RuntimeError("pr must be a decimal number (up to 20 digits, optional #)")
                 if values.get("head") == "HEAD":
                     values["head"] = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
-                path.write_text(st.set_state(path.read_text(encoding="utf-8") if path.is_file() else "", values), encoding="utf-8")
-        except RuntimeError as err:
+                text = st.set_state(path.read_text(encoding="utf-8") if path.is_file() else "", values)
+                with temporary_sibling(path) as tmp:
+                    tmp.write_text(text, encoding="utf-8")
+                    os.replace(tmp, path)
+        except (RuntimeError, OSError, UnicodeError) as err:
             print(f"refused: {err}", file=sys.stderr)
             return 1
     state = read_state(tree.path)

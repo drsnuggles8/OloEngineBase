@@ -47,6 +47,15 @@ def pr(**kw):
 
 
 class StateFileTest(unittest.TestCase):
+    def test_bad_pr_cannot_abort_a_snapshot(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            for value in ("²", "#1²", "9" * 5000, "+12", "1_2"):
+                (Path(tmp) / st.STATE_FILE).write_text(STATE.replace("#2050\n", value + "\n"), encoding="utf-8")
+                state, _, _ = fleet.state_snapshot(tmp)
+                self.assertIsNone(state["pr"])
+                self.assertIn("stage C has no `pr:` number", st.state_problems(state))
+
     def test_header_is_parsed_and_prose_is_not(self):
         state = st.parse_state(STATE)
         self.assertEqual(state, {"stage": "C", "status": "done", "next": "D", "pr": 2050,
@@ -87,8 +96,21 @@ class GoalTest(unittest.TestCase):
         self.assertIn("{event}", self.goals["D"])
 
     def test_claude_gets_a_goal_except_the_one_shot_review(self):
-        self.assertTrue(st.goal_text(self.goals, "C", "claude", "s", head="abc123").startswith("/goal Stage C"))
+        self.assertTrue(st.goal_text(self.goals, "C", "claude", "s", head="abc123", handoff="id").startswith("/goal Stage C"))
         self.assertTrue(st.goal_text(self.goals, "B", "claude", "s", head="abc123").startswith("Stage B"))
+
+    def test_only_state_writers_get_a_terminal_handoff_id(self):
+        for provider in st.PROVIDERS:
+            for stage in st.STAGES:
+                args = self.goals, stage, provider, "s", "event", "abc123"
+                if stage == "B":
+                    self.assertNotIn("handoff:", st.goal_text(*args))
+                    continue
+                with self.assertRaisesRegex(ValueError, "handoff"):
+                    st.goal_text(*args)
+                goal = st.goal_text(*args, handoff="unique")
+                self.assertIn(f"`stage: {stage}` and `handoff: unique`", goal)
+                self.assertIn("terminal status", goal)
 
     def test_b_and_c_are_bound_to_the_head_they_are_recorded_for(self):
         # CodeRabbit on #2050: a commit made after STATE.md's head must not change what B reviews or
@@ -97,23 +119,23 @@ class GoalTest(unittest.TestCase):
         self.assertIn("review `git diff origin/master...abc123`", b)
         self.assertIn("`git show abc123:<path>`", b)
         self.assertNotIn("origin/master...HEAD", b)
-        c = st.goal_text(self.goals, "C", "claude", "s", head="abc123")
+        c = st.goal_text(self.goals, "C", "claude", "s", head="abc123", handoff="id")
         self.assertIn("FINDINGS.md reviewed commit abc123: if `git rev-parse HEAD` is another commit", c)
         self.assertIn("`status: blocked`", c)
         for stage in ("B", "C"):
-            self.assertNotIn("{head}", st.goal_text(self.goals, stage, "claude", "s", head="abc123"))
+            self.assertNotIn("{head}", st.goal_text(self.goals, stage, "claude", "s", head="abc123", handoff="id"))
             with self.assertRaises(ValueError):
-                st.goal_text(self.goals, stage, "claude", "s")
+                st.goal_text(self.goals, stage, "claude", "s", handoff="id")
 
     def test_other_providers_get_the_agents_md_preamble_and_the_slug(self):
-        text = st.goal_text(self.goals, "D", "agy", "kestrel-x", "CodeRabbit reviewed")
+        text = st.goal_text(self.goals, "D", "agy", "kestrel-x", "CodeRabbit reviewed", handoff="id")
         self.assertTrue(text.startswith("This session runs in Antigravity"))
         self.assertIn("git push -u origin feature/kestrel-x", text)
         self.assertIn("The event: CodeRabbit reviewed.", text)
         self.assertNotIn("{", text)
 
     def test_an_older_worktree_gets_the_loop_doc_that_goes_with_the_goals(self):
-        goal = st.goal_text(self.goals, "A", "claude", "s")
+        goal = st.goal_text(self.goals, "A", "claude", "s", handoff="id")
         self.assertEqual(st.loop_doc_for(goal, "# loop\n\n## The stages\n", "C:/x/task-loop.md"), goal)
         older = st.loop_doc_for(goal, "# loop\n\n## Phase 0\n", "C:/x/task-loop.md")
         self.assertIn("follow ./HANDOVER.md and C:/x/task-loop.md, stage A", older)
@@ -125,7 +147,7 @@ class GoalTest(unittest.TestCase):
         # previous fix round's own code, so C and D review their fix diff, themselves and by
         # another model, before they push, and record it.
         for stage in ("C", "D"):
-            text = st.goal_text(self.goals, stage, "claude", "s", "x", "abc123")
+            text = st.goal_text(self.goals, stage, "claude", "s", "x", "abc123", handoff="id")
             self.assertIn("reviewed before the push (task-loop 5c", text, stage)
             self.assertIn("another model family", text, stage)
             self.assertIn("if the session committed anything", text, stage)
@@ -144,7 +166,7 @@ class GoalTest(unittest.TestCase):
         event = st.decide("s", {"stage": "A", "status": "done", "next": "B", "head": "0123456789abcdef",
                                 "holds": "gpu pc correctness"}, held=False, live=False, pr=None,
                           newest_review=None, gpu_grant=grant, handled=set()).text
-        text = st.goal_text(self.goals, "D", "claude", "s", event)
+        text = st.goal_text(self.goals, "D", "claude", "s", event, handoff="id")
         self.assertIn("`next: B`", text)
         self.assertIn("do not push", text)
         self.assertIn("unless the event says not to push", text)
@@ -153,7 +175,7 @@ class GoalTest(unittest.TestCase):
 
     def test_stage_d_without_an_event_is_refused(self):
         with self.assertRaises(ValueError):
-            st.goal_text(self.goals, "D", "claude", "s")
+            st.goal_text(self.goals, "D", "claude", "s", handoff="id")
 
 
 class ProviderTest(unittest.TestCase):
@@ -814,6 +836,28 @@ class RunLifecycleTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_provider_edit_cannot_complete_an_idle_or_interrupted_round(self):
+        import io
+        from unittest import mock
+        idle = [{"id": self.run["session_id"], "status": "idle"}]
+        path = self.root / st.STATE_FILE
+        path.write_text(st.set_state(STATE, {"stage": "D", "handoff": "previous"}), encoding="utf-8")
+        run = {**self.run, "handoff": "current", "state_before": fleet.state_stamp(str(self.root))}
+        with (mock.patch.object(fleet, "worktree_for", return_value=mock.Mock(path=str(self.root))),
+              mock.patch.object(fleet, "fleet_dir", return_value=self.root),
+              mock.patch("sys.stdout", io.StringIO())):
+            self.assertEqual(fleet.cmd_state(mock.Mock(slug="x", set=["provider=codex"]), "base", "o/r"), 0)
+        ledger = {"stages": {"x": [run]}}
+        self.assertEqual(fleet.finalize_runs(ledger, idle, [], {"x": str(self.root)}), ([], []))
+        self.assertNotIn("ended", run)
+        ended = [{**run, "ended": "t"}]
+        self.assertIsNotNone(st.interrupted_run(ended, *fleet.state_snapshot(str(self.root))))
+        for marker, status, complete in (("", "done", False), ("current", "working", False),
+                                         ("current", "blocked", True), ("current", "done", True)):
+            path.write_text(st.set_state(STATE, {"stage": "D", "status": status, "handoff": marker}), encoding="utf-8")
+            self.assertEqual(fleet.run_alive(run, idle, str(self.root)), not complete)
+            self.assertEqual(st.interrupted_run(ended, *fleet.state_snapshot(str(self.root))) is None, complete)
+
     def test_an_idle_claude_stage_is_alive_until_it_hands_over(self):
         idle = [{"id": "abc12345", "status": "idle", "state": "idle"}]
         state = self.root / st.STATE_FILE
@@ -1330,6 +1374,9 @@ class DispatchOneTest(unittest.TestCase):
                                                         pinned=pinned), 0)
             rows = json.loads((Path(tmp) / "ledger.json").read_text(encoding="utf-8"))["stages"]["x"]
             self.assertEqual([r.get("pinned_provider") for r in rows], [True, None])
+            self.assertNotEqual(rows[0]["handoff"], rows[1]["handoff"])
+            for row in rows:
+                self.assertIn(f"handoff: {row['handoff']}", Path(row["log"] + ".goal.txt").read_text(encoding="utf-8"))
             # Neon on #2050's fix: a torn read at launch is a deferral for dispatch, a refusal by hand.
             with (mock.patch.object(fleet, "stage_exes", lambda: {"codex": "codex"}),
                   mock.patch.object(fleet, "handover_worker", lambda path: None),
@@ -1360,9 +1407,14 @@ class DispatchOneTest(unittest.TestCase):
                 Path(st.run_findings(log)).write_text(text, encoding="utf-8")
                 runs.append({"stage": "B", "provider": "codex", "events": [f"stage:B:{head * 12}"], "ended": "t", "log": log})
             spawned = []
+
+            def start_c(cmd, cwd):
+                spawned.append((Path(cwd) / st.FINDINGS_FILE).read_text(encoding="utf-8"))
+                return 4242
+
             with (mock.patch.object(fleet, "stage_exes", lambda: {"claude": "claude", "codex": "codex"}),
                   mock.patch.object(fleet, "handover_worker", lambda path: None),
-                  mock.patch.object(fleet, "spawn_detached", lambda cmd, cwd: spawned.append(cmd) or 4242),
+                  mock.patch.object(fleet, "spawn_detached", start_c),
                   mock.patch.object(fleet, "process_start", lambda pid: "t"),
                   mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err):
                 # The handoff moved to a after selecting b. Both heads have findings. Refuse before
@@ -1376,12 +1428,38 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertFalse(spawned)
                 self.assertEqual((fdir / "ledger.json").read_text(encoding="utf-8"), ledger)
                 self.assertEqual((wt / st.FINDINGS_FILE).read_text(encoding="utf-8"), "findings of b\n")
+                # The last check must still protect the shared file after preparing C's findings.
+                original = (wt / st.FINDINGS_FILE).read_bytes()
+                stamp = fleet.state_stamp(str(wt))
+                copy = fleet.shutil.copyfile
+
+                def edit_after_copy(src, dst):
+                    copy(src, dst)
+                    (wt / st.STATE_FILE).write_bytes(b"stage: B\nstatus: blocked\n")
+
+                saved = (wt / st.STATE_FILE).read_bytes()
+                with mock.patch.object(fleet.shutil, "copyfile", edit_after_copy):
+                    code = fleet.launch_stage("base", fdir, "x", str(wt), "C", "codex", "gpt-6.3-astra", "high",
+                                              ["stage:C:" + "a" * 12], None, [], False, "a" * 40, expect_stamp=stamp)
+                self.assertEqual(code, fleet.STALE_HANDOFF)
+                self.assertFalse(spawned)
+                self.assertEqual((wt / st.FINDINGS_FILE).read_bytes(), original)
+                self.assertEqual((fdir / "ledger.json").read_text(encoding="utf-8"), ledger)
+                self.assertEqual(set(wt.iterdir()), {wt / st.STATE_FILE, wt / st.FINDINGS_FILE})
+                (wt / st.STATE_FILE).write_bytes(saved)
+                with mock.patch.object(os, "replace", side_effect=PermissionError("busy")):
+                    code = fleet.launch_stage("base", fdir, "x", str(wt), "C", "codex", "gpt-6.3-astra", "high",
+                                              ["stage:C:" + "a" * 12], None, [], False, "a" * 40)
+                self.assertEqual(code, 1)
+                self.assertFalse(spawned)
+                self.assertEqual((wt / st.FINDINGS_FILE).read_bytes(), original)
+                self.assertEqual(set(wt.iterdir()), {wt / st.STATE_FILE, wt / st.FINDINGS_FILE})
                 for ledger_runs, expect in ((runs[1:], 1), (runs, 0)):  # without a's review, then with it
                     (fdir / "ledger.json").write_text(json.dumps({"stages": {"x": ledger_runs}}), encoding="utf-8")
                     code = fleet.launch_stage("base", fdir, "x", str(wt), "C", "codex", "gpt-6.3-astra", "high",
                                               ["stage:C:" + "a" * 12], None, [], dry_run=False, head="a" * 40)
                     self.assertEqual(code, expect, err.getvalue())
-            self.assertEqual(len(spawned), 1)
+            self.assertEqual(spawned, ["findings of a\n"])
             self.assertEqual((wt / st.FINDINGS_FILE).read_text(encoding="utf-8"), "findings of a\n")
 
     def test_a_block_written_after_the_snapshot_stops_the_advance(self):
@@ -1454,12 +1532,16 @@ class DispatchOneTest(unittest.TestCase):
                                                    "holds: none\n", encoding="utf-8")
             torn = mock.Mock(side_effect=[fleet.state_snapshot(tmp), RuntimeError("kept changing")])
 
-            def cut_during_advance(text, values):
-                (Path(tmp) / st.STATE_FILE).write_bytes(text.encode("utf-8") + b"\n## Notes\n\xe2")
-                return text
+            set_state = st.set_state
+            cut = (Path(tmp) / st.STATE_FILE).read_bytes() + b"\n## Notes\n\xe2"
 
+            def cut_during_advance(text, values):
+                (Path(tmp) / st.STATE_FILE).write_bytes(cut)
+                return set_state(text, values)
+
+            cutting = mock.patch.object(fleet.st, "set_state", cut_during_advance)
             for patch in (mock.patch.object(fleet.st, "set_state", lambda text, values: text.replace("done", "blocked")),
-                          mock.patch.object(fleet.st, "set_state", cut_during_advance),
+                          cutting,
                           mock.patch.object(fleet, "state_snapshot", torn),
                           mock.patch.object(Path, "read_text", mock.Mock(side_effect=FileNotFoundError("gone"))),
                           mock.patch.object(Path, "read_text", mock.Mock(side_effect=UnicodeDecodeError("utf-8", b"\xe2", 0, 1, "cut")))):
@@ -1472,6 +1554,34 @@ class DispatchOneTest(unittest.TestCase):
                                               {"stages": {"x": runs}}, [], {}, {"claude": "claude"}, True, None, 0.0,
                                               [], {"prs": {}})
                 self.assertEqual((d.action, d.text), ("wait", "deferred: STATE.md changed during the advance"))
+                if patch is cutting:
+                    self.assertEqual((Path(tmp) / st.STATE_FILE).read_bytes(), cut)
+
+    def test_failed_advance_preserves_b_for_retry(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / st.STATE_FILE
+            before = b"stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n\n## Notes\nkeep me\n"
+            path.write_bytes(before)
+            runs = [{"stage": "B", "provider": "codex", "events": ["stage:B:0123456789ab"], "ended": "t"}]
+
+            def partial_write(target, *args, **kwargs):
+                target.write_bytes(b"stage: B")
+                raise OSError("disk full")
+
+            for failure in (mock.patch.object(Path, "write_text", partial_write),
+                            mock.patch.object(os, "replace", side_effect=PermissionError("busy"))):
+                with (failure, mock.patch.object(fleet, "findings_ready", return_value=True),
+                      mock.patch.object(fleet, "launch_stage") as launch):
+                    d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
+                                              {"stages": {"x": runs}}, [], {}, {"claude": "claude"}, True, None, 0.0,
+                                              [], {"prs": {}})
+                self.assertEqual(d.action, "wait")
+                self.assertIn("cannot advance", d.text)
+                launch.assert_not_called()
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(list(Path(tmp).iterdir()), [path])
 
     def test_the_watcher_starts_d_on_state_md_s_provider(self):
         # The orchestrator on #2050: `watch` started D on claude (A's) although STATE.md said codex.
@@ -1600,7 +1710,7 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
                 self.assertIn("refused: unstable", err.getvalue())
 
-    def test_state_set_rejects_bad_provider_before_writing_and_allows_clearing_it(self):
+    def test_state_set_refuses_invalid_provider_or_pr_and_preserves_state_on_failure(self):
         import io
         import tempfile
         from unittest import mock
@@ -1615,6 +1725,16 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
                 self.assertIn("refused: provider", err.getvalue())
                 self.assertEqual(fleet.state_stamp(tmp), before)
+                for bad in ("²", "9" * 5000):
+                    args.set = ["status=blocked", "pr=" + bad]
+                    self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
+                    self.assertEqual(fleet.state_stamp(tmp), before)
+                args.set = ["stage=D", "status=done", "handoff=new"]
+                with mock.patch.object(os, "replace", side_effect=PermissionError("busy")):
+                    self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 1)
+                self.assertEqual(fleet.state_stamp(tmp), before)
+                self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)
+                self.assertEqual(fleet.read_state(tmp)["handoff"], "new")
                 for provider in (*st.PROVIDERS, ""):
                     args.set = ["provider=" + provider]
                     self.assertEqual(fleet.cmd_state(args, "base", "o/r"), 0)

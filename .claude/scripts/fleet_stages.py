@@ -28,7 +28,7 @@ STAGES = ("A", "B", "C", "D")
 PROVIDERS = ("claude", "codex", "agy")
 STATE_FILE = "STATE.md"
 FINDINGS_FILE = "FINDINGS.md"
-STATE_KEYS = ("stage", "status", "next", "head", "pr", "provider", "holds")
+STATE_KEYS = ("stage", "status", "next", "head", "pr", "provider", "holds", "handoff")
 REQUIRED_KEYS = ("stage", "status", "next", "head")
 STATUSES = ("working", "done", "blocked")
 NEXTS = ("B", "C", "D", "done")
@@ -59,6 +59,12 @@ QUOTA_LIMITS = {"five_hour": 90.0, "weekly": 95.0}
 
 # --- STATE.md ---------------------------------------------------------------------------------
 
+def pr_number(value: str) -> int | None:
+    """Accept an optional # and decimal digits. Bound conversion even with Python's digit limit off."""
+    digits = value.strip().removeprefix("#")
+    return int(digits) if len(digits) <= 20 and digits.isdecimal() else None
+
+
 def parse_state(text: str) -> dict:
     """The `key: value` header of STATE.md: every such line before the first `## ` heading, keys
     from STATE_KEYS only. The sections below it are prose for the next session, never parsed."""
@@ -69,10 +75,8 @@ def parse_state(text: str) -> dict:
         match = re.match(r"^\s*([a-z_]+)\s*:\s*(.*?)\s*$", line)
         if match and match.group(1) in STATE_KEYS:
             out[match.group(1)] = match.group(2)
-    if out.get("pr", "").lstrip("#").isdigit():
-        out["pr"] = int(out["pr"].lstrip("#"))
-    elif "pr" in out:
-        out["pr"] = None
+    if "pr" in out:
+        out["pr"] = pr_number(out["pr"])
     return out
 
 
@@ -159,7 +163,7 @@ NON_CLAUDE_PREAMBLE = (
 
 
 def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event: str | None = None,
-              head: str | None = None) -> str:
+              head: str | None = None, *, handoff: str | None = None) -> str:
     """The prompt a stage session starts with. Claude gets it as a `/goal` (the evaluator keeps the
     session going until the stage's exit condition) except stage B, a one-shot `claude -p`. `head`
     (B and C) is the commit the run is recorded for: B reviews it and C fixes its findings, even if
@@ -171,6 +175,10 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
         if not head:
             raise ValueError(f"a stage {stage} session needs the head it is recorded for")
         body = body.replace("{head}", head)
+    if stage != "B":
+        if not handoff or "{handoff}" not in body:
+            raise ValueError(f"stage {stage} needs a handoff ID in its goal")
+        body = body.replace("{handoff}", handoff)
     if stage == "D":
         if not event:
             raise ValueError("a stage D session needs its event")
@@ -852,12 +860,12 @@ def state_stamp(data: bytes, mtime_ns: int) -> str:
 
 
 def handed_over(run: dict, state: dict | None, state_mtime: float | None, stamp: str | None) -> bool:
-    """STATE.md was written after this run was launched and names the run's stage. A run launched
-    with `state_before` compares stamps, so a write by the previous round in the same second as
-    this launch is not taken for this one's (`started` has whole seconds). An older run without it
-    compares the file's mtime with its start."""
+    """Only this run's terminal marker completes it. For launches before markers, keep the old
+    stamp or mtime check so an upgrade does not strand a worker already running."""
     if not state or state.get("stage") != run.get("stage"):
         return False
+    if "handoff" in run:
+        return bool(run["handoff"]) and state.get("handoff") == run["handoff"] and state.get("status") in ("done", "blocked")
     if "state_before" in run:
         return stamp is not None and stamp != run["state_before"]
     if state_mtime is None or not run.get("started"):
@@ -876,6 +884,9 @@ def interrupted_run(runs: list[dict], state: dict | None, state_mtime: float | N
         return None
     if handed_over(last, state, state_mtime, stamp):
         return None
+    if "handoff" in last:
+        return (f"stage {last['stage']} ended without its terminal STATE.md handoff: read its log, then "
+                "relaunch it (stage D: with the same --event)")
     return (f"stage {last['stage']} ({', '.join(last.get('events') or []) or 'no event'}) ended without writing "
             f"STATE.md: read its log, then relaunch it (stage D: with the same --event) or write its STATE.md by hand "
             f"with `stage: {last['stage']}`")
