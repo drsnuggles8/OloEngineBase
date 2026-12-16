@@ -75,22 +75,22 @@ namespace OloEngine::Tests
             return count;
         }
 
-        // Full-frame centroid of the one red contact marker. Use excess red
-        // as the weight so that reconstructed edges contribute fractionally.
+        // Measure the red silhouette at pixel centres. Weighting by brightness
+        // pulls the centroid towards the lit face of the grip in oblique views.
         glm::dvec2 Marker(const Frame& frame)
         {
             glm::dvec2 sum(0);
-            f64 total = 0.0;
+            u32 count = 0;
             for (sizet i = 0; i < frame.size(); i += 4)
             {
                 const int red = frame[i] - std::max(frame[i + 1], frame[i + 2]);
                 if (red <= 30)
                     continue;
-                sum += static_cast<f64>(red) * glm::dvec2((i / 4) % kWidth, (i / 4) / kWidth);
-                total += red;
+                sum += glm::dvec2((i / 4) % kWidth, (i / 4) / kWidth) + glm::dvec2(0.5);
+                ++count;
             }
-            EXPECT_GT(total, 0.0) << "Missing red grip";
-            return sum / std::max(1.0, total);
+            EXPECT_GT(count, 0u) << "Missing red grip";
+            return sum / static_cast<f64>(std::max(1u, count));
         }
 
         void Save(const Frame& pixels, const std::string& name)
@@ -281,6 +281,7 @@ namespace OloEngine::Tests
             std::cout << "[Lift] " << name << " scene=" << width << "x" << height << " display=" << kWidth << "x" << kHeight
                       << " samples=" << resolution.SceneSampleCount << " technique=" << ToToken(result.Resolved)
                       << " fallback=" << ToToken(result.Fallback) << " coverage_px=" << coverage << " motion_px=" << motion
+                      << " start_x_px=" << a.x << " predicted_x_px=" << projected(kTravel)
                       << " grip_dx_px=" << b.x - a.x << " predicted_dx_px=" << expected << " held_drift_px=" << drift << '\n';
             // Even the overview projects the marker alone to >10 px per
             // side. Allow one coarsest internal texel for jitter/reconstruction
