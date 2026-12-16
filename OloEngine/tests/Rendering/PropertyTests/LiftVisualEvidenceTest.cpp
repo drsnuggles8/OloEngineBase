@@ -384,9 +384,10 @@ namespace OloEngine::Tests
             AppendFullDraw(members);
             // Only the first member beyond the dispatch limit is red. Give it
             // a distinct pose so reusing the first packet's link also fails.
-            constexpr u64 id = CommandBucketConfig::kMaxDispatchableMeshInstances + 1;
+            const u64 id = static_cast<u64>(members.Num()) + 1;
             const auto pose = glm::scale(m_Path.Grip(kTravel), glm::vec3(0.55f));
             members.Add(MakeRopeInstance(id, pose, glm::vec4(1, 0.01f, 0.01f, 1)));
+            ASSERT_EQ(members.Num(), static_cast<i32>(CommandBucketConfig::kMaxDispatchableMeshInstances) + 1);
             batch.InvalidateMergedCache();
             const auto camera = ConfigureCamera(RenderingPath::Forward, kSide, {});
             Frame pixels;
