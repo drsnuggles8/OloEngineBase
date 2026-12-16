@@ -20,7 +20,9 @@ namespace Kestrel.UI
             string detail = HudFormat.LiftDetail(lift);
             m_Balances.Refresh();
             Paid = m_Balances.Balance(1, 1, LedgerAccount.Wages) ?? -1;
-            if (Step == 0 && lift.Staff == 1 && policy.OnDuty == 1 && policy.Hired == 1 &&
+            // Seven detail lines fit between the HUD bar and the build dock.
+            if (Step == 0 && detail.Split('\n').Length <= 7 &&
+                lift.Staff == 1 && policy.OnDuty == 1 && policy.Hired == 1 &&
                 policy.OperatorLimit == NativeLifts.Automatic && policy.HourlyWage == Paid &&
                 detail.Contains("Staff 1") && detail.Contains("Resort limit auto") &&
                 detail.Contains($"Wage {KestrelMoney.FormatMoney(Paid)}/hour") &&

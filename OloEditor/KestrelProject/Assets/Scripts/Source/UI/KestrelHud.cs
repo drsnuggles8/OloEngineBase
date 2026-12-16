@@ -25,6 +25,9 @@ namespace Kestrel.UI
         // "<" and ">", not "-" and "+": at the HUD's smallest scale a hyphen's one
         // thin stroke falls between pixels and the label reads "Day".
         private static readonly string[] s_DateButtonLabels = { "< Day", "Day >", "< Month", "Month >", "< Year", "Year >" };
+        // Keep the summary and its button fixed when expanding. In the 1280x720
+        // canvas the top bar ends at 40 and the build dock starts at 300.
+        private const float LiftPanelTop = 46;
         private const float LiftPanelCollapsedHeight = 160;
         // Expanded height: the detail text starts 158 units down and a 12-unit line
         // takes about 12.4 units; the panel ends just below its last line.
@@ -121,6 +124,9 @@ namespace Kestrel.UI
             }
 
             m_LiftPanel = FindEntityByName("Lift Panel");
+            var panelRect = m_LiftPanel?.GetComponent<UIRectTransformComponent>();
+            if (panelRect != null)
+                panelRect.AnchoredPosition = new Vector2(panelRect.AnchoredPosition.X, LiftPanelTop);
             m_LiftTitle = Text("Lift Title");
             m_LiftSubtitle = Text("Lift Subtitle");
             m_LiftSummary = Text("Lift Summary");

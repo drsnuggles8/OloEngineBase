@@ -262,7 +262,7 @@ namespace Kestrel.UI
                 }
             }
             if (lift.PowerKilowatts is float power)
-                text.Append($"Power {power.ToString(power < 10 ? "0.#" : "N0", s_Culture)} kW\n");
+                text.Append($"Power {power.ToString(power < 10 ? "0.#" : "N0", s_Culture)} kW  |  ");
             text.Append($"Length {Number(lift.LengthM)} m, vertical {Number(lift.VerticalM)} m");
             return text.ToString();
         }
