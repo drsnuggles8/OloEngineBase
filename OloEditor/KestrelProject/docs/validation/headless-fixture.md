@@ -58,7 +58,7 @@ proves the HUD sends exactly those bytes and stops there with and without the HU
 
 ## Command traces
 
-The driver replays four command traces (#1849, [command-traces.md](../../../../docs/guides/command-traces.md))
+The driver replays eight command traces (#1849, [command-traces.md](../../../../docs/guides/command-traces.md))
 with `OloServer --replay-trace`, each in its own process, and requires every checkpoint to match:
 
 - the foundation trace `KestrelReplay.ReplayReachesEveryRecordedCheckpoint` records the editor's way
@@ -67,7 +67,8 @@ with `OloServer --replay-trace`, each in its own process, and requires every che
 - the same scenario recorded from a save-game (`KestrelReplay.ATraceStartingFromASaveGameReplays`),
   as the editor's and the console's `trace start` record it mid-play;
 - the [snowpack](../gameplay/snowpack.md) trace from a save during a storm with a refined, trafficked tile,
-- a trace OloServer records itself with `--record-traces`.
+- a trace OloServer records itself with `--record-traces`,
+- the four [First Descent traces](#first-descent-lab).
 
 The first three are the interactive-versus-headless cells of the
 [foundation invariance suite](deterministic-core.md#command-traces-and-the-foundation-invariance-suite).
@@ -175,6 +176,59 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
 
 <a id="guest-fixture"></a>
 
+## First Descent lab
+
+Run the [playable fixture](../../Fixtures/cp1-first-descent.json) against the same
+`Scenes/KestrelStart.olo` as a new sandbox. The 10 km Slice Valley DEM supplies the
+ground for every quote. Neither the scene nor the launcher builds anything. In the
+**First Descent lab**, the launcher submits the test staffing command and advances
+to 08:25 on 1 January 1950. F6 offers the same opt-in in an empty valley before
+that instant in loose Play. New sandbox keeps the normal `NoOperators` gate.
+Continue restores the saved policy. Both use the native economy's morning visitors.
+
+At this site a valley station inside the blue posts also serves as its own access
+node. The 45 m radius around (342, −1816) metres is a map layout choice for this
+experiment. A lift outside can still be a transfer. The lab builds the unlocked
+rope tow from the centre to (342, −2070), then Larch Meadow from the top via
+(381, −2070) and (381, −1816) to the bottom. The two end joins share the lift's
+stations. The commands pay for both builds and two concurrent tests. Opening
+follows one test duration later. The [day run](../../Fixtures/cp1-first-descent-day.json)
+ends at 18:00. No manual visitor source runs on this map.
+
+The 600-seat/hour tow offers one seat every six seconds before missed boardings.
+The piste has 332 m of centre line at 16 m wide, or 5,312 m². Its three segments
+hold 12 + 81 + 12 skiers at the trail tool's experimental 50 m² each. At 6 m/s
+the three individually rounded travel times total 57 s. A roughly 106 s ride
+including unloading plus the descent gives about 27 guests in motion at rated
+capacity, before waiting, decisions, skill differences and breaks. The queue
+absorbs excess demand. Report actual arrivals, peak concurrent visitors, riders,
+skiers and departures separately. A rendered count belongs to a capture.
+
+From the repo root, after building the Release server, run this in the PC timing
+slot for the two loads and the pause control. Replace the seed to repeat another
+world. The command keeps every report in the output directory.
+
+```powershell
+python OloEditor/KestrelProject/Fixtures/run_headless.py --server bin/Release/OloServer/OloServer.exe --output build-cached/cp1/rates --first-descent 42
+```
+
+The driver runs the playable day and the 20k rung of the existing guest ladder,
+then pause and speeds 1–5 on each network, twice each. The
+[playable windows](../../Fixtures/cp1-first-descent-speeds.json) start at 10:30
+during arrivals. The regional windows start at noon. Each keeps 60 fixed steps,
+the player's speed rates and the 8,000 µs budget. A pause must leave simulated
+time unchanged. A running window must include a full second of engine time.
+`cp1-summary.json` distinguishes the clock's achieved rate and saturation from
+unpaced wall throughput and CPU seconds per simulated hour. A null CPU cost
+means no measurable CPU interval or no simulated time elapsed. Saturation is
+reported, never a reason to drop visitors. Compare digests at equal instants.
+
+The four CP1 rows of `KestrelInvariance` record construction and guest circulation
+from a fixture and from a save. `run_headless.py --verify` exports their traces
+from the full test XML, runs OloServer for each and compares their final digests
+and domain parts. The separate save during testing and deliberate guest RNG
+divergence exercise resume and the comparison's negative control.
+
 ## Guest fixture
 
 The [guest fixture](../../Fixtures/cp1-guests.json) (#1745, [AUD-21](../gameplay/guests-and-networks.md#aud-21))
@@ -198,7 +252,7 @@ bottom level with its mid station, so the walks between them stay flat. Leave it
 it changes the network, so its digests are not the ladder's.
 
 The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
-then runs 60 steps (one second of engine time, the clock's rate window) at each player speed under the
+then runs 60 steps (one second of engine time, the clock's rate window) at pause and each player speed under the
 editor's 8 000 µs step budget and the speeds' default rates, so every window starts at the busiest hour;
 `metrics.guests.rate` reports the rate the clock achieved and whether it saturated, or `null` with
 `rate_status` unavailable when the run ended before a complete rate window.

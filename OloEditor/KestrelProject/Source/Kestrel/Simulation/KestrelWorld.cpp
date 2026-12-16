@@ -6,6 +6,11 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Simulation/FirstDescent.h"
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -133,6 +138,62 @@ namespace Kestrel::World
             };
         }
 
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        // One read for the selected construction. Test readiness and access
+        // come from the same clock, records and station IDs used by the guests.
+        u32 ReadOperation(u64 id, u64* remaining, u32* cause, u32* committed, i64* testCost)
+        {
+            *remaining = 0;
+            *cause = 0;
+            *committed = 0;
+            *testCost = 0;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto* site = scene ? Construction::Find(*scene) : nullptr;
+            if (!site || !id)
+                return 0;
+            const auto at = Clock::Now(*scene);
+            const auto found = std::ranges::find(site->Records, id, &Construction::Record::Id);
+            if (found == site->Records.end() || !found->Present)
+                return 0;
+            *committed = found->EverOpened ? 1u : 0u;
+            *testCost = Ledger::ToMinorUnits(site->TestCost);
+            if (found->TestReadyAt > at)
+                *remaining = found->TestReadyAt - at;
+            const bool trail = found->Trail.Piste != 0;
+            if (!trail && found->Kind != Construction::Kind::Lift)
+                return 0;
+            const auto built = LiftTool::FindBuilt(*scene, trail ? found->Trail.FromOwner : id);
+            if (!built)
+                return 1; // no lift at the head of the run
+            const auto* lifts = Lifts::Find(*scene);
+            const auto* lift = lifts ? Lifts::FindLift(*lifts, built->Segment) : nullptr;
+            *cause = static_cast<u32>(lift ? Lifts::StatusAt(*scene, *lift, at).Cause : Lifts::StopCause::NotInNetwork);
+            if (site->Parcel != FirstDescent::kParcel)
+                return 0;
+            const auto& network = *PisteNetwork::Find(*scene);
+            if (!FirstDescent::HasAccess(network, network.GetNodes().at(built->Bottom)))
+                return 2;
+            const auto joins = [&](const Construction::Record& row)
+            {
+                return row.Present && row.Trail.Piste && row.Trail.From == built->Top && row.Trail.To == built->Bottom;
+            };
+            if (trail ? !joins(*found) : !std::ranges::any_of(site->Records, joins))
+                return 1;
+            const auto open = [&](const Construction::Record& row)
+            { return joins(row) && row.Status == Construction::Lifecycle::Green && !row.Closures; };
+            return std::ranges::any_of(site->Records, open) ? 0u : 3u;
+        }
+
+        bool ReadBase(glm::vec2* center, f32* radius)
+        {
+            *center = glm::vec2(FirstDescent::kBase.X, FirstDescent::kBase.Z) / 100.0f;
+            *radius = FirstDescent::kRadius / 100.0f;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto* site = scene ? Construction::Find(*scene) : nullptr;
+            return site && site->Parcel == FirstDescent::kParcel;
+        }
+#endif
+
         Json DescribeSeeds(const Scene& scene)
         {
             const KestrelSimulationComponent* found = Simulation::Find(scene);
@@ -198,6 +259,10 @@ namespace Kestrel::World
     void Register(GameModuleRegistry& registry)
     {
         registry.SetNewWorld(&NewWorld);
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
+#endif
         GameReplayHooks hooks;
         hooks.Instant = [](const Scene& scene)
         { return Clock::Now(scene); };

@@ -55,6 +55,11 @@ namespace Kestrel
         private UITextComponent m_Controls;
         private string m_OrdinaryControls;
         private bool m_TrailControls;
+        private Vector2 m_Base;
+        private float m_AccessRadius;
+        private bool m_Valley;
+        private uint[] m_Staffing;
+        private ulong[] m_ClockNow;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         private string m_LastStatus;
@@ -69,9 +74,9 @@ namespace Kestrel
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
 
-        internal bool SelectBuiltTrail(ulong id)
+        internal bool SelectBuiltRoute(ulong id)
         {
-            if (m_Request.IsPending || m_Hud == null || !m_Construction.IsNamedTrail(id))
+            if (m_Request.IsPending || m_Hud == null || !m_Construction.IsRouteAsset(id))
                 return false;
             m_Catalog.Cancel();
             m_Trail.Cancel();
@@ -149,8 +154,12 @@ namespace Kestrel
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
-            float height = TryTerrainRay(new Vector3(0, GroundTop, 0), s_Down, GroundTop - GroundBottom,
-                                         out RaycastHit start) ? start.Position.Y : 350;
+            m_Valley = InternalCalls.Construction_GetBase(out m_Base, out m_AccessRadius);
+            var focus = m_Valley ? new Vector2(m_Base.X + 20, m_Base.Y - 120) : Vector2.Zero;
+            float height = TryTerrainRay(new Vector3(focus.X, GroundTop, focus.Y), s_Down, GroundTop - GroundBottom,
+                                         out RaycastHit start) ? start.Position.Y : 150;
+            if (m_Valley)
+                MarkAccess();
             m_Camera = new StrategyCamera(new StrategyCameraSettings
             {
                 MinFocus = new Vector2(-4990),
@@ -159,12 +168,48 @@ namespace Kestrel
                 MaxDistance = 17000,
                 GroundBottom = GroundBottom,
                 GroundTop = GroundTop
-            }, Vector2.Zero, height, 0, 1.0f, 600);
+            }, focus, height, 0, 1.0f, m_Valley ? 500 : 600);
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
             m_Controls = FindEntityByName("Build Controls")?.GetComponent<UITextComponent>();
             m_OrdinaryControls = m_Controls?.Text;
             m_Catalog.Load();
             LogCatalogProblem();
+        }
+
+        // The posts mark the access boundary, not a preselected lift line.
+        private void MarkAccess()
+        {
+            Vector3 offset = ConstructionCommands.WorldOrigin;
+            for (int i = 0; i < 16; ++i)
+            {
+                double angle = System.Math.PI * i / 8;
+                var point = new Vector3(m_Base.X + m_AccessRadius * (float)System.Math.Cos(angle), GroundTop,
+                                        m_Base.Y + m_AccessRadius * (float)System.Math.Sin(angle)) - offset;
+                if (TryTerrainRay(point, s_Down, GroundTop - GroundBottom, out RaycastHit ground))
+                    Scene.CreateBuildBox("Valley access", ground.Position + new Vector3(0, 2, 0), new Vector3(1, 5, 1),
+                                         new Vector4(0.03f, 0.32f, 0.85f, 1), runtimeOwned: true);
+            }
+        }
+
+        // Loose editor Play has no package launcher. F6 explicitly opts an empty
+        // valley into the same lab before the first morning.
+        private string ValleyStatus(bool active)
+        {
+            bool lab = GameState.ReadColumn("Kestrel.LiftPolicy", "Staffing", ref m_Staffing) == 1 && m_Staffing[0] == 1;
+            if (lab)
+                return "First Descent lab   ·   Test operators   ·   Guests arrive 08:30–11:30";
+            if (GameState.GetRowCount("Kestrel.ConstructionRecords") != 0 ||
+                GameState.ReadColumn("Kestrel.Clock", "Now", ref m_ClockNow) != 1 || m_ClockNow[0] >= 30300)
+                return "Sandbox   ·   No lift operators";
+            if (active && Input.IsKeyJustPressed(KeyCode.F6) && !m_Request.IsPending)
+            {
+                // SatisfyStaffingCommand is two u32s, enabled followed by reserved.
+                var staff = GameCommands.Submit("Kestrel.Test.SatisfyLiftStaffing", 1UL);
+                Track(staff, "First Descent lab");
+                if (staff.Accepted)
+                    GameCommands.Submit("Kestrel.AdvanceTo", new AdvanceRequest(30300, 0));
+            }
+            return "Sandbox   ·   No operators   ·   F6 start First Descent lab with test operators";
         }
 
         // Refused or absent content is an error once per distinct reason, not once a frame.
@@ -241,7 +286,7 @@ namespace Kestrel
             // the next tick should cancel the rename only, not the sketch.
             UpdateToolAndHistory(overViewport && !naming);
 
-            string detail = m_Catalog.ToolList + "   L Lift";
+            string detail = m_Valley && !IsToolActive ? ValleyStatus(overViewport && !naming) : m_Catalog.ToolList + "   L Lift";
             if (m_Trail.Active)
             {
                 Vector3? hitPoint = null;
@@ -263,7 +308,7 @@ namespace Kestrel
 
             // The undo count is what an undo can still reverse, not the stack's depth:
             // opened steps and steps something relies on are passed over.
-            string status = m_Trail.Active ? detail :
+            string status = m_Trail.Active || (m_Lifts.IsActive && detail.Contains("\n")) ? detail :
                 $"Undo {m_Construction.Undoable}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
             if (m_Status != null && status != m_LastStatus)
             {
@@ -276,7 +321,7 @@ namespace Kestrel
                 m_Controls.Text = m_TrailControls
                     ? "Click add   ·   X select   ·   Shift-click move   ·   Delete remove   ·   [ ] width\n" +
                       "F2 name   ·   R rating   ·   Enter confirm   ·   Esc cancel\n" +
-                      "Snap the first or last point to a junction to branch or rejoin."
+                      "Snap top to base. Leave each station sideways, clear of the tow."
                     : m_OrdinaryControls;
             }
 
@@ -467,11 +512,18 @@ namespace Kestrel
             if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
                 TryTerrainRay(origin, direction, 40000, out RaycastHit terrain))
                 hit = terrain.Position + worldOrigin;
+            bool outside = false;
+            if (m_Valley && m_Lifts.NeedsBottom && hit.HasValue)
+            {
+                float dx = hit.Value.X - m_Base.X, dz = hit.Value.Z - m_Base.Y;
+                outside = dx * dx + dz * dz > m_AccessRadius * m_AccessRadius;
+            }
             bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
             string status = m_Lifts.Update(hit, worldOrigin, confirm, shift, m_Request.IsPending, out CommandReceipt? receipt, out string completion);
             if (receipt.HasValue)
                 Track(receipt.Value, completion);
-            return status;
+            // A line outside the base can still be a transfer lift.
+            return outside ? "Outside the blue posts   |   No direct guest access here" : status;
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)

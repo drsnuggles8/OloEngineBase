@@ -291,8 +291,6 @@ namespace Kestrel.UI
             var max = (SimSpeed)Read("MaxSpeed");
             uint defaultStops = Read("DefaultStopMask");
             var stop = (ClockStopKind)Read("StopReason");
-            if (stop == ClockStopKind.Cancelled)
-                stop = ClockStopKind.None;
             uint stopClass = stop == ClockStopKind.Event ? Read("StopClass") : 0;
             if (ClockAvailable && Date.Year == date.Year && Date.Month == date.Month && Date.Day == date.Day &&
                 Date.MinuteOfDay == date.MinuteOfDay && Now == now && Calendar is ResortCalendar known && known.Equals(calendar) &&
@@ -314,6 +312,7 @@ namespace Kestrel.UI
             StopReason = stop switch
             {
                 ClockStopKind.Target => "target reached",
+                ClockStopKind.Cancelled => "advance cancelled",
                 ClockStopKind.Event => ClockEvents.Cause(stopClass),
                 ClockStopKind.MonthCloseFailed => "month close failed",
                 _ => null

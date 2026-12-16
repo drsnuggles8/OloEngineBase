@@ -34,6 +34,7 @@ namespace Kestrel
         enum class Choice
         {
             None,
+            FirstDescent,
             NewSandbox,
             Continue,
             Feedback,

@@ -520,9 +520,16 @@ namespace Kestrel.UI
             if (lift == null && building == null)
                 return;
 
-            InfoPanelContent content = lift != null ? InfoPanel.ForLift(lift)
-                : m_BuildMode?.Construction.IsNamedTrail(building.Id) == true ? InfoPanel.ForTrail(building)
-                : InfoPanel.ForBuilding(building);
+            InfoPanelContent content;
+            if (lift != null)
+                content = InfoPanel.ForLift(lift);
+            else if (m_BuildMode?.Construction.IsRouteAsset(building.Id) == true)
+            {
+                uint link = InternalCalls.Construction_GetOperation(building.Id, out ulong remaining, out uint cause, out uint committed, out long testCost);
+                content = InfoPanel.ForRoute(building, m_BuildMode.Construction.IsLift(building.Id), link, remaining, (LiftCause)cause, committed != 0, testCost);
+            }
+            else
+                content = InfoPanel.ForBuilding(building);
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);

@@ -6,7 +6,7 @@ Entities:
     TagComponent:
       Tag: Strategy Camera
     TransformComponent:
-      Translation: [0, 855, 324]
+      Translation: [362, 570, -1666]
       Rotation: [-1, 0, 0]
       Scale: [1, 1, 1]
     CameraComponent:
@@ -56,7 +56,7 @@ Entities:
         - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, MinSlopeDeg: 34, MaxSlopeDeg: 90, SlopeBlend: 9, Strength: 1 }
         - { LayerIndex: 2, MinHeight: 0.60, MaxHeight: 1, HeightBlend: 0.1, MinSlopeDeg: 0, MaxSlopeDeg: 48, SlopeBlend: 8, Strength: 5 }
       Layers:
-        - { Name: Meadow, BaseColor: [0.20, 0.31, 0.11], Roughness: 0.94, TilingScale: 1200 }
+        - { Name: Winter meadow, BaseColor: [0.78, 0.84, 0.91], Roughness: 0.94, TilingScale: 1200 }
         - { Name: Rock, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
         - { Name: Snow, BaseColor: [0.88, 0.91, 0.96], Roughness: 0.71, TilingScale: 1600 }
     FoliageComponent:
@@ -294,7 +294,7 @@ Entities:
       SizeDelta: [784, 54]
       Pivot: [0, 1]
     UITextComponent:
-      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\nT draw piste   ·   1-5 buildings   ·   Click place   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuilding + Ctrl   ·   T test   ·   G open   ·   L close   ·   M replace   ·   Delete demolish"
+      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\nL lift   ·   T piste   ·   1-5 buildings   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuild > Built   ·   Ctrl+T test   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+Del demolish"
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6

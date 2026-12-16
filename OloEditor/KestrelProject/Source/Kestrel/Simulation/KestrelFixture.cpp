@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Simulation/KestrelFixture.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
@@ -50,6 +51,7 @@ namespace Kestrel
         constexpr char kWeatherFixture[] = "kestrel.cp0.weather";
         constexpr char kStartFixture[] = "kestrel.cp0.start";
         constexpr char kLiftsFixture[] = "kestrel.cp1.lifts";
+        constexpr char kFirstDescent[] = "kestrel.cp1.first-descent";
         constexpr char kGuestsFixture[] = "kestrel.cp1.guests";
 
         u32 ReadUnsigned(const Json& values, const char* key, u32 minimum, u32 maximum)
@@ -444,6 +446,67 @@ namespace Kestrel
             ApplyNetworkEdit(scene, kEditPiste, piste);
         }
 
+        void AdvanceLab(Scene& scene, u64 target)
+        {
+            auto& clock = Clock::Ensure(scene);
+            const auto calendar = Clock::ConfigOf(clock);
+            Clock::SceneListeners listeners(scene, calendar, Clock::ListenerRegistry());
+            listeners.Prepare(clock.State);
+            AdvanceRequest request;
+            request.Target = target;
+            (void)Clock::Advance(clock.State, calendar, request, &listeners);
+            if (clock.State.Now != target)
+                throw std::runtime_error("The guest lab failed to reach its requested starting instant.");
+        }
+
+        // Prepare the identical busy instant outside the measured interval.
+        // An explicit zero runs the pause control. An omitted speed retains
+        // the fixture's day-long, one-minute-per-step workload.
+        void PrepareRate(Scene& scene, u32 speed, u32 minute)
+        {
+            AdvanceLab(scene, static_cast<u64>(minute) * 60);
+            auto& clock = Clock::Ensure(scene);
+            const KestrelClockComponent defaults;
+            clock.Speed1Rate = defaults.Speed1Rate;
+            clock.StepBudgetMicroseconds = defaults.StepBudgetMicroseconds;
+            clock.Pacing.Speed = speed;
+        }
+
+        void PrepareFirstDescent(Scene& scene, const Json& fixture, const Json& config)
+        {
+            if (fixture.at("version") != 1 || fixture.at("scene") != "Scenes/KestrelStart.olo" ||
+                fixture.at("data").size() != 1 ||
+                (!config.empty() && config.size() != 2))
+                throw std::invalid_argument("First Descent requires the playable start scene and a day or speed configuration.");
+            (void)ReadUnsigned(fixture.at("data"), "clock_rate", 3600, 3600);
+            const bool rate = !config.empty();
+            const u32 speed = rate ? ReadUnsigned(config, "speed", 0, Clock::kMaxSpeed) : 0;
+            const u32 minute = rate ? ReadUnsigned(config, "warm_to_minute", 511, 1'439) : 0;
+            auto& clock = Clock::Ensure(scene);
+            clock.StepBudgetMicroseconds = 0;
+            Construction::StartWorld(scene);
+            const auto* site = Construction::Find(scene);
+            if (!site || site->Parcel != FirstDescent::kParcel || !site->TerrainFingerprint || !site->Records.IsEmpty())
+                throw std::runtime_error("First Descent requires an empty, readable Slice Valley parcel.");
+
+            ApplyNetworkEdit(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+            AdvanceLab(scene, FirstDescent::kMorning);
+            ApplyNetworkEdit(scene, LiftTool::kBuildCommand, FirstDescent::Tow(scene));
+            const auto built = LiftTool::FindBuilt(scene, site->Records.Last().Id);
+            if (!built)
+                throw std::runtime_error("The First Descent tow has no stations.");
+            ApplyNetworkEdit(scene, PisteNetwork::kBuildTrail, FirstDescent::Run(scene, *built));
+            const std::array objects{ built->Record, site->Records.Last().Id };
+            for (const u64 object : objects)
+                ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ object });
+            AdvanceLab(scene, Clock::Now(scene) + site->TestDurationSeconds);
+            for (const u64 object : objects)
+                ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ object });
+            // No SetGuestArrivals here. The morning offer has to earn demand.
+            if (rate)
+                PrepareRate(scene, speed, minute);
+        }
+
         // A representative busy region: one base area (the access node) and
         // `groups` lift groups. Each group has a base lift to a mid station and an
         // upper lift to a summit, blue, red and black runs from the summit to the
@@ -475,7 +538,9 @@ namespace Kestrel
             const u32 beginners = ReadUnsigned(config, "beginner_percent", 0, 100);
             const u32 intermediates = ReadUnsigned(config, "intermediate_percent", 0, 100 - beginners);
             const u32 speed = config.contains("speed") ? ReadUnsigned(config, "speed", 0, Clock::kMaxSpeed) : 0;
-            const u32 warmTo = config.contains("warm_to_minute") ? ReadUnsigned(config, "warm_to_minute", 0, 1'439) : 0;
+            if (config.contains("speed") != config.contains("warm_to_minute"))
+                throw std::invalid_argument("A guest rate sample needs both a speed and a starting minute.");
+            const u32 warmTo = config.contains("warm_to_minute") ? ReadUnsigned(config, "warm_to_minute", 1, 1'439) : 0;
             // Optional, for looking at the region (#1863): every height on one plane
             // rising slope_percent along +Z, so a drawn slope can lie under the runs.
             // Absent, the ladder's own heights stand and its digests do not move.
@@ -597,23 +662,8 @@ namespace Kestrel
             ApplyNetworkEdit(scene, Guests::kSetArrivalsCommand,
                              Guests::SetArrivalsCommand{ kGuestAccessNode, visitors, static_cast<u16>(beginners), static_cast<u16>(intermediates) });
 
-            // A rate run (speed 1 to 5): simulate the day to warm_to_minute without
-            // a budget, then run at the player's speed under the editor's wall-clock
-            // step budget, at the speeds' default rates, so the clock reports the
-            // rate it achieves at that load.
-            if (speed > 0)
-            {
-                const CalendarConfig calendar = Clock::ConfigOf(*clock);
-                Clock::SceneListeners listeners(scene, calendar, Clock::ListenerRegistry());
-                listeners.Prepare(clock->State);
-                AdvanceRequest request;
-                request.Target = static_cast<u64>(warmTo) * 60;
-                (void)Clock::Advance(clock->State, calendar, request, &listeners);
-                const KestrelClockComponent defaults;
-                clock->Speed1Rate = defaults.Speed1Rate;
-                clock->StepBudgetMicroseconds = defaults.StepBudgetMicroseconds;
-                clock->Pacing.Speed = speed;
-            }
+            if (config.contains("speed"))
+                PrepareRate(scene, speed, warmTo);
         }
 
         // Guests are neither made nor lost: within the first day every arrival is
@@ -725,17 +775,30 @@ namespace Kestrel
                 { "network_segments", network ? network->GetGraph().Segments.size() : 0 },
             };
             if (clock && config.contains("speed"))
+            {
+                const u64 start = config.at("warm_to_minute").get<u64>() * 60;
+                const bool paused = config.at("speed") == 0;
+                invariants["rate_window"] = clock->Pacing.Speed == config.at("speed").get<u32>() &&
+                                                    (paused ? clock->State.Now == start : clock->Rate.LastRealMicroseconds >= 1'000'000)
+                                                ? Json(true)
+                                                : Json("speed differs, pause advanced or rate window incomplete");
                 metrics["guests"]["rate"] = {
                     { "speed", clock->Pacing.Speed },
-                    { "target_rate", clock->Rate.LastTargetRate },
+                    { "target_rate", paused ? 0u : clock->Rate.LastTargetRate },
+                    { "start_second", start },
+                    { "end_second", clock->State.Now },
+                    { "window_us", clock->Rate.LastRealMicroseconds },
+                    { "step_budget_us", clock->StepBudgetMicroseconds },
                     // No complete rate window yet is no measurement, not a rate of zero.
                     { "achieved_rate", clock->Rate.LastRealMicroseconds > 0
                                            ? Json(static_cast<f64>(clock->Rate.LastSimulatedSeconds) * 1e6 / static_cast<f64>(clock->Rate.LastRealMicroseconds))
                                            : Json(nullptr) },
-                    { "rate_status", clock->Rate.LastRealMicroseconds > 0 ? "measured" : "unavailable: no complete rate window" },
+                    { "rate_status", paused ? "paused" : clock->Rate.LastRealMicroseconds > 0 ? "measured"
+                                                                                              : "unavailable: no complete rate window" },
                     { "saturated", clock->Rate.Saturated },
                     { "saturated_windows", clock->Rate.SaturatedWindows },
                 };
+            }
         }
 
         // The guests on the mountain at each full hour of the run.
@@ -769,6 +832,8 @@ namespace Kestrel
                 return PrepareStart(fixture, config);
             if (id == kLiftsFixture)
                 return PrepareLifts(scene, fixture, config);
+            if (id == kFirstDescent)
+                return PrepareFirstDescent(scene, fixture, config);
             if (id == kGuestsFixture)
                 return PrepareGuests(scene, fixture, config);
             const bool network = id == "kestrel.cp0.piste-network";
@@ -835,7 +900,7 @@ namespace Kestrel
 
         void Observe(const Scene& scene, const Json& fixture, Json& metrics)
         {
-            if (fixture.at("id") == kGuestsFixture)
+            if (fixture.at("id") == kGuestsFixture || fixture.at("id") == kFirstDescent)
                 return ObserveGuests(scene, metrics);
             if (fixture.at("id") != kWeatherFixture)
                 return;
@@ -903,17 +968,24 @@ namespace Kestrel
             const auto ledgerIssue = ledger ? Ledger::CheckInvariants(*ledger) : "fixture ledger missing";
             // The probe fixtures queue one Scheduled event, due after the first tick.
             const bool scheduled = clock && clock->State.NextSequence > 1;
-            const bool clockValid = clock && !clock->Rate.ConfigErrorReported && !clock->Rate.Saturated &&
+            const bool clockValid = clock && !clock->Rate.ConfigErrorReported && (config.contains("speed") || !clock->Rate.Saturated) &&
                                     (!scheduled || clock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)] ==
                                                        static_cast<u64>(clock->State.Now >= clock->TickSeconds));
             invariants["ledger_balanced"] = ledgerIssue.empty() ? Json(true) : Json(ledgerIssue);
             invariants["clock_delivery"] = clockValid ? Json(true) : Json("clock invalid, saturated or scheduled event count differs");
             if (fixture.at("id") == kLiftsFixture)
                 InspectLifts(scene, metrics, invariants);
-            else if (fixture.at("id") == kGuestsFixture)
+            else if (fixture.at("id") == kGuestsFixture || fixture.at("id") == kFirstDescent)
             {
                 InspectLifts(scene, metrics, invariants, false);
                 InspectGuests(scene, config, metrics, invariants);
+                if (fixture.at("id") == kFirstDescent)
+                {
+                    const auto* guests = Guests::Find(scene);
+                    invariants["first_descent"] = guests && guests->Sources.IsEmpty() && guests->RidesToday && guests->RunsToday
+                                                      ? Json(true)
+                                                      : Json("no completed ride and descent from native demand");
+                }
             }
             else if (fixture.at("id") != kStartFixture)
                 invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed clock ticks");

@@ -1,7 +1,10 @@
 #requires -Version 7.0
 param(
     [Parameter(Mandatory)]
-    [string]$OutputRoot
+    [string]$OutputRoot,
+
+    # CP1 is owner-local. Keep the Steam candidate workflow's default directory output.
+    [switch]$OwnerZip
 )
 
 $ErrorActionPreference = 'Stop'
@@ -73,4 +76,50 @@ foreach ($file in @($sourceCredits, $stagedCredits)) {
 if ((Get-FileHash -LiteralPath $sourceCredits).Hash -ne (Get-FileHash -LiteralPath $stagedCredits).Hash) {
     throw 'Packaged credits differ from the project source.'
 }
-Write-Output $package
+if (-not $OwnerZip) {
+    Write-Output $package
+    return
+}
+
+$buildId = [regex]::Match($manifest, '(?m)^  BuildId: ([A-Za-z0-9.+-]+)\s*$').Groups[1].Value
+if (-not $buildId -or $manifest -notmatch '(?m)^StartScene: Scenes/KestrelShell\.olo\s*$') {
+    throw 'Expected a versioned KESTREL launcher manifest.'
+}
+
+# Check every app-local dependency, including any optional DLLs staged by this build.
+$runtimeDirectory = Split-Path -Parent $runtime
+foreach ($file in Get-ChildItem -LiteralPath $runtimeDirectory -File -Filter '*.dll') {
+    if ($file.Length -eq 0 -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne
+        (Get-FileHash -LiteralPath (Join-Path $package $file.Name)).Hash) {
+        throw "Packaged runtime dependency differs from Release: $($file.Name)"
+    }
+}
+
+# The runtime mounts game.manifest and the pack. Include the project descriptor for provenance.
+Copy-Item -LiteralPath "$repo/OloEditor/KestrelProject/Kestrel.oloproj" -Destination $package
+Copy-Item -LiteralPath "$repo/OloEditor/KestrelProject/LICENSE" -Destination "$package/KESTREL-LICENSE.txt"
+Copy-Item -LiteralPath "$repo/LICENSE" -Destination "$package/OloEngine-LICENSE.txt"
+@"
+KESTREL | First Descent
+Windows x64, owner-local playtest
+Build $buildId ($commit)
+
+Extract the entire ZIP into a new folder at %USERPROFILE%\Games\FirstDescent.
+Keep all files together. No build, download, installation or sign-in is needed.
+
+Open PowerShell and run these two lines to set the working directory and launch.
+
+Set-Location -LiteralPath "`$HOME\Games\FirstDescent\KESTREL"
+.\KESTREL.exe
+
+Credits and licence notices are available in the launcher and in Assets\Credits\Credits.yaml.
+Please keep this build and your feedback private.
+"@ | Set-Content -LiteralPath "$package/README.txt" -Encoding ascii
+
+# Stream directly from the fresh cook, excluding the build log and any verification installs.
+$zip = Join-Path $candidate "KESTREL-CP1-$commit.zip"
+[IO.Compression.ZipFile]::CreateFromDirectory($package, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
+$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+"$hash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
+Write-Host "Owner ZIP for $buildId ($commit), SHA256 $hash"
+Write-Output $zip

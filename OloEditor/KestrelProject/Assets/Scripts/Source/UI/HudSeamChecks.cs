@@ -103,6 +103,33 @@ namespace Kestrel.UI
 
         private static readonly StringBuilder s_Failures = new StringBuilder();
 
+        // The native fixture invokes this with the two live records published.
+        public static void CheckFirstDescent()
+        {
+            s_Failures.Clear();
+            var resort = new NativeResort();
+            resort.Refresh();
+            Expect(InternalCalls.Construction_GetBase(out Vector2 center, out float radius) && radius > 0, "playable base");
+            var tow = resort.FindBuilding(1);
+            var piste = resort.FindBuilding(2);
+            ExpectEqual("Larch Meadow", piste?.Name, "selected named return");
+            foreach (var row in new[] { tow, piste })
+            {
+                Expect(row != null, "Built includes both constructions");
+                if (row == null)
+                    continue;
+                uint link = InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out uint cause, out uint committed, out long testCost);
+                ExpectEqual(0u, link, "connected route");
+                ExpectEqual(0UL, remaining, "paid test finished");
+                var panel = InfoPanel.ForRoute(row, row.Id == 1, link, remaining, (LiftCause)cause, committed != 0, testCost);
+                ExpectEqual("Open", panel.Badge.Label, "green after first opening");
+                ExpectEqual(BadgeTone.Good, panel.Badge.Tone, "green badge");
+                Expect(!ConstructionCommands.Undo(row.Id).Accepted, "opening is permanent");
+            }
+            if (s_Failures.Length != 0)
+                throw new InvalidOperationException(s_Failures.ToString());
+        }
+
         public static void Run()
         {
             s_Failures.Clear();
@@ -388,6 +415,12 @@ namespace Kestrel.UI
 
         private static void BuildingStatusIsInWordsFromTheLifecycle()
         {
+            ExpectEqual(BadgeTone.Alert, InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Tone, "closed is red");
+            ExpectEqual("Testing   60 sim s left", InfoPanel.TestStatus(60), "the clock owns the countdown");
+            ExpectEqual("Test complete   Ctrl+G open", InfoPanel.TestStatus(0), "open only when ready");
+            ExpectEqual("Missing piste from top to base", InfoPanel.Connection(1, LiftCause.None), "no return");
+            ExpectEqual("No base access at bottom station", InfoPanel.Connection(2, LiftCause.None), "missing access");
+            ExpectEqual("NoOperators   No lift staff", InfoPanel.Connection(0, LiftCause.NoOperators), "sandbox hold");
             ExpectEqual("Closed", InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Label, "red is closed");
             ExpectEqual("Test run", InfoPanel.BuildingBadge(BuildingLifecycle.TestRun, BuildingClosures.None).Label, "yellow is a test run");
             ExpectEqual("Open", InfoPanel.BuildingBadge(BuildingLifecycle.Open, BuildingClosures.None).Label, "green is open");
