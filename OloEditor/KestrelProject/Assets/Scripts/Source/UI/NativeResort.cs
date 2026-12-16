@@ -312,7 +312,7 @@ namespace Kestrel.UI
             StopReason = stop switch
             {
                 ClockStopKind.Target => "target reached",
-                ClockStopKind.Cancelled => "advance cancelled",
+                ClockStopKind.Cancelled => null, // The player chose pause or a running speed.
                 ClockStopKind.Event => ClockEvents.Cause(stopClass),
                 ClockStopKind.MonthCloseFailed => "month close failed",
                 _ => null

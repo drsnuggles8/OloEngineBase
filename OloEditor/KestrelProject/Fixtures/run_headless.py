@@ -237,6 +237,9 @@ def ladder(server: Path, output: Path, seed: str) -> None:
 
 def first_descent(server: Path, output: Path, seed: str) -> None:
     """Compare two repeats per load, keeping CPU, paced time and wall throughput distinct."""
+    # A summary certifies the entire batch. Invalidate it before replacing any input or report.
+    summary = output / "cp1-summary.json"
+    summary.unlink(missing_ok=True)
     ladder_config = json.loads((FIXTURES / "cp1-guests-ladder.json").read_text(encoding="utf-8"))
     rung = next(c for c in ladder_config["configurations"] if c["id"] == "guests-20k")
     day = output / "cp1-20k-day-config.json"
@@ -271,6 +274,8 @@ def first_descent(server: Path, output: Path, seed: str) -> None:
                 require(matched.setdefault(point, sample["digest"]) == sample["digest"], f"{key}: digest mismatch at {end}")
                 rate = visitors.get("rate", {})
                 if label == "day":
+                    if load == "first-descent":
+                        require(end == 18 * 3600, f"{key}: expected closing at 18:00, got second {end}")
                     require(visitors["present"] == 0 and not visitors["recovered"], f"{key}: guests stranded")
                 else:
                     speed = index % expected
@@ -285,7 +290,6 @@ def first_descent(server: Path, output: Path, seed: str) -> None:
                                  wall_rate=perf["simulated_seconds_per_wall_second"], rate=rate,
                                  peak=visitors["peak_present"], present=visitors["present"], arrived=visitors["arrived"],
                                  rides=visitors["rides"], runs=visitors["runs"], digest=sample["digest"]))
-    summary = output / "cp1-summary.json"
     summary.write_text(json.dumps(dict(seed=seed, content=fingerprint, rows=rows), indent=2), encoding="utf-8")
     print(f"CP1 verified {len(rows)} samples. Full reports and {summary} retained.")
 

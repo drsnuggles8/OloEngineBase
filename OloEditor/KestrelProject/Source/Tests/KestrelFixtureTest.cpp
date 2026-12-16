@@ -22,6 +22,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <span>
@@ -39,6 +40,26 @@ namespace Kestrel::Tests
         using Json = nlohmann::json;
         constexpr u64 kSeed = 42;
         constexpr f32 kFixedStep = 1.0f / 60.0f;
+
+        class SceneSession
+        {
+          public:
+            explicit SceneSession(Scene& scene) : m_Scene(scene)
+            {
+                m_Scene.OnRuntimeStart();
+            }
+
+            ~SceneSession()
+            {
+                m_Scene.OnRuntimeStop();
+            }
+
+            SceneSession(const SceneSession&) = delete;
+            SceneSession& operator=(const SceneSession&) = delete;
+
+          private:
+            Scene& m_Scene;
+        };
 
         Json LoadDocument(const char* name)
         {
@@ -287,7 +308,7 @@ namespace Kestrel::Tests
         const auto fixture = LoadDocument("cp1-first-descent.json");
         const auto config = LoadDocument("cp1-first-descent-day.json").at("configurations").at(0);
         auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
-        scene->OnRuntimeStart();
+        const SceneSession session(*scene);
         const auto* site = Construction::Find(*scene);
         ASSERT_TRUE(site);
         ASSERT_EQ(site->Records.Num(), 2);
@@ -303,7 +324,11 @@ namespace Kestrel::Tests
         // controller's zero yaw looks along -Z, towards the upper meadow.
         const auto camera = scene->TryGetEntityWithUUID(UUID(173'000'000'000'001));
         ASSERT_TRUE(camera);
+        ASSERT_TRUE(camera->HasComponent<CameraComponent>());
+        auto lens = camera->GetComponent<CameraComponent>().Camera;
+        lens.SetViewportSize(1920, 1080);
         const auto view = glm::inverse(camera->GetComponent<TransformComponent>().GetTransform());
+        const auto viewProjection = lens.GetProjection() * view;
         const auto& line = site->Records[0].Shape.Points;
         const auto base = Construction::GroundHeight(*scene, line[0]);
         const auto summit = Construction::GroundHeight(*scene, line.Last());
@@ -311,15 +336,22 @@ namespace Kestrel::Tests
         EXPECT_GT(*summit, *base);
         const auto project = [&](glm::vec2 p, f32 y)
         {
-            const auto eye = view * glm::vec4(p.x, y, p.y, 1.0f);
-            EXPECT_LT(eye.z, 0.0f);
-            return 0.5f + 0.5f * eye.y / (eye.z * std::tan(glm::radians(22.5f)));
+            return viewProjection * glm::vec4(p.x, y, p.y, 1.0f);
         };
-        const f32 topY = project(line.Last(), *summit);
-        const f32 bottomY = project(line[0], *base);
-        EXPECT_GT(topY, 0.0f);
+        const auto top = project(line.Last(), *summit);
+        const auto bottom = project(line[0], *base);
+        for (const auto& clip : { top, bottom })
+        {
+            ASSERT_GT(clip.w, 0.0f);
+            EXPECT_LT(std::abs(clip.x), clip.w);
+            EXPECT_LT(std::abs(clip.y), clip.w);
+            EXPECT_LT(std::abs(clip.z), clip.w);
+        }
+        const f32 topY = 0.5f - 0.5f * top.y / top.w;
+        const f32 bottomY = 0.5f - 0.5f * bottom.y / bottom.w;
         EXPECT_LT(topY, bottomY);
-        EXPECT_LT(bottomY, 1.0f);
+        RecordProperty("summit_screen_x", std::to_string(0.5f + 0.5f * top.x / top.w));
+        RecordProperty("base_screen_x", std::to_string(0.5f + 0.5f * bottom.x / bottom.w));
         RecordProperty("summit_screen_y", std::to_string(topY));
         RecordProperty("base_screen_y", std::to_string(bottomY));
         RecordProperty("rise_m", std::to_string(*summit - *base));
@@ -382,7 +414,6 @@ namespace Kestrel::Tests
         GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, fixture, config.at("data"), metrics, invariants);
         for (const auto& [name, result] : invariants.items())
             EXPECT_EQ(result, Json(true)) << name << " " << metrics.dump();
-        scene->OnRuntimeStop();
     }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
@@ -391,6 +422,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(StartScriptRuntimeOnce());
         auto scene = PrepareGameFixtureScene(LoadDocument("cp1-first-descent.json"),
                                              LoadDocument("cp1-first-descent-day.json").at("configurations").at(0), kSeed);
+        ResetWaterSystems();
         RunEditorSteps(*scene, 1);
         ScriptClass checks("Kestrel.UI", "HudSeamChecks");
         auto* method = checks.GetMethod("CheckFirstDescent", 0);
@@ -407,7 +439,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(StartScriptRuntimeOnce());
         auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start.json"),
                                              LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
-        scene->OnRuntimeStart();
+        const SceneSession session(*scene);
         UseOneTickPerStep(*scene);
         const auto* site = Construction::Find(*scene);
         ASSERT_TRUE(site);
@@ -510,7 +542,6 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ west }));
         check(west, 3);
         check(tow->Record, 0);
-        scene->OnRuntimeStop();
     }
 #endif
 
@@ -518,7 +549,7 @@ namespace Kestrel::Tests
     {
         const auto fixture = LoadDocument("cp0-start.json");
         auto scene = PrepareGameFixtureScene(fixture, LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
-        scene->OnRuntimeStart();
+        const SceneSession session(*scene);
         UseOneTickPerStep(*scene);
         const auto* site = Construction::Find(*scene);
         ASSERT_TRUE(site);
@@ -578,6 +609,5 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ built->Record }));
         EXPECT_EQ(cash(), before - 2 * Ledger::ToMinorUnits(site->DemolitionCost));
         EXPECT_TRUE(site->Records.IsEmpty());
-        scene->OnRuntimeStop();
     }
 } // namespace Kestrel::Tests

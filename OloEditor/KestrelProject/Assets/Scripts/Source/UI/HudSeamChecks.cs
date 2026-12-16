@@ -14,6 +14,7 @@ namespace Kestrel.UI
         public bool Refused;
         public bool LateRefused;
         public bool StableRevision;
+        public bool HasStopReason;
         public bool Resume;
         public bool SimulateLateRefusal;
         public bool SendToHud;
@@ -42,6 +43,7 @@ namespace Kestrel.UI
             long before = m_Resort.Revision;
             m_Resort.Refresh();
             StableRevision = before == m_Resort.Revision;
+            HasStopReason = m_Resort.StopReason != null;
             LastRunningSpeed = (int)m_Resort.LastRunningSpeed;
             MaxSpeed = (int)m_Resort.MaxSpeed;
             if (Request >= 0)

@@ -1006,6 +1006,28 @@ namespace Kestrel::Tests
         EXPECT_NE(restoredText.find("Weather unavailable"), std::string::npos);
     }
 
+    TEST_F(KestrelHudScript, CancellingAnAdvanceShowsTheChosenSpeedWithoutAnAutomaticStop)
+    {
+        Entity status = MakeLabel("HUD Clock");
+        ASSERT_TRUE(StartScript(AddScript("Kestrel.UI.KestrelHud")));
+        auto probe = StartScript(AddScript("Kestrel.UI.NativeHudSeamProbe"));
+        ASSERT_TRUE(probe);
+        Clock::Ensure(*m_Scene).StepBudgetMicroseconds = 0;
+        RunFrames(1);
+        for (u32 speed : { 0u, 2u })
+        {
+            SCOPED_TRACE(speed);
+            Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*m_Scene) + 3600, 0, 1 });
+            RunFrames(1);
+            ASSERT_TRUE(Clock::Find(*m_Scene)->Pacing.Advancing);
+            Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
+            RunFrames(1);
+            EXPECT_EQ(Clock::Find(*m_Scene)->Pacing.LastStop.Reason, ClockStopReason::Cancelled);
+            EXPECT_FALSE(probe->GetFieldValue<bool>("HasStopReason"));
+            EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, speed == 0 ? "Paused" : "Speed 2");
+        }
+    }
+
     TEST_F(KestrelHudScript, ShowsTargetAndEventStopsOnTheExactTickAcrossSpeedsAndAfterLoad)
     {
         Entity indicators = MakeLabel("HUD Indicators");
