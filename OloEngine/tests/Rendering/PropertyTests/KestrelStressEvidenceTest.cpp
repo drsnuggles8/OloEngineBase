@@ -222,7 +222,7 @@ namespace OloEngine::Tests
         std::ofstream out(output);
         ASSERT_TRUE(out);
         const std::string backend = TestRenderBackend::IsVulkanProcess() ? "vulkan" : "opengl";
-        ASSERT_EQ(backend, m_Cell.at("backend"));
+        ASSERT_EQ(backend, m_Cell.at("backend").get<std::string>());
         ASSERT_EQ(std::string(MountainEvidence::PathName(GetParam())), m_Cell.at("path").get<std::string>());
         const auto fingerprint = GameModuleHost::GetActiveContentFingerprint();
         ASSERT_TRUE(fingerprint);
