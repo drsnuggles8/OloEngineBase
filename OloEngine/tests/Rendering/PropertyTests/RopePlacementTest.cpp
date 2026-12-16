@@ -2,6 +2,8 @@
 
 #include "OloEnginePCH.h"
 
+#include "OloEngine/Renderer/GPUScene/GPUScene.h"
+#include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
 #include <gtest/gtest.h>
@@ -148,17 +150,41 @@ namespace OloEngine::Tests
         EXPECT_LT(glm::distance(still[2], tilted[2]), kPositionError);
         EXPECT_NEAR(glm::dot(still[1], tilted[1]), std::cos(roll), 1e-6f);
         const auto first = MakeRopeInstance(7, tilted, glm::vec4(1));
-        CheckFrame(first.PrevTransform, tilted);
+        GPUScene scene;
+        const GPUSceneGeometryKey geometry{ .m_VertexBuffer = 101, .m_IndexBuffer = 202 };
+        const GPUSceneInstanceKey key{ .m_EntityId = 42, .m_Geometry = geometry, .m_InstanceId = first.StableID };
+        const auto commit = [&](const InstanceData& member, glm::vec3 origin)
+        {
+            scene.BeginExtraction(1, origin);
+            scene.ExtractGeometry(geometry, GPUSceneGeometryInput{ .m_VertexBuffer = RHI::ResourceHandle{ 1, 1 },
+                                                                   .m_IndexBuffer = RHI::ResourceHandle{ 2, 1 },
+                                                                   .m_IndexCount = 36,
+                                                                   .m_VertexCount = 24 });
+            scene.ExtractInstance(key, GPUSceneInstanceInput{ .m_WorldTransform = member.Transform });
+            (void)scene.EndExtraction();
+            return scene.GetInstanceRecord(scene.FindInstance(key));
+        };
+        const auto* initial = commit(first, glm::vec3(0));
+        ASSERT_NE(initial, nullptr);
+        CheckFrame(DecodeGPUSceneTransform(initial->PreviousTransform), tilted);
 
         const glm::vec4 shift(50, -25, -100, 0);
-        auto previous = first.Transform;
-        previous[3] += shift;
-        auto current = path.Grip(32.0, roll);
-        current[3] += shift;
-        const auto next = MakeRopeInstance(7, current, glm::vec4(1), &previous);
-        EXPECT_EQ(next.StableID, 7u);
-        CheckFrame(next.Transform, current);
-        CheckFrame(next.PrevTransform, previous);
-        EXPECT_LT(glm::distance(next.Transform[3] - next.PrevTransform[3], glm::vec4(0, 0, 2, 0)), kPositionError);
+        const auto next = MakeRopeInstance(7, path.Grip(32.0, roll), glm::vec4(1));
+        ASSERT_EQ(next.StableID, key.m_InstanceId);
+        const auto* moved = commit(next, -glm::vec3(shift));
+        ASSERT_NE(moved, nullptr);
+        const auto current = DecodeGPUSceneTransform(moved->CurrentTransform);
+        const auto previous = DecodeGPUSceneTransform(moved->PreviousTransform);
+        EXPECT_LT(glm::distance(previous[3], tilted[3] + shift), kPositionError);
+        EXPECT_LT(glm::distance(current[3] - previous[3], glm::vec4(0, 0, 2, 0)), kPositionError);
+    }
+
+    TEST(RopePlacement, PendingLinksAreDistinctFromResolvedAndMissingReferences)
+    {
+        EXPECT_EQ(PendingGPUSceneLink(PendingGPUSceneRef(0)), 0u);
+        EXPECT_EQ(PendingGPUSceneLink(PendingGPUSceneRef(91)), 91u);
+        EXPECT_EQ(PendingGPUSceneLink(PendingGPUSceneRef(GPUSceneDrawLinkNone)), GPUSceneDrawLinkNone);
+        EXPECT_EQ(PendingGPUSceneLink(glm::uvec4(3, 1, 0, 0)), GPUSceneDrawLinkNone);
+        EXPECT_EQ(PendingGPUSceneLink(glm::uvec4(3, 1, 4, 2)), GPUSceneDrawLinkNone);
     }
 } // namespace OloEngine::Tests

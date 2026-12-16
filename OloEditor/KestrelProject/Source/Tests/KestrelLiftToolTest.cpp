@@ -347,11 +347,11 @@ namespace Kestrel::Tests
         const auto before = instances[0];
         LiftVisuals::Present(scene, world, 0.5, false);
         EXPECT_EQ(before.StableID, instances[0].StableID);
-        EXPECT_LT(glm::distance(instances[0].PrevTransform[3], before.Transform[3]), 1e-5f);
+        EXPECT_TRUE(entity->GetComponent<InstancedMeshComponent>().UseGPUSceneHistory);
         const auto current = instances[0];
         const glm::vec3 shift(-200, 12, 400);
         LiftVisuals::RebaseWorld(scene, world, shift);
-        EXPECT_LT(glm::distance(instances[0].PrevTransform[3], current.PrevTransform[3] + glm::vec4(shift, 0)), 1e-5f);
+        EXPECT_EQ(instances[0].StableID, current.StableID);
         EXPECT_LT(glm::distance(instances[0].Transform[3], current.Transform[3] + glm::vec4(shift, 0)), 1e-5f);
     }
 

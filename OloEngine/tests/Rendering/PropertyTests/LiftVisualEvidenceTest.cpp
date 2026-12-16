@@ -12,6 +12,7 @@
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/GBuffer.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
@@ -144,6 +145,7 @@ namespace OloEngine::Tests
             const auto cube = MeshPrimitives::CreateCube();
             ASSERT_TRUE(cube);
             batch.MeshSource = cube->GetMeshSource();
+            batch.UseGPUSceneHistory = true;
             batch.CastShadows = false;
             m_Path = RopePath::Build(kSamples, 4.0);
             ASSERT_GT(m_Path.Outgoing(), 40.0);
@@ -165,7 +167,7 @@ namespace OloEngine::Tests
                 const glm::mat4 model = glm::scale(glm::translate(grip, offset), size);
                 const u64 id = static_cast<u64>(slot) + 1;
                 if (slot < members.Num())
-                    members[slot] = MakeRopeInstance(id, model, colour, &members[slot].Transform);
+                    members[slot] = MakeRopeInstance(id, model, colour);
                 else
                     members.Add(MakeRopeInstance(id, model, colour));
                 ++slot;
@@ -184,11 +186,15 @@ namespace OloEngine::Tests
         void Capture(const EditorCamera& camera, Frame& pixels)
         {
             RunEditorFrames(camera, 1);
-            // Only the first frame after a move carries motion vectors.
-            auto& batch = m_Owner.GetComponent<InstancedMeshComponent>();
-            for (auto& member : batch.Instances)
-                member.PrevTransform = member.Transform;
-            batch.InvalidateMergedCache();
+            const auto& members = m_Owner.GetComponent<InstancedMeshComponent>().Instances;
+            if (!members.IsEmpty())
+            {
+                EXPECT_EQ(Renderer3D::GetGPUSceneLinkedDrawCount(), static_cast<u32>(members.Num()));
+                EXPECT_EQ(Renderer3D::GetGPUSceneUnlinkedDrawCount(), 0u);
+                EXPECT_GT(CommandDispatch::GetGPUSceneConsumedDrawCount(), 0u);
+                EXPECT_EQ(CommandDispatch::GetGPUSceneFallbackDrawCount(), 0u);
+            }
+            // GPU Scene advances history on the next physical frame.
             RunEditorFrames(camera, Renderer3D::IsTemporalUpscaleActive() ? 11u : 2u);
             u32 width = 0;
             u32 height = 0;

@@ -163,6 +163,7 @@ namespace Kestrel::LiftVisuals
         {
             auto owner = Owner(scene, owners, name);
             auto& batch = owner.AddComponent<InstancedMeshComponent>();
+            batch.UseGPUSceneHistory = true;
             batch.CastShadows = false;
             batch.MeshSource = source;
             return batch;
@@ -531,7 +532,7 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        void Publish(Scene& scene, const Line& line, bool reset, const glm::quat& labelRotation)
+        void Publish(Scene& scene, const Line& line, const glm::quat& labelRotation)
         {
             const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
             auto moving = *scene.TryGetEntityWithUUID(UUID(line.Moving));
@@ -542,7 +543,7 @@ namespace Kestrel::LiftVisuals
             {
                 transform[3] -= origin;
                 auto& list = batch.Instances;
-                list[index] = MakeRopeInstance(static_cast<u64>(index + 1), transform, tint, reset ? nullptr : &list[index].Transform);
+                list[index] = MakeRopeInstance(static_cast<u64>(index + 1), transform, tint);
             };
             const auto state = line.Status.State;
             const bool stopped = state == Lifts::LiftState::Stopped;
@@ -675,7 +676,7 @@ namespace Kestrel::LiftVisuals
         const Entity camera = loadModels ? scene.GetPrimaryCameraEntity() : Entity{};
         const auto labelRotation = camera ? scene.ComputeWorldTRS(camera).Rotation : glm::quat(1, 0, 0, 0);
         for (const auto& [id, line] : world.Lines)
-            Publish(scene, line, repack, labelRotation);
+            Publish(scene, line, labelRotation);
     }
 
     void RebaseWorld(Scene& scene, const World& world, glm::vec3 shift)
@@ -691,7 +692,6 @@ namespace Kestrel::LiftVisuals
                 for (auto& instance : batch.Instances)
                 {
                     instance.Transform[3] += glm::vec4(shift, 0);
-                    instance.PrevTransform[3] += glm::vec4(shift, 0);
                     instance.Normal = glm::transpose(glm::inverse(instance.Transform));
                 }
                 batch.InvalidateMergedCache();

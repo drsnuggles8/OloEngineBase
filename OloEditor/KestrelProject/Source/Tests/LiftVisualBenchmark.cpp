@@ -348,13 +348,14 @@ namespace Kestrel::Tests
                 auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
                 ASSERT_TRUE(entity);
                 const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
+                EXPECT_TRUE(entity->GetComponent<InstancedMeshComponent>().UseGPUSceneHistory);
                 ASSERT_GE(line.FirstCarrier, 0);
                 ASSERT_LE(line.FirstCarrier + line.Grips.Num(), instances.Num());
                 for (i32 i = 0; i < line.Grips.Num(); ++i)
                 {
                     const auto& member = instances[line.FirstCarrier + i];
                     EXPECT_LT(glm::distance(member.Transform[3], line.Grips[i][3] + glm::vec4(shift, 0)), 1e-4f);
-                    EXPECT_LT(glm::distance(member.PrevTransform[3], before[line.FirstCarrier + i].Transform[3] + glm::vec4(shift, 0)), 1e-4f);
+                    EXPECT_EQ(member.StableID, before[line.FirstCarrier + i].StableID);
                 }
             }
             scene->DestroyEntity(*scene->TryGetEntityWithUUID(OloEngine::UUID(owners[0])));

@@ -1153,7 +1153,8 @@ namespace OloEngine
     CommandPacket* Renderer3D::BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms,
                                                             const Material& material, bool isStatic, u64 ownerKey,
                                                             bool& outOverlayRoute,
-                                                            std::span<const InstanceData> authoredInstances)
+                                                            std::span<const InstanceData> authoredInstances,
+                                                            std::span<const u32> drawLinks)
     {
         outOverlayRoute = false;
         if (!s_Data.Pipeline->FrameCorePasses.Scene)
@@ -1174,7 +1175,9 @@ namespace OloEngine
         // for the breakeven of dispatch+memory-barrier overhead vs the linear
         // CPU test) and can be raised at runtime via `s_Data.GPUCullThreshold`.
         const bool cullEnabled = s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
-        if (mesh && s_Data.GPUFrustumCuller &&
+        // Compute compaction uploads its input before EndScene resolves
+        // draw links. Keep linked batches intact on the CPU cull path.
+        if (drawLinks.empty() && mesh && s_Data.GPUFrustumCuller &&
             GPUCullRouting::UseGPUCull(cullEnabled, s_Data.GPUFrustumCuller->IsUsable(), transforms.size(),
                                        s_Data.GPUCullThreshold))
         {
@@ -1244,7 +1247,31 @@ namespace OloEngine
         // (Forward/Forward+). See EndScene velocity-source selection: the
         // scene FB path is now taken whenever RenderingPath != Deferred.
         u32 prevTransformOffset = UINT32_MAX;
-        if (mesh)
+        u32 refOffset = UINT32_MAX;
+        if (!drawLinks.empty())
+        {
+            refOffset = frameBuffer.AllocateGPUSceneRefs(transformCount);
+            if (refOffset != UINT32_MAX)
+            {
+                // Bound scratch space and amortize the frame buffer lock.
+                constexpr u32 kChunk = 128;
+                std::array<glm::uvec4, kChunk> pending;
+                for (u32 base = 0; base < transformCount;)
+                {
+                    const u32 count = std::min(kChunk, transformCount - base);
+                    for (u32 j = 0; j < count; ++j)
+                    {
+                        const u32 source = visibleIndices.empty() ? base + j : visibleIndices[base + j];
+                        pending[j] = PendingGPUSceneRef(drawLinks[source]);
+                    }
+                    frameBuffer.WriteGPUSceneRefs(refOffset + base, pending.data(), count);
+                    base += count;
+                }
+            }
+            // A missing record or exhausted stream draws at the current
+            // placement with zero motion. Never borrow another slot's pose.
+        }
+        else if (mesh)
         {
             const u64 meshKey = static_cast<u64>(mesh->GetHandle());
             bool usedFallback = false;
@@ -1303,6 +1330,7 @@ namespace OloEngine
         cmd->instanceCount = transformCount;
         cmd->transformBufferOffset = transformOffset;
         cmd->prevTransformBufferOffset = prevTransformOffset;
+        cmd->gpuSceneRefBufferOffset = refOffset;
         cmd->transformCount = transformCount;
         cmd->shaderHandle = shaderToUse->GetHandle();
 
@@ -1350,11 +1378,17 @@ namespace OloEngine
     // span, before performing any ForwardOverlayPass submission the CPU-cull
     // path's routing decided on. Keeps the single source of truth for
     // instancing logic in BuildDrawMeshInstancedPacket.
-    CommandPacket* Renderer3D::DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic, u64 ownerKey)
+    CommandPacket* Renderer3D::DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic, u64 ownerKey,
+                                                 std::span<const u32> drawLinks)
     {
         OLO_PROFILE_FUNCTION();
         if (instances.empty())
             return nullptr;
+        if (!drawLinks.empty() && drawLinks.size() != instances.size())
+        {
+            OLO_CORE_ERROR("DrawMeshInstanced: expected one draw link per instance");
+            return nullptr;
+        }
 
         // The instance colour is applied by the four PBR programs (issue
         // #1691). A material that brings its own shader is drawn with that
@@ -1400,7 +1434,7 @@ namespace OloEngine
         // the Color/Custom/EntityID streams below are patched onto it (see
         // BuildDrawMeshInstancedPacket's comment).
         bool overlayRoute = false;
-        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, transforms, material, isStatic, ownerKey, overlayRoute, instances);
+        CommandPacket* packet = BuildDrawMeshInstancedPacket(mesh, transforms, material, isStatic, ownerKey, overlayRoute, instances, drawLinks);
         if (!packet)
             return nullptr; // entirely culled, alloc failure, or the GPU-cull path already fully handled submission
 

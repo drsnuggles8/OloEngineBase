@@ -66,7 +66,7 @@ namespace OloEngine
         f64 m_Turn = 0.0;
     };
 
-    // Current and previous origins must be in the same world frame.
-    [[nodiscard]] InstanceData MakeRopeInstance(u64 id, const glm::mat4& transform, glm::vec4 color,
-                                                const glm::mat4* previous = nullptr);
+    // Publish only the current placement. Submit with UseGPUSceneHistory
+    // so the stable ID selects the previous pose from the committed record.
+    [[nodiscard]] InstanceData MakeRopeInstance(u64 id, const glm::mat4& transform, glm::vec4 color);
 } // namespace OloEngine

@@ -2994,6 +2994,8 @@ namespace OloEngine
             // space. The normal matrix is translation-invariant, so it is still
             // derived from the world transform. No-op when origin is (0,0,0).
             const glm::vec3 origin = Data().View.RenderOrigin;
+            bool consumedLink = false;
+            bool missingLink = false;
             for (sizet i = 0; i < instanceCount; ++i)
             {
                 // Start every instance from the defaults. `scratch` outlives this
@@ -3005,13 +3007,31 @@ namespace OloEngine
                 // batch-vs-nobatch pair (#1349).
                 InstanceData& inst = scratch[i];
                 inst = InstanceData{};
-                // CommandBucket replaces a resolved link's transform entries
-                // with its GPU Scene record values. Those values are already
-                // render-origin-relative, unlike the legacy command values.
-                const bool resolvedGPUSceneTransform = gpuSceneRefs && gpuSceneRefs[i].w != GPUSceneDrawRefUnlinked;
-                inst.Transform = resolvedGPUSceneTransform ? transforms[i] : MakeModelRelative(transforms[i], origin);
+                // Auto-batching copies resolved transforms after EndScene.
+                // Explicit batches are built earlier and retain a link per
+                // visible member. Both supply render-relative transforms.
+                glm::uvec4 ref = gpuSceneRefs ? gpuSceneRefs[i] : glm::uvec4(0u);
+                const u32 pending = PendingGPUSceneLink(ref);
+                const auto* link = pending != GPUSceneDrawLinkNone ? Renderer3D::GetGPUSceneDrawLink(pending) : nullptr;
+                if (link && link->m_Resolved)
+                {
+                    inst.Transform = link->m_CurrentTransform;
+                    inst.PrevTransform = link->m_PreviousTransform;
+                    ref = link->Ref();
+                    consumedLink = true;
+                }
+                else
+                {
+                    if (pending != GPUSceneDrawLinkNone)
+                    {
+                        ref = glm::uvec4(0u);
+                        missingLink = true;
+                    }
+                    const bool batched = ref.w != GPUSceneDrawRefUnlinked;
+                    inst.Transform = batched ? transforms[i] : MakeModelRelative(transforms[i], origin);
+                    inst.PrevTransform = batched ? prevTransforms[i] : MakeModelRelative(prevTransforms[i], origin);
+                }
                 inst.Normal = glm::transpose(glm::inverse(transforms[i]));
-                inst.PrevTransform = resolvedGPUSceneTransform ? prevTransforms[i] : MakeModelRelative(prevTransforms[i], origin);
                 // Per-source EntityID survives the N-into-1 batch collapse via
                 // FrameDataBuffer's EntityID stream — CommandBucket::BatchCommands
                 // writes one entry per source DrawMeshCommand, and the fragment
@@ -3025,7 +3045,7 @@ namespace OloEngine
                 inst.LightmapScaleOffset = lightmapRegions ? lightmapRegions[i] : glm::vec4(0.0f);
                 if (gpuSceneRefs)
                 {
-                    inst.GPUSceneRef = gpuSceneRefs[i];
+                    inst.GPUSceneRef = ref;
                     if (!gpuSceneMaterialsBound)
                     {
                         inst.GPUSceneRef.z = 0u;
@@ -3033,6 +3053,11 @@ namespace OloEngine
                     }
                 }
             }
+            // Count draws, not members. A mixed batch used both paths.
+            if (consumedLink)
+                ++Data().Tally.GPUSceneConsumedDraws;
+            if (missingLink)
+                ++Data().Tally.GPUSceneFallbackDraws;
             if (cmd->farFieldVertexShift != 0)
             {
                 // Rigid geometry never has a pose. In a merged HLOD the

@@ -146,12 +146,11 @@ namespace OloEngine
         return returning ? arc + m_Run + m_Turn : arc;
     }
 
-    InstanceData MakeRopeInstance(u64 id, const glm::mat4& transform, glm::vec4 color, const glm::mat4* previous)
+    InstanceData MakeRopeInstance(u64 id, const glm::mat4& transform, glm::vec4 color)
     {
         InstanceData member;
         member.StableID = id;
         member.Transform = transform;
-        member.PrevTransform = previous ? *previous : transform;
         member.Normal = glm::transpose(glm::inverse(transform));
         member.Color = color;
         return member;

@@ -35,16 +35,27 @@ namespace OloEngine
 {
     inline constexpr u32 GPUSceneDrawLinkNone = std::numeric_limits<u32>::max();
 
-    // Whether an extraction call wants a link back. A caller that cannot
-    // consume one — the explicitly-instanced path, which draws N sources in one
-    // instanced call and has no per-instance link lane — says so, and no link
-    // is staged. Otherwise a 20k-instance scatter scene would append 20k links
-    // per frame and resolve every one of them for nothing.
+    // Callers that cannot consume a link (e.g. GPU-compacted scatter)
+    // request none to avoid staging thousands of unused links per frame.
     enum class GPUSceneDrawLinkRequest
     {
         None,
         Link,
     };
+
+    // The CPU frame buffer carries either an already resolved reference
+    // (auto-batching), all zeros, or a one-based link index with invalid
+    // generations (explicit instancing before EndScene). Only dispatch
+    // turns pending entries into shader references.
+    [[nodiscard]] inline glm::uvec4 PendingGPUSceneRef(u32 link)
+    {
+        return glm::uvec4(link == GPUSceneDrawLinkNone ? 0u : link + 1u, 0u, 0u, 0u);
+    }
+
+    [[nodiscard]] inline u32 PendingGPUSceneLink(const glm::uvec4& ref)
+    {
+        return ref.x && !ref.y && !ref.z && !ref.w ? ref.x - 1u : GPUSceneDrawLinkNone;
+    }
 
     // One frame's link: the key staged at submit time, and — after
     // ResolveGPUSceneDrawLinks — the committed record it names.
