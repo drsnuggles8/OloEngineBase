@@ -516,6 +516,45 @@ namespace Kestrel::Tests
             EXPECT_NEAR(FrameTimer::Interval(100, 500, 0, false).Milliseconds, queued.Milliseconds, 1e-10);
         }
 
+        struct TimingBlock
+        {
+            u32 First;
+            u32 Count;
+            bool Visible;
+        };
+
+        // Reverse the order for the second half to balance clock drift.
+        constexpr std::array<TimingBlock, 4> TimingBlocks(u32 pairs)
+        {
+            const u32 half = pairs / 2;
+            return { TimingBlock{ 0, half, true }, TimingBlock{ 0, half, false },
+                     TimingBlock{ half, pairs - half, false }, TimingBlock{ half, pairs - half, true } };
+        }
+
+        TEST(LiftVisualBenchmark, SteadyBlocksMeasureEachInstantOncePerArmInBothOrders)
+        {
+            for (const u32 pairs : { 16u, 120u, 121u })
+            {
+                std::vector<std::array<u32, 2>> seen(pairs);
+                u32 sample = 0;
+                for (const auto& block : TimingBlocks(pairs))
+                {
+                    for (u32 i = 0; i < block.Count; ++i)
+                    {
+                        auto& order = seen.at(block.First + i)[block.Visible ? 0 : 1];
+                        ASSERT_EQ(order, 0u);
+                        order = ++sample;
+                    }
+                }
+                for (u32 i = 0; i < pairs; ++i)
+                {
+                    ASSERT_GT(seen[i][0], 0u);
+                    ASSERT_GT(seen[i][1], 0u);
+                    EXPECT_EQ(seen[i][0] < seen[i][1], i < pairs / 2);
+                }
+            }
+        }
+
         struct LiftRun
         {
             LiftRun(Device& gpu, Scene& view)
@@ -857,23 +896,29 @@ namespace Kestrel::Tests
             // and discard the transition plus warmup. Pair by machine instant.
             void TimeBlocks(FrameTimer& timer, u32 warmup, std::vector<Pair>& times, std::string_view part, ProfileLog* log)
             {
+                bool needCoverage = log != nullptr;
                 for (;;)
                 {
                     if (log)
                         *log = ProfileLog{};
                     bool late = false;
-                    for (u32 arm = 0; arm < 2 && !late; ++arm)
+                    for (const auto& block : TimingBlocks(static_cast<u32>(times.size())))
                     {
+                        if (late)
+                            break;
                         // Rewinding rebuilds transient owners. Bind only afterwards.
-                        LiftVisuals::Present(View, World, kStart, true);
+                        LiftVisuals::Present(View, World, kStart + block.First / 60.0, true);
                         DrawToggle toggle;
                         ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World, part));
-                        const bool visible = arm == 0;
-                        if (log && visible && !toggle.Batches.empty())
-                            ASSERT_NO_FATAL_FAILURE(Coverage(toggle, part));
-                        for (u32 i = 0; i < warmup + times.size(); ++i)
+                        const bool visible = block.Visible;
+                        if (needCoverage && !toggle.Batches.empty())
                         {
-                            LiftVisuals::Present(View, World, kStart + i / 60.0, true);
+                            ASSERT_NO_FATAL_FAILURE(Coverage(toggle, part));
+                            needCoverage = false;
+                        }
+                        for (u32 i = 0; i < warmup + block.Count; ++i)
+                        {
+                            LiftVisuals::Present(View, World, kStart + (block.First + i) / 60.0, true);
                             if (!visible)
                                 toggle.Flip();
                             FrameTimer::Result result;
@@ -893,18 +938,19 @@ namespace Kestrel::Tests
                                 late = true;
                                 break;
                             }
-                            if (!log && i + 1 == warmup)
+                            if (!log && block.First == 0 && i + 1 == warmup)
                                 ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((visible ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
                             if (i < warmup)
                                 continue;
-                            times[i - warmup][arm] = result;
+                            const u32 pair = block.First + i - warmup;
+                            times[pair][visible ? 0 : 1] = result;
                             if (log)
-                                ASSERT_NO_FATAL_FAILURE(log->Record(part, i - warmup, visible, result));
+                                ASSERT_NO_FATAL_FAILURE(log->Record(part, pair, visible, result));
                         }
                     }
                     if (!late)
                         break;
-                    std::cout << "[LiftBenchmark] " << Name << " late GL submission, retry both blocks, copies=" << timer.Copies << '\n';
+                    std::cout << "[LiftBenchmark] " << Name << " late GL submission, retry all blocks, copies=" << timer.Copies << '\n';
                     ASSERT_GT(timer.Copies, 0u);
                     ASSERT_LT(timer.Copies, 512u) << "Cannot isolate GPU time from CPU submission";
                     timer.Copies *= 2;
