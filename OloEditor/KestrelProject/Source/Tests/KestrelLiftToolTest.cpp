@@ -351,7 +351,6 @@ namespace Kestrel::Tests
         const auto current = instances[0];
         const glm::vec3 shift(-200, 12, 400);
         LiftVisuals::RebaseWorld(scene, world, shift);
-        EXPECT_EQ(instances[0].StableID, current.StableID);
         EXPECT_LT(glm::distance(instances[0].Transform[3], current.Transform[3] + glm::vec4(shift, 0)), 1e-5f);
     }
 

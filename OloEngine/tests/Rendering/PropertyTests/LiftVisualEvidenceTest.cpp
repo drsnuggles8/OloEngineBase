@@ -150,6 +150,12 @@ namespace OloEngine::Tests
             m_Path = RopePath::Build(kSamples, 4.0);
             ASSERT_GT(m_Path.Outgoing(), 40.0);
             m_Strands = m_Path.Strands(0.09f, glm::vec4(0.4f, 0.45f, 0.5f, 1));
+            // Cross the default compute-cull threshold. Put hidden sources
+            // before the red grip so a post-cull index used as a source
+            // index would send the marker outside every camera's frustum.
+            const auto distant = glm::translate(glm::mat4(1), glm::vec3(0, 0, 1000));
+            for (i32 i = 0; i < 1024; ++i)
+                m_Strands.Add(MakeRopeInstance(static_cast<u64>(m_Strands.Num()) + 1, distant, glm::vec4(1)));
         }
 
         // Same owner, mesh and IDs throughout. Two runs of cable, a grip,

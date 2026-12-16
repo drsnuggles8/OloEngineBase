@@ -18128,6 +18128,9 @@ namespace OloEngine
         // InstanceData overload of Renderer3D::DrawMeshInstanced.
         {
             auto view = m_Registry.view<InstancedMeshComponent>();
+            // Reuse one list for all linked submeshes in this view. Default
+            // batches keep the Renderer3DMeshSubmission legacy path because
+            // GPU compaction runs before draw links resolve.
             TArray<u32> drawLinks;
             for (auto entity : view)
             {
