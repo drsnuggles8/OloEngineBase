@@ -121,9 +121,28 @@ target_compile_definitions(OloEngine PRIVATE
 # configuration owns its header so simultaneous Debug and Release builds are
 # independent. The script preserves the mtime when the identity is unchanged.
 set(_olo_git_header "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/OloBuildGit.h")
+set(_olo_git_script "${CMAKE_SOURCE_DIR}/cmake/BuildIdentity.cmake")
+
+# clang-tidy reads the compile database without building OloEngine. Seed the
+# header for those readers too, including single-config trees with no build type.
+function(olo_seed_build_identity config)
+    string(REPLACE "$<CONFIG>" "${config}" _olo_header "${_olo_git_header}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+                    "-DOUTPUT=${_olo_header}" -P "${_olo_git_script}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(_olo_config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        olo_seed_build_identity("${_olo_config}")
+    endforeach()
+else()
+    olo_seed_build_identity("${CMAKE_BUILD_TYPE}")
+endif()
+
 add_custom_target(OloBuildIdentity
     COMMAND "${CMAKE_COMMAND}" "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" "-DOUTPUT=${_olo_git_header}"
-            -P "${CMAKE_SOURCE_DIR}/cmake/BuildIdentity.cmake"
+            -P "${_olo_git_script}"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     BYPRODUCTS "${_olo_git_header}"
     VERBATIM)
