@@ -493,6 +493,27 @@ namespace Kestrel::Tests
         EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*next), reloaded);
     }
 
+    TEST(KestrelContent, LiftRunningCostsMustFitTheUnpaidMonth)
+    {
+        auto sources = ProjectSources();
+        const auto lifts = std::ranges::find_if(sources, [](const ContentSource& source)
+                                                { return source.Path.ToView().ends_with("LiftTypes.olocontent"); });
+        ASSERT_NE(lifts, sources.end());
+        auto definitions = YAML::Load(lifts->Text.ToStdString());
+        for (const char* field : { "EnergyCostPerHour", "MaintenanceCostPerHour" })
+        {
+            auto first = definitions["Definitions"][0];
+            first[field] = 5'000'000'000LL;
+            lifts->Text = FString(YAML::Dump(definitions));
+            const auto upper = BuildWithModuleSchemas(sources);
+            ASSERT_TRUE(upper.Succeeded()) << Errors(upper);
+            first[field] = 5'000'000'001LL;
+            lifts->Text = FString(YAML::Dump(definitions));
+            EXPECT_FALSE(BuildWithModuleSchemas(sources).Succeeded()) << field;
+            first[field] = 0;
+        }
+    }
+
     TEST(KestrelContent, PassProductDefaultPriceMustStayWithinSaveRange)
     {
         auto makePassSource = [](i64 defaultPriceWhole, i64 referencePriceWhole)

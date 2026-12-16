@@ -31,6 +31,9 @@ namespace Kestrel::Content
     // The definition types and the ID prefix each one's IDs start with.
     inline constexpr std::string_view kBuilding = "Building";
     inline constexpr std::string_view kLiftType = "LiftType";
+    // Per expense category, in minor units. A full month of unpaid energy
+    // and maintenance for every lift must fit in the policy view's i64.
+    inline constexpr i64 kMaxHourlyLiftCost = 500'000'000'000;
     // Construction works priced by size: trails, grading and forest clearing (#1990).
     inline constexpr std::string_view kWork = "Work";
     inline constexpr std::string_view kPisteRule = "PisteRule";

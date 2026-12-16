@@ -46,7 +46,7 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)).
 | `BeginnerLoading`, `IntermediateLoading`, `ExpertLoading` | integer 1–100 | percent of offered seats a rider of that skill takes ([G-07](../gameplay/guests-and-networks.md#g-07)) |
 | `UnloadSeconds` | integer 0–120 | seconds a rider needs to get clear of the top station; added to the ride |
 | `PowerKilowatts` | number 0.1–5000 | the drive's electrical power, shown with the lift; the energy cost is its own figure |
-| `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer ≥ 0 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense |
+| `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer 0–5,000,000,000 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense. Signed 64-bit minor units must hold a loaded balance plus 31 days of unpaid costs for 4,096 lifts. |
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre of line: the price of a lift-kind construction record ([construction transactions](../gameplay/construction-transactions.md#records)) |
 | `MaxGradientPercent` | number 1–300 | a surface lift's steepest ground over 10 m; an aerial lift's steepest line and span |
 | `MinSpanMetres`, `MaxSpanMetres` | number 1–1000, 1–5000 | horizontal metres between two supports (stations and towers); the minimum at most the maximum |

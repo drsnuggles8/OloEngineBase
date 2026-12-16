@@ -1002,24 +1002,23 @@ namespace Kestrel::Tests
             EXPECT_TRUE(loaded.Operated.IsEmpty()) << "and leaves nothing behind";
         }
 
-        for (u32 field = 0; field < 4; ++field)
+        const auto refusePolicy = [&](auto field, auto invalid, std::string_view what)
         {
             auto broken = lifts;
-            if (field == 0)
-                broken.OperatorLimit = L::kMaxLifts + 1;
-            if (field == 1)
-                broken.WageRemainder = kHour;
-            if (field == 2)
-                broken.UnpostedWages = -1;
-            if (field == 3)
-                broken.UnpostedWages = std::numeric_limits<i64>::max();
+            broken.*field = invalid;
             const auto payload = write(broken);
             FMemoryReader reader(payload);
             KestrelLiftsComponent loaded;
             info->SerializeSaveGame(reader, &loaded);
-            EXPECT_TRUE(reader.IsError()) << field;
-            EXPECT_TRUE(loaded.Operated.IsEmpty());
-        }
+            EXPECT_TRUE(reader.IsError()) << what;
+            EXPECT_TRUE(loaded.Operated.IsEmpty()) << what;
+        };
+        refusePolicy(&KestrelLiftsComponent::OperatorLimit, L::kMaxLifts + 1, "operator limit above capacity");
+        refusePolicy(&KestrelLiftsComponent::WageRemainder, kHour, "whole minor unit in wage carry");
+        refusePolicy(&KestrelLiftsComponent::UnpostedWages, -1, "negative wages");
+        refusePolicy(&KestrelLiftsComponent::UnpostedWages, std::numeric_limits<i64>::max(), "excess wages");
+        refusePolicy(&KestrelLiftsComponent::UnpostedEnergy, std::numeric_limits<i64>::max(), "excess energy");
+        refusePolicy(&KestrelLiftsComponent::UnpostedMaintenance, std::numeric_limits<i64>::max(), "excess maintenance");
 
         // Each of these is written by nothing this module does.
         const auto refused = [&](auto&& corrupt, std::string_view what)
@@ -1033,6 +1032,8 @@ namespace Kestrel::Tests
             EXPECT_TRUE(reader.IsError()) << what;
             EXPECT_TRUE(loaded.Operated.IsEmpty()) << what;
         };
+        refused([](L::Lift& broken)
+                { broken.CostToday = std::numeric_limits<i64>::max(); }, "a daily cost that overflows on the next charge");
         refused([](L::Lift& broken)
                 { broken.Line.Add({ 13, 300, L::Skill::Expert }); }, "a line out of arrival order");
         refused([](L::Lift& broken)

@@ -691,8 +691,8 @@ namespace Kestrel::Lifts
                 if (lift.RecentMinutes[i].Riders == 0 || (i > 0 && lift.RecentMinutes[i - 1].Minute >= lift.RecentMinutes[i].Minute))
                     return "a lift's recent throughput is malformed";
             }
-            if (lift.CostToday < 0)
-                return "a lift's cost is negative";
+            if (lift.CostToday < 0 || lift.CostToday > 24 * 2 * Content::kMaxHourlyLiftCost)
+                return "a lift's cost is outside the range for a day of energy and maintenance";
             if (lift.QueueLength() > kMaxQueue)
                 return "a lift's queue is longer than a lift keeps";
             return {};
@@ -766,13 +766,16 @@ namespace Kestrel::Lifts
                 for (const Rider& rider : lift.Queue)
                     ++lift.Queued[static_cast<u32>(rider.Level)];
             }
-            // The clock stops at a failed month boundary. Even 31 days of
-            // round-the-clock shifts at capacity fit, with room for a tick.
-            constexpr i64 maxPayroll = 31LL * 24 * kMaxLifts * Content::kMaxOperatorWage;
-            static_assert(maxPayroll > 0 && maxPayroll < std::numeric_limits<i64>::max() / 2);
+            // The clock stops at a failed month boundary. Leave room even if
+            // a malformed save starts a month with a full month's arrears.
+            constexpr i64 maxHours = 31LL * 24 * kMaxLifts;
+            constexpr i64 maxPayroll = maxHours * Content::kMaxOperatorWage;
+            constexpr i64 maxCost = maxHours * Content::kMaxHourlyLiftCost;
+            static_assert(maxPayroll + 2 * maxCost <= std::numeric_limits<i64>::max() / 2);
             if (lifts.OperatorLimit > kMaxLifts || lifts.WageRemainder >= kSecondsPerHour ||
                 lifts.UnpostedWages < 0 || lifts.UnpostedWages > maxPayroll ||
-                lifts.UnpostedEnergy < 0 || lifts.UnpostedMaintenance < 0 || lifts.NextTestRider == 0)
+                lifts.UnpostedEnergy < 0 || lifts.UnpostedEnergy > maxCost ||
+                lifts.UnpostedMaintenance < 0 || lifts.UnpostedMaintenance > maxCost || lifts.NextTestRider == 0)
             {
                 OLO_ERROR("[Kestrel.Lifts] The save's lift policy is inconsistent; the load is refused.");
                 lifts = {};

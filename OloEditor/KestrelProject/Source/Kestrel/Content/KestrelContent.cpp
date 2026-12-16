@@ -17,13 +17,12 @@ namespace Kestrel::Content
     {
         using F = ContentFieldSchema;
 
-        // The upper bound of every money field: far above any slice price, far
-        // below where i64 arithmetic on sums could overflow.
+        // Default price ceiling in whole units. Recurring costs can need a lower one.
         constexpr i64 kMaxPrice = 1'000'000'000'000;
 
-        ContentFieldSchema Price(std::string_view name)
+        ContentFieldSchema Price(std::string_view name, i64 maximum = kMaxPrice)
         {
-            return F::Integer(name).Range(i64{ 0 }, kMaxPrice).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole);
+            return F::Integer(name).Range(i64{ 0 }, maximum).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole);
         }
 
         ContentTypeSchema Building()
@@ -82,8 +81,9 @@ namespace Kestrel::Content
             // The drive's electrical power in kilowatts, shown with the lift.
             schema.Fields.Add(F::Number("PowerKilowatts").Range(0.1, 5000.0));
             // Running cost per operating hour, posted as Energy and Maintenance.
-            schema.Fields.Add(Price("EnergyCostPerHour"));
-            schema.Fields.Add(Price("MaintenanceCostPerHour"));
+            constexpr i64 maxHourly = kMaxHourlyLiftCost / Ledger::kMinorUnitsPerWhole;
+            schema.Fields.Add(Price("EnergyCostPerHour", maxHourly));
+            schema.Fields.Add(Price("MaintenanceCostPerHour", maxHourly));
             schema.Fields.Add(Price("BaseCost"));
             schema.Fields.Add(Price("CostPerMetre"));
             // The line's engineering (#1741, Lifts/KestrelLiftLine.h): what the
