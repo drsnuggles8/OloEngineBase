@@ -108,6 +108,10 @@ namespace OloEngine::Tests
             auto& placeholder = empty.AddComponent<UIInputFieldComponent>();
             placeholder.m_Placeholder = "Search";
             placeholder.m_PlaceholderColor = { 1, 1, 1, 1 };
+            // Only the suffix has ink. Prefix fitting would hide the edit.
+            auto overflow = AddWidget(canvas, { 880, 68 }, { 160, 36 });
+            overflow.GetComponent<UIDataComponent>().m_Source.clear();
+            overflow.AddComponent<UIInputFieldComponent>().m_Text = std::string(64, ' ') + "TAIL";
             auto tip = AddWidget(canvas, { 1200, 630 }, { 70, 80 });
             tip.GetComponent<UIDataComponent>().m_Tooltip = "A long translated name near the edge of the viewport";
             tip.AddComponent<UIPanelComponent>();
@@ -176,7 +180,7 @@ namespace OloEngine::Tests
             checkChart("bars", 390, 560);
 
             u32 popup = 0, escaped = 0;
-            u32 selectedInk = 0, optionInk = 0, fieldInk = 0, placeholderInk = 0;
+            u32 selectedInk = 0, optionInk = 0, fieldInk = 0, placeholderInk = 0, tailInk = 0;
             u32 changed = 0, ink = 0, clipped = 0, tooltip = 0;
             for (u32 y = 0; y < h; ++y)
                 for (u32 x = 0; x < w; ++x)
@@ -199,6 +203,8 @@ namespace OloEngine::Tests
                             ++fieldInk;
                         if (px > 1061 && px < 1219 && py > 21 && py < 55)
                             ++placeholderInk;
+                        if (px > 980 && px < 1036 && py > 70 && py < 94)
+                            ++tailInk;
                     }
                     if (px > 660 && px < 810 && on[i] > 200 && on[i + 1] < 30 && on[i + 2] < 30)
                     {
@@ -218,11 +224,12 @@ namespace OloEngine::Tests
                       << " leaked ink=" << clipped << " tooltip=" << tooltip << " rows=" << state->Window.Count << '\n';
             std::cout << "[UIData] " << cell << " popup=" << popup << " escaped=" << escaped << '\n';
             std::cout << "[UIData] " << cell << " selected=" << selectedInk << " option=" << optionInk
-                      << " field=" << fieldInk << " placeholder=" << placeholderInk << '\n';
+                      << " field=" << fieldInk << " placeholder=" << placeholderInk << " tail=" << tailInk << '\n';
             EXPECT_GT(selectedInk, 50u);
             EXPECT_GT(optionInk, 50u);
             EXPECT_GT(fieldInk, 50u);
             EXPECT_GT(placeholderInk, 50u);
+            EXPECT_GT(tailInk, 50u);
             EXPECT_GT(popup, 100u);
             EXPECT_EQ(escaped, 0u);
             EXPECT_GT(changed, 10000u);

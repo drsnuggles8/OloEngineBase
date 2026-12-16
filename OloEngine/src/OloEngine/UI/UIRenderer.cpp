@@ -249,6 +249,8 @@ namespace OloEngine
         UITextAlignment Alignment = UITextAlignment::MiddleLeft;
         f32 Kerning = 0;
         f32 LineSpacing = 0;
+        // Editable text scrolls to the insertion point instead of truncating.
+        const UIInputFieldComponent* Input = nullptr;
     };
 
     static void DrawTextBlock(const glm::vec2& position, const glm::vec2& size, const TextRun& text, int entityID, f32 canvasScale, bool fitCell)
@@ -328,12 +330,34 @@ namespace OloEngine
 
         // Most control labels fit on one line. Keep the original string and
         // avoid building the multiline layout arrays for every visible row.
-        if (text.Alignment == UITextAlignment::MiddleLeft && text.Value.find_first_of("\r\n") == std::string::npos &&
-            (!fitCell || measure(text.Value) <= size.x))
+        if (text.Alignment == UITextAlignment::MiddleLeft && text.Value.find_first_of("\r\n") == std::string::npos)
         {
             const f32 baseline = position.y + (size.y - glyphLineHeight) * 0.5f + ascenderScreen;
-            Renderer2D::DrawString(text.Value, fontAsset, UITextLayout::GlyphTransform({ position.x, baseline }, scale), params, entityID);
-            return;
+            const f32 overflow = fitCell ? measure(text.Value) - size.x : 0.0f;
+            if (overflow <= 0.0f)
+            {
+                Renderer2D::DrawString(text.Value, fontAsset, UITextLayout::GlyphTransform({ position.x, baseline }, scale), params, entityID);
+                return;
+            }
+            if (text.Input)
+            {
+                // A prefix and ellipsis would hide every subsequent keystroke.
+                // Shift the intact UTF-8 run and clip only the overflowing field.
+                if (size.x >= 1.0f && size.y >= 1.0f)
+                {
+                    f32 shift = overflow;
+                    if (text.Input->m_IsFocused)
+                    {
+                        const auto cursor = static_cast<sizet>(glm::max(text.Input->m_CursorPosition, 0));
+                        const auto beforeCursor = std::string_view(text.Value).substr(0, cursor);
+                        shift = glm::clamp(measure(beforeCursor) - size.x, 0.0f, overflow);
+                    }
+                    UIRenderer::PushClipRect(position, size);
+                    Renderer2D::DrawString(text.Value, fontAsset, UITextLayout::GlyphTransform({ position.x - shift, baseline }, scale), params, entityID);
+                    UIRenderer::PopClipRect();
+                }
+                return;
+            }
         }
 
         // Split text into lines and measure each line's width
@@ -585,7 +609,8 @@ namespace OloEngine
         const auto& value = empty ? inputField.m_Placeholder : inputField.m_Text;
         const auto color = empty ? inputField.m_PlaceholderColor : inputField.m_TextColor;
         DrawTextBlock({ position.x + padding, position.y }, { size.x - 2 * padding, size.y },
-                      { value, inputField.m_FontAsset, color, scale }, entityID, canvasScale, true);
+                      { .Value = value, .FontAsset = inputField.m_FontAsset, .Color = color, .PixelHeight = scale, .Input = empty ? nullptr : &inputField },
+                      entityID, canvasScale, true);
     }
 
     void UIRenderer::DrawScrollView(const glm::vec2& position, const glm::vec2& size, const UIScrollViewComponent& scrollView, int entityID, f32 canvasScale)
