@@ -90,7 +90,13 @@ $marker = '[Runtime] Package verified: KestrelShell.olo'
 if ($Backend -eq 'Headless') {
     $start.Arguments = '--verify-package'
 } elseif ($Benchmark) {
-    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
+    if ($Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")) {
+        $start.FileName = "$env:SystemRoot/System32/cmd.exe"
+        $start.Arguments = '/d /c RunBenchmark.cmd'
+        $start.EnvironmentVariables['PATH'] += ";$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+    } else {
+        $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
+    }
     $marker = '[Playtest] Wrote benchmark-'
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.
@@ -100,7 +106,7 @@ if ($Backend -eq 'Headless') {
 
 $process = [Diagnostics.Process]::Start($start)
 try {
-    # Software renderers also compile the cold shader cache before the two-minute run.
+    # The cold shader cache builds before the bounded tour.
     $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
     if (-not $process.WaitForExit($timeoutMs)) {
         $process.Kill()
@@ -158,7 +164,13 @@ if ($Backend -ne 'Headless') {
     }
     $reports = Join-Path $profile 'Local/KESTREL/PlaytestReports'
     $modes = @('session')
-    if ($Benchmark) { $modes += 'benchmark' }
+    if ($Benchmark) {
+        $modes = @('benchmark')
+        if (@(Get-ChildItem -LiteralPath $reports -Filter '*.json').Count -ne 1 -or
+            -not $logText.Contains('[Playtest] Capability check complete')) {
+            throw 'The benchmark must check capability and write exactly one report.'
+        }
+    }
     foreach ($mode in $modes) {
         $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
         if ($files.Count -ne 1) { throw "Expected one $mode report." }
@@ -169,16 +181,28 @@ if ($Backend -ne 'Headless') {
             'frameCount', 'frameTimeMs', 'peakTrackedVramBytes', 'peakProcessLifetimeRamBytes', 'population',
             'simulationSpeed'
         )
+        $schema = 1
+        if ($Benchmark) {
+            $fields += @('capability', 'work')
+            $schema = 2
+            if ($report.benchmarkScene -cne 'KestrelStress' -or $report.frameCount -ne 300 -or
+                $report.population -lt 20000 -or $report.work.submittedToCrowd -lt 20000 -or
+                $report.work.camera -ne 'tour' -or $report.work.seed -ne 42 -or $report.work.arm -ne 'Full' -or
+                $report.simulationSpeed -ne 1 -or $report.work.simulationCpuMs -le 0 -or
+                $report.capability -notmatch 'Vulkan capability report|ADR 0010') {
+                throw 'Missing KestrelStress workload or device report.'
+            }
+        }
         if (Compare-Object $fields @($report.PSObject.Properties.Name)) {
             throw "Unexpected fields in the $mode report."
         }
-        if ($report.schemaVersion -ne 1 -or $report.mode -ne $mode -or $report.buildId -ne $buildId -or
+        if ($report.schemaVersion -ne $schema -or $report.mode -ne $mode -or $report.buildId -ne $buildId -or
             $report.commit -ne $commit -or $report.contentFingerprint -cne $fingerprint -or
             $report.backend -ne $Backend -or $report.frameCount -lt 1 -or
             $report.resolution.width -lt 1 -or $report.resolution.height -lt 1 -or
             $report.frameTimeMs.p50 -le 0 -or $report.frameTimeMs.p95 -lt $report.frameTimeMs.p50 -or
             $report.frameTimeMs.p99 -lt $report.frameTimeMs.p95 -or
-            ($mode -eq 'benchmark' -and $report.elapsedSeconds -lt 120)) {
+            $report.elapsedSeconds -le 0) {
             throw "The $mode report did not match the launched build and frame samples."
         }
         if ($SoftwareOpenGLDirectory -and $report.gpu -notmatch '^llvmpipe\b') {

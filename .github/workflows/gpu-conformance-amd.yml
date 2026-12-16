@@ -53,6 +53,11 @@ on:
     # inputs instead. They default to false and are only settable on a manual
     # dispatch, so a *scheduled* run can never rewrite a baseline.
     inputs:
+      kestrel_benchmark:
+        description: 'KestrelStress Release campaign on a reserved Radeon'
+        type: choice
+        options: [disabled, baseline, calibrate, arms, ladder, speeds, visual, ultra, tour]
+        default: disabled
       forest_benchmark:
         description: 'Measure Slice Valley trees against the same terrain without foliage'
         type: boolean
@@ -323,9 +328,9 @@ jobs:
       # Start from a clean workspace even on rejection. The always() steps
       # below must never pick up results from an earlier dispatch.
       - name: Require independent benchmark dispatches
-        if: (inputs.crowd_benchmark && inputs.mountain_benchmark) || (inputs.forest_benchmark && (inputs.crowd_benchmark || inputs.mountain_benchmark))
+        if: (inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && (inputs.crowd_benchmark || inputs.mountain_benchmark || inputs.forest_benchmark || inputs.gtest_filter)) || (inputs.crowd_benchmark && inputs.mountain_benchmark) || (inputs.forest_benchmark && (inputs.crowd_benchmark || inputs.mountain_benchmark))
         run: |
-          echo "::error::Select one of crowd_benchmark, mountain_benchmark and forest_benchmark. Each has its own visual matrix."
+          echo "::error::Select one benchmark. KestrelStress also owns its test filter. Each has its own visual matrix."
           exit 1
 
       # A self-hosted runner has whatever the box happens to have, and the runner
@@ -528,6 +533,7 @@ jobs:
           cmake -S . -B build -G Ninja
           ${OLO_VCPKG_ARGS}
           -DCMAKE_BUILD_TYPE="${BUILD_TYPE}"
+          -DOLO_GAME_PROJECT=${{ inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && 'KestrelProject' || '' }}
           -DCMAKE_PREFIX_PATH="$VULKAN_SDK"
           -DVulkan_LIBRARY="$OLO_VULKAN_LIBRARY"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
@@ -589,6 +595,10 @@ jobs:
         # would have the workflow's silently win, leaving the project's
         # setting looking effective while doing nothing.
         run: cmake --build build --target OloEngine-Tests
+
+      - name: Build the matched headless fixture host
+        if: inputs.kestrel_benchmark == 'baseline' || inputs.kestrel_benchmark == 'speeds'
+        run: cmake --build build --target OloServer
 
       # Statistics for THIS build only. The counters in CCACHE_DIR are SHARED --
       # this box runs the olo-ci runners from the same Unix account and the same
@@ -685,6 +695,7 @@ jobs:
           # $OLO_GTEST_FILTER it is only ever data.
           OLO_GTEST_FILTER: ${{ inputs.gtest_filter }}
           OLO_RUN_CROWD_BENCHMARK: ${{ inputs.crowd_benchmark }}
+          OLO_RUN_KESTREL: ${{ inputs.kestrel_benchmark }}
           OLO_RUN_FOREST_BENCHMARK: ${{ inputs.forest_benchmark }}
           OLO_RUN_MOUNTAIN_BENCHMARK: ${{ inputs.mountain_benchmark }}
         run: |
@@ -724,6 +735,9 @@ jobs:
           if [ "$OLO_RUN_CROWD_BENCHMARK" = true ]; then
             export OLO_CROWD_MATRIX=1
             FILTER="${OLO_GTEST_FILTER:-CrowdVisualEvidence.*}"
+          fi
+          if [ -n "$OLO_RUN_KESTREL" ] && [ "$OLO_RUN_KESTREL" != disabled ]; then
+            FILTER="AllPaths/MountainTerrainEvidence.*"
           fi
           if [ "$OLO_RUN_FOREST_BENCHMARK" = true ]; then
             FILTER="${OLO_GTEST_FILTER:-AllPaths/ForestEvidence.*}"
@@ -849,6 +863,24 @@ jobs:
               sys.exit(1)
           print("OK - no GPU test was skipped for want of a context.")
           PY
+
+      - name: Capture the busy station and mountain in fresh processes
+        if: inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled'
+        env:
+          MESA_LOADER_DRIVER_OVERRIDE: radeonsi
+          CAMPAIGN: ${{ inputs.kestrel_benchmark }}
+        run: |
+          python3 scripts/perf/capture-amd-kestrel.py --campaign "$CAMPAIGN"
+          python3 scripts/perf/report-kestrel.py test_results/kestrel > test_results/kestrel/summary.md
+          cat test_results/kestrel/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain KestrelStress raw frames, host samples and logs even on rejection
+        if: always() && inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kestrel-stress-amd
+          path: test_results/kestrel/
+          if-no-files-found: error
 
       - name: Measure the native 1080p forest against bare terrain
         if: github.event_name == 'workflow_dispatch' && inputs.forest_benchmark

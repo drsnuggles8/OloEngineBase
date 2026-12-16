@@ -69,6 +69,8 @@ Licences:
 PerAssetRoots: [Models/]
 PerFileRoots: [Materials/]
 Assets:
+  - Path: Benchmarks/
+    Licence: KESTREL-Proprietary
   - Path: Content/
     Licence: KESTREL-Proprietary
   - Path: Content/Climate.olocontent

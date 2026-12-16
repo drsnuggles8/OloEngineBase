@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Kestrel/Playtest/KestrelStress.h"
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
@@ -37,6 +38,7 @@ namespace Kestrel
             NewSandbox,
             Continue,
             Feedback,
+            Benchmark,
             Quit
         };
 
@@ -54,6 +56,9 @@ namespace Kestrel
         void OnFrame(const OloEngine::Scene& scene);
         void Finish();
         void StartBenchmark();
+        void BenchmarkFrame(OloEngine::Scene& scene);
+        void DrawProgress() const;
+        void BenchmarkFailed();
         [[nodiscard]] BenchmarkResult GetBenchmarkResult() const
         {
             return m_BenchmarkResult;
@@ -92,6 +97,11 @@ namespace Kestrel
 
         [[nodiscard]] bool WriteReport(std::string_view mode, std::span<f32> samples, f64 seconds) const;
 
+        std::optional<Stress::Run> m_Run;
+        u32 m_Steps = 0;
+        u32 m_MinActive = 0;
+        f64 m_SimulationTotal = 0;
+        std::string m_Capability;
         std::string m_BuildId;
         std::string m_Commit;
         OloEngine::Ref<OloEngine::GameContentState> m_SceneContent;

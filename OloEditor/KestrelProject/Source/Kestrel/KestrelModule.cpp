@@ -10,6 +10,7 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
@@ -59,6 +60,7 @@ namespace OloEngine
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
+        Kestrel::Stress::RegisterAssets(registry);
         registry.SetWorldStart([](Scene& scene)
                                {
                                    Kestrel::Construction::StartWorld(scene);

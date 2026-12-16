@@ -1,0 +1,129 @@
+"""CPU contract tests for delayed GPU results and paired KESTREL reports."""
+import copy
+import json
+import tempfile
+import runpy
+import unittest
+from pathlib import Path
+
+report = runpy.run_path(str(Path(__file__).with_name("report-kestrel.py")))
+
+
+def timer(idx):
+    return dict(gpuId=idx, gpuMs=8.0, passes={"Scene": 5.0, "Shadow": 2.0},
+                foliageId=idx, foliageDropped=0)
+
+
+class CampaignTest(unittest.TestCase):
+    def test_population_ladder_is_paired_in_fresh_process_order(self):
+        capture = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))
+        ladder = list(capture["cells"]("ladder", "opengl", 2, 120))
+        self.assertEqual(len(ladder), 100)
+        self.assertEqual({cell["population"] for cell in ladder}, {5000, 20000, 50000, 100000, 200000})
+        for i in range(0, len(ladder), 4):
+            pair = ladder[i:i+4]
+            self.assertEqual([x["arm"] for x in pair], ["Full", "NoCrowd", "NoCrowd", "Full"])
+            self.assertEqual(len({x["pair"] for x in pair}), 1)
+            self.assertFalse(any(x["speed"] for x in pair))
+
+    def test_visual_and_integrated_axes(self):
+        capture = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))
+        for backend in ("opengl", "vulkan"):
+            visuals = list(capture["cells"]("visual", backend, 2, 30))
+            self.assertEqual(len({(v["path"], v["mode"], v["pose"]) for v in visuals}), 117)
+            self.assertEqual({v["path"] for v in visuals if v["mode"] == "msaa4"}, {"Deferred"})
+            integrated = list(capture["cells"]("speeds", backend, 2, 60))
+            self.assertEqual({(v["pose"], v["speed"]) for v in integrated},
+                             {(pose, s) for pose in ("mountain", "close", "tour") for s in range(1, 6)})
+
+
+class StressTest(unittest.TestCase):
+    def setUp(self):
+        self.req = dict(identity={"sha": "a" * 40}, frames=3, backend="opengl", path="Forward", pose="close",
+                        speed=1, arm="Full", preset="default", mode="native", population=20000)
+        self.header = dict(buildId="release", commit="a" * 10, request=copy.deepcopy(self.req), schema=1, scene="KestrelStress", seed=42,
+                           backend="opengl", path="Forward", fingerprint="abc", samples=1,
+                           upscaler="native", renderScale=1, hardware=dict(gpu="rx", driver="mesa"),
+                           startSecond=0, startEvents=0, requestedRate=60, beforeCpu=14, beforeGpu=5)
+        self.rows = [dict(index=i, cpuId=i+15, foliage=timer(i+5), arenaOverflows=0, draws=15,
+                          completedMs=10+i, workWallMs=9, rendererCpuMs=4, presentMs=0, fenceMs=0,
+                          trackedBytes=500, rssBytes=100, sceneUploadBytes=50, instanceUploadBytes=30, crowdInputBytes=100,
+                          crowdMappingMs=1, animatedSubmissionMs=1, extractionMs=2, simMs=1,
+                          second=60*i, events=i, saturatedWindows=0, skiing=14000, queued=2000,
+                          riding=4000, deciding=0, resting=2, arrived=25000, members=20000,
+                          active=20000, submitted=20000) for i in range(3)]
+        self.end = dict(completed=3, resolution=[1920,1080], droppedTimers=0, unstamped=0,
+                        members=20000, visibility=[1, 200, 2000], tail=[timer(8)], timers=[timer(i) for i in range(5,9)], digest="state",
+                        memory=dict(owners=["terrain"], deviceLocalHeaps=[], trackedPeakBytes=5_000_000_001,
+                                    rssPeakBytes=300))
+
+    def result(self):
+        return report["analyse"](self.req, self.header, self.rows, self.end)
+
+    def test_delayed_timers_and_no_short_p99(self):
+        result = self.result()
+        self.assertEqual(result["times"]["completedMs"], dict(p50=11, p95=12))
+        self.assertEqual(result["times"]["parentPassSumMs"]["p50"], 7)
+        self.assertTrue(result["trigger434"])
+        self.assertFalse(result["trigger1343"])
+        self.assertEqual(result["simulation"]["minActive"], 20000)
+        self.assertEqual(result["outsideWindow"], 1)
+
+    def test_short_traces_cannot_supply_a_tail_gate(self):
+        self.assertNotIn("p99", report["stats"]([5] * 999))
+        self.assertEqual(report["stats"](range(1, 1001))["p99"], 990)
+
+    def test_synthetic_arm_keeps_population_separate(self):
+        self.req.update(speed=0, arm="NoCrowd")
+        self.header["request"] = self.req
+        for row in self.rows:
+            row.update(active=0, members=0, submitted=0, simMs=None, crowdInputBytes=0)
+        self.end.update(members=0, visibility=[0, 0, 0], digest=None)
+        self.assertIsNone(self.result()["simulation"])
+        self.rows[0]["submitted"] = 1
+        with self.assertRaises(ValueError):
+            self.result()
+
+    def test_rejects_missing_image_and_truncated_jsonl(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            (directory / "request.json").write_text(json.dumps(self.req))
+            self.end["image"] = "KestrelStress_GL_Forward_close.png"
+            path = directory / "frames.jsonl"
+            lines = [json.dumps(x) for x in [self.header, *self.rows, self.end]]
+            path.write_text("\n".join(lines))
+            with self.assertRaisesRegex(ValueError, "missing image"):
+                report["load"](directory)
+            path.write_text("\n".join(lines[:-1]))
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                report["load"](directory)
+
+    def test_refusals(self):
+        for target, key, value in (
+            (self.header, "scene", "KestrelShell"), (self.header, "backend", "vulkan"),
+            (self.header, "fingerprint", ""), (self.header, "commit", "b" * 10), (self.req, "pose", "station"),
+            (self.rows[1], "cpuId", 15), (self.rows[1], "active", 19999),
+            (self.rows[1], "draws", 0), (self.rows[1], "submitted", 19999),
+            (self.rows[1], "arenaOverflows", 1), (self.rows[1], "completedMs", float("nan")),
+            (self.end["timers"][1], "gpuId", 7), (self.end["timers"][1], "gpuMs", None),
+            (self.end, "timers", []), (self.end, "completed", 2),
+            (self.end["memory"], "trackedPeakBytes", None)
+        ):
+            with self.subTest(key=key):
+                original = target[key]
+                target[key] = value
+                with self.assertRaises(ValueError):
+                    self.result()
+                target[key] = original
+
+    def test_paired_difference_uses_independent_runs(self):
+        full = self.result()
+        off = copy.deepcopy(full)
+        off["times"]["completedMs"]["p95"] = 9
+        pair = report["compare"]([(full, off)])["completedMs.p95"]
+        self.assertEqual(pair["pairedMedian"], 3)
+        self.assertIsNone(pair["interval"])
+
+
+if __name__ == "__main__":
+    unittest.main()

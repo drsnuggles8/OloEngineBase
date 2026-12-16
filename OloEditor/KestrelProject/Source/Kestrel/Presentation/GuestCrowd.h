@@ -18,6 +18,7 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/UUID.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 
 #include <glm/glm.hpp>
@@ -171,6 +172,9 @@ namespace Kestrel::GuestCrowd
     // use. `realSeconds` is the real time since the last call; negative measures
     // it on the wall clock (the frame hook, which skipped frames do not reach). `loadModels` false leaves the owners without a model (headless tests:
     // the members are still built and written). Never writes simulation state.
+    // Use the identical bodies, clip lookup and LOD thresholds in the stress scene.
+    void CreateRenderOwners(OloEngine::Scene& scene, std::array<OloEngine::UUID, kBodyCount>& owners,
+                            std::array<BodyClips, kBodyCount>& clips);
     void Present(OloEngine::Scene& scene, f32 realSeconds, bool loadModels);
 
     // The crowd members the owners hold now, per body (0 before the first Present).
