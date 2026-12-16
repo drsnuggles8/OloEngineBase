@@ -43,6 +43,13 @@ namespace OloEngine
         // Clip rect in the same display pixels used by layout and input.
         bool Clipped = false;
         glm::vec2 Min{}, Max{};
+        // A dropdown list starts below the body and shares its horizontal clip.
+        f32 ScrollBottom = 0;
+        [[nodiscard]] bool Visible() const
+        {
+            return Max.x > Min.x && Max.y > Min.y;
+        }
+
         [[nodiscard]] bool Contains(glm::vec2 point) const
         {
             return point.x >= Min.x && point.x < Max.x && point.y >= Min.y && point.y < Max.y;

@@ -10056,10 +10056,9 @@ namespace OloEngine
             const auto* style = presentation && presentation->Style ? &*presentation->Style : nullptr;
             if (presentation && presentation->Clipped)
             {
-                const auto extent = presentation->Max - presentation->Min;
-                if (!(extent.x > 0 && extent.y > 0))
+                if (!presentation->Visible())
                     continue;
-                UIRenderer::PushClipRect(presentation->Min, extent);
+                UIRenderer::PushClipRect(presentation->Min, presentation->Max - presentation->Min);
             }
             if (m_Registry.all_of<UIPanelComponent>(entity))
             {
@@ -10197,6 +10196,27 @@ namespace OloEngine
             if (m_Registry.all_of<UIDropdownComponent>(entity))
             {
                 const auto& original = m_Registry.get<UIDropdownComponent>(entity);
+                const auto drawDropdown = [&](const UIDropdownComponent& dropdown)
+                {
+                    UIRenderer::DrawDropdownBody(resolved.m_Position, resolved.m_Size, dropdown, eid, resolved.m_Scale);
+                    if (!dropdown.m_IsOpen || dropdown.m_Options.IsEmpty())
+                        return;
+                    const bool clipped = presentation && presentation->Clipped;
+                    if (clipped)
+                    {
+                        const f32 top = resolved.m_Position.y + resolved.m_Size.y;
+                        if (presentation->ScrollBottom <= top)
+                            return;
+                        UIRenderer::PopClipRect();
+                        UIRenderer::PushClipRect({ presentation->Min.x, top }, { presentation->Max.x - presentation->Min.x, presentation->ScrollBottom - top });
+                    }
+                    UIRenderer::DrawDropdownPopup(resolved.m_Position, resolved.m_Size, dropdown, eid, resolved.m_Scale);
+                    if (clipped)
+                    {
+                        UIRenderer::PopClipRect();
+                        UIRenderer::PushClipRect(presentation->Min, presentation->Max - presentation->Min);
+                    }
+                };
                 if (style)
                 {
                     auto widget = original;
@@ -10204,10 +10224,10 @@ namespace OloEngine
                     widget.m_HighlightColor = style->Accent;
                     widget.m_TextColor = style->Foreground;
                     widget.m_FontSize = style->FontSize;
-                    UIRenderer::DrawDropdown(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
+                    drawDropdown(widget);
                 }
                 else
-                    UIRenderer::DrawDropdown(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
+                    drawDropdown(original);
             }
 
             if (m_Registry.all_of<UIToggleComponent>(entity))

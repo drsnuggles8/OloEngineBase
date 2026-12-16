@@ -144,7 +144,7 @@ namespace OloEngine
             for (auto&& [id, data, rect] : scene.GetAllEntitiesWith<UIDataComponent, UIResolvedRectComponent>().each())
             {
                 const auto* state = Find(id);
-                if (!state || data.m_Tooltip.empty() || state->Dismissed)
+                if (!state || data.m_Tooltip.empty() || state->Dismissed || !state->Visible())
                     continue;
                 Entity widget{ id, &scene };
                 if (pointer ? !state->PointerOver : static_cast<u64>(scene.GetUINavigation().GetFocus()) != static_cast<u64>(widget.GetUUID()))

@@ -142,13 +142,16 @@ namespace OloEngine
                 auto& dropdown = view.get<UIDropdownComponent>(entity);
                 const auto& resolved = view.get<UIResolvedRectComponent>(entity);
 
-                if (!dropdown.m_Interactable)
+                const auto* state = scene.GetUIData().Find(entity);
+                const bool clipped = state && state->Clipped;
+                if (!dropdown.m_Interactable || (clipped && !state->Visible()))
                 {
                     dropdown.m_IsOpen = false;
+                    dropdown.m_HoveredIndex = -1;
                     continue;
                 }
 
-                const bool hoveredMain = PointInRect(mousePos, resolved.m_Position, resolved.m_Size);
+                const bool hoveredMain = clipped ? state->Contains(mousePos) : PointInRect(mousePos, resolved.m_Position, resolved.m_Size);
 
                 if (dropdown.m_IsOpen && !dropdown.m_Options.IsEmpty())
                 {
@@ -156,7 +159,8 @@ namespace OloEngine
                     const f32 itemHeight = glm::max(dropdown.m_ItemHeight * resolved.m_Scale, 1.0f);
                     const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * itemHeight;
                     const glm::vec2 listPos = { resolved.m_Position.x, resolved.m_Position.y + resolved.m_Size.y };
-                    const bool hoveredList = PointInRect(mousePos, listPos, { resolved.m_Size.x, listHeight });
+                    const bool hoveredList = PointInRect(mousePos, listPos, { resolved.m_Size.x, listHeight }) &&
+                                             (!clipped || (mousePos.x >= state->Min.x && mousePos.x < state->Max.x && mousePos.y < state->ScrollBottom));
 
                     if (hoveredList)
                     {

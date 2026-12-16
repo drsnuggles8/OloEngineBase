@@ -3,6 +3,7 @@
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
+#include "VisualEvidenceGuards.h"
 #include "GameModule/GameModuleTestModule.h"
 #include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -56,11 +57,16 @@ namespace OloEngine::Tests
             const auto scale = std::min(static_cast<f32>(width) / 1280, static_cast<f32>(height) / 720);
             SyntheticInput::SetMousePosition(glm::vec2(1240, 670) * scale);
             RunFrames(3);
-            std::vector<u8> off, on;
+            std::vector<u8> off, repeat, on;
             u32 w = 0, h = 0;
             ASSERT_TRUE(ReadbackComposite(off, w, h));
             ASSERT_EQ(w, width);
             ASSERT_EQ(h, height);
+            RunFrames(2);
+            ASSERT_TRUE(ReadbackComposite(repeat, w, h));
+            ASSERT_EQ(w, width);
+            ASSERT_EQ(h, height);
+            ASSERT_EQ(off.size(), repeat.size());
 
             auto canvas = GetScene().CreateEntity("UI");
             auto& root = canvas.AddComponent<UICanvasComponent>();
@@ -83,6 +89,14 @@ namespace OloEngine::Tests
             graph.GetComponent<UIDataComponent>().m_ChartType = 1;
             auto bars = AddWidget(canvas, { 650, 390 }, { 550, 170 });
             bars.GetComponent<UIDataComponent>().m_ChartType = 2;
+            auto viewport = AddWidget(canvas, { 650, 20 }, { 200, 80 });
+            viewport.GetComponent<UIDataComponent>().m_Source.clear();
+            viewport.AddComponent<UIScrollViewComponent>().m_ShowVerticalScrollbar = false;
+            auto dropdown = AddWidget(viewport, { 0, 0 }, { 180, 30 });
+            auto& menu = dropdown.AddComponent<UIDropdownComponent>();
+            menu.m_BackgroundColor = { 1, 0, 0, 1 };
+            menu.m_Options.SetNum(2);
+            menu.m_IsOpen = true;
             auto tip = AddWidget(canvas, { 1200, 630 }, { 70, 80 });
             tip.GetComponent<UIDataComponent>().m_Tooltip = "A long translated name near the edge of the viewport";
             tip.AddComponent<UIPanelComponent>();
@@ -102,6 +116,7 @@ namespace OloEngine::Tests
             ASSERT_EQ(w, width);
             ASSERT_EQ(h, height);
             ASSERT_EQ(off.size(), on.size());
+            ASSERT_EQ(on.size(), static_cast<sizet>(w) * h * 4);
             const auto* state = GetScene().GetUIData().Find(table);
             ASSERT_NE(state, nullptr);
             EXPECT_EQ(state->Window.First, 4u);
@@ -118,6 +133,38 @@ namespace OloEngine::Tests
             write("UIData", on);
             write("UIDataOff", off);
 
+            // Both plots are isolated from the table, HUD and tooltip. Measure
+            // each plot's own background noise before looking for its accent.
+            const auto checkChart = [&](const std::string& name, u32 top, u32 bottom)
+            {
+                const auto crop = [&](const std::vector<u8>& pixels)
+                {
+                    std::vector<u8> region;
+                    const auto left = static_cast<u32>(650 * scale);
+                    const auto right = static_cast<u32>(1200 * scale);
+                    const auto start = static_cast<u32>(top * scale);
+                    const auto end = static_cast<u32>(bottom * scale);
+                    region.reserve(static_cast<sizet>(right - left) * (end - start) * 4);
+                    for (u32 y = start; y < end; ++y)
+                    {
+                        const auto row = pixels.data() + static_cast<sizet>(h - 1 - y) * w * 4;
+                        region.insert(region.end(), row + left * 4, row + right * 4);
+                    }
+                    return region;
+                };
+                const auto before = crop(off);
+                const auto after = crop(on);
+                const auto noise = VisualEvidence::Rgba8Rmse(before, crop(repeat));
+                VisualEvidence::ExpectCapturesAreDistinct({ before, after }, { name + " off", name + " on" }, noise);
+                VisualEvidence::ExpectFrameHasSubject(after, name, [](u32 r, u32 g, u32 b)
+                                                      { return b > g + 30 && g > r + 30; });
+                std::cout << "[UIData] " << cell << ' ' << name << " noise=" << noise
+                          << " RMSE=" << VisualEvidence::Rgba8Rmse(before, after) << '\n';
+            };
+            checkChart("line", 140, 350);
+            checkChart("bars", 390, 560);
+
+            u32 popup = 0, escaped = 0;
             u32 changed = 0, ink = 0, clipped = 0, tooltip = 0;
             for (u32 y = 0; y < h; ++y)
                 for (u32 x = 0; x < w; ++x)
@@ -128,6 +175,13 @@ namespace OloEngine::Tests
                     ++changed;
                     const auto px = static_cast<f32>(x) / scale;
                     const auto py = static_cast<f32>(y) / scale;
+                    if (px > 660 && px < 810 && on[i] > 200 && on[i + 1] < 30 && on[i + 2] < 30)
+                    {
+                        if (py > 80 && py < 99)
+                            ++popup;
+                        if (py > 101 && py < 110)
+                            ++escaped;
+                    }
                     if (px > 40 && px < 290 && py > 40 && py < 100 && on[i] > 170)
                         ++ink;
                     if (px > 40 && px < 580 && py > 599 && py < 610 && on[i] > 170)
@@ -137,6 +191,9 @@ namespace OloEngine::Tests
                 }
             std::cout << "[UIData] " << cell << " changed=" << changed << " HUD ink=" << ink
                       << " leaked ink=" << clipped << " tooltip=" << tooltip << " rows=" << state->Window.Count << '\n';
+            std::cout << "[UIData] " << cell << " popup=" << popup << " escaped=" << escaped << '\n';
+            EXPECT_GT(popup, 100u);
+            EXPECT_EQ(escaped, 0u);
             EXPECT_GT(changed, 10000u);
             EXPECT_GT(ink, 20u);
             EXPECT_EQ(clipped, 0u);

@@ -13,6 +13,10 @@
 #include "OloEngine/Scripting/Lua/LuaScriptGlue.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
+#include "OloEngine/Renderer/Water/WaterRainRippleSystem.h"
+#include "OloEngine/Renderer/Water/WaterSpraySystem.h"
+#include "OloEngine/Renderer/Water/WaterWakeSystem.h"
 #include "TestTempDir.h"
 #include <gtest/gtest.h>
 #include <sol/sol.hpp>
@@ -25,7 +29,16 @@ namespace OloEngine::Tests
     {
       protected:
         GameModuleHost::ScopedModuleForTesting m_Module{ kTestGameModule, &RegisterTestGameModule };
-        Ref<Scene> m_Scene = Scene::Create();
+        Ref<Scene> m_Scene;
+
+        void SetUp() override
+        {
+            WaterDisturbanceSystem::Reset();
+            WaterWakeSystem::Reset();
+            WaterRainRippleSystem::Reset();
+            WaterSpraySystem::Reset();
+            m_Scene = Scene::Create();
+        }
 
         void Publish(u32 count, f32 delta = 0.0f)
         {
@@ -98,10 +111,23 @@ namespace OloEngine::Tests
 
     TEST_F(UIDataTest, NonFiniteRowsSortLastByKeyInBothDirections)
     {
+        struct Cleanup
+        {
+            ~Cleanup()
+            {
+                LocalizationManager::ResetForTesting();
+            }
+        } cleanup;
+        LocalizationManager::ResetForTesting();
+        const auto en = TempFile("en.ololocale");
+        std::ofstream(en) << "locale: en\nname: English\nstrings:\n  waiting: 'Waiting {value}'\n";
+        ASSERT_TRUE(LocalizationManager::LoadLocale(en));
+        ASSERT_TRUE(LocalizationManager::SetCurrentLocale("en"));
         auto list = Widget();
         list.AddComponent<UIScrollViewComponent>();
         auto& data = list.GetComponent<UIDataComponent>();
         data.m_SortColumn = 0;
+        data.m_FormatKey = "waiting";
         {
             auto writer = m_Scene->GetGameState().Views.BeginPublish(kTestGameView, 5);
             ASSERT_TRUE(writer.IsValid());
@@ -116,7 +142,7 @@ namespace OloEngine::Tests
             values[1] = std::numeric_limits<f32>::quiet_NaN();
             values[2] = std::numeric_limits<f32>::infinity();
             values[3] = -3.0f;
-            values[4] = 1.0f;
+            values[4] = 0.0f;
         }
         auto& ui = m_Scene->GetUIData();
         for (bool descending : { false, true })
@@ -131,6 +157,11 @@ namespace OloEngine::Tests
             EXPECT_EQ(state->Rows[2].Key, 1u);
             EXPECT_EQ(state->Rows[3].Key, 2u);
             EXPECT_EQ(state->Rows[4].Key, 3u);
+            ASSERT_EQ(state->Cells.Num(), 5);
+            EXPECT_EQ(state->Cells[descending ? 0 : 1].ToView(), "Waiting 0");
+            EXPECT_EQ(state->Cells[descending ? 1 : 0].ToView(), "Waiting -3");
+            for (i32 i = 2; i < 5; ++i)
+                EXPECT_TRUE(state->Cells[i].ToView().empty());
         }
     }
 
@@ -380,6 +411,43 @@ namespace OloEngine::Tests
         UINavigationSystem::Update(*m_Scene, down);
         EXPECT_EQ(state->Selected, 103u);
         EXPECT_GT(scroll.m_ScrollPosition.y, 0.0f);
+        EXPECT_TRUE(state->Visible());
+        list.GetComponent<UIResolvedRectComponent>().m_Position.y = 100;
+        ui.Update(*m_Scene);
+        EXPECT_FALSE(state->Visible());
+        EXPECT_EQ(state->Selected, 103u);
+    }
+
+    TEST_F(UIDataTest, DropdownOptionsUseTheIntersectionOfAncestorViewports)
+    {
+        auto outer = m_Scene->CreateEntity("Outer");
+        outer.AddComponent<UIScrollViewComponent>();
+        outer.AddComponent<UIResolvedRectComponent>().m_Size = { 100, 90 };
+        auto inner = m_Scene->CreateEntity("Inner");
+        inner.SetParent(outer);
+        inner.AddComponent<UIScrollViewComponent>();
+        inner.AddComponent<UIResolvedRectComponent>().m_Size = { 80, 150 };
+        auto widget = Widget();
+        widget.SetParent(inner);
+        widget.GetComponent<UIResolvedRectComponent>().m_Size = { 120, 40 };
+        auto& menu = widget.AddComponent<UIDropdownComponent>();
+        menu.m_Options.SetNum(2);
+        menu.m_ItemHeight = 20;
+        auto& ui = m_Scene->GetUIData();
+        ui.Update(*m_Scene);
+        const auto* state = ui.Find(widget);
+        ASSERT_NE(state, nullptr);
+        EXPECT_FLOAT_EQ(state->Max.y, 40);
+        EXPECT_FLOAT_EQ(state->ScrollBottom, 90);
+        for (auto point : { glm::vec2(80, 85), glm::vec2(20, 90), glm::vec2(20, 85) })
+        {
+            UIInputSystem::ProcessInput(*m_Scene, { 10, 10 }, true, true);
+            ASSERT_TRUE(menu.m_IsOpen);
+            EXPECT_EQ(menu.m_SelectedIndex, -1);
+            UIInputSystem::ProcessInput(*m_Scene, point, true, true);
+            EXPECT_FALSE(menu.m_IsOpen);
+        }
+        EXPECT_EQ(menu.m_SelectedIndex, 1);
     }
 
     TEST_F(UIDataTest, ManagedAutoPropertyAndNativeViewAreReadOnlyAcrossScriptStop)

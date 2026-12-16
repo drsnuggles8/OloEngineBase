@@ -635,7 +635,7 @@ namespace OloEngine
         }
     }
 
-    void UIRenderer::DrawDropdown(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID, f32 canvasScale)
+    void UIRenderer::DrawDropdownBody(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID, f32 canvasScale)
     {
         // Main dropdown background
         DrawRect(position, size, dropdown.m_BackgroundColor, entityID);
@@ -659,14 +659,16 @@ namespace OloEngine
         const f32 arrowSize = size.y * 0.4f;
         const glm::vec2 arrowPos = { position.x + size.x - arrowSize - 4.0f * canvasScale, position.y + (size.y - arrowSize) * 0.5f };
         DrawRect(arrowPos, { arrowSize, arrowSize }, dropdown.m_TextColor, entityID);
+    }
 
-        // Popup list when open
+    void UIRenderer::DrawDropdownPopup(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID, f32 canvasScale)
+    {
         if (dropdown.m_IsOpen && !dropdown.m_Options.IsEmpty())
         {
             // Hoisted: dropdown.m_FontSize does not change across options, so
             // resolving the scale per option was redundant work in the loop.
             const f32 optionScale = Accessibility::ResolveFontSize(dropdown.m_FontSize) * canvasScale / kTextTransformEmSize;
-            const f32 itemHeight = dropdown.m_ItemHeight * canvasScale;
+            const f32 itemHeight = glm::max(dropdown.m_ItemHeight * canvasScale, 1.0f);
             const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * itemHeight;
             const glm::vec2 listPos = { position.x, position.y + size.y };
 

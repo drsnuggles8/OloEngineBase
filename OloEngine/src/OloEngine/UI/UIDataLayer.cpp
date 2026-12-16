@@ -296,7 +296,7 @@ namespace OloEngine
                     {
                         const auto row = state.Rows[slot];
                         auto value = Numeric(values[row.Index]);
-                        if (!binding.m_FormatKey.empty())
+                        if (!value.Text.empty() && !binding.m_FormatKey.empty())
                             value.Text = LocalizationManager::Format(binding.m_FormatKey, {{"value",value.Text},{"key",std::to_string(row.Key)}});
                         state.Cells[slot * width + col] = FString(value.Text);
                     } });
@@ -376,7 +376,9 @@ namespace OloEngine
                 {
                     const auto& bounds = parent.GetComponent<UIResolvedRectComponent>();
                     state.Min = glm::max(state.Min, bounds.m_Position);
-                    state.Max = glm::min(state.Max, bounds.m_Position + bounds.m_Size);
+                    const auto end = bounds.m_Position + bounds.m_Size;
+                    state.Max = glm::min(state.Max, end);
+                    state.ScrollBottom = state.Clipped ? glm::min(state.ScrollBottom, end.y) : end.y;
                     state.Clipped = true;
                 }
             }

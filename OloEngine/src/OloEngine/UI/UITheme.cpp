@@ -100,7 +100,11 @@ namespace OloEngine
 
     bool UIThemeSerializer::SerializeToAssetPack(AssetHandle handle, FileStreamWriter& stream, AssetSerializationInfo& info) const
     {
-        const auto theme = AssetManager::GetAsset<UITheme>(handle);
+        return SerializeToAssetPack(AssetManager::GetAsset<UITheme>(handle), stream, info);
+    }
+
+    bool UIThemeSerializer::SerializeToAssetPack(const Ref<UITheme>& theme, FileStreamWriter& stream, AssetSerializationInfo& info) const
+    {
         if (!theme)
             return false;
         const auto bytes = theme->Source().ToView();

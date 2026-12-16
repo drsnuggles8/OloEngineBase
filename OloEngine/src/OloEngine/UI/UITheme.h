@@ -55,6 +55,7 @@ namespace OloEngine
         bool Serialize(const AssetMetadata& metadata, const Ref<Asset>& asset) const override;
         bool TryLoadData(const AssetMetadata& metadata, Ref<Asset>& asset) const override;
         bool SerializeToAssetPack(AssetHandle handle, FileStreamWriter& stream, AssetSerializationInfo& info) const override;
+        bool SerializeToAssetPack(const Ref<UITheme>& theme, FileStreamWriter& stream, AssetSerializationInfo& info) const;
         Ref<Asset> DeserializeFromAssetPack(FileStreamReader& stream, const AssetPackFile::AssetInfo& info) const override;
         bool CanDeserializeFromAssetPackOffThread() const override
         {

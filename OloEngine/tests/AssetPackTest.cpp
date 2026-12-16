@@ -592,7 +592,7 @@ TEST(AssetPackBuilderTest, ThemeReloadRestylesReferencesAndRecooksTheSameHandle)
     settings.m_CompressAssets = false;
     settings.m_IncludeScriptModule = false;
     std::atomic<f32> progress = 0;
-    for (const int size : { 15, 27 })
+    for (const int size : { 15, 27, 36 })
     {
         if (size == 27)
         {
@@ -605,11 +605,17 @@ TEST(AssetPackBuilderTest, ThemeReloadRestylesReferencesAndRecooksTheSameHandle)
             const auto* state = ui.Find(entity);
             ASSERT_NE(state, nullptr);
             ASSERT_TRUE(state->Style);
-            EXPECT_FLOAT_EQ(state->Style->FontSize, static_cast<f32>(size));
+            EXPECT_FLOAT_EQ(state->Style->FontSize, size == 15 ? 15.0f : 27.0f);
             EXPECT_EQ(entity.GetComponent<UIDataComponent>().m_Style, "Route");
         }
         ASSERT_NE(ui.Find(unrelated), nullptr);
         EXPECT_FALSE(ui.Find(unrelated)->Style);
+        if (size == 36)
+        {
+            // The editor still has 27 cached. The cook validates a fresh disk snapshot.
+            std::ofstream(path) << "Styles:\n  Route: {FontSize: 36}\n";
+            ASSERT_FLOAT_EQ(editor->GetAsset(handle).As<UITheme>()->Styles().at("Route").FontSize, 27.0f);
+        }
         settings.m_OutputPath = dir / (std::to_string(size) + ".olopack");
         const auto built = AssetPackBuilder::BuildFromRegistry(registry, settings, progress);
         ASSERT_TRUE(built.m_Success) << built.m_ErrorMessage;

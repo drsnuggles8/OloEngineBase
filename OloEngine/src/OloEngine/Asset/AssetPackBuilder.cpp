@@ -1084,6 +1084,8 @@ namespace OloEngine
                 serialized = TextureSerializer::SerializeSceneTextureSource(assetInfo.Handle, tempWriter, serializationInfo, metadata);
             else if (assetInfo.Type == AssetType::Prefab)
                 serialized = PrefabSerializer().SerializeToAssetPack(loadedAssets.at(assetInfo.Handle).As<Prefab>(), tempWriter, serializationInfo);
+            else if (assetInfo.Type == AssetType::UITheme)
+                serialized = UIThemeSerializer().SerializeToAssetPack(loadedAssets.at(assetInfo.Handle).As<UITheme>(), tempWriter, serializationInfo);
             else
                 serialized = AssetImporter::SerializeToAssetPack(assetInfo.Handle, tempWriter, serializationInfo);
             if (serialized)
