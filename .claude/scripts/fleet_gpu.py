@@ -391,7 +391,13 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
         h = gpu.get(key)
         if h and h["slug"] == slug:
             elapsed = max(0, int((now - parse_time(h["since"])).total_seconds() // 60))
+            previous = owner(h)
             apply(h, elapsed)
+            if owner(h) != previous:
+                # The previous worker may still be acting on its grant.
+                h["grant_id"] = uuid4().hex
+                h["promoted_at"] = now.isoformat()
+                h.pop("acked_at", None)
             h.pop("not_before", None)
             role = "holds" if key == "holder" else "shares"
             return GPU_GRANTED, f"granted: {slug} {role} the GPU ({kind}), now until ~{claim_end(h):%H:%M}"

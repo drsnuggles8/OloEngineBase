@@ -130,6 +130,11 @@ class GoalTest(unittest.TestCase):
     def test_other_providers_get_the_agents_md_preamble_and_the_slug(self):
         text = st.goal_text(self.goals, "D", "agy", "kestrel-x", "CodeRabbit reviewed", handoff="id")
         self.assertTrue(text.startswith("This session runs in Antigravity"))
+        self.assertIn("Skip the Phase 0 mod probe", text)
+        for stage in st.STAGES:
+            codex = st.goal_text(self.goals, stage, "codex", "x", "event", "abc", handoff="id")
+            self.assertIn("trusted Codex hook adapter must refuse", codex)
+            self.assertNotIn("Skip the Phase 0", codex)
         self.assertIn("git push -u origin feature/kestrel-x", text)
         self.assertIn("The event: CodeRabbit reviewed.", text)
         self.assertNotIn("{", text)
@@ -1308,6 +1313,81 @@ class DispatchOneTest(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("FINDINGS.md reviewed commit " + "a" * 40, out.getvalue())
 
+    def test_manual_stages_respect_a_fleet_hold(self):
+        import argparse
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = fleet.ws.Worktree(path=tmp, head=self.HEAD, branch="feature/x")
+            fleet.save(Path(tmp) / "ledger.json", {"holds": {"x": {"note": "paused"}}})
+            with (mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                  mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
+                  mock.patch.object(fleet, "sessions", return_value=[]),
+                  mock.patch.object(fleet, "gather_usage", return_value=[]) as usage,
+                  mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "launch_stage", return_value=0)):
+                for stage in "BCD":
+                    args = argparse.Namespace(slug="x", stage=stage, provider=None, model=None, effort=None,
+                                              event="review", dry_run=False, ignore_hold=False)
+                    self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                usage.assert_not_called()
+                args.ignore_hold = True
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 0)
+
+    def test_interruption_after_spawn_blocks_both_launch_routes(self):
+        import argparse
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tree = fleet.ws.Worktree(path=tmp, head=self.HEAD, branch="feature/x")
+            args = argparse.Namespace(slug="x", stage="D", provider="codex", model=None, effort=None,
+                                      event="review", dry_run=False, ignore_hold=False)
+            with (mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                  mock.patch.object(fleet, "fleet_dir", return_value=root),
+                  mock.patch.object(fleet, "sessions", return_value=[]),
+                  mock.patch.object(fleet, "gather_usage", return_value=[]),
+                  mock.patch.object(fleet, "stage_exes", return_value={"codex": "codex"}),
+                  mock.patch.object(fleet, "spawn_detached", return_value=4242) as spawn,
+                  mock.patch.object(fleet, "process_start", side_effect=KeyboardInterrupt)):
+                with self.assertRaises(KeyboardInterrupt):
+                    fleet.cmd_launch_stage(args, "base", "o/r")
+                self.assertTrue(fleet.load(fleet.pending_launch(root, "x"), {})["handoff"])
+                self.assertEqual(fleet.cmd_launch_stage(args, "base", "o/r"), 1)
+                decision, _ = fleet.dispatch_one("base", "o/r", root, "x", {"kind": "feature", "path": tmp},
+                                                 {}, [], {}, {}, True, None, 0, [], {"prs": {}})
+                self.assertEqual(decision.action, "report")
+                self.assertIn("interrupted launch", decision.text)
+                spawn.assert_called_once()
+
+    def test_b_must_finish_successfully_before_c_can_use_its_output(self):
+        import subprocess
+        import sys
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for result in (1, 0):
+                def review(cmd, cwd):
+                    with open(cmd.stdout, "w") as stream:
+                        rc = subprocess.run(cmd.argv[:3] + [sys.executable, "-c", f"print('review'); raise SystemExit({result})"],
+                                            stdout=stream, cwd=cwd).returncode
+                    self.assertEqual(rc, result)
+                    return 4242
+
+                with (mock.patch.object(fleet, "stage_exes", return_value={"agy": "agy"}),
+                      mock.patch.object(fleet, "spawn_detached", review),
+                      mock.patch.object(fleet, "process_start", return_value=None)):
+                    self.assertEqual(fleet.launch_stage("base", root, "x", tmp, "B", "agy", None, None,
+                                                       ["stage:B:" + self.HEAD[:12]], None, [], False, self.HEAD), 0)
+                    ledger = fleet.load(root / "ledger.json", {})
+                    fleet.finalize_runs(ledger, [], [], {"x": tmp})
+                runs = ledger["stages"]["x"]
+                self.assertTrue(Path(st.run_findings(runs[-1]["log"])).stat().st_size)
+                self.assertEqual(fleet.findings_ready(runs, self.HEAD), result == 0)
+                self.assertEqual((root / st.FINDINGS_FILE).exists(), result == 0)
+                fleet.save(root / "ledger.json", ledger)
+
     def test_a_hand_launched_c_needs_findings_for_states_head_and_is_keyed_on_it(self):
         # Codex on #2050's fix: a manual C keyed on a moved HEAD consumed that head's C event, and one
         # at a head no review covered (a GPU round's commit) was told FINDINGS.md reviewed it.
@@ -1488,7 +1568,14 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual((fdir / "ledger.json").read_text(encoding="utf-8"), ledger)
                 self.assertEqual(set(wt.iterdir()), {wt / st.STATE_FILE, wt / st.FINDINGS_FILE})
                 (wt / st.STATE_FILE).write_bytes(saved)
-                with mock.patch.object(os, "replace", side_effect=PermissionError("busy")):
+                replace = os.replace
+
+                def refuse_findings(src, dst):
+                    if dst == wt / st.FINDINGS_FILE:
+                        raise PermissionError("busy")
+                    replace(src, dst)
+
+                with mock.patch.object(os, "replace", side_effect=refuse_findings):
                     code = fleet.launch_stage("base", fdir, "x", str(wt), "C", "codex", "gpt-6.3-astra", "high",
                                               ["stage:C:" + "a" * 12], None, [], False, "a" * 40)
                 self.assertEqual(code, 1)

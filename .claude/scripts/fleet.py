@@ -2334,8 +2334,8 @@ def wait_deadline(args, now: datetime) -> float:
 
 def build_check_key(claim: dict) -> tuple:
     """Every field builds_ahead() reads, plus the claim's identity: a grant is valid only
-    for the claim the build check was made for. A renewal keeps its ID and can change any of the
-    others (correctness -> timing, a new --for, a reservation)."""
+    for the claim the build check was made for. A renewal by the same owner keeps its ID
+    but can change the kind or reservation."""
     return claim["slug"], grant_of(claim), claim["kind"], owner(claim), is_reserved(claim)
 
 
@@ -2657,9 +2657,9 @@ def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths:
             if status.alive:
                 continue
             run["ended"] = now_iso()
-            found = Path(st.run_findings(run["log"])) if run.get("stage") == "B" and run.get("log") else None
+            found = completed_review(run) if run.get("stage") == "B" else None
             fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
-            if found and slug in paths and found.is_file() and found.stat().st_size and not fixing:
+            if found and slug in paths and not fixing:
                 # A running C fixes the findings its launch put in place: a late B is not copied over them.
                 if publish:
                     shutil.copyfile(found, Path(paths[slug]) / st.FINDINGS_FILE)  # B is read-only: hand its answer over
@@ -2774,6 +2774,18 @@ def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: d
 STALE_HANDOFF = 3  # launch_stage's exit when STATE.md changed after the dispatch pass read it
 
 
+def pending_launch(fdir: Path, slug: str) -> Path:
+    return fdir / "runs" / f"{slug}.launching.json"
+
+
+def launch_problem(fdir: Path, slug: str) -> str | None:
+    path = pending_launch(fdir, slug)
+    if path.exists():
+        return (f"interrupted launch: check {path} against the ledger, worker and log before removing "
+                "the marker (task-loop, Launching and the watcher)")
+    return None
+
+
 def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, provider: str, model: str | None,
                  effort: str | None, events: list[str], event_text: str | None, meters: list[st.Meter],
                  dry_run: bool, head: str | None = None, *, expect_stamp: str | None = None,
@@ -2842,8 +2854,23 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         run["handoff"] = handoff
     if pinned:
         run["pinned_provider"] = True
+    if stage == "B":
+        # A detached process can die with a nonempty prefix of the review on stdout.
+        if Path(st.run_findings(run_base)).exists():
+            print(f"refused: archive orphaned findings at {st.run_findings(run_base)} first", file=sys.stderr)
+            return 1
+        run["review_ok"] = run_base + "." + uuid4().hex + ".ok"
+        cmd.argv = [sys.executable, str(Path(__file__).with_name("fleet_review.py")), run["review_ok"], *cmd.argv]
     if provider == "claude":
         print(ensure_mcp_approval(base, Path(worktree)))
+    # dispatch.lock covers both entry points. Leave the marker in place if we lose the
+    # launcher between starting a worker and durably recording its identity.
+    pending = pending_launch(fdir, slug)
+    try:
+        save(pending, run)
+    except OSError as err:
+        print(f"refused: cannot record launch at {pending}: {err}", file=sys.stderr)
+        return 1
     # C restores its own B review. Recheck after the copy, even on a manual C launch.
     findings = Path(worktree) / st.FINDINGS_FILE
     try:
@@ -2856,11 +2883,13 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
                 except (RuntimeError, OSError):
                     current = None
                 if current != stamp:
+                    pending.unlink()
                     print(f"deferred: STATE.md changed while preparing stage {stage}", file=sys.stderr)
                     return STALE_HANDOFF if expect_stamp is not None else 1
             if found:
                 os.replace(tmp, findings)
     except OSError as err:
+        pending.unlink(missing_ok=True)
         print(f"refused: cannot publish {findings}: {err}", file=sys.stderr)
         return 1
     if cmd.background:
@@ -2876,6 +2905,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         try:
             pid = spawn_detached(cmd, worktree)
         except OSError as err:
+            pending.unlink()
             print(f"launch failed: {cmd.argv[0]}: {err}", file=sys.stderr)
             return 1
         run.update(pid=pid, pid_start=process_start(pid), session_uuid=uuid)
@@ -2887,6 +2917,7 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         if cmd.background:
             ledger.setdefault("launches", {})[slug] = launch
         save(fdir / "ledger.json", ledger)
+    pending.unlink()
     return report_bg_state(run["session_id"], run.get("session_uuid"), state) if cmd.background else 0
 
 
@@ -2911,6 +2942,9 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
         return 1
     tree = trees[0]
     fdir = fleet_dir(base)
+    if problem := launch_problem(fdir, args.slug):
+        print(f"refused: {problem}", file=sys.stderr)
+        return 1
     ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
     live = sessions()
     runs = ledger.get("stages", {}).get(args.slug, [])
@@ -2928,10 +2962,10 @@ def launch_stage_locked(args, base: str, repo: str) -> int:
             print(f"refused: stage A starts a standby worktree, or relaunches an interrupted A; {args.slug} is "
                   f"{tree.status}", file=sys.stderr)
             return 1
-        hold = ledger.get("holds", {}).get(args.slug)
-        if hold and not args.ignore_hold and not hold_cleared(hold, {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"}):
-            print(f"refused: {args.slug} is held ({hold}). Pass --ignore-hold only on the user's word.", file=sys.stderr)
-            return 1
+    hold = ledger.get("holds", {}).get(args.slug)
+    if hold and not args.ignore_hold and not hold_cleared(hold, {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"}):
+        print(f"refused: {args.slug} is held ({hold}). Pass --ignore-hold only on the user's word.", file=sys.stderr)
+        return 1
     if args.stage == "D" and not args.event:
         print("refused: a stage D launch needs --event TEXT (dispatch passes the one it saw)", file=sys.stderr)
         return 1
@@ -3024,6 +3058,14 @@ def worktree_head(worktree: str) -> str:
     return ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout.strip()
 
 
+def completed_review(run: dict) -> Path | None:
+    # Pre-upgrade reviews have no exit marker. Keep their existing handoff contract.
+    if not run.get("log") or ("review_ok" in run and not Path(run["review_ok"]).is_file()):
+        return None
+    path = Path(st.run_findings(run["log"]))
+    return path if path.is_file() and path.stat().st_size > 0 else None
+
+
 def head_findings(runs: list[dict], head: str | None) -> Path | None:
     """The findings file of the newest ended stage B run launched for this head
     (`stage:B:<head>`), if it wrote one."""
@@ -3031,10 +3073,7 @@ def head_findings(runs: list[dict], head: str | None) -> Path | None:
         return None
     key = f"stage:B:{head[:12]}"
     run = next((r for r in reversed(runs) if r.get("stage") == "B" and key in (r.get("events") or [])), None)
-    if not run or not run.get("ended") or not run.get("log"):
-        return None
-    path = Path(st.run_findings(run["log"]))
-    return path if path.is_file() and path.stat().st_size > 0 else None
+    return completed_review(run) if run and run.get("ended") else None
 
 
 def findings_ready(runs: list[dict], head: str | None) -> bool:
@@ -3136,6 +3175,8 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     """One worktree's decision, and the capacity weight it added by launching a Claude stage."""
     if rec.get("kind") != "feature":
         return None, 0.0
+    if problem := launch_problem(fdir, slug):
+        return st.Decision(slug, "report", text=problem), 0.0
     try:
         state, state_mtime, stamp = state_snapshot(rec["path"])  # one read: header, mtime and stamp agree
     except RuntimeError as err:

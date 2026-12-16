@@ -75,6 +75,37 @@ test('a tee pipeline freezes the previous owners of both the complete log and th
   expect(updated.runs.slice(-2).map(r => r.logPath)).toEqual(['a.log', 'b.log'])
 })
 
+test('a later session sees the background test failure even after the notification log is gone', async ($, on) => {
+  forgetIdentity()
+  mock.session(on)
+  mock.clock(on, { now: 1 })
+  const store = world(on, () => '')
+  let present = true
+  on('fs.stat', () => {
+    if (!present) throw new Error('gone')
+    return { value: { kind: 'file', size: FAILED_TESTS.length, mtimeMs: 0, isLink: false } }
+  })
+  on('fs.read', () => ({ value: FAILED_TESTS }))
+  const text = 'Command running in background with ID: b1. Output is being written to: C:/T/b1.output'
+  on('tool.call', () => ({ result: { stdout: text, stderr: '', interrupted: false }, text }))
+  await $.tool.call({ tool: 'Bash', command: 'OloEngine-Tests.exe --gtest_filter=Water.*' })
+  const notify = (uuid: string, summary: string) => $.session.append({
+    uuid, door: 'note', origin: { kind: 'tool', tool: 'Bash' },
+    message: { type: 'user', role: 'user', content: [{ type: 'text', text:
+      '<task-notification><output-file>C:/T/b1.output</output-file><status>completed</status><summary>' +
+      summary + '</summary></task-notification>' }] },
+  } as Parameters<typeof $.session.append>[0])
+  const run = () => ([...store.values()][0] as { runs: { logPath: string | null }[] }).runs[0]
+  await notify('a', 'Agent "Audit" finished')
+  expect(run().logPath).toBe('C:/T/b1.output')
+  await notify('b', 'Background command "tests" completed (exit code 0)')
+  expect(run().logPath).toBeNull()
+  present = false
+  forgetIdentity()
+  const gate = await $.tool.call({ tool: 'Bash', command: 'gh pr create --title t --body "Debug run green."' })
+  expect(String(gate.deny ?? gate.text)).toContain('Water.B')
+})
+
 test('ordinary commands are untouched and record nothing', async ($, on) => {
   mock.clock(on, { now: 1 })
   const store = world(on, () => '')

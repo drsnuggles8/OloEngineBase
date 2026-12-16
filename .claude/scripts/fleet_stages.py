@@ -154,8 +154,7 @@ def stage_goals(text: str) -> dict[str, str]:
 
 
 NON_CLAUDE_PREAMBLE = (
-    "This session runs in {tool}, not Claude Code: the olo-* mods do not run here, so skip task-loop "
-    "Phase 0's mod probe and follow the manual equivalents in AGENTS.md (build only through build-lock.ps1, "
+    "This session runs in {tool}. {probe} Follow the manual duties in AGENTS.md (build only through build-lock.ps1, "
     "one target per call; never a bare git push, always `git push -u origin feature/{slug}`; pre-commit by "
     "hand before each commit; no merge, no issue closing, no force push). Never post `@coderabbitai review` "
     "and never resolve review threads. Act on any MESSAGE FROM THE ORCHESTRATOR SESSION.\n\n"
@@ -186,7 +185,10 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
     if provider == "claude":
         return body if stage == "B" else f"/goal {body}"
     tool = {"codex": "Codex", "agy": "Antigravity"}[provider]
-    return NON_CLAUDE_PREAMBLE.format(tool=tool, slug=slug) + body
+    probe = ("Run the Phase 0 probe as AGENTS.md requires. The trusted Codex hook adapter must refuse it "
+             "(docs/agent-rules/codex-hook-adapter.md). Stop if that check fails." if provider == "codex" else
+             "Skip the Phase 0 mod probe. Antigravity has no olo-* hooks.")
+    return NON_CLAUDE_PREAMBLE.format(tool=tool, probe=probe, slug=slug) + body
 
 
 LOOP_DOC = "docs/process/task-loop.md"
@@ -291,8 +293,8 @@ def launch_command(provider: str, stage: str, slug: str, worktree: str, model: s
     """The process one stage session runs as. `run_base` is `<fleet dir>/runs/<slug>-<stage>-<n>`:
     the goal, the log and the error log sit beside it. Stage B never writes the worktree: Codex runs
     read-only and writes its last message to `<run_base>.findings.md`, agy and Claude run in plan
-    mode with stdout redirected there. The dispatcher copies a non-empty one to the worktree's
-    FINDINGS.md when the run ends, so a review that failed to start leaves no empty findings."""
+    mode with stdout redirected there. The dispatcher copies nonempty findings to the worktree's
+    FINDINGS.md only after the review runner records a successful exit."""
     findings = run_findings(run_base)
     goal_file = run_base + ".goal.txt"
     if provider == "claude":

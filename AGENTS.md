@@ -48,6 +48,29 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
     earlier session or another machine, say in the PR body where its result is (log path or CI run
     URL). That is what Claude Code's `OLO_LEDGER_INCOMPLETE` note asks for.
 
+## Staged workers in Codex and Antigravity
+
+Follow [the stage table](docs/process/task-loop.md#the-stages) and the one goal supplied by
+`fleet.py launch <slug> --stage A|B|C|D --provider codex|agy`. Check the worktree in every
+session. Codex requires the [trusted hook adapter](docs/agent-rules/codex-hook-adapter.md)
+and the probe above. Antigravity skips the probe and performs the duties above by hand.
+
+- A reads `HANDOVER.md`, implements, verifies and commits locally. Record the head, commands,
+  logs, matrix, bugs and holds in `STATE.md`.
+- B reviews the specified commit on a different provider from A. Codex runs read-only and
+  Antigravity uses plan mode. Return findings as the final answer. Fleet publishes
+  `FINDINGS.md` after a successful exit. B writes neither handoff file.
+- C starts fresh on A's provider, checks the reviewed head, addresses the findings and opens
+  the PR with the full matrix and both bug sections. D reads `STATE.md` first and handles one
+  supplied event (`--event` on manual launch). Classify red CI before editing.
+- Before a C or D push, review this session's fixes against `REVIEW.md` and the PR's review
+  categories, then have another model family review the diff read-only. Fix valid findings,
+  rerun affected tests and record both reviews in `STATE.md` and `fleet.py ledger <slug> --fix-review`.
+  Push once when called for. A pre-PR GPU round commits locally.
+
+A, C and D write their goal's unique handoff ID only with the terminal status. Leave CI and
+CodeRabbit to the watcher. Never request a review or resolve threads on the orchestrator's behalf.
+
 The `/start-work`, `/cleanup-worktree` and `/resume-worktrees` skills live in `.claude/skills/`;
 Codex wrappers for them are in `.codex/skills/`. `/orchestrate` (the fleet loop in the base repo) has
 none: it drives Claude Code background sessions (`claude --bg`) and its loop tools. The subagents the task loop names (`spec-reviewer`,

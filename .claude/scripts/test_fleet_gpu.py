@@ -597,6 +597,23 @@ class GrantScopedCommandsTest(unittest.TestCase):
             self.assertIn("reserved between runs", message)
             self.assertNotIn("acked_at", saved["holder"])
 
+    def test_reassignment_invalidates_the_previous_workers_grant(self):
+        gpu, _, grant = self.replaced()
+        now = at(23, 5)
+        for owner in ("other", "x"):
+            fleet.gpu_claim(gpu, "x", "correctness", 10, now, for_slug=owner)
+            new = fleet.grant_of(gpu["holder"])
+            self.assertNotEqual(new, grant)
+            self.assertNotIn("acked_at", gpu["holder"])
+            self.assertEqual(fleet.gpu_ack_grant(gpu, "x", grant, now)[0], fleet.GPU_NO_CLAIM)
+            self.assertEqual(fleet.gpu_extend(gpu, "x", 30, now, grant=grant)[0], fleet.GPU_NO_CLAIM)
+            self.assertEqual(fleet.gpu_release(gpu, "x", now, grant=grant)[0], fleet.GPU_NO_CLAIM)
+            self.assertEqual(fleet.gpu_ack_grant(gpu, "x", new, now)[0], 0)
+            fleet.gpu_claim(gpu, "x", "correctness", 15, now, for_slug=owner)
+            self.assertEqual(fleet.grant_of(gpu["holder"]), new)
+            self.assertIn("acked_at", gpu["holder"])
+            grant = new
+
     def test_extend_and_release_leave_a_replacement_grant_untouched(self):
         gpu, old, new = self.replaced()
         before = json.dumps(gpu, sort_keys=True)

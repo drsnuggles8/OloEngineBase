@@ -13,6 +13,7 @@ import {
   markersOf,
   outcomeOf,
   parseInvocations,
+  shellOutputFile,
   pipelines,
   prBodySource,
   prProblems,
@@ -54,6 +55,18 @@ export const register: Register = on => {
     const changed = await changedFiles($)
     const problems = prProblems(judged, ledger.visuals, changed, '')
     return { text: summaryMarkdown(judged, ledger.visuals, problems, id.branch, await $.clock.now()) }
+  })
+
+  // The next stage may open the PR after this session's temporary output has gone.
+  on('session.append', async ($, e, next) => {
+    const text = e.message.content.filter(
+      (b): b is { type: 'text'; text: string } => b.type === 'text' && typeof (b as { text?: unknown }).text === 'string',
+    ).map(b => b.text).join('\n')
+    const path = shellOutputFile(text)
+    if (path) {
+      await settle($, () => freezeRunsOn($, path))
+    }
+    return next(e)
   })
 
   // Record runs and visual checks; gate PR creation on the record.

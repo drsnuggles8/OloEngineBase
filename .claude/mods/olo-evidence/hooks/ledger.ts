@@ -165,6 +165,14 @@ export function backgroundOutputPath(toolText: string): string | null {
   return /Output is being written to:\s*(\S+\.output)/.exec(toolText)?.[1] ?? null
 }
 
+// Match olo-output-truth's parseTaskNotification. Plugins cannot import each other's files.
+export function shellOutputFile(text: string): string | undefined {
+  if (!text.includes('<task-notification>')) return undefined
+  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(text)?.[1]?.trim() ?? ''
+  if (!/^Background command\b/.test(summary)) return undefined
+  return /<output-file>([^<]+)<\/output-file>/.exec(text)?.[1]?.trim() || undefined
+}
+
 // ---------------------------------------------------------------- outcome ---
 
 const NINJA_STOPPED = /^ninja: build stopped: (.*)$/m
