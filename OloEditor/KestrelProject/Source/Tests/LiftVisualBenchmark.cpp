@@ -341,7 +341,7 @@ namespace Kestrel::Tests
             LiftVisuals::Present(*scene, world, kStart + 0.1, false);
             ASSERT_EQ(world.SharedOwners, owners);
             const glm::vec3 shift(-200, 12, 400);
-            LiftVisuals::RebaseWorld(*scene, world, shift);
+            scene->RebaseOrigin(shift);
             for (const auto& [id, line] : world.Lines)
             {
                 ASSERT_EQ(line.Grips.Num(), 68);

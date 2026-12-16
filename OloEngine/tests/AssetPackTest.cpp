@@ -495,6 +495,9 @@ TEST(AssetPackBuilderTest, EveryAssetLoadsBackFromTheOffsetTheBuilderRecorded)
         entry.ScaleOffset = glm::vec4(1.0f, 1.0f, 0.0f, 0.0f);
         entries.Add(entry);
         lightmap->SetEntries(std::move(entries));
+        TArray<LightmapBakePosition> positions;
+        positions.Add(LightmapBakePosition{ glm::dvec3(12.5, 3.25, -7.75), glm::vec3(12.5f, 3.25f, 7.75f), 0u });
+        lightmap->SetBakePositions(std::move(positions));
         ASSERT_TRUE(lightmap->Validate());
         ASSERT_TRUE(LightmapSerializer::SerializeToFile(dir / "Assets" / "Bake.olmap", lightmap));
     }
@@ -538,6 +541,11 @@ TEST(AssetPackBuilderTest, EveryAssetLoadsBackFromTheOffsetTheBuilderRecorded)
         ASSERT_FALSE(PlaceholderAssetManager::IsPlaceholderAsset(asset)) << "the lightmap's record did not load";
         ASSERT_EQ(asset->GetAssetType(), AssetType::Lightmap);
         EXPECT_EQ(asset.As<LightmapAsset>()->GetBakeKey(), kBakeKey);
+        ASSERT_EQ(asset.As<LightmapAsset>()->GetBakePositions().Num(), 1);
+        EXPECT_DOUBLE_EQ(asset.As<LightmapAsset>()->GetBakePositions()[0].CanonicalPosition.x, 12.5);
+        EXPECT_FLOAT_EQ(asset.As<LightmapAsset>()->GetBakePositions()[0].RebasedMagnitude.x, 12.5f);
+        EXPECT_FLOAT_EQ(asset.As<LightmapAsset>()->GetBakePositions()[0].RebasedMagnitude.y, 3.25f);
+        EXPECT_FLOAT_EQ(asset.As<LightmapAsset>()->GetBakePositions()[0].RebasedMagnitude.z, 7.75f);
     }
     for (u64 i = 0; i < profiles.size(); ++i)
     {

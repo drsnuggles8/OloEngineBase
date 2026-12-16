@@ -679,29 +679,6 @@ namespace Kestrel::LiftVisuals
             Publish(scene, line, labelRotation);
     }
 
-    void RebaseWorld(Scene& scene, const World& world, glm::vec3 shift)
-    {
-        const auto shiftOwners = [&](const TArray<u64>& owners)
-        {
-            for (const u64 owner : owners)
-            {
-                auto entity = scene.TryGetEntityWithUUID(UUID(owner));
-                if (!entity || !entity->HasComponent<InstancedMeshComponent>())
-                    continue;
-                auto& batch = entity->GetComponent<InstancedMeshComponent>();
-                for (auto& instance : batch.Instances)
-                {
-                    instance.Transform[3] += glm::vec4(shift, 0);
-                    instance.Normal = glm::transpose(glm::inverse(instance.Transform));
-                }
-                batch.InvalidateMergedCache();
-            }
-        };
-        shiftOwners(world.SharedOwners);
-        for (const auto& [id, line] : world.Lines)
-            shiftOwners(line.Owners);
-    }
-
     void Register(GameModuleRegistry& registry)
     {
         for (const auto& part : kParts)

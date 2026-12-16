@@ -930,28 +930,6 @@ namespace Kestrel::GuestCrowd
         return out;
     }
 
-    void RebaseWorld(Scene& scene, const glm::vec3& shift)
-    {
-        auto roots = scene.GetAllEntitiesWith<CrowdState>();
-        if (roots.begin() == roots.end())
-            return;
-        const auto& state = roots.get<CrowdState>(*roots.begin());
-        const glm::vec4 offset(shift, 0.0f);
-        LiftVisuals::RebaseWorld(scene, state.World.Cableways, shift);
-        for (const UUID id : state.Owners)
-        {
-            auto found = scene.TryGetEntityWithUUID(id);
-            if (!found || !found->HasComponent<InstancedMeshComponent>())
-                continue;
-            Entity owner = *found;
-            for (auto& member : owner.GetComponent<InstancedMeshComponent>().Instances)
-            {
-                member.Transform[3] += offset;
-                member.PrevTransform[3] += offset;
-            }
-        }
-    }
-
     void Register(GameModuleRegistry& registry)
     {
         registry.SetFramePresentation(&PresentFrame);

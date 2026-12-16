@@ -156,9 +156,9 @@ namespace OloEngine::Tests
         GPUScene scene;
         const GPUSceneGeometryKey geometry{ .m_VertexBuffer = 101, .m_IndexBuffer = 202 };
         const GPUSceneInstanceKey key{ .m_EntityId = 42, .m_Geometry = geometry, .m_InstanceId = first.StableID };
-        const auto commit = [&](const InstanceData& member, glm::vec3 origin, glm::vec3 worldOrigin)
+        const auto commit = [&](const InstanceData& member, glm::vec3 origin)
         {
-            scene.BeginExtraction(1, origin, worldOrigin);
+            scene.BeginExtraction(1, origin);
             scene.ExtractGeometry(geometry, GPUSceneGeometryInput{ .m_VertexBuffer = RHI::ResourceHandle{ 1, 1 },
                                                                    .m_IndexBuffer = RHI::ResourceHandle{ 2, 1 },
                                                                    .m_IndexCount = 36,
@@ -167,7 +167,7 @@ namespace OloEngine::Tests
             (void)scene.EndExtraction();
             return scene.GetInstanceRecord(scene.FindInstance(key));
         };
-        const auto* initial = commit(first, glm::vec3(0), glm::vec3(0));
+        const auto* initial = commit(first, glm::vec3(0));
         ASSERT_NE(initial, nullptr);
         CheckFrame(DecodeGPUSceneTransform(initial->PreviousTransform), tilted);
 
@@ -177,13 +177,14 @@ namespace OloEngine::Tests
         const auto next = MakeRopeInstance(7, rebased, glm::vec4(1));
         ASSERT_EQ(next.StableID, key.m_InstanceId);
         const glm::vec3 cameraOrigin(16, 8, 32);
-        const auto* moved = commit(next, cameraOrigin, -glm::vec3(shift));
+        scene.ShiftOrigin(glm::vec3(shift));
+        const auto* moved = commit(next, cameraOrigin);
         ASSERT_NE(moved, nullptr);
         const auto current = DecodeGPUSceneTransform(moved->CurrentTransform);
         const auto previous = DecodeGPUSceneTransform(moved->PreviousTransform);
         EXPECT_LT(glm::distance(previous[3], tilted[3] + shift - glm::vec4(cameraOrigin, 0)), kPositionError);
         EXPECT_LT(glm::distance(current[3] - previous[3], glm::vec4(0, 0, 2, 0)), kPositionError);
-        const auto* held = commit(next, cameraOrigin, -glm::vec3(shift));
+        const auto* held = commit(next, cameraOrigin);
         ASSERT_NE(held, nullptr);
         CheckFrame(DecodeGPUSceneTransform(held->PreviousTransform), current);
     }

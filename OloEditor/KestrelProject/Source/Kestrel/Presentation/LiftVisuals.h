@@ -58,6 +58,5 @@ namespace Kestrel::LiftVisuals
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.
     void Present(OloEngine::Scene& scene, World& world, f64 displayed, bool loadModels);
-    void RebaseWorld(OloEngine::Scene& scene, const World& world, glm::vec3 shift);
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::LiftVisuals

@@ -74,10 +74,7 @@ namespace OloEngine
         GPUScene(GPUScene&&) noexcept;
         auto operator=(GPUScene&&) noexcept -> GPUScene&;
 
-        // Absolute position = world transform translation + worldOrigin.
-        // A rebase between commits moves the previous pose into the new
-        // world frame before we encode both poses relative to renderOrigin.
-        void BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin, const glm::vec3& worldOrigin = glm::vec3(0));
+        void BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin);
         void ExtractGeometry(const GPUSceneGeometryKey& key, const GPUSceneGeometryInput& input);
         void ExtractInstance(const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input);
         // Materials commit before instances, so an instance staged with a
@@ -105,6 +102,12 @@ namespace OloEngine
         // replayed run (#1348) must not compute velocity against whatever pose
         // a different pre-roll left behind.
         void ForgetMotionHistory();
+        // True when the GPU Scene's live slots were extracted from `ownerToken`.
+        [[nodiscard]] bool HasOwner(u64 ownerToken) const;
+        // Shift every live instance slot's stored world transform by `shift` so
+        // the next frame's PreviousTransform is expressed in the rebased frame
+        // rather than producing a shift-sized velocity (issue #2039).
+        void ShiftOrigin(const glm::vec3& shift);
 
         // GPU resources are explicit so CPU-only tools/tests can use the
         // registry without a renderer context. Resize preserves the RHI

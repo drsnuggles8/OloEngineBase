@@ -501,6 +501,11 @@ namespace OloEngine
         [[nodiscard]] static u64 GetPhysicalFrameSerial();
         // Physical frame in which the primary view last discarded object motion history.
         [[nodiscard]] static u64 GetLastPoseHistoryResetFrame();
+        // Translate the renderer's per-entity, per-instance, GPU-Scene and camera
+        // previous-frame pose histories by `shift` when `sceneOwnerToken` owns the
+        // live GPU Scene, so the frame after Scene::RebaseOrigin carries no
+        // shift-sized velocity (issue #2039).
+        static void ShiftOriginPoseHistory(u64 sceneOwnerToken, const glm::vec3& shift);
         // Between BeginScene and EndScene: whether the view being rendered is
         // its physical frame's primary view. A pass or a scene traversal asks
         // this before it advances anything the world owns.
@@ -534,7 +539,7 @@ namespace OloEngine
 
         // GPU-scene extraction is owned by the scene/view traversal and
         // committed once before render-graph configuration in EndScene().
-        static void BeginGPUSceneExtraction(u64 ownerToken, const glm::vec3& worldOrigin = glm::vec3(0));
+        static void BeginGPUSceneExtraction(u64 ownerToken);
         // The canonical material key for a submesh's resolved material, from
         // the same SubmeshMaterialResolve.h decision that picks the drawn
         // material: override, imported, default. A null mesh source (the
@@ -3150,7 +3155,6 @@ namespace OloEngine
             // for a fresh renderer and after ResetSceneState; the camera half is
             // RendererViewState::MotionHistoryResetPending.
             bool PoseHistoryResetPending = true;
-            u64 LastPoseHistoryResetFrame = 0;
             // Direction of the scene's primary (first) directional light. Used
             // by the fog/atmosphere sun-direction derivation; defaults to
             // straight-down when the scene has no directional light.
@@ -3596,6 +3600,13 @@ namespace OloEngine
         {
             // Counts frames since Init. 0: none has been opened yet.
             u64 Serial = 0;
+            // Monotonic pose-history reset generation shared by every reset
+            // path (PrepareFrame's PoseHistoryResetPending handling after
+            // ResetFrameSequences / ResetSceneState, and ShiftOriginPoseHistory
+            // on floating-origin rebases). Kept here rather than in
+            // RendererSceneState so ResetSceneState never resets it back to a
+            // value a surviving consumer (e.g. CrowdRenderer) already cached.
+            u64 PoseHistoryResetGeneration = 0;
             bool Open = false;
             // Opened by BeginFrame rather than by a lone BeginScene, which
             // closes its own frame in EndScene.

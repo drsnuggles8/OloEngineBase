@@ -68,7 +68,6 @@ namespace OloEngine
         registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
                                 {
                                     Kestrel::Construction::RebaseWorld(scene, shift);
-                                    Kestrel::GuestCrowd::RebaseWorld(scene, shift);
                                     Kestrel::Weather::RefreshCloudDeck(scene); });
 
         // The digest of everything above that is authoritative state, and the

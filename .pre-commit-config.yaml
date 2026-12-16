@@ -262,3 +262,15 @@ repos:
       language: system
       pass_filenames: false
       files: '^(\.claude/scripts/((test_fleet\w*|fleet\w*|worktree_status)\.py|testdata/.*\.(json|txt))|\.claude/skills/start-work/SKILL\.md)$'
+
+    - id: codex-adapter-tests
+      name: Codex hooks reach the olo mods' guards
+      description: >-
+        Runs the offline unit tests of .claude/mods/codex/, the adapter that gives Codex workers
+        the olo mods' guards and the settings hooks (#2043). Node 24 runs the TypeScript directly.
+        Also runs when a mod's TypeScript or a .claude/hooks guard changes, because the adapter
+        calls the mods' exported functions and runs those guards.
+      entry: node --import ./.claude/mods/codex/resolve.ts --test ".claude/mods/codex/tests/*.test.ts"
+      language: system
+      pass_filenames: false
+      files: '^\.claude/(mods/.*\.m?ts|hooks/claude-[\w-]+\.(py|ps1))$'

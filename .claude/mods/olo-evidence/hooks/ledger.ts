@@ -2,7 +2,7 @@
 // outcome from a log, and judging a branch's evidence against what a PR claims.
 
 import type { EvidenceLedger, EvidenceOutcome, EvidenceRun, EvidenceRunKind, EvidenceVisual } from '../types'
-import { commandWords, commentOf, exeName, innerCommand, splitStatements, type Statement } from './shell'
+import { commandWords, commentOf, exeName, innerCommand, splitStatements, stripComment, type Statement } from './shell'
 
 // ------------------------------------------------------------ invocations ---
 
@@ -53,7 +53,7 @@ export function parseInvocations(command: string): Invocation[] {
       const tree = (words[2] ?? '').replace(/\\/g, '/').replace(/\/$/, '').split('/').pop() ?? ''
       const at = words.indexOf('--target')
       const targets: string[] = []
-      for (let i = at + 1; at >= 0 && i < words.length && !(words[i] ?? '-').startsWith('-'); i += 1) {
+      for (let i = at + 1; at >= 0 && i < words.length && !/^(?:-|(?:[12*&])?>)/.test(words[i] ?? '-'); i += 1) {
         targets.push(words[i] ?? '')
       }
       out.push({ kind: 'build', config: config(flagValue(words, '--config')), scope: `${tree}${targets.length > 0 ? ` ${targets.join(' ')}` : ''}` })
@@ -75,22 +75,106 @@ export function parseInvocations(command: string): Invocation[] {
   return out
 }
 
-/** Where a command sends its output: the last file redirect or tee target. */
+export type RedirectSpan = { target: string; start: number; end: number; quoted: boolean; append: boolean; tee: boolean }
+
+/**
+ * Compares two log paths using the filesystem's case rules: case-insensitive for Windows drive
+ * paths or on Windows/macOS, case-sensitive on Linux unless overridden.
+ */
+export function sameLogPath(a: string, b: string, caseInsensitive?: boolean): boolean {
+  const na = a.replace(/\\/g, '/')
+  const nb = b.replace(/\\/g, '/')
+  const platform = (globalThis as { process?: { platform?: string } }).process?.platform
+  const fold = caseInsensitive ?? (/^[A-Za-z]:\//.test(na) || /^[A-Za-z]:\//.test(nb) || platform === 'win32' || platform === 'darwin')
+  return fold ? na.toLowerCase() === nb.toLowerCase() : na === nb
+}
+
+/** All output files in command order. A secondary stream can overwrite an earlier run's evidence. */
+export function redirectTargetSpans(command: string): RedirectSpan[] {
+  const code = stripComment(command)
+  const found: RedirectSpan[] = []
+  const add = (m: RegExpMatchArray, offset: number, append: boolean, tee = false) => {
+    const target = m[2] ?? m[3] ?? m[4] ?? ''
+    if (target.length === 0 || /^(?:&\d|\/dev\/null|\$null|nul)$/i.test(target)) {
+      return
+    }
+    const quoted = m[2] !== undefined || m[3] !== undefined
+    const end = offset + (m.index ?? 0) + m[0].length - (quoted ? 1 : 0)
+    found.push({ target, start: end - target.length, end, quoted, append, tee })
+  }
+  // The operator may immediately follow an argument ending in a digit (-j4>log).
+  for (const m of code.matchAll(/((?:(?<!&)&|(?<![&>*])(?:\*|[12])?)>>?)\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>]+))/g)) {
+    add(m, 0, m[1]!.endsWith('>>'))
+  }
+  // PowerShell switches may follow the path. An fd duplication (2>&1) stays in this stage.
+  for (const m of code.matchAll(/(\|\s*(?:Tee-Object|Out-File)(?:\s+-(?:Append|Force|NoClobber|NoNewline|(?:Width|Encoding)(?:\s+|:\s*)\S+))*\s+(?:-(?:FilePath|LiteralPath)(?:\s+|:\s*))?)(?:"([^"]+)"|'([^']+)'|((?!-Variable\b)[^\s"'|;&<>]+))/gi)) {
+    const rest = code.slice((m.index ?? 0) + m[0].length).split(/[|;\r\n]|(?<!>)&/, 1)[0] ?? ''
+    add(m, 0, /\s-Append(?=\s|["']|$)/i.test(m[1]! + rest), /^\|\s*Tee-Object/i.test(m[1]!))
+  }
+  // GNU tee writes every file operand. Stop at the next operator or the wrapper's closing quote.
+  for (const tee of code.matchAll(/\|\s*tee(?=\s)/gi)) {
+    const offset = (tee.index ?? 0) + tee[0].length
+    const files: RegExpMatchArray[] = []
+    let append = false
+    let options = true
+    for (const m of code.slice(offset).matchAll(/([ \t]+)(?:"([^"]+)"|'([^']+)'|((?!\d*>)[^\s"'|;&<>]+))/gy)) {
+      const word = m[2] ?? m[3] ?? m[4] ?? ''
+      if (options && word === '--') {
+        options = false
+      } else if (options && word.startsWith('-')) {
+        append ||= word === '--append' || (/^-[aip]+$/.test(word) && word.includes('a'))
+      } else {
+        files.push(m)
+      }
+    }
+    for (const file of files) {
+      add(file, offset, append, true)
+    }
+  }
+  return found.sort((a, b) => a.start - b.start)
+}
+
+/** Codex tracks the last target and withholds attribution for downstream redirects. */
+export function redirectTargetSpan(command: string): RedirectSpan | null {
+  return redirectTargetSpans(command).at(-1) ?? null
+}
+
+/** The command's pipelines: statements joined by `|` stay together (`x 2>&1 | tee run.log`). */
+export function pipelines(command: string): string[] {
+  const out: string[] = []
+  for (const s of splitStatements(command)) {
+    if (s.separator === '|' && out.length > 0) {
+      out[out.length - 1] += ` | ${s.text}`
+    } else {
+      out.push(s.text)
+    }
+  }
+  return out
+}
+
+/** Claude Code keeps the complete tee output even when a downstream filter writes a preview. */
 export function redirectTarget(command: string): string | null {
-  const targets: string[] = []
-  for (const m of command.matchAll(/(?:^|[^0-9&>])(?:\*|[12])?>>?\s*("?)([^\s"|;&<>]+)\1/g)) {
-    targets.push(m[2] ?? '')
-  }
-  for (const m of command.matchAll(/\|\s*(?:tee(?:\s+-a)?|Tee-Object(?:\s+-(?:FilePath|Append))*|Out-File(?:\s+-(?:FilePath|Append|Encoding\s+\S+))*)\s+("?)([^\s"|;&<>]+)\1/gi)) {
-    targets.push(m[2] ?? '')
-  }
-  const real = targets.filter(t => t.length > 0 && !/^(?:&\d|\/dev\/null|\$null|nul)$/i.test(t))
-  return real.length === 0 ? null : real[real.length - 1]!
+  const parts = pipelines(command)
+  const run = parts.length > 1 ? parts.findLast(pipeline => parseInvocations(pipeline).length > 0) : undefined
+  const spans = redirectTargetSpans(run ?? command)
+  return (spans.find(span => span.tee) ?? spans.at(-1))?.target ?? null
 }
 
 /** A backgrounded shell command's output file, from the tool's own reply. */
 export function backgroundOutputPath(toolText: string): string | null {
   return /Output is being written to:\s*(\S+\.output)/.exec(toolText)?.[1] ?? null
+}
+
+// Match olo-output-truth's parseTaskNotification. Plugins cannot import each other's files.
+export function shellOutputFiles(text: string): string[] {
+  const paths = new Set<string>()
+  for (const [, block] of text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)) {
+    if (!block) continue
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(block)?.[1]?.trim() ?? ''
+    const path = /<output-file>([^<]+)<\/output-file>/.exec(block)?.[1]?.trim()
+    if (path && /^Background command\b/.test(summary)) paths.add(path)
+  }
+  return [...paths]
 }
 
 // ---------------------------------------------------------------- outcome ---
@@ -278,7 +362,85 @@ export type PrProblem = { rule: string; message: string; waivedBy: string[] }
  * What stands between this branch's evidence and the PR. `body` is the PR text ('' when
  * unknown), `changed` the files the branch changes against master.
  */
-export function prProblems(judged: readonly Judged[], visuals: readonly EvidenceVisual[], changed: readonly string[], body: string): PrProblem[] {
+/** What the agent's hooks can see. Codex fires no hook for its image viewer (`view_image`), so a PNG it looked at is never recorded. */
+export type EvidenceScope = { imageViewsRecorded: boolean; caseInsensitivePaths?: boolean }
+
+// A PNG file named in the PR body: in an agent whose image views cannot be recorded, naming the
+// evidence PNG looked at stands in for the record, as "could not inspect a frame" stands in for none.
+// Read Markdown inline code spans as complete filenames (allowing spaces, parentheses, and Unicode)
+// and tokenize text outside code spans, rejecting non-PNG extensions such as `capture.png.md` or
+// `frame.png+notes` while allowing trailing sentence punctuation and Markdown link wrappers.
+function extractCodeSpans(body: string): { spans: string[]; outside: string } {
+  const spans: string[] = []
+  let outside = ''
+  let i = 0
+  while (i < body.length) {
+    if (body[i] !== '`') {
+      outside += body[i]
+      i += 1
+      continue
+    }
+    let n = 0
+    while (i + n < body.length && body[i + n] === '`') {
+      n += 1
+    }
+    let j = i + n
+    let close = -1
+    while (j < body.length && body[j] !== '\n' && body[j] !== '\r') {
+      if (body[j] === '`') {
+        let m = 0
+        while (j + m < body.length && body[j + m] === '`') {
+          m += 1
+        }
+        if (m === n) {
+          close = j
+          break
+        }
+        j += m
+        continue
+      }
+      j += 1
+    }
+    if (close !== -1) {
+      spans.push(body.slice(i + n, close))
+      outside += ' '
+      i = close + n
+    } else {
+      outside += body.slice(i, i + n)
+      i += n
+    }
+  }
+  return { spans, outside }
+}
+
+const PNG_PLAIN_BASENAME = /^[\p{L}\p{N}_.+-]*[\p{L}\p{N}_][\p{L}\p{N}_.+-]*\.png$/iu
+const PNG_SPAN_BASENAME = /^[^\r\n/\\]*[\p{L}\p{N}_][^\r\n/\\]*\.png$/iu
+
+function namesAPng(body: string): boolean {
+  const { spans, outside } = extractCodeSpans(body)
+  for (const span of spans) {
+    const base = span.trim().split(/[\\/]/).pop() ?? ''
+    if (!/[*?\[\]]/.test(span) && PNG_SPAN_BASENAME.test(base)) {
+      return true
+    }
+  }
+  for (const raw of outside.split(/[\s()[\]<>"'`]+/)) {
+    const clean = raw.replace(/[.,;:!?]+$/, '').replace(/^\*+|\*+$/g, '').replace(/[.,;:!?]+$/, '')
+    const base = clean.split(/[\\/]/).pop() ?? ''
+    if (PNG_PLAIN_BASENAME.test(base)) {
+      return true
+    }
+  }
+  return false
+}
+
+export function prProblems(
+  judged: readonly Judged[],
+  visuals: readonly EvidenceVisual[],
+  changed: readonly string[],
+  body: string,
+  scope: EvidenceScope = { imageViewsRecorded: true },
+): PrProblem[] {
   const problems: PrProblem[] = []
   const latest = latestPerKey(judged)
   const codeChanged = changed.some(f => CODE_PATH.test(f))
@@ -308,7 +470,7 @@ export function prProblems(judged: readonly Judged[], visuals: readonly Evidence
     if (outcome.state === 'running') {
       problems.push({
         rule: 'still-running',
-        message: `${run.kind} ${run.config} ${run.scope} has not finished (${outcome.detail}). Push and open the PR only after every local check has finished.`,
+        message: `${run.kind} ${run.config} ${run.scope} has not finished (${outcome.detail}). If the process ended without a final result, re-run the check. Push and open the PR only after every local check has finished.`,
         waivedBy: [APPROVAL_MARKER],
       })
     }
@@ -339,7 +501,13 @@ export function prProblems(judged: readonly Judged[], visuals: readonly Evidence
 
   if (changed.some(f => RENDER_PATH.test(f)) && !SAYS_NO_FRAME.test(body)) {
     const missing = [
-      visuals.some(v => v.kind === 'png-viewed') ? '' : 'no evidence PNG was looked at (Read it)',
+      scope.imageViewsRecorded
+        ? visuals.some(v => v.kind === 'png-viewed')
+          ? ''
+          : 'no evidence PNG was looked at (Read it)'
+        : namesAPng(body)
+          ? ''
+          : 'the PR body names no evidence PNG that was looked at (this agent cannot record an image view, so name the file)',
       visuals.some(v => v.kind === 'live-capture') ? '' : 'no live editor capture (olo_screenshot / olo_render_capture_target)',
     ].filter(Boolean)
     if (missing.length > 0) {

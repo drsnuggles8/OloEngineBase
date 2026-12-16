@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 
 #include "OloEngine/Renderer/HeapBindingSeam.h"
@@ -14,6 +15,8 @@
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 #include "OloEngine/Wind/WindSystem.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -215,7 +218,7 @@ namespace OloEngine
         }
     } // namespace
 
-    void Renderer3D::BeginGPUSceneExtraction(u64 ownerToken, const glm::vec3& worldOrigin)
+    void Renderer3D::BeginGPUSceneExtraction(u64 ownerToken)
     {
         OLO_CORE_ASSERT(!s_Data.Frame.GPUSceneExtractionActive,
                         "Renderer3D::BeginGPUSceneExtraction called twice before EndScene");
@@ -250,7 +253,7 @@ namespace OloEngine
         }
         frame.SceneOwnerToken = ownerToken;
 
-        s_Data.SceneGPU.BeginExtraction(ownerToken, s_Data.View.RenderOrigin, worldOrigin);
+        s_Data.SceneGPU.BeginExtraction(ownerToken, s_Data.View.RenderOrigin);
         s_Data.Frame.GPUSceneExtractionActive = true;
         // The deformed-vertex producer (#1229) rides the same extraction: every
         // animated submission asks it for a stream while staging, and the
@@ -999,6 +1002,66 @@ namespace OloEngine
         // assignment above) would otherwise let them survive a reset that
         // lands on a different projection.
         InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+    }
+
+    void Renderer3D::ShiftOriginPoseHistory(u64 sceneOwnerToken, const glm::vec3& shift)
+    {
+        if (!Math::IsFinite(shift) || !(glm::dot(shift, shift) > 0.0f))
+            return;
+        if (sceneOwnerToken == 0 || !s_Data.SceneGPU.HasOwner(sceneOwnerToken))
+            return;
+
+        const glm::vec4 offset(shift, 0.0f);
+        for (auto& [id, transform] : s_Data.Scene.PrevEntityTransforms)
+            transform[3] += offset;
+        for (auto& [id, transform] : s_Data.Scene.CurrEntityTransforms)
+            transform[3] += offset;
+        for (auto& [key, transforms] : s_Data.Scene.PrevInstanceTransforms)
+        {
+            for (glm::mat4& transform : transforms)
+                transform[3] += offset;
+        }
+        for (auto& [key, transforms] : s_Data.Scene.CurrInstanceTransforms)
+        {
+            for (glm::mat4& transform : transforms)
+                transform[3] += offset;
+        }
+        s_Data.SceneGPU.ShiftOrigin(shift);
+
+        // Notify scene-owned pose-history consumers (e.g. CrowdRenderer::Owner)
+        // that previous world-space transforms crossed an origin rebase so they
+        // do not compute a shift-sized velocity on the next frame. Uses the
+        // same monotonic generation as PrepareFrame's PoseHistoryResetPending.
+        ++s_Data.PhysicalFrame.PoseHistoryResetGeneration;
+
+        // The camera shifted by `+shift` with the world, so a point now at
+        // `p + shift` was at `p` last frame: VP_prev_new = VP_prev_old * T(-shift).
+        // When the culling camera is frozen (observer camera mode), its current
+        // pose and frustum do not refresh from the render camera, so translate
+        // them into the rebased frame as well while preserving orientation/cut.
+        const glm::mat4 invShift = glm::translate(glm::mat4(1.0f), -shift);
+        ForEachView([&shift, &invShift]()
+                    {
+                        if (s_Data.View.HasPreviousViewPosition)
+                        {
+                            s_Data.View.PreviousViewPos += shift;
+                        }
+                        if (!s_Data.View.MotionHistoryResetPending)
+                        {
+                            s_Data.View.PrevViewProjectionMatrix = s_Data.View.PrevViewProjectionMatrix * invShift;
+                            if (!s_Data.View.CullingCameraFrozen)
+                            {
+                                s_Data.View.CullPrevViewProjectionMatrix = s_Data.View.CullPrevViewProjectionMatrix * invShift;
+                            }
+                        }
+                        if (s_Data.View.CullingCameraFrozen)
+                        {
+                            s_Data.View.CullViewPos += shift;
+                            s_Data.View.CullViewMatrix = s_Data.View.CullViewMatrix * invShift;
+                            s_Data.View.CullViewProjectionMatrix = s_Data.View.CullViewProjectionMatrix * invShift;
+                            s_Data.View.CullPrevViewProjectionMatrix = s_Data.View.CullPrevViewProjectionMatrix * invShift;
+                            s_Data.View.ViewFrustum.Update(s_Data.View.CullViewProjectionMatrix);
+                        } });
     }
 
     void Renderer3D::ResetSceneState()
