@@ -147,9 +147,12 @@ if ($Backend -ne 'Headless') {
     $fingerprint = $content.Groups['fp'].Value
     if (-not $Benchmark) {
         $creditsFile = Join-Path $isolated 'Assets/Credits/Credits.yaml'
-        # Every entry needs a Notice, the key the launcher requires.
-        $entries = [regex]::Matches((Get-Content -LiteralPath $creditsFile -Raw), '(?m)^\s*(?:-\s+)?Notice:').Count
-        if ($entries -lt 1 -or -not $logText.Contains("[Playtest] Credits page shows $entries entries, all visible")) {
+        # Only Attributions are shown. Assets also has Notice keys (licence file paths).
+        $credits = Get-Content -LiteralPath $creditsFile -Raw
+        $attributions = [regex]::Match($credits, '(?ms)^Attributions:.*?(?=^\w|\z)').Value
+        $entries = [regex]::Matches($attributions, '(?m)^[ \t]+(?:-[ \t]+)?Notice:').Count
+        if ($entries -lt 1 -or -not $logText.Contains("[Playtest] Loaded $entries credit entries") -or
+            -not $logText.Contains("[Playtest] Credits page shows $entries entries, all visible")) {
             throw "The Credits page did not show all $entries packaged credit entries without scrolling."
         }
     }
