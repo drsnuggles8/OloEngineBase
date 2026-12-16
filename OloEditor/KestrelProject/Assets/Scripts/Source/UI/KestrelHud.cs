@@ -82,6 +82,7 @@ namespace Kestrel.UI
         private int m_SelectedLift = -1;
         private ulong m_SelectedBuilding;
         private bool m_ShowDetail;
+        private bool m_LiftShortcutDown;
         private int m_UpdateCount;
         private long m_PresentedRevision = -1;
         private (int Lift, ulong Building, bool Detail, int Shown, int Dismissed) m_PresentedUiState = (int.MinValue, 0, false, -1, -1);
@@ -202,7 +203,7 @@ namespace Kestrel.UI
             }
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
-            HandlePanelInput();
+            HandlePanelInput(PollLiftShortcut(cursor, viewport));
 
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
@@ -329,6 +330,20 @@ namespace Kestrel.UI
             return null;
         }
 
+        // Match StrategyBuildMode's LiftBit even while the panel is closed.
+        // Releasing the last Ctrl while holding L starts a new lift shortcut.
+        private bool PollLiftShortcut(Vector2 cursor, Vector2 viewport)
+        {
+            if (m_BuildMode == null || viewport.X <= 0 || viewport.Y <= 0)
+                return false;
+
+            bool down = Input.IsKeyDown(KeyCode.L) &&
+                        !Input.IsKeyDown(KeyCode.LeftControl) && !Input.IsKeyDown(KeyCode.RightControl);
+            bool pressed = down && !m_LiftShortcutDown;
+            m_LiftShortcutDown = down;
+            return pressed && StrategyCamera.IsOverViewport(cursor, viewport);
+        }
+
         private void HandleOperatorInput()
         {
             if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Dock?.IsMenuOpen == true ||
@@ -380,7 +395,7 @@ namespace Kestrel.UI
             return next != limit && NativeLifts.SetOperatorLimit(next).Accepted;
         }
 
-        private void HandlePanelInput()
+        private void HandlePanelInput(bool liftShortcutPressed)
         {
             // Esc cancels a build tool first, then closes the advance dialog. The tool
             // state is the one from before this tick, so the answer does not depend
@@ -395,7 +410,8 @@ namespace Kestrel.UI
                 Select(-1, 0);
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
-            HandleOperatorInput();
+            if (!liftShortcutPressed)
+                HandleOperatorInput();
 
             // N opens what the newest notification is about, without the mouse.
             int keyed = !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
