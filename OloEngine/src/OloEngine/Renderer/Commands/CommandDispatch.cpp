@@ -2770,6 +2770,32 @@ namespace OloEngine
         }
     }
 
+    InstanceMotionSource ApplyInstanceMotion(InstanceData& instance, const glm::mat4& current, const glm::mat4& previous,
+                                             const glm::vec3& origin, const glm::uvec4& reference, const GPUSceneDrawLink* link)
+    {
+        // Explicit batches are built before extraction commits. Both
+        // transforms on a resolved link are already render-relative.
+        if (link && link->m_Resolved)
+        {
+            instance.Transform = link->m_CurrentTransform;
+            instance.PrevTransform = link->m_PreviousTransform;
+            instance.GPUSceneRef = link->Ref();
+            return InstanceMotionSource::Linked;
+        }
+        // Auto-batching copies resolved transforms after the commit.
+        if (reference.w != GPUSceneDrawRefUnlinked)
+        {
+            instance.Transform = current;
+            instance.PrevTransform = previous;
+            instance.GPUSceneRef = reference;
+            return InstanceMotionSource::Batched;
+        }
+        instance.Transform = MakeModelRelative(current, origin);
+        instance.PrevTransform = MakeModelRelative(previous, origin);
+        instance.GPUSceneRef = glm::uvec4(GPUSceneDrawRefUnlinked);
+        return IsPendingGPUSceneRef(reference) ? InstanceMotionSource::Fallback : InstanceMotionSource::Unlinked;
+    }
+
     void CommandDispatch::DrawMeshInstanced(const void* data, RendererAPI& api)
     {
         OLO_PROFILE_FUNCTION();
@@ -3007,30 +3033,11 @@ namespace OloEngine
                 // batch-vs-nobatch pair (#1349).
                 InstanceData& inst = scratch[i];
                 inst = InstanceData{};
-                // Auto-batching copies resolved transforms after EndScene.
-                // Explicit batches are built earlier and retain a link per
-                // visible member. Both supply render-relative transforms.
-                glm::uvec4 ref = gpuSceneRefs ? gpuSceneRefs[i] : glm::uvec4(0u);
-                const u32 pending = PendingGPUSceneLink(ref);
-                const auto* link = pending != GPUSceneDrawLinkNone ? Renderer3D::GetGPUSceneDrawLink(pending) : nullptr;
-                if (link && link->m_Resolved)
-                {
-                    inst.Transform = link->m_CurrentTransform;
-                    inst.PrevTransform = link->m_PreviousTransform;
-                    ref = link->Ref();
-                    consumedLink = true;
-                }
-                else
-                {
-                    if (pending != GPUSceneDrawLinkNone)
-                    {
-                        ref = glm::uvec4(0u);
-                        missingLink = true;
-                    }
-                    const bool batched = ref.w != GPUSceneDrawRefUnlinked;
-                    inst.Transform = batched ? transforms[i] : MakeModelRelative(transforms[i], origin);
-                    inst.PrevTransform = batched ? prevTransforms[i] : MakeModelRelative(prevTransforms[i], origin);
-                }
+                const glm::uvec4 ref = gpuSceneRefs ? gpuSceneRefs[i] : glm::uvec4(GPUSceneDrawRefUnlinked);
+                const auto* link = IsPendingGPUSceneRef(ref) ? Renderer3D::GetGPUSceneDrawLink(ref.x) : nullptr;
+                const auto source = ApplyInstanceMotion(inst, transforms[i], prevTransforms[i], origin, ref, link);
+                consumedLink |= source == InstanceMotionSource::Linked;
+                missingLink |= source == InstanceMotionSource::Fallback;
                 inst.Normal = glm::transpose(glm::inverse(transforms[i]));
                 // Per-source EntityID survives the N-into-1 batch collapse via
                 // FrameDataBuffer's EntityID stream — CommandBucket::BatchCommands
@@ -3043,14 +3050,10 @@ namespace OloEngine
                 inst.Color = colors ? colors[i] : glm::vec4(1.0f);
                 inst.Custom = customs ? customs[i] : 0.0f;
                 inst.LightmapScaleOffset = lightmapRegions ? lightmapRegions[i] : glm::vec4(0.0f);
-                if (gpuSceneRefs)
+                if (!gpuSceneMaterialsBound)
                 {
-                    inst.GPUSceneRef = ref;
-                    if (!gpuSceneMaterialsBound)
-                    {
-                        inst.GPUSceneRef.z = 0u;
-                        inst.GPUSceneRef.w = GPUSceneDrawRefUnlinked;
-                    }
+                    inst.GPUSceneRef.z = 0u;
+                    inst.GPUSceneRef.w = GPUSceneDrawRefUnlinked;
                 }
             }
             // Count draws, not members. A mixed batch used both paths.

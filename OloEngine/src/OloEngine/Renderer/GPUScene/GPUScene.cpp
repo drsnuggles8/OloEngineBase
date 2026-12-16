@@ -508,6 +508,8 @@ namespace OloEngine
         u64 m_FrameNumber = 0;
         bool m_HasOwner = false;
         glm::vec3 m_RenderOrigin{ 0.0f };
+        glm::vec3 m_WorldOrigin{ 0.0f };
+        glm::vec3 m_RenderOriginInPreviousWorld{ 0.0f };
         bool m_Extracting = false;
         bool m_ForgetMotionHistory = false;
         std::chrono::steady_clock::time_point m_ExtractionStart;
@@ -672,7 +674,7 @@ namespace OloEngine
     GPUScene::GPUScene(GPUScene&&) noexcept = default;
     auto GPUScene::operator=(GPUScene&&) noexcept -> GPUScene& = default;
 
-    void GPUScene::BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin)
+    void GPUScene::BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin, const glm::vec3& worldOrigin)
     {
         auto& impl = *m_Impl;
         OLO_CORE_ASSERT(!impl.m_Extracting, "GPUScene::BeginExtraction called twice before EndExtraction");
@@ -690,6 +692,10 @@ namespace OloEngine
         impl.m_OwnerToken = ownerToken;
         impl.m_HasOwner = true;
         impl.m_RenderOrigin = renderOrigin;
+        // The stored input still uses the previous world's coordinates.
+        // Offset the common origin once rather than walking every live slot.
+        impl.m_RenderOriginInPreviousWorld = renderOrigin + (worldOrigin - impl.m_WorldOrigin);
+        impl.m_WorldOrigin = worldOrigin;
         impl.m_UnsupportedCounts.fill(0);
         impl.m_FoliageCensus = GPUSceneFoliageStats{};
         impl.m_AnimatedCensus = GPUSceneAnimatedStats{};
@@ -834,15 +840,14 @@ namespace OloEngine
                 // A live slot's stored input is last frame's transform; a fresh
                 // or reused slot, or any slot after ForgetMotionHistory, has no
                 // history and starts static.
-                const glm::mat4& previousWorldTransform = slot.m_Live && !impl.m_ForgetMotionHistory
-                                                              ? slot.m_Input.m_WorldTransform
-                                                              : input.m_WorldTransform;
                 const GPUSceneHandle geometryHandle = impl.m_Geometries.Find(key.m_Geometry);
                 const GPUSceneHandle materialHandle = impl.m_Materials.Find(input.m_Material);
 
                 GPUSceneInstance record{};
                 record.CurrentTransform = EncodeTransform(input.m_WorldTransform, impl.m_RenderOrigin);
-                record.PreviousTransform = EncodeTransform(previousWorldTransform, impl.m_RenderOrigin);
+                record.PreviousTransform = slot.m_Live && !impl.m_ForgetMotionHistory
+                                               ? EncodeTransform(slot.m_Input.m_WorldTransform, impl.m_RenderOriginInPreviousWorld)
+                                               : record.CurrentTransform;
                 record.GeometryIndex = geometryHandle.m_Index;
                 record.GeometryGeneration = geometryHandle.m_Generation;
                 record.MaterialIndex = materialHandle.m_Index;
@@ -1208,6 +1213,8 @@ namespace OloEngine
         impl.RefreshLiveLightSlots();
 
         impl.m_OwnerToken = 0;
+        impl.m_WorldOrigin = glm::vec3(0);
+        impl.m_RenderOriginInPreviousWorld = glm::vec3(0);
         impl.m_HasOwner = false;
         impl.m_Extracting = false;
         impl.m_UnsupportedCounts.fill(0);

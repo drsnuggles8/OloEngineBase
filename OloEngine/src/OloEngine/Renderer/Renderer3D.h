@@ -534,7 +534,7 @@ namespace OloEngine
 
         // GPU-scene extraction is owned by the scene/view traversal and
         // committed once before render-graph configuration in EndScene().
-        static void BeginGPUSceneExtraction(u64 ownerToken);
+        static void BeginGPUSceneExtraction(u64 ownerToken, const glm::vec3& worldOrigin = glm::vec3(0));
         // The canonical material key for a submesh's resolved material, from
         // the same SubmeshMaterialResolve.h decision that picks the drawn
         // material: override, imported, default. A null mesh source (the

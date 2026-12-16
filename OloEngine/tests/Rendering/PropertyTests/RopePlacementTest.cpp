@@ -2,6 +2,7 @@
 
 #include "OloEnginePCH.h"
 
+#include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
@@ -153,9 +154,9 @@ namespace OloEngine::Tests
         GPUScene scene;
         const GPUSceneGeometryKey geometry{ .m_VertexBuffer = 101, .m_IndexBuffer = 202 };
         const GPUSceneInstanceKey key{ .m_EntityId = 42, .m_Geometry = geometry, .m_InstanceId = first.StableID };
-        const auto commit = [&](const InstanceData& member, glm::vec3 origin)
+        const auto commit = [&](const InstanceData& member, glm::vec3 origin, glm::vec3 worldOrigin)
         {
-            scene.BeginExtraction(1, origin);
+            scene.BeginExtraction(1, origin, worldOrigin);
             scene.ExtractGeometry(geometry, GPUSceneGeometryInput{ .m_VertexBuffer = RHI::ResourceHandle{ 1, 1 },
                                                                    .m_IndexBuffer = RHI::ResourceHandle{ 2, 1 },
                                                                    .m_IndexCount = 36,
@@ -164,27 +165,64 @@ namespace OloEngine::Tests
             (void)scene.EndExtraction();
             return scene.GetInstanceRecord(scene.FindInstance(key));
         };
-        const auto* initial = commit(first, glm::vec3(0));
+        const auto* initial = commit(first, glm::vec3(0), glm::vec3(0));
         ASSERT_NE(initial, nullptr);
         CheckFrame(DecodeGPUSceneTransform(initial->PreviousTransform), tilted);
 
         const glm::vec4 shift(50, -25, -100, 0);
-        const auto next = MakeRopeInstance(7, path.Grip(32.0, roll), glm::vec4(1));
+        auto rebased = path.Grip(32.0, roll);
+        rebased[3] += shift;
+        const auto next = MakeRopeInstance(7, rebased, glm::vec4(1));
         ASSERT_EQ(next.StableID, key.m_InstanceId);
-        const auto* moved = commit(next, -glm::vec3(shift));
+        const glm::vec3 cameraOrigin(16, 8, 32);
+        const auto* moved = commit(next, cameraOrigin, -glm::vec3(shift));
         ASSERT_NE(moved, nullptr);
         const auto current = DecodeGPUSceneTransform(moved->CurrentTransform);
         const auto previous = DecodeGPUSceneTransform(moved->PreviousTransform);
-        EXPECT_LT(glm::distance(previous[3], tilted[3] + shift), kPositionError);
+        EXPECT_LT(glm::distance(previous[3], tilted[3] + shift - glm::vec4(cameraOrigin, 0)), kPositionError);
         EXPECT_LT(glm::distance(current[3] - previous[3], glm::vec4(0, 0, 2, 0)), kPositionError);
+        const auto* held = commit(next, cameraOrigin, -glm::vec3(shift));
+        ASSERT_NE(held, nullptr);
+        CheckFrame(DecodeGPUSceneTransform(held->PreviousTransform), current);
     }
 
-    TEST(RopePlacement, PendingLinksAreDistinctFromResolvedAndMissingReferences)
+    TEST(RopePlacement, DispatchShiftsOnlyUnlinkedPosesAndCountsRejectedLinks)
     {
-        EXPECT_EQ(PendingGPUSceneLink(PendingGPUSceneRef(0)), 0u);
-        EXPECT_EQ(PendingGPUSceneLink(PendingGPUSceneRef(91)), 91u);
-        EXPECT_EQ(PendingGPUSceneLink(PendingGPUSceneRef(GPUSceneDrawLinkNone)), GPUSceneDrawLinkNone);
-        EXPECT_EQ(PendingGPUSceneLink(glm::uvec4(3, 1, 0, 0)), GPUSceneDrawLinkNone);
-        EXPECT_EQ(PendingGPUSceneLink(glm::uvec4(3, 1, 4, 2)), GPUSceneDrawLinkNone);
+        const glm::vec3 origin(100, 8, -200);
+        const auto path = RopePath::Build(kLevel, 4.0);
+        const auto current = path.Grip(32.0);
+        const auto previous = path.Grip(30.0);
+        auto relative = current;
+        relative[3] -= glm::vec4(origin, 0);
+        InstanceData instance;
+        const auto pending = PendingGPUSceneRef(0);
+        EXPECT_TRUE(IsPendingGPUSceneRef(pending));
+        EXPECT_EQ(pending.x, 0u);
+        GPUSceneDrawLink link{};
+        link.m_Resolved = true;
+        link.m_Instance = { 3, 1 };
+        link.m_Material = { 4, 2 };
+        link.m_CurrentTransform = current;
+        link.m_PreviousTransform = previous;
+        EXPECT_EQ(ApplyInstanceMotion(instance, previous, previous, origin, pending, &link), InstanceMotionSource::Linked);
+        CheckFrame(instance.Transform, current);
+        CheckFrame(instance.PrevTransform, previous);
+        EXPECT_FALSE(IsPendingGPUSceneRef(instance.GPUSceneRef));
+        EXPECT_EQ(instance.GPUSceneRef.x, 3u);
+        EXPECT_EQ(ApplyInstanceMotion(instance, current, previous, origin, link.Ref(), nullptr), InstanceMotionSource::Batched);
+        CheckFrame(instance.Transform, current);
+        CheckFrame(instance.PrevTransform, previous);
+
+        link.m_Resolved = false;
+        EXPECT_EQ(ApplyInstanceMotion(instance, current, current, origin, pending, &link), InstanceMotionSource::Fallback);
+        CheckFrame(instance.Transform, relative);
+        CheckFrame(instance.PrevTransform, relative);
+        EXPECT_EQ(instance.GPUSceneRef.w, GPUSceneDrawRefUnlinked);
+        EXPECT_EQ(ApplyInstanceMotion(instance, current, current, origin, PendingGPUSceneRef(GPUSceneDrawLinkNone), nullptr),
+                  InstanceMotionSource::Fallback);
+        CheckFrame(instance.PrevTransform, relative);
+        EXPECT_EQ(ApplyInstanceMotion(instance, current, previous, origin, glm::uvec4(0u), nullptr), InstanceMotionSource::Unlinked);
+        CheckFrame(instance.Transform, relative);
+        EXPECT_LT(glm::distance(instance.PrevTransform[3], previous[3] - glm::vec4(origin, 0)), kPositionError);
     }
 } // namespace OloEngine::Tests

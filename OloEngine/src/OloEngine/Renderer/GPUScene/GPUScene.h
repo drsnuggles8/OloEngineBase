@@ -74,7 +74,10 @@ namespace OloEngine
         GPUScene(GPUScene&&) noexcept;
         auto operator=(GPUScene&&) noexcept -> GPUScene&;
 
-        void BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin);
+        // Absolute position = world transform translation + worldOrigin.
+        // A rebase between commits moves the previous pose into the new
+        // world frame before we encode both poses relative to renderOrigin.
+        void BeginExtraction(u64 ownerToken, const glm::vec3& renderOrigin, const glm::vec3& worldOrigin = glm::vec3(0));
         void ExtractGeometry(const GPUSceneGeometryKey& key, const GPUSceneGeometryInput& input);
         void ExtractInstance(const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input);
         // Materials commit before instances, so an instance staged with a

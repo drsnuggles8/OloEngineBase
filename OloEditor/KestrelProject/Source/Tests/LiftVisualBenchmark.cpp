@@ -680,6 +680,20 @@ namespace Kestrel::Tests
                 Camera.Focus(glm::vec3(kLeft + 0.5f * Length, 5, (kFront + kBack) * 0.5f) + shift, 530.0f, 0.0f, 1.15f);
                 ASSERT_NO_FATAL_FAILURE(Show(0));
                 ASSERT_NO_FATAL_FAILURE(CheckFraming());
+                // This paused carrier changed world coordinates, not pose.
+                // Verify history on the committed record the draw reads.
+                const auto& line = Sample->Lines.begin()->second;
+                const auto grip = static_cast<u64>(line.FirstCarrier) + 1;
+                bool found = false;
+                for (u32 i = 0; const auto* link = Renderer3D::GetGPUSceneDrawLink(i); ++i)
+                {
+                    if (link->m_InstanceKey.m_EntityId != line.Moving || link->m_InstanceKey.m_InstanceId != grip)
+                        continue;
+                    ASSERT_TRUE(link->m_Resolved);
+                    EXPECT_LT(glm::distance(link->m_PreviousTransform[3], link->m_CurrentTransform[3]), 1e-3f);
+                    found = true;
+                }
+                EXPECT_TRUE(found);
                 ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_Rebased.png")));
                 View.RebaseOrigin(-shift);
                 Overview();

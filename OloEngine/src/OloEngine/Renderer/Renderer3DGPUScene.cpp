@@ -215,7 +215,7 @@ namespace OloEngine
         }
     } // namespace
 
-    void Renderer3D::BeginGPUSceneExtraction(u64 ownerToken)
+    void Renderer3D::BeginGPUSceneExtraction(u64 ownerToken, const glm::vec3& worldOrigin)
     {
         OLO_CORE_ASSERT(!s_Data.Frame.GPUSceneExtractionActive,
                         "Renderer3D::BeginGPUSceneExtraction called twice before EndScene");
@@ -250,7 +250,7 @@ namespace OloEngine
         }
         frame.SceneOwnerToken = ownerToken;
 
-        s_Data.SceneGPU.BeginExtraction(ownerToken, s_Data.View.RenderOrigin);
+        s_Data.SceneGPU.BeginExtraction(ownerToken, s_Data.View.RenderOrigin, worldOrigin);
         s_Data.Frame.GPUSceneExtractionActive = true;
         // The deformed-vertex producer (#1229) rides the same extraction: every
         // animated submission asks it for a stream while staging, and the

@@ -12,6 +12,21 @@ namespace OloEngine
     class UniformBuffer;
     class InstanceBuffer;
     class ShaderResourceRegistry;
+    struct InstanceData;
+
+    // Apply just the transform and reference lanes before an instanced
+    // upload. The caller owns material binding and per-draw statistics.
+    enum class InstanceMotionSource
+    {
+        Unlinked,
+        Batched,
+        Linked,
+        Fallback
+    };
+
+    [[nodiscard]] InstanceMotionSource ApplyInstanceMotion(InstanceData& instance, const glm::mat4& current,
+                                                           const glm::mat4& previous, const glm::vec3& origin,
+                                                           const glm::uvec4& reference, const GPUSceneDrawLink* link);
 
     // The view one recording context draws from (ADR 0025): the camera, its
     // previous frame, and the render origin. A value, set and swapped whole, so

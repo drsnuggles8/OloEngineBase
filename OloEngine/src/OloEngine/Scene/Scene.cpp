@@ -19060,7 +19060,7 @@ namespace OloEngine
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
         Renderer3D::BeginScene(camera);
-        Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken());
+        Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken(), GetWorldOrigin());
 
         // Time-of-day drive (issue #633): compute the ephemeris and write the
         // directional light BEFORE the sky bake below and the light gather in
@@ -19679,7 +19679,7 @@ namespace OloEngine
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
         Renderer3D::BeginScene(camera, cameraTransform);
-        Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken());
+        Renderer3D::BeginGPUSceneExtraction(GetGPUSceneOwnerToken(), GetWorldOrigin());
 
         glm::vec3 cameraPosition = glm::vec3(cameraTransform[3]);
         glm::mat4 viewMatrix = glm::inverse(cameraTransform);
