@@ -17,7 +17,9 @@ UICanvasComponent          ← Root: defines render mode, sort order, reference 
        └─ Nested children (also with UIRectTransformComponent)
 ```
 
-During Play the UI runs after scripts. The editor preview resolves layout and draws without dispatching input.
+During Play the UI runs after scripts. Edit and Simulate preview layout, clipping and themes
+without applying bindings or dispatching input. Saving preserves authored text, progress,
+content sizes and scroll positions even when a runtime source is unavailable.
 
 1. **Layout** (`UILayoutSystem::ResolveLayout`) — walks the canvas hierarchy and resolves anchor-based `UIRectTransformComponent` values into pixel-space `UIResolvedRectComponent`
 2. **Data** (`UIDataLayer::Update`) reads the published view or the script instance. Visible row counts use the resolved viewport.
@@ -182,7 +184,8 @@ data.property = "Count"
 Place `traffic.count: "Waiting {value}"` under `strings` in
 `Assets/localization/en.ololocale`. A format key uses the active string table and
 `TextFormatter`. Without a key, text uses the raw value. A publication, locale generation
-or binding change invalidates cached output. Managed values are compared on each UI pass.
+or binding change invalidates cached output. Each script instance caches its current
+backing field. The UI compares numbers and UTF-16 content before formatting a changed value.
 A stopped or reloaded script has no retained pointer. Each scene owns its own row slots,
 selection and chart data. Play, restore and teardown discard that transient state.
 
@@ -191,7 +194,8 @@ selection and chart data. Play, restore and teardown discard that transient stat
 Add a **UI Scroll View** and name a unique `u64` key column. Duplicate or missing keys
 produce an empty body. Supply one column for a list or two to 32 comma-separated names
 without spaces for a table. The fixed header uses the column names. Click it to sort
-ascending, then descending. Ties use ascending key order. Column `-1` restores publication
+ascending, then descending. Ties use ascending key order. Non-finite values sort last
+by key in either direction. Column `-1` restores publication
 order. Row height is in canvas units. Wheel movement updates the window, and a click
 selects a key even across subsequent reordering. No script or entity is created per row.
 A row format can use both `{value}` and `{key}`. Cells and tooltips fit one line with

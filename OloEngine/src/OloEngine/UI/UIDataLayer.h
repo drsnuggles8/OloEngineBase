@@ -7,7 +7,9 @@
 
 #include <entt/entity/entity.hpp>
 #include <optional>
+#include <string>
 #include <unordered_map>
+#include <variant>
 
 namespace OloEngine
 {
@@ -29,8 +31,7 @@ namespace OloEngine
         u64 Locale = 0;
         bool Seen = false;
         bool ScrollView = false;
-        bool ManagedValid = false;
-        FString ManagedValue;
+        std::variant<std::monostate, i32, u32, i64, u64, f32, TArray<u16>> ManagedValue;
         TArray<FString> Columns;
         TArray<UIRecord> Order;
         UIRowWindow Window;
@@ -54,9 +55,27 @@ namespace OloEngine
         [[nodiscard]] f32 Header() const;
     };
 
+    // At most one tooltip is drawn per scene, even for a long virtual list.
+    struct UITooltip
+    {
+        [[nodiscard]] UITextComponent& Resolve(const std::string& pattern, std::optional<u64> key);
+
+      private:
+        FString m_Pattern;
+        std::optional<u64> m_Key;
+        u64 m_Locale = 0;
+        UITextComponent m_Label;
+    };
+
     class UIDataLayer
     {
       public:
+        enum class Pass : u8
+        {
+            Runtime,
+            Preview
+        };
+
         // Opt-in measurement by a host. The UI-off arm leaves the compositor
         // and the simulation running. Frame is the GPU timestamp pool's ID.
         struct Sample
@@ -71,13 +90,14 @@ namespace OloEngine
         Sample LastSample;
 
         // Run after layout so viewport size and canvas scale are current.
-        u32 Update(Scene& scene);
+        u32 Update(Scene& scene, Pass pass = Pass::Runtime);
         void ProcessInput(Scene& scene, glm::vec2 mouse, bool pressed, bool consumed);
         void Dismiss();
         [[nodiscard]] bool MoveSelection(Entity widget, i32 direction);
         void Clear()
         {
             m_States.clear();
+            m_Tooltip.reset();
         }
         [[nodiscard]] sizet Size() const
         {
@@ -86,9 +106,11 @@ namespace OloEngine
         [[nodiscard]] const UIDataState* Find(entt::entity id) const;
 
         void Draw(entt::entity id, const UIResolvedRectComponent& rect) const;
-        void DrawTooltip(Scene& scene, glm::vec2 viewport) const;
+        void DrawTooltip(Scene& scene, glm::vec2 viewport);
 
       private:
+        std::optional<UITooltip> m_Tooltip;
+        Pass m_Pass = Pass::Runtime;
         std::unordered_map<entt::entity, UIDataState> m_States;
         glm::vec2 m_Mouse{};
     };

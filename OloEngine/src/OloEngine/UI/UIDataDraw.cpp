@@ -120,7 +120,22 @@ namespace OloEngine
             DrawHistory(*state, rect, style, eid);
     }
 
-    void UIDataLayer::DrawTooltip(Scene& scene, glm::vec2 viewport) const
+    UITextComponent& UITooltip::Resolve(const std::string& pattern, std::optional<u64> key)
+    {
+        const auto locale = LocalizationManager::GetGeneration();
+        if (m_Pattern.ToView() != pattern || m_Key != key || m_Locale != locale)
+        {
+            m_Pattern = FString(pattern);
+            m_Key = key;
+            m_Locale = locale;
+            const TextFormatter::ParamMap params{ { "key", key ? std::to_string(*key) : "" } };
+            m_Label.m_Text = pattern.starts_with('@') ? LocalizationManager::Format(pattern.substr(1), params)
+                                                      : TextFormatter::Format(pattern, params);
+        }
+        return m_Label;
+    }
+
+    void UIDataLayer::DrawTooltip(Scene& scene, glm::vec2 viewport)
     {
         // Hover wins over keyboard focus. A table tip follows the record,
         // never the slot that happened to show it on the previous frame.
@@ -143,11 +158,13 @@ namespace OloEngine
                 const auto anchor = pointer ? m_Mouse : rect.m_Position + rect.m_Size;
                 const auto position = glm::clamp(anchor + 12 * scale, glm::vec2(0), viewport - size);
                 const int eid = static_cast<int>(std::to_underlying(id));
-                UITextComponent label;
+                if (!m_Tooltip)
+                    m_Tooltip.emplace();
+                auto& label = m_Tooltip->Resolve(data.m_Tooltip, key);
+                // A theme reload or a different widget can change the font even
+                // when the formatted tooltip text stays identical.
+                label.m_FontAsset = Font::GetDefault();
                 StyleText(label, style);
-                const TextFormatter::ParamMap params{ { "key", key ? std::to_string(*key) : "" } };
-                label.m_Text = data.m_Tooltip.starts_with('@') ? LocalizationManager::Format(data.m_Tooltip.substr(1), params)
-                                                               : TextFormatter::Format(data.m_Tooltip, params);
                 UIRenderer::PushClipRect(position, size);
                 UIRenderer::DrawRect(position, size, style.Background, eid);
                 UIRenderer::DrawRect(position, { 3 * scale, size.y }, style.Accent, eid);

@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 #include <sol/sol.hpp>
 #include <fstream>
+#include <limits>
 
 namespace OloEngine::Tests
 {
@@ -53,6 +54,85 @@ namespace OloEngine::Tests
             return entity;
         }
     };
+
+    TEST_F(UIDataTest, PreviewPreservesAuthoredValuesThroughSaveAndFirstRuntimeUpdate)
+    {
+        auto clock = Widget();
+        auto& binding = clock.GetComponent<UIDataComponent>();
+        binding.m_Source.clear();
+        binding.m_Property = "Caption";
+        clock.AddComponent<UITextComponent>().m_Text = "Network";
+        auto progress = Widget();
+        progress.AddComponent<UIProgressBarComponent>().m_Value = 0.75f;
+        auto list = Widget();
+        auto& scroll = list.AddComponent<UIScrollViewComponent>();
+        scroll.m_ContentSize.y = 700;
+        scroll.m_ScrollPosition.y = 107;
+
+        auto& ui = m_Scene->GetUIData();
+        ui.Update(*m_Scene, UIDataLayer::Pass::Preview);
+        ASSERT_NE(ui.Find(clock), nullptr);
+        EXPECT_EQ(clock.GetComponent<UITextComponent>().m_Text, "Network");
+        EXPECT_FLOAT_EQ(progress.GetComponent<UIProgressBarComponent>().m_Value, 0.75f);
+        EXPECT_FLOAT_EQ(scroll.m_ContentSize.y, 700.0f);
+        EXPECT_FLOAT_EQ(scroll.m_ScrollPosition.y, 107.0f);
+        clock.GetComponent<UITextComponent>().m_Text = "Edited";
+        Publish(200, 0.5f);
+        ui.Update(*m_Scene, UIDataLayer::Pass::Preview);
+        const auto file = TempFile("Preview.olo");
+        ASSERT_TRUE(SceneSerializer(m_Scene).Serialize(file));
+        auto loaded = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(loaded).Deserialize(file));
+        EXPECT_EQ(loaded->GetEntityByUUID(clock.GetUUID()).GetComponent<UITextComponent>().m_Text, "Edited");
+        EXPECT_FLOAT_EQ(loaded->GetEntityByUUID(progress.GetUUID()).GetComponent<UIProgressBarComponent>().m_Value, 0.75f);
+        const auto& saved = loaded->GetEntityByUUID(list.GetUUID()).GetComponent<UIScrollViewComponent>();
+        EXPECT_FLOAT_EQ(saved.m_ContentSize.y, 700.0f);
+        EXPECT_FLOAT_EQ(saved.m_ScrollPosition.y, 107.0f);
+
+        EXPECT_EQ(ui.Update(*m_Scene), 3u);
+        EXPECT_TRUE(clock.GetComponent<UITextComponent>().m_Text.empty());
+        EXPECT_FLOAT_EQ(progress.GetComponent<UIProgressBarComponent>().m_Value, 0.5f);
+        EXPECT_FLOAT_EQ(scroll.m_ContentSize.y, 4000.0f);
+        EXPECT_FLOAT_EQ(scroll.m_ScrollPosition.y, 107.0f);
+    }
+
+    TEST_F(UIDataTest, NonFiniteRowsSortLastByKeyInBothDirections)
+    {
+        auto list = Widget();
+        list.AddComponent<UIScrollViewComponent>();
+        auto& data = list.GetComponent<UIDataComponent>();
+        data.m_SortColumn = 0;
+        {
+            auto writer = m_Scene->GetGameState().Views.BeginPublish(kTestGameView, 5);
+            ASSERT_TRUE(writer.IsValid());
+            auto keys = writer.Column<u64>("EntityId");
+            auto values = writer.Column<f32>("Total");
+            keys[0] = 3;
+            keys[1] = 2;
+            keys[2] = 1;
+            keys[3] = 4;
+            keys[4] = 5;
+            values[0] = -std::numeric_limits<f32>::infinity();
+            values[1] = std::numeric_limits<f32>::quiet_NaN();
+            values[2] = std::numeric_limits<f32>::infinity();
+            values[3] = -3.0f;
+            values[4] = 1.0f;
+        }
+        auto& ui = m_Scene->GetUIData();
+        for (bool descending : { false, true })
+        {
+            data.m_Descending = descending;
+            ui.Update(*m_Scene);
+            const auto* state = ui.Find(list);
+            ASSERT_NE(state, nullptr);
+            ASSERT_EQ(state->Rows.Num(), 5);
+            EXPECT_EQ(state->Rows[0].Key, descending ? 5u : 4u);
+            EXPECT_EQ(state->Rows[1].Key, descending ? 4u : 5u);
+            EXPECT_EQ(state->Rows[2].Key, 1u);
+            EXPECT_EQ(state->Rows[3].Key, 2u);
+            EXPECT_EQ(state->Rows[4].Key, 3u);
+        }
+    }
 
     TEST_F(UIDataTest, PublishedValuesOnlyRefreshOnChangeAndDropOnRestore)
     {
@@ -196,8 +276,8 @@ namespace OloEngine::Tests
         LocalizationManager::ResetForTesting();
         const auto en = TempFile("en.ololocale");
         const auto de = TempFile("de.ololocale");
-        std::ofstream(en) << "locale: en\nname: English\nstrings:\n  route: 'Route {value}'\n";
-        std::ofstream(de) << "locale: de\nname: Deutsch\nstrings:\n  route: 'Linie {value}'\n";
+        std::ofstream(en) << "locale: en\nname: English\nstrings:\n  route: 'Route {value}'\n  tip: 'Route {key}'\n";
+        std::ofstream(de) << "locale: de\nname: Deutsch\nstrings:\n  route: 'Linie {value}'\n  tip: 'Linie {key}'\n";
         ASSERT_TRUE(LocalizationManager::LoadLocale(en));
         ASSERT_TRUE(LocalizationManager::LoadLocale(de));
         ASSERT_TRUE(LocalizationManager::SetCurrentLocale("en"));
@@ -226,7 +306,13 @@ namespace OloEngine::Tests
         ASSERT_NE(state, nullptr);
         ASSERT_GT(state->Cells.Num(), 0);
         EXPECT_EQ(state->Cells[0].ToView(), "Route 299");
+        UITooltip tip;
+        EXPECT_EQ(tip.Resolve("@tip", 299).m_Text, "Route 299");
+        EXPECT_EQ(tip.Resolve("@tip", 298).m_Text, "Route 298");
         ASSERT_TRUE(LocalizationManager::SetCurrentLocale("de"));
+        EXPECT_EQ(tip.Resolve("@tip", 298).m_Text, "Linie 298");
+        EXPECT_EQ(tip.Resolve("Stop {key}", 298).m_Text, "Stop 298");
+        EXPECT_EQ(tip.Resolve("Stop {key}", std::nullopt).m_Text, "Stop ");
         EXPECT_EQ(ui.Update(*m_Scene), 1u);
         EXPECT_EQ(state->Cells[0].ToView(), "Linie 299");
         EXPECT_EQ(ui.Update(*m_Scene), 0u);
@@ -361,9 +447,33 @@ namespace OloEngine::Tests
         lua.script("binding.source = ''");
         ui.Update(*m_Scene);
         EXPECT_FLOAT_EQ(bar.m_Value, 43.0f);
+        auto& label = hud.AddComponent<UITextComponent>();
+        lua.script("binding.property = 'Caption'");
+        EXPECT_EQ(ui.Update(*m_Scene), 1u);
+        EXPECT_EQ(label.m_Text, "Network   /   1 s");
+        EXPECT_EQ(ui.Update(*m_Scene), 0u);
+        ScriptEngine::OnUpdateEntity(hud, Timestep(1.0f));
+        EXPECT_EQ(ui.Update(*m_Scene), 1u);
+        EXPECT_EQ(label.m_Text, "Network   /   2 s");
+        EXPECT_EQ(ui.Update(*m_Scene), 0u);
+        lua.script("binding.property = 'Sample'");
+        EXPECT_EQ(ui.Update(*m_Scene), 1u);
+        EXPECT_FLOAT_EQ(bar.m_Value, 44.0f);
         ScriptEngine::OnRuntimeStop();
         ui.Update(*m_Scene);
         EXPECT_FLOAT_EQ(bar.m_Value, 0.0f);
+        EXPECT_TRUE(label.m_Text.empty());
+        EXPECT_EQ(ui.Update(*m_Scene), 0u);
+        ASSERT_TRUE(ScriptEngine::ReloadAssembly());
+        ScriptEngine::OnRuntimeStart(m_Scene.Raw());
+        ScriptEngine::OnCreateEntity(hud);
+        EXPECT_EQ(binding.m_Property, "Caption");
+        EXPECT_EQ(ui.Update(*m_Scene), 1u);
+        EXPECT_EQ(label.m_Text, "Network   /   0 s");
+        EXPECT_EQ(ui.Update(*m_Scene), 0u);
+        ScriptEngine::OnRuntimeStop();
+        EXPECT_EQ(ui.Update(*m_Scene), 1u);
+        EXPECT_TRUE(label.m_Text.empty());
         EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 0u);
 #else
         GTEST_SKIP() << "C# scripting disabled";

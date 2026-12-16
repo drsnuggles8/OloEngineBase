@@ -3,6 +3,7 @@
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Localization/LocalizationManager.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -12,9 +13,7 @@
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include <mono/jit/jit.h>
 #include <mono/metadata/class.h>
-#include <mono/metadata/loader.h>
 #include <mono/metadata/object.h>
-#include <mono/metadata/attrdefs.h>
 #endif
 
 #include <algorithm>
@@ -24,6 +23,7 @@
 #include <span>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 namespace OloEngine
 {
@@ -43,62 +43,86 @@ namespace OloEngine
             return { std::format("{}", number), static_cast<f32>(number) };
         }
 
-        // Read storage, never invoke an arbitrary getter (a getter could
-        // submit commands, mutate the world or destroy this entity). Resolve
-        // both the instance and its class anew across Mono domain reloads.
-        std::optional<Value> ReadProperty(Entity widget, const std::string& property)
+        // An empty optional means unchanged. An engaged, blank Value clears
+        // the widget when the script, property or managed string disappears.
+        std::optional<Value> MissingProperty(UIDataState& state, bool force)
+        {
+            if (!force && std::holds_alternative<std::monostate>(state.ManagedValue))
+                return {};
+            state.ManagedValue = std::monostate{};
+            return Value{};
+        }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        std::optional<Value> ReadString(UIDataState& state, MonoString* text, bool force)
+        {
+            if (!text)
+                return MissingProperty(state, force);
+            const i32 length = mono_string_length(text);
+            auto* previous = std::get_if<TArray<u16>>(&state.ManagedValue);
+            if (!force && previous && previous->Num() == length &&
+                (length == 0 || std::equal(previous->GetData(), previous->GetData() + length, mono_string_chars(text))))
+                return {};
+
+            // Keep a native UTF-16 snapshot. A MonoString address can move or
+            // be reused by the GC, even when the script instance is pinned.
+            auto& snapshot = previous ? *previous : state.ManagedValue.emplace<TArray<u16>>();
+            snapshot.SetNumUninitialized(length, EAllowShrinking::No);
+            if (length)
+                std::copy_n(mono_string_chars(text), length, snapshot.GetData());
+            char* utf8 = mono_string_to_utf8(text);
+            if (!utf8)
+                return MissingProperty(state, true);
+            Value result{ utf8 };
+            mono_free(utf8);
+            return result;
+        }
+#endif
+
+        std::optional<Value> ReadProperty(Entity widget, UIDataState& state, bool force)
         {
 #if OLO_ENABLE_CSHARP_SCRIPTING
             if (ScriptEngine::GetSceneContext() != widget.GetScene() || !widget.GetScene()->IsEntityLiveForScripts(widget.GetUUID()))
-                return {};
-            auto* instance = ScriptEngine::GetManagedInstance(widget.GetUUID());
-            if (!instance)
-                return {};
-            auto* klass = mono_object_get_class(instance);
-            auto* prop = mono_class_get_property_from_name(klass, property.c_str());
-            auto* getter = prop ? mono_property_get_get_method(prop) : nullptr;
-            if (!getter || (mono_method_get_flags(getter, nullptr) & MONO_METHOD_ATTR_ACCESS_MASK) != MONO_METHOD_ATTR_PUBLIC)
-                return {};
-            auto* field = mono_class_get_field_from_name(mono_property_get_parent(prop), ("<" + property + ">k__BackingField").c_str());
-            if (!field || (mono_field_get_flags(field) & MONO_FIELD_ATTR_STATIC) != 0)
-                return {};
-            auto read = [instance, field]<typename T>()
+                return MissingProperty(state, force);
+            auto script = ScriptEngine::GetEntityScriptInstance(widget.GetUUID());
+            auto* instance = script ? script->GetManagedObject() : nullptr;
+            auto* field = instance ? script->GetAutoPropertyField(state.Binding.m_Property) : nullptr;
+            if (!field)
+                return MissingProperty(state, force);
+
+            auto number = [&]<typename T>() -> std::optional<Value>
             {
-                T result{};
-                mono_field_get_value(instance, field, &result);
-                return result;
+                T value{};
+                mono_field_get_value(instance, field, &value);
+                if (const auto* previous = std::get_if<T>(&state.ManagedValue); !force && previous && Math::BitwiseEqual(*previous, value))
+                    return {};
+                state.ManagedValue = value;
+                return Numeric(value);
             };
             switch (mono_type_get_type(mono_field_get_type(field)))
             {
                 case MONO_TYPE_I4:
-                    return Numeric(read.operator()<i32>());
+                    return number.operator()<i32>();
                 case MONO_TYPE_U4:
-                    return Numeric(read.operator()<u32>());
+                    return number.operator()<u32>();
                 case MONO_TYPE_I8:
-                    return Numeric(read.operator()<i64>());
+                    return number.operator()<i64>();
                 case MONO_TYPE_U8:
-                    return Numeric(read.operator()<u64>());
+                    return number.operator()<u64>();
                 case MONO_TYPE_R4:
-                    return Numeric(read.operator()<f32>());
+                    return number.operator()<f32>();
                 case MONO_TYPE_STRING:
                 {
-                    auto* value = read.operator()<MonoString*>();
-                    if (!value)
-                        return {};
-                    char* text = mono_string_to_utf8(value);
-                    if (!text)
-                        return {};
-                    Value result{ text };
-                    mono_free(text);
-                    return result;
+                    MonoString* text = nullptr;
+                    mono_field_get_value(instance, field, &text);
+                    return ReadString(state, text, force);
                 }
                 default:
-                    return {};
+                    return MissingProperty(state, force);
             }
 #else
             (void)widget;
-            (void)property;
-            return {};
+            return MissingProperty(state, force);
 #endif
         }
 
@@ -212,8 +236,12 @@ namespace OloEngine
                               {
                     const auto left = values[a.Index];
                     const auto right = values[b.Index];
-                    if (std::isfinite(left) != std::isfinite(right))
-                        return std::isfinite(left);
+                    // Non-finite cells are blank. Keep them last in either
+                    // direction and never compare infinities against NaN.
+                    if (!std::isfinite(left))
+                        return !std::isfinite(right) && a.Key < b.Key;
+                    if (!std::isfinite(right))
+                        return true;
                     if (left < right)
                         return !binding.m_Descending;
                     if (right < left)
@@ -320,8 +348,13 @@ namespace OloEngine
         return it == m_States.end() ? nullptr : &it->second;
     }
 
-    u32 UIDataLayer::Update(Scene& scene)
+    u32 UIDataLayer::Update(Scene& scene, Pass pass)
     {
+        if (m_Pass != pass)
+        {
+            Clear();
+            m_Pass = pass;
+        }
         u32 updates = 0;
         for (auto& [id, state] : m_States)
             state.Seen = false;
@@ -347,6 +380,9 @@ namespace OloEngine
                     state.Clipped = true;
                 }
             }
+            state.Style = ResolveStyle(data);
+            if (pass == Pass::Preview)
+                continue;
             const bool list = widget.HasComponent<UIScrollViewComponent>() && !data.m_Source.empty();
             const bool changed = fresh || state.Binding != data || state.ScrollView != list;
             if (changed)
@@ -362,7 +398,6 @@ namespace OloEngine
                 state.ScrollView = list;
                 ParseColumns(state);
             }
-            state.Style = ResolveStyle(data);
             const auto version = data.m_Source.empty() ? 0 : scene.GetGameState().Views.GetVersion(data.m_Source);
             bool refresh = changed || version != state.Version || locale != state.Locale;
             state.Version = version;
@@ -370,11 +405,8 @@ namespace OloEngine
             std::optional<Value> managed;
             if (data.m_Source.empty() && !data.m_Property.empty())
             {
-                managed = ReadProperty(widget, data.m_Property);
-                refresh |= managed.has_value() != state.ManagedValid || (managed && managed->Text != state.ManagedValue.ToView());
-                state.ManagedValid = managed.has_value();
-                if (refresh)
-                    state.ManagedValue = managed ? FString(managed->Text) : FString();
+                managed = ReadProperty(widget, state, refresh);
+                refresh = managed.has_value();
             }
             if (list && changed)
                 state.Chart.Empty();
@@ -384,7 +416,7 @@ namespace OloEngine
             {
                 state.Chart.Empty();
                 if (!data.m_Source.empty() || !data.m_Property.empty())
-                    ProjectValue(widget, state, managed.value_or(Value{}));
+                    ProjectValue(widget, state, std::move(managed).value_or(Value{}));
             }
             updates += refresh;
         }

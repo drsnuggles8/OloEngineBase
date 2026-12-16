@@ -10010,7 +10010,9 @@ namespace OloEngine
         if (!m_UILayoutResolvedThisFrame)
         {
             UILayoutSystem::ResolveLayout(*this, m_ViewportWidth, m_ViewportHeight, m_CameraViewProjection);
-            m_UIData->Update(*this);
+            // Edit and Simulate draw authored values. Only the runtime tick may
+            // project bindings into components that the editor can save.
+            m_UIData->Update(*this, UIDataLayer::Pass::Preview);
         }
 
         glm::mat4 uiProjection = glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth),
