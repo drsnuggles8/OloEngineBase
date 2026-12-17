@@ -121,7 +121,8 @@ if ($Backend -eq 'Headless') {
     $marker = '[Playtest] First Descent rendered and exiting'
 } elseif ($Benchmark) {
     if ($Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")) {
-        $start.FileName = "$env:SystemRoot/System32/cmd.exe"
+        # With /cmd.exe in the shell path, cmd interprets /c and creates a directory named .exe.
+        $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
         $start.Arguments = '/d /c RunBenchmark.cmd'
         $start.EnvironmentVariables['PATH'] += ";$env:SystemRoot\System32\WindowsPowerShell\v1.0"
     } else {
