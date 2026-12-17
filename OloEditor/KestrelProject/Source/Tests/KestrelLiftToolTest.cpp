@@ -467,7 +467,13 @@ namespace Kestrel::Tests
             LiftVisuals::Present(scene, frame, time, false);
             return frame.Lines.at(built.Record);
         };
+        auto& wind = scene.GetWindSettings();
+        wind.Enabled = true;
+        wind.Direction = { 1, 0, 0 };
+        wind.Speed = 5.0f;
+        wind.GustStrength = 0.0f;
         ASSERT_EQ(sample(10.0).Status.State, Lifts::LiftState::Stopped);
+        const auto upright = sample(10.0).Grips[0][0];
         const auto stopped = sample(10.0).Travel;
         const auto owner = sample(10.0).Owners[0];
         Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
@@ -475,8 +481,11 @@ namespace Kestrel::Tests
         ASSERT_TRUE(rope);
         scene.DestroyEntity(*rope);
         ASSERT_EQ(sample(10.1).Status.State, Lifts::LiftState::TestRun);
+        EXPECT_LT(glm::distance(sample(10.1).Grips[0][0], upright), 1e-5f);
         EXPECT_NE(sample(10.1).Owners[0], owner);
         EXPECT_NEAR(sample(10.1).Travel - stopped, 0.22, 1e-6);
+        const auto& moving = sample(11.1).Grips[0];
+        EXPECT_NEAR(std::atan2(moving[0].y, moving[1].y), 0.02 + 0.04 * std::sin(3.0) * std::exp(-0.7), 1e-5);
         const auto before = sample(59.9).Travel;
         AdvanceTo(scene, 60);
         ASSERT_EQ(sample(60.0).Status.State, Lifts::LiftState::TestRun);

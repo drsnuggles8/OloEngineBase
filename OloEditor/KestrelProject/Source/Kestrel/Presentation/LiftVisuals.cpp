@@ -428,7 +428,11 @@ namespace Kestrel::LiftVisuals
                 const f64 expected = line.Travel + (line.RiderTime - previousTime) * speed;
                 line.Travel = reset ? phase * speed : expected + std::remainder(phase * speed - expected, pitch);
             }
-            if (stopped && line.Started >= 0.0 && line.SwingLimit > 0.0f)
+            // A newly built or restored stopped line shows upright grips.
+            // Its first start must ease from that pose even in crosswind.
+            if (stopped && reset && line.SwingLimit > 0.0f)
+                line.HeldRoll.SetNumZeroed(grips.Count());
+            else if (stopped && line.Started >= 0.0 && line.SwingLimit > 0.0f)
             {
                 line.HeldRoll.Reset();
                 line.HeldRoll.Reserve(line.Grips.Num());
