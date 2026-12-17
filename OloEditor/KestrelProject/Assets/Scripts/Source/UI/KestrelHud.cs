@@ -81,6 +81,8 @@ namespace Kestrel.UI
         private SimSpeed m_ResumeSpeed;
         private float m_NoticeTime;
         private ulong m_Return, m_HoverId;
+        private ulong m_ReturnLift;
+        private long m_ReturnVersion;
         private string m_ReturnLabel;
         private readonly Dictionary<ulong, ulong> m_Tests = new Dictionary<ulong, ulong>();
         private readonly List<ulong> m_Finished = new List<ulong>();
@@ -173,10 +175,14 @@ namespace Kestrel.UI
         {
             bool route = row != null && m_BuildMode?.Construction.IsRouteAsset(row.Id) == true;
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
-            ulong nextReturn = lift ? InternalCalls.Construction_GetClosedReturn(row.Id) : 0;
-            if (nextReturn != m_Return)
+            // Construction publishes on lifecycle and network changes. Clock
+            // ticks alone change the countdown, but never the return graph.
+            ulong liftId = lift ? row.Id : 0;
+            if (liftId != m_ReturnLift || m_ReturnVersion != m_Resort.ConstructionVersion)
             {
-                m_Return = nextReturn;
+                m_ReturnLift = liftId;
+                m_ReturnVersion = m_Resort.ConstructionVersion;
+                m_Return = lift ? InternalCalls.Construction_GetClosedReturn(liftId) : 0;
                 m_ReturnLabel = m_Return == 0 ? null : $"Open return piste #{m_Return}";
             }
             ulong remaining = 0;

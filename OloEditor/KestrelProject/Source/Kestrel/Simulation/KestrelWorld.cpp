@@ -263,47 +263,47 @@ namespace Kestrel::World
                     continue;
                 if (HasReturn(graph, line, 0, available))
                     return 0;
-                // Opening a section also opens its own junctions. At a closed
-                // junction reached from another piste, only a continuation on
-                // the owning piste can reopen it. Keep those visits distinct.
-                struct Step
+                // A junction can belong to a third piste. Opening that owner
+                // makes the node usable even if neither branch runs along it.
+                const auto canOpen = [&](u64 owner)
                 {
-                    Id Node;
-                    u64 First;
-                    u64 RequiredOwner;
+                    const auto state = Construction::QueryAvailability(*scene, owner);
+                    return state && state->Kind == Construction::Kind::Trail && !state->Closures &&
+                           state->Status == Construction::Lifecycle::Red;
                 };
+                using Step = std::pair<Id, u64>;
                 TArray<Step> pending;
-                pending.Add({ line.To, 0, 0 });
-                std::set<std::pair<Id, u64>> visited;
+                pending.Emplace(line.To, 0);
+                std::set<Id> visited;
                 for (i32 i = 0; i < pending.Num(); ++i)
                 {
-                    const auto [node, first, requiredOwner] = pending[i];
-                    if (!visited.emplace(node, requiredOwner).second)
+                    const auto [node, first] = pending[i];
+                    if (!visited.insert(node).second)
                         continue;
                     if (node == line.From)
                         return first;
                     for (const Id id : graph.Nodes.at(node).Outgoing)
                     {
                         const auto& edge = graph.Segments.at(id);
-                        if (edge.Kind != SegmentKind::Ski || (requiredOwner && edge.ConstructionObject != requiredOwner))
+                        if (edge.Kind != SegmentKind::Ski)
                             continue;
                         u64 next = first;
                         if (available(ElementKind::Segment, id).State != Availability::Open)
                         {
-                            const auto state = Construction::QueryAvailability(*scene, edge.ConstructionObject);
-                            if (!state || state->Closures || state->Status != Construction::Lifecycle::Red)
+                            if (!canOpen(edge.ConstructionObject))
                                 continue;
                             if (!next)
                                 next = edge.ConstructionObject;
                         }
-                        u64 required = 0;
                         if (edge.To != line.From && available(ElementKind::Node, edge.To).State != Availability::Open)
                         {
                             const auto owner = network->GetNodes().at(edge.To).ConstructionObject;
-                            if (owner != edge.ConstructionObject)
-                                required = owner;
+                            if (owner != edge.ConstructionObject && !canOpen(owner))
+                                continue;
+                            if (!next)
+                                next = owner;
                         }
-                        pending.Add({ edge.To, next, required });
+                        pending.Emplace(edge.To, next);
                     }
                 }
             }

@@ -583,17 +583,27 @@ namespace Kestrel::Tests
         ASSERT_TRUE(tow);
         auto run = FirstDescent::Run(*scene, *tow);
         auto upper = run;
-        upper.To = 0;
         upper.Count = 3;
         upper.Points[2].Z = -194'300;
+        // An independent side piste owns the join between both halves.
+        // Neither half can reopen that node by opening its own edges.
+        auto spur = run;
+        spur.From = spur.To = 0;
+        spur.Count = 2;
+        spur.Points[0] = upper.Points[2];
+        spur.Points[1] = { 42'100, -194'300 };
+        spur.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_black");
+        ASSERT_NO_FATAL_FAILURE(build(spur, "Side Meadow"));
+        const u64 side = site->Records.Last().Id;
+        glm::vec3 join{ upper.Points[2].X / 100.0f, 0.0f, upper.Points[2].Z / 100.0f };
+        upper.To = PisteNetwork::SnapTrailPoint(*scene, join);
+        ASSERT_NE(upper.To, 0u);
         ASSERT_NO_FATAL_FAILURE(build(upper, "High Meadow"));
         const u64 high = site->Records.Last().Id;
         check(tow->Record, 1); // No way back yet.
         check(high, 1);
         auto lower = run;
-        glm::vec3 join{ upper.Points[2].X / 100.0f, 0.0f, upper.Points[2].Z / 100.0f };
-        lower.From = PisteNetwork::SnapTrailPoint(*scene, join);
-        ASSERT_NE(lower.From, 0u);
+        lower.From = upper.To;
         lower.Count = 3;
         lower.Points[0] = upper.Points[2];
         lower.Points[1] = run.Points[2];
@@ -603,7 +613,7 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ tow->Record }));
         auto* nextReturn = checks.GetMethod("CheckNextReturn", 2);
         ASSERT_NE(nextReturn, nullptr);
-        for (u64 id : { high, low, u64{ 0 } })
+        for (u64 id : { high, side, low, u64{ 0 } })
         {
             u64 lift = tow->Record;
             void* args[] = { &lift, &id };
@@ -643,7 +653,7 @@ namespace Kestrel::Tests
 
         // Let guests leave before replacing the split course on the same ground.
         RunEditorSteps(*scene, 540);
-        for (const auto id : { low, high })
+        for (const auto id : { low, high, side })
             ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ id }));
         check(tow->Record, 3);
         ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *tow)));
