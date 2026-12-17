@@ -179,7 +179,11 @@ ImpostorSample SampleImpostorCard()
         float footprint = max(length(gradX), length(gradY)) * atlasSize;
         float mipEst = clamp(log2(max(footprint, 1.0)), 0.0, maxTileMip);
         maxMipUsed = max(maxMipUsed, mipEst);
-        float inset = min(0.5 * exp2(mipEst) / tileRes, 0.49);
+        // Trilinear filtering blends floor(mipEst) with ceil(mipEst), so clamp
+        // by half a texel at the COARSER level to keep bilinear taps inside this
+        // tile even on fractional mip levels.
+        float mipCeil = min(ceil(mipEst), maxTileMip);
+        float inset = min(0.5 * exp2(mipCeil) / tileRes, 0.49);
 
         // Single-step depth parallax along the in-plane view direction (active
         // only at near-mid range where shifts exceed a pixel). Un-premultiply

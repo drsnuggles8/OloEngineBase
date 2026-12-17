@@ -117,6 +117,7 @@ namespace OloEngine::Tests
 
         constexpr u32 N = 8;
         constexpr u32 kAtlasRes = 512; // 64px tiles — cheap, still clearly view-dependent
+        const f32 occupancyBefore = ImpostorBaker::GetBudgetOccupancy();
         ImpostorAtlas atlas;
         const auto bake = [&atlas, &cone]()
         {
@@ -155,6 +156,9 @@ namespace OloEngine::Tests
         EXPECT_GT(atlas.Radius, 0.0f);
         EXPECT_GT(atlas.Albedo->GetMipLevelCount(), 1u) << "power-of-two impostor albedo tiles should have tile-safe mips";
         EXPECT_GT(atlas.NormalDepth->GetMipLevelCount(), 1u) << "power-of-two impostor normal/depth tiles should have tile-safe mips";
+        // Shared budget reservation must cover the full mip chain, strictly exceeding mip-0 alone.
+        const f32 baseOnlyFraction = static_cast<f32>(kAtlasRes * kAtlasRes) / (8192.0f * 8192.0f);
+        EXPECT_GT(ImpostorBaker::GetBudgetOccupancy() - occupancyBefore, baseOnlyFraction);
 
         const u32 size = atlas.Albedo->GetWidth();
         ASSERT_EQ(atlas.Albedo->GetHeight(), size);
@@ -223,6 +227,42 @@ namespace OloEngine::Tests
             WriteAtlasPng("Impostor_cone_albedo.png", albedo, size);
             WriteAtlasPng("Impostor_cone_normaldepth.png", normalDepth, size);
         }
+
+        ImpostorBaker::Free(atlas);
+        EXPECT_NEAR(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore, 1e-6f);
+    }
+
+    TEST(ImpostorBakerBudgetTest, MipChainReservationStaysWithinShared512MiBCeiling)
+    {
+        TArray<u32> tileSizes;
+        ImpostorBaker::ComputeBudgetTileSizes(8u, 4096u, tileSizes);
+        ASSERT_GT(tileSizes.Num(), 1);
+
+        // Actual RGBA8 pair mip chain for 4096x4096 (7 mips: 4096..64) is ~170.6 MiB.
+        // Three pairs (~511.98 MiB) fit within the 8192x8192 (512 MiB) budget;
+        // a fourth (~682.6 MiB) must be rejected so VRAM never exceeds the ceiling.
+        AtlasAllocator budget(8192u, 32u);
+        auto tryReserve = [&]() -> bool
+        {
+            TArray<u32> nodes;
+            for (const u32 sz : tileSizes)
+            {
+                const u32 node = budget.Allocate(sz);
+                if (node == AtlasAllocator::kInvalidNode)
+                {
+                    for (const u32 prior : nodes)
+                        budget.Free(prior);
+                    return false;
+                }
+                nodes.Add(node);
+            }
+            return true;
+        };
+
+        EXPECT_TRUE(tryReserve());
+        EXPECT_TRUE(tryReserve());
+        EXPECT_TRUE(tryReserve());
+        EXPECT_FALSE(tryReserve()) << "4x 4096^2 mipmapped atlases (~683 MiB) must not fit in the 512 MiB budget";
     }
 
     // The bake draws with culling off and hands its caller back the cull state it
