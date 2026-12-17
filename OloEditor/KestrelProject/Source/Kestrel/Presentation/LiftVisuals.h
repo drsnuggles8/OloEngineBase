@@ -33,10 +33,12 @@ namespace Kestrel::LiftVisuals
         f32 SwingLimit = 0.0f;
         bool Tow = false;
         f64 Travel = 0.0;
+        f64 ArcScale = 1.0; // sampled cable metres per machine metre
         f64 Displayed = -1.0;
         f64 RiderTime = -1.0;
         f64 Started = -1.0;
         OloEngine::TArray<glm::mat4> Grips;
+        OloEngine::TArray<f32> HeldRoll;
         OloEngine::TArray<f64> Arcs;
         OloEngine::TArray<f32> Ground;
         OloEngine::TArray<u64> Owners;

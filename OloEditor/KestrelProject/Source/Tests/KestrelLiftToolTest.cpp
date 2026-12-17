@@ -487,21 +487,25 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, UnloadGlideWaitsForBothTheChairAndTheMachine)
     {
         auto& scene = *m_Scene;
-        auto& site = StartSite(scene, false, 5'000'000, 660);
+        auto& site = StartSite(scene, false, 5'000'000, 4100);
         const auto late = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 40 }, { 40, 600 }, { 40, 620 } }, 13));
         const auto early = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 80, 20 }, { 80, 51 } }));
+        const auto longLine = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 120, 20 }, { 120, 40 }, { 120, 4000 }, { 120, 4020 } }, 13));
         ASSERT_NE(late.Record, 0u);
         ASSERT_NE(early.Record, 0u);
-        for (const auto object : { late.Record, early.Record })
+        ASSERT_NE(longLine.Record, 0u);
+        for (const auto object : { late.Record, early.Record, longLine.Record })
             Apply(scene, C::kTest, C::ObjectCommand{ object });
         AdvanceTo(scene, site.TestDurationSeconds);
-        for (const auto object : { late.Record, early.Record })
+        for (const auto object : { late.Record, early.Record, longLine.Record })
             Apply(scene, C::kOpen, C::ObjectCommand{ object });
         constexpr u64 start = 9 * 3600;
         AdvanceTo(scene, start, 0);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         ASSERT_TRUE(Lifts::Join(scene, early.Segment, 11, Lifts::Skill::Expert));
-        ASSERT_TRUE(Lifts::Join(scene, late.Segment, 12, Lifts::Skill::Expert));
+        for (u64 id = 12; id <= 20; ++id)
+            ASSERT_TRUE(Lifts::Join(scene, late.Segment, id, Lifts::Skill::Expert));
+        ASSERT_TRUE(Lifts::Join(scene, longLine.Segment, 21, Lifts::Skill::Expert));
         LiftVisuals::World frame;
         const auto sample = [&](f64 elapsed)
         { LiftVisuals::Present(scene, frame, start + elapsed, false); };
@@ -540,7 +544,41 @@ namespace Kestrel::Tests
         EXPECT_LT(glm::distance(approach.Transform[3], frame.Riders.at(12).Transform[3]), 0.15f);
         EXPECT_EQ(before, StateDigest::Compute(scene));
         AdvanceTo(scene, start + 300);
-        sample(300);
+        // The fifth pass at 40.910 s is recorded at 40. Its riders have
+        // less than a second to clear the deck before delivery at 319.
+        const f64 fifth = last + 4 * 8.182;
+        ASSERT_GT(fifth, 318);
+        ASSERT_LT(fifth, 319);
+        sample(fifth - 0.01);
+        ASSERT_TRUE(frame.Riders.at(20).Seated);
+        sample(319);
+        EXPECT_LT(frame.Riders.at(20).Grip, 0);
+        EXPECT_NEAR(frame.Riders.at(20).Transform[3].y, 0.0f, 1e-4);
+        AdvanceTo(scene, start + 360);
+        sample(360);
+        ASSERT_EQ(frame.Riders.size(), 1u);
+
+        // On this layout nominal speed along the catenary would deliver
+        // the first rider before contact. Check both sides of the actual
+        // tick boundary as well as the shared approach to the upper deck.
+        AdvanceTo(scene, start + 1800);
+        sample(1800);
+        const auto& longest = frame.Lines.at(longLine.Record);
+        const auto* lift = Lifts::FindLift(*Lifts::Find(scene), longLine.Segment);
+        ASSERT_NE(lift, nullptr);
+        ASSERT_EQ(lift->OnLine(), 1u);
+        ASSERT_EQ(lift->Line.Last().Since, start + 1833);
+        ASSERT_GT(contact(longLine.Record), 1833.0);
+        const f64 arrival = 8.182 + longest.Rope.Outgoing() / (2.2 * longest.ArcScale);
+        sample(arrival - 0.01);
+        const auto grip = frame.Riders.at(21).Grip;
+        ASSERT_GE(grip, 0);
+        EXPECT_NEAR(longest.Grips[grip][3].z, 4020.0, 0.03);
+        sample(1833);
+        EXPECT_LT(frame.Riders.at(21).Grip, 0);
+        EXPECT_NEAR(frame.Riders.at(21).Transform[3].y, 0.0f, 1e-4);
+        AdvanceTo(scene, start + 1860);
+        sample(1860);
         EXPECT_TRUE(frame.Riders.empty());
     }
 
@@ -613,6 +651,8 @@ namespace Kestrel::Tests
         ASSERT_EQ(view.Riders.size(), 2u);
         EXPECT_LT(glm::distance(view.Riders.at(rider).Transform[3], stoppedSeat), 1e-4f);
         Apply(scene, C::kSetClosures, C::ClosuresCommand{ built.Record, 0 });
+        EXPECT_LT(glm::distance(sample(19).Grips[first.Grip][0], rolled[0]), 1e-5f);
+        EXPECT_NEAR(glm::distance(view.Riders.at(rider).Transform[3], stoppedSeat), 2.2, 0.001);
         EXPECT_NEAR(sample(19).Travel - beforeHold, 2.2, 1e-6);
         EXPECT_NEAR(sample(19).Travel - beforeHold, 2.2, 1e-6) << "another view of the same instant";
         EXPECT_EQ(view.Riders.at(rider).Grip, first.Grip);

@@ -402,7 +402,7 @@ namespace Kestrel::LiftVisuals
             const auto& machine = line.Machine;
             const f64 speed = machine.RopeSpeedMm * 0.001;
             const f64 pitch = speed * machine.IntervalMs * 0.001;
-            const CarrierInstances grips(line.Rope, pitch);
+            const CarrierInstances grips(line.Rope, pitch * line.ArcScale);
             const bool stopped = line.Status.State == Lifts::LiftState::Stopped;
             const bool testing = line.Status.State == Lifts::LiftState::TestRun;
             const bool reset = line.Displayed < 0.0 || displayed < line.Displayed;
@@ -428,6 +428,13 @@ namespace Kestrel::LiftVisuals
                 const f64 expected = line.Travel + (line.RiderTime - previousTime) * speed;
                 line.Travel = reset ? phase * speed : expected + std::remainder(phase * speed - expected, pitch);
             }
+            if (stopped && line.Started >= 0.0 && line.SwingLimit > 0.0f)
+            {
+                line.HeldRoll.Reset();
+                line.HeldRoll.Reserve(line.Grips.Num());
+                for (const auto& grip : line.Grips)
+                    line.HeldRoll.Add(std::atan2(grip[0].y, grip[1].y));
+            }
             if (stopped)
                 line.Started = -1.0;
             else if (line.Started < 0.0 || reset)
@@ -441,7 +448,7 @@ namespace Kestrel::LiftVisuals
             line.Arcs.SetNum(grips.Count());
             for (i32 id = 0; id < grips.Count(); ++id)
             {
-                const f64 arc = grips.Arc(id, line.Travel);
+                const f64 arc = grips.Arc(id, line.Travel * line.ArcScale);
                 line.Arcs[id] = arc;
                 auto frame = line.Rope.Grip(arc);
                 // A short, damped response to starting the drive, plus the
@@ -453,7 +460,13 @@ namespace Kestrel::LiftVisuals
                     const f32 lateral = glm::dot(velocity, glm::vec3(frame[0])) * 0.004f;
                     const f32 start = 0.04f * std::sin(3.0f * t) * std::exp(-0.7f * t);
                     const f32 bound = std::min(line.SwingLimit, 0.1f);
-                    frame = glm::rotate(frame, std::clamp(lateral + start, -bound, bound), glm::vec3(0, 0, 1));
+                    const f32 target = std::clamp(lateral + start, -bound, bound);
+                    // Wind may have reversed during the hold. Ease out of
+                    // the frozen pose over the first second of the restart.
+                    const f32 roll = t < 1.0f && !line.HeldRoll.IsEmpty()
+                                         ? glm::mix(line.HeldRoll[id], target, glm::smoothstep(0.0f, 1.0f, t))
+                                         : target;
+                    frame = glm::rotate(frame, roll, glm::vec3(0, 0, 1));
                 }
                 line.Grips[id] = frame;
             }
@@ -482,23 +495,23 @@ namespace Kestrel::LiftVisuals
             // carrier ID. Just below zero is the bottom of the lift, even
             // though the wrapped arc is nearly a full circuit.
             const f64 distance = line.Travel + static_cast<f64>(cycles) * pitch;
-            if (distance >= line.Rope.Outgoing())
+            const f64 deckDistance = line.Rope.Outgoing() / line.ArcScale;
+            if (distance >= deckDistance)
             {
                 // A short trip can reach the deck before the rounded machine
                 // time. Wait there instead of following the return. A long
                 // cable starts its glide at contact, with no catch-up jump.
-                const f64 pastDeck = (distance - line.Rope.Outgoing()) / speed;
+                const f64 pastDeck = (distance - deckDistance) / speed;
                 // Several carriers can clear the platform in one tick. Keep
                 // their occupants gliding apart while they await handoff,
                 // otherwise clamping to the unload time stacks every row.
                 const f64 leaving = std::max(0.0, std::min(age - unload, pastDeck));
                 const f64 delay = std::max(0.0, age - unload - pastDeck);
-                // Leave at least one second to descend even if the visual
-                // approach used the entire nominal unloading allowance.
-                const f64 ramp = std::max(1.0, line.Machine.UnloadSeconds - delay);
+                // A late chair may have only a fraction of a second left.
+                const f64 ramp = std::max(0.0, line.Machine.UnloadSeconds - delay);
                 const f32 exit = static_cast<f32>(std::min(leaving, ramp) + 0.2 * std::max(0.0, leaving - ramp));
                 const f32 deck = line.Machine.Aerial ? static_cast<f32>(line.Layout.Supports.Last().Height) - seatDrop : 0.0f;
-                const f32 height = deck * static_cast<f32>(1.0 - std::min(1.0, leaving / ramp));
+                const f32 height = leaving < ramp ? deck * static_cast<f32>(1.0 - leaving / ramp) : 0.0f;
                 pose.Transform = glm::translate(SupportFrame(line, line.Layout.Supports.Last()),
                                                 glm::vec3(0.5f * line.Gauge + across, height, forward + exit));
             }
@@ -603,7 +616,7 @@ namespace Kestrel::LiftVisuals
                 auto hub = glm::translate(SupportFrame(line, support), kUp * static_cast<f32>(support.Height));
                 if (line.Tow)
                     hub = glm::translate(hub, kUp * (0.5f * kReturnRise));
-                const auto angle = static_cast<f32>(std::remainder(-2.0 * line.Travel / line.Gauge, 2 * std::numbers::pi));
+                const auto angle = static_cast<f32>(std::remainder(-2.0 * line.Travel * line.ArcScale / line.Gauge, 2 * std::numbers::pi));
                 for (i32 spoke = 0; spoke < 4; ++spoke)
                 {
                     const auto spin = glm::rotate(hub, angle + static_cast<f32>(spoke) * std::numbers::pi_v<f32> * 0.25f, kUp);
@@ -678,6 +691,18 @@ namespace Kestrel::LiftVisuals
                     line.Lift = lift ? lift->Id : 0;
                     if (!BuildPath(scene, line, *geometry))
                         continue;
+                    if (lift)
+                    {
+                        // Keep nominal pitch and speed unless sag would consume
+                        // the unloading window. Dispatch floors the pass second,
+                        // so allow for up to one second of rounding and reserve
+                        // a quarter second to get off. Map the entire drive
+                        // (spacing, travel and wheels) to the same cable units.
+                        const f64 crossing = line.Rope.Outgoing() / (machine->RopeSpeedMm * 0.001);
+                        const auto ride = Lifts::RideSeconds(*machine, lift->LengthMetres);
+                        const f64 latest = std::max(0.001, ride - 1.25);
+                        line.ArcScale = std::max(1.0, crossing / latest);
+                    }
                 }
                 // Render resources can disappear in Play. Only a new layout
                 // or a rewind invalidates the sampled drive and its riders.
