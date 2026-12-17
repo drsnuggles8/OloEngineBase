@@ -191,6 +191,48 @@ class GoalTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             st.goal_text(self.goals, "D", "claude", "s", handoff="id")
 
+    def test_stage_d_preserves_event_text_and_refuses_missing_placeholder(self):
+        # Issue #2064 compatibility: Stage D preserves indentation/whitespace verbatim and refuses a missing `{event}`.
+        for raw in ("  indented event  ", "   "):
+            text = st.goal_text(self.goals, "D", "claude", "s", raw, handoff="id")
+            self.assertIn(f"The event: {raw}.", text, repr(raw))
+        missing_placeholder = {**self.goals, "D": "Stage D. `stage: D` and `handoff: {handoff}`"}
+        with self.assertRaisesRegex(ValueError, "event"):
+            st.goal_text(missing_placeholder, "D", "claude", "s", "review", handoff="id")
+
+    def test_stages_a_b_c_carry_event_as_orchestrator_message_for_every_provider(self):
+        # Regression for #2064: `--event` was silently dropped for stages A, B and C.
+        note = "Owner cleared editing Foo.cpp (keep {slug} {head} {handoff} {event} literal)"
+        for stage in ("A", "B", "C"):
+            for provider in st.PROVIDERS:
+                plain = st.goal_text(self.goals, stage, provider, "s", None, "abc123", handoff="id")
+                self.assertNotIn("Message from the orchestrator", plain, (stage, provider))
+                with_event = st.goal_text(self.goals, stage, provider, "s", f"  {note}  ", "abc123", handoff="id")
+                self.assertTrue(with_event.startswith(plain), (stage, provider))
+                self.assertEqual(with_event, f"{plain}\n\nMessage from the orchestrator: {note}", (stage, provider))
+                for blank in ("", "   "):
+                    with self.assertRaisesRegex(ValueError, "event"):
+                        st.goal_text(self.goals, stage, provider, "s", blank, "abc123", handoff="id")
+
+    def test_older_worktree_loop_doc_fallback_preserves_paths_in_event(self):
+        # Stage B finding on #2064: loop_doc_for must not corrupt `docs/process/task-loop.md` inside --event.
+        script_doc = "C:/repos/base/docs/process/task-loop.md"
+        note = "Owner approved editing C:/repos/feature/docs/process/task-loop.md"
+        for stage in st.STAGES:
+            for provider in st.PROVIDERS:
+                goal = st.goal_text(self.goals, stage, provider, "s", note, "abc123", handoff="id",
+                                    loop_doc=script_doc)
+                self.assertIn(f"{script_doc}, stage {stage}", goal, (stage, provider))
+                self.assertIn(note, goal, (stage, provider))
+                self.assertNotIn(f"C:/repos/feature/{script_doc}", goal, (stage, provider))
+        # Direct loop_doc_for() on a completed A-C goal also leaves the orchestrator message untouched.
+        for stage in ("A", "B", "C"):
+            raw = st.goal_text(self.goals, stage, "claude", "s", note, "abc123", handoff="id")
+            rewritten = st.loop_doc_for(raw, "# loop\n\n## Phase 0\n", script_doc)
+            self.assertIn(f"{script_doc}, stage {stage}", rewritten, stage)
+            self.assertTrue(rewritten.endswith(f"\n\nMessage from the orchestrator: {note}"), stage)
+            self.assertNotIn(f"C:/repos/feature/{script_doc}", rewritten, stage)
+
 
 class ProviderTest(unittest.TestCase):
     def test_review_runs_on_another_provider(self):
@@ -861,7 +903,7 @@ class RunLifecycleTest(unittest.TestCase):
     def test_whole_loop_shares_ownership_checks_and_launch_lock(self):
         import io
         from unittest import mock
-        args = mock.Mock(slug="x", stage=None, dry_run=False, ignore_hold=False)
+        args = mock.Mock(slug="x", stage=None, dry_run=False, ignore_hold=False, event=None)
         tree = mock.Mock(branch="feature/x", path=str(self.root), status="incomplete-standby")
         (self.root / "HANDOVER.md").write_text("**Opus 5.5, effort high**")
         pending = fleet.pending_launch(self.root, "x")
@@ -1646,6 +1688,176 @@ class DispatchOneTest(unittest.TestCase):
                                           ["stage:C:" + "a" * 12], None, [], dry_run=True, head="a" * 40)
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("FINDINGS.md reviewed commit " + "a" * 40, out.getvalue())
+
+    def test_dry_run_launch_carries_event_for_stages_a_b_c_d_across_all_providers(self):
+        # Acceptance for #2064: A, B, C and D all carry --event into the printed goal on every provider,
+        # and non-dry-run A/B/C launches record the event in the run's .goal.txt while keeping stage event keys.
+        import argparse
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            head = "a" * 40
+            (root / st.STATE_FILE).write_text(
+                f"stage: B\nstatus: done\nnext: C\nhead: {head}\npr: 7\nholds: none\n", encoding="utf-8"
+            )
+            log_b = str(root / "x-B-0")
+            Path(st.run_findings(log_b)).write_text("None.\n", encoding="utf-8")
+            Path(log_b + ".ok").touch()
+            prior_b = {"stage": "B", "provider": "codex", "events": [f"stage:B:{head[:12]}"],
+                       "ended": "t", "log": log_b, "review_ok": log_b + ".ok"}
+            tree = fleet.ws.Worktree(path=tmp, head=head, branch="feature/x")
+            tree.status = "incomplete-standby"
+            probe = "PROBE: owner cleared blocker"
+            for stage in st.STAGES:
+                for provider in st.PROVIDERS:
+                    # Stage B must run on a provider other than stage A's.
+                    a_prov = "codex" if provider == "claude" else "claude"
+                    runs = [{"stage": "A", "provider": a_prov, "model": "claude-opus-5-5", "effort": "high",
+                             "events": ["stage:A"], "ended": "t"}, prior_b]
+                    fleet.save(root / "ledger.json", {"stages": {"x": runs}})
+                    args = argparse.Namespace(slug="x", stage=stage, provider=provider, model=None, effort=None,
+                                              event=probe, dry_run=True, ignore_hold=False)
+                    out, err = io.StringIO(), io.StringIO()
+                    with (mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                          mock.patch.object(fleet.ws, "classify"),
+                          mock.patch.object(fleet, "fleet_dir", return_value=root),
+                          mock.patch.object(fleet, "sessions", return_value=[]),
+                          mock.patch.object(fleet, "gather_usage", return_value=[]),
+                          mock.patch.object(fleet, "stage_exes", return_value=EXES),
+                          mock.patch.object(fleet, "handover_worker",
+                                            return_value=("claude", "claude-opus-5-5", "high")),
+                          mock.patch("sys.stdout", out), mock.patch("sys.stderr", err)):
+                        code = fleet.cmd_launch(args, "base", "o/r")
+                    self.assertEqual(code, 0, (stage, provider, err.getvalue()))
+                    printed = out.getvalue()
+                    self.assertIn("dry run: nothing started. Goal:\n", printed, (stage, provider))
+                    if stage == "D":
+                        self.assertIn(f"The event: {probe}.", printed, (stage, provider))
+                        self.assertNotIn("Message from the orchestrator:", printed, (stage, provider))
+                    else:
+                        self.assertIn(f"\n\nMessage from the orchestrator: {probe}", printed, (stage, provider))
+            # Non-dry-run A, B and C record the event in <run>.goal.txt just as D does, keeping their stage keys.
+            for stage, key in (("A", ["stage:A"]), ("B", [f"stage:B:{head[:12]}"]), ("C", [f"stage:C:{head[:12]}"])):
+                fleet.save(root / "ledger.json", {"stages": {"x": [prior_b]}})
+                with (mock.patch.object(fleet, "stage_exes", return_value={"codex": "codex"}),
+                      mock.patch.object(fleet, "handover_worker", return_value=None),
+                      mock.patch.object(fleet, "spawn_detached", return_value=4242),
+                      mock.patch.object(fleet, "process_start", return_value="t"),
+                      mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err):
+                    code = fleet.launch_stage("base", root, "x", tmp, stage, "codex", "gpt-6.3-astra", "high",
+                                              key, probe, [], dry_run=False, head=head)
+                self.assertEqual(code, 0, (stage, err.getvalue()))
+                row = fleet.load(root / "ledger.json", {})["stages"]["x"][-1]
+                self.assertEqual(row["events"], key)
+                goal_txt = Path(row["log"] + ".goal.txt").read_text(encoding="utf-8")
+                self.assertIn(f"\n\nMessage from the orchestrator: {probe}", goal_txt)
+            # Claude background launches (A, C) also receive the appended event directly in argv and .goal.txt.
+            captured_argv = []
+            fleet.save(root / "ledger.json", {"stages": {"x": []}})
+            with (mock.patch.object(fleet, "stage_exes", return_value={"claude": "claude"}),
+                  mock.patch.object(fleet, "handover_worker", return_value=("claude", "claude-opus-5-5", "high")),
+                  mock.patch.object(fleet, "ensure_mcp_approval", return_value=""),
+                  mock.patch.object(fleet, "start_claude_bg",
+                                    lambda argv, cwd, pending: captured_argv.append(argv) or (0, "sid12345", None, "busy")),
+                  mock.patch.object(fleet, "report_bg_state", return_value=0),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()) as err):
+                code = fleet.launch_stage("base", root, "x", tmp, "A", "claude", None, None,
+                                          ["stage:A"], probe, [], dry_run=False, head=head)
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertEqual(len(captured_argv), 1)
+            self.assertIn(f"\n\nMessage from the orchestrator: {probe}", captured_argv[0][-1])
+            row = fleet.load(root / "ledger.json", {})["stages"]["x"][-1]
+            self.assertIn(f"\n\nMessage from the orchestrator: {probe}",
+                          Path(row["log"] + ".goal.txt").read_text(encoding="utf-8"))
+
+    def test_launch_refuses_event_when_it_cannot_be_carried_or_is_empty(self):
+        # No silent drop (#2064): whole-loop launch (no --stage) refuses --event; blank --event is refused everywhere.
+        import argparse
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "HANDOVER.md").write_text("**Opus 5.5, effort high**\n", encoding="utf-8")
+            tree = fleet.ws.Worktree(path=tmp, head=self.HEAD, branch="feature/x")
+            tree.status = "incomplete-standby"
+            for stage, bad_events, expect_msg in (
+                    (None, ("PROBE", ""), "--stage"),
+                    ("A", ("", "   "), "empty"),
+                    ("B", ("", "   "), "empty"),
+                    ("C", ("", "   "), "empty"),
+                    ("D", (None, ""), "needs --event"),
+            ):
+                for bad in bad_events:
+                    args = argparse.Namespace(slug="x", stage=stage, provider="codex", model=None, effort=None,
+                                              event=bad, dry_run=True, ignore_hold=False)
+                    err = io.StringIO()
+                    with (mock.patch.object(fleet.ws, "list_worktrees", return_value=[tree]),
+                          mock.patch.object(fleet.ws, "classify"),
+                          mock.patch.object(fleet, "fleet_dir", return_value=root),
+                          mock.patch.object(fleet, "sessions", return_value=[]),
+                          mock.patch.object(fleet, "gather_usage", return_value=[]),
+                          mock.patch.object(fleet, "launch_stage", side_effect=AssertionError("started")),
+                          mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err)):
+                        code = fleet.cmd_launch(args, "base", "o/r")
+                    self.assertEqual(code, 1, (stage, bad))
+                    self.assertIn("refused:", err.getvalue(), (stage, bad))
+                    self.assertIn(expect_msg, err.getvalue(), (stage, bad))
+
+    def test_launch_stage_older_worktree_keeps_event_paths_intact(self):
+        # End-to-end check for Stage B finding 1: launch_stage on a worktree lacking `## The stages`.
+        import io
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            head = "a" * 40
+            (root / st.STATE_FILE).write_text(
+                f"stage: B\nstatus: done\nnext: C\nhead: {head}\npr: 7\nholds: none\n", encoding="utf-8"
+            )
+            event = "Owner approved editing C:/repos/feature/docs/process/task-loop.md"
+            script_doc = (fleet.SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix()
+            for stage, key in (("A", ["stage:A"]), ("B", [f"stage:B:{head[:12]}"]),
+                               ("C", [f"stage:C:{head[:12]}"]), ("D", ["manual:t"])):
+                for provider in st.PROVIDERS:
+                    out = io.StringIO()
+                    with (mock.patch.object(fleet, "stage_exes", return_value=EXES),
+                          mock.patch.object(fleet, "handover_worker",
+                                            return_value=("claude", "claude-opus-5-5", "high")),
+                          mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()) as err):
+                        code = fleet.launch_stage("base", root, "x", tmp, stage, provider, None, None,
+                                                  key, event, [], dry_run=True, head=head)
+                    self.assertEqual(code, 0, (stage, provider, err.getvalue()))
+                    printed = out.getvalue()
+                    self.assertIn(f"{script_doc}, stage {stage}", printed, (stage, provider))
+                    self.assertIn(event, printed, (stage, provider))
+                    self.assertNotIn(f"C:/repos/feature/{script_doc}", printed, (stage, provider))
+
+    def test_repeated_event_flag_is_refused_by_cli_parser(self):
+        # Stage B finding on #2064: repeated --event must not silently drop earlier messages.
+        import io
+        from unittest import mock
+        parser = fleet.build_parser()
+        single = parser.parse_args(["launch", "x", "--stage", "A", "--event", "only once"])
+        self.assertEqual(single.event, "only once")
+        omitted = parser.parse_args(["launch", "x", "--stage", "A"])
+        self.assertIsNone(omitted.event)
+        for argv in (
+                ["launch", "x", "--stage", "A", "--event", "Do not edit Foo.cpp", "--event", "Owner approved Bar.cpp"],
+                ["launch", "x", "--stage", "B", "--event", "", "--event", "second"],
+                ["launch", "x", "--stage", "C", "--event", "one", "--event", "two"],
+                ["launch", "x", "--stage", "D", "--event", "one", "--event", "two"],
+                ["launch", "x", "--event", "one", "--event", "two"],
+        ):
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                with self.assertRaises(SystemExit) as ctx:
+                    parser.parse_args(argv)
+            self.assertEqual(ctx.exception.code, 2, argv)
+            self.assertIn("--event", err.getvalue(), argv)
+            self.assertIn("only once", err.getvalue(), argv)
 
     def test_manual_stages_respect_a_fleet_hold(self):
         import argparse

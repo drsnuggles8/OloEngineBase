@@ -3,7 +3,9 @@
 `fleet.py launch --stage <X>` and `fleet.py dispatch` read the first paragraph under each heading
 below and nothing else: edit a goal only here. A Claude session gets it as a `/goal` (stage B as a
 one-shot `claude -p`), a Codex or Antigravity session gets it after a preamble naming `AGENTS.md`.
-`{slug}` becomes the worktree's slug, and `{event}` becomes the event for stage D. In B and C,
+`{slug}` becomes the worktree's slug. `--event` fills `{event}` for stage D (required) and, when
+passed to stage A, B or C, is appended after the stage body as `Message from the orchestrator: <text>`
+for every provider (`--event` without `--stage`, empty `--event`, or repeated `--event` is refused). In B and C,
 `{head}` is the commit recorded for the run. Automatic B and all C runs use the handoff head
 from `STATE.md`. A manual B uses the checked-out head. For A, C and D, `{handoff}` is the unique ID for that launch. The stages themselves are described in [task-loop.md](task-loop.md#the-stages).
 

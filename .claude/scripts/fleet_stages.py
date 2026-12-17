@@ -170,12 +170,18 @@ NON_CLAUDE_PREAMBLE = (
 )
 
 
+ORCHESTRATOR_MESSAGE_PREFIX = "\n\nMessage from the orchestrator: "
+
+
 def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event: str | None = None,
-              head: str | None = None, *, handoff: str | None = None) -> str:
+              head: str | None = None, *, handoff: str | None = None,
+              loop_doc: str | None = None) -> str:
     """The prompt a stage session starts with. Claude gets it as a `/goal` (the evaluator keeps the
     session going until the stage's exit condition) except stage B, a one-shot `claude -p`. `head`
     (B and C) is the commit the run is recorded for: B reviews it and C fixes its findings, even if
-    HEAD moves after the launch."""
+    HEAD moves after the launch. Stage D substitutes `event` into `{event}`; stages A-C append it
+    after the stage body as `Message from the orchestrator: <event>`. `loop_doc`, when given,
+    replaces `LOOP_DOC` in the stage body before `event` is substituted or appended."""
     if stage not in goals:
         raise ValueError(f"no `## {stage}` goal in {GOALS_FILE}")
     body = goals[stage].replace("{slug}", slug)
@@ -187,10 +193,19 @@ def goal_text(goals: dict[str, str], stage: str, provider: str, slug: str, event
         if not handoff or "{handoff}" not in body:
             raise ValueError(f"stage {stage} needs a handoff ID in its goal")
         body = body.replace("{handoff}", handoff)
+    if loop_doc is not None:
+        body = body.replace(LOOP_DOC, loop_doc)
     if stage == "D":
         if not event:
             raise ValueError("a stage D session needs its event")
+        if "{event}" not in body:
+            raise ValueError(f"stage D goal in {GOALS_FILE} has no `{{event}}` placeholder")
         body = body.replace("{event}", event)
+    elif event is not None:
+        note = event.strip()
+        if not note:
+            raise ValueError(f"stage {stage} --event cannot be empty")
+        body = f"{body}{ORCHESTRATOR_MESSAGE_PREFIX}{note}"
     if provider == "claude":
         return body if stage == "B" else f"/goal {body}"
     tool = {"codex": "Codex", "agy": "Antigravity"}[provider]
@@ -213,7 +228,8 @@ def loop_doc_for(goal: str, worktree_doc: str | None, script_doc: str) -> str:
     script's checkout) instead of one that does not describe the stage it is told to follow."""
     if worktree_doc is not None and "\n## The stages" in worktree_doc:
         return goal
-    return goal.replace(LOOP_DOC, script_doc)
+    head, sep, tail = goal.partition(ORCHESTRATOR_MESSAGE_PREFIX)
+    return head.replace(LOOP_DOC, script_doc) + sep + tail
 
 
 # --- providers ----------------------------------------------------------------------------------
