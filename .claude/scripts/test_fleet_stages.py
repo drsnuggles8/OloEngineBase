@@ -721,7 +721,7 @@ class DispatchTest(unittest.TestCase):
         # claim keeps its worktree (`--for x`), or dispatch would no longer see it as this worktree's.
         # `--after-grant` (CodeRabbit on #2050): the requeue never renews a holder of the slug.
         self.assertIn("Queuing the claim again is the round's last step", tail)
-        self.assertIn(f"`fleet.py gpu claim x-check --for x --on pc --kind <the kind `holds:` names> --minutes <N> "
+        self.assertIn(f"`fleet.py gpu claim x-check --for x --on pc --kind correctness --minutes <N> "
                       f"--after-grant {grant}` without `--wait`", tail)
         self.assertEqual(text.count("fleet.py gpu claim"), text.count(f"--after-grant {grant}`"))
         # A timing run that no longer fits before 08:00 is refused without --not-before (exit 4).
@@ -2695,6 +2695,22 @@ class GpuClaimViewTest(unittest.TestCase):
         self.assertEqual([st.held_gpu_kind({"holds": h}) for h in ("gpu pc timing", "gpu pc correctness (x-check)",
                                                                    "gpu", "none")],
                          ["timing", "correctness", None, None])
+
+    def test_a_hold_without_a_kind_follows_the_held_claims_kind(self):
+        # Stage B on #2082: `holds: gpu pc` is valid, and the ledger's timing claim is granted as timing,
+        # but the grant's goal took its kind from `holds:` alone and lost the timing-only rules and `--ready`.
+        state = st.parse_state(STATE.replace("holds: none", "holds: gpu pc"))
+        v = self.view({"holder": self.holder(), "queue": []})
+        self.assertEqual(v["gpu_kind"], "timing")
+        text = decide(state, pr=pr(), **v).text
+        self.assertIn("This is a timing grant, for measuring only", text)
+        self.assertIn("--kind timing --minutes <N> --ready <the binaries its status line names> --after-grant", text)
+        correctness = decide(state, pr=pr(), **self.view({"holder": self.holder(kind="correctness"), "queue": []})).text
+        self.assertNotIn("timing grant", correctness)
+        self.assertIn("--kind correctness --minutes <N> --after-grant", correctness)
+        # `holds:` naming the kind still decides it (a mismatch is gpu_claim_view's report, above).
+        self.assertIn("This is a timing grant", decide({**state, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=v["gpu_grant"],
+                                                       gpu_claim="x-check").text)
 
     def holder(self, **kw):
         return {"slug": "x-check", "for": "x", "kind": "timing", "minutes": 60, "since": "2026-12-14T23:00:00+01:00", **kw}

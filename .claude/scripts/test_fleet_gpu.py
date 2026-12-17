@@ -1207,10 +1207,6 @@ class OutsideACheckoutTest(unittest.TestCase):
             self.assertIn("cannot find the repository", result.stderr)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TimingReadyTest(unittest.TestCase):
     """#2082: #2059's worker got a 120-min timing grant and spent 25+ min of it linking the editor. A
     timing claim names its prebuilt binaries, and each must be current with its worktree."""
@@ -1275,6 +1271,41 @@ class TimingReadyTest(unittest.TestCase):
             self.git(root, "commit", "-q", "-m", "rm")
             self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
 
+    def commit_at(self, root: Path, seconds: int, *args: str) -> None:
+        env = {**os.environ, "GIT_COMMITTER_DATE": f"@{seconds} +0000"}
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", *args],
+                       check=True, capture_output=True, env=env)
+
+    def test_a_commit_in_the_builds_own_second_is_checked(self):
+        # Stage B on #2082: %ct is whole seconds, st_mtime is not. Built at T+0.1, src.cpp edited at T+0.5
+        # and committed at T+0.8 (%ct = T): `T > T+0.1` skipped that commit and called the binary ready.
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, now = self.worktree(tmp)
+            second = int(now) - 50
+            self.commit_at(root, second - 10, "--amend", "--no-edit")  # c1 before the build: only the next commit counts
+            os.utime(binary, (second + 0.1, second + 0.1))
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            (root / "src.cpp").write_text("y", encoding="utf-8")
+            os.utime(root / "src.cpp", (second + 0.5, second + 0.5))
+            self.commit_at(root, second, "-am", "src in the build's second")
+            self.assertIn("(src.cpp)", fleet.binary_problem(str(binary)))
+            # A source that commit did not change after the build still passes: build, then commit, same second.
+            os.utime(root / "src.cpp", (second, second))
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+
+    def test_a_binary_older_than_every_commit_read_is_refused(self):
+        # The log is read READY_LOG_COMMITS deep: a binary older than all of them would be checked
+        # against only those, so it is refused instead.
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, _ = self.worktree(tmp)
+            for n in range(2):
+                (root / "notes/n.md").write_text(str(n), encoding="utf-8")
+                self.git(root, "commit", "-q", "-am", f"doc {n}")
+            with mock.patch.object(fleet, "READY_LOG_COMMITS", 3):  # c1 and both doc commits are after the build
+                self.assertIn("older than the newest 3 commits", fleet.binary_problem(str(binary)))
+            with mock.patch.object(fleet, "READY_LOG_COMMITS", 4):  # one more than exists: every commit was read
+                self.assertIsNone(fleet.binary_problem(str(binary)))
+
     def test_a_missing_binary_or_one_outside_a_worktree_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIn("no such file", fleet.binary_problem(str(Path(tmp, "nope.exe"))))
@@ -1319,3 +1350,7 @@ class TimingReadyTest(unittest.TestCase):
                 self.assertEqual(fleet.cmd_gpu(args, "C:/repos/Base", "o/r"), 1)
             self.assertIn("refused: a timing claim names the prebuilt binaries", err.getvalue())
             self.assertFalse((Path(tmp) / "ledger.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2354,6 +2354,10 @@ READY_RULE = ("a timing claim names the prebuilt binaries it will measure (`--re
               "building (task-loop 2c)")
 
 
+# How many commits back `binary_problem` reads; a binary older than all of them is refused, not half-checked.
+READY_LOG_COMMITS = 200
+
+
 def binary_problem(binary: str) -> str | None:
     """Why `binary` is not ready for a timing run, or None (#2082). It must be a file inside a git
     worktree, and no build input (BUILD_INPUT) that worktree tracks may have changed after it was
@@ -2361,7 +2365,9 @@ def binary_problem(binary: str) -> str | None:
     uncommitted edit, may be newer than the binary or deleted. So a binary newer than HEAD's commit
     time is ready unless an uncommitted edit came after it, and the usual build -> commit order
     passes too: committing changes no file, and a rebuild that has nothing to do would never make
-    the binary newer than the commit."""
+    the binary newer than the commit. A commit in the build's own second counts as newer (commit
+    times are whole seconds), and a binary older than the newest READY_LOG_COMMITS commits is
+    refused rather than checked against only those."""
     path = Path(binary).resolve()
     if not path.is_file():
         return f"{path}: no such file"
@@ -2371,13 +2377,19 @@ def binary_problem(binary: str) -> str | None:
         return f"{path} is not inside a git worktree, so it cannot be checked against HEAD"
     changed: set[str] = set()
     log = ws.run(["git", "-C", top, "-c", "core.quotePath=false", "log", "--first-parent", "-m", "--name-only",
-                  "--format=%x01%ct", "-n", "200", "HEAD"], check=False).stdout
+                  "--format=%x01%ct", "-n", str(READY_LOG_COMMITS), "HEAD"], check=False).stdout
     after = False
+    commits = 0
     for line in log.splitlines():
         if line.startswith("\x01"):
-            after = int(line[1:] or 0) > built
+            commits += 1
+            # %ct is whole seconds and st_mtime is not: a commit in the build's own second may come after it.
+            after = int(line[1:] or 0) >= int(built)
         elif line and after:
             changed.add(line)
+    if after and commits >= READY_LOG_COMMITS:  # the oldest commit read is still not older than the build
+        return (f"{path} is older than the newest {READY_LOG_COMMITS} commits, so the commits since its build "
+                "cannot all be checked: rebuild it before claiming, never inside a grant")
     status = ws.run(["git", "-C", top, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=no"],
                     check=False).stdout  # no index refresh: the worktree's own session may be running git
     entries = iter(status.split("\0"))
@@ -3592,13 +3604,14 @@ def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: date
     makes, since the build lock holds off only new builds. A queued or reserved claim is pending.
     A grant whose round already ran (its key handled) is passed through: decide() skips it. `kind`
     is the kind STATE.md holds for: a held claim of another kind (a correctness claim someone queued
-    for a timing hold) is no grant for those cells, and is reported."""
+    for a timing hold) is no grant for those cells, and is reported. `gpu_kind` is the held claim's
+    own kind, which decide() uses when `holds:` names none."""
     holder = next((h for h in holders(gpu) if fleet_gpu_owner(h) == slug), None)
     if holder is None:
         queued = next((e for e in gpu.get("queue", []) if fleet_gpu_owner(e) == slug), None)
         return {"gpu_grant": None, "gpu_claim": queued["slug"] if queued else None,
                 "gpu_pending": "queued" if queued else None}
-    view = {"gpu_grant": None, "gpu_claim": holder["slug"]}
+    view = {"gpu_grant": None, "gpu_claim": holder["slug"], "gpu_kind": holder.get("kind")}
     grant = grant_of(holder)
     if kind and holder.get("kind") != kind and not is_reserved(holder):
         # Before the handled pass-through: a renewal as another kind keeps a handled grant's ID,

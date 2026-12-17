@@ -488,7 +488,8 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     cannot use is queued again the 2c way by the session itself, not handed to a person; the round's
     other events are handled either way.
 
-    `kind` is the claim kind `holds:` names. A timing grant is for measuring only (#2082: #2059's
+    `kind` is the claim kind `holds:` names, else the held claim's own kind in the ledger; the
+    requeue names it. A timing grant is for measuring only (#2082: #2059's
     worker spent 25+ min of a 120-min grant linking the editor): the round checks its prebuilt
     binaries with `gpu ready`, starts measuring within TIMING_START_MINUTES, and never compiles or
     links inside it; a binary that needs a build releases the grant and queues it again with
@@ -497,6 +498,7 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
         return []
     side = f" --for {owner}" if owner and owner != claim else ""
     ready = " --ready <the binaries its status line names>" if kind == "timing" else ""
+    requeue_kind = kind or "<the kind `holds:` names>"
     g = gpu_grant
     line = f"The ack exits 0 and `{claim}`'s status line reads `grant {g}`"
     release = f"`fleet.py gpu release {claim} --grant {g}`"
@@ -521,7 +523,7 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
             f"nothing, as in (c); otherwise (the claim is gone, or holds under another grant) queue the claim again. (f) {line}, with none of these, and the time the cells need: run the GPU cells STATE.md "
             f"owes, then {release} at once and write `holds: none`. Handle this round's other events in every "
             f"branch. Queuing the claim again is the round's last step, the task-loop 2c way: `fleet.py gpu claim "
-            f"{claim}{side} --on pc --kind <the kind `holds:` names> --minutes <N>{ready} --after-grant {g}` without "
+            f"{claim}{side} --on pc --kind {requeue_kind} --minutes <N>{ready} --after-grant {g}` without "
             f"`--wait`, so its grant starts the next round; if it exits 4 (a timing run that no longer fits before "
             f"08:00), add `--not-before 23:00`; if it exits 1, read its message: the slug still holds this grant, then "
             f"{release} and queue it again; it holds under another grant or is reserved between runs, then "
@@ -634,7 +636,8 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
 def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_ready: bool = False,
            pr: dict | None, newest_review: str | None, gpu_grant: str | None, handled: set[str],
            quota_ok: bool = True, interrupted: str | None = None, newest_reply: str | None = None,
-           gpu_claim: str | None = None, gpu_pending: str | None = None, gpu_problem: str | None = None) -> Decision:
+           gpu_claim: str | None = None, gpu_pending: str | None = None, gpu_problem: str | None = None,
+           gpu_kind: str | None = None) -> Decision:
     """What the dispatcher does for one worktree on the staged loop. Stage A is launched by the
     orchestrator (`launch --stage A`, under its capacity rule); this picks B, C and D. It never
     launches into a worktree with a live stage session, a hold, an unreadable STATE.md or a provider
@@ -643,7 +646,9 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
 
     GPU: `gpu_grant` is a usable grant of this worktree's claim `gpu_claim`; `gpu_pending` says why
     a claim it has is not usable yet (queued, or held while earlier builds drain); `gpu_problem` is
-    a claim a person must reschedule (its window ended before its round ran). A claim queued before
+    a claim a person must reschedule (its window ended before its round ran); `gpu_kind` is the
+    held claim's kind in the ledger, which the grant's goal follows when `holds:` names no kind
+    (`holds: gpu pc` for a timing claim still gets the timing-only rules and the `--ready` requeue). A claim queued before
     the PR lets B and C go on (its grant interrupts them, task-loop 2c); after the PR it holds the
     closing gate off."""
     if live:
@@ -668,12 +673,13 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
     nxt = state["next"]
     gpu = holds_gpu_claim(state)
     claim = gpu_claim or slug
+    kind = held_gpu_kind(state) or gpu_kind
     if gpu and gpu_problem:
         return Decision(slug, "report", text=gpu_problem)
     if nxt != "done" and (nxt != "D" or not pr):  # a claim queued before the PR: its grant goes first
         # and hands back to B or C; an A that wrote `next: D` before any PR exists goes back to B.
         early = [e for e in gpu_event(gpu_grant, gpu, nxt if nxt in ("B", "C") else "B", claim, has_pr=bool(pr),
-                                      owner=slug, kind=held_gpu_kind(state))
+                                      owner=slug, kind=kind)
                  if e[0] not in handled]
         if early:
             return _gated(Decision(slug, "launch", "D", [k for k, _ in early], early[0][1]), quota_ok)
@@ -697,7 +703,7 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
             return Decision(slug, "report", text=f"stale PR view at {viewed or 'unknown head'}, STATE.md names "
                                                  f"{state['head']}. Wait for a fresh view before closing")
     events = pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim, owner=slug,
-                       kind=held_gpu_kind(state))
+                       kind=kind)
     if not events:
         if gpu and not gpu_grant and not gpu_pending:
             return Decision(slug, "report", text="STATE.md holds for a GPU claim the ledger does not have: queue "
