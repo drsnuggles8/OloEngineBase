@@ -320,7 +320,7 @@ def _refusal(kind_minutes: int, start_at: datetime, window: dict | None, label: 
 def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, estimate: int | None = None,
               not_before_at: datetime | None = None, pid: int | None = None, pid_start: str | None = None,
               shareable: bool = False, for_slug: str | None = None, inferred_for: str | None = None,
-              after_grant: str | None = None) -> tuple[int, str]:
+              after_grant: str | None = None, ready: list[str] | None = None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). `minutes` is the max; `estimate` (<= max) is what
     the queue estimates use. A holder's re-claim sets its time left from now, keeping its start, and
     ends a `release --hold-for` reservation: the next run of a chain. `for_slug` names the worktree
@@ -331,7 +331,10 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     renews a holder (GPU_NO_CLAIM, nothing changed): a renewal keeps the holder's grant, so the
     round's own grant would come back already handled, and a replacement grant of the same slug
     would take the old round's kind and time. Nor does it rewrite a queued claim of the slug that
-    someone else queued after the round released it."""
+    someone else queued after the round released it.
+
+    `ready`: the prebuilt binaries a timing run measures (`gpu claim --ready`, checked by the CLI,
+    #2082), kept on the claim so `gpu status` and the grant's round name them."""
     if kind not in GPU_KINDS:
         raise ValueError(f"kind must be one of {GPU_KINDS}")
     if minutes <= 0:
@@ -377,7 +380,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     fields = {"kind": kind, "minutes": minutes}
     extras = {"estimate": estimate, "not_before": not_before_at.isoformat() if not_before_at else None,
               "pid": pid, "pid_start": pid_start if pid else None, "shareable": shareable or None,
-              "reserved_at": None}
+              "reserved_at": None, "ready": list(ready) if ready else None}
 
     def apply(entry: dict, elapsed: int = 0) -> None:
         entry.update(fields)
@@ -621,6 +624,8 @@ def _claim_text(entry: dict) -> str:
         parts.append(f"ends with pid {entry['pid']}")
     if entry.get("for"):
         parts.append(f"for {entry['for']}")
+    if entry.get("ready"):
+        parts.append(f"measures {' '.join(entry['ready'])}")
     return ", ".join(parts)
 
 

@@ -54,6 +54,9 @@ def engine_work(paths: list[str]) -> bool:
     """The branch touches the engine (renderer included) or its shaders."""
     return any(ENGINE_PATH.match(p.replace("\\", "/")) for p in paths)
 
+# A timing grant's first measurement starts within this many minutes of its ack (#2082).
+TIMING_START_MINUTES = 2
+
 # A provider whose meter reads at or over these is not launched into (dispatch defers it).
 QUOTA_LIMITS = {"five_hour": 90.0, "weekly": 95.0}
 
@@ -466,7 +469,8 @@ def cancelled_checks(pr: dict) -> tuple[list[str], list[str]]:
 
 
 def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None,
-              claim: str = "<claim>", has_pr: bool = True, owner: str | None = None) -> list[tuple[str, str]]:
+              claim: str = "<claim>", has_pr: bool = True, owner: str | None = None,
+              kind: str | None = None) -> list[tuple[str, str]]:
     """A granted GPU claim for a worktree whose STATE.md holds for it. `claim` is the claim's own
     slug, which `gpu release` takes (a side claim `<slug>-check --for <slug>` is not the worktree's
     slug); `owner` is the worktree's slug, which a side claim queued again keeps with `--for`.
@@ -482,10 +486,17 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     release` names the grant (`--grant`) and the requeue `--after-grant`, so none of them acts on a
     replacement grant of the same slug that took over between the round's own commands. A claim it
     cannot use is queued again the 2c way by the session itself, not handed to a person; the round's
-    other events are handled either way."""
+    other events are handled either way.
+
+    `kind` is the claim kind `holds:` names. A timing grant is for measuring only (#2082: #2059's
+    worker spent 25+ min of a 120-min grant linking the editor): the round checks its prebuilt
+    binaries with `gpu ready`, starts measuring within TIMING_START_MINUTES, and never compiles or
+    links inside it; a binary that needs a build releases the grant and queues it again with
+    `--ready` once built."""
     if not (gpu_grant and holds_gpu):
         return []
     side = f" --for {owner}" if owner and owner != claim else ""
+    ready = " --ready <the binaries its status line names>" if kind == "timing" else ""
     g = gpu_grant
     line = f"The ack exits 0 and `{claim}`'s status line reads `grant {g}`"
     release = f"`fleet.py gpu release {claim} --grant {g}`"
@@ -510,7 +521,7 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
             f"nothing, as in (c); otherwise (the claim is gone, or holds under another grant) queue the claim again. (f) {line}, with none of these, and the time the cells need: run the GPU cells STATE.md "
             f"owes, then {release} at once and write `holds: none`. Handle this round's other events in every "
             f"branch. Queuing the claim again is the round's last step, the task-loop 2c way: `fleet.py gpu claim "
-            f"{claim}{side} --on pc --kind <the kind `holds:` names> --minutes <N> --after-grant {g}` without "
+            f"{claim}{side} --on pc --kind <the kind `holds:` names> --minutes <N>{ready} --after-grant {g}` without "
             f"`--wait`, so its grant starts the next round; if it exits 4 (a timing run that no longer fits before "
             f"08:00), add `--not-before 23:00`; if it exits 1, read its message: the slug still holds this grant, then "
             f"{release} and queue it again; it holds under another grant or is reserved between runs, then "
@@ -522,6 +533,15 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
             f"at once, before the round's other work, so it holds no other build or claim off; and never left held "
             f"to the end, where a re-claim would renew it under a grant already handled and no round would come. "
             f"After any branch that ran no cell, keep `holds:` and leave the cells owed")
+    if kind == "timing":
+        text += (f". This is a timing grant, for measuring only: compile and link nothing while it holds. Before "
+                 f"branch (f) runs a cell, `fleet.py gpu ready` on the binaries the claim's status line names after "
+                 f"`measures` must exit 0, and the first measurement must start within {TIMING_START_MINUTES} minutes of the ack. "
+                 f"If it exits 1, a cell needs a binary the claim did not name, or the measurement cannot start in "
+                 f"time: run no cell, {release} at once, build and verify the binaries after the release, then queue "
+                 f"the claim again as the round's last step with `--ready` naming them. A requeue refused (exit 1) "
+                 f"because a `--ready` binary is older than a file changed after it was built is the same case: "
+                 f"build it, then queue again")
     if return_to and has_pr:
         text += (f". Push what this round committed, if anything, once; update the PR body's matrix rows for the "
                  f"cells that ran; and write STATE.md with `stage: D`, `status: done`, `holds:` as above, the new head "
@@ -572,7 +592,7 @@ def thread_round_start(runs: list[dict]) -> str | None:
 
 def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str],
               newest_reply: str | None = None, claim: str = "<claim>",
-              owner: str | None = None) -> list[tuple[str, str]]:
+              owner: str | None = None, kind: str | None = None) -> list[tuple[str, str]]:
     """The not-yet-handled events on a PR, as (key, prose). A red-CI event waits for every check to
     be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round, a CodeRabbit answer
     that leaves its thread open (`newest_open_reply`) and a conflict go at once (a push of review
@@ -600,7 +620,7 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
         out.append((ci_key(head, items), f"every check is terminal at {head} and these failed: {', '.join(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
-    out += gpu_event(gpu_grant, holds_gpu, claim=claim, owner=owner)
+    out += gpu_event(gpu_grant, holds_gpu, claim=claim, owner=owner, kind=kind)
     if pr.get("gate") and not out and not holds_gpu:
         # The happy path: green, MERGEABLE, no open thread. Someone still owes Phase 6 items 4-7
         # (re-review, matrix, bug accounting, design validation) and Phase 7, then `next: done`.
@@ -653,7 +673,7 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
     if nxt != "done" and (nxt != "D" or not pr):  # a claim queued before the PR: its grant goes first
         # and hands back to B or C; an A that wrote `next: D` before any PR exists goes back to B.
         early = [e for e in gpu_event(gpu_grant, gpu, nxt if nxt in ("B", "C") else "B", claim, has_pr=bool(pr),
-                                      owner=slug)
+                                      owner=slug, kind=held_gpu_kind(state))
                  if e[0] not in handled]
         if early:
             return _gated(Decision(slug, "launch", "D", [k for k, _ in early], early[0][1]), quota_ok)
@@ -676,7 +696,8 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
         if len(state["head"]) < 12 or not viewed.startswith(state["head"]):
             return Decision(slug, "report", text=f"stale PR view at {viewed or 'unknown head'}, STATE.md names "
                                                  f"{state['head']}. Wait for a fresh view before closing")
-    events = pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim, owner=slug)
+    events = pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim, owner=slug,
+                       kind=held_gpu_kind(state))
     if not events:
         if gpu and not gpu_grant and not gpu_pending:
             return Decision(slug, "report", text="STATE.md holds for a GPU claim the ledger does not have: queue "

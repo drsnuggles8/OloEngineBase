@@ -423,8 +423,21 @@ separately, with `--on pc`.
 claim is ledger state every worktree, the orchestrator and the `olo-fleet` status line read:
 
     python .claude/scripts/fleet.py gpu claim <slug> --on pc --kind timing|correctness --minutes MAX [--estimate N] --wait
+                                                           # timing also needs --ready <binary>...
     python .claude/scripts/fleet.py gpu release <slug>     # the moment the run ends (exit 1: you had no claim)
     python .claude/scripts/fleet.py gpu status             # who holds it, the queue, your start
+    python .claude/scripts/fleet.py gpu ready <binary>...  # exit 0: each binary is current with its worktree
+
+- **A timing grant is for measuring, never for building.** Build and verify every binary the run
+  measures before you claim, and name them: `gpu claim --kind timing --ready <binary>...` refuses
+  (exit 1) without `--ready`, and refuses a binary that is missing, outside a git worktree, or older
+  than a file its worktree changed after it was built (a commit made after the build, or an
+  uncommitted edit; `docs/`, `.claude/`, `.github/`, `.agents/` and `*.md` do not count, so build
+  then commit passes). Start measuring within 2 minutes of the grant (of its ack in a stage D
+  round) and compile or link nothing while it holds. If a binary turns out to need a build, release
+  at once, build and verify after the release, and queue the claim again with `--ready`. On
+  2026-12-17 #2059's worker spent 25+ minutes of a 120-minute timing grant linking the editor, at
+  night, while every other worktree's build waited on it.
 
 - **On the PC, timing and benchmark runs go only between 23:00 and 08:00 local time, start to
   finish** (server runs: above). A
@@ -436,7 +449,7 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
 - **Correctness runs may claim at any time.** Exit 0 means the box is yours. Exit 3 means you're
   queued: run `gpu status` later. You become the holder when the claim ahead of you releases. At
   night a timing claim goes ahead of queued correctness claims.
-- **In a stage session, queue the claim without `--wait`** (with `--not-before` for a timing run),
+- **In a stage session, queue the claim without `--wait`** (with `--not-before` and `--ready` for a timing run),
   write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
   a stage D session with the grant as its event; that session runs the cells and releases. Before
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
@@ -559,8 +572,10 @@ If the `Stop` hook reformats anything, re-stage and commit again.
 
 ```bash
 git push -u origin feature/<slug>
-gh pr create --title "<type>(<scope>): <summary>" --body-file <file>
+gh pr create --draft --title "<type>(<scope>): <summary>" --body-file <file>
 ```
+
+The PR opens as a draft (`--draft`), stage C's included.
 
 The body states what changed and why, the verification (named evidence: test names, screenshot
 paths), and `Closes #N` only when the PR completes the issue. For one item of an umbrella tracker,

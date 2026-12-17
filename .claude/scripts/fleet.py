@@ -20,9 +20,12 @@ Subcommands:
                                      orchestrator's saving call reads new job logs or the history
   gpu claim <slug> --on pc|server --kind timing|correctness --minutes MAX [--estimate N] [--pid P]
             [--not-before HH:MM] [--shareable] [--for WORKTREE_SLUG] [--wait [--poll S]]
+            [--ready BINARY...]
                                      --on pc: take the owner's PC (the GPU box), or join its
                                      queue. Exit 0 granted, 3 queued, 4 refused (a timing claim
-                                     outside 23:00-08:00). --on server: a run on the olo-ci
+                                     outside 23:00-08:00), 1 refused (a timing claim without
+                                     --ready binaries current with their worktree, see `gpu
+                                     ready`). --on server: a run on the olo-ci
                                      runners; records nothing, prints the server's rules, exit 0.
                                      --for: a side claim's worktree (inferred for <my-slug>-x).
                                      --wait: block until it holds the box and, for timing, no
@@ -34,6 +37,9 @@ Subcommands:
                                      claim: nothing was released. --hold-for keeps the box
                                      reserved, idle, for the next run of a chain (max 30)
   gpu extend <slug> --minutes N      the holder keeps the box N more minutes from now
+  gpu ready BINARY...                exit 0 when each binary is a file in a git worktree that no
+                                     file (commit or uncommitted edit; docs do not count)
+                                     changed after it was built; else exit 1 naming the files
   gpu ack <slug> [--grant G]         acknowledge a promotion, optionally for this grant alone
   gpu window --open-until HH:MM --reason TEXT | --close
                                      the owner's one-night override of the timing window
@@ -2336,8 +2342,63 @@ def holder_slugs(gpu: dict) -> list[tuple[str, str]]:
     return [(h["slug"], grant_of(h)) for h in holders(gpu)]
 
 
+# Paths a build never reads: changing one after the build leaves its binary current (#2082).
+NOT_BUILD_INPUT = re.compile(r"(^|/)(docs|\.claude|\.github|\.agents)/|\.md$", re.IGNORECASE)
+READY_RULE = ("a timing claim names the prebuilt binaries it will measure (`--ready <path>...`), built and "
+              "verified before the claim: the grant is for measuring, started within 2 minutes, never for "
+              "building (task-loop 2c)")
+
+
+def binary_problem(binary: str, cwd: str | None = None) -> str | None:
+    """Why `binary` is not ready for a timing run, or None (#2082). It must be a file inside a git
+    worktree, and nothing that worktree tracks may have changed after it was built: no file that a
+    commit newer than the binary (by commit time) changed, and no uncommitted edit, may be newer than
+    the binary or deleted. So a binary newer than HEAD's commit time is ready unless an uncommitted
+    edit came after it, and the usual build -> commit order passes too: committing changes no file,
+    and a rebuild that has nothing to do would never make the binary newer than the commit. Docs and
+    agent configuration (NOT_BUILD_INPUT) are no build's input and do not count."""
+    path = Path(cwd or ".", binary).resolve()
+    if not path.is_file():
+        return f"{path}: no such file"
+    built = path.stat().st_mtime
+    top = ws.run(["git", "-C", str(path.parent), "rev-parse", "--show-toplevel"], check=False).stdout.strip()
+    if not top:
+        return f"{path} is not inside a git worktree, so it cannot be checked against HEAD"
+    changed: set[str] = set()
+    log = ws.run(["git", "-C", top, "-c", "core.quotePath=false", "log", "--first-parent", "-m", "--name-only",
+                  "--format=%x01%ct", "-n", "200", "HEAD"], check=False).stdout
+    after = False
+    for line in log.splitlines():
+        if line.startswith("\x01"):
+            after = int(line[1:] or 0) > built
+        elif line and after:
+            changed.add(line)
+    status = ws.run(["git", "-C", top, "status", "--porcelain=v1", "-z", "--untracked-files=no"], check=False).stdout
+    entries = iter(status.split("\0"))
+    for entry in entries:
+        if len(entry) > 3:
+            changed.add(entry[3:])
+            if "R" in entry[:2] or "C" in entry[:2]:
+                next(entries, None)  # the rename's source path
+    newer = []
+    for rel in sorted(changed):
+        if NOT_BUILD_INPUT.search(rel):
+            continue
+        file = Path(top, rel)
+        if not file.exists():
+            newer.append(f"{rel} (deleted)")
+        elif file.stat().st_mtime > built:
+            newer.append(rel)
+    if newer:
+        shown = ", ".join(newer[:5]) + (f" and {len(newer) - 5} more" if len(newer) > 5 else "")
+        return (f"{path} is older than files changed after it was built ({shown}): rebuild it before claiming, "
+                "never inside a grant")
+    return None
+
+
 def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str] | None = None) -> dict:
-    """`gpu claim`'s optional flags -> gpu_claim keywords. Raises ValueError on a bad one. A claim
+    """`gpu claim`'s optional flags -> gpu_claim keywords. Raises ValueError on a bad one, and on a
+    timing claim without `--ready` binaries that pass `binary_problem` (#2082). A claim
     named `<this worktree's slug>-<suffix>` (a side check) is for this worktree unless --for names
     another (#1920 item 5): its builds, status line and session are this worktree's. `worktrees`
     (the fleet's slugs; None = unknown) stops the inference for a claim that is itself a worktree's
@@ -2345,6 +2406,13 @@ def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str
     kw: dict = {"estimate": args.estimate, "shareable": args.shareable}
     if args.estimate is not None and args.estimate > args.minutes:
         raise ValueError("--estimate must not exceed --minutes/--max")
+    if args.kind == "timing" and not args.ready:
+        raise ValueError(READY_RULE)
+    if args.ready:
+        problems = [p for p in (binary_problem(b) for b in args.ready) if p]
+        if problems:
+            raise ValueError("; ".join(problems))
+        kw["ready"] = [str(Path(b).resolve()) for b in args.ready]
     if args.not_before:
         kw["not_before_at"] = next_clock_time(args.not_before, now)
     if args.pid is not None:
@@ -2539,6 +2607,11 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     if args.gpu_cmd == "claim" and args.on == "server":
         print(server_run_message(args.kind))
         return 0
+    if args.gpu_cmd == "ready":  # reads no ledger: the check a timing claim runs on --ready (#2082)
+        problems = [p for p in (binary_problem(b) for b in args.binaries) if p]
+        for line in problems or [f"ready: {Path(b).resolve()}" for b in args.binaries]:
+            print(line, file=sys.stderr if problems else sys.stdout)
+        return 1 if problems else 0
     if args.gpu_cmd == "claim":
         try:
             worktrees = {slug_of({"branch": t.branch, "path": t.path}) for t in ws.list_worktrees(base)}
@@ -3827,6 +3900,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--minutes", "--max", dest="minutes", type=int, required=True,
                    help="the most the run may take: gpu-overdue and the 08:00 rule use it")
     g.add_argument("--estimate", type=int, help="what the run is expected to take: the queue estimates use it")
+    g.add_argument("--ready", nargs="+", metavar="BINARY",
+                   help="required for --kind timing: the prebuilt binaries the run measures. Each must be a file in a git "
+                        "worktree that no file changed after (commits and uncommitted edits; docs do not count): build "
+                        "and verify before claiming, never inside a grant")
     g.add_argument("--not-before", metavar="HH:MM", help="queue now, eligible from the next HH:MM")
     g.add_argument("--pid", type=int, help="the claim ends by itself when this process exits")
     g.add_argument("--shareable", action="store_true",
@@ -3841,6 +3918,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--after-grant", metavar="GRANT",
                    help="a requeue by the round that held GRANT (`grant <GRANT>` in `gpu status`): never renews a holder "
                         "of this slug; exit 1 and nothing changed if it holds the box")
+    g = gsub.add_parser("ready", help="check prebuilt binaries the way `claim --kind timing --ready` does; exit 1 names "
+                                      "each one that is missing or older than a file changed after it was built")
+    g.add_argument("binaries", nargs="+", metavar="BINARY")
     g = gsub.add_parser("release")
     g.add_argument("slug")
     g.add_argument("--grant", metavar="GRANT", help="only the holder under GRANT; a replacement grant is left untouched (exit 1)")

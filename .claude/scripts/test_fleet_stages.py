@@ -173,6 +173,22 @@ class GoalTest(unittest.TestCase):
         self.assertIn("**Review the fix diff before the push.**", loop)
         self.assertIn("--fix-review", loop)
 
+    def test_c_opens_the_pr_as_a_draft(self):
+        # Owed from 2026-12-16 (#2082): stage C's goal and the Phase 4 snippet it follows open a draft.
+        self.assertIn("the PR opened as a draft (`gh pr create --draft`) with its full body", self.goals["C"])
+        loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
+        self.assertIn("gh pr create --draft --title", loop)
+        self.assertNotIn("gh pr create --title", loop)
+
+    def test_the_timing_rule_is_in_the_goals_and_the_loop(self):
+        # #2082: build and verify before a timing claim, measure within 2 minutes, never build in a grant.
+        self.assertIn("`fleet.py gpu claim --kind timing --ready <binaries>` (task-loop 2c)", self.goals["A"])
+        self.assertIn("a timing grant used only to measure: started within 2 minutes of its ack with the claim's "
+                      "`--ready` binaries, nothing compiled or linked while it holds", self.goals["D"])
+        loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
+        self.assertIn("**A timing grant is for measuring, never for building.**", loop)
+        self.assertIn(f"Start measuring within {st.TIMING_START_MINUTES} minutes of the grant", loop)
+
     def test_a_gpu_round_that_returns_to_b_or_c_is_not_contradicted_by_the_d_goal(self):
         # The event says `next: B` (and, before the PR, not to push); the D goal's own exit
         # condition must leave room for both, or the session follows the goal and skips B.
@@ -610,6 +626,27 @@ class DispatchTest(unittest.TestCase):
         later = decide({**self.c_done, "holds": "gpu pc timing"}, pr=pr(), gpu_grant="2026-12-15T23:00:00+01:00",
                        handled={f"gpu:{grant}"})
         self.assertEqual(later.action, "launch")  # a second grant at the same head
+
+    def test_a_timing_grant_is_for_measuring_only(self):
+        # #2082: #2059's worker spent 25+ min of its 120-min timing grant linking the editor.
+        grant = "2026-12-14T23:05:00+01:00"
+        rel = f"`fleet.py gpu release x --grant {grant}`"
+        timing = decide({**self.c_done, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=grant).text
+        self.assertIn("This is a timing grant, for measuring only: compile and link nothing while it holds", timing)
+        self.assertIn("`fleet.py gpu ready` on the binaries the claim's status line names after `measures` must exit 0", timing)
+        self.assertIn(f"the first measurement must start within {st.TIMING_START_MINUTES} minutes of the ack", timing)
+        self.assertIn(f"run no cell, {rel} at once, build and verify the binaries after the release, then queue the "
+                      "claim again as the round's last step with `--ready` naming them", timing)
+        # Every requeue names the binaries.
+        self.assertIn(f"--minutes <N> --ready <the binaries its status line names> --after-grant {grant}`", timing)
+        self.assertEqual(timing.count("fleet.py gpu claim"), timing.count("--ready <the binaries"))
+        # A grant before the PR carries the same rule.
+        early = decide({"stage": "A", "status": "done", "next": "B", "head": "a" * 40, "holds": "gpu pc timing"},
+                       pr=None, gpu_grant=grant).text
+        self.assertLess(early.index("This is a timing grant, for measuring only"), early.index("No PR exists yet"))
+        correctness = decide({**self.c_done, "holds": "gpu pc correctness"}, pr=pr(), gpu_grant=grant).text
+        self.assertNotIn("timing grant", correctness)
+        self.assertNotIn("--ready", correctness)
 
     def test_the_grant_names_the_claim_that_gpu_release_takes(self):
         grant = "2026-12-14T23:05:00+01:00"

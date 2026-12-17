@@ -257,7 +257,7 @@ class ShareableTest(unittest.TestCase):
 
 class GpuCliTest(unittest.TestCase):
     def run_gpu(self, fdir: Path, **kw) -> tuple[int, str, str]:
-        args = mock.Mock(**kw)
+        args = mock.Mock(**{"ready": None, **kw})
         out, err = io.StringIO(), io.StringIO()
         with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "current_slug", lambda: None),
               mock.patch("sys.stdout", out), mock.patch("sys.stderr", err)):
@@ -834,7 +834,7 @@ class SideClaimTest(unittest.TestCase):
 
     def test_a_sibling_worktrees_claim_is_not_inferred_and_for_must_name_a_worktree(self):
         args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None,
-                         slug="groom-short-coat-ambient-depth-1815")
+                         slug="groom-short-coat-ambient-depth-1815", kind="correctness", ready=None)
         trees = {"groom", "groom-short-coat-ambient-depth-1815"}
         kw = fleet.claim_options(args, at(12), me="groom", worktrees=trees)
         self.assertNotIn("for_slug", kw)
@@ -853,7 +853,8 @@ class SideClaimTest(unittest.TestCase):
         self.assertIn("pso holds the GPU", message)
 
     def test_for_is_inferred_from_the_worktree_and_dropped_when_redundant(self):
-        args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None, slug="groom-check")
+        args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None, slug="groom-check",
+                         kind="correctness", ready=None)
         self.assertEqual(fleet.claim_options(args, at(12), me="groom")["inferred_for"], "groom")
         self.assertNotIn("inferred_for", fleet.claim_options(args, at(12), me="render"))
         args.slug = "groom"
@@ -1065,7 +1066,7 @@ class ClaimWaitTest(unittest.TestCase):
             self.setup_ledger(fdir)
             out = self.Seen("waiting: render is queued")
             thread = self.release_once_seen(fdir, "pso", out)
-            args = mock.Mock(gpu_cmd="claim", slug="render", kind="correctness", minutes=30, estimate=None, not_before=None,
+            args = mock.Mock(gpu_cmd="claim", slug="render", kind="correctness", minutes=30, estimate=None, not_before=None, ready=None,
                              pid=None, shareable=False, for_slug=None, wait=True, poll=0.05, after_grant=None)
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "current_slug", lambda: None),
                   mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO())):
@@ -1208,3 +1209,103 @@ class OutsideACheckoutTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TimingReadyTest(unittest.TestCase):
+    """#2082: #2059's worker got a 120-min timing grant and spent 25+ min of it linking the editor. A
+    timing claim names its prebuilt binaries, and each must be current with its worktree."""
+
+    def git(self, root: Path, *args: str) -> None:
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
+                       capture_output=True)
+
+    def worktree(self, tmp: str) -> tuple[Path, Path, float]:
+        """A repo with src.cpp and docs/n.md committed, and build/app.exe built 100 s ago, after both."""
+        root = Path(tmp, "wt")
+        (root / "docs").mkdir(parents=True)
+        (root / "build").mkdir()
+        self.git(root, "init", "-q")
+        now = time.time()
+        for rel in ("src.cpp", "docs/n.md", "other.cpp"):
+            (root / rel).write_text("x", encoding="utf-8")
+            os.utime(root / rel, (now - 200, now - 200))
+        self.git(root, "add", ".")
+        self.git(root, "commit", "-q", "-m", "c1")
+        binary = root / "build" / "app.exe"
+        binary.write_bytes(b"MZ")
+        os.utime(binary, (now - 100, now - 100))
+        return root, binary, now
+
+    def test_build_then_commit_is_ready_and_a_later_edit_is_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, now = self.worktree(tmp)
+            # c1 was committed after the build (commit time now), but changed nothing since: ready.
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            # A doc edited after the build, committed or not, is no build input.
+            (root / "docs/n.md").write_text("y", encoding="utf-8")
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            self.git(root, "commit", "-q", "-am", "doc")
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            # An uncommitted source edit after the build makes it stale.
+            (root / "src.cpp").write_text("y", encoding="utf-8")
+            problem = fleet.binary_problem(str(binary))
+            self.assertIn("older than files changed after it was built (src.cpp)", problem)
+            self.assertIn("rebuild it before claiming, never inside a grant", problem)
+            # Committed, it is still stale; rebuilt, it is ready again.
+            self.git(root, "commit", "-q", "-am", "src")
+            self.assertIn("(src.cpp)", fleet.binary_problem(str(binary)))
+            os.utime(binary, None)
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+
+    def test_a_file_deleted_after_the_build_makes_it_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, _ = self.worktree(tmp)
+            self.git(root, "rm", "-q", "other.cpp")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+            self.git(root, "commit", "-q", "-m", "rm")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+
+    def test_a_missing_binary_or_one_outside_a_worktree_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIn("no such file", fleet.binary_problem(str(Path(tmp, "nope.exe"))))
+            loose = Path(tmp, "loose.exe")
+            loose.write_bytes(b"MZ")
+            self.assertIn("is not inside a git worktree", fleet.binary_problem(str(loose)))
+
+    def claim_args(self, kind: str, ready):
+        return mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=60, for_slug=None,
+                         slug="perf", kind=kind, ready=ready)
+
+    def test_a_timing_claim_needs_ready_binaries_and_keeps_them(self):
+        with self.assertRaisesRegex(ValueError, r"names the prebuilt binaries it will measure \(`--ready <path>...`\)"):
+            fleet.claim_options(self.claim_args("timing", None), at(23))
+        self.assertNotIn("ready", fleet.claim_options(self.claim_args("correctness", None), at(12)))
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, _ = self.worktree(tmp)
+            (root / "src.cpp").write_text("y", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"\(src\.cpp\)"):
+                fleet.claim_options(self.claim_args("timing", [str(binary)]), at(23))
+            os.utime(binary, None)
+            kw = fleet.claim_options(self.claim_args("timing", [str(binary)]), at(23))
+            self.assertEqual(kw["ready"], [str(binary.resolve())])
+        gpu = fleet.empty_gpu()
+        code, _ = fleet.gpu_claim(gpu, "perf", "timing", 60, at(23), ready=["C:/b/OloEditor.exe"])
+        self.assertEqual(code, fleet.GPU_GRANTED)
+        self.assertIn("measures C:/b/OloEditor.exe", "\n".join(fleet.gpu_lines(gpu, at(23, 5))))
+        # A renewal without --ready (only the CLI requires it) drops the stale list rather than keep it.
+        fleet.gpu_claim(gpu, "perf", "timing", 60, at(23, 10))
+        self.assertNotIn("ready", gpu["holder"])
+
+    def test_the_cli_refuses_a_timing_claim_without_ready_and_queues_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = mock.Mock(gpu_cmd="claim", on="pc", slug="perf", kind="timing", minutes=60, estimate=None,
+                             not_before=None, pid=None, shareable=False, for_slug=None, wait=False, after_grant=None,
+                             ready=None)
+            err = io.StringIO()
+            with (mock.patch.object(fleet, "fleet_dir", lambda base: Path(tmp)),
+                  mock.patch.object(fleet, "current_slug", lambda: None),
+                  mock.patch.object(fleet.ws, "list_worktrees", lambda base: []),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err)):
+                self.assertEqual(fleet.cmd_gpu(args, "C:/repos/Base", "o/r"), 1)
+            self.assertIn("refused: a timing claim names the prebuilt binaries", err.getvalue())
+            self.assertFalse((Path(tmp) / "ledger.json").exists())
