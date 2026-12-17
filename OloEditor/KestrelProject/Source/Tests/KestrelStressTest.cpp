@@ -25,6 +25,28 @@ namespace Kestrel::Tests
     using namespace OloEngine;
 
 #ifdef _WIN32
+    TEST(KestrelStress, EachViewExcludesItsOwnLoadAndWarmupIntervals)
+    {
+        BenchmarkPass start;
+        BenchmarkPass busiest;
+        for (auto* view : { &start, &busiest })
+        {
+            // The first callback follows scene loading. Warm-up draws follow it.
+            ASSERT_FALSE(view->Advance(9000.0f));
+            for (u32 i = 0; i < BenchmarkPass::Warmup; ++i)
+                ASSERT_FALSE(view->Advance(1000.0f));
+            for (u32 i = 1; i <= Stress::PassFrames; ++i)
+                ASSERT_EQ(view->Advance(static_cast<f32>(i + (view == &start ? 0u : 300u))), i == Stress::PassFrames);
+        }
+        EXPECT_FLOAT_EQ(start.Samples.front(), 1.0f);
+        EXPECT_FLOAT_EQ(start.Samples.back(), 300.0f);
+        EXPECT_FLOAT_EQ(busiest.Samples.front(), 301.0f);
+        EXPECT_FLOAT_EQ(busiest.Samples.back(), 600.0f);
+        BenchmarkPass invalid;
+        invalid.Steps = BenchmarkPass::Warmup + 1;
+        EXPECT_THROW((void)invalid.Advance(std::numeric_limits<f32>::quiet_NaN()), std::runtime_error);
+    }
+
     TEST(KestrelStress, TourUsesNative1080pAndRestoresLauncherSize)
     {
         ASSERT_TRUE(glfwInit());

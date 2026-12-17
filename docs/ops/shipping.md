@@ -311,14 +311,16 @@ Choose **Feedback (F8)** in the launcher or press **F8** in the sandbox. The
 [playtest feedback guide](../guides/playtest-feedback.md) covers attachment review, local queueing
 and synthetic verification with the private HTTPS fixture.
 
-**Benchmark** checks Vulkan capabilities and opens KestrelStress. Run
+**Benchmark** checks Vulkan capabilities, measures the sandbox start view in
+KestrelStart, then runs the busiest-view tour in KestrelStress. Run
 `scripts/steam/Build-KestrelBenchmark.ps1 -OutputRoot <fresh-folder>` on the build PC.
 The ZIP beside the staged KESTREL directory contains a README and one command,
 `.\RunBenchmark.cmd`. Extract it to a writable folder first. The command uses
-OpenGL for the optional Windows comparison, runs one bounded tour, prints the
+OpenGL for the optional Windows comparison, runs both views, prints the
 report path and exits. Both entry points use a borderless 1920×1080 window for
-the tour and reject a framebuffer size change. The menu restores the launcher
-window afterward.
+both views and reject a framebuffer size change. The menu restores the launcher
+window afterward and shows the absolute report path. Choose **Open folder**
+to select the report in Explorer. The path also appears in OloEngine.log.
 No upload is involved.
 Give the ZIP as `-Archive` to `scripts/steam/Test-KestrelBenchmark.ps1` with
 `-EvidenceDirectory <fresh-folder>` and `-Backend OpenGL` to check the actual command
@@ -330,12 +332,14 @@ olo-ci server follows the server's rules in the same section instead.
 
 On normal exit, the launcher writes one session report under
 `%LOCALAPPDATA%/KESTREL/PlaytestReports`. A completed benchmark writes its own
-schema 2 report with the device probe, fixture and activity counts.
+schema 3 report with the device probe and separate `startView` and `busiestView`
+sections. Each has 12 warm-up frames, 300 measured frames, its own frame-time
+percentiles and a separate VRAM peak. Only the busiest view runs the stress fixture.
 The scripted benchmark writes just that file. Frame times are wall-clock render-frame intervals.
 The report records the last observed framebuffer resolution and preset, the
 renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
 `peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
-The benchmark uses a dedicated VRAM measurement window. Unavailable readings are
+Unavailable readings are
 JSON `null`. `contentFingerprint` is the running world's content fingerprint and
 `simulationSpeed` the clock's speed. For the tour, `population` is the minimum
 active census over 300 frames after 12 warm-up frames. Session reports keep

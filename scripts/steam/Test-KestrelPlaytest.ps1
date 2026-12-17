@@ -66,7 +66,7 @@ if ($SoftwareOpenGLDirectory) {
 
 $required = @(
     'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
-    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Assets/Credits/Credits.yaml',
+    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Scenes/Scenes/KestrelStress.olo', 'Assets/Credits/Credits.yaml',
     'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
     'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
     'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt', 'assets/shaders/Basic3D.glsl'
@@ -127,7 +127,7 @@ if ($Backend -eq 'Headless') {
     } else {
         $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
     }
-    $marker = '[Playtest] Wrote benchmark-'
+    $marker = '[Playtest] Start view complete, opening KestrelStress'
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.
     $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-smoke --playtest-credits"
@@ -212,36 +212,51 @@ if ($Backend -ne 'Headless') {
         $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
         if ($files.Count -ne 1) { throw "Expected one $mode report." }
         $report = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
+        if (-not $logText.Contains("[Playtest] Wrote $($files[0].FullName)")) {
+            throw "Missing absolute path for the $mode report."
+        }
         $fields = @(
-            'schemaVersion', 'mode', 'benchmarkScene', 'elapsedSeconds', 'buildId', 'commit',
-            'contentFingerprint', 'gpu', 'driver', 'backend', 'preset', 'renderingPath', 'resolution',
-            'frameCount', 'frameTimeMs', 'peakTrackedVramBytes', 'peakProcessLifetimeRamBytes', 'population',
-            'simulationSpeed'
+            'schemaVersion', 'mode', 'buildId', 'commit', 'contentFingerprint', 'gpu', 'driver',
+            'backend', 'preset', 'renderingPath', 'resolution', 'peakProcessLifetimeRamBytes'
         )
+        $measurements = @('benchmarkScene', 'elapsedSeconds', 'frameCount', 'frameTimeMs',
+                          'peakTrackedVramBytes', 'population', 'simulationSpeed')
         $schema = 1
+        $views = @($report)
         if ($Benchmark) {
-            $fields += @('capability', 'work')
-            $schema = 2
-            if ($report.benchmarkScene -cne 'KestrelStress' -or $report.frameCount -ne 300 -or
+            $fields += @('capability', 'startView', 'busiestView')
+            $schema = 3
+            $busy = $report.busiestView
+            $views = @($report.startView, $busy)
+            if ($report.startView.benchmarkScene -cne 'KestrelStart' -or $busy.benchmarkScene -cne 'KestrelStress' -or
                 $report.resolution.width -ne 1920 -or $report.resolution.height -ne 1080 -or
-                $report.population -lt 20000 -or $report.work.submittedToCrowd -lt 20000 -or
-                $report.work.camera -ne 'tour' -or $report.work.seed -ne 42 -or $report.work.arm -ne 'Full' -or
-                $report.simulationSpeed -ne 1 -or $report.work.simulationCpuMs -le 0 -or
+                $busy.population -lt 20000 -or $busy.work.submittedToCrowd -lt 20000 -or
+                $busy.work.camera -ne 'tour' -or $busy.work.seed -ne 42 -or $busy.work.arm -ne 'Full' -or
+                $busy.simulationSpeed -ne 1 -or $busy.work.simulationCpuMs -le 0 -or
                 $report.capability -notmatch 'Vulkan capability report|ADR 0010') {
-                throw 'Missing KestrelStress workload or device report.'
+                throw 'Missing start view, KestrelStress workload or device report.'
             }
+            if ((Compare-Object $measurements @($report.startView.PSObject.Properties.Name)) -or
+                (Compare-Object ($measurements + 'work') @($busy.PSObject.Properties.Name))) {
+                throw 'Unexpected benchmark view fields.'
+            }
+        } else {
+            $fields += $measurements
         }
         if (Compare-Object $fields @($report.PSObject.Properties.Name)) {
             throw "Unexpected fields in the $mode report."
         }
         if ($report.schemaVersion -ne $schema -or $report.mode -ne $mode -or $report.buildId -ne $buildId -or
             $report.commit -ne $commit -or $report.contentFingerprint -cne $fingerprint -or
-            $report.backend -ne $Backend -or $report.frameCount -lt 1 -or
-            $report.resolution.width -lt 1 -or $report.resolution.height -lt 1 -or
-            $report.frameTimeMs.p50 -le 0 -or $report.frameTimeMs.p95 -lt $report.frameTimeMs.p50 -or
-            $report.frameTimeMs.p99 -lt $report.frameTimeMs.p95 -or
-            $report.elapsedSeconds -le 0) {
-            throw "The $mode report did not match the launched build and frame samples."
+            $report.backend -ne $Backend -or $report.resolution.width -lt 1 -or $report.resolution.height -lt 1) {
+            throw "The $mode report did not match the launched build."
+        }
+        foreach ($view in $views) {
+            if ($view.frameCount -lt 1 -or ($Benchmark -and $view.frameCount -ne 300) -or
+                $view.frameTimeMs.p50 -le 0 -or $view.frameTimeMs.p95 -lt $view.frameTimeMs.p50 -or
+                $view.frameTimeMs.p99 -lt $view.frameTimeMs.p95 -or $view.elapsedSeconds -le 0) {
+                throw "Invalid frame samples in the $mode report for $($view.benchmarkScene)."
+            }
         }
         if ($SoftwareOpenGLDirectory -and $report.gpu -notmatch '^llvmpipe\b') {
             throw "The $mode report did not identify Mesa's llvmpipe software renderer."
