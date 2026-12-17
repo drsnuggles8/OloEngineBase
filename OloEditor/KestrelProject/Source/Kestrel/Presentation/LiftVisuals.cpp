@@ -44,6 +44,7 @@ namespace Kestrel::LiftVisuals
         constexpr f32 kDeckHalfLength = 1.40f;
         constexpr f32 kChairForward = -0.42f;
         constexpr f32 kSeatDrop = 2.40f;
+        constexpr f64 kDeckGap = 0.08;
 
         // Registry handles and the #1930 attachment table in Assets/Models/Lifts.
         struct Parts
@@ -244,7 +245,7 @@ namespace Kestrel::LiftVisuals
             }
             // Keep the nominal 8 cm gap at the wheel where possible.
             // A 0.28 m seat offset can drop at most 2.8 cm at 0.1 rad.
-            return static_cast<f32>(std::min(support.Height - 2.48, lowest - support.Ground - kSeatDrop - 0.03));
+            return static_cast<f32>(std::min(support.Height - kDeckGap, lowest - support.Ground - 0.03) - kSeatDrop);
         }
 
         // A compact drive frame, boarding deck and spoked wheel. Even at an
@@ -264,7 +265,7 @@ namespace Kestrel::LiftVisuals
             box({ 0, height * 0.5f, 0 }, { 0.46f, height, 0.46f }, kTimber);
             if (line.Machine.Aerial)
             {
-                const f32 deck = DeckHeight(line, support, end != 0);
+                const f32 deck = end == 0 ? DeckHeight(line, support, false) : line.UnloadDeck;
                 box({ radius, deck - 0.1f, 0 }, { 1.8f, 0.2f, 2 * kDeckHalfLength }, kTimber);
                 for (f32 z : { -0.85f, 0.85f })
                     box({ radius, (deck - 0.5f) * 0.5f, z }, { 0.22f, deck + 0.5f, 0.22f }, kSteel);
@@ -552,18 +553,21 @@ namespace Kestrel::LiftVisuals
                     contact->Valid = true;
                     const auto rolled = glm::rotate(grip, contact->Roll, glm::vec3(0, 0, 1));
                     const auto seated = glm::translate(rolled, glm::vec3(across, -kSeatDrop, forward + static_cast<f32>(exit)));
-                    const f32 weight = static_cast<f32>(1.0 - progress);
                     // A FIFO hold can carry the rider past the edge before
                     // the nominal glide starts. Height follows distance.
                     descent = static_cast<f32>(std::clamp((exit - edge) / (length - edge), 0.0, 1.0));
-                    seatHeight = seated[3].y;
+                    const f32 weight = 1.0f - std::max(static_cast<f32>(progress), descent);
+                    // Settle onto the platform over the first half metre,
+                    // including when the approach lowered it below the seat.
+                    const f32 deckTop = pose.Transform[3].y + line.UnloadDeck;
+                    seatHeight = glm::mix(seated[3].y, deckTop, glm::smoothstep(0.0f, 0.5f, static_cast<f32>(exit)));
                     pose.Transform[3] = glm::mix(pose.Transform[3], seated[3], weight);
                     pose.Transform = glm::rotate(pose.Transform, weight * contact->Roll, glm::vec3(0, 0, 1));
                 }
                 if (line.Machine.Aerial)
                 {
                     auto& root = pose.Transform[3];
-                    const auto snow = ground ? ground({ root.x, root.z }) : std::nullopt;
+                    const auto snow = descent > 0.0f && ground ? ground({ root.x, root.z }) : std::nullopt;
                     const f32 landing = snow.value_or(static_cast<f32>(line.Layout.Supports.Last().Ground));
                     root.y = std::max(landing, glm::mix(seatHeight, landing, descent));
                 }
@@ -799,6 +803,8 @@ namespace Kestrel::LiftVisuals
                     line.Lift = lift ? lift->Id : 0;
                     if (!BuildPath(scene, line, *geometry))
                         continue;
+                    if (machine->Aerial)
+                        line.UnloadDeck = DeckHeight(line, line.Layout.Supports.Last(), true);
                     if (lift)
                     {
                         // Keep nominal pitch and speed unless sag would consume
@@ -828,17 +834,20 @@ namespace Kestrel::LiftVisuals
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 if (lift)
                 {
-                    // Share one terrain overlay across both seats and all
-                    // dispatches. Fall back to the strand profile off parcel.
+                    // Surface riders share one terrain overlay. A chair
+                    // needs a point query only after clearing the platform.
                     for (auto& contact : line.Contacts)
                         contact.Valid = false;
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
                     { Board(world, line, *lift, now, lifts->LoadingDisruption, scene.GetWindSettings(), ground); };
-                    if ((lift->QueueLength() == 0 && lift->OnLine() == 0) ||
-                        !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
-                                                         [&](const auto& query, const auto&, const auto&)
-                                                         { board(query); })
-                             .Accepted)
+                    if (line.Machine.Aerial)
+                        board([&](glm::vec2 point)
+                              { return Construction::ReadGroundHeight(scene, *site, point); });
+                    else if ((lift->QueueLength() == 0 && lift->OnLine() == 0) ||
+                             !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
+                                                              [&](const auto& query, const auto&, const auto&)
+                                                              { board(query); })
+                                  .Accepted)
                         board({});
                     line.Contacts.RemoveAll([](const auto& contact)
                                             { return !contact.Valid; });

@@ -44,6 +44,7 @@ namespace Kestrel::LiftVisuals
         u32 Queue = 0;
         u32 Occupied = 0;
         f32 Gauge = 0.0f;
+        f32 UnloadDeck = 0.0f; // metres above the upper support's ground
         f32 SwingLimit = 0.0f;
         bool Tow = false;
         f64 Travel = 0.0;

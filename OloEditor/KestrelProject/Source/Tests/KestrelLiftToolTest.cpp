@@ -596,7 +596,8 @@ namespace Kestrel::Tests
         const auto last = frame.Riders.at(11).Transform;
         ASSERT_LT(frame.Riders.at(11).Grip, 0);
         EXPECT_LT(glm::distance(last[3], tied), 1e-4f);
-        ASSERT_GT(first[0].y, 0.05f);
+        EXPECT_NEAR(first[0].y, 0.0f, 1e-5f);
+        ASSERT_GT(frame.Riders.at(9).Transform[0].y, 0.05f);
         EXPECT_NEAR(first[3].y, 0.0f, 1e-4f) << "the long FIFO hold has carried this pair beyond the ramp";
         wind.Direction = { -1, 0, 0 };
         sample(64);
@@ -694,7 +695,7 @@ namespace Kestrel::Tests
             {
                 const auto root = frame.Riders.at(id).Transform[3];
                 EXPECT_NEAR(root.z, 51.0 - 0.42 + elapsed - 23.0, 1e-4);
-                EXPECT_GE(root.y, deckTop - 1e-4);
+                EXPECT_NEAR(root.y, deckTop, 1e-4);
             }
         }
         sample(26);
@@ -730,26 +731,39 @@ namespace Kestrel::Tests
         { LiftVisuals::Present(scene, frame, start + elapsed, false); };
         sample(0);
         const auto& line = frame.Lines.at(built.Record);
-        const auto& parts = scene.TryGetEntityWithUUID(UUID(line.Signals))->GetComponent<InstancedMeshComponent>().Instances;
-        u32 decks = 0;
-        for (const auto& part : parts)
+        auto station = scene.TryGetEntityWithUUID(UUID(line.Signals));
+        ASSERT_TRUE(station);
+        std::array<glm::vec3, 2> decks{};
+        sizet count = 0;
+        for (const auto& part : station->GetComponent<InstancedMeshComponent>().Instances)
         {
             const auto& model = part.Transform;
             if (std::abs(glm::length(model[2]) - 2.8f) > 1e-4f)
                 continue;
-            ++decks;
-            const f32 deckTop = model[3].y + 0.5f * model[1].y;
-            const f64 contact = 8.182 + line.Rope.Outgoing() / (2.2 * line.ArcScale);
-            sample(model[3].z < 30.0f ? 8.9 : contact - 0.4);
+            ASSERT_LT(count, decks.size());
+            decks[count++] = scene.RebasedToAbsolute(glm::vec3(model[3] + 0.5f * model[1]));
+        }
+        ASSERT_EQ(count, decks.size());
+        const f64 contact = 8.182 + line.Rope.Outgoing() / (2.2 * line.ArcScale);
+        for (const auto& deck : decks)
+        {
+            sample(deck.z < 30.0f ? 8.9 : contact - 0.4);
             for (const u64 id : { 11u, 12u })
             {
                 const auto& rider = frame.Riders.at(id);
                 ASSERT_TRUE(rider.Seated);
-                ASSERT_LT(std::abs(rider.Transform[3].z - model[3].z), 1.4f);
-                EXPECT_GE(rider.Transform[3].y, deckTop - 1e-4f);
+                ASSERT_LT(std::abs(rider.Transform[3].z - deck.z), 1.4f);
+                EXPECT_GE(rider.Transform[3].y, deck.y - 1e-4f);
             }
         }
-        ASSERT_EQ(decks, 2u);
+        sample(24.5);
+        const auto& upper = decks[0].z > decks[1].z ? decks[0] : decks[1];
+        for (const u64 id : { 11u, 12u })
+        {
+            const auto root = frame.Riders.at(id).Transform[3];
+            ASSERT_LT(std::abs(root.z - upper.z), 1.4f);
+            EXPECT_NEAR(root.y, upper.y, 1e-4f);
+        }
         sample(25);
         const auto held = frame.Riders.at(11).Transform[3];
         Apply(scene, C::kSetClosures, C::ClosuresCommand{ built.Record, C::Safety });
@@ -840,7 +854,8 @@ namespace Kestrel::Tests
         const auto crossing = frame.Riders.at(20).Transform[3];
         EXPECT_GT(crossing.z, 620.0f);
         EXPECT_LT(crossing.z, 621.4f);
-        EXPECT_GE(crossing.y, frame.Lines.at(late.Record).Layout.Supports.Last().Height - 2.48 - 1e-4);
+        const auto& terminal = frame.Lines.at(late.Record);
+        EXPECT_NEAR(crossing.y, terminal.Layout.Supports.Last().Ground + terminal.UnloadDeck, 1e-4);
         sample(319);
         EXPECT_LT(frame.Riders.at(20).Grip, 0);
         EXPECT_GT(frame.Riders.at(20).Transform[3].z, 621.4f);
