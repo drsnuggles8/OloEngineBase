@@ -151,14 +151,14 @@ namespace Kestrel.UI
             // Retried while missing (its script may start after this one), but at most
             // once a second: a scene without one must not pay a name search every frame.
             m_SinceLookUp += dt;
-            if (m_BuildMode == null && m_SinceLookUp >= LookUpSeconds)
+            if ((m_BuildMode == null || m_Hud == null) && m_SinceLookUp >= LookUpSeconds)
             {
                 m_SinceLookUp = 0;
-                m_BuildMode = FindEntityByName("Strategy Camera")?.As<StrategyBuildMode>();
+                m_BuildMode ??= FindEntityByName("Strategy Camera")?.As<StrategyBuildMode>();
+                m_Hud ??= FindEntityByName("Kestrel HUD")?.As<KestrelHud>();
             }
             m_Resort.Refresh();
 
-            m_Hud ??= FindEntityByName("Kestrel HUD")?.As<KestrelHud>();
             if (m_Hud?.PausedByMenu == true)
                 return;
             if (m_BuildClick.Poll())

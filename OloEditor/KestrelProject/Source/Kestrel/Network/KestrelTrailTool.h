@@ -38,6 +38,7 @@ namespace Kestrel::PisteNetwork
         Ledger::Money Cost = 0;
         Ledger::Money Credit = 0;
         i32 SteepestSection = 0;
+        i32 BadPoint = -1; // Zero-based sketch index, or no point to highlight.
         Construction::SiteUse Required;
         std::string Assessed;
         f64 Gradient = 0.0;
@@ -68,8 +69,8 @@ namespace Kestrel::PisteNetwork
                                                                 const Network* network = nullptr,
                                                                 const Construction::Record* builtLift = nullptr);
 
-    // Returns the nearest station or junction ID and updates the hit to match.
-    [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit, u64 exclude = 0);
+    // An edited piste can join only unowned nodes and older constructions.
+    [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit, u64 edit = 0);
 
     void RegisterTrailBindings(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::PisteNetwork

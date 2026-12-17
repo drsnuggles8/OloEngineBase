@@ -119,6 +119,8 @@ namespace Kestrel
                     m_Catalog.Cancel();
                     m_Lifts.Cancel();
                     HideGhost();
+                    m_Hint = null;
+                    m_RequestSubject = id;
                     m_Hud?.SelectConstruction(0);
                     m_Hud?.Notice("X selects a point. Click inserts after it. Enter replaces the piste.");
                     break;
@@ -336,6 +338,9 @@ namespace Kestrel
                     TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
                     hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
                 detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
+                // Undo or redo can change the subject while a sketch stays active.
+                if (m_Trail.SubmittedSubject is ulong subject)
+                    TrackSubject(subject);
             }
             else if (m_Lifts.IsActive)
             {
@@ -487,6 +492,11 @@ namespace Kestrel
         {
             if (!m_Request.Track(receipt, completion))
                 return;
+            TrackSubject(subject);
+        }
+
+        private void TrackSubject(ulong subject)
+        {
             m_RequestSubject = subject;
             m_Hint = null;
             // A refusal at submission is an outcome already.

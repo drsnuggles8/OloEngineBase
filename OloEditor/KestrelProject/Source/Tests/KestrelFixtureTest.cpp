@@ -487,6 +487,57 @@ namespace Kestrel::Tests
         }
     } // namespace
 
+    TEST(KestrelFixture, FirstDescentPanelIgnoresAClosedJunctionOnAShorterReturn)
+    {
+        ASSERT_TRUE(StartScriptRuntimeOnce());
+        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start.json"),
+                                             LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
+        const SceneSession session(*scene);
+        UseOneTickPerStep(*scene);
+        const auto* site = Construction::Find(*scene);
+        ASSERT_TRUE(site);
+        ScriptClass checks("Kestrel.UI", "HudSeamChecks");
+        auto& queue = scene->GetGameState().Commands;
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = queue.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            RunEditorSteps(*scene, 1);
+            const auto result = queue.GetOutcome(receipt.Id);
+            ASSERT_EQ(result.Status, GameCommandStatus::Applied) << result.Reason;
+        };
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const auto tow = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
+        ASSERT_TRUE(tow);
+        // A shorter path with two open edges is unusable while its intermediate
+        // junction follows the testing lift. Only the two stations are exempt.
+        namespace N = PisteNetwork;
+        const N::Node junction{ 900, { 30000, -194300 }, N::NodeKind::Junction, tow->Record };
+        ASSERT_NO_FATAL_FAILURE(apply(N::kEditNode, junction));
+        const auto bypass = [&](N::Link edge)
+        {
+            const auto& nodes = N::Find(*scene)->GetNodes();
+            N::CorridorEdit corridor;
+            corridor.Edge = edge;
+            corridor.SampleCount = 2;
+            corridor.Samples[0] = { nodes.at(edge.From).Position, 1000, 600 };
+            corridor.Samples[1] = { nodes.at(edge.To).Position, 0, 600 };
+            apply(N::kEditCorridor, corridor);
+        };
+        ASSERT_NO_FATAL_FAILURE(bypass({ 901, tow->Top, junction.Key, 20, 10 }));
+        ASSERT_NO_FATAL_FAILURE(bypass({ 902, junction.Key, tow->Bottom, 20, 10 }));
+        ASSERT_NO_FATAL_FAILURE(apply(N::kBuildTrail, FirstDescent::Run(*scene, *tow)));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ tow->Record }));
+        auto* nextReturn = checks.GetMethod("CheckNextReturn", 2);
+        ASSERT_NE(nextReturn, nullptr);
+        u64 lift = tow->Record;
+        u64 expected = site->Records.Last().Id;
+        void* args[] = { &lift, &expected };
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, nextReturn, args, &threw);
+        EXPECT_FALSE(threw) << "expected return " << expected;
+    }
+
     TEST(KestrelFixture, FirstDescentPanelFollowsTheSelectedBranchAndItsClosures)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());

@@ -11,9 +11,10 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Trail_GetPreview(byte[] command, out long cost, out ulong terrain, out ulong forest, out string assessed, out long credit);
+        internal static extern string Trail_GetPreview(byte[] command, out long cost, out ulong terrain, out ulong forest,
+                                                      out string assessed, out long credit, out int badPoint);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern ulong Trail_GetSnap(ref Vector3 hit, ulong exclude = 0);
+        internal static extern ulong Trail_GetSnap(ref Vector3 hit, ulong edit = 0);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Trail_GetSketch(ulong id, byte[] command, float[] heights);
         [MethodImpl(MethodImplOptions.InternalCall)]
@@ -58,6 +59,8 @@ namespace Kestrel
         private int m_Selected = -1;
         private ulong m_Edit;
         private int m_BadPoint = -1;
+        internal int BadPoint => m_BadPoint;
+        internal ulong? SubmittedSubject { get; private set; }
         private long m_Credit;
         private string m_Name = "New piste";
         private string m_Input;
@@ -172,6 +175,7 @@ namespace Kestrel
 
         internal void TrackSubmission(BuildRequest request)
         {
+            SubmittedSubject = m_Edit;
             m_Waiting = request.IsPending;
             m_CommandRefusal = request.State == BuildRequestState.Refused ? request.Message : null;
         }
@@ -253,16 +257,16 @@ namespace Kestrel
             return command;
         }
 
-        internal static string Quote(ref Command command, out string assessed) => Quote(ref command, out assessed, out _);
+        internal static string Quote(ref Command command, out string assessed) => Quote(ref command, out assessed, out _, out _);
 
-        private static string Quote(ref Command command, out string assessed, out long credit)
+        private static string Quote(ref Command command, out string assessed, out long credit, out int badPoint)
         {
             var buffer = new byte[Marshal.SizeOf<Command>()];
             GCHandle pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
             try { Marshal.StructureToPtr(command, pin.AddrOfPinnedObject(), false); }
             finally { pin.Free(); }
             return InternalCalls.Trail_GetPreview(buffer, out command.Cost, out command.TerrainSource,
-                                                  out command.ForestSource, out assessed, out credit);
+                                                  out command.ForestSource, out assessed, out credit, out badPoint);
         }
 
         // A held key can appear both in the event latch and in the next
@@ -331,6 +335,7 @@ namespace Kestrel
 
         public string Update(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
+            SubmittedSubject = null;
             string status = UpdateSketch(cursor, click, active, request);
             // Sample every tracked shortcut key on every tick so a key held
             // while naming or outside the viewport cannot fire as a new press
@@ -352,14 +357,12 @@ namespace Kestrel
         {
             m_Age = 0;
             m_Quote = Payload(GameContent.GetReference("kestrel.work.trail"), Rating);
-            m_PreviewRefusal = Quote(ref m_Quote, out m_Assessed, out m_Credit);
-            m_BadPoint = -1;
-            if (m_PreviewRefusal == null)
+            m_PreviewRefusal = Quote(ref m_Quote, out m_Assessed, out m_Credit, out m_BadPoint);
+            if (m_PreviewRefusal == null || m_BadPoint >= 0)
                 return;
             for (int i = 1; i < m_Line.Count; ++i)
             {
-                if ((m_Quote.Points[2*i] == m_Quote.Points[2*i-2] && m_Quote.Points[2*i+1] == m_Quote.Points[2*i-1]) ||
-                    m_PreviewRefusal.StartsWith($"Section {i}.", StringComparison.Ordinal))
+                if (m_PreviewRefusal.StartsWith($"Section {i}.", StringComparison.Ordinal))
                 {
                     m_BadPoint = i;
                     break;

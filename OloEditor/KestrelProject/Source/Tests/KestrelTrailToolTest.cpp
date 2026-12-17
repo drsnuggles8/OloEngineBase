@@ -74,6 +74,25 @@ namespace Kestrel::Tests
         run.Points[4] = run.Points[5] = { 23000, 10000 };
         run.WidthsCm[4] = run.WidthsCm[5] = 1000;
         Refuses(*m_Scene, run, "Move point 6 away from point 5");
+        // Distinct centimetres can land less than 1 cm apart in the footprint.
+        ++run.Points[5].X;
+        Refuses(*m_Scene, run, "Move point 6 away from point 5");
+    }
+
+    TEST_F(KestrelTrails, AnEditOnlySnapsToOlderJunctions)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const auto main = site.Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Branch(*m_Scene)));
+        const auto branch = site.Records.Last().Id;
+        glm::vec3 hit{ 132, 0, 150 };
+        EXPECT_EQ(Trails::SnapTrailPoint(*m_Scene, hit, main), 0u);
+        EXPECT_FLOAT_EQ(hit.x, 132.0f);
+        EXPECT_EQ(Trails::SnapTrailPoint(*m_Scene, hit, branch), 0u);
+        EXPECT_NE(Trails::SnapTrailPoint(*m_Scene, hit), 0u);
+        hit = { 91, 0, 100 };
+        EXPECT_EQ(Trails::SnapTrailPoint(*m_Scene, hit, branch), 2u);
     }
 
     TEST_F(KestrelTrails, EditReplacesOneRouteAtomicallyAndNeverRestoresAnOpeningRefund)

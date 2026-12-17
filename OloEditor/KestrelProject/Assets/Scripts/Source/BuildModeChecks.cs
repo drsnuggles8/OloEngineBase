@@ -369,6 +369,11 @@ namespace Kestrel
             sketch.Resize(2);
             sketch.RefreshQuote();
             Require(sketch.Refusal == null, "an edited sketch gets its own fresh verdict");
+            sketch.Place(new Vector3(230, 0, 100), 0, false);
+            sketch.Place(new Vector3(230.01f, 0, 100), 0, false);
+            sketch.RefreshQuote();
+            Require(sketch.BadPoint == 3 && sketch.Refusal.Contains("Move point 4 away from point 3"),
+                    "the native footprint identifies the point to mark even when the centimetres differ");
         }
 
         private static TrailTool s_NamingSketch;
@@ -516,6 +521,12 @@ namespace Kestrel
             sketch.Delete();
             edit = sketch.Payload(edit.Work, edit.Advertised);
             Require(edit.Count == 2 && TrailTool.Quote(ref edit, out _) == null, "removing the moved point restores a valid quote");
+            var request = new BuildRequest(_ => CommandStatus.Refused, _ => "Payment failed");
+            request.Track(new CommandReceipt(7, null), "Edited");
+            sketch.TrackSubmission(request);
+            Require(sketch.SubmittedSubject == id && request.Poll(), "a delayed edit outcome belongs to the edited piste");
+            sketch.Outcome(request);
+            Require(sketch.Refusal == "Payment failed", "the edited piste keeps the execution refusal");
             var panel = InfoPanel.ForTrail(resort.FindBuilding(id));
             Require(panel.Title == "New piste" && panel.Subtitle == "Piste" && panel.Summary.Contains("Build cost 300") &&
                     !panel.Summary.Contains("hours") && panel.Detail.Contains("Ctrl+G") && !panel.Detail.Contains("Ctrl+T") && !panel.Detail.Contains("Footprint"),

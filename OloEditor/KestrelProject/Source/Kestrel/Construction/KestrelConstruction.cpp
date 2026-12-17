@@ -1595,12 +1595,16 @@ namespace Kestrel::Construction
             for (u32 i = 0; i < command.Count; ++i)
             {
                 const auto p = command.Points[i];
-                if (i && p.X == command.Points[i - 1].X && p.Z == command.Points[i - 1].Z)
+                const glm::vec2 point{ static_cast<f32>(p.X / 100.0), static_cast<f32>(p.Z / 100.0) };
+                if (i && Shape::TooClose(point, request.Shape.Points.Last()))
+                {
+                    draft.Preview.BadPoint = static_cast<i32>(i);
                     return Verdict::Refuse(std::format("Move point {} away from point {} with Shift-click, or press Delete.", i + 1, i));
+                }
                 const auto width = command.WidthsCm[i];
                 if (!width || width > 20'000)
                     return Verdict::Refuse("Choose a positive trail width up to 200 m.");
-                request.Shape.Points.Add({ static_cast<f32>(p.X / 100.0), static_cast<f32>(p.Z / 100.0) });
+                request.Shape.Points.Add(point);
                 request.Shape.HalfWidth = std::max(request.Shape.HalfWidth, static_cast<f32>(width) / 200.0f);
                 row.Trail.WidthsCm.Add(width);
             }

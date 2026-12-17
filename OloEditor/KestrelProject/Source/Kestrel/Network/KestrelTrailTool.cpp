@@ -332,7 +332,7 @@ namespace Kestrel::PisteNetwork
         return Verdict::Accept();
     }
 
-    Id SnapTrailPoint(const Scene& scene, glm::vec3& hit, u64 exclude)
+    Id SnapTrailPoint(const Scene& scene, glm::vec3& hit, u64 edit)
     {
         const auto* network = Find(scene);
         if (!network)
@@ -341,11 +341,13 @@ namespace Kestrel::PisteNetwork
         f64 best = 12.0; // EXP-05 snap radius in metres.
         for (const auto& [id, node] : network->GetNodes())
         {
+            if (edit && node.ConstructionObject >= edit)
+                continue;
             const auto point = glm::dvec2(node.Position.X, node.Position.Z) / 100.0;
             const f64 distance = glm::length(point - glm::dvec2(hit.x, hit.z));
             // An undone lift keeps its graph IDs for redo, including when a
             // different lift has since been built at the same coordinates.
-            if ((!exclude || node.ConstructionObject != exclude) && distance < best && (!node.ConstructionObject || Construction::QueryAvailability(scene, node.ConstructionObject)))
+            if (distance < best && (!node.ConstructionObject || Construction::QueryAvailability(scene, node.ConstructionObject)))
             {
                 nearest = &node;
                 best = distance;
@@ -363,8 +365,9 @@ namespace Kestrel::PisteNetwork
 #if OLO_ENABLE_CSHARP_SCRIPTING
     namespace
     {
-        MonoString* GetPreview(MonoArray* bytes, i64* cost, u64* terrain, u64* forest, MonoString** assessed, i64* credit)
+        MonoString* GetPreview(MonoArray* bytes, i64* cost, u64* terrain, u64* forest, MonoString** assessed, i64* credit, i32* badPoint)
         {
+            *badPoint = -1;
             *cost = 0;
             *credit = 0;
             *terrain = 0;
@@ -376,6 +379,7 @@ namespace Kestrel::PisteNetwork
             TrailCommand command;
             std::memcpy(&command, mono_array_addr_with_size(bytes, 1, 0), sizeof(command));
             const auto result = Construction::GetTrailPreview(*scene, command);
+            *badPoint = result.BadPoint;
             *cost = result.Cost;
             *credit = result.Credit;
             *terrain = result.Required.TerrainSource;
@@ -454,10 +458,10 @@ namespace Kestrel::PisteNetwork
             return result;
         }
 
-        u64 GetSnap(glm::vec3* hit, u64 exclude)
+        u64 GetSnap(glm::vec3* hit, u64 edit)
         {
             const auto* scene = ScriptEngine::GetSceneContext();
-            return scene ? SnapTrailPoint(*scene, *hit, exclude) : 0;
+            return scene ? SnapTrailPoint(*scene, *hit, edit) : 0;
         }
 
         // One text column in ConstructionRecords order, read once per revision.

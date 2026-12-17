@@ -73,6 +73,7 @@ namespace Kestrel.UI
                                 m_LiftGlyph, m_LiftDetailsLabel;
         private UIPanelComponent m_LiftBadge;
         private ButtonClick m_LiftClose, m_LiftDetails;
+        private UIRectTransformComponent m_LiftPanelRect, m_LiftDetailsRect;
         internal bool PausedByMenu { get; private set; }
         private Entity m_PauseMenu, m_Notice, m_Hover;
         private UITextComponent m_NoticeText, m_HoverText;
@@ -80,10 +81,11 @@ namespace Kestrel.UI
         private SimSpeed m_ResumeSpeed;
         private float m_NoticeTime;
         private ulong m_Return, m_HoverId;
+        private string m_ReturnLabel;
         private readonly Dictionary<ulong, ulong> m_Tests = new Dictionary<ulong, ulong>();
         private readonly List<ulong> m_Finished = new List<ulong>();
-        private readonly Dictionary<string, (Entity Entity, ButtonClick Click, UIButtonComponent Button)> m_Actions =
-            new Dictionary<string, (Entity, ButtonClick, UIButtonComponent)>();
+        private readonly Dictionary<string, (Entity Entity, ButtonClick Click, UIButtonComponent Button, UITextComponent Label)> m_Actions =
+            new Dictionary<string, (Entity, ButtonClick, UIButtonComponent, UITextComponent)>();
 
         internal void Notice(string text)
         {
@@ -152,7 +154,7 @@ namespace Kestrel.UI
                 var click = new ButtonClick(entity);
                 if (route)
                 {
-                    m_Actions.Add(key, (entity, click, button));
+                    m_Actions.Add(key, (entity, click, button, label));
                     if (button != null && (key == "Close" || key == "Test" || key == "Open"))
                     {
                         var tone = key == "Close" ? BadgeTone.Alert : key == "Open" ? BadgeTone.Good : BadgeTone.Caution;
@@ -171,7 +173,12 @@ namespace Kestrel.UI
         {
             bool route = row != null && m_BuildMode?.Construction.IsRouteAsset(row.Id) == true;
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
-            m_Return = lift ? InternalCalls.Construction_GetClosedReturn(row.Id) : 0;
+            ulong nextReturn = lift ? InternalCalls.Construction_GetClosedReturn(row.Id) : 0;
+            if (nextReturn != m_Return)
+            {
+                m_Return = nextReturn;
+                m_ReturnLabel = m_Return == 0 ? null : $"Open return piste #{m_Return}";
+            }
             ulong remaining = 0;
             uint opened = 0;
             if (route)
@@ -202,7 +209,7 @@ namespace Kestrel.UI
                 string label = key switch
                 {
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
-                    "Return" => $"Open return piste #{m_Return}",
+                    "Return" => m_ReturnLabel,
                     "Edit" => closed ? "Edit piste" : "Close to edit",
                     "Close" when closed => "Closed",
                     "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
@@ -212,7 +219,7 @@ namespace Kestrel.UI
                     "Test" when !closed => remaining > 0 ? "Testing" : "Passed",
                     _ => key
                 };
-                SetText(Text("Route " + key + " Label"), label);
+                SetText(action.Label, label);
             }
         }
 
@@ -313,9 +320,9 @@ namespace Kestrel.UI
             }
 
             m_LiftPanel = FindEntityByName("Lift Panel");
-            var panelRect = m_LiftPanel?.GetComponent<UIRectTransformComponent>();
-            if (panelRect != null)
-                panelRect.AnchoredPosition = new Vector2(panelRect.AnchoredPosition.X, KestrelStyle.LiftPanelTop);
+            m_LiftPanelRect = m_LiftPanel?.GetComponent<UIRectTransformComponent>();
+            if (m_LiftPanelRect != null)
+                m_LiftPanelRect.AnchoredPosition = new Vector2(m_LiftPanelRect.AnchoredPosition.X, KestrelStyle.LiftPanelTop);
             m_LiftTitle = Text("Lift Title");
             m_LiftSubtitle = Text("Lift Subtitle");
             m_LiftSummary = Text("Lift Summary");
@@ -325,7 +332,9 @@ namespace Kestrel.UI
             m_LiftDetailText = m_LiftDetail?.GetComponent<UITextComponent>();
             m_LiftDetailsLabel = Text("Lift Details Label");
             m_LiftClose = new ButtonClick(FindEntityByName("Lift Close"));
-            m_LiftDetails = new ButtonClick(FindEntityByName("Lift Details Button"));
+            var details = FindEntityByName("Lift Details Button");
+            m_LiftDetails = new ButtonClick(details);
+            m_LiftDetailsRect = details?.GetComponent<UIRectTransformComponent>();
 
             m_AdvanceButton = FindEntityByName("Advance Button");
             m_AdvanceOpen = new ButtonClick(m_AdvanceButton);
@@ -870,16 +879,18 @@ namespace Kestrel.UI
             if (m_ShowDetail)
                 SetText(m_LiftDetailText, content.Detail);
 
-            var rect = m_LiftPanel.GetComponent<UIRectTransformComponent>();
-            int detailLines = content.Detail.Split('\n').Length;
+            int detailLines = 1;
+            if (m_ShowDetail)
+                foreach (char c in content.Detail)
+                    if (c == '\n')
+                        ++detailLines;
             bool route = building != null && m_BuildMode?.Construction.IsRouteAsset(building.Id) == true;
-            var details = FindEntityByName("Lift Details Button")?.GetComponent<UIRectTransformComponent>();
-            if (details != null)
-                details.AnchoredPosition = new Vector2(KestrelStyle.PanelInset, route ? KestrelStyle.RouteDetailsY : KestrelStyle.DetailsY);
+            if (m_LiftDetailsRect != null)
+                m_LiftDetailsRect.AnchoredPosition = new Vector2(KestrelStyle.PanelInset, route ? KestrelStyle.RouteDetailsY : KestrelStyle.DetailsY);
             float height = m_ShowDetail ? KestrelStyle.DetailTop + detailLines * KestrelStyle.DetailLineHeight :
                 route ? KestrelStyle.RouteDetailsY + KestrelStyle.ActionHeight + KestrelStyle.PanelGap : KestrelStyle.LiftPanelCollapsedHeight;
-            if (Math.Abs(rect.SizeDelta.Y - height) > 0.01f)
-                rect.SizeDelta = new Vector2(rect.SizeDelta.X, height);
+            if (m_LiftPanelRect != null && Math.Abs(m_LiftPanelRect.SizeDelta.Y - height) > 0.01f)
+                m_LiftPanelRect.SizeDelta = new Vector2(m_LiftPanelRect.SizeDelta.X, height);
         }
 
         private void ApplyStyle()
