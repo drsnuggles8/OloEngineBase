@@ -260,7 +260,9 @@ void main()
 	if (coverage < 1.0 / 256.0)
 		discard;
 
-	o_Color = v_Color * coverage;
+	// Renderer2D blends with SrcAlpha. Applying coverage to RGB as well
+	// would square it on the fine strokes of small UI labels.
+	o_Color = vec4(v_Color.rgb, v_Color.a * coverage);
 	o_EntityID = v_EntityID;
 	o_ViewNormal = vec2(-2.0);
 }
