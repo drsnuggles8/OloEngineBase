@@ -57,9 +57,6 @@ namespace OloEngine::Tests
 
         void CheckThemeFont(Entity dropdown, Entity field, Entity placeholder, f32 scale)
         {
-            ProjectIsolation::ScopedProjectRestore project;
-            Project::SetAssetManager(Ref<RuntimeAssetManager>::Create(false));
-            ProjectIsolation::ScopedMemoryAssetGuard assets;
             const auto font = Font::Create(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/fonts/opensans/OpenSans-ExtraBoldItalic.ttf");
             ASSERT_TRUE(font);
             const auto handle = AssetManager::AddMemoryOnlyAsset(font);
@@ -303,6 +300,11 @@ namespace OloEngine::Tests
     TEST_F(UIDataVisualEvidence, BoundWidgetsAtDisplayResolution)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        // Restoring the project also resets the required game module. Keep the
+        // test view registered until every cell has finished publishing rows.
+        ProjectIsolation::ScopedProjectRestore project;
+        Project::SetAssetManager(Ref<RuntimeAssetManager>::Create(false));
+        ProjectIsolation::ScopedMemoryAssetGuard assets;
         struct ResetMouse
         {
             ~ResetMouse()
