@@ -22,6 +22,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace OloEngine
@@ -84,13 +85,25 @@ namespace OloEngine
             return s_Budget;
         }
 
-        Ref<Texture2D> CreateAtlasTexture(u32 size)
+        u32 ComputeTileSafeMipLevels(u32 framesPerAxis, u32 tileRes)
+        {
+            // Every 2x2 downsample stays strictly inside its own tile as long
+            // as both the tile grid and tile size are powers of two and we stop
+            // before tiles merge (8x8 minimum per tile leaves room for bilinear
+            // half-texel clamping without neighbouring views bleeding across).
+            if (!std::has_single_bit(framesPerAxis) || !std::has_single_bit(tileRes) || tileRes < 32u)
+                return 1u;
+            return static_cast<u32>(std::countr_zero(tileRes)) - 2u;
+        }
+
+        Ref<Texture2D> CreateAtlasTexture(u32 size, u32 mipLevels)
         {
             TextureSpecification spec;
             spec.Width = size;
             spec.Height = size;
             spec.Format = ImageFormat::RGBA8;
-            spec.GenerateMips = false; // single mip — mip chains bleed across tile borders
+            spec.GenerateMips = mipLevels > 1u;
+            spec.MipLevels = mipLevels;
             spec.SRGB = false;
             return Texture2D::Create(spec);
         }
@@ -314,9 +327,12 @@ namespace OloEngine
         if (wasStencil)
             RenderCommand::EnableStencilTest();
 
-        // Copy the two color attachments into persistent atlas textures.
-        atlas.Albedo = CreateAtlasTexture(atlasSize);
-        atlas.NormalDepth = CreateAtlasTexture(atlasSize);
+        // Copy the two color attachments into persistent atlas textures and
+        // build tile-safe mip levels (premultiplied in Impostor_Bake.glsl so
+        // silhouette edges stay free of dark halos and corrupted normals).
+        const u32 mipLevels = ComputeTileSafeMipLevels(N, tileRes);
+        atlas.Albedo = CreateAtlasTexture(atlasSize, mipLevels);
+        atlas.NormalDepth = CreateAtlasTexture(atlasSize, mipLevels);
 
         RenderCommand::CopyImageSubDataFull(
             framebuffer->GetColorAttachmentHandle(0), RendererAPI::TextureTargetType::Texture2D, 0, 0,
@@ -326,6 +342,14 @@ namespace OloEngine
             framebuffer->GetColorAttachmentHandle(1), RendererAPI::TextureTargetType::Texture2D, 0, 0,
             atlas.NormalDepth->GetRHIHandle(), RendererAPI::TextureTargetType::Texture2D, 0, 0,
             atlasSize, atlasSize);
+
+        RenderCommand::SetTextureWrap(atlas.Albedo->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
+        RenderCommand::SetTextureWrap(atlas.NormalDepth->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
+        if (mipLevels > 1u)
+        {
+            atlas.Albedo->RegenerateMips();
+            atlas.NormalDepth->RegenerateMips();
+        }
 
         atlas.FramesPerAxis = N;
         atlas.Hemi = hemi;

@@ -153,6 +153,8 @@ namespace OloEngine::Tests
         ASSERT_TRUE(atlas.IsValid()) << "impostor bake produced an invalid atlas";
         EXPECT_EQ(atlas.FramesPerAxis, N);
         EXPECT_GT(atlas.Radius, 0.0f);
+        EXPECT_GT(atlas.Albedo->GetMipLevelCount(), 1u) << "power-of-two impostor albedo tiles should have tile-safe mips";
+        EXPECT_GT(atlas.NormalDepth->GetMipLevelCount(), 1u) << "power-of-two impostor normal/depth tiles should have tile-safe mips";
 
         const u32 size = atlas.Albedo->GetWidth();
         ASSERT_EQ(atlas.Albedo->GetHeight(), size);
@@ -165,6 +167,20 @@ namespace OloEngine::Tests
 
         TArray64<u8> normalDepth;
         ASSERT_TRUE(atlas.NormalDepth->GetData(normalDepth)) << "normal/depth atlas readback failed";
+
+        // Premultiplied-alpha invariant: empty pixels carry zero RGB/normal-depth so bilinear
+        // and mip filtering cannot bleed dark halos or (-1,-1,-1) normals into silhouette edges.
+        std::size_t nonZeroTransparent = 0;
+        for (std::size_t i = 0; i + 3 < albedo.Num(); i += 4)
+        {
+            if (albedo[i + 3] == 0u &&
+                (albedo[i + 0] != 0u || albedo[i + 1] != 0u || albedo[i + 2] != 0u ||
+                 normalDepth[i + 0] != 0u || normalDepth[i + 1] != 0u || normalDepth[i + 2] != 0u || normalDepth[i + 3] != 0u))
+            {
+                ++nonZeroTransparent;
+            }
+        }
+        EXPECT_EQ(nonZeroTransparent, 0u);
 
         // (1) Real coverage — the bake rasterised the mesh, not an empty atlas.
         auto coverageAt = [&](u32 px, u32 py) -> bool
