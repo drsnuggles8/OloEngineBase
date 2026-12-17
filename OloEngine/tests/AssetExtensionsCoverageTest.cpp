@@ -65,9 +65,9 @@ namespace OloEngine::Tests
         };
 
         // Walk every declared enum value via static_cast loop. The
-        // current top is `ContentDefinitions = 46`; if more get added,
+        // current top is `UITheme = 47`; if more get added,
         // bumping this is the only maintenance.
-        constexpr u16 kMaxKnownValue = 46;
+        constexpr u16 kMaxKnownValue = 47;
 
         std::vector<AssetType> uncovered;
         for (u16 raw = 1; raw <= kMaxKnownValue; ++raw)

@@ -119,8 +119,9 @@ namespace OloEngine
         // v8 (#1558): GroomComponent gains its segment budget. Rebuild the
         // fixed-order binary component payload from the source YAML.
         // v9 (#1623): Cinematic and handle-backed components join the generated blocks.
-        constexpr u32 CurrentVersion = 9;
-        constexpr u32 MinSupportedVersion = 9;
+        // v10 (#2078): additional fields on four UI widgets.
+        constexpr u32 CurrentVersion = 10;
+        constexpr u32 MinSupportedVersion = 10;
 
         // Per-entity storage kind (the u8 that prefixes each EntityRecord).
         enum EntityKind : u8

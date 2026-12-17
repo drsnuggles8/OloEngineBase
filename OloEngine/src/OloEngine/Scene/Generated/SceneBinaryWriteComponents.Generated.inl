@@ -1092,6 +1092,19 @@ if (entity.HasComponent<UIButtonComponent>())
     SceneBinIO::Write(out, comp.m_PressedColor);
     SceneBinIO::Write(out, comp.m_DisabledColor);
     SceneBinIO::Write(out, comp.m_Interactable);
+    SceneBinIO::Write(out, comp.m_CornerRadii);
+    SceneBinIO::Write(out, comp.m_BorderWidth);
+    SceneBinIO::Write(out, comp.m_BorderColor);
+    SceneBinIO::Write(out, comp.m_DashedBorder);
+    SceneBinIO::Write(out, comp.m_Gradient);
+    SceneBinIO::Write(out, comp.m_GradientEnd);
+    SceneBinIO::Write(out, comp.m_ShadowOffset);
+    SceneBinIO::Write(out, comp.m_ShadowBlur);
+    SceneBinIO::Write(out, comp.m_ShadowColor);
+    SceneBinIO::Write(out, comp.m_Pill);
+    SceneBinIO::Write(out, comp.m_Selected);
+    SceneBinIO::Write(out, comp.m_SelectedColor);
+    SceneBinIO::Write(out, comp.m_DisabledDashed);
 }
 
 if (entity.HasComponent<UICanvasComponent>())
@@ -1153,6 +1166,7 @@ if (entity.HasComponent<UIImageComponent>())
     SceneBinIO::WriteU64(out, (comp.m_Texture && comp.m_Texture->GetHandle() != 0) ? static_cast<u64>(comp.m_Texture->GetHandle()) : 0ull);
     SceneBinIO::Write(out, comp.m_Color);
     SceneBinIO::Write(out, comp.m_BorderInsets);
+    SceneBinIO::Write(out, comp.m_IconName);
 }
 
 if (entity.HasComponent<UIInputFieldComponent>())
@@ -1176,6 +1190,16 @@ if (entity.HasComponent<UIPanelComponent>())
     auto const& comp = entity.GetComponent<UIPanelComponent>();
     SceneBinIO::Write(out, comp.m_BackgroundColor);
     SceneBinIO::WriteU64(out, (comp.m_BackgroundTexture && comp.m_BackgroundTexture->GetHandle() != 0) ? static_cast<u64>(comp.m_BackgroundTexture->GetHandle()) : 0ull);
+    SceneBinIO::Write(out, comp.m_CornerRadii);
+    SceneBinIO::Write(out, comp.m_BorderWidth);
+    SceneBinIO::Write(out, comp.m_BorderColor);
+    SceneBinIO::Write(out, comp.m_DashedBorder);
+    SceneBinIO::Write(out, comp.m_Gradient);
+    SceneBinIO::Write(out, comp.m_GradientEnd);
+    SceneBinIO::Write(out, comp.m_ShadowOffset);
+    SceneBinIO::Write(out, comp.m_ShadowBlur);
+    SceneBinIO::Write(out, comp.m_ShadowColor);
+    SceneBinIO::Write(out, comp.m_Pill);
 }
 
 if (entity.HasComponent<UIProgressBarComponent>())
@@ -1188,6 +1212,9 @@ if (entity.HasComponent<UIProgressBarComponent>())
     SceneBinIO::Write(out, comp.m_FillMethod);
     SceneBinIO::Write(out, comp.m_BackgroundColor);
     SceneBinIO::Write(out, comp.m_FillColor);
+    SceneBinIO::Write(out, comp.m_Segments);
+    SceneBinIO::Write(out, comp.m_SegmentGap);
+    SceneBinIO::Write(out, comp.m_CornerRadius);
 }
 
 if (entity.HasComponent<UIRectTransformComponent>())

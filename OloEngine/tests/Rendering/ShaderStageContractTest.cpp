@@ -582,6 +582,7 @@ namespace OloEngine::Tests
 
         static constexpr std::array s_Shaders = {
             "Renderer2D_Quad.glsl",
+            "Renderer2D_UI.glsl",
             "Renderer2D_Polygon.glsl",
             "Renderer2D_Circle.glsl",
             "Renderer2D_Line.glsl",

@@ -10229,12 +10229,12 @@ namespace OloEngine
 
             if (m_Registry.all_of<UIPanelComponent>(entity))
             {
-                UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, m_Registry.get<UIPanelComponent>(entity), eid);
+                UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, m_Registry.get<UIPanelComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIButtonComponent>(entity))
             {
-                UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, m_Registry.get<UIButtonComponent>(entity), eid);
+                UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, m_Registry.get<UIButtonComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIImageComponent>(entity))
@@ -10259,7 +10259,7 @@ namespace OloEngine
 
             if (m_Registry.all_of<UIProgressBarComponent>(entity))
             {
-                UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, m_Registry.get<UIProgressBarComponent>(entity), eid);
+                UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, m_Registry.get<UIProgressBarComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIInputFieldComponent>(entity))

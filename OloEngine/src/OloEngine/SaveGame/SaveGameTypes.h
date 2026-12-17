@@ -77,7 +77,8 @@ namespace OloEngine
     // 57: the header and the payload record the active game module, its save
     //     version and the world's content; the payload carries the module's
     //     state digest (#1755).
-    static constexpr u32 kSaveGameFormatVersion = 57;
+    // 58: UI shapes, vector icons and segmented bars (#2078).
+    static constexpr u32 kSaveGameFormatVersion = 58;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

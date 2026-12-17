@@ -1,5 +1,7 @@
 #include "OloEnginePCH.h"
 #include "UIRenderer.h"
+#include "OloEngine/UI/UIShapes.h"
+#include "OloEngine/UI/UIIconAtlas.h"
 
 // Raw GL below is part of the issue #691 step-2 sweep backlog; the
 // include is direct rather than transitive through RendererAPI.h, which is
@@ -207,6 +209,14 @@ namespace OloEngine
 
     void UIRenderer::DrawImage(const glm::vec2& position, const glm::vec2& size, const UIImageComponent& image, int entityID)
     {
+        if (const int icon = UIIconAtlas::Find(image.m_IconName); icon >= 0)
+        {
+            UIShape shape;
+            shape.Icon = icon;
+            shape.Fill = image.m_Color;
+            Renderer2D::DrawUIShape(position, size, shape, entityID);
+            return;
+        }
         if (image.m_Texture)
         {
             // Check if 9-slice borders are set
@@ -226,20 +236,15 @@ namespace OloEngine
         }
     }
 
-    void UIRenderer::DrawPanel(const glm::vec2& position, const glm::vec2& size, const UIPanelComponent& panel, int entityID)
+    void UIRenderer::DrawPanel(const glm::vec2& position, const glm::vec2& size, const UIPanelComponent& panel, int entityID, f32 canvasScale)
     {
         if (panel.m_BackgroundTexture)
         {
             DrawRect(position, size, panel.m_BackgroundTexture, panel.m_BackgroundColor, entityID);
+            return;
         }
-        else if (panel.m_BackgroundColor.a > 0.0f)
-        {
-            DrawRect(position, size, panel.m_BackgroundColor, entityID);
-        }
-        else
-        {
-            // No additional handling required.
-        }
+        if (panel.m_BackgroundColor.a > 0 || panel.m_BorderWidth > 0 || panel.m_ShadowColor.a > 0 || panel.m_Gradient)
+            Renderer2D::DrawUIShape(position, size, UIShapes::Resolve(panel, canvasScale), entityID);
     }
 
     // Line width is delegated to Font::MeasureLine — that helper iterates UTF-8
@@ -404,25 +409,9 @@ namespace OloEngine
         }
     }
 
-    void UIRenderer::DrawButton(const glm::vec2& position, const glm::vec2& size, const UIButtonComponent& button, int entityID)
+    void UIRenderer::DrawButton(const glm::vec2& position, const glm::vec2& size, const UIButtonComponent& button, int entityID, f32 canvasScale)
     {
-        glm::vec4 color;
-        switch (button.m_State)
-        {
-            case UIButtonState::Hovered:
-                color = button.m_HoveredColor;
-                break;
-            case UIButtonState::Pressed:
-                color = button.m_PressedColor;
-                break;
-            case UIButtonState::Disabled:
-                color = button.m_DisabledColor;
-                break;
-            default:
-                color = button.m_NormalColor;
-                break;
-        }
-        DrawRect(position, size, color, entityID);
+        Renderer2D::DrawUIShape(position, size, UIShapes::Resolve(button, canvasScale), entityID);
     }
 
     void UIRenderer::DrawSlider(const glm::vec2& position, const glm::vec2& size, const UISliderComponent& slider, int entityID)
@@ -498,30 +487,9 @@ namespace OloEngine
         }
     }
 
-    void UIRenderer::DrawProgressBar(const glm::vec2& position, const glm::vec2& size, const UIProgressBarComponent& progressBar, int entityID)
+    void UIRenderer::DrawProgressBar(const glm::vec2& position, const glm::vec2& size, const UIProgressBarComponent& progressBar, int entityID, f32 canvasScale)
     {
-        // Background
-        DrawRect(position, size, progressBar.m_BackgroundColor, entityID);
-
-        // Fill
-        const f32 range = progressBar.m_MaxValue - progressBar.m_MinValue;
-        const f32 normalizedValue = (range > 0.0f) ? (progressBar.m_Value - progressBar.m_MinValue) / range : 0.0f;
-        const f32 clamped = glm::clamp(normalizedValue, 0.0f, 1.0f);
-
-        glm::vec2 fillSize = size;
-        if (progressBar.m_FillMethod == UIFillMethod::Horizontal)
-        {
-            fillSize.x *= clamped;
-        }
-        else
-        {
-            fillSize.y *= clamped;
-        }
-
-        if (fillSize.x > 0.0f && fillSize.y > 0.0f)
-        {
-            DrawRect(position, fillSize, progressBar.m_FillColor, entityID);
-        }
+        UIShapes::DrawBar(position, size, progressBar, entityID, canvasScale);
     }
 
     void UIRenderer::DrawInputField(const glm::vec2& position, const glm::vec2& size, const UIInputFieldComponent& inputField, int entityID, f32 canvasScale)

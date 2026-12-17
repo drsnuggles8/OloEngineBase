@@ -1263,6 +1263,19 @@ if (entity.HasComponent<UIButtonComponent>())
     out << YAML::Key << "PressedColor" << YAML::Value << comp.m_PressedColor;
     out << YAML::Key << "DisabledColor" << YAML::Value << comp.m_DisabledColor;
     out << YAML::Key << "Interactable" << YAML::Value << comp.m_Interactable;
+    out << YAML::Key << "CornerRadii" << YAML::Value << comp.m_CornerRadii;
+    out << YAML::Key << "BorderWidth" << YAML::Value << comp.m_BorderWidth;
+    out << YAML::Key << "BorderColor" << YAML::Value << comp.m_BorderColor;
+    out << YAML::Key << "DashedBorder" << YAML::Value << comp.m_DashedBorder;
+    out << YAML::Key << "Gradient" << YAML::Value << comp.m_Gradient;
+    out << YAML::Key << "GradientEnd" << YAML::Value << comp.m_GradientEnd;
+    out << YAML::Key << "ShadowOffset" << YAML::Value << comp.m_ShadowOffset;
+    out << YAML::Key << "ShadowBlur" << YAML::Value << comp.m_ShadowBlur;
+    out << YAML::Key << "ShadowColor" << YAML::Value << comp.m_ShadowColor;
+    out << YAML::Key << "Pill" << YAML::Value << comp.m_Pill;
+    out << YAML::Key << "Selected" << YAML::Value << comp.m_Selected;
+    out << YAML::Key << "SelectedColor" << YAML::Value << comp.m_SelectedColor;
+    out << YAML::Key << "DisabledDashed" << YAML::Value << comp.m_DisabledDashed;
     out << YAML::EndMap; // UIButtonComponent
 }
 
@@ -1339,6 +1352,7 @@ if (entity.HasComponent<UIImageComponent>())
         out << YAML::Key << "TextureHandle" << YAML::Value << static_cast<u64>(comp.m_Texture->GetHandle());
     out << YAML::Key << "Color" << YAML::Value << comp.m_Color;
     out << YAML::Key << "BorderInsets" << YAML::Value << comp.m_BorderInsets;
+    out << YAML::Key << "IconName" << YAML::Value << comp.m_IconName;
     out << YAML::EndMap; // UIImageComponent
 }
 
@@ -1368,6 +1382,16 @@ if (entity.HasComponent<UIPanelComponent>())
     out << YAML::Key << "BackgroundColor" << YAML::Value << comp.m_BackgroundColor;
     if (comp.m_BackgroundTexture && comp.m_BackgroundTexture->GetHandle() != 0)
         out << YAML::Key << "BackgroundTextureHandle" << YAML::Value << static_cast<u64>(comp.m_BackgroundTexture->GetHandle());
+    out << YAML::Key << "CornerRadii" << YAML::Value << comp.m_CornerRadii;
+    out << YAML::Key << "BorderWidth" << YAML::Value << comp.m_BorderWidth;
+    out << YAML::Key << "BorderColor" << YAML::Value << comp.m_BorderColor;
+    out << YAML::Key << "DashedBorder" << YAML::Value << comp.m_DashedBorder;
+    out << YAML::Key << "Gradient" << YAML::Value << comp.m_Gradient;
+    out << YAML::Key << "GradientEnd" << YAML::Value << comp.m_GradientEnd;
+    out << YAML::Key << "ShadowOffset" << YAML::Value << comp.m_ShadowOffset;
+    out << YAML::Key << "ShadowBlur" << YAML::Value << comp.m_ShadowBlur;
+    out << YAML::Key << "ShadowColor" << YAML::Value << comp.m_ShadowColor;
+    out << YAML::Key << "Pill" << YAML::Value << comp.m_Pill;
     out << YAML::EndMap; // UIPanelComponent
 }
 
@@ -1382,6 +1406,9 @@ if (entity.HasComponent<UIProgressBarComponent>())
     out << YAML::Key << "FillMethod" << YAML::Value << static_cast<int>(comp.m_FillMethod);
     out << YAML::Key << "BackgroundColor" << YAML::Value << comp.m_BackgroundColor;
     out << YAML::Key << "FillColor" << YAML::Value << comp.m_FillColor;
+    out << YAML::Key << "Segments" << YAML::Value << comp.m_Segments;
+    out << YAML::Key << "SegmentGap" << YAML::Value << comp.m_SegmentGap;
+    out << YAML::Key << "CornerRadius" << YAML::Value << comp.m_CornerRadius;
     out << YAML::EndMap; // UIProgressBarComponent
 }
 

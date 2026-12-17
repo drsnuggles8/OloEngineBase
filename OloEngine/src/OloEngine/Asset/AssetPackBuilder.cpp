@@ -16,6 +16,7 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Prefab.h"
+#include "OloEngine/UI/UITheme.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/ImportedMaterialCodec.h"
 #include "OloEngine/Serialization/AssetPackFile.h"
@@ -903,7 +904,25 @@ namespace OloEngine
 
         // Get all loaded assets from the asset manager
         auto loadedAssets = assetManager->GetLoadedAssets();
-        const auto sceneTextureSources = CollectSceneTextureSources(loadedAssets);
+        auto sceneTextureSources = CollectSceneTextureSources(loadedAssets);
+        // A selected scene or prefab must not silently fall back to default
+        // styling in the player. A theme may use a font and a source icon.
+        for (const auto& [handle, asset] : loadedAssets)
+        {
+            if (asset->GetAssetType() == AssetType::UITheme)
+            {
+                for (const auto& [key, style] : asset.As<UITheme>()->Styles())
+                {
+                    if (style.Icon != 0)
+                        sceneTextureSources.insert(style.Icon);
+                    if (style.Font != 0 && (!loadedAssets.contains(style.Font) || loadedAssets.at(style.Font)->GetAssetType() != AssetType::Font))
+                    {
+                        result.m_ErrorMessage = std::format("UI theme {} style '{}' requires font {} in the pack", static_cast<u64>(handle), key, static_cast<u64>(style.Font));
+                        return false;
+                    }
+                }
+            }
+        }
         for (const auto handle : sceneTextureSources)
         {
             const auto asset = loadedAssets.find(handle);
@@ -1048,6 +1067,8 @@ namespace OloEngine
                 serialized = TextureSerializer::SerializeSceneTextureSource(assetInfo.Handle, tempWriter, serializationInfo, metadata);
             else if (assetInfo.Type == AssetType::Prefab)
                 serialized = PrefabSerializer().SerializeToAssetPack(loadedAssets.at(assetInfo.Handle).As<Prefab>(), tempWriter, serializationInfo);
+            else if (assetInfo.Type == AssetType::UITheme)
+                serialized = UIThemeSerializer().SerializeToAssetPack(loadedAssets.at(assetInfo.Handle).As<UITheme>(), tempWriter, serializationInfo);
             else
                 serialized = AssetImporter::SerializeToAssetPack(assetInfo.Handle, tempWriter, serializationInfo);
             if (serialized)

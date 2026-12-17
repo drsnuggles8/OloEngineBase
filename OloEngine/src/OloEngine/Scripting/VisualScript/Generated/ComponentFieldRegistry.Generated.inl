@@ -1282,17 +1282,30 @@ registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "HoveredColor", m_HoveredCol
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "PressedColor", m_PressedColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "DisabledColor", m_DisabledColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Interactable", m_Interactable, Bool));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "CornerRadii", m_CornerRadii, Vec4, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "BorderWidth", m_BorderWidth, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "BorderColor", m_BorderColor, Vec4));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "DashedBorder", m_DashedBorder, Bool));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Gradient", m_Gradient, Bool));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "GradientEnd", m_GradientEnd, Vec4));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "ShadowOffset", m_ShadowOffset, Vec2));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "ShadowBlur", m_ShadowBlur, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "ShadowColor", m_ShadowColor, Vec4));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Pill", m_Pill, Bool));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Selected", m_Selected, Bool));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "SelectedColor", m_SelectedColor, Vec4));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "DisabledDashed", m_DisabledDashed, Bool));
 
+}
+
+static void BuildRegistryChunk18(std::vector<ComponentFieldEntry>& registry)
+{
 // UICanvasComponent
 registry.push_back(OLO_VSF_FIELD(UICanvasComponent, "RenderMode", m_RenderMode, Int));
 registry.push_back(OLO_VSF_FIELD(UICanvasComponent, "ScaleMode", m_ScaleMode, Int));
 registry.push_back(OLO_VSF_FIELD(UICanvasComponent, "SortOrder", m_SortOrder, Int));
 registry.push_back(OLO_VSF_FIELD(UICanvasComponent, "ReferenceResolution", m_ReferenceResolution, Vec2));
 
-}
-
-static void BuildRegistryChunk18(std::vector<ComponentFieldEntry>& registry)
-{
 // UICheckboxComponent
 registry.push_back(OLO_VSF_FIELD(UICheckboxComponent, "IsChecked", m_IsChecked, Bool));
 registry.push_back(OLO_VSF_FIELD(UICheckboxComponent, "UncheckedColor", m_UncheckedColor, Vec4));
@@ -1320,6 +1333,7 @@ registry.push_back(OLO_VSF_FIELD(UIGridLayoutComponent, "ConstraintCount", m_Con
 // UIImageComponent
 registry.push_back(OLO_VSF_FIELD(UIImageComponent, "Color", m_Color, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIImageComponent, "BorderInsets", m_BorderInsets, Vec4));
+registry.push_back(OLO_VSF_FIELD(UIImageComponent, "IconName", m_IconName, String));
 
 // UIInputFieldComponent
 registry.push_back(OLO_VSF_FIELD(UIInputFieldComponent, "Text", m_Text, String));
@@ -1333,15 +1347,32 @@ registry.push_back(OLO_VSF_FIELD(UIInputFieldComponent, "Interactable", m_Intera
 
 // UIPanelComponent
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "BackgroundColor", m_BackgroundColor, Vec4));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "CornerRadii", m_CornerRadii, Vec4, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "BorderWidth", m_BorderWidth, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "BorderColor", m_BorderColor, Vec4));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "DashedBorder", m_DashedBorder, Bool));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "Gradient", m_Gradient, Bool));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "GradientEnd", m_GradientEnd, Vec4));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "ShadowOffset", m_ShadowOffset, Vec2));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "ShadowBlur", m_ShadowBlur, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "ShadowColor", m_ShadowColor, Vec4));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "Pill", m_Pill, Bool));
 
 // UIProgressBarComponent
 registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "Value", m_Value, Float));
 registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "MinValue", m_MinValue, Float));
 registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "MaxValue", m_MaxValue, Float));
-registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "FillMethod", m_FillMethod, Int));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "FillMethod", m_FillMethod, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(1)));
 registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "BackgroundColor", m_BackgroundColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "FillColor", m_FillColor, Vec4));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "Segments", m_Segments, Int, OLO_VSF_BOUND(1), OLO_VSF_BOUND(256)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "SegmentGap", m_SegmentGap, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "CornerRadius", m_CornerRadius, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 
+}
+
+static void BuildRegistryChunk19(std::vector<ComponentFieldEntry>& registry)
+{
 // UIRectTransformComponent
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "AnchorMin", m_AnchorMin, Vec2));
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "AnchorMax", m_AnchorMax, Vec2));
@@ -1361,10 +1392,6 @@ registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ShowVerticalScrollbar",
 registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ScrollbarColor", m_ScrollbarColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ScrollbarTrackColor", m_ScrollbarTrackColor, Vec4));
 
-}
-
-static void BuildRegistryChunk19(std::vector<ComponentFieldEntry>& registry)
-{
 // UISliderComponent
 registry.push_back(OLO_VSF_FIELD(UISliderComponent, "Value", m_Value, Float));
 registry.push_back(OLO_VSF_FIELD(UISliderComponent, "MinValue", m_MinValue, Float));
@@ -1418,6 +1445,10 @@ registry.push_back(OLO_VSF_FIELD_RANGE(VehicleComponent, "ThrottleInput", m_Thro
 registry.push_back(OLO_VSF_FIELD_RANGE(VehicleComponent, "SteerInput", m_SteerInput, Float, OLO_VSF_BOUND(-1.0f), OLO_VSF_BOUND(1.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(VehicleComponent, "BrakeInput", m_BrakeInput, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(1.0f)));
 
+}
+
+static void BuildRegistryChunk20(std::vector<ComponentFieldEntry>& registry)
+{
 // VideoOverlayComponent
 registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "VideoPath", VideoPath, String));
 registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "PlayOnStart", PlayOnStart, Bool));
@@ -1425,10 +1456,6 @@ registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "SkipOnInput", SkipOnInp
 registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "Looping", Looping, Bool));
 registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "Volume", Volume, Float));
 
-}
-
-static void BuildRegistryChunk20(std::vector<ComponentFieldEntry>& registry)
-{
 // VideoSurfaceComponent
 registry.push_back(OLO_VSF_FIELD(VideoSurfaceComponent, "VideoPath", VideoPath, String));
 registry.push_back(OLO_VSF_FIELD(VideoSurfaceComponent, "AutoPlay", AutoPlay, Bool));
