@@ -43,12 +43,14 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -1451,6 +1453,50 @@ namespace Kestrel::Tests
         checkSetFont("Roboto-Regular.ttf", false);
         checkSetFont("assets/fonts/roboto/NoSuchFont.ttf", false);
         EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont) << "failed SetFont must leave existing font intact";
+    }
+
+    TEST(KestrelStartSceneUiOrder, BuildReadoutPrecedesStatusAcrossSaveAndSidecarReload)
+    {
+        const std::filesystem::path src = ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo";
+        const std::filesystem::path tempDir = FreshTempDir("ui-order");
+        const std::filesystem::path copyPath = tempDir / "KestrelStart.olo";
+        const std::filesystem::path savedPath = tempDir / "KestrelStartSaved.olo";
+        std::filesystem::copy_file(src, copyPath, std::filesystem::copy_options::overwrite_existing);
+
+        auto checkOrder = [](Scene& scene, const char* phase)
+        {
+            std::optional<Entity> readout = scene.FindEntityByName("Build Readout");
+            std::optional<Entity> status = scene.FindEntityByName("Build Status");
+            std::optional<Entity> controls = scene.FindEntityByName("Build Controls");
+            ASSERT_TRUE(readout.has_value()) << phase;
+            ASSERT_TRUE(status.has_value()) << phase;
+            ASSERT_TRUE(controls.has_value()) << phase;
+            EXPECT_LT(std::to_underlying(static_cast<entt::entity>(*readout)),
+                      std::to_underlying(static_cast<entt::entity>(*status)))
+                << phase << ": Build Readout must precede Build Status";
+            EXPECT_LT(std::to_underlying(static_cast<entt::entity>(*readout)),
+                      std::to_underlying(static_cast<entt::entity>(*controls)))
+                << phase << ": Build Readout must precede Build Controls";
+        };
+
+        // 1. YAML load (writes .scenebin sidecar).
+        auto first = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(first).Deserialize(copyPath));
+        ASSERT_NO_FATAL_FAILURE(checkOrder(*first, "yaml-load"));
+
+        // 2. Binary sidecar reload.
+        auto sidecar = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(sidecar).Deserialize(copyPath));
+        ASSERT_NO_FATAL_FAILURE(checkOrder(*sidecar, "scenebin-reload"));
+
+        // 3. Editor save (UUID-sorted YAML) -> reload -> sidecar reload.
+        ASSERT_TRUE(SceneSerializer(first).Serialize(savedPath));
+        auto savedYaml = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(savedYaml).Deserialize(savedPath));
+        ASSERT_NO_FATAL_FAILURE(checkOrder(*savedYaml, "saved-yaml-load"));
+        auto savedSidecar = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(savedSidecar).Deserialize(savedPath));
+        ASSERT_NO_FATAL_FAILURE(checkOrder(*savedSidecar, "saved-scenebin-reload"));
     }
 #endif
 } // namespace Kestrel::Tests

@@ -236,8 +236,8 @@ Entities:
     RelationshipComponent:
       ParentHandle: 0
       Children:
-        - 173000000000008
         - 173000000000006
+        - 173000000000008
         - 173000000000007
     UICanvasComponent:
       RenderMode: 0
@@ -250,7 +250,7 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [0, 0]
       Pivot: [0, 0]
-  - Entity: 173000000000008
+  - Entity: 173000000000006
     TagComponent:
       Tag: Build Readout
     RelationshipComponent:
@@ -264,7 +264,7 @@ Entities:
       Pivot: [0, 1]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.075, 0.095, 0.88]
-  - Entity: 173000000000006
+  - Entity: 173000000000008
     TagComponent:
       Tag: Build Status
     RelationshipComponent:
@@ -4315,8 +4315,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [700, 46]
-      SizeDelta: [260, 188]
+      AnchoredPosition: [544, 46]
+      SizeDelta: [292, 188]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -4330,7 +4330,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [14, 8]
-      SizeDelta: [202, 24]
+      SizeDelta: [234, 24]
       Pivot: [0, 0]
     UITextComponent:
       Text: "UI Theme"
@@ -4347,7 +4347,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [226, 8]
+      AnchoredPosition: [254, 8]
       SizeDelta: [24, 22]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -4382,8 +4382,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 30]
-      SizeDelta: [236, 16]
+      AnchoredPosition: [14, 32]
+      SizeDelta: [264, 16]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Applies live; saved in player preferences"
@@ -4401,8 +4401,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 52]
-      SizeDelta: [236, 34]
+      AnchoredPosition: [14, 54]
+      SizeDelta: [264, 36]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -4420,7 +4420,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [8, 2]
-      SizeDelta: [220, 17]
+      SizeDelta: [248, 17]
       Pivot: [0, 0]
     UITextComponent:
       Text: "> Glacier Instrument"
@@ -4437,7 +4437,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [8, 18]
-      SizeDelta: [220, 14]
+      SizeDelta: [248, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Frosted slate-glass with ice-cyan telemetry"
@@ -4455,8 +4455,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 92]
-      SizeDelta: [236, 34]
+      AnchoredPosition: [14, 96]
+      SizeDelta: [264, 36]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -4474,7 +4474,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [8, 2]
-      SizeDelta: [220, 17]
+      SizeDelta: [248, 17]
       Pivot: [0, 0]
     UITextComponent:
       Text: "  Alpine Enamel"
@@ -4491,7 +4491,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [8, 18]
-      SizeDelta: [220, 14]
+      SizeDelta: [248, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Light porcelain plaques with Alpine cobalt accent"
@@ -4509,8 +4509,8 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 132]
-      SizeDelta: [236, 34]
+      AnchoredPosition: [14, 138]
+      SizeDelta: [264, 36]
       Pivot: [0, 0]
     UIButtonComponent:
       NormalColor: [0.12, 0.15, 0.17, 0.9]
@@ -4528,7 +4528,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [8, 2]
-      SizeDelta: [220, 17]
+      SizeDelta: [248, 17]
       Pivot: [0, 0]
     UITextComponent:
       Text: "  Timber & Brass"
@@ -4545,7 +4545,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [8, 18]
-      SizeDelta: [220, 14]
+      SizeDelta: [248, 14]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Smoked Alpine larch with brushed-brass inlay"

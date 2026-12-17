@@ -217,6 +217,28 @@ namespace Kestrel::Tests
             return count > 0 ? sum / static_cast<f64>(count) : 0.0;
         }
 
+        // Max luminance contrast between glyphs in the Build Status box (1.5x of x=24..260, y=600..636)
+        // and the adjacent Build Readout background (x=1100, y=900). Pins Renderer2D::Flush() drawing
+        // text on top of panels rather than letting a shader-pointer sort paint Build Readout over it.
+        f64 MaxBuildStatusTextContrast(const std::vector<u8>& pixels)
+        {
+            if (pixels.size() < static_cast<sizet>(kWidth) * kHeight * 4)
+                return 0.0;
+            const sizet bgIdx = (static_cast<sizet>(900) * kWidth + 1100) * 4;
+            const f64 bgLum = 0.2126 * pixels[bgIdx] + 0.7152 * pixels[bgIdx + 1] + 0.0722 * pixels[bgIdx + 2];
+            f64 maxDelta = 0.0;
+            for (u32 y = 900; y < 955; ++y)
+            {
+                for (u32 x = 36; x < 390; ++x)
+                {
+                    const sizet idx = (static_cast<sizet>(y) * kWidth + x) * 4;
+                    const f64 lum = 0.2126 * pixels[idx] + 0.7152 * pixels[idx + 1] + 0.0722 * pixels[idx + 2];
+                    maxDelta = std::max(maxDelta, std::abs(lum - bgLum));
+                }
+            }
+            return maxDelta;
+        }
+
         TEST(KestrelUiThemeVisualEvidence, CapturesAllThreeSwappableThemesAt1080p)
         {
 #if OLO_ENABLE_CSHARP_SCRIPTING
@@ -259,6 +281,7 @@ namespace Kestrel::Tests
 
             auto scene = Scene::Create();
             ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+            scene->SetIs3DModeEnabled(true);
             scene->SetRenderingEnabled(false);
             scene->OnViewportResize(kWidth, kHeight);
             Renderer3D::OnWindowResize(kWidth, kHeight);
@@ -328,6 +351,7 @@ namespace Kestrel::Tests
 
             std::array<std::vector<u8>, 3> captures;
             std::array<f64, 3> hudLuminance{};
+            std::array<f64, 3> buildStatusContrast{};
 
             for (sizet i = 0; i < kThemes.size(); ++i)
             {
@@ -362,8 +386,10 @@ namespace Kestrel::Tests
                 captures[i] = CaptureUIComposite(pngPath);
                 ASSERT_EQ(captures[i].size(), static_cast<sizet>(kWidth) * kHeight * 4);
                 hudLuminance[i] = MeanHudBarLuminance(captures[i]);
+                buildStatusContrast[i] = MaxBuildStatusTextContrast(captures[i]);
                 std::cout << "[KestrelUiTheme] " << backendName << " " << kThemes[i].Name
                           << " hud_bar_lum=" << hudLuminance[i]
+                          << " build_status_contrast=" << buildStatusContrast[i]
                           << " path=" << pngPath.string() << '\n';
             }
 
@@ -396,6 +422,11 @@ namespace Kestrel::Tests
             EXPECT_GT(hudLuminance[1], 160.0) << "Alpine Enamel HUD bar should be light porcelain";
             EXPECT_LT(hudLuminance[0], 90.0) << "Glacier Instrument HUD bar should be dark frosted slate";
             EXPECT_LT(hudLuminance[2], 90.0) << "Timber & Brass HUD bar should be dark smoked timber";
+            for (sizet i = 0; i < kThemes.size(); ++i)
+            {
+                EXPECT_GT(buildStatusContrast[i], 120.0)
+                    << "Build Status text must render on top of Build Readout for " << kThemes[i].Name;
+            }
 #else
             GTEST_SKIP() << "C# scripting disabled in this build";
 #endif

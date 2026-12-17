@@ -14,17 +14,24 @@ namespace Kestrel.UI
         public const int OptionCount = 3;
         internal const string SavedSubtitle = "Applies live; saved in player preferences";
         internal const string SaveFailedSubtitle = "Applied live; could not save preferences";
-        private const float PanelWidth = 260.0f;
+        private const float PanelWidth = 292.0f;
         private const float CloseButtonWidth = 24.0f;
         private const float CloseButtonHeight = 22.0f;
         private const float TitleHeight = 24.0f;
         private const float SubtitleHeight = 16.0f;
         private const float OptionHeight = 36.0f;
+        private const float OptionTextInsetX = 8.0f;
+        private const float OptionLabelY = 2.0f;
+        private const float OptionLabelHeight = 17.0f;
+        private const float OptionHintY = 18.0f;
+        private const float OptionHintHeight = 14.0f;
         private static readonly Vector2 s_Reference = new Vector2(1280, 720);
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly Entity m_OpenButton, m_Panel, m_TitleEntity, m_SubtitleEntity, m_CloseEntity;
         private readonly Entity[] m_OptionEntities = new Entity[OptionCount];
+        private readonly Entity[] m_OptionLabelEntities = new Entity[OptionCount];
+        private readonly Entity[] m_OptionHintEntities = new Entity[OptionCount];
         private readonly UIButtonComponent m_OpenButtonComp, m_CloseButtonComp;
         private readonly UITextComponent m_OpenLabel, m_Title, m_Subtitle, m_CloseLabel;
         private readonly ButtonClick m_OpenClick, m_CloseClick;
@@ -61,11 +68,15 @@ namespace Kestrel.UI
             for (int i = 0; i < OptionCount; ++i)
             {
                 Entity option = find($"Theme Option {i}");
+                Entity optionLabel = find($"Theme Option Label {i}");
+                Entity optionHint = find($"Theme Option Hint {i}");
                 m_OptionEntities[i] = option;
+                m_OptionLabelEntities[i] = optionLabel;
+                m_OptionHintEntities[i] = optionHint;
                 m_OptionClicks[i] = new ButtonClick(option);
                 m_OptionButtons[i] = option?.GetComponent<UIButtonComponent>();
-                m_OptionLabels[i] = find($"Theme Option Label {i}")?.GetComponent<UITextComponent>();
-                m_OptionHints[i] = find($"Theme Option Hint {i}")?.GetComponent<UITextComponent>();
+                m_OptionLabels[i] = optionLabel?.GetComponent<UITextComponent>();
+                m_OptionHints[i] = optionHint?.GetComponent<UITextComponent>();
             }
 
             SetText(m_OpenLabel, "Theme");
@@ -155,9 +166,12 @@ namespace Kestrel.UI
             SetChildRect(m_SubtitleEntity, pad, subtitleY, innerWidth, SubtitleHeight);
 
             float optionY = subtitleY + SubtitleHeight + Math.Max(4.0f, sectionGap * 0.5f);
+            float optionTextWidth = Math.Max(40.0f, innerWidth - 2.0f * OptionTextInsetX);
             for (int i = 0; i < OptionCount; ++i)
             {
                 SetChildRect(m_OptionEntities[i], pad, optionY, innerWidth, OptionHeight);
+                SetChildRect(m_OptionLabelEntities[i], OptionTextInsetX, OptionLabelY, optionTextWidth, OptionLabelHeight);
+                SetChildRect(m_OptionHintEntities[i], OptionTextInsetX, OptionHintY, optionTextWidth, OptionHintHeight);
                 optionY += OptionHeight + rowGap;
             }
 
