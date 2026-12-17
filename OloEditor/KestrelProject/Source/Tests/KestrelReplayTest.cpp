@@ -18,6 +18,7 @@
 // variant then runs against it. A system that runs only on authored scene content
 // names that scene in its fixture (fixture "scene", schema 2).
 
+#include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
@@ -1426,10 +1427,9 @@ namespace Kestrel::Tests
                 const auto fixture = LoadDocument("cp0-start.json");
                 const auto config = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
                 auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
-                scene->OnRuntimeStart();
+                const SceneSession session(*scene);
                 GameTrace trace;
                 PlayFirstDescent(*scene, Which, GameFixtureTraceInitial(fixture, config, kSeed), trace);
-                scene->OnRuntimeStop();
                 return trace;
             }();
             return s_Trace;

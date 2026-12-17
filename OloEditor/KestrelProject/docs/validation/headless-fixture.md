@@ -224,8 +224,11 @@ reported, never a reason to drop visitors. Compare digests at equal instants.
 
 The four CP1 rows of `KestrelInvariance` record construction and guest circulation
 from a fixture and from a save. `run_headless.py --verify` exports their traces
-from the full test XML, runs OloServer for each and compares their final digests
-and domain parts. The separate save during testing and deliberate guest RNG
+from the full test XML and runs OloServer for each. OloServer checks the aggregate
+digest at every replay checkpoint. It compares domain parts only to diagnose a
+digest mismatch. For each phase, the Python driver separately compares the final
+instant, digest and domain parts of the fixture and save recordings.
+The separate save during testing and deliberate guest RNG
 divergence exercise resume and the comparison's negative control.
 
 <a id="guest-fixture"></a>

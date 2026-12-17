@@ -2,6 +2,7 @@
 
 // OLO_TEST_LAYER: Functional
 
+#include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
@@ -21,10 +22,17 @@
 
 #include <nlohmann/json.hpp>
 
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include <mono/jit/jit.h>
+#include <mono/metadata/class.h>
+#include <mono/metadata/object.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <fstream>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,26 +48,6 @@ namespace Kestrel::Tests
         using Json = nlohmann::json;
         constexpr u64 kSeed = 42;
         constexpr f32 kFixedStep = 1.0f / 60.0f;
-
-        class SceneSession
-        {
-          public:
-            explicit SceneSession(Scene& scene) : m_Scene(scene)
-            {
-                m_Scene.OnRuntimeStart();
-            }
-
-            ~SceneSession()
-            {
-                m_Scene.OnRuntimeStop();
-            }
-
-            SceneSession(const SceneSession&) = delete;
-            SceneSession& operator=(const SceneSession&) = delete;
-
-          private:
-            Scene& m_Scene;
-        };
 
         Json LoadDocument(const char* name)
         {
@@ -322,12 +310,12 @@ namespace Kestrel::Tests
 
         // Test the authored opening shot against the actual ground. The
         // controller's zero yaw looks along -Z, towards the upper meadow.
-        const auto camera = scene->TryGetEntityWithUUID(UUID(173'000'000'000'001));
+        const auto camera = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(camera);
-        ASSERT_TRUE(camera->HasComponent<CameraComponent>());
-        auto lens = camera->GetComponent<CameraComponent>().Camera;
+        ASSERT_EQ(camera.GetUUID(), UUID(173'000'000'000'001));
+        auto lens = camera.GetComponent<CameraComponent>().Camera;
         lens.SetViewportSize(1920, 1080);
-        const auto view = glm::inverse(camera->GetComponent<TransformComponent>().GetTransform());
+        const auto view = glm::inverse(camera.GetComponent<TransformComponent>().GetTransform());
         const auto viewProjection = lens.GetProjection() * view;
         const auto& line = site->Records[0].Shape.Points;
         const auto base = Construction::GroundHeight(*scene, line[0]);
@@ -445,6 +433,60 @@ namespace Kestrel::Tests
         check(0);
     }
 
+    namespace
+    {
+        // Call the real collapsed piste panel without adding a test entry point
+        // to the shipped script assembly. Refresh from the current published rows.
+        void CheckPistePanel(u64 id, std::string_view expectedConnection)
+        {
+            SCOPED_TRACE(id);
+            ScriptClass resort("Kestrel.UI", "NativeResort");
+            ScriptClass hud("Kestrel.UI", "KestrelHud");
+            ASSERT_NE(resort.GetMonoClass(), nullptr);
+            ASSERT_NE(hud.GetMonoClass(), nullptr);
+            auto* ctor = resort.GetMethod(".ctor", 3);
+            auto* refresh = resort.GetMethod("Refresh", 0);
+            auto* find = resort.GetMethod("FindBuilding", 1);
+            auto* route = hud.GetMethod("RoutePanel", 4);
+            ASSERT_NE(ctor, nullptr);
+            ASSERT_NE(refresh, nullptr);
+            ASSERT_NE(find, nullptr);
+            ASSERT_TRUE(ScriptClass::IsMethodStatic(route));
+
+            auto* view = mono_object_new(mono_domain_get(), resort.GetMonoClass());
+            ASSERT_NE(view, nullptr);
+            const std::unique_ptr<void, decltype(&mono_gchandle_free_v2)> pin(mono_gchandle_new_v2(view, true), mono_gchandle_free_v2);
+            ASSERT_TRUE(pin);
+            void* defaults[] = { nullptr, nullptr, nullptr };
+            bool threw = false;
+            (void)resort.InvokeMethod(view, ctor, defaults, &threw);
+            ASSERT_FALSE(threw);
+            (void)resort.InvokeMethod(view, refresh, nullptr, &threw);
+            ASSERT_FALSE(threw);
+            void* lookup[] = { &id };
+            auto* row = resort.InvokeMethod(view, find, lookup, &threw);
+            ASSERT_FALSE(threw);
+            ASSERT_NE(row, nullptr);
+            bool isLift = false, expanded = false;
+            void* args[] = { view, row, &isLift, &expanded };
+            auto* panel = hud.InvokeMethod(nullptr, route, args, &threw);
+            ASSERT_FALSE(threw);
+            ASSERT_NE(panel, nullptr);
+            auto* field = mono_class_get_field_from_name(mono_object_get_class(panel), "Summary");
+            ASSERT_NE(field, nullptr);
+            MonoString* summary = nullptr;
+            mono_field_get_value(panel, field, &summary);
+            ASSERT_NE(summary, nullptr);
+            const std::unique_ptr<char, decltype(&mono_free)> text(mono_string_to_utf8(summary), mono_free);
+            ASSERT_TRUE(text);
+            const std::string_view lines(text.get());
+            const auto first = lines.find('\n');
+            ASSERT_NE(first, std::string_view::npos) << lines;
+            const auto connection = lines.substr(first + 1);
+            EXPECT_EQ(connection.substr(0, connection.find('\n')), expectedConnection);
+        }
+    } // namespace
+
     TEST(KestrelFixture, FirstDescentPanelFollowsTheSelectedBranchAndItsClosures)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());
@@ -527,18 +569,24 @@ namespace Kestrel::Tests
         check(west, 3);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ west }));
         check(west, 0);
+        // Outside operating hours the panel explains the lift stop first.
+        RunEditorSteps(*scene, 540);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ low, Construction::Weather }));
         check(high, 3);
         check(low, 3);
+        CheckPistePanel(high, "Return piste closed");
         check(tow->Record, 0);
         check(west, 0);
+        CheckPistePanel(west, "Connected   Morning arrivals");
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ west, Construction::Weather }));
         check(tow->Record, 3);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ low, 0 }));
+        CheckPistePanel(high, "Connected   Morning arrivals");
         check(tow->Record, 0);
         check(west, 3);
 
-        // Replace the split course with a single parallel piste on the same ground.
+        // Let guests leave before replacing the split course on the same ground.
+        RunEditorSteps(*scene, 540);
         for (const auto id : { low, high })
             ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ id }));
         check(tow->Record, 3);
