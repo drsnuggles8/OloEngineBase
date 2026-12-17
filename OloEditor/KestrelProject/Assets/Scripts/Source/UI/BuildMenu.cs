@@ -6,8 +6,9 @@ namespace Kestrel.UI
 {
     public enum BuildMenuTab
     {
-        Buildings,
         Lifts,
+        Pistes,
+        Buildings,
         Built,
         Count
     }
@@ -98,7 +99,8 @@ namespace Kestrel.UI
     {
         public static string TabName(BuildMenuTab tab) => tab switch
         {
-            BuildMenuTab.Buildings => "Build",
+            BuildMenuTab.Buildings => "Buildings",
+            BuildMenuTab.Pistes => "Pistes",
             BuildMenuTab.Lifts => "Lifts",
             BuildMenuTab.Built => "Built",
             _ => ""

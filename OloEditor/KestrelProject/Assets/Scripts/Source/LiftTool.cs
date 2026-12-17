@@ -285,7 +285,7 @@ namespace Kestrel
                 return $"{stats}   |   Valid: click to build";
             // The reason on a line of its own, so a narrow window does not cut it off.
             string label = kind > 0 && kind < s_RefusalKinds.Length ? s_RefusalKinds[kind] + ": " : "";
-            return $"{stats}\n{label}{refusal}";
+            return $"{stats}\n{label}{ConstructionCommands.Advice(refusal)}";
         }
 
         private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)
@@ -358,7 +358,7 @@ namespace Kestrel
         private void ShowGhosts(Vector3 worldOrigin, bool valid)
         {
             m_Specs.Clear();
-            var color = valid ? new Vector4(0.04f, 0.92f, 0.29f, 1) : new Vector4(0.95f, 0.02f, 0.06f, 1);
+            var color = valid ? KestrelStyle.Preview : KestrelStyle.Invalid;
             var tops = new List<Vector3>();
             for (int i = 0; InternalCalls.Construction_GetLiftPreviewSupport(i, out Vector3 pivot, out float height, out float heading); ++i)
             {

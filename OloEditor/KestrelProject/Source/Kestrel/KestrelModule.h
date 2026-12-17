@@ -33,5 +33,6 @@ namespace Kestrel
     // 8: named trail design and redo (#1742).
     // 9: economy 1 (pass prices, demand, loans and distress, #1751).
     // 10: lift operator contracts and payroll (#1750).
-    inline constexpr u32 kSaveVersion = 10;
+    // 11: construction 8 removes paid piste tests (#2068).
+    inline constexpr u32 kSaveVersion = 11;
 } // namespace Kestrel

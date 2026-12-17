@@ -28,13 +28,16 @@ namespace Kestrel::PisteNetwork
         std::array<u32, Construction::kMaxShapePoints> WidthsCm{};
         std::array<char, kPisteNameStorage> Name{};
         u32 Reserved = 0;
+        u64 Edit = 0; // closed construction to replace atomically, zero for a new piste
     };
-    static_assert(sizeof(TrailCommand) == 384);
+    static_assert(sizeof(TrailCommand) == 392);
 
     struct TrailQuote
     {
         OloEngine::GameCommandVerdict Verdict;
         Ledger::Money Cost = 0;
+        Ledger::Money Credit = 0;
+        i32 SteepestSection = 0;
         Construction::SiteUse Required;
         std::string Assessed;
         f64 Gradient = 0.0;
@@ -66,7 +69,7 @@ namespace Kestrel::PisteNetwork
                                                                 const Construction::Record* builtLift = nullptr);
 
     // Returns the nearest station or junction ID and updates the hit to match.
-    [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit);
+    [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit, u64 exclude = 0);
 
     void RegisterTrailBindings(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::PisteNetwork

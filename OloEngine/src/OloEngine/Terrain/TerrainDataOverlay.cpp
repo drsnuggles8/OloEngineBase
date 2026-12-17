@@ -263,6 +263,28 @@ namespace OloEngine
         return true;
     }
 
+    TerrainOverlayBakeSettings DefaultTerrainOverlayBakeSettings(const TerrainOverlayField& field)
+    {
+        TerrainOverlayBakeSettings settings;
+        const u32 side = std::max(field.Width, field.Height);
+        // A two-texel border on each side can erase a narrow strip completely.
+        // Preserve the supplied detail for mostly transparent maps, capping
+        // the upload at 4096 square. Dense area maps keep their class outlines.
+        if (side > settings.Resolution && field.IsValid() &&
+            std::ranges::count(field.Classes, kTerrainOverlayNoData) > field.Classes.Num() / 2)
+        {
+            settings.Resolution = std::min(side, 4096u);
+            settings.OutlineWidth = 0;
+            settings.Opacity = 0.94f;
+        }
+        return settings;
+    }
+
+    TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend)
+    {
+        return BakeTerrainOverlay(field, legend, DefaultTerrainOverlayBakeSettings(field));
+    }
+
     TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend,
                                            const TerrainOverlayBakeSettings& settings)
     {

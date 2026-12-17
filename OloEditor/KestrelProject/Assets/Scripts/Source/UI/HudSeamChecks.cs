@@ -105,6 +105,13 @@ namespace Kestrel.UI
 
         private static readonly StringBuilder s_Failures = new StringBuilder();
 
+        public static void CheckNextReturn(ulong lift, ulong expected)
+        {
+            ulong next = InternalCalls.Construction_GetClosedReturn(lift);
+            if (next != expected)
+                throw new InvalidOperationException($"Lift {lift} offers piste {next}, expected {expected}.");
+        }
+
         public static void CheckReturnLink(ulong id, uint expected)
         {
             uint link = InternalCalls.Construction_GetOperation(id, out _, out _, out _, out _);
@@ -150,7 +157,7 @@ namespace Kestrel.UI
                 else
                 {
                     Expect(KestrelHud.LineFor(resort, row.Id) == null, "another record cannot select the tow");
-                    Expect(expanded.Detail.Contains("Test fees"), "piste keeps construction details");
+                    Expect(expanded.Detail.Contains("Open without testing"), "piste keeps construction details");
                 }
                 Expect(!ConstructionCommands.Undo(row.Id).Accepted, "opening is permanent");
             }

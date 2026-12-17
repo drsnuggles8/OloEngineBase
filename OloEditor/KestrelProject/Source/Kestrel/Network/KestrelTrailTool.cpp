@@ -171,7 +171,7 @@ namespace Kestrel::PisteNetwork
                 }
             }
             if (auto refusal = LiftLine::CheckCrossing(lift, span, cells, ceiling))
-                return refusal;
+                return std::format("Section {}. {}", i, *refusal);
         }
         return {};
     }
@@ -184,7 +184,8 @@ namespace Kestrel::PisteNetwork
         {
             design.FirstNode = NextKey(State.GetNodes());
             design.FirstSegment = NextKey(State.GetGraph().Segments);
-            design.Piste = NextKey(State.GetPistes());
+            if (!design.Piste)
+                design.Piste = NextKey(State.GetPistes());
         }
         const i32 last = record.Shape.Points.Num() - 1;
         if (!design.FirstNode || !design.FirstSegment || !design.Piste || State.GetPistes().contains(design.Piste) ||
@@ -225,9 +226,12 @@ namespace Kestrel::PisteNetwork
                 edit.Edge.ConstructionObject = record.Id;
                 if (State.GetGraph().Segments.contains(edit.Edge.Key))
                     return Verdict::Refuse("Another run now uses this segment ID.");
+                const auto gradientBefore = quote.Gradient;
                 if (auto result = Profile(height, previous, node, design.WidthsCm[i - 1], design.WidthsCm[i], edit, quote);
                     !result.Accepted)
-                    return result;
+                    return Verdict::Refuse(std::format("Section {}. {}", i, result.Reason));
+                if (quote.Gradient > gradientBefore)
+                    quote.SteepestSection = i;
                 if (const auto reason = State.Check(edit); !reason.empty())
                     return Verdict::Refuse(std::string(reason));
                 State.Apply(edit);
@@ -244,7 +248,8 @@ namespace Kestrel::PisteNetwork
         const auto content = Content::ForScene(scene);
         if (!site || !content)
             return Verdict::Refuse("Trail construction needs a parcel and loaded content.");
-        if (const auto* current = Find(scene))
+        // An edit already staged removal from this private graph.
+        if (const auto* current = Find(scene); current && (!record.Trail.Piste || mode == Mode::Redo))
             State = *current;
         const auto& design = record.Trail;
         PisteEdit piste;
@@ -282,7 +287,7 @@ namespace Kestrel::PisteNetwork
         if (!layout.Accepted)
             return layout;
         if (auto result = Rate(*content, design, quote, piste); !result.Accepted)
-            return result;
+            return Verdict::Refuse(std::format("Section {}. {}", quote.SteepestSection, result.Reason));
         if (const auto reason = State.Check(piste); !reason.empty())
             return Verdict::Refuse(std::string(reason));
         State.Apply(piste);
@@ -327,7 +332,7 @@ namespace Kestrel::PisteNetwork
         return Verdict::Accept();
     }
 
-    Id SnapTrailPoint(const Scene& scene, glm::vec3& hit)
+    Id SnapTrailPoint(const Scene& scene, glm::vec3& hit, u64 exclude)
     {
         const auto* network = Find(scene);
         if (!network)
@@ -340,7 +345,7 @@ namespace Kestrel::PisteNetwork
             const f64 distance = glm::length(point - glm::dvec2(hit.x, hit.z));
             // An undone lift keeps its graph IDs for redo, including when a
             // different lift has since been built at the same coordinates.
-            if (distance < best && (!node.ConstructionObject || Construction::QueryAvailability(scene, node.ConstructionObject)))
+            if ((!exclude || node.ConstructionObject != exclude) && distance < best && (!node.ConstructionObject || Construction::QueryAvailability(scene, node.ConstructionObject)))
             {
                 nearest = &node;
                 best = distance;
@@ -358,9 +363,10 @@ namespace Kestrel::PisteNetwork
 #if OLO_ENABLE_CSHARP_SCRIPTING
     namespace
     {
-        MonoString* GetPreview(MonoArray* bytes, i64* cost, u64* terrain, u64* forest, MonoString** assessed)
+        MonoString* GetPreview(MonoArray* bytes, i64* cost, u64* terrain, u64* forest, MonoString** assessed, i64* credit)
         {
             *cost = 0;
+            *credit = 0;
             *terrain = 0;
             *forest = 0;
             *assessed = nullptr;
@@ -371,6 +377,7 @@ namespace Kestrel::PisteNetwork
             std::memcpy(&command, mono_array_addr_with_size(bytes, 1, 0), sizeof(command));
             const auto result = Construction::GetTrailPreview(*scene, command);
             *cost = result.Cost;
+            *credit = result.Credit;
             *terrain = result.Required.TerrainSource;
             *forest = result.Required.ForestSource;
             if (!result.Assessed.empty())
@@ -378,10 +385,79 @@ namespace Kestrel::PisteNetwork
             return result.Verdict.Accepted ? nullptr : ScriptEngine::CreateString(result.Verdict.Reason.c_str());
         }
 
-        u64 GetSnap(glm::vec3* hit)
+        // Copy the whole editable sketch in one read. Keep native centimetres and
+        // endpoints intact even if the player changes only one interior point.
+        bool ReadSketch(u64 id, MonoArray* bytes, MonoArray* heights)
         {
             const auto* scene = ScriptEngine::GetSceneContext();
-            return scene ? SnapTrailPoint(*scene, *hit) : 0;
+            const auto* site = scene ? Construction::Find(*scene) : nullptr;
+            if (!site || !bytes || mono_array_length(bytes) != sizeof(TrailCommand) ||
+                !heights || mono_array_length(heights) != Construction::kMaxShapePoints)
+                return false;
+            const auto it = std::ranges::find(site->Records, id, &Record::Id);
+            if (it == site->Records.end() || !it->Present || !it->Trail.Piste)
+                return false;
+            TrailCommand command;
+            command.Edit = id;
+            command.Work = ContentRef::FromId(it->Definition.ToView());
+            command.Advertised = ContentRef::FromId(it->Trail.Advertised.ToView());
+            command.From = it->Trail.From;
+            command.To = it->Trail.To;
+            command.Count = static_cast<u32>(it->Shape.Points.Num());
+            const auto name = it->Trail.Name.ToView();
+            if (name.size() >= command.Name.size() || command.Count > command.Points.size())
+                return false;
+            std::ranges::copy(name, command.Name.begin());
+            for (i32 i = 0; i < it->Shape.Points.Num(); ++i)
+            {
+                const auto point = it->Shape.Points[i];
+                const auto height = Construction::ReadGroundHeight(*scene, *site, point);
+                const auto x = Centimetres(point.x);
+                const auto z = Centimetres(point.y);
+                if (!height || !x || !z)
+                    return false;
+                command.Points[i] = { *x, *z };
+                command.WidthsCm[i] = it->Trail.WidthsCm[i];
+                mono_array_set(heights, f32, i, *height);
+            }
+            std::memcpy(mono_array_addr_with_size(bytes, 1, 0), &command, sizeof(command));
+            return true;
+        }
+
+        u64 TrailAt(const glm::vec3* hit)
+        {
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto* site = scene ? Construction::Find(*scene) : nullptr;
+            if (!site || !hit)
+                return 0;
+            const glm::dvec2 p(hit->x, hit->z);
+            f64 best = std::numeric_limits<f64>::max();
+            u64 result = 0;
+            for (const auto& row : site->Records)
+            {
+                if (!row.Present || !row.Trail.Piste)
+                    continue;
+                for (i32 i = 1; i < row.Shape.Points.Num(); ++i)
+                {
+                    const glm::dvec2 start(row.Shape.Points[i - 1]);
+                    const auto span = glm::dvec2(row.Shape.Points[i]) - start;
+                    const auto t = std::clamp(glm::dot(p - start, span) / glm::dot(span, span), 0.0, 1.0);
+                    const f64 distance = glm::length(p - start - t * span);
+                    const f64 radius = std::lerp(static_cast<f64>(row.Trail.WidthsCm[i - 1]), static_cast<f64>(row.Trail.WidthsCm[i]), t) / 200.0;
+                    if (distance <= radius && distance < best)
+                    {
+                        best = distance;
+                        result = row.Id;
+                    }
+                }
+            }
+            return result;
+        }
+
+        u64 GetSnap(glm::vec3* hit, u64 exclude)
+        {
+            const auto* scene = ScriptEngine::GetSceneContext();
+            return scene ? SnapTrailPoint(*scene, *hit, exclude) : 0;
         }
 
         // One text column in ConstructionRecords order, read once per revision.
@@ -411,6 +487,8 @@ namespace Kestrel::PisteNetwork
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetPreview", reinterpret_cast<const void*>(&GetPreview));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetSketch", reinterpret_cast<const void*>(&ReadSketch));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetAt", reinterpret_cast<const void*>(&TrailAt));
         registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetSnap", reinterpret_cast<const void*>(&GetSnap));
         registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetNames", reinterpret_cast<const void*>(&GetTrailNames));
 #endif

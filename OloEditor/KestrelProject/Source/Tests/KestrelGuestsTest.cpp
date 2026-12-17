@@ -159,7 +159,7 @@ namespace Kestrel::Tests
 
         // A construction record of `kind` (a lift's or a trail's, #1990): a straight
         // line `length` metres long in slot `slot` (lines 25 m apart on the flat
-        // parcel), priced by the quote, tested and opened. A lift or a run follows it.
+        // parcel), quoted and opened after any required test. A lift or a run follows it.
         u64 BuildObject(Scene& scene, u32 slot, C::Kind kind, std::string_view definition, u32 length)
         {
             const f32 x = 20.0f + 25.0f * static_cast<f32>(slot);
@@ -168,10 +168,13 @@ namespace Kestrel::Tests
             command.QuotedCost = C::QuotePlacement(scene, command).Cost;
             Apply(scene, C::kPlace, command);
             const u64 object = C::Find(scene)->Records.Last().Id;
-            Apply(scene, C::kTest, C::ObjectCommand{ object });
-            const u64 tick = Clock::Find(scene)->TickSeconds;
-            const u64 ready = Clock::Now(scene) + C::Find(scene)->TestDurationSeconds;
-            RunUntil(scene, (ready + tick - 1) / tick * tick);
+            if (kind == C::Kind::Lift)
+            {
+                Apply(scene, C::kTest, C::ObjectCommand{ object });
+                const u64 tick = Clock::Find(scene)->TickSeconds;
+                const u64 ready = Clock::Now(scene) + C::Find(scene)->TestDurationSeconds;
+                RunUntil(scene, (ready + tick - 1) / tick * tick);
+            }
             Apply(scene, C::kOpen, C::ObjectCommand{ object });
             return object;
         }

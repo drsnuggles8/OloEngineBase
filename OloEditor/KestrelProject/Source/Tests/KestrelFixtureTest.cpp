@@ -549,10 +549,17 @@ namespace Kestrel::Tests
         lower.Points[2] = run.Points[3];
         ASSERT_NO_FATAL_FAILURE(build(lower, "Low Meadow"));
         const u64 low = site->Records.Last().Id;
-        for (const auto id : { tow->Record, high, low })
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ tow->Record }));
+        auto* nextReturn = checks.GetMethod("CheckNextReturn", 2);
+        ASSERT_NE(nextReturn, nullptr);
+        for (u64 id : { high, low, u64{ 0 } })
         {
-            ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ id }));
-            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ id }));
+            u64 lift = tow->Record;
+            void* args[] = { &lift, &id };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, nextReturn, args, &threw);
+            EXPECT_FALSE(threw) << "expected return " << id;
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ id ? id : lift }));
         }
         for (const auto id : { tow->Record, high, low })
             check(id, 0);
@@ -565,8 +572,6 @@ namespace Kestrel::Tests
         const u64 west = site->Records.Last().Id;
         check(west, 3);
         check(tow->Record, 0);
-        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ west }));
-        check(west, 3);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ west }));
         check(west, 0);
         // Outside operating hours the panel explains the lift stop first.
@@ -592,7 +597,6 @@ namespace Kestrel::Tests
         check(tow->Record, 3);
         ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *tow)));
         const u64 direct = site->Records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ direct }));
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ direct }));
         check(direct, 0);
         check(west, 3);
@@ -628,7 +632,8 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
         const u64 trail = site->Records.Last().Id;
         EXPECT_FALSE(queue.Submit(*scene, Construction::kUndo, Construction::ObjectCommand{ built->Record }).Accepted);
-        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ trail }));
+        EXPECT_FALSE(queue.Submit(*scene, Construction::kTest, Construction::ObjectCommand{ trail }).Accepted);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ built->Record }));
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{ trail }));
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{ built->Record }));
         const auto* book = Ledger::FindBook(*Ledger::Find(*scene), Construction::kBook);
@@ -636,11 +641,10 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::Balance(*book, Ledger::Account::Cash), Ledger::ToMinorUnits(site->OpeningCapital - site->TestCost));
         for (const auto id : { built->Record, trail })
             ASSERT_NO_FATAL_FAILURE(apply(Construction::kRedo, Construction::ObjectCommand{ id }));
-        for (const auto id : { built->Record, trail })
-        {
-            ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ id }));
-            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ id }));
-        }
+        // The lift panel opens its return piste directly after the tow test.
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ built->Record }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ trail }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ built->Record }));
         RunEditorSteps(*scene, 540);
         const auto* lifts = Lifts::Find(*scene);
         ASSERT_TRUE(lifts);

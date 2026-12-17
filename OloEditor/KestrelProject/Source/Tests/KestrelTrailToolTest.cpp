@@ -66,6 +66,59 @@ namespace Kestrel::Tests
         }
     } // namespace
 
+    TEST_F(KestrelTrails, RepeatedSixthPointIdentifiesTheCorrectionWithoutPosting)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto run = DrawRun(*m_Scene);
+        run.Count = 6;
+        run.Points[4] = run.Points[5] = { 23000, 10000 };
+        run.WidthsCm[4] = run.WidthsCm[5] = 1000;
+        Refuses(*m_Scene, run, "Move point 6 away from point 5");
+    }
+
+    TEST_F(KestrelTrails, EditReplacesOneRouteAtomicallyAndNeverRestoresAnOpeningRefund)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        const auto initial = Cash(*m_Scene);
+        auto run = DrawRun(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        run.Edit = site.Records[0].Id;
+        const auto piste = site.Records[0].Trail.Piste;
+        run.Points[1].Z += 1000;
+        const auto quote = C::GetTrailPreview(*m_Scene, run);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        run.QuotedCost = quote.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        EXPECT_EQ(Cash(*m_Scene), initial - quote.Cost);
+        ASSERT_EQ(site.Records.Num(), 1);
+        EXPECT_EQ(site.Records[0].Trail.Piste, piste);
+        EXPECT_FLOAT_EQ(site.Records[0].Shape.Points[1].y, 110.0f);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ run.Edit }));
+        Refuses(*m_Scene, run, "Close this piste");
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ run.Edit }));
+        run.Count = 3;
+        run.QuotedCost = C::GetTrailPreview(*m_Scene, run).Cost;
+        const auto before = StateDigest::Compute(*m_Scene);
+        ++run.QuotedCost;
+        EXPECT_FALSE(Submit(*m_Scene, Trails::kBuildTrail, run).Accepted);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+        --run.QuotedCost;
+        const auto cash = Cash(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        EXPECT_EQ(Cash(*m_Scene), cash - run.QuotedCost);
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetGraph().Segments.size(), 2u);
+        ExpectRefusal(*m_Scene, C::kUndo, run.Edit, "has opened");
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ run.Edit }));
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+        EXPECT_EQ(StateDigest::Compute(*copy), StateDigest::Compute(*m_Scene));
+        EXPECT_TRUE(C::Find(*copy)->Records[0].EverOpened);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ run.Edit }));
+        EXPECT_TRUE(Trails::Find(*m_Scene)->GetPistes().empty());
+    }
+
     TEST_F(KestrelTrails, OnlyTrailChangesInvalidateTheProjectedMaskOnTheSameRenderer)
     {
         auto& site = SetupConstructionSite(*m_Scene);

@@ -145,13 +145,18 @@ namespace OloEngine
         TArray<u8> Rgba;
     };
 
+    // High-resolution sparse fields need to preserve thin features. Explicit
+    // bake settings always take precedence over this default.
+    [[nodiscard]] TerrainOverlayBakeSettings DefaultTerrainOverlayBakeSettings(const TerrainOverlayField& field);
+    [[nodiscard]] TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend);
+
     // The field as an image: each texel takes the class of the cell under its centre
     // (nearest), coloured from the legend, with that class's pattern and the
     // boundary outline. A class index the legend does not have is drawn like
     // kTerrainOverlayNoData (transparent). Returns an empty image for an invalid
     // field or settings.
     [[nodiscard]] TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend,
-                                                         const TerrainOverlayBakeSettings& settings = {});
+                                                         const TerrainOverlayBakeSettings& settings);
 
     struct TerrainOverlayPresentation
     {

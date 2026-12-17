@@ -11,9 +11,15 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Trail_GetPreview(byte[] command, out long cost, out ulong terrain, out ulong forest, out string assessed);
+        internal static extern string Trail_GetPreview(byte[] command, out long cost, out ulong terrain, out ulong forest, out string assessed, out long credit);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern ulong Trail_GetSnap(ref Vector3 hit);
+        internal static extern ulong Trail_GetSnap(ref Vector3 hit, ulong exclude = 0);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern bool Trail_GetSketch(ulong id, byte[] command, float[] heights);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ulong Trail_GetAt(ref Vector3 hit);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ulong Construction_GetClosedReturn(ulong id);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string[] Trail_GetNames();
     }
@@ -35,6 +41,7 @@ namespace Kestrel
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)]
             public byte[] Name;
             public uint Reserved;
+            public ulong Edit;
         }
 
         private sealed class Point
@@ -42,12 +49,16 @@ namespace Kestrel
             public Vector3 Position;
             public ulong Join;
             public int Width;
+            public uint ExactWidth;
         }
 
         private readonly List<Point> m_Line = new List<Point>();
         private readonly List<(Entity Box, TransformComponent Pose, MaterialComponent Material)> m_Ghosts =
             new List<(Entity, TransformComponent, MaterialComponent)>();
         private int m_Selected = -1;
+        private ulong m_Edit;
+        private int m_BadPoint = -1;
+        private long m_Credit;
         private string m_Name = "New piste";
         private string m_Input;
         private string[] m_Ratings = Array.Empty<string>();
@@ -100,6 +111,36 @@ namespace Kestrel
                 SelectRating(0);
         }
 
+        internal bool Edit(ulong id)
+        {
+            var bytes = new byte[Marshal.SizeOf<Command>()];
+            var heights = new float[Limit];
+            if (!InternalCalls.Trail_GetSketch(id, bytes, heights))
+                return false;
+            var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+            Command command;
+            try { command = Marshal.PtrToStructure<Command>(pin.AddrOfPinnedObject()); }
+            finally { pin.Free(); }
+            Start();
+            int rating = Array.FindIndex(m_Ratings, r => GameContent.GetReference(r) == command.Advertised);
+            if (rating < 0)
+            {
+                Cancel();
+                return false;
+            }
+            SelectRating(rating);
+            m_Edit = id;
+            m_Name = Encoding.UTF8.GetString(command.Name, 0, Array.IndexOf(command.Name, (byte)0));
+            for (int i = 0; i < command.Count; ++i)
+            {
+                var point = new Vector3(command.Points[2 * i] / 100f, heights[i], command.Points[2 * i + 1] / 100f);
+                m_Line.Add(new Point { Position = point, Width = (int)command.Widths[i] / 100,
+                    ExactWidth = command.Widths[i], Join = i == 0 ? command.From : i + 1 == command.Count ? command.To : 0 });
+            }
+            m_Selected = 0;
+            return true;
+        }
+
         private void SketchChanged()
         {
             m_CommandRefusal = null;
@@ -122,6 +163,8 @@ namespace Kestrel
             m_CommandRefusal = m_PreviewRefusal = EditRefusal = null;
             m_Input = null;
             m_Waiting = false;
+            m_Edit = 0;
+            m_BadPoint = -1;
             m_Line.Clear();
             m_Selected = -1;
             TrimGhosts(0);
@@ -152,8 +195,9 @@ namespace Kestrel
             }
             else if (m_Line.Count < Limit)
             {
-                m_Line.Add(new Point { Position = hit, Join = join, Width = Selected?.Width ?? m_DefaultWidth });
-                m_Selected = m_Line.Count - 1;
+                int insert = m_Edit == 0 ? m_Line.Count : m_Selected + 1;
+                m_Line.Insert(insert, new Point { Position = hit, Join = join, Width = Selected?.Width ?? m_DefaultWidth });
+                m_Selected = insert;
             }
             else
             {
@@ -170,7 +214,10 @@ namespace Kestrel
             if (Selected == null)
                 m_DefaultWidth = width;
             else
+            {
                 Selected.Width = width;
+                Selected.ExactWidth = 0;
+            }
         }
 
         internal void Delete()
@@ -187,7 +234,7 @@ namespace Kestrel
         {
             var command = new Command
             {
-                Work = work, Advertised = advertised, Count = (uint)m_Line.Count,
+                Work = work, Advertised = advertised, Edit = m_Edit, Count = (uint)m_Line.Count,
                 Points = new int[Limit * 2], Widths = new uint[Limit], Name = new byte[128]
             };
             Encoding.UTF8.GetBytes(m_Name, 0, m_Name.Length, command.Name, 0);
@@ -196,7 +243,7 @@ namespace Kestrel
                 Point point = m_Line[i];
                 command.Points[2 * i] = checked((int)Math.Round(point.Position.X * 100.0));
                 command.Points[2 * i + 1] = checked((int)Math.Round(point.Position.Z * 100.0));
-                command.Widths[i] = (uint)point.Width * 100;
+                command.Widths[i] = point.ExactWidth != 0 ? point.ExactWidth : (uint)point.Width * 100;
             }
             if (m_Line.Count > 0)
             {
@@ -206,14 +253,16 @@ namespace Kestrel
             return command;
         }
 
-        internal static string Quote(ref Command command, out string assessed)
+        internal static string Quote(ref Command command, out string assessed) => Quote(ref command, out assessed, out _);
+
+        private static string Quote(ref Command command, out string assessed, out long credit)
         {
             var buffer = new byte[Marshal.SizeOf<Command>()];
             GCHandle pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
             try { Marshal.StructureToPtr(command, pin.AddrOfPinnedObject(), false); }
             finally { pin.Free(); }
             return InternalCalls.Trail_GetPreview(buffer, out command.Cost, out command.TerrainSource,
-                                                  out command.ForestSource, out assessed);
+                                                  out command.ForestSource, out assessed, out credit);
         }
 
         // A held key can appear both in the event latch and in the next
@@ -303,7 +352,19 @@ namespace Kestrel
         {
             m_Age = 0;
             m_Quote = Payload(GameContent.GetReference("kestrel.work.trail"), Rating);
-            m_PreviewRefusal = Quote(ref m_Quote, out m_Assessed);
+            m_PreviewRefusal = Quote(ref m_Quote, out m_Assessed, out m_Credit);
+            m_BadPoint = -1;
+            if (m_PreviewRefusal == null)
+                return;
+            for (int i = 1; i < m_Line.Count; ++i)
+            {
+                if ((m_Quote.Points[2*i] == m_Quote.Points[2*i-2] && m_Quote.Points[2*i+1] == m_Quote.Points[2*i-1]) ||
+                    m_PreviewRefusal.StartsWith($"Section {i}.", StringComparison.Ordinal))
+                {
+                    m_BadPoint = i;
+                    break;
+                }
+            }
         }
 
         private string UpdateSketch(Vector3? cursor, bool click, bool active, BuildRequest request)
@@ -327,7 +388,7 @@ namespace Kestrel
             ulong snap = 0;
             Vector3 hit = cursor ?? Vector3.Zero;
             if (cursor.HasValue)
-                snap = InternalCalls.Trail_GetSnap(ref hit);
+                snap = InternalCalls.Trail_GetSnap(ref hit, m_Edit);
             if (active)
             {
                 if (Press(KeyCode.R))
@@ -373,8 +434,11 @@ namespace Kestrel
                 TrackSubmission(request);
             }
             if (Refusal != null && Refusal.Contains("tower stands inside the trail"))
-                return $"{m_Title}\nTower inside piste. Move the bend farther out or use [ to narrow the selected point.";
-            string verdict = Refusal ?? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter build   X select   Shift-click move   Del remove";
+                return $"{m_Title}\nTower inside piste. Move the marked bend out or use [ to narrow it.";
+            string action = m_Edit == 0 ? "build" : $"replace   Credit {KestrelMoney.FormatMoney(m_Credit)}";
+            string verdict = Refusal == null
+                ? $"{KestrelMoney.FormatMoney(m_Quote.Cost)}   Enter {action}   X select   Shift-click move   Del remove"
+                : ConstructionCommands.Advice(Refusal);
             return $"{m_Title}   Assessed {m_Assessed ?? "—"}\n{verdict}";
         }
 
@@ -382,13 +446,15 @@ namespace Kestrel
         {
             int used = 0;
             var localOffset = ConstructionCommands.WorldOrigin * -1 + new Vector3(0, 1, 0);
-            var color = valid ? new Vector4(0.06f, 0.72f, 0.62f, 1) : new Vector4(0.96f, 0.15f, 0.04f, 1);
-            var active = new Vector4(1, 0.76f, 0.06f, 1);
+            var color = valid || m_BadPoint >= 0 ? KestrelStyle.Preview : KestrelStyle.Invalid;
+            var active = KestrelStyle.Selected;
             for (int i = 0; i < m_Line.Count; ++i)
             {
                 Point p = m_Line[i];
                 var center = p.Position + localOffset;
-                Box(used++, center, new Vector3(4, 8, 4), Vector3.Zero, i == m_Selected ? active : color);
+                bool bad = !valid && i == m_BadPoint;
+                Box(used++, center, bad ? new Vector3(8, 22, 8) : new Vector3(4, 8, 4),
+                    Vector3.Zero, bad ? KestrelStyle.Invalid : i == m_Selected ? active : color);
                 if (i == 0)
                     continue;
                 Point prev = m_Line[i - 1];
@@ -404,7 +470,7 @@ namespace Kestrel
                     float horizontal = (float)Math.Sqrt(span.X * span.X + span.Z * span.Z);
                     float length = (float)Math.Sqrt(horizontal * horizontal + span.Y * span.Y);
                     var rotation = new Vector3(-(float)Math.Atan2(span.Y, horizontal), (float)Math.Atan2(span.X, span.Z), 0);
-                    Box(used++, end + span * -0.5f, new Vector3(1.8f, 2.5f, length), rotation, color);
+                    Box(used++, end + span * -0.5f, new Vector3(1.8f, 2.5f, length), rotation, bad ? KestrelStyle.Invalid : color);
                 }
             }
             if (cursor.HasValue)

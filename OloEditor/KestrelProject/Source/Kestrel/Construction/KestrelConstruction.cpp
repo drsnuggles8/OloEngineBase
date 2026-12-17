@@ -508,7 +508,7 @@ namespace Kestrel::Construction
 
         // Prices and checks a request as record `id` against the current world.
         // The order of the checks is the order of their refusals.
-        Verdict QuoteRecord(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote)
+        Verdict QuoteRecord(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote, Money credit = 0)
         {
             // A lift's refusal also names its kind (#1741): land, rights and
             // footprint refusals are land, the ledger's is cost.
@@ -590,7 +590,7 @@ namespace Kestrel::Construction
             if (!cost)
                 return Verdict::Refuse(Named("This {} is too large to price.", request.Kind));
             quote.Cost = *cost;
-            if (const auto verdict = CheckCash(scene, quote.Cost); !verdict.Accepted)
+            if (const auto verdict = CheckCash(scene, quote.Cost - credit); !verdict.Accepted)
                 return lift(LiftLine::Refusal::Cost, verdict);
             for (const Record& record : site.Records)
             {
@@ -848,7 +848,7 @@ namespace Kestrel::Construction
                 if (record->Kind != request.Kind)
                     return Verdict::Refuse(Named("A paid replacement keeps the construction's kind: this one is a {}.", record->Kind));
                 if (record->Trail.Piste)
-                    return Verdict::Refuse("Demolish this opened piste before drawing a new route.");
+                    return Verdict::Refuse("Close this piste and choose Edit piste to change its route.");
                 // A lift runs as the line its record paid for (Lifts::Validate).
                 if (Lifts::RunsOn(scene, record->Id))
                     return Verdict::Refuse("A lift runs on this construction. Remove the lift before replacing its line.");
@@ -963,12 +963,20 @@ namespace Kestrel::Construction
                         return Verdict::Refuse(Named("This {} has opened. Use paid modification or demolition.", record->Kind));
                     return CheckCorrection(scene, *site, *record);
                 case Action::Test:
+                    if (record->Kind == Kind::Trail)
+                        return Verdict::Refuse("Pistes need no test. Choose Open on the piste panel.");
                     if (record->Status != Lifecycle::Red)
                         return Verdict::Refuse(Named("Close the {} before starting another test run.", record->Kind));
                     if (Clock::Now(scene) > std::numeric_limits<u64>::max() - site->TestDurationSeconds)
                         return Verdict::Refuse("The test would extend beyond the simulation calendar.");
                     return CheckCash(scene, Ledger::ToMinorUnits(site->TestCost));
                 case Action::Open:
+                    if (record->Kind == Kind::Trail)
+                    {
+                        if (record->Status != Lifecycle::Red)
+                            return Verdict::Refuse("This piste is already open. Choose Close to stop admission.");
+                        return CheckAsset(scene, *record);
+                    }
                     if (record->Status != Lifecycle::Yellow || Clock::Now(scene) < record->TestReadyAt)
                         return Verdict::Refuse(Named("Complete the test run before opening this {}.", record->Kind));
                     return CheckAsset(scene, *record);
@@ -1562,7 +1570,24 @@ namespace Kestrel::Construction
                 return Verdict::Refuse("This trail definition is unavailable.");
             request.Uses = { 0, command.TerrainSource, command.ForestSource };
             auto& row = draft.Row;
-            row.Id = site->NextId;
+            Money credit = 0;
+            row.Id = command.Edit ? command.Edit : site->NextId;
+            if (command.Edit)
+            {
+                const auto* old = FindPresent(*site, command.Edit);
+                if (!old || !old->Trail.Piste || old->Definition.ToView() != request.Definition->Id.ToView())
+                    return Verdict::Refuse("Select an existing piste to edit.");
+                if (old->Status != Lifecycle::Red)
+                    return Verdict::Refuse("Close this piste before editing it.");
+                if (auto result = CheckCorrection(scene, *site, *old); !result.Accepted)
+                    return result;
+                if (auto result = draft.Network.Remove(scene, *old); !result.Accepted)
+                    return result;
+                credit = Share(old->Paid, old->EverOpened ? site->RecoveryBasisPoints : site->RefundBasisPoints);
+                row.EverOpened = old->EverOpened;
+                row.Closures = old->Closures;
+                row.Trail.Piste = old->Trail.Piste;
+            }
             row.Trail.Name = FString(std::string_view(command.Name.data(), static_cast<sizet>(end - command.Name.begin())));
             row.Trail.Advertised = rating->Id;
             row.Trail.From = command.From;
@@ -1570,6 +1595,8 @@ namespace Kestrel::Construction
             for (u32 i = 0; i < command.Count; ++i)
             {
                 const auto p = command.Points[i];
+                if (i && p.X == command.Points[i - 1].X && p.Z == command.Points[i - 1].Z)
+                    return Verdict::Refuse(std::format("Move point {} away from point {} with Shift-click, or press Delete.", i + 1, i));
                 const auto width = command.WidthsCm[i];
                 if (!width || width > 20'000)
                     return Verdict::Refuse("Choose a positive trail width up to 200 m.");
@@ -1582,8 +1609,9 @@ namespace Kestrel::Construction
             auto& quote = draft.Price;
             quote.AdoptRequiredUses = preview;
             quote.Read = preview ? TerrainRead::Preview : TerrainRead::VerifySource;
-            const auto placement = QuoteRecord(scene, *site, row.Id, request, quote);
+            const auto placement = QuoteRecord(scene, *site, row.Id, request, quote, credit);
             draft.Preview.Cost = quote.Cost;
+            draft.Preview.Credit = credit;
             draft.Preview.Required = quote.Required;
             if (!placement.Accepted)
                 return placement;
@@ -1600,13 +1628,28 @@ namespace Kestrel::Construction
             if (const auto result = PrepareTrail(scene, command, draft, false); !result.Accepted)
                 return result;
             Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
+            if (command.Edit)
+            {
+                const auto& old = *FindRecord(transaction.Draft, command.Edit);
+                const auto result = old.EverOpened ? Retire(transaction, old, Month(scene), transaction.Draft.RecoveryBasisPoints)
+                                    : old.Asset    ? Posted(Ledger::ReverseCapitalization(transaction.LedgerDraft, kBook, Month(scene), old.Asset,
+                                                                                          Share(old.Paid, transaction.Draft.RefundBasisPoints)))
+                                                   : Verdict::Accept();
+                if (!result.Accepted)
+                    return result;
+            }
             if (const auto result = DraftPlacement(transaction, draft.Row, draft.Price, draft.Price.Required, Month(scene),
                                                    Clock::Now(scene), FailureAt::None);
                 !result.Accepted)
                 return result;
             DropRedo(transaction.Draft);
-            transaction.Draft.Undo.Add(transaction.Draft.NextId++);
-            transaction.Draft.Records.Add(std::move(draft.Row));
+            if (command.Edit)
+                *FindRecord(transaction.Draft, command.Edit) = std::move(draft.Row);
+            else
+            {
+                transaction.Draft.Undo.Add(transaction.Draft.NextId++);
+                transaction.Draft.Records.Add(std::move(draft.Row));
+            }
             transaction.Draft.ProjectedTrails = {};
             PisteNetwork::CommitTrail(scene, std::move(draft.Network.State));
             transaction.Commit();
