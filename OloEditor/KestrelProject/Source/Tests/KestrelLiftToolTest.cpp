@@ -531,6 +531,50 @@ namespace Kestrel::Tests
         EXPECT_NEAR(frame.Riders.at(9).Transform[3].y, 0.0f, 1e-4f);
     }
 
+    TEST_F(KestrelLiftTool, ProjectedUnloadKeepsTheChairWhenAnOlderRideDelaysSeveralPasses)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 51 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        // Model a rider already on the line under an older, slower
+        // definition. Dispatch must keep that arrival ahead of the queue.
+        const auto* lift = Lifts::FindLift(*Lifts::Find(scene), built.Segment);
+        ASSERT_NE(lift, nullptr);
+        const_cast<Lifts::Lift&>(*lift).Line.Add({ 99, start + 71, Lifts::Skill::Expert });
+        for (u64 id = 1; id <= 12; ++id)
+            ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
+        LiftVisuals::World frame;
+        const auto sample = [&](f64 elapsed)
+        { LiftVisuals::Present(scene, frame, start + elapsed, false); };
+        sample(0);
+        sample(60);
+        const auto waiting = frame.Riders.at(9);
+        const auto left = frame.Riders.at(11);
+        const auto right = frame.Riders.at(12);
+        ASSERT_LT(waiting.Grip, 0);
+        ASSERT_GE(left.Grip, 0);
+        AdvanceTo(scene, start + 60);
+        sample(60);
+        EXPECT_EQ(frame.Riders.at(11).Grip, left.Grip);
+        EXPECT_LT(glm::distance(frame.Riders.at(11).Transform[3], left.Transform[3]), 1e-4f);
+        EXPECT_LT(glm::distance(frame.Riders.at(12).Transform[3], right.Transform[3]), 1e-4f);
+        sample(65);
+        EXPECT_LT(glm::distance(frame.Riders.at(9).Transform[3], waiting.Transform[3]), 1e-4f);
+        sample(68);
+        EXPECT_NEAR(frame.Riders.at(9).Transform[3].z - waiting.Transform[3].z, 3.0f, 1e-4f);
+        AdvanceTo(scene, start + 120);
+        sample(120);
+        EXPECT_TRUE(frame.Riders.empty());
+        EXPECT_TRUE(frame.Lines.at(built.Record).Delayed.empty());
+    }
+
     TEST_F(KestrelLiftTool, UnloadLeavesTheRolledChairAtContactAndRightsBothRidersOnTheRamp)
     {
         auto& scene = *m_Scene;

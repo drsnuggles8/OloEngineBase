@@ -540,14 +540,21 @@ namespace Kestrel::LiftVisuals
             line.Queue = lift.QueueLength();
             line.Occupied = 0;
             const auto& machine = line.Machine;
-            const f64 ride = Lifts::RideSeconds(machine, lift.LengthMetres);
+            const u64 ride = Lifts::RideSeconds(machine, lift.LengthMetres);
             u32 seat = 0;
             for (i32 i = static_cast<i32>(lift.LineHead); i < lift.Line.Num(); ++i)
             {
                 const auto& rider = lift.Line[i];
                 seat = i > static_cast<i32>(lift.LineHead) && lift.Line[i - 1].Since == rider.Since ? seat + 1 : 0;
                 const auto delivery = static_cast<f64>(rider.Since);
-                PlaceRider(world, line, rider, line.RiderTime + ride - delivery, seat, delivery, wind, ground);
+                // A faster replacement machine can give several passes the
+                // same delivery. Keep the actual boarding we showed, since
+                // the arrival second no longer identifies its grip or seat.
+                const auto known = line.Delayed.find(rider.Id);
+                if (known != line.Delayed.end() && known->second.Delivery == rider.Since)
+                    PlaceRider(world, line, rider, line.RiderTime - known->second.Pass, known->second.Seat, delivery, wind, ground);
+                else
+                    PlaceRider(world, line, rider, line.RiderTime + static_cast<f64>(ride) - delivery, seat, delivery, wind, ground);
             }
 
             // Between ticks only project seats already waiting in the FIFO,
@@ -561,12 +568,16 @@ namespace Kestrel::LiftVisuals
             // Match Dispatch's integer milliseconds and whole-second
             // delivery. Only the grip selection uses the exact pass time.
             const u64 first = machine.IntervalMs - lift.CarrierPhaseMs % machine.IntervalMs;
+            // Later projected passes cannot overtake earlier ones on this
+            // machine. Only the last existing rider can delay them.
+            const u64 last = lift.OnLine() > 0 ? lift.Line.Last().Since : 0;
             for (u64 ms = first; line.Queue > 0; ms += machine.IntervalMs)
             {
                 const f64 pass = now + static_cast<f64>(ms) / 1000.0;
                 if (pass > line.RiderTime)
                     break;
-                const f64 delivery = now + static_cast<f64>(ms / 1000) + ride;
+                const u64 nominal = static_cast<u64>(now) + ms / 1000 + ride;
+                const u64 delivery = std::max(last, nominal);
                 // Dispatch records only successful boardings for this pass.
                 u32 boarded = 0;
                 for (u32 slot = 0; slot < machine.CarrierCapacity && line.Queue > 0; ++slot)
@@ -576,7 +587,9 @@ namespace Kestrel::LiftVisuals
                     if (credit < 100)
                         continue;
                     credit -= 100;
-                    PlaceRider(world, line, front, line.RiderTime - pass, boarded, delivery, wind, ground);
+                    if (nominal <= last)
+                        line.Delayed.insert_or_assign(front.Id, Line::Boarding{ pass, delivery, boarded });
+                    PlaceRider(world, line, front, line.RiderTime - pass, boarded, static_cast<f64>(delivery), wind, ground);
                     ++boarded;
                     --line.Queue;
                 }
@@ -740,6 +753,11 @@ namespace Kestrel::LiftVisuals
                              .Accepted)
                         board({});
                     world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
+                    if (!line.Delayed.empty())
+                        std::erase_if(line.Delayed, [&](const auto& entry)
+                                      {
+                            const auto pose = world.Riders.find(entry.first);
+                            return pose == world.Riders.end() || pose->second.Lift != line.Lift; });
                 }
             }
         }
