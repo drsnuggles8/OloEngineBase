@@ -134,6 +134,8 @@ The terrain data overlay keeps tinting flat roofs with the class of the ground u
 
 Unassisted lift/piste construction, problem diagnosis, navigation, map export, accessibility and visibility across presets.
 
+Exploratory CP1 UI visual directions (December 2026, awaiting owner pick in `#2071`): [2026-12 UI mockups](mockups/2026-12-ui/README.md).
+
 ## Related design decisions
 
 [AUD-14](art-direction.md#aud-14), [U-22](art-direction.md#u-22), [C-10](../gameplay/construction.md#c-10), [G-15](../gameplay/guests-and-networks.md#g-15), [P-15](../gameplay/progression-and-research.md#p-15)
