@@ -75,6 +75,8 @@ namespace Kestrel.UI
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private ResearchPanel m_Research; // #1752
+        private ThemePanel m_Theme; // #2071
+        private int m_StyledVersion = -1;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
                                 m_LiftGlyph, m_LiftDetailsLabel;
         private UIPanelComponent m_LiftBadge;
@@ -159,7 +161,10 @@ namespace Kestrel.UI
             SetText(Text("Advance Go Label"), "Go");
             SetText(Text("Advance Cancel Label"), "Cancel");
 
+            KestrelStyle.LoadSavedTheme();
+
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
+            m_Theme = new ThemePanel(FindEntityByName);
 
             ApplyStyle();
             m_Visibility.SetShown(m_LiftPanel, false);
@@ -176,16 +181,30 @@ namespace Kestrel.UI
 
             ++m_UpdateCount;
             m_Resort.Refresh();
-            // One contextual panel at a time: opening research, the advance dialog or
-            // the build menu (KestrelBuildDock) closes the other two.
+            // One contextual panel at a time: opening research, the theme switcher,
+            // the advance dialog or the build menu (KestrelBuildDock) closes the others.
             bool advanceWasOpen = m_Advance.IsOpen;
             HandleAdvanceInput();
             bool advanceOpened = !advanceWasOpen && m_Advance.IsOpen;
             if (advanceOpened)
+            {
                 m_Research.Close();
+                m_Theme.Close();
+            }
             bool researchOpened = m_Research.Update();
-            if (researchOpened && m_Advance.IsOpen)
-                m_Advance.Close();
+            if (researchOpened)
+            {
+                if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                m_Theme.Close();
+            }
+            bool themeOpened = m_Theme.Update();
+            if (themeOpened)
+            {
+                if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                m_Research.Close();
+            }
             FindDock();
             if (m_Dock != null)
             {
@@ -193,13 +212,19 @@ namespace Kestrel.UI
                 if (menuOpened)
                 {
                     m_Research.Close();
+                    m_Theme.Close();
                     m_Advance.Close();
                 }
-                else if ((advanceOpened || researchOpened) && m_Dock.IsMenuOpen)
+                else if ((advanceOpened || researchOpened || themeOpened) && m_Dock.IsMenuOpen)
                 {
                     m_Dock.SetMenuOpen(false);
                 }
                 m_MenuWasOpen = m_Dock.IsMenuOpen;
+            }
+            if (m_StyledVersion != KestrelStyle.Version)
+            {
+                ApplyStyle();
+                m_PresentedRevision = -1;
             }
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
@@ -231,6 +256,8 @@ namespace Kestrel.UI
             if (m_AdvanceDialog != null && m_Advance.IsOpen && CanvasRect.Contains(m_AdvanceDialog, cursor, viewport, s_Reference))
                 return true;
             if (m_Research != null && m_Research.Contains(cursor, viewport))
+                return true;
+            if (m_Theme != null && m_Theme.Contains(cursor, viewport))
                 return true;
             if (m_LiftPanel != null && m_Visibility.IsShown(m_LiftPanel) &&
                 CanvasRect.Contains(m_LiftPanel, cursor, viewport, s_Reference))
@@ -351,7 +378,7 @@ namespace Kestrel.UI
 
         private void HandleOperatorInput()
         {
-            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Dock?.IsMenuOpen == true ||
+            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Theme.IsOpen || m_Dock?.IsMenuOpen == true ||
                 m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true ||
                 m_BuildMode?.IsToolActive == true || BuildToolWasActiveAtTickStart())
                 return;
@@ -406,6 +433,11 @@ namespace Kestrel.UI
             // state is the one from before this tick, so the answer does not depend
             // on which script ran first.
             bool escape = Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart();
+            if (escape && m_Theme.IsOpen)
+            {
+                m_Theme.Close();
+                escape = false;
+            }
             if (escape && m_Advance.IsOpen)
             {
                 m_Advance.Close();
@@ -645,31 +677,35 @@ namespace Kestrel.UI
                 rect.SizeDelta = new Vector2(rect.SizeDelta.X, height);
         }
 
+        /// <summary>Open or close the Theme switcher popover (for tests and tools).</summary>
+        public void SetThemePanelOpen(bool open) => m_Theme?.SetOpen(open);
+
         private void ApplyStyle()
         {
+            m_StyledVersion = KestrelStyle.Version;
             KestrelStyle.Panel(m_Bar?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_Speed?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_LiftPanel?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_SpeedMarker?.GetComponent<UIPanelComponent>(), KestrelStyle.Accent);
-            KestrelStyle.Label(m_Indicators);
-            KestrelStyle.Label(m_Clock);
-            KestrelStyle.Label(m_LiftTitle);
+            KestrelStyle.NumericLabel(m_Indicators);
+            KestrelStyle.Heading(m_Clock);
+            KestrelStyle.Heading(m_LiftTitle);
             KestrelStyle.Label(m_LiftSubtitle, muted: true);
             KestrelStyle.Label(m_LiftSummary);
             KestrelStyle.Label(m_LiftDetailText, muted: true);
-            KestrelStyle.Label(m_LiftGlyph);
+            KestrelStyle.BadgeGlyph(m_LiftGlyph);
             KestrelStyle.Label(m_LiftDetailsLabel);
             KestrelStyle.Label(Text("HUD Keys"), muted: true);
             for (int i = 0; i < SpeedButtons; ++i)
             {
                 KestrelStyle.Button(m_SpeedButtons[i]?.GetComponent<UIButtonComponent>());
-                KestrelStyle.Label(Text($"Speed Label {i}"));
+                KestrelStyle.NumericLabel(Text($"Speed Label {i}"));
             }
             for (int i = 0; i < FeedRows; ++i)
             {
                 KestrelStyle.Button(m_FeedRows[i]?.GetComponent<UIButtonComponent>());
                 KestrelStyle.Label(m_FeedText[i]);
-                KestrelStyle.Label(m_FeedGlyph[i]);
+                KestrelStyle.BadgeGlyph(m_FeedGlyph[i]);
             }
             KestrelStyle.Button(FindEntityByName("Lift Close")?.GetComponent<UIButtonComponent>());
             KestrelStyle.Button(FindEntityByName("Lift Details Button")?.GetComponent<UIButtonComponent>());
@@ -678,7 +714,8 @@ namespace Kestrel.UI
             KestrelStyle.Panel(m_AdvanceDialog?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             foreach (string name in new[] { "Advance Button", "Advance Go", "Advance Cancel" })
                 KestrelStyle.Button(FindEntityByName(name)?.GetComponent<UIButtonComponent>());
-            foreach (string name in new[] { "Advance Label", "Advance Title", "Advance Date", "Advance Go Label", "Advance Cancel Label" })
+            KestrelStyle.Heading(Text("Advance Title"));
+            foreach (string name in new[] { "Advance Label", "Advance Date", "Advance Go Label", "Advance Cancel Label" })
                 KestrelStyle.Label(Text(name));
             KestrelStyle.Label(Text("Advance Stops Title"), muted: true);
             KestrelStyle.Label(Text("Advance Status"), muted: true);
@@ -697,6 +734,9 @@ namespace Kestrel.UI
                 KestrelStyle.Button(FindEntityByName($"Advance Date Button {i}")?.GetComponent<UIButtonComponent>());
                 KestrelStyle.Label(Text($"Advance Date Label {i}"));
             }
+
+            m_Research?.ApplyStyle();
+            m_Theme?.ApplyStyle();
         }
 
         private UITextComponent Text(string name) => FindEntityByName(name)?.GetComponent<UITextComponent>();

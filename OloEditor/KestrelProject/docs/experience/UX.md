@@ -134,7 +134,7 @@ The terrain data overlay keeps tinting flat roofs with the class of the ground u
 
 Unassisted lift/piste construction, problem diagnosis, navigation, map export, accessibility and visibility across presets.
 
-Exploratory CP1 UI visual directions (December 2026, awaiting owner pick in `#2071`): [2026-12 UI mockups](mockups/2026-12-ui/README.md).
+CP1 UI visual themes (owner decision, 2026-12-17, `#2071`): all three directions from the [2026-12 UI mockups](mockups/2026-12-ui/README.md) are implemented as swappable in-game themes — **Glacier Instrument** (default), **Alpine Enamel**, and **Timber & Brass** — backed by one central token set and persisted in player preferences.
 
 ## Related design decisions
 

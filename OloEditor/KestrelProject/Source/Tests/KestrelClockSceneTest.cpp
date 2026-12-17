@@ -27,6 +27,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
@@ -38,6 +39,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <functional>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -1181,6 +1183,97 @@ namespace Kestrel::Tests
         EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("Advance refused: the target, simulated second 59400, is not in the future"))
             << feed.GetComponent<UITextComponent>().m_Text;
         EXPECT_FALSE(clock.Pacing.Advancing);
+    }
+
+    // #2071: switching themes updates live UIPanelComponent, UIButtonComponent, and
+    // UITextComponent (colour + bundled font) across HUD panels with no restart.
+    TEST_F(KestrelHudScript, ThemeSwapRestylesLiveHudWidgetsAndFontsWithoutRestart)
+    {
+        Entity bar = m_Scene->CreateEntity("HUD Bar");
+        bar.AddComponent<UIPanelComponent>();
+        Entity indicators = MakeLabel("HUD Indicators");
+        Entity speedMarker = m_Scene->CreateEntity("Speed Marker");
+        speedMarker.AddComponent<UIPanelComponent>();
+        Entity liftTitle = MakeLabel("Lift Title");
+        Entity speedBtn0 = m_Scene->CreateEntity("Speed Button 0");
+        speedBtn0.AddComponent<UIButtonComponent>();
+        Entity themeOption0 = m_Scene->CreateEntity("Theme Option 0");
+        themeOption0.AddComponent<UIButtonComponent>();
+        Entity themeOptionLabel0 = MakeLabel("Theme Option Label 0");
+        Entity themeOption1 = m_Scene->CreateEntity("Theme Option 1");
+        themeOption1.AddComponent<UIButtonComponent>();
+        Entity themeOptionLabel1 = MakeLabel("Theme Option Label 1");
+        Entity themePanel = m_Scene->CreateEntity("Theme Panel");
+        themePanel.AddComponent<UIPanelComponent>();
+        themePanel.AddComponent<UIRectTransformComponent>();
+        Entity themeButton = m_Scene->CreateEntity("Theme Button");
+        themeButton.AddComponent<UIButtonComponent>();
+
+        ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
+        ASSERT_NE(applyPreset, nullptr);
+        auto setTheme = [&](i32 id)
+        {
+            void* arg = &id;
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, applyPreset, &arg, &threw);
+            ASSERT_FALSE(threw);
+        };
+        struct RestoreDefaultTheme
+        {
+            std::function<void()> Fn;
+            ~RestoreDefaultTheme()
+            {
+                if (Fn)
+                    Fn();
+            }
+        } restore{ [&]
+                   { setTheme(0); } };
+
+        ASSERT_TRUE(StartScript(AddScript("Kestrel.UI.KestrelHud")));
+        // Force known default regardless of any local developer preference file on disk.
+        setTheme(0);
+        RunFrames(1);
+
+        // Direction 3 — Glacier Instrument (default)
+        const glm::vec4 glacierBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const glm::vec4 glacierText = indicators.GetComponent<UITextComponent>().m_Color;
+        const glm::vec4 glacierAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        EXPECT_LT(glacierBg.r, 0.15f);
+        EXPECT_GT(glacierText.r, 0.85f);
+        EXPECT_GT(glacierAccent.b, 0.80f);
+        ASSERT_TRUE(liftTitle.GetComponent<UITextComponent>().m_FontAsset);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("OpenSans-SemiBold"), std::string::npos);
+        ASSERT_TRUE(indicators.GetComponent<UITextComponent>().m_FontAsset);
+        EXPECT_NE(indicators.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Medium"), std::string::npos);
+        EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "> Glacier Instrument");
+
+        // Direction 1 — Alpine Enamel (light porcelain + dark ink + Alpine cobalt + Roboto Bold)
+        setTheme(1);
+        RunFrames(1);
+        const glm::vec4 enamelBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const glm::vec4 enamelText = indicators.GetComponent<UITextComponent>().m_Color;
+        const glm::vec4 enamelAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        EXPECT_GT(enamelBg.r, 0.90f);
+        EXPECT_LT(enamelText.r, 0.20f);
+        EXPECT_GT(enamelAccent.b, 0.45f);
+        EXPECT_LT(enamelAccent.r, 0.20f);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Bold"), std::string::npos);
+        EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "  Glacier Instrument");
+        EXPECT_EQ(themeOptionLabel1.GetComponent<UITextComponent>().m_Text, "> Alpine Enamel");
+
+        // Direction 2 — Timber & Brass (dark timber + warm parchment + brass accent + OpenSans BoldItalic)
+        setTheme(2);
+        RunFrames(1);
+        const glm::vec4 timberBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        const glm::vec4 timberText = indicators.GetComponent<UITextComponent>().m_Color;
+        const glm::vec4 timberAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
+        EXPECT_GT(timberBg.r, timberBg.b);
+        EXPECT_LT(timberBg.r, 0.25f);
+        EXPECT_GT(timberText.r, 0.90f);
+        EXPECT_GT(timberAccent.r, 0.70f);
+        EXPECT_GT(timberAccent.g, 0.55f);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("OpenSans-BoldItalic"), std::string::npos);
     }
 #endif
 } // namespace Kestrel::Tests

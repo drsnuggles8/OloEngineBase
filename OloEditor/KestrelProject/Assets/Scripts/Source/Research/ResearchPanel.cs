@@ -19,14 +19,15 @@ namespace Kestrel
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly ResearchView m_View = new ResearchView();
-        private readonly Entity m_Panel, m_OpenButton;
+        private readonly Entity m_Panel, m_OpenButton, m_CloseEntity;
         private readonly ButtonClick m_Open, m_Close, m_Research, m_PreviousPage, m_NextPage;
         private readonly Entity m_PreviousEntity, m_NextEntity;
         private int m_Page;
         private readonly ButtonClick[] m_RowClicks = new ButtonClick[Rows];
         private readonly Entity[] m_RowEntities = new Entity[Rows];
         private readonly UITextComponent[] m_RowText = new UITextComponent[Rows];
-        private readonly UITextComponent m_Title, m_Subtitle, m_Detail, m_ActionLabel, m_Result;
+        private readonly UITextComponent m_Title, m_Subtitle, m_Detail, m_ActionLabel, m_Result,
+                                         m_OpenLabel, m_CloseLabel, m_PreviousLabel, m_NextLabel;
         private readonly UIButtonComponent m_ActionButton;
         private readonly Func<int?> m_Year;
         private readonly Func<long?> m_Money;
@@ -52,16 +53,19 @@ namespace Kestrel
             m_Money = money ?? throw new ArgumentNullException(nameof(money));
             m_OpenButton = find("Research Button");
             m_Open = new ButtonClick(m_OpenButton);
+            m_OpenLabel = find("Research Button Label")?.GetComponent<UITextComponent>();
             m_Panel = find("Research Panel");
-            m_Close = new ButtonClick(find("Research Close"));
+            m_CloseEntity = find("Research Close");
+            m_Close = new ButtonClick(m_CloseEntity);
+            m_CloseLabel = find("Research Close Label")?.GetComponent<UITextComponent>();
             m_PreviousEntity = find("Research Previous");
             m_NextEntity = find("Research Next");
             m_PreviousPage = new ButtonClick(m_PreviousEntity);
             m_NextPage = new ButtonClick(m_NextEntity);
-            SetText(find("Research Previous Label")?.GetComponent<UITextComponent>(), "<");
-            SetText(find("Research Next Label")?.GetComponent<UITextComponent>(), ">");
-            KestrelStyle.Button(m_PreviousEntity?.GetComponent<UIButtonComponent>());
-            KestrelStyle.Button(m_NextEntity?.GetComponent<UIButtonComponent>());
+            m_PreviousLabel = find("Research Previous Label")?.GetComponent<UITextComponent>();
+            m_NextLabel = find("Research Next Label")?.GetComponent<UITextComponent>();
+            SetText(m_PreviousLabel, "<");
+            SetText(m_NextLabel, ">");
             Entity action = find("Research Go");
             m_Research = new ButtonClick(action);
             m_ActionButton = action?.GetComponent<UIButtonComponent>();
@@ -75,19 +79,37 @@ namespace Kestrel
                 m_RowEntities[i] = find($"Research Row {i}");
                 m_RowClicks[i] = new ButtonClick(m_RowEntities[i]);
                 m_RowText[i] = find($"Research Row Text {i}")?.GetComponent<UITextComponent>();
-                KestrelStyle.Button(m_RowEntities[i]?.GetComponent<UIButtonComponent>());
-                KestrelStyle.Label(m_RowText[i]);
             }
-            SetText(find("Research Button Label")?.GetComponent<UITextComponent>(), "Research");
-            SetText(find("Research Close Label")?.GetComponent<UITextComponent>(), "Close");
+            SetText(m_OpenLabel, "Research");
+            SetText(m_CloseLabel, "Close");
+            ApplyStyle();
+            m_Visibility.SetShown(m_Panel, false);
+        }
+
+        public void ApplyStyle()
+        {
             KestrelStyle.Panel(m_Panel?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.Button(m_OpenButton?.GetComponent<UIButtonComponent>());
+            KestrelStyle.ToggleButton(m_OpenButton?.GetComponent<UIButtonComponent>(), m_OpenLabel, IsOpen);
+            KestrelStyle.Button(m_CloseEntity?.GetComponent<UIButtonComponent>());
+            KestrelStyle.Button(m_PreviousEntity?.GetComponent<UIButtonComponent>());
+            KestrelStyle.Button(m_NextEntity?.GetComponent<UIButtonComponent>());
             KestrelStyle.Button(m_ActionButton);
+            KestrelStyle.Heading(m_Title);
+            KestrelStyle.Label(m_CloseLabel);
+            KestrelStyle.Label(m_PreviousLabel);
+            KestrelStyle.Label(m_NextLabel);
+            KestrelStyle.Label(m_ActionLabel);
             // The detail and the result are what the player reads to decide: full contrast.
             KestrelStyle.Label(m_Subtitle, muted: true);
             KestrelStyle.Label(m_Detail);
             KestrelStyle.Label(m_Result);
-            m_Visibility.SetShown(m_Panel, false);
+            for (int i = 0; i < Rows; ++i)
+            {
+                ResearchNode node = IsOpen ? NodeAt(i) : null;
+                bool selected = node != null && node.Id == m_SelectedId;
+                KestrelStyle.ToggleButton(m_RowEntities[i]?.GetComponent<UIButtonComponent>(), m_RowText[i], selected);
+            }
+            m_PresentedRevision = -1;
         }
 
         public bool IsBound => m_Panel != null && m_Open.IsBound;
@@ -96,6 +118,7 @@ namespace Kestrel
         {
             IsOpen = false;
             m_Visibility.SetShown(m_Panel, false);
+            KestrelStyle.ToggleButton(m_OpenButton?.GetComponent<UIButtonComponent>(), m_OpenLabel, false);
         }
 
         /// <summary>True when the pointer is over the open panel or the button that opens it.</summary>
@@ -116,6 +139,7 @@ namespace Kestrel
                 if (opened && m_Pending == 0)
                     m_ResultText = "";
                 m_Visibility.SetShown(m_Panel, IsOpen);
+                KestrelStyle.ToggleButton(m_OpenButton?.GetComponent<UIButtonComponent>(), m_OpenLabel, IsOpen);
             }
             if (m_Close.Poll())
                 Close();
@@ -213,8 +237,10 @@ namespace Kestrel
             for (int i = 0; i < Rows; ++i)
             {
                 ResearchNode node = NodeAt(i);
-                string marker = node != null && node.Id == m_SelectedId ? "> " : "  ";
+                bool isSelected = node != null && node.Id == m_SelectedId;
+                string marker = isSelected ? "> " : "  ";
                 SetText(m_RowText[i], node == null ? "" : marker + ResearchText.Row(node));
+                KestrelStyle.ToggleButton(m_RowEntities[i]?.GetComponent<UIButtonComponent>(), m_RowText[i], isSelected);
                 m_Visibility.SetShown(m_RowEntities[i], node != null);
             }
             string detail = m_View.Problem != null ? $"No research: {m_View.Problem}."

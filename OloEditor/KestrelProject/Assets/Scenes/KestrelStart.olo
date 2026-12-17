@@ -316,6 +316,8 @@ Entities:
         - 173000000001050
         - 173000000001200
         - 173000000001202
+        - 173000000001300
+        - 173000000001302
     UICanvasComponent:
       RenderMode: 0
       ScaleMode: 1
@@ -4262,3 +4264,291 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 173000000001300
+    TagComponent:
+      Tag: Theme Button
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001301
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [878, 10]
+      SizeDelta: [82, 30]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001301
+    TagComponent:
+      Tag: Theme Button Label
+    RelationshipComponent:
+      ParentHandle: 173000000001300
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [82, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Theme"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001302
+    TagComponent:
+      Tag: Theme Panel
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001303
+        - 173000000001304
+        - 173000000001306
+        - 173000000001307
+        - 173000000001310
+        - 173000000001313
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [700, 46]
+      SizeDelta: [260, 178]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001303
+    TagComponent:
+      Tag: Theme Title
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 8]
+      SizeDelta: [210, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "UI Theme"
+      FontSize: 15
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001304
+    TagComponent:
+      Tag: Theme Close
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children:
+        - 173000000001305
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [226, 8]
+      SizeDelta: [24, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001305
+    TagComponent:
+      Tag: Theme Close Label
+    RelationshipComponent:
+      ParentHandle: 173000000001304
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [24, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "x"
+      FontSize: 13
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001306
+    TagComponent:
+      Tag: Theme Subtitle
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 30]
+      SizeDelta: [236, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Applies live; saved in player preferences"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001307
+    TagComponent:
+      Tag: Theme Option 0
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children:
+        - 173000000001308
+        - 173000000001309
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 52]
+      SizeDelta: [236, 34]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001308
+    TagComponent:
+      Tag: Theme Option Label 0
+    RelationshipComponent:
+      ParentHandle: 173000000001307
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [220, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "> Glacier Instrument"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001309
+    TagComponent:
+      Tag: Theme Option Hint 0
+    RelationshipComponent:
+      ParentHandle: 173000000001307
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 18]
+      SizeDelta: [220, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Frosted slate-glass with ice-cyan telemetry"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001310
+    TagComponent:
+      Tag: Theme Option 1
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children:
+        - 173000000001311
+        - 173000000001312
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 92]
+      SizeDelta: [236, 34]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001311
+    TagComponent:
+      Tag: Theme Option Label 1
+    RelationshipComponent:
+      ParentHandle: 173000000001310
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [220, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "  Alpine Enamel"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001312
+    TagComponent:
+      Tag: Theme Option Hint 1
+    RelationshipComponent:
+      ParentHandle: 173000000001310
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 18]
+      SizeDelta: [220, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Light porcelain plaques with Alpine cobalt accent"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001313
+    TagComponent:
+      Tag: Theme Option 2
+    RelationshipComponent:
+      ParentHandle: 173000000001302
+      Children:
+        - 173000000001314
+        - 173000000001315
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 132]
+      SizeDelta: [236, 34]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001314
+    TagComponent:
+      Tag: Theme Option Label 2
+    RelationshipComponent:
+      ParentHandle: 173000000001313
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [220, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "  Timber & Brass"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001315
+    TagComponent:
+      Tag: Theme Option Hint 2
+    RelationshipComponent:
+      ParentHandle: 173000000001313
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 18]
+      SizeDelta: [220, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Smoked Alpine larch with brushed-brass inlay"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 3

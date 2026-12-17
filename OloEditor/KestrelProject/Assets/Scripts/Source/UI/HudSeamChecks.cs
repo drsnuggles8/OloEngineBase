@@ -178,6 +178,7 @@ namespace Kestrel.UI
             AdvanceTargetsBecomeOneCommandOnTheClocksCalendar();
             AdvanceStopConditionsAndRefusalsAreInWords();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
+            ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
         }

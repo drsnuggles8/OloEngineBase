@@ -35,6 +35,7 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_RowReason = new UITextComponent[MenuRows];
         private readonly UITextComponent[] m_RowGlyph = new UITextComponent[MenuRows];
         private readonly UIButtonComponent[] m_TabButtons = new UIButtonComponent[(int)BuildMenuTab.Count];
+        private readonly UITextComponent[] m_TabLabels = new UITextComponent[(int)BuildMenuTab.Count];
         private readonly Entity[] m_LegendRows = new Entity[LegendRows];
         private readonly UIPanelComponent[] m_LegendSwatch = new UIPanelComponent[LegendRows];
         private readonly UITextComponent[] m_LegendGlyph = new UITextComponent[LegendRows];
@@ -49,6 +50,8 @@ namespace Kestrel.UI
         private int m_NotePage;
         private UIButtonComponent m_BuildButton, m_SlopeButton, m_RunsButton;
         private UIButtonComponent m_DepthButton, m_QualityButton;
+        private UITextComponent m_BuildLabel, m_SlopeLabel, m_RunsLabel, m_DepthLabel, m_QualityLabel;
+        private int m_StyledVersion = -1;
         private Entity m_Menu, m_Legend;
         private UITextComponent m_MenuTitle, m_MenuFooter, m_LegendTitle, m_LegendNotes;
         private StrategyBuildMode m_BuildMode;
@@ -94,11 +97,16 @@ namespace Kestrel.UI
             m_RunsButton = Button("Dock Runs", out m_RunsClick);
             m_DepthButton = Button("Dock Depth", out m_DepthClick);
             m_QualityButton = Button("Dock Quality", out m_QualityClick);
-            SetText(Text("Dock Build Label"), "Build");
-            SetText(Text("Dock Slope Label"), "Slope");
-            SetText(Text("Dock Runs Label"), "Runs");
-            SetText(Text("Dock Depth Label"), "Depth");
-            SetText(Text("Dock Quality Label"), "Quality");
+            m_BuildLabel = Text("Dock Build Label");
+            m_SlopeLabel = Text("Dock Slope Label");
+            m_RunsLabel = Text("Dock Runs Label");
+            m_DepthLabel = Text("Dock Depth Label");
+            m_QualityLabel = Text("Dock Quality Label");
+            SetText(m_BuildLabel, "Build");
+            SetText(m_SlopeLabel, "Slope");
+            SetText(m_RunsLabel, "Runs");
+            SetText(m_DepthLabel, "Depth");
+            SetText(m_QualityLabel, "Quality");
 
             m_Menu = FindEntityByName("Build Menu");
             m_MenuTitle = Text("Build Menu Title");
@@ -106,7 +114,8 @@ namespace Kestrel.UI
             for (int i = 0; i < m_TabClicks.Length; ++i)
             {
                 m_TabButtons[i] = Button($"Build Tab {i}", out m_TabClicks[i]);
-                SetText(Text($"Build Tab Label {i}"), BuildMenuModel.TabName((BuildMenuTab)i));
+                m_TabLabels[i] = Text($"Build Tab Label {i}");
+                SetText(m_TabLabels[i], BuildMenuModel.TabName((BuildMenuTab)i));
             }
             for (int i = 0; i < MenuRows; ++i)
             {
@@ -192,6 +201,12 @@ namespace Kestrel.UI
                 PresentNotes();
             }
 
+            if (m_StyledVersion != KestrelStyle.Version)
+            {
+                ApplyStyle();
+                m_MenuPresented = false;
+                m_PresentedLegend = -1;
+            }
             PresentDock();
             if (m_MenuOpen)
             {
@@ -267,18 +282,18 @@ namespace Kestrel.UI
 
         private void PresentDock()
         {
-            StyleToggle(m_BuildButton, m_MenuOpen);
-            StyleToggle(m_SlopeButton, m_Overlays.Active == MapOverlay.Slope);
-            StyleToggle(m_RunsButton, m_Overlays.Active == MapOverlay.RunDifficulty);
-            StyleToggle(m_DepthButton, m_Overlays.Active == MapOverlay.SnowDepth);
-            StyleToggle(m_QualityButton, m_Overlays.Active == MapOverlay.SnowQuality);
+            StyleToggle(m_BuildButton, m_BuildLabel, m_MenuOpen);
+            StyleToggle(m_SlopeButton, m_SlopeLabel, m_Overlays.Active == MapOverlay.Slope);
+            StyleToggle(m_RunsButton, m_RunsLabel, m_Overlays.Active == MapOverlay.RunDifficulty);
+            StyleToggle(m_DepthButton, m_DepthLabel, m_Overlays.Active == MapOverlay.SnowDepth);
+            StyleToggle(m_QualityButton, m_QualityLabel, m_Overlays.Active == MapOverlay.SnowQuality);
         }
 
         private void PresentMenu()
         {
             m_Shown = CurrentRows();
             for (int i = 0; i < m_TabButtons.Length; ++i)
-                StyleToggle(m_TabButtons[i], (int)m_Tab == i);
+                StyleToggle(m_TabButtons[i], m_TabLabels[i], (int)m_Tab == i);
 
             string empty = m_Tab switch
             {
@@ -306,16 +321,50 @@ namespace Kestrel.UI
                     bool route = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
                                  m_BuildMode?.Construction.IsRouteAsset(id) == true;
                     m_RowButtons[i].Interactable = row.Enabled && (m_Tab == BuildMenuTab.Buildings || m_Tab == BuildMenuTab.Lifts || route);
-                    StyleToggle(m_RowButtons[i], row.Selected);
+                    StyleToggle(m_RowButtons[i], m_RowName[i], row.Selected);
                 }
                 SetText(m_RowGlyph[i], row.Glyph);
                 SetText(m_RowName[i], row.Name);
                 SetText(m_RowDetail[i], row.Detail);
                 SetText(m_RowReason[i], row.Reason ?? "");
-                if (m_RowName[i] != null)
-                    KestrelStyle.Label(m_RowName[i], muted: !row.Enabled && m_Tab != BuildMenuTab.Built);
+                if (m_RowName[i] != null && !row.Selected)
+                {
+                    if (!row.Enabled && m_Tab != BuildMenuTab.Built)
+                        KestrelStyle.DisabledLabel(m_RowName[i]);
+                    else
+                        KestrelStyle.Label(m_RowName[i]);
+                }
+                if (m_RowDetail[i] != null)
+                {
+                    if (row.Selected)
+                    {
+                        m_RowDetail[i].Color = KestrelStyle.ActiveText;
+                        m_RowDetail[i].SetFont(KestrelStyle.NumericFont);
+                    }
+                    else if (!row.Enabled && m_Tab != BuildMenuTab.Built)
+                    {
+                        KestrelStyle.DisabledLabel(m_RowDetail[i]);
+                    }
+                    else
+                    {
+                        KestrelStyle.NumericLabel(m_RowDetail[i]);
+                    }
+                }
+                if (m_RowReason[i] != null)
+                {
+                    if (row.Selected)
+                    {
+                        m_RowReason[i].Color = KestrelStyle.ActiveText;
+                        m_RowReason[i].SetFont(KestrelStyle.BodyFont);
+                    }
+                    else
+                    {
+                        KestrelStyle.Label(m_RowReason[i], muted: true);
+                    }
+                }
                 if (m_RowGlyph[i] != null)
-                    m_RowGlyph[i].Color = m_Tab == BuildMenuTab.Built ? KestrelStyle.Tone(row.Tone) : KestrelStyle.TextMuted;
+                    m_RowGlyph[i].Color = row.Selected ? KestrelStyle.ActiveText
+                        : m_Tab == BuildMenuTab.Built ? KestrelStyle.Tone(row.Tone) : KestrelStyle.TextMuted;
             }
             string more = pages > 1 ? $"Page {m_Page + 1} of {pages}: press the tab again for more   ·   " : "";
             SetText(m_MenuFooter, more + (m_BuildMode?.LastCommandMessage ?? ""));
@@ -378,6 +427,7 @@ namespace Kestrel.UI
 
         private void ApplyStyle()
         {
+            m_StyledVersion = KestrelStyle.Version;
             KestrelStyle.Panel(GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_Menu?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_Legend?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
@@ -385,36 +435,36 @@ namespace Kestrel.UI
                                                          m_DepthButton, m_QualityButton,
                                                          m_NotesMore?.GetComponent<UIButtonComponent>() })
                 KestrelStyle.Button(button);
-            KestrelStyle.Label(m_NotesMoreLabel);
-            foreach (UIButtonComponent button in m_TabButtons)
-                KestrelStyle.Button(button);
+            foreach (UITextComponent label in new[] { m_BuildLabel, m_SlopeLabel, m_RunsLabel,
+                                                      m_DepthLabel, m_QualityLabel, m_NotesMoreLabel })
+                KestrelStyle.Label(label);
+            for (int i = 0; i < m_TabButtons.Length; ++i)
+            {
+                KestrelStyle.Button(m_TabButtons[i]);
+                KestrelStyle.Label(m_TabLabels[i]);
+            }
             foreach (UIButtonComponent button in m_RowButtons)
                 KestrelStyle.Button(button);
             KestrelStyle.Label(m_MenuTitle, muted: true);
             KestrelStyle.Label(m_MenuFooter, muted: true);
-            KestrelStyle.Label(m_LegendTitle);
+            KestrelStyle.Heading(m_LegendTitle);
             KestrelStyle.Label(m_LegendNotes, muted: true);
             for (int i = 0; i < MenuRows; ++i)
             {
-                KestrelStyle.Label(m_RowDetail[i]);
+                KestrelStyle.Label(m_RowName[i]);
+                KestrelStyle.NumericLabel(m_RowDetail[i]);
                 KestrelStyle.Label(m_RowReason[i], muted: true);
             }
             for (int i = 0; i < LegendRows; ++i)
             {
-                KestrelStyle.Label(m_LegendGlyph[i]);
+                KestrelStyle.BadgeGlyph(m_LegendGlyph[i]);
                 KestrelStyle.Label(m_LegendLabel[i]);
             }
         }
 
-        // A toggle's state shows as the pressed colour while on; the label says what it is.
-        private static void StyleToggle(UIButtonComponent button, bool on)
-        {
-            if (button == null)
-                return;
-            Vector4 normal = on ? KestrelStyle.Pressed : KestrelStyle.SurfaceRaised;
-            if (!button.NormalColor.Equals(normal))
-                button.NormalColor = normal;
-        }
+        // A toggle's active state uses the theme's active fill and active ink; the label says what it is.
+        private static void StyleToggle(UIButtonComponent button, UITextComponent label, bool on) =>
+            KestrelStyle.ToggleButton(button, label, on);
 
         private UIButtonComponent Button(string name, out ButtonClick click)
         {

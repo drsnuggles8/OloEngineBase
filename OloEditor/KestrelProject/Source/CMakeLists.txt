@@ -154,4 +154,5 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
+        Tests/KestrelUiThemeVisualEvidenceTest.cpp
 )

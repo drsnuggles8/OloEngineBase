@@ -1,31 +1,158 @@
+using System;
 using OloEngine;
 
 namespace Kestrel.UI
 {
-    // Every colour the KESTREL game UI uses, in one place. A first style pass and
-    // a UX experiment (AUD-14: themes and detailed layouts stay experiments): calm,
-    // dark and translucent so the mountain stays the main interface (U-04). The
-    // scene's widgets carry neutral colours; KestrelHud applies these at start, so
-    // #1929's theme asset can replace this file without touching the scene.
+    // Central live UI theme accessor for KESTREL (#2071).
+    // Every Kestrel UI panel (HUD bar, speed controls, Advance dialog, Build dock,
+    // Build menu, Overlay legend, Lift/Building panel, Research panel, Theme popover,
+    // and Build readout) reads its colours, fonts, and metrics from the active
+    // KestrelTheme here, so switching themes restyles everything at once with no
+    // restart. Default theme is Direction 3 (Glacier Instrument).
     public static class KestrelStyle
     {
-        public static readonly Vector4 Surface = new Vector4(0.045f, 0.06f, 0.075f, 0.78f);
-        public static readonly Vector4 SurfaceRaised = new Vector4(0.09f, 0.115f, 0.135f, 0.9f);
-        public static readonly Vector4 Hover = new Vector4(0.16f, 0.21f, 0.24f, 0.95f);
-        public static readonly Vector4 Pressed = new Vector4(0.26f, 0.33f, 0.37f, 0.98f);
-        public static readonly Vector4 Disabled = new Vector4(0.06f, 0.07f, 0.08f, 0.55f);
-        public static readonly Vector4 Text = new Vector4(0.93f, 0.95f, 0.96f, 1.0f);
-        public static readonly Vector4 TextMuted = new Vector4(0.66f, 0.72f, 0.76f, 1.0f);
-        public static readonly Vector4 Accent = new Vector4(0.86f, 0.9f, 0.93f, 1.0f);
+        private static KestrelTheme s_Active = KestrelThemePresets.Default;
+        private static int s_Version = 1;
 
-        // Tones back up a badge's glyph and label; they never carry the meaning alone.
+        public static event Action<KestrelTheme> ThemeChanged;
+
+        /// <summary>The currently active theme token set.</summary>
+        public static KestrelTheme Theme => s_Active;
+
+        /// <summary>The currently active theme preset ID.</summary>
+        public static KestrelThemeId ActiveId => s_Active.Id;
+
+        /// <summary>Monotonic revision incremented whenever the active theme changes.</summary>
+        public static int Version => s_Version;
+
+        // Surface tokens
+        public static Vector4 Surface => s_Active.Surface;
+        public static Vector4 SurfaceRaised => s_Active.SurfaceRaised;
+        public static Vector4 SurfaceInset => s_Active.SurfaceInset;
+        public static Vector4 Hover => s_Active.Hover;
+        public static Vector4 Pressed => s_Active.Pressed;
+        public static Vector4 ActiveFill => s_Active.ActiveFill;
+        public static Vector4 ActiveBorder => s_Active.ActiveBorder;
+        public static Vector4 Disabled => s_Active.DisabledFill;
+        public static Vector4 DisabledFill => s_Active.DisabledFill;
+
+        // Border tokens
+        public static Vector4 Border => s_Active.Border;
+        public static Vector4 BorderSubtle => s_Active.BorderSubtle;
+        public static Vector4 BorderStrong => s_Active.BorderStrong;
+
+        // Ink tokens
+        public static Vector4 Text => s_Active.Text;
+        public static Vector4 TextMuted => s_Active.TextMuted;
+        public static Vector4 TextDisabled => s_Active.TextDisabled;
+        public static Vector4 TextInverse => s_Active.TextInverse;
+        public static Vector4 ActiveText => s_Active.ActiveText;
+        public static Vector4 TextOnState => s_Active.TextOnState;
+
+        // Brand accent tokens
+        public static Vector4 Accent => s_Active.Accent;
+        public static Vector4 AccentHover => s_Active.AccentHover;
+        public static Vector4 AccentSoft => s_Active.AccentSoft;
+
+        // Semantic state tokens (Closed / Test / Open)
+        public static Vector4 StateClosed => s_Active.StateClosed;
+        public static Vector4 StateClosedSoft => s_Active.StateClosedSoft;
+        public static Vector4 StateClosedBorder => s_Active.StateClosedBorder;
+        public static Vector4 StateClosedText => s_Active.StateClosedText;
+
+        public static Vector4 StateTest => s_Active.StateTest;
+        public static Vector4 StateTestSoft => s_Active.StateTestSoft;
+        public static Vector4 StateTestBorder => s_Active.StateTestBorder;
+        public static Vector4 StateTestText => s_Active.StateTestText;
+
+        public static Vector4 StateOpen => s_Active.StateOpen;
+        public static Vector4 StateOpenSoft => s_Active.StateOpenSoft;
+        public static Vector4 StateOpenBorder => s_Active.StateOpenBorder;
+        public static Vector4 StateOpenText => s_Active.StateOpenText;
+
+        // Typography tokens
+        public static string DisplayFont => s_Active.DisplayFont;
+        public static string BodyFont => s_Active.BodyFont;
+        public static string NumericFont => s_Active.NumericFont;
+        public static float HeadingSize => s_Active.HeadingSize;
+        public static float BodySize => s_Active.BodySize;
+        public static float MicroLabelSize => s_Active.MicroLabelSize;
+        public static float MicroLabelTracking => s_Active.MicroLabelTracking;
+
+        // Metrics tokens
+        public static float PanelRadius => s_Active.PanelRadius;
+        public static float ControlRadius => s_Active.ControlRadius;
+        public static float PillRadius => s_Active.PillRadius;
+        public static float BorderWidth => s_Active.BorderWidth;
+        public static float PanelPadding => s_Active.PanelPadding;
+        public static float SectionGap => s_Active.SectionGap;
+        public static float RowGap => s_Active.RowGap;
+        public static float EdgeMargin => s_Active.EdgeMargin;
+
+        /// <summary>Switch to a built-in preset immediately.</summary>
+        public static void SetTheme(KestrelThemeId id) => SetTheme(KestrelThemePresets.Get(id));
+
+        /// <summary>Switch to a theme token set immediately and notify listeners.</summary>
+        public static void SetTheme(KestrelTheme theme)
+        {
+            if (theme == null)
+                throw new ArgumentNullException(nameof(theme));
+            if (ReferenceEquals(s_Active, theme))
+                return;
+            s_Active = theme;
+            ++s_Version;
+            ThemeChanged?.Invoke(s_Active);
+        }
+
+        /// <summary>Load the saved player theme preference and apply it.</summary>
+        public static KestrelThemeId LoadSavedTheme(string preferencesPath = null)
+        {
+            KestrelThemeId saved = KestrelThemePreferences.Load(preferencesPath);
+            SetTheme(saved);
+            return saved;
+        }
+
+        /// <summary>Switch theme immediately and persist the choice to player preferences.</summary>
+        public static bool SelectAndSaveTheme(KestrelThemeId id, string preferencesPath = null)
+        {
+            SetTheme(id);
+            return KestrelThemePreferences.Save(id, preferencesPath);
+        }
+
+        // Tones back up a badge's glyph and label; they never carry the meaning alone (U-21).
         public static Vector4 Tone(BadgeTone tone) => tone switch
         {
-            BadgeTone.Good => new Vector4(0.2f, 0.5f, 0.36f, 1.0f),
-            BadgeTone.Caution => new Vector4(0.62f, 0.5f, 0.18f, 1.0f),
-            BadgeTone.Alert => new Vector4(0.7f, 0.22f, 0.18f, 1.0f),
-            _ => new Vector4(0.3f, 0.37f, 0.42f, 1.0f)
+            BadgeTone.Good => s_Active.StateOpen,
+            BadgeTone.Caution => s_Active.StateTest,
+            BadgeTone.Alert => s_Active.StateClosed,
+            _ => s_Active.StateNeutral
         };
+
+        public static Vector4 ToneSoft(BadgeTone tone) => tone switch
+        {
+            BadgeTone.Good => s_Active.StateOpenSoft,
+            BadgeTone.Caution => s_Active.StateTestSoft,
+            BadgeTone.Alert => s_Active.StateClosedSoft,
+            _ => s_Active.StateNeutralSoft
+        };
+
+        public static Vector4 ToneBorder(BadgeTone tone) => tone switch
+        {
+            BadgeTone.Good => s_Active.StateOpenBorder,
+            BadgeTone.Caution => s_Active.StateTestBorder,
+            BadgeTone.Alert => s_Active.StateClosedBorder,
+            _ => s_Active.StateNeutralBorder
+        };
+
+        public static Vector4 ToneText(BadgeTone tone) => tone switch
+        {
+            BadgeTone.Good => s_Active.StateOpenText,
+            BadgeTone.Caution => s_Active.StateTestText,
+            BadgeTone.Alert => s_Active.StateClosedText,
+            _ => s_Active.StateNeutralText
+        };
+
+        public static void Panel(UIPanelComponent panel) => Panel(panel, Surface);
 
         public static void Panel(UIPanelComponent panel, Vector4 color)
         {
@@ -40,13 +167,73 @@ namespace Kestrel.UI
             button.NormalColor = SurfaceRaised;
             button.HoveredColor = Hover;
             button.PressedColor = Pressed;
-            button.DisabledColor = Disabled;
+            button.DisabledColor = DisabledFill;
+        }
+
+        /// <summary>Style a toggle/tab/selection button and its label together so both light
+        /// and dark themes keep legible ink on active highlights.</summary>
+        public static void ToggleButton(UIButtonComponent button, UITextComponent label, bool active)
+        {
+            if (button != null)
+            {
+                button.NormalColor = active ? ActiveFill : SurfaceRaised;
+                button.HoveredColor = active ? ActiveFill : Hover;
+                button.PressedColor = Pressed;
+                button.DisabledColor = DisabledFill;
+            }
+            if (label != null)
+            {
+                label.Color = active ? ActiveText : Text;
+                ApplyFont(label, active ? DisplayFont : BodyFont);
+            }
         }
 
         public static void Label(UITextComponent text, bool muted = false)
         {
-            if (text != null)
-                text.Color = muted ? TextMuted : Text;
+            if (text == null)
+                return;
+            text.Color = muted ? TextMuted : Text;
+            ApplyFont(text, BodyFont);
+        }
+
+        public static void DisabledLabel(UITextComponent text)
+        {
+            if (text == null)
+                return;
+            text.Color = TextDisabled;
+            ApplyFont(text, BodyFont);
+        }
+
+        public static void Heading(UITextComponent text)
+        {
+            if (text == null)
+                return;
+            text.Color = Text;
+            ApplyFont(text, DisplayFont);
+        }
+
+        public static void NumericLabel(UITextComponent text, bool muted = false)
+        {
+            if (text == null)
+                return;
+            text.Color = muted ? TextMuted : Text;
+            ApplyFont(text, NumericFont);
+        }
+
+        /// <summary>Glyph drawn over a solid semantic state badge (Closed/Test/Open/Neutral).</summary>
+        public static void BadgeGlyph(UITextComponent text)
+        {
+            if (text == null)
+                return;
+            text.Color = TextOnState;
+            ApplyFont(text, DisplayFont);
+        }
+
+        private static void ApplyFont(UITextComponent text, string fontPath)
+        {
+            if (text == null || string.IsNullOrEmpty(fontPath))
+                return;
+            text.SetFont(fontPath);
         }
     }
 }

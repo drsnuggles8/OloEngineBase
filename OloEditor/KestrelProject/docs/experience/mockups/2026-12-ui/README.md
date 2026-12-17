@@ -1,6 +1,6 @@
 # KESTREL UI visual directions (December 2026)
 
-Status: exploratory mockups for owner selection ([#2071](https://github.com/drsnuggles8/OloEngineBase/issues/2071), part of `#1865`). No direction is approved yet; once the owner picks one, record the pick in `#2071`, here, and in [UX.md](../../UX.md), then map its tokens onto one central theme (`KestrelStyle` / `#1929`).
+Status: **Owner decision recorded (2026-12-17, [#2071](https://github.com/drsnuggles8/OloEngineBase/issues/2071), part of `#1865`)** — implement **all three** directions as swappable in-game themes, with **Direction 3: Glacier Instrument** as the default. The central token set lives in `KestrelTheme` / `KestrelThemePresets` / `KestrelStyle`, persisted to player preferences (`config/kestrel-preferences.yaml`) and swapped live via the top-bar `Theme` popover (`ThemePanel`). See also [UX.md](../../UX.md) and [kestrel-game-ui.md](../../../../../../docs/guides/kestrel-game-ui.md).
 
 Every mockup renders the same three screens at **1920×1080** over the same neutral snowy 1950s Alpine valley backdrop, using the CP1 playtest data and the `#2068` layout:
 
@@ -116,11 +116,14 @@ Source: [direction-3-glacier-instrument.html](direction-3-glacier-instrument.htm
 
 ---
 
-## Mapping to one central theme (`KestrelStyle` / `#1929`)
+## Mapping to one central theme (`KestrelTheme` / `KestrelStyle` / `#1929`)
 
-Whichever direction the owner selects maps directly onto one central theme token struct (replacing the literals in `KestrelStyle` today and feeding `#1929`'s theme asset):
+All three directions are implemented as presets (`KestrelThemePresets.GlacierInstrument`, `KestrelThemePresets.AlpineEnamel`, `KestrelThemePresets.TimberAndBrass`) over one central `KestrelTheme` token class read live by `KestrelStyle` (ready to feed `#1929`'s theme asset). **Glacier Instrument** is the default; players switch between all three at runtime via the top-bar `Theme` control with no restart, and the choice persists in player preferences (`config/kestrel-preferences.yaml`, separate from save games).
 
-- **Color tokens**: `Surface`, `SurfaceRaised`, `SurfaceInset`, `Hover`, `ActiveFill`, `ActiveBorder`, `DisabledFill`, `Border`, `BorderSubtle`, `Text`, `TextMuted`, `TextDisabled`, `Accent`, `StateClosed`, `StateTest`, `StateOpen` (plus soft tint + border variants for badges/cards).
-- **Typography tokens**: `DisplayFont`, `BodyFont`, `NumericFont`, `HeadingSize`, `BodySize`, `MicroLabelSize`, `MicroLabelTracking`.
+- **Color tokens**: `Surface`, `SurfaceRaised`, `SurfaceInset`, `Hover`, `Pressed`, `ActiveFill`, `ActiveBorder`, `DisabledFill`, `Border`, `BorderSubtle`, `BorderStrong`, `Text`, `TextMuted`, `TextDisabled`, `TextInverse`, `ActiveText`, `TextOnState`, `Accent`, `AccentHover`, `AccentSoft`, `StateClosed`, `StateTest`, `StateOpen`, and `StateNeutral` (each with solid, soft tint, border, and foreground text variants).
+- **Typography tokens**: `DisplayFont`, `BodyFont`, `NumericFont`, `HeadingSize`, `BodySize`, `MicroLabelSize`, `MicroLabelTracking`. All three presets use only the engine's bundled Apache-2.0 fonts under `OloEditor/assets/fonts/` (no external fonts added):
+  - **Glacier Instrument (default)**: `OpenSans-SemiBold.ttf` (display), `OpenSans-Regular.ttf` (body), `Roboto-Medium.ttf` (numeric).
+  - **Alpine Enamel**: `Roboto-Bold.ttf` (display), `Roboto-Regular.ttf` (body), `Roboto-Medium.ttf` (numeric).
+  - **Timber & Brass**: `OpenSans-BoldItalic.ttf` (display), `OpenSans-Regular.ttf` (body), `OpenSans-SemiBold.ttf` (numeric).
 - **Metrics tokens**: `PanelRadius`, `ControlRadius`, `PillRadius`, `BorderWidth`, `PanelPadding`, `SectionGap`, `RowGap`, `EdgeMargin`.
-- **Iconography & states**: shared SVG/glyph set with uniform stroke weight, plus distinct disabled dashed outline and shape+text status cues so accessibility ([U-21](../../UX.md#u-21)) holds identically across every historical era theme ([U-13](../../art-direction.md#u-13)).
+- **Iconography & states**: shared glyph set plus active-marker prefix (`> `) and shape+text status cues so accessibility ([U-21](../../UX.md#u-21)) holds identically across light and dark themes and across historical era themes ([U-13](../../art-direction.md#u-13)).

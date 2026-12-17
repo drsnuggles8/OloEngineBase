@@ -51,8 +51,10 @@ namespace Kestrel
         private StrategyCamera m_Camera;
 
         private Entity m_Terrain, m_Ghost;
+        private UIPanelComponent m_Readout;
         private UITextComponent m_Status;
         private UITextComponent m_Controls;
+        private int m_StyledVersion = -1;
         private string m_OrdinaryControls;
         private bool m_TrailControls;
         private Vector2 m_Base;
@@ -169,9 +171,11 @@ namespace Kestrel
                 GroundBottom = GroundBottom,
                 GroundTop = GroundTop
             }, focus, height, 0, 1.0f, m_Valley ? 500 : 600);
+            m_Readout = FindEntityByName("Build Readout")?.GetComponent<UIPanelComponent>();
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
             m_Controls = FindEntityByName("Build Controls")?.GetComponent<UITextComponent>();
             m_OrdinaryControls = m_Controls?.Text;
+            ApplyStyle();
             m_Catalog.Load();
             LogCatalogProblem();
         }
@@ -254,9 +258,19 @@ namespace Kestrel
             RefreshBuildingsIfStale();
         }
 
+        private void ApplyStyle()
+        {
+            m_StyledVersion = KestrelStyle.Version;
+            KestrelStyle.Panel(m_Readout, KestrelStyle.Surface);
+            KestrelStyle.NumericLabel(m_Status);
+            KestrelStyle.Label(m_Controls, muted: true);
+        }
+
         private void OnUpdate(float dt)
         {
             ++UpdateCount;
+            if (m_StyledVersion != KestrelStyle.Version)
+                ApplyStyle();
             if (m_Request.Poll())
             {
                 m_Trail.Outcome(m_Request);

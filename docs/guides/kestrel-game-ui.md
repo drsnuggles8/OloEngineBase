@@ -7,6 +7,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Element | What it shows | Input |
 | --- | --- | --- |
 | HUD bar, top left | Date and time, weather, funds, guests, rating. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
+| **Theme** button & popover, top bar (beside **Research**) | Live switcher for the three approved UI themes (#2071): **Glacier Instrument** (default), **Alpine Enamel**, and **Timber & Brass**, each marked with `>` when active so state is never colour-only. Persists to player preferences (`config/kestrel-preferences.yaml`, separate from save games); `#1759` will move this control into Settings | Click **Theme** to open or close; click a preset to restyle every panel at once with no restart; **x** or Esc closes |
 | Speed controls, top right | Pause and speed levels 1–5, the active one underlined; the clock state in words and the key hint below them, on the same panel (`Speed 2`, `Paused`, `Stopped: <reason>`) | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | **Advance** button on the speed panel; its dialog left of the status feed | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
 | Status feed, under the speed controls | Speed and advance refusals with the clock's reason (`Advance refused: …`), the lifts' operation (`Lifts 3 of 4 running, 2,140 riders/h of 2,860, longest queue 312 at T-bar 1002 (24 min)`) or that lifts are unavailable, and whether notifications are | Status rows are informational |
@@ -115,10 +116,9 @@ replays the same bytes in OloServer ([headless-fixture.md](../../OloEditor/Kestr
 
 ## Style and layout
 
-`KestrelStyle` holds every colour; the scene's widgets carry neutral colours and the script applies the
-style at start, so #1929's theme asset can replace that one file. The style and the layout are a UX
-experiment (AUD-14), not settled design. The canvas uses `ScaleWithScreenSize` at a 1280×720 reference, so
-the HUD is 1.5× at 1080p and 2× at 1440p.
+`KestrelTheme` and `KestrelThemePresets` define one central token set (surface, border, ink, accent, Closed/Test/Open state colours with soft and border variants, bundled font paths, typography sizes, and layout metrics) with three built-in presets approved in `#2071`: **Glacier Instrument** (default), **Alpine Enamel** (light porcelain), and **Timber & Brass** (dark smoked timber with brass accent). `KestrelStyle` reads from the active theme instead of literal colours; every KESTREL panel (HUD bar, speed controls, Advance dialog, Build dock, Build menu, Overlay legend, Info/Lift panel, Research panel, Theme popover, and Build readout) watches `KestrelStyle.Version` and restyles live with no restart when the player switches themes.
+
+The chosen theme is persisted in player preferences (`config/kestrel-preferences.yaml` via `KestrelThemePreferences`), never in save games or scene YAML. All three presets map strictly onto the engine's bundled Apache-2.0 fonts (`OpenSans` and `Roboto` under `OloEditor/assets/fonts/`), applied at runtime through `UITextComponent.SetFont`. `ThemeChecks` (run alongside `HudSeamChecks`) checks token completeness, contrast, live swaps, and preference round-trips. The canvas uses `ScaleWithScreenSize` at a 1280×720 reference, so the HUD is 1.5× at 1080p and 2× at 1440p.
 
 Today's widgets have no click event, visibility flag or pointer-over-UI query for scripts. `UiWidgets.cs`
 works around each one; #1929 tracks the engine side.

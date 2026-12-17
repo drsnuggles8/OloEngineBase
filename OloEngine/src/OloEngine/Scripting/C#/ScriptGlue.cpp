@@ -17,6 +17,7 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Scene/Entity.h"
@@ -4744,6 +4745,86 @@ namespace OloEngine
         return static_cast<i32>(published.RowCount);
     }
 
+    static MonoString* UITextComponent_GetFont(UUID entityID)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return ScriptEngine::CreateString("");
+        Entity entity = scene->GetEntityByUUID(entityID);
+        if (!entity || !entity.HasComponent<UITextComponent>())
+            return ScriptEngine::CreateString("");
+        const auto& font = entity.GetComponent<UITextComponent>().m_FontAsset;
+        return ScriptEngine::CreateString(font ? font->GetPath().c_str() : "");
+    }
+
+    static bool UITextComponent_SetFont(UUID entityID, MonoString* fontPath)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return false;
+        Entity entity = scene->GetEntityByUUID(entityID);
+        if (!entity || !entity.HasComponent<UITextComponent>())
+            return false;
+
+        auto& text = entity.GetComponent<UITextComponent>();
+        const std::string requested = fontPath ? Utils::MonoStringToString(fontPath) : std::string{};
+        if (requested.empty())
+        {
+            text.m_FontAsset = Font::GetDefault();
+            return text.m_FontAsset && text.m_FontAsset->IsLoaded();
+        }
+
+        const std::filesystem::path rawPath(requested);
+        std::filesystem::path resolved;
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(rawPath, ec) && !ec)
+        {
+            resolved = rawPath;
+        }
+        else if (rawPath.is_relative())
+        {
+            if (Project::GetActive())
+            {
+                const auto projectPath = Project::GetAssetFileSystemPath(rawPath);
+                ec.clear();
+                if (std::filesystem::is_regular_file(projectPath, ec) && !ec)
+                    resolved = projectPath;
+            }
+            if (resolved.empty())
+            {
+                const std::filesystem::path fallbacks[] = {
+                    std::filesystem::path("OloEditor") / rawPath,
+                    std::filesystem::path("..") / "OloEditor" / rawPath,
+                };
+                for (const auto& candidate : fallbacks)
+                {
+                    ec.clear();
+                    if (std::filesystem::is_regular_file(candidate, ec) && !ec)
+                    {
+                        resolved = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (resolved.empty())
+        {
+            OLO_CORE_WARN("[ScriptGlue] UITextComponent_SetFont: font file '{}' not found", requested);
+            return false;
+        }
+
+        Ref<Font> font = Font::Create(resolved);
+        if (!font || !font->IsLoaded())
+        {
+            OLO_CORE_WARN("[ScriptGlue] UITextComponent_SetFont: failed to load font '{}'", resolved.string());
+            return false;
+        }
+
+        text.m_FontAsset = std::move(font);
+        return true;
+    }
+
     void ScriptGlue::RegisterGameModule()
     {
         const GameModuleRegistry* module = GameModuleHost::GetActive();
@@ -4885,6 +4966,8 @@ namespace OloEngine
         ///////////////////////////////////////////////////////////////
         // UI/Particle/LightProbe (hand-written action/query only) ////
         ///////////////////////////////////////////////////////////////
+        OLO_ADD_INTERNAL_CALL(UITextComponent_GetFont);
+        OLO_ADD_INTERNAL_CALL(UITextComponent_SetFont);
         OLO_ADD_INTERNAL_CALL(LightProbeVolumeComponent_Dirty);
         OLO_ADD_INTERNAL_CALL(LightProbeVolumeComponent_GetTotalProbeCount);
 
