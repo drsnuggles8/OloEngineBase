@@ -606,6 +606,37 @@ namespace Kestrel::Tests
         EXPECT_TRUE(frame.Lines.at(built.Record).Contacts.IsEmpty());
     }
 
+    TEST_F(KestrelLiftTool, AnInheritedPassengerStaysAheadOfRecordedChairsOnALongHold)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 51 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        const auto* lift = Lifts::FindLift(*Lifts::Find(scene), built.Segment);
+        ASSERT_NE(lift, nullptr);
+        const_cast<Lifts::Lift&>(*lift).Line.Add({ 99, start + 91, Lifts::Skill::Expert });
+        for (u64 id = 1; id <= 12; ++id)
+            ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, start + 60, false);
+        const auto prior = frame.Riders.at(99);
+        ASSERT_LT(prior.Grip, 0);
+        AdvanceTo(scene, start + 60);
+        LiftVisuals::Present(scene, frame, start + 60, false);
+        EXPECT_LT(glm::distance(frame.Riders.at(99).Transform[3], prior.Transform[3]), 1e-4f);
+        EXPECT_GT(frame.Riders.at(99).Transform[3].z - frame.Riders.at(1).Transform[3].z, 1.0f);
+        EXPECT_EQ(frame.Lines.at(built.Record).Occupied, 2u);
+        for (const auto& [id, pose] : frame.Riders)
+            if (pose.Grip >= 0)
+                EXPECT_TRUE(id == 11 || id == 12);
+    }
+
     TEST_F(KestrelLiftTool, UnloadLeavesTheRolledChairAtContactAndRightsBothRidersOnTheRamp)
     {
         auto& scene = *m_Scene;

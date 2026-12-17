@@ -548,34 +548,51 @@ namespace Kestrel::LiftVisuals
             const auto& machine = line.Machine;
             const u64 ride = Lifts::RideSeconds(machine, lift.LengthMetres);
             const f64 interval = machine.IntervalMs * 0.001;
+            const f64 lastPass = now - (lift.CarrierPhaseMs % machine.IntervalMs) * 0.001;
+            const auto recorded = [&](const Lifts::Rider& rider) -> const Line::Boarding*
+            {
+                const auto it = line.Delayed.find(rider.Id);
+                return it != line.Delayed.end() && it->second.Delivery == rider.Since ? &it->second : nullptr;
+            };
             for (i32 begin = static_cast<i32>(lift.LineHead); begin < lift.Line.Num();)
             {
-                const u64 arrival = lift.Line[begin].Since;
-                const f64 delivery = static_cast<f64>(arrival);
-                i32 end = begin + 1;
-                while (end < lift.Line.Num() && lift.Line[end].Since == arrival)
-                    ++end;
+                const auto& front = lift.Line[begin];
+                const f64 delivery = static_cast<f64>(front.Since);
+                if (const auto* known = recorded(front))
+                {
+                    PlaceRider(world, line, front, line.RiderTime - known->Pass, known->Seat, delivery, wind, ground, true);
+                    ++begin;
+                    continue;
+                }
 
-                // Delivery alone cannot identify a chair after a faster
-                // machine inherits a queue. Prefer observed boardings. On a
-                // cold view assign full chairs backwards from the last pass,
-                // leaving any partial row at the front of the FIFO.
+                // Reconstruct only contiguous unobserved boardings. Work
+                // backwards from the last possible pass, strictly before
+                // any recorded chair sharing this FIFO deadline.
+                const f64 nominal = delivery - static_cast<f64>(ride);
+                f64 latest = std::min(nominal, lastPass);
+                i32 end = begin + 1;
+                while (end < lift.Line.Num() && lift.Line[end].Since == front.Since)
+                {
+                    if (const auto* next = recorded(lift.Line[end]))
+                    {
+                        latest = std::min(latest, next->Pass - interval);
+                        break;
+                    }
+                    ++end;
+                }
                 const u32 capacity = machine.CarrierCapacity;
                 const u32 padding = (capacity - static_cast<u32>(end - begin) % capacity) % capacity;
                 for (i32 i = begin; i < end; ++i)
                 {
                     const auto& rider = lift.Line[i];
-                    const auto known = line.Delayed.find(rider.Id);
-                    if (known != line.Delayed.end() && known->second.Delivery == arrival)
-                    {
-                        PlaceRider(world, line, rider, line.RiderTime - known->second.Pass, known->second.Seat, delivery, wind, ground, true);
-                        continue;
-                    }
                     const u32 row = static_cast<u32>(end - 1 - i) / capacity;
                     const u32 rank = static_cast<u32>(i - begin);
                     const u32 seat = rank < capacity - padding ? rank : (rank + padding) % capacity;
-                    const f64 age = line.RiderTime + static_cast<f64>(ride) - delivery + row * interval;
-                    PlaceRider(world, line, rider, age, seat, delivery, wind, ground, row > 0);
+                    const f64 pass = latest - row * interval;
+                    const bool delayed = pass < nominal;
+                    if (delayed)
+                        line.Delayed.insert_or_assign(rider.Id, Line::Boarding{ pass, rider.Since, seat });
+                    PlaceRider(world, line, rider, line.RiderTime - pass, seat, delivery, wind, ground, delayed);
                 }
                 begin = end;
             }
