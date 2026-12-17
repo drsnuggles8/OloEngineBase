@@ -57,7 +57,8 @@ namespace Kestrel::PisteNetwork
         Network State;
         [[nodiscard]] OloEngine::GameCommandVerdict Add(const OloEngine::Scene& scene, Construction::Record& record,
                                                         TrailQuote& quote, Mode mode);
-        [[nodiscard]] OloEngine::GameCommandVerdict Remove(const OloEngine::Scene& scene, const Construction::Record& record);
+        [[nodiscard]] OloEngine::GameCommandVerdict Remove(const OloEngine::Scene& scene, const Construction::Record& record,
+                                                           bool checkJunctions = true);
 
       private:
         [[nodiscard]] OloEngine::GameCommandVerdict LayOut(const OloEngine::Scene& scene, Construction::Record& record, TrailQuote& quote,

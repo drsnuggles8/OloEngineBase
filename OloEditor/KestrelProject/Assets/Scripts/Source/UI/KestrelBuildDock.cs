@@ -160,7 +160,10 @@ namespace Kestrel.UI
             m_Resort.Refresh();
 
             if (m_Hud?.PausedByMenu == true)
+            {
+                ConsumeClicks();
                 return;
+            }
             if (m_BuildClick.Poll())
                 SetMenuOpen(!m_MenuOpen);
             if (m_SlopeClick.Poll())
@@ -220,6 +223,20 @@ namespace Kestrel.UI
                 m_PresentedLegend = m_Overlays.Version;
                 PresentLegend();
             }
+        }
+
+        private void ConsumeClicks()
+        {
+            m_BuildClick?.Poll(false);
+            m_SlopeClick?.Poll(false);
+            m_RunsClick?.Poll(false);
+            m_DepthClick?.Poll(false);
+            m_QualityClick?.Poll(false);
+            m_NotesMoreClick?.Poll(false);
+            for (int i = 0; i < m_TabClicks.Length; ++i)
+                m_TabClicks[i]?.Poll(false);
+            for (int i = 0; i < m_RowClicks.Length; ++i)
+                m_RowClicks[i]?.Poll(false);
         }
 
         /// <summary>True when the pointer is over the dock or an open panel, so a click there

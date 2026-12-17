@@ -4,6 +4,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
@@ -297,12 +298,13 @@ namespace Kestrel::PisteNetwork
         return Verdict::Accept();
     }
 
-    GameCommandVerdict TrailDraft::Remove(const Scene& scene, const Record& record)
+    GameCommandVerdict TrailDraft::Remove(const Scene& scene, const Record& record, bool checkJunctions)
     {
         const auto* existing = Find(scene);
         const auto& design = record.Trail;
         if (!existing || !existing->GetPistes().contains(design.Piste))
             return Verdict::Refuse("The named piste has changed.");
+        const auto* guests = Guests::Find(scene);
         State = *existing;
         State.Apply(Removal{ design.Piste, ElementKind::Piste });
         const i32 last = record.Shape.Points.Num() - 1;
@@ -312,6 +314,12 @@ namespace Kestrel::PisteNetwork
             const auto it = State.GetCorridors().find(remove.Key);
             if (it == State.GetCorridors().end() || it->second.Edge.ConstructionObject != record.Id)
                 return Verdict::Refuse("The trail's network binding has changed.");
+            if (guests)
+            {
+                const auto occupied = guests->Occupancy.find(remove.Key);
+                if (occupied != guests->Occupancy.end() && occupied->second > 0)
+                    return Verdict::Refuse("Wait for skiers to clear this piste before changing or removing it.");
+            }
             if (const auto reason = State.Check(remove); !reason.empty())
                 return Verdict::Refuse(std::string(reason));
             State.Apply(remove);
@@ -327,8 +335,11 @@ namespace Kestrel::PisteNetwork
         }
         // An unowned junction can lose its original feeder while this
         // trail is present. Check the surviving graph before publishing.
-        if (const auto reason = CheckTrailJunctions(scene, State, design.From, design.To); !reason.empty())
-            return Verdict::Refuse(std::string(reason));
+        if (checkJunctions)
+        {
+            if (const auto reason = CheckTrailJunctions(scene, State, design.From, design.To); !reason.empty())
+                return Verdict::Refuse(std::string(reason));
+        }
         return Verdict::Accept();
     }
 

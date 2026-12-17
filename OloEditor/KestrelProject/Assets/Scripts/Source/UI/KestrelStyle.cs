@@ -52,7 +52,8 @@ namespace Kestrel.UI
             float left = x + PanelGap;
             if (left + HoverWidth + PanelGap > right)
                 left = x - HoverWidth - PanelGap;
-            return new Vector2(System.Math.Max(0, left), top);
+            float maxLeft = System.Math.Max(0, right - HoverWidth - PanelGap);
+            return new Vector2(System.Math.Max(0, System.Math.Min(left, maxLeft)), top);
         }
 
         public static void ActionLabel(UITextComponent label)

@@ -3,6 +3,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "OloEngine/Project/Project.h"
@@ -472,6 +473,60 @@ namespace Kestrel::Tests
         const auto automatic = Submit(*m_Scene, C::kUndo, C::ObjectCommand{});
         EXPECT_FALSE(automatic.Accepted);
         EXPECT_NE(automatic.Reason.find("piste network still needs it"), std::string::npos) << automatic.Reason;
+
+        // Editing the feeder succeeds when the replacement keeps feeding the junction,
+        // and is refused if the replacement disconnects it.
+        auto rename = feeder;
+        rename.Edit = 2;
+        rename.Name = {};
+        std::ranges::copy(std::string_view("Feeder Renamed"), rename.Name.begin());
+        const auto renameQuote = C::GetTrailPreview(*m_Scene, rename);
+        ASSERT_TRUE(renameQuote.Verdict.Accepted) << renameQuote.Verdict.Reason;
+        rename.QuotedCost = renameQuote.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, rename));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(2).Name.ToView(), "Feeder Renamed");
+
+        auto detach = rename;
+        detach.To = 0;
+        detach.Points[1] = { 4000, 9000 };
+        detach.QuotedCost = C::GetTrailPreview(*m_Scene, detach).Cost;
+        Refuses(*m_Scene, detach, "last way");
+        ExpectRefusal(*m_Scene, C::kUndo, 2, "last way");
+    }
+
+    TEST_F(KestrelTrails, GuestOccupancyBlocksEditingUndoingAndDemolishingAPiste)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto run = DrawRun(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        const auto* site = C::Find(*m_Scene);
+        ASSERT_NE(site, nullptr);
+        ASSERT_EQ(site->Records.Num(), 1);
+        const Trails::Id segment = site->Records[0].Trail.FirstSegment;
+        ASSERT_NE(segment, 0u);
+
+        auto& guests = Guests::Ensure(*m_Scene);
+        guests.Occupancy[segment] = 1;
+
+        auto edit = run;
+        edit.Edit = 1;
+        edit.Name = {};
+        std::ranges::copy(std::string_view("Clear Ridge"), edit.Name.begin());
+        Refuses(*m_Scene, edit, "Wait for skiers");
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "Wait for skiers");
+
+        // Opening and closing preserves the occupancy check for paid edits and demolition.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ 1 }));
+        Refuses(*m_Scene, edit, "Wait for skiers");
+        ExpectRefusal(*m_Scene, C::kDemolish, 1, "Wait for skiers");
+
+        guests.Occupancy.erase(segment);
+        const auto quote = C::GetTrailPreview(*m_Scene, edit);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        edit.QuotedCost = quote.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, edit));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(1).Name.ToView(), "Clear Ridge");
     }
 
     TEST_F(KestrelTrails, RegionalRulesAssessTheSameThirtyPercentDescentDifferently)

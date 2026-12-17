@@ -243,7 +243,15 @@ namespace Kestrel.UI
                     InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
                     key = opened == 0 ? "Undo" : "Demolish";
                 }
-                m_BuildMode?.RouteAction(key == "Return" ? "Open" : key, key == "Return" ? m_Return : id);
+                if (key == "Return")
+                {
+                    ulong target = InternalCalls.Construction_GetClosedReturn(id);
+                    if (target == 0 || target != m_Return)
+                        break;
+                    m_BuildMode?.RouteAction("Open", target);
+                    break;
+                }
+                m_BuildMode?.RouteAction(key, id);
                 break;
             }
         }
@@ -382,8 +390,14 @@ namespace Kestrel.UI
             m_Resort.Refresh();
             UpdateTests(dt);
             bool escape = Input.IsKeyJustPressed(KeyCode.Escape);
+            if (!PausedByMenu)
+            {
+                m_Quit?.Poll(false);
+                m_Resume?.Poll(false);
+            }
             if (PausedByMenu)
             {
+                ConsumePausedClicks();
                 if (m_Quit.Poll())
                     GameApplication.Quit();
                 if (m_Resume.Poll() || escape)
@@ -414,6 +428,7 @@ namespace Kestrel.UI
                     m_Visibility.SetShown(m_PauseMenu, true);
                     m_Visibility.SetShown(m_Hover, false);
                     m_HoverId = 0;
+                    ConsumePausedClicks();
                     return;
                 }
             }
@@ -951,6 +966,27 @@ namespace Kestrel.UI
                 KestrelStyle.Button(FindEntityByName($"Advance Date Button {i}")?.GetComponent<UIButtonComponent>());
                 KestrelStyle.Label(Text($"Advance Date Label {i}"));
             }
+        }
+
+        private void ConsumePausedClicks()
+        {
+            for (int i = 0; i < m_SpeedClicks.Length; ++i)
+                m_SpeedClicks[i]?.Poll(false);
+            for (int i = 0; i < m_FeedClicks.Length; ++i)
+                m_FeedClicks[i]?.Poll(false);
+            m_LiftClose?.Poll(false);
+            m_LiftDetails?.Poll(false);
+            m_AdvanceOpen?.Poll(false);
+            m_AdvanceGo?.Poll(false);
+            m_AdvanceCancel?.Poll(false);
+            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
+                m_AdvanceTargetClicks[i]?.Poll(false);
+            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
+                m_AdvanceStopClicks[i]?.Poll(false);
+            for (int i = 0; i < m_AdvanceDateClicks.Length; ++i)
+                m_AdvanceDateClicks[i]?.Poll(false);
+            foreach (var pair in m_Actions)
+                pair.Value.Click?.Poll(false);
         }
 
         private UITextComponent Text(string name) => FindEntityByName(name)?.GetComponent<UITextComponent>();

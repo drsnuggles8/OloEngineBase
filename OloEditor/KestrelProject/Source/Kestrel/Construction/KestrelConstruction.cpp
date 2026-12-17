@@ -644,13 +644,13 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
-        Verdict CheckRemoval(const Scene& scene, const Site& site, const Record& record)
+        Verdict CheckRemoval(const Scene& scene, const Site& site, const Record& record, bool checkTrail = true)
         {
             if (const auto verdict = CheckDependents(site, record.Id); !verdict.Accepted)
                 return verdict;
             if (site.RightHolder != kBook.Owner || record.RightHolder != site.RightHolder || record.Parcel != site.Parcel)
                 return Verdict::Refuse("The original land and rights reservations cannot be reversed.");
-            if (record.Trail.Piste)
+            if (checkTrail && record.Trail.Piste)
             {
                 // Refuse at submission too, before accepting a receipt for
                 // an undo that would strand a built piste at a junction.
@@ -661,9 +661,9 @@ namespace Kestrel::Construction
             return CheckAsset(scene, record);
         }
 
-        Verdict CheckCorrection(const Scene& scene, const Site& site, const Record& record)
+        Verdict CheckCorrection(const Scene& scene, const Site& site, const Record& record, bool checkTrail = true)
         {
-            if (const auto verdict = CheckRemoval(scene, site, record); !verdict.Accepted)
+            if (const auto verdict = CheckRemoval(scene, site, record, checkTrail); !verdict.Accepted)
                 return verdict;
             GroundSample ground;
             const FootprintQuery query{ &record.Shape, Anchor(record), false, record.Id };
@@ -1571,6 +1571,8 @@ namespace Kestrel::Construction
             request.Uses = { 0, command.TerrainSource, command.ForestSource };
             auto& row = draft.Row;
             Money credit = 0;
+            PisteNetwork::Id oldFrom = 0;
+            PisteNetwork::Id oldTo = 0;
             row.Id = command.Edit ? command.Edit : site->NextId;
             if (command.Edit)
             {
@@ -1579,10 +1581,12 @@ namespace Kestrel::Construction
                     return Verdict::Refuse("Select an existing piste to edit.");
                 if (old->Status != Lifecycle::Red)
                     return Verdict::Refuse("Close this piste before editing it.");
-                if (auto result = CheckCorrection(scene, *site, *old); !result.Accepted)
+                if (auto result = CheckCorrection(scene, *site, *old, false); !result.Accepted)
                     return result;
-                if (auto result = draft.Network.Remove(scene, *old); !result.Accepted)
+                if (auto result = draft.Network.Remove(scene, *old, false); !result.Accepted)
                     return result;
+                oldFrom = old->Trail.From;
+                oldTo = old->Trail.To;
                 credit = Share(old->Paid, old->EverOpened ? site->RecoveryBasisPoints : site->RefundBasisPoints);
                 row.EverOpened = old->EverOpened;
                 row.Closures = old->Closures;
@@ -1623,7 +1627,14 @@ namespace Kestrel::Construction
                 return Verdict::Refuse("The trail price changed. Refresh the quote.");
             row.Shape = quote.Shape;
             using Mode = PisteNetwork::TrailDraft::Mode;
-            return draft.Network.Add(scene, row, draft.Preview, preview ? Mode::Preview : Mode::Build);
+            if (const auto result = draft.Network.Add(scene, row, draft.Preview, preview ? Mode::Preview : Mode::Build); !result.Accepted)
+                return result;
+            if (command.Edit)
+            {
+                if (const auto reason = PisteNetwork::CheckTrailJunctions(scene, draft.Network.State, oldFrom, oldTo); !reason.empty())
+                    return Verdict::Refuse(std::string(reason));
+            }
+            return Verdict::Accept();
         }
 
         Verdict BuildTrail(Scene& scene, const PisteNetwork::TrailCommand& command)
