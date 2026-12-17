@@ -94,6 +94,7 @@ namespace Kestrel::StateDigest
             "Assets:u64[Resort:u64,Owner:u64,AssetId:u64,Cost:i64,Accumulated:i64,Method:u8,"
             "UsefulLifeMonths:u16,ResidualBasisPoints:u16,AnnualRateBasisPoints:u16,AcquiredMonth:i32,FirstDepreciationMonth:i32,DepreciatedThrough:i32];"
             "Kestrel.Lifts:Staffing:u8,LoadingDisruption:bool,NextTestRider:u64,UnpostedEnergy:i64,UnpostedMaintenance:i64,"
+            "OperatorLimit:u32,WageRemainder:u64,UnpostedWages:i64,"
             "Lifts:u64[Id:u64,Type:string,ConstructionObject:u64,LengthMetres:u32,RiseMetres:u32,RegisteredAt:u64,"
             "DemandPerHour:u32,BeginnerPercent:u32,IntermediatePercent:u32,DemandCredit:u64[3],CarrierPhaseMs:u32,LoadCredit:u32,"
             "Queue:u64[Rider],Line:u64[Rider],EnergyRemainder:u64,MaintenanceRemainder:u64,BoardedToday:u64,DeliveredToday:u64,"

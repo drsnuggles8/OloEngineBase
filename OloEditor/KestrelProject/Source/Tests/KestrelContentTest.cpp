@@ -205,6 +205,7 @@ namespace Kestrel::Tests
         for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kClimateStation, Content::kEconomyModel, Content::kLiftType, Content::kLoanProduct, Content::kPassProduct, Content::kPisteRule, Content::kTechNode, Content::kWork })
             EXPECT_FALSE(result.Database->GetDefinitions(type).IsEmpty()) << "no " << type << " definition";
         // A lift type's dependency resolves to a tech node, across files.
+        RecordProperty("content_fingerprint", std::to_string(result.Database->GetFingerprint().Value));
         const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");
         ASSERT_NE(chair, nullptr);
         EXPECT_EQ(chair->GetInteger("BaseCost"), 2'000'000);
@@ -394,6 +395,10 @@ namespace Kestrel::Tests
             ASSERT_NE(cookedDefinition, nullptr);
             EXPECT_EQ(cookedDefinition->Id, definition.Id);
         }
+        const auto* model = cookedDatabase->Find("kestrel.economy.slice_1950s");
+        ASSERT_NE(model, nullptr);
+        EXPECT_EQ(model->GetInteger("OperatorHourlyWage"), 500);
+        RecordProperty("extended_content_fingerprint", std::to_string(cooked->Value));
         const auto* ticketOffice = cookedDatabase->Find("kestrel.building.ticket_office");
         ASSERT_NE(ticketOffice, nullptr);
         EXPECT_EQ(ticketOffice->GetInteger("Cost"), 45'000);
@@ -486,6 +491,27 @@ namespace Kestrel::Tests
         EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*next, checkpoint));
         EXPECT_EQ(StateDigest::Compute(*next), nextDigest);
         EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*next), reloaded);
+    }
+
+    TEST(KestrelContent, LiftRunningCostsMustFitTheUnpaidMonth)
+    {
+        auto sources = ProjectSources();
+        const auto lifts = std::ranges::find_if(sources, [](const ContentSource& source)
+                                                { return source.Path.ToView().ends_with("LiftTypes.olocontent"); });
+        ASSERT_NE(lifts, sources.end());
+        auto definitions = YAML::Load(lifts->Text.ToStdString());
+        for (const char* field : { "EnergyCostPerHour", "MaintenanceCostPerHour" })
+        {
+            auto first = definitions["Definitions"][0];
+            first[field] = 5'000'000'000LL;
+            lifts->Text = FString(YAML::Dump(definitions));
+            const auto upper = BuildWithModuleSchemas(sources);
+            ASSERT_TRUE(upper.Succeeded()) << Errors(upper);
+            first[field] = 5'000'000'001LL;
+            lifts->Text = FString(YAML::Dump(definitions));
+            EXPECT_FALSE(BuildWithModuleSchemas(sources).Succeeded()) << field;
+            first[field] = 0;
+        }
     }
 
     TEST(KestrelContent, PassProductDefaultPriceMustStayWithinSaveRange)
