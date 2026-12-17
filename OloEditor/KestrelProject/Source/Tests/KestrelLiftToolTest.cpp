@@ -2027,4 +2027,205 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(Build(*scene, chair).Record);
         }
     }
+
+    TEST_F(KestrelLiftTool, EveryLiftTypeMovesEmptyCarriersAtRealSpeedDuringTestRun)
+    {
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+        // Before operating hours (08:25) and without fixture staffing: test runs still turn empty carriers.
+        constexpr u64 morning = (8 * 60 + 25) * 60;
+        AdvanceUnstaffedTo(scene, morning);
+        for (const std::string_view type : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(type);
+            const auto built = Build(scene, Line(scene, type, { { 40, 20 }, { 40, 220 } }));
+            ASSERT_NE(built.Record, 0u);
+            LiftVisuals::World world;
+            LiftVisuals::Present(scene, world, static_cast<f64>(morning), false);
+            ASSERT_EQ(world.Lines.at(built.Record).Status.State, Lifts::LiftState::Stopped);
+            const auto stoppedPos = world.Lines.at(built.Record).Grips[0][3];
+
+            Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+            LiftVisuals::Present(scene, world, static_cast<f64>(morning), false);
+            ASSERT_EQ(world.Lines.at(built.Record).Status.State, Lifts::LiftState::TestRun);
+            ASSERT_EQ(world.Lines.at(built.Record).Status.Cause, Lifts::StopCause::TestRun);
+            const auto& line = world.Lines.at(built.Record);
+            const f64 speed = line.Machine.RopeSpeedMm * 0.001;
+            const auto spokeEntity = scene.TryGetEntityWithUUID(UUID(line.Signals));
+            ASSERT_TRUE(spokeEntity);
+            const auto spokeBefore = spokeEntity->GetComponent<InstancedMeshComponent>().Instances[line.FirstSignal].Transform;
+
+            LiftVisuals::Present(scene, world, static_cast<f64>(morning) + 2.0, false);
+            const auto& moved = world.Lines.at(built.Record);
+            EXPECT_EQ(moved.Status.State, Lifts::LiftState::TestRun);
+            EXPECT_TRUE(world.Riders.empty());
+            EXPECT_EQ(moved.Occupied, 0u);
+            EXPECT_NEAR(moved.Travel, 2.0 * speed, 1e-6);
+            EXPECT_NEAR(glm::distance(moved.Grips[0][3], stoppedPos), static_cast<f32>(2.0 * speed * moved.ArcScale), 0.02f);
+            // Adjacent grips keep exact spacing on the outgoing run.
+            if (moved.Grips.Num() >= 2)
+                EXPECT_NEAR(moved.Arcs[1] - moved.Arcs[0], speed * moved.Machine.IntervalMs * 0.001 * moved.ArcScale, 1e-5);
+            // Bullwheel spokes rotate during the test run.
+            const auto spokeAfter = spokeEntity->GetComponent<InstancedMeshComponent>().Instances[moved.FirstSignal].Transform;
+            EXPECT_GT(glm::length(glm::vec3(spokeAfter[0]) - glm::vec3(spokeBefore[0])), 0.1f);
+
+            Apply(scene, C::kUndo, C::ObjectCommand{ built.Record });
+            LiftVisuals::Present(scene, world, static_cast<f64>(morning) + 2.0, false);
+        }
+    }
+
+    TEST_F(KestrelLiftTool, StationBullwheelsRimsSpokesAndSemaphoresAreIntactForEveryLiftType)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        for (const std::string_view type : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(type);
+            const auto built = Build(scene, Line(scene, type, { { 60, 20 }, { 60, 220 } }));
+            ASSERT_NE(built.Record, 0u);
+            LiftVisuals::World world;
+            const auto checkState = [&](f64 t, Lifts::LiftState expectedState)
+            {
+                LiftVisuals::Present(scene, world, t, false);
+                const auto& line = world.Lines.at(built.Record);
+                ASSERT_EQ(line.Status.State, expectedState);
+                const f32 halfGauge = line.Gauge * 0.5f;
+                const f32 halfRise = line.Tow ? 0.625f : 0.0f;
+                const f32 wheelRadius = std::hypot(halfGauge, halfRise);
+                const glm::vec3 wheelUp = glm::normalize(glm::vec3(halfRise, halfGauge, 0.0f));
+                const auto batchEntity = scene.TryGetEntityWithUUID(UUID(line.Signals));
+                ASSERT_TRUE(batchEntity);
+                const auto& instances = batchEntity->GetComponent<InstancedMeshComponent>().Instances;
+                // Fixed station parts live before line.FirstSignal; 32 rim segments end each station block.
+                const i32 fixedPerStation = line.FirstSignal / 2;
+                ASSERT_EQ(line.FirstSignal, 2 * fixedPerStation);
+                for (i32 end = 0; end < 2; ++end)
+                {
+                    const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
+                    const auto pt = line.Layout.PointAt(support.Distance);
+                    const glm::vec3 hub(static_cast<f32>(pt.x), static_cast<f32>(support.Ground + support.Height) + halfRise, static_cast<f32>(pt.y));
+                    const f32 maxWheelY = static_cast<f32>(support.Ground + support.Height) + (line.Tow ? 1.25f : 0.0f);
+
+                    // 1. Every rope point on this station's turnaround arc lies on the exact bullwheel plane and circle.
+                    i32 arcSamples = 0;
+                    for (const auto& ropePt : line.Rope.Points())
+                    {
+                        const bool onThisTurn = end == 0 ? (ropePt.Position.z < pt.y - 1e-4) : (ropePt.Position.z > pt.y + 1e-4);
+                        if (!onThisTurn)
+                            continue;
+                        const glm::vec3 rel = glm::vec3(ropePt.Position) - hub;
+                        EXPECT_NEAR(glm::dot(rel, wheelUp), 0.0f, 1e-3f);
+                        EXPECT_NEAR(glm::length(rel), wheelRadius, 1e-3f);
+                        ++arcSamples;
+                    }
+                    EXPECT_EQ(arcSamples, 23);
+
+                    // 2. Every rim segment lies in the bullwheel plane, aligned with wheelUp, at radius wheelRadius - 0.08.
+                    const i32 rimStart = (end + 1) * fixedPerStation - 32;
+                    for (i32 r = 0; r < 32; ++r)
+                    {
+                        const auto& rim = instances[rimStart + r].Transform;
+                        const glm::vec3 rel = glm::vec3(rim[3]) - hub;
+                        EXPECT_NEAR(glm::dot(rel, wheelUp), 0.0f, 1e-3f);
+                        EXPECT_NEAR(glm::length(rel), wheelRadius - 0.08f, 1e-3f);
+                        EXPECT_GT(glm::dot(glm::normalize(glm::vec3(rim[1])), wheelUp), 0.9999f);
+                    }
+
+                    // 3. All 4 spokes lie in the bullwheel plane at hub, aligned with wheelUp, and stay inside the rim.
+                    const i32 signalBase = line.FirstSignal + end * 5;
+                    for (i32 s = 0; s < 4; ++s)
+                    {
+                        const auto& spoke = instances[signalBase + s].Transform;
+                        EXPECT_LT(glm::distance(glm::vec3(spoke[3]), hub), 1e-3f);
+                        EXPECT_GT(glm::dot(glm::normalize(glm::vec3(spoke[1])), wheelUp), 0.9999f);
+                        const f32 halfLen = 0.5f * glm::length(glm::vec3(spoke[0]));
+                        EXPECT_NEAR(halfLen, wheelRadius - 0.08f, 1e-3f);
+                    }
+
+                    // 4. Every corner of the semaphore arm stays strictly above the bullwheel envelope.
+                    const auto& arm = instances[signalBase + 4].Transform;
+                    f32 lowestCornerY = 1e9f;
+                    for (f32 sx : { -0.5f, 0.5f })
+                        for (f32 sy : { -0.5f, 0.5f })
+                            for (f32 sz : { -0.5f, 0.5f })
+                                lowestCornerY = std::min(lowestCornerY, (arm * glm::vec4(sx, sy, sz, 1.0f)).y);
+                    EXPECT_GT(lowestCornerY, maxWheelY + 0.5f);
+
+                    // 5. Aerial boarding deck legs stay below the top surface of the deck (no poke-through).
+                    if (line.Machine.Aerial)
+                    {
+                        const i32 deckIdx = end * fixedPerStation + 2;
+                        const auto& deck = instances[deckIdx].Transform;
+                        const f32 deckTopY = deck[3].y + 0.5f * glm::length(glm::vec3(deck[1]));
+                        for (i32 leg = 1; leg <= 2; ++leg)
+                        {
+                            const auto& legXform = instances[deckIdx + leg].Transform;
+                            const f32 legTopY = legXform[3].y + 0.5f * glm::length(glm::vec3(legXform[1]));
+                            EXPECT_LE(legTopY, deckTopY - 0.19f);
+                        }
+                    }
+                }
+            };
+
+            checkState(0.0, Lifts::LiftState::Stopped);
+            Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+            checkState(1.5, Lifts::LiftState::TestRun);
+            AdvanceTo(scene, Clock::Now(scene) + site.TestDurationSeconds, 0);
+            Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+            Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+            const u64 openAt = (Clock::Now(scene) / 86400 + 1) * 86400 + 9 * 3600;
+            AdvanceTo(scene, openAt, 0);
+            checkState(static_cast<f64>(openAt) + 1.0, Lifts::LiftState::Running);
+            Apply(scene, C::kDemolish, C::ObjectCommand{ built.Record });
+            LiftVisuals::Present(scene, world, static_cast<f64>(openAt) + 2.0, false);
+        }
+    }
+
+    TEST_F(KestrelLiftTool, StationLabelsUseReadableScreenSpaceUIAndSurviveRebase)
+    {
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.rope_tow", { { 40, 20 }, { 40, 120 } }));
+        ASSERT_NE(built.Record, 0u);
+        LiftVisuals::World world;
+        LiftVisuals::Present(scene, world, 0.0, true);
+        ASSERT_TRUE(world.Lines.contains(built.Record));
+        const auto& line = world.Lines.at(built.Record);
+        for (i32 end = 0; end < 2; ++end)
+        {
+            const auto entity = scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
+            ASSERT_TRUE(entity);
+            ASSERT_TRUE(entity->HasComponent<UICanvasComponent>());
+            ASSERT_TRUE(entity->HasComponent<UIRectTransformComponent>());
+            ASSERT_TRUE(entity->HasComponent<UIWorldAnchorComponent>());
+            ASSERT_TRUE(entity->HasComponent<UIPanelComponent>());
+            ASSERT_TRUE(entity->HasComponent<UITextComponent>());
+            EXPECT_FALSE(entity->HasComponent<TextComponent>());
+            const auto& canvas = entity->GetComponent<UICanvasComponent>();
+            EXPECT_EQ(canvas.m_RenderMode, UICanvasRenderMode::ScreenSpaceOverlay);
+            EXPECT_EQ(canvas.m_ScaleMode, UICanvasScaleMode::ConstantPixelSize);
+            EXPECT_LT(canvas.m_SortOrder, 0);
+            const auto& text = entity->GetComponent<UITextComponent>();
+            EXPECT_GE(text.m_FontSize, 14.0f);
+            EXPECT_FALSE(text.m_Text.empty());
+            const auto& rect = entity->GetComponent<UIRectTransformComponent>();
+            EXPECT_GE(rect.m_SizeDelta.x, 72.0f);
+            EXPECT_GE(rect.m_SizeDelta.y, 24.0f);
+            EXPECT_EQ(entity->GetComponent<UIWorldAnchorComponent>().m_TargetEntity, entity->GetUUID());
+        }
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        LiftVisuals::Present(scene, world, 1.0, true);
+        const auto bottom = scene.TryGetEntityWithUUID(UUID(world.Lines.at(built.Record).Labels[0]));
+        ASSERT_TRUE(bottom);
+        EXPECT_NE(bottom->GetComponent<UITextComponent>().m_Text.find("Test run"), std::string::npos);
+        const glm::vec3 beforePos = bottom->GetComponent<TransformComponent>().Translation;
+        const glm::vec3 shift(-120.0f, 5.0f, 340.0f);
+        scene.RebaseOrigin(shift);
+        EXPECT_LT(glm::distance(bottom->GetComponent<TransformComponent>().Translation, beforePos + shift), 1e-4f);
+        const auto labelIds = world.Lines.at(built.Record).Labels;
+        Apply(scene, C::kUndo, C::ObjectCommand{ built.Record });
+        LiftVisuals::Present(scene, world, 2.0, true);
+        for (const u64 id : labelIds)
+            EXPECT_FALSE(scene.TryGetEntityWithUUID(UUID(id)));
+    }
 } // namespace Kestrel::Tests

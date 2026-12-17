@@ -7,14 +7,17 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Commands/CommandBucket.h"
+#include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/SlugData.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -39,12 +42,19 @@ namespace Kestrel::LiftVisuals
         constexpr glm::vec3 kUp(0, 1, 0);
         constexpr glm::vec4 kCable(0.055f, 0.045f, 0.04f, 1);
         constexpr glm::vec4 kSteel(0.19f, 0.24f, 0.24f, 1);
+        constexpr glm::vec4 kSpokeMark(0.38f, 0.44f, 0.44f, 1);
         constexpr glm::vec4 kTimber(0.45f, 0.22f, 0.09f, 1);
+        constexpr glm::vec4 kTowHandle(0.86f, 0.58f, 0.20f, 1);
         constexpr f32 kReturnRise = 1.25f;
         constexpr f32 kDeckHalfLength = 1.40f;
         constexpr f32 kChairForward = -0.42f;
         constexpr f32 kSeatDrop = 2.40f;
         constexpr f64 kDeckGap = 0.08;
+        constexpr f32 kLabelFontSize = 15.0f;
+        constexpr i32 kStationRimSegments = 32;
+        constexpr f32 kRimOffset = 0.08f;
+        constexpr f32 kMastClearanceAboveWheel = 0.85f;
+        constexpr f32 kSemaphoreArmLength = 0.90f;
 
         // Registry handles and the #1930 attachment table in Assets/Models/Lifts.
         struct Parts
@@ -152,6 +162,30 @@ namespace Kestrel::LiftVisuals
                                static_cast<f32>(line.Layout.Heading()), kUp);
         }
 
+        f32 WheelHalfRise(const Line& line)
+        {
+            return line.Tow ? 0.5f * kReturnRise : 0.0f;
+        }
+
+        f32 WheelRadius(const Line& line)
+        {
+            return std::hypot(line.Gauge * 0.5f, WheelHalfRise(line));
+        }
+
+        // Local frame of station `end` (0 = bottom, 1 = top) bullwheel:
+        // origin at hub, +X toward outgoing strand, +Y along wheel axle, +Z uphill.
+        glm::mat4 WheelFrame(const Line& line, i32 end)
+        {
+            const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
+            const f32 height = static_cast<f32>(support.Height);
+            const f32 halfGauge = line.Gauge * 0.5f;
+            const f32 halfRise = WheelHalfRise(line);
+            glm::mat4 frame = glm::translate(SupportFrame(line, support), glm::vec3(0.0f, height + halfRise, 0.0f));
+            if (halfRise > 0.0f)
+                frame = glm::rotate(frame, -std::atan2(halfRise, halfGauge), glm::vec3(0.0f, 0.0f, 1.0f));
+            return frame;
+        }
+
         // Every owner is a transient scene entity. No views, renderer passes or
         // saves own a second copy of this history.
         Entity Owner(Scene& scene, TArray<u64>& owners, const std::string& name)
@@ -224,6 +258,60 @@ namespace Kestrel::LiftVisuals
             return RigidMesh(std::move(vertices), model->GetIndices());
         }
 
+        // Compact 1950s rope-tow handle (rope clamp + short hanging strap + crossbar grip)
+        // baked into one rigid mesh so empty tow carriers read clearly at every zoom without
+        // adding extra draw calls or instances. Pivot (0,0,0) sits on the rope centerline.
+        Ref<MeshSource> BuildTowHandleMesh(const MeshSource& cube)
+        {
+            struct PartBox
+            {
+                glm::vec3 Center;
+                glm::vec3 Size;
+            };
+            constexpr std::array<PartBox, 3> kBoxes{ {
+                { { 0.0f, 0.0f, 0.0f }, { 0.16f, 0.16f, 0.28f } },
+                { { 0.0f, -0.19f, 0.0f }, { 0.06f, 0.30f, 0.06f } },
+                { { 0.0f, -0.35f, 0.0f }, { 0.46f, 0.09f, 0.09f } },
+            } };
+            TArray<Vertex> vertices;
+            TArray<u32> indices;
+            vertices.Reserve(static_cast<i32>(kBoxes.size()) * cube.GetVertices().Num());
+            indices.Reserve(static_cast<i32>(kBoxes.size()) * cube.GetIndices().Num());
+            for (const auto& part : kBoxes)
+            {
+                const auto base = static_cast<u32>(vertices.Num());
+                const glm::mat4 xform = glm::scale(glm::translate(glm::mat4(1.0f), part.Center), part.Size);
+                const glm::mat3 normalMat = glm::transpose(glm::inverse(glm::mat3(xform)));
+                for (const auto& src : cube.GetVertices())
+                {
+                    Vertex v = src;
+                    v.Position = glm::vec3(xform * glm::vec4(src.Position, 1.0f));
+                    if (glm::length(src.Normal) > 1e-6f)
+                        v.Normal = glm::normalize(normalMat * src.Normal);
+                    vertices.Add(v);
+                }
+                for (const u32 idx : cube.GetIndices())
+                    indices.Add(base + idx);
+            }
+            return RigidMesh(std::move(vertices), std::move(indices));
+        }
+
+        glm::vec2 LabelSize(const UITextComponent& text)
+        {
+            const f32 fontPx = Accessibility::ResolveFontSize(text.m_FontSize);
+            f32 widthPx = static_cast<f32>(text.m_Text.size()) * fontPx * 0.56f;
+            if (Ref<Font> font = text.m_FontAsset ? text.m_FontAsset : Font::GetDefault())
+            {
+                if (const auto* slug = font->GetSlugData())
+                {
+                    const f64 span = static_cast<f64>(slug->Metrics.AscenderY) - static_cast<f64>(slug->Metrics.DescenderY);
+                    if (std::isfinite(span) && std::abs(span) > 1e-12)
+                        widthPx = font->MeasureLine(text.m_Text, static_cast<f32>(1.0 / span), text.m_Kerning) * fontPx;
+                }
+            }
+            return { std::max(72.0f, std::ceil(widthPx) + 18.0f), std::max(24.0f, std::ceil(fontPx * 1.55f) + 6.0f) };
+        }
+
         // Fit the platform under the seated rider, without moving the rider
         // off the chair. Check the actual rope chords up to the deck edge.
         f32 DeckHeight(const Line& line, const LiftLine::Support& support, bool upper)
@@ -248,37 +336,55 @@ namespace Kestrel::LiftVisuals
             return static_cast<f32>(std::min(support.Height - kDeckGap, lowest - support.Ground - 0.03) - kSeatDrop);
         }
 
-        // A compact drive frame, boarding deck and spoked wheel. Even at an
-        // end-cap the ground contact fits inside the reserved corridor.
+        // A compact drive frame, boarding deck and planar spoked bullwheel.
+        // Every bullwheel rim segment lives in WheelFrame so tilted rope-tow wheels
+        // stay planar and concentric with the circular rope wrap.
         void AddStation(Line& line, TArray<InstanceData>& parts, i32 end)
         {
             const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
             const auto base = SupportFrame(line, support);
+            const auto wheel = WheelFrame(line, end);
             const f32 height = static_cast<f32>(support.Height);
-            const f32 radius = line.Gauge * 0.5f;
-            const auto box = [&](glm::vec3 point, glm::vec3 size, glm::vec4 color, f32 yaw = 0.0f)
+            const f32 halfGauge = line.Gauge * 0.5f;
+            const f32 halfRise = WheelHalfRise(line);
+            const f32 hubY = height + halfRise;
+            const f32 wheelRadius = WheelRadius(line);
+            const f32 maxWheelY = height + (line.Tow ? kReturnRise : 0.0f);
+            const auto box = [&](const glm::mat4& frame, glm::vec3 point, glm::vec3 size, glm::vec4 color, f32 yaw = 0.0f)
             {
-                const auto model = glm::scale(glm::rotate(glm::translate(base, point), yaw, kUp), size);
+                const auto model = glm::scale(glm::rotate(glm::translate(frame, point), yaw, kUp), size);
                 parts.Add(MakeRopeInstance(static_cast<u64>(parts.Num() + 1), model, color));
             };
-            box({ 0, 0, 0 }, { 1.0f, 0.9f, 1.0f }, kSteel);
-            box({ 0, height * 0.5f, 0 }, { 0.46f, height, 0.46f }, kTimber);
+            // Sunk footing + central timber column stopping below the wheel hub.
+            box(base, { 0.0f, -0.10f, 0.0f }, { 1.05f, 0.90f, 1.05f }, kSteel);
+            const f32 postTop = std::max(0.45f, hubY - (line.Tow ? 0.22f : 0.18f));
+            box(base, { 0.0f, postTop * 0.5f, 0.0f }, { 0.44f, postTop, 0.44f }, kTimber);
             if (line.Machine.Aerial)
             {
                 const f32 deck = end == 0 ? DeckHeight(line, support, false) : line.UnloadDeck;
-                box({ radius, deck - 0.1f, 0 }, { 1.8f, 0.2f, 2 * kDeckHalfLength }, kTimber);
+                box(base, { halfGauge, deck - 0.1f, 0.0f }, { 1.8f, 0.2f, 2.0f * kDeckHalfLength }, kTimber);
+                // Legs terminate flush with the deck underside (deck - 0.20) so they never poke through.
+                const f32 legTop = deck - 0.20f;
+                const f32 legBottom = -0.50f;
+                const f32 legHeight = std::max(0.2f, legTop - legBottom);
                 for (f32 z : { -0.85f, 0.85f })
-                    box({ radius, (deck - 0.5f) * 0.5f, z }, { 0.22f, deck + 0.5f, 0.22f }, kSteel);
+                    box(base, { halfGauge, legBottom + legHeight * 0.5f, z }, { 0.22f, legHeight, 0.22f }, kSteel);
             }
-            box({ 0, height + 0.2f, 0 }, { 0.8f, 0.65f, 0.8f }, kSteel);
-            constexpr f32 pi = std::numbers::pi_v<f32>;
-            const f32 rise = line.Tow ? kReturnRise : 0.0f;
-            for (int i = 0; i < 32; ++i)
+            // Bearing housing aligned with the wheel axle, bridging the timber column into the hub.
+            box(wheel, { 0.0f, -0.04f, 0.0f }, { 0.48f, 0.34f, 0.48f }, kSteel);
+            // Vertical signal mast rising cleanly from above the hub cap to above the bullwheel envelope.
+            const f32 mastBottom = hubY + 0.08f;
+            const f32 mastTop = maxWheelY + kMastClearanceAboveWheel;
+            box(base, { 0.0f, 0.5f * (mastBottom + mastTop), 0.0f }, { 0.12f, mastTop - mastBottom, 0.12f }, kSteel);
+            // Planar 32-segment bullwheel rim concentric with the rope wrap.
+            constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
+            const f32 rimRadius = wheelRadius - kRimOffset;
+            const f32 chord = 2.0f * rimRadius * std::sin(std::numbers::pi_v<f32> / static_cast<f32>(kStationRimSegments)) * 1.08f;
+            for (i32 i = 0; i < kStationRimSegments; ++i)
             {
-                const f32 angle = pi * static_cast<f32>(i) / 16.0f;
-                const f32 y = height + 0.5f * rise * (1.0f - std::cos(angle));
-                const f32 r = radius - 0.08f;
-                box({ r * std::cos(angle), y, -r * std::sin(angle) }, { 0.12f, 0.15f, radius * 0.21f }, kSteel, angle);
+                const f32 angle = kTwoPi * static_cast<f32>(i) / static_cast<f32>(kStationRimSegments);
+                box(wheel, { rimRadius * std::cos(angle), 0.0f, -rimRadius * std::sin(angle) },
+                    { 0.12f, 0.15f, chord }, kSteel, angle);
             }
         }
 
@@ -295,15 +401,32 @@ namespace Kestrel::LiftVisuals
             strand.Instances.Add(MakeStrandInstance(scene.AbsoluteToRebased(anchor), thickness, kCable));
             if (loadModels)
             {
+                const f32 rise = line.Tow ? kReturnRise : 0.0f;
                 for (i32 i = 0; i < 2; ++i)
                 {
                     auto label = Owner(scene, line.Owners, "Lift station");
                     line.Labels[i] = line.Owners.Last();
                     const auto& s = i == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
                     auto& transform = label.GetComponent<TransformComponent>();
-                    transform.Translation = scene.AbsoluteToRebased(glm::vec3(SupportFrame(line, s)[3]) + kUp * static_cast<f32>(s.Height + 1.5));
-                    transform.Scale = glm::vec3(0.46f);
-                    label.AddComponent<TextComponent>().DropShadow = true;
+                    transform.Translation = scene.AbsoluteToRebased(glm::vec3(SupportFrame(line, s)[3]));
+                    auto& canvas = label.AddComponent<UICanvasComponent>();
+                    canvas.m_RenderMode = UICanvasRenderMode::ScreenSpaceOverlay;
+                    canvas.m_ScaleMode = UICanvasScaleMode::ConstantPixelSize;
+                    canvas.m_SortOrder = -10;
+                    auto& rect = label.AddComponent<UIRectTransformComponent>();
+                    rect.m_AnchorMin = { 0.0f, 0.0f };
+                    rect.m_AnchorMax = { 0.0f, 0.0f };
+                    rect.m_Pivot = { 0.5f, 1.0f };
+                    rect.m_SizeDelta = { 180.0f, 26.0f };
+                    auto& worldAnchor = label.AddComponent<UIWorldAnchorComponent>();
+                    worldAnchor.m_TargetEntity = label.GetUUID();
+                    worldAnchor.m_WorldOffset = kUp * (static_cast<f32>(s.Height) + rise + kMastClearanceAboveWheel + 1.15f);
+                    auto& panel = label.AddComponent<UIPanelComponent>();
+                    panel.m_BackgroundColor = { 0.07f, 0.09f, 0.13f, 0.84f };
+                    auto& text = label.AddComponent<UITextComponent>();
+                    text.m_FontSize = kLabelFontSize;
+                    text.m_Color = { 0.96f, 0.97f, 0.99f, 1.0f };
+                    text.m_Alignment = UITextAlignment::MiddleCenter;
                 }
             }
         }
@@ -329,7 +452,9 @@ namespace Kestrel::LiftVisuals
                 if (!id)
                     continue;
                 const auto label = scene.TryGetEntityWithUUID(UUID(id));
-                if (!label || !label->HasComponent<TextComponent>() || !label->HasComponent<TransformComponent>())
+                if (!label || !label->HasComponent<TransformComponent>() || !label->HasComponent<UICanvasComponent>() ||
+                    !label->HasComponent<UIRectTransformComponent>() || !label->HasComponent<UIWorldAnchorComponent>() ||
+                    !label->HasComponent<UIPanelComponent>() || !label->HasComponent<UITextComponent>())
                     return false;
             }
             return true;
@@ -378,7 +503,7 @@ namespace Kestrel::LiftVisuals
                 auto& moving = batches[{ parts.CarrierAsset, 0.0f }];
                 auto& carriers = group(moving, line.Grips.Num(), line.Tow ? "Rope bindings" : "Lift carriers",
                                        [&]()
-                                       { return line.Tow ? cube : RigidPart(parts.CarrierAsset, loadModels); });
+                                       { return line.Tow ? (cube ? BuildTowHandleMesh(*cube) : Ref<MeshSource>{}) : RigidPart(parts.CarrierAsset, loadModels); });
                 line.Moving = moving;
                 line.FirstCarrier = carriers.Instances.Num();
                 carriers.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
@@ -686,7 +811,7 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        void Publish(Scene& scene, const Line& line, const glm::quat& labelRotation)
+        void Publish(Scene& scene, const Line& line)
         {
             const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
             auto moving = *scene.TryGetEntityWithUUID(UUID(line.Moving));
@@ -708,7 +833,9 @@ namespace Kestrel::LiftVisuals
             {
                 auto frame = line.Grips[i];
                 if (line.Tow)
-                    frame = glm::scale(frame, glm::vec3(0.11f, 0.11f, 0.65f));
+                {
+                    // Tow handles are authored in real metres with pivot on the rope.
+                }
                 else if (line.Machine.Aerial)
                     frame = glm::rotate(frame, std::numbers::pi_v<f32>, kUp);
                 else if (line.Arcs[i] <= line.Rope.Outgoing())
@@ -716,35 +843,65 @@ namespace Kestrel::LiftVisuals
                     const f32 drop = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f;
                     frame = glm::scale(frame, glm::vec3(1, std::max(drop, 0.1f) / 2.97f, 1));
                 }
-                write(carriers, line.FirstCarrier + i, frame, line.Tow ? signal : glm::vec4(1));
+                write(carriers, line.FirstCarrier + i, frame, line.Tow ? kTowHandle : glm::vec4(1));
             }
             carriers.InvalidateMergedCache();
-            const auto label = state == Lifts::LiftState::Closing ? std::string("Closing") : stopped || testing ? std::string(Lifts::Describe(line.Status.Cause))
-                                                                                                                : std::format("Open   {} waiting   {} riding", line.Queue, line.Occupied);
+            const f32 wheelRadius = WheelRadius(line);
+            const f32 spokeLength = 2.0f * (wheelRadius - kRimOffset);
+            const auto angle = static_cast<f32>(std::remainder(-line.Travel * line.ArcScale / wheelRadius, 2.0 * std::numbers::pi));
             i32 slot = line.FirstSignal;
             for (i32 end = 0; end < 2; ++end)
             {
                 const auto& support = end == 0 ? line.Layout.Supports[0] : line.Layout.Supports.Last();
-                auto hub = glm::translate(SupportFrame(line, support), kUp * static_cast<f32>(support.Height));
-                if (line.Tow)
-                    hub = glm::translate(hub, kUp * (0.5f * kReturnRise));
-                const auto angle = static_cast<f32>(std::remainder(-2.0 * line.Travel * line.ArcScale / line.Gauge, 2 * std::numbers::pi));
+                const auto wheel = WheelFrame(line, end);
                 for (i32 spoke = 0; spoke < 4; ++spoke)
                 {
-                    const auto spin = glm::rotate(hub, angle + static_cast<f32>(spoke) * std::numbers::pi_v<f32> * 0.25f, kUp);
-                    write(wheels, slot++, glm::scale(spin, glm::vec3(line.Gauge - 0.12f, 0.09f, 0.12f)), spoke == 0 ? signal : kSteel);
+                    const auto spin = glm::rotate(wheel, angle + static_cast<f32>(spoke) * std::numbers::pi_v<f32> * 0.25f, kUp);
+                    write(wheels, slot++, glm::scale(spin, glm::vec3(spokeLength, 0.09f, 0.10f)), spoke == 0 ? kSpokeMark : kSteel);
                 }
-                // Semaphore position distinguishes test, open and shut in monochrome.
-                auto arm = glm::translate(hub, kUp * 0.75f);
-                arm = glm::rotate(arm, stopped ? 0.0f : testing ? 0.75f
-                                                                : 1.57f,
-                                  glm::vec3(0, 0, 1));
-                write(wheels, slot++, glm::scale(arm, glm::vec3(1.7f, 0.22f, 0.22f)), signal);
+                // Semaphore pivots from its base at the top of the signal mast, strictly
+                // above the bullwheel envelope at every angle (0° stopped, 45° testing, 90° open).
+                const f32 maxWheelY = static_cast<f32>(support.Height) + (line.Tow ? kReturnRise : 0.0f);
+                const f32 mastTop = maxWheelY + kMastClearanceAboveWheel;
+                const f32 armAngle = stopped ? 0.0f : testing ? 0.78539816f
+                                                              : 1.57079633f;
+                auto arm = glm::translate(SupportFrame(line, support), kUp * mastTop);
+                arm = glm::rotate(arm, armAngle, glm::vec3(0, 0, 1));
+                arm = glm::translate(arm, glm::vec3(kSemaphoreArmLength * 0.5f, 0.0f, 0.0f));
+                write(wheels, slot++, glm::scale(arm, glm::vec3(kSemaphoreArmLength, 0.16f, 0.16f)), signal);
                 if (line.Labels[end])
                 {
                     auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
-                    entity.GetComponent<TransformComponent>().SetRotation(labelRotation);
-                    entity.GetComponent<TextComponent>().TextString = label;
+                    auto& text = entity.GetComponent<UITextComponent>();
+                    std::string openText;
+                    std::string_view nextText;
+                    if (end == 0)
+                    {
+                        if (state == Lifts::LiftState::Closing)
+                            nextText = "Closing";
+                        else if (stopped || testing)
+                            nextText = Lifts::Describe(line.Status.Cause);
+                        else
+                        {
+                            openText = std::format("Open   {} waiting   {} riding", line.Queue, line.Occupied);
+                            nextText = openText;
+                        }
+                    }
+                    else
+                    {
+                        nextText = state == Lifts::LiftState::Closing ? "Top - Closing"
+                                   : testing                          ? "Top - Test run"
+                                   : stopped                          ? "Top - Closed"
+                                                                      : "Top - Open";
+                    }
+                    const f32 fontPx = Accessibility::ResolveFontSize(text.m_FontSize);
+                    const f32 expectedHeight = std::max(24.0f, std::ceil(fontPx * 1.55f) + 6.0f);
+                    auto& rect = entity.GetComponent<UIRectTransformComponent>();
+                    const bool textChanged = text.m_Text != nextText;
+                    if (textChanged)
+                        text.m_Text.assign(nextText);
+                    if (textChanged || std::abs(rect.m_SizeDelta.y - expectedHeight) > 0.5f)
+                        rect.m_SizeDelta = LabelSize(text);
                 }
             }
             wheels.InvalidateMergedCache();
@@ -869,11 +1026,8 @@ namespace Kestrel::LiftVisuals
             return true; });
         if (repack)
             PackLines(scene, world, loadModels);
-        // Face both signs towards the gameplay camera without rotating the station.
-        const Entity camera = loadModels ? scene.GetPrimaryCameraEntity() : Entity{};
-        const auto labelRotation = camera ? scene.ComputeWorldTRS(camera).Rotation : glm::quat(1, 0, 0, 0);
         for (const auto& [id, line] : world.Lines)
-            Publish(scene, line, labelRotation);
+            Publish(scene, line);
     }
 
     void Register(GameModuleRegistry& registry)
