@@ -1,0 +1,9 @@
+InputActionContexts:
+  - CcsActionContexts:
+  - Ccs:
+  - Context: Gameplay
+    Map:
+     Actions:
+     -    Name: !m&ations:
+     -    Name: !m&s:
+     -    Name: !m&at

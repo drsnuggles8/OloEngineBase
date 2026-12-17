@@ -1,0 +1,55 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      ÿ:
+      Nameÿÿÿÿÿÿÿÿÿÿmeÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿ1ÿÿÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Maÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+  
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Actÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿtexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Aÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+       ns:
+
+         ode: 32

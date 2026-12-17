@@ -1,0 +1,35 @@
+InputActionContexts:
+  - Context: Gameplay
+    .ap:
+      t
+    nuliActitActionContexts:
+  - Context: G
+    Map:
+      Name: Tr
+    pus:
+  - Context: Gameplay
+    Mað:
+      Name: Thst
+    nuexts:
+  - Context: Gameplay
+    .ap:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  jusr
+    pus:
+  - Context: Gameplay
+    Mað:
+      Name: Test
+    nuexts:
+  - Context: Gameplay
+    .ap:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  jus_a_st_a_sca-        = [lay
+    Map:
+      Name: Tr
+    putActionCoztexts:
+  - Context: Ga
+    Mað:
+      Name: Test
+    nulltioutnla> 5]

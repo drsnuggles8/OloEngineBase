@@ -1,0 +1,9 @@
+InputActionContexts:
+
+  - Context: Menu
+ 
+    Map:
+     N:
+  - Context: Gameplay
+    Map:
+     :
