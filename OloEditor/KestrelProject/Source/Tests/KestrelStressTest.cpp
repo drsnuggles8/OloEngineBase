@@ -8,7 +8,9 @@
 #include "OloEngine/Build/GameBuildPipeline.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Terrain/TerrainData.h"
 #include "KestrelTestSupport.h"
 
 #include <fstream>
@@ -94,6 +96,37 @@ namespace Kestrel::Tests
         glfwTerminate();
     }
 #endif
+
+    TEST(KestrelStress, TourDrawsLivePosesWithoutChangingTheSimulationScene)
+    {
+        auto view = Scene::Create();
+        view->SetRenderingEnabled(false);
+        view->SetRenderInterpolationEnabled(true);
+        // The terrain arm exercises Run::Start without loading GPU assets.
+        auto valley = view->CreateEntity("Slice Valley");
+        valley.GetComponent<TransformComponent>().Translation = { -2048, 0, -2048 };
+        auto& surface = valley.AddComponent<TerrainComponent>();
+        surface.m_WorldSizeX = 4096.0f;
+        surface.m_WorldSizeZ = 4096.0f;
+        surface.m_TerrainData = TerrainData::FromCPUHeights(2, { 0.f, 0.f, 0.f, 0.f });
+        valley.AddComponent<FoliageComponent>();
+        view->CreateEntity("Sun").AddComponent<CloudscapeComponent>();
+        view->CreateEntity("Stress HUD").AddComponent<UICanvasComponent>();
+        auto camera = view->CreateEntity("Tour camera");
+        camera.AddComponent<CameraComponent>().Primary = true;
+
+        Stress::Run run;
+        run.Start(*view, { .Arm = "Terrain" });
+        EXPECT_FALSE(view->IsRenderInterpolationEnabled());
+        ASSERT_NE(run.World(), nullptr);
+        EXPECT_TRUE(run.World()->IsRenderInterpolationEnabled());
+        for (const u32 frame : { 239u, 240u })
+        {
+            const auto pose = Stress::Camera("tour", frame, Stress::PassFrames);
+            run.Step(*view, pose, Stress::FixedStep);
+            EXPECT_NEAR(glm::distance(camera.GetComponent<TransformComponent>().Translation, pose.Position), 0.0f, 0.001f);
+        }
+    }
 
     TEST(KestrelStress, PreservesStrategyCamerasAndCutEndpoints)
     {

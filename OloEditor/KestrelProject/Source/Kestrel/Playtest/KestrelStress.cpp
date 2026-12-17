@@ -253,6 +253,9 @@ namespace Kestrel::Stress
             (options.Speed && options.Population != 20'000))
             throw std::invalid_argument("invalid stress arm, speed or population");
         m_Options = options;
+        // The camera and carriers advance once per host frame. Fixed-tick
+        // snapshots can still contain the pose from before a cut.
+        view.SetRenderInterpolationEnabled(false);
         const bool terrain = options.Arm == "Terrain";
         if (options.Speed)
         {
