@@ -16,6 +16,11 @@ namespace OloEngine
                point.y >= rectPos.y && point.y <= rectPos.y + rectSize.y;
     }
 
+    static bool HitsWidget(glm::vec2 point, const UIResolvedRectComponent& rect, const UIDataState* state)
+    {
+        return state && state->Clipped ? state->Contains(point) : PointInRect(point, rect.m_Position, rect.m_Size);
+    }
+
     // m_CursorPosition is a byte offset into the UTF-8 m_Text (matching the
     // renderer, which iterates m_Text by codepoint). These helpers keep the
     // cursor on codepoint boundaries so edits never split a multi-byte char.
@@ -151,7 +156,7 @@ namespace OloEngine
                     continue;
                 }
 
-                const bool hoveredMain = clipped ? state->Contains(mousePos) : PointInRect(mousePos, resolved.m_Position, resolved.m_Size);
+                const bool hoveredMain = HitsWidget(mousePos, resolved, state);
 
                 if (dropdown.m_IsOpen && !dropdown.m_Options.IsEmpty())
                 {
@@ -208,11 +213,16 @@ namespace OloEngine
                 const auto& resolved = view.get<UIResolvedRectComponent>(entity);
 
                 if (!slider.m_Interactable)
+                    continue;
+
+                const auto* state = scene.GetUIData().Find(entity);
+                if (state && state->Clipped && !state->Visible())
                 {
+                    slider.m_IsDragging = false;
                     continue;
                 }
 
-                if (const bool hovered = PointInRect(mousePos, resolved.m_Position, resolved.m_Size); !consumed && mousePressed && hovered)
+                if (!consumed && mousePressed && HitsWidget(mousePos, resolved, state))
                 {
                     slider.m_IsDragging = true;
                     consumed = true;
@@ -264,12 +274,7 @@ namespace OloEngine
                     continue;
                 }
 
-                const bool hovered = PointInRect(mousePos, resolved.m_Position, resolved.m_Size);
-                if (consumed)
-                {
-                    button.m_State = hovered ? UIButtonState::Normal : UIButtonState::Normal;
-                    continue;
-                }
+                const bool hovered = !consumed && HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity));
 
                 if (hovered && mouseDown)
                 {
@@ -303,7 +308,7 @@ namespace OloEngine
                     continue;
                 }
 
-                if (!consumed && mousePressed && PointInRect(mousePos, resolved.m_Position, resolved.m_Size))
+                if (!consumed && mousePressed && HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity)))
                 {
                     checkbox.m_IsChecked = !checkbox.m_IsChecked;
                     consumed = true;
@@ -324,7 +329,7 @@ namespace OloEngine
                     continue;
                 }
 
-                if (!consumed && mousePressed && PointInRect(mousePos, resolved.m_Position, resolved.m_Size))
+                if (!consumed && mousePressed && HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity)))
                 {
                     toggle.m_IsOn = !toggle.m_IsOn;
                     consumed = true;
@@ -340,7 +345,8 @@ namespace OloEngine
                 auto& inputField = view.get<UIInputFieldComponent>(entity);
                 const auto& resolved = view.get<UIResolvedRectComponent>(entity);
 
-                if (!inputField.m_Interactable)
+                const auto* state = scene.GetUIData().Find(entity);
+                if (!inputField.m_Interactable || (state && state->Clipped && !state->Visible()))
                 {
                     inputField.m_IsFocused = false;
                     continue;
@@ -354,7 +360,7 @@ namespace OloEngine
                     }
                     else
                     {
-                        inputField.m_IsFocused = PointInRect(mousePos, resolved.m_Position, resolved.m_Size);
+                        inputField.m_IsFocused = HitsWidget(mousePos, resolved, state);
                         if (inputField.m_IsFocused)
                         {
                             consumed = true;

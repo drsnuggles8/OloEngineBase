@@ -31,8 +31,10 @@ namespace OloEngine
 
         // Interactable == the widget currently accepts input. Mirrors the
         // per-type m_Interactable gate UIInputSystem uses.
-        [[nodiscard]] bool IsNavigable(Entity entity)
+        [[nodiscard]] bool IsNavigable(Scene& scene, Entity entity)
         {
+            if (const auto* state = scene.GetUIData().Find(entity); state && state->Clipped && !state->Visible())
+                return false;
             if (entity.HasComponent<UIButtonComponent>())
                 return entity.GetComponent<UIButtonComponent>().m_Interactable;
             if (entity.HasComponent<UISliderComponent>())
@@ -55,7 +57,7 @@ namespace OloEngine
             for (const auto view = scene.GetAllEntitiesWith<UIResolvedRectComponent>(); const auto e : view)
             {
                 Entity entity{ e, &scene };
-                if (!IsNavigable(entity))
+                if (!IsNavigable(scene, entity))
                     continue;
 
                 const auto& resolved = view.get<UIResolvedRectComponent>(e);
@@ -335,7 +337,7 @@ namespace OloEngine
         if (nav.HasFocus())
         {
             auto current = scene.TryGetEntityWithUUID(nav.GetFocus());
-            if (!current || !IsNavigable(*current))
+            if (!current || !IsNavigable(scene, *current))
                 nav.ClearFocus();
         }
 

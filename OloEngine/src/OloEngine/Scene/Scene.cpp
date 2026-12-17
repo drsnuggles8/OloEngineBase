@@ -10247,6 +10247,15 @@ namespace OloEngine
                               return std::to_underlying(a) < std::to_underlying(b);
                           });
 
+        const auto applyFont = [](auto& widget, const UIStyle& style)
+        {
+            widget.m_FontSize = style.FontSize;
+            if (style.Font != 0 && AssetManager::IsAssetHandleValid(style.Font) && AssetManager::GetAssetType(style.Font) == AssetType::Font)
+            {
+                if (auto font = AssetManager::GetAsset<Font>(style.Font))
+                    widget.m_FontAsset = std::move(font);
+            }
+        };
         for (const auto entity : uiEntities)
         {
             const auto& resolved = m_Registry.get<UIResolvedRectComponent>(entity);
@@ -10310,9 +10319,7 @@ namespace OloEngine
                 {
                     auto widget = original;
                     widget.m_Color = style->Foreground;
-                    widget.m_FontSize = style->FontSize;
-                    if (style->Font != 0 && AssetManager::IsAssetHandleValid(style->Font) && AssetManager::GetAssetType(style->Font) == AssetType::Font)
-                        widget.m_FontAsset = AssetManager::GetAsset<Font>(style->Font);
+                    applyFont(widget, *style);
                     UIRenderer::DrawUIText(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
                 }
                 else
@@ -10372,7 +10379,7 @@ namespace OloEngine
                     widget.m_BackgroundColor = style->Background;
                     widget.m_TextColor = style->Foreground;
                     widget.m_PlaceholderColor = style->Accent;
-                    widget.m_FontSize = style->FontSize;
+                    applyFont(widget, *style);
                     UIRenderer::DrawInputField(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
                 }
                 else
@@ -10423,7 +10430,7 @@ namespace OloEngine
                     widget.m_BackgroundColor = style->Background;
                     widget.m_HighlightColor = style->Accent;
                     widget.m_TextColor = style->Foreground;
-                    widget.m_FontSize = style->FontSize;
+                    applyFont(widget, *style);
                     drawDropdown(widget);
                 }
                 else

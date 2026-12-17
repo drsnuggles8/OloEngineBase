@@ -418,6 +418,89 @@ namespace OloEngine::Tests
         EXPECT_EQ(state->Selected, 103u);
     }
 
+    TEST_F(UIDataTest, ClippedControlsPassPressesThroughToVisibleWidgets)
+    {
+        auto viewport = m_Scene->CreateEntity("Viewport");
+        viewport.AddComponent<UIScrollViewComponent>();
+        viewport.AddComponent<UIResolvedRectComponent>().m_Size = { 100, 100 };
+        auto control = [&](f32 x)
+        {
+            auto entity = Widget();
+            entity.SetParent(viewport);
+            auto& rect = entity.GetComponent<UIResolvedRectComponent>();
+            rect.m_Position = { x, 90 };
+            rect.m_Size = { 20, 40 };
+            return entity;
+        };
+        auto box = control(0);
+        auto& checkbox = box.AddComponent<UICheckboxComponent>();
+        auto& toggle = control(25).AddComponent<UIToggleComponent>();
+        auto& button = control(50).AddComponent<UIButtonComponent>();
+        auto& slider = control(75).AddComponent<UISliderComponent>();
+        auto behind = m_Scene->CreateEntity("Unbound field");
+        behind.AddComponent<UIResolvedRectComponent>().m_Size = { 100, 150 };
+        auto& field = behind.AddComponent<UIInputFieldComponent>();
+        m_Scene->GetUIData().Update(*m_Scene);
+        for (f32 x : { 5.0f, 30.0f, 55.0f, 80.0f })
+        {
+            UIInputSystem::ProcessInput(*m_Scene, { x, 100 }, true, true);
+            EXPECT_TRUE(field.m_IsFocused);
+            UIInputSystem::ProcessInput(*m_Scene, { x, 100 }, false, false);
+        }
+        EXPECT_FALSE(checkbox.m_IsChecked);
+        EXPECT_FALSE(toggle.m_IsOn);
+        EXPECT_EQ(button.m_State, UIButtonState::Normal);
+        EXPECT_FALSE(slider.m_IsDragging);
+        for (f32 x : { 5.0f, 30.0f, 55.0f, 80.0f })
+        {
+            UIInputSystem::ProcessInput(*m_Scene, { x, 95 }, true, true);
+            EXPECT_FALSE(field.m_IsFocused);
+            UIInputSystem::ProcessInput(*m_Scene, { x, 95 }, false, false);
+        }
+        EXPECT_TRUE(checkbox.m_IsChecked);
+        EXPECT_TRUE(toggle.m_IsOn);
+        m_Scene->GetUINavigation().SetFocus(box.GetUUID());
+        box.GetComponent<UIResolvedRectComponent>().m_Position.y = 110;
+        m_Scene->GetUIData().Update(*m_Scene);
+        UINavInput activate;
+        activate.Activate = true;
+        UINavigationSystem::Update(*m_Scene, activate);
+        EXPECT_FALSE(m_Scene->GetUINavigation().HasFocus());
+        EXPECT_TRUE(checkbox.m_IsChecked);
+    }
+
+    TEST_F(UIDataTest, InputFieldLosesFocusBeforeTypingWhenScrolledOut)
+    {
+        auto viewport = m_Scene->CreateEntity("Viewport");
+        viewport.AddComponent<UIScrollViewComponent>();
+        viewport.AddComponent<UIResolvedRectComponent>().m_Size = { 100, 100 };
+        auto widget = Widget();
+        widget.SetParent(viewport);
+        auto& field = widget.AddComponent<UIInputFieldComponent>();
+        auto& rect = widget.GetComponent<UIResolvedRectComponent>();
+        rect.m_Position.y = 90;
+        m_Scene->GetUIData().Update(*m_Scene);
+        UIKeyboardInput keyboard;
+        keyboard.m_TypedCharacters.Add('x');
+        auto type = [&](f32 y, bool press)
+        {
+            UIInputSystem::ProcessInput(*m_Scene, { 10, y }, press, press, 0, 0, keyboard);
+        };
+        type(100, true);
+        EXPECT_FALSE(field.m_IsFocused);
+        EXPECT_TRUE(field.m_Text.empty());
+        type(95, true);
+        EXPECT_TRUE(field.m_IsFocused);
+        EXPECT_EQ(field.m_Text, "x");
+        rect.m_Position.y = 120;
+        m_Scene->GetUIData().Update(*m_Scene);
+        type(125, false);
+        EXPECT_FALSE(field.m_IsFocused);
+        type(125, true);
+        EXPECT_FALSE(field.m_IsFocused);
+        EXPECT_EQ(field.m_Text, "x");
+    }
+
     TEST_F(UIDataTest, DropdownOptionsUseTheIntersectionOfAncestorViewports)
     {
         auto outer = m_Scene->CreateEntity("Outer");

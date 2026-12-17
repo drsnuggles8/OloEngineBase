@@ -1,10 +1,14 @@
 // OLO_TEST_LAYER: L8
 #include "OloEnginePCH.h"
+#include "ProjectIsolation.h"
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
 #include "VisualEvidenceGuards.h"
 #include "GameModule/GameModuleTestModule.h"
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
+#include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/Framebuffer.h"
@@ -49,6 +53,60 @@ namespace OloEngine::Tests
             data.m_Source = kTestGameView;
             data.m_Columns = "Total";
             return entity;
+        }
+
+        void CheckThemeFont(Entity dropdown, Entity field, Entity placeholder, f32 scale)
+        {
+            ProjectIsolation::ScopedProjectRestore project;
+            Project::SetAssetManager(Ref<RuntimeAssetManager>::Create(false));
+            ProjectIsolation::ScopedMemoryAssetGuard assets;
+            const auto font = Font::Create(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/fonts/opensans/OpenSans-ExtraBoldItalic.ttf");
+            ASSERT_TRUE(font);
+            const auto handle = AssetManager::AddMemoryOnlyAsset(font);
+            const auto theme = UITheme::Parse("Styles:\n  Plain: {}\n  Italic:\n    Font: " + std::to_string(static_cast<u64>(handle)));
+            ASSERT_TRUE(theme);
+            const auto themeHandle = AssetManager::AddMemoryOnlyAsset(theme);
+            std::vector<u8> plain, italic;
+            u32 w = 0, h = 0;
+            for (auto* image : { &plain, &italic })
+            {
+                for (auto widget : { dropdown, field, placeholder })
+                {
+                    auto& data = widget.GetComponent<UIDataComponent>();
+                    data.m_Theme = themeHandle;
+                    data.m_Style = image == &plain ? "Plain" : "Italic";
+                }
+                RunFrames(2);
+                ASSERT_TRUE(ReadbackComposite(*image, w, h));
+                ASSERT_EQ(w, 1920u);
+                ASSERT_EQ(h, 1080u);
+                ASSERT_EQ(image->size(), static_cast<sizet>(w) * h * 4);
+            }
+            // Same style, size and text. Count changed glyph pixels away from the arrow.
+            const auto changed = [&](u32 left, u32 top, u32 right, u32 bottom)
+            {
+                u32 count = 0;
+                for (u32 y = static_cast<u32>(top * scale); y < static_cast<u32>(bottom * scale); ++y)
+                    for (u32 x = static_cast<u32>(left * scale); x < static_cast<u32>(right * scale); ++x)
+                    {
+                        const sizet i = (static_cast<sizet>(h - 1 - y) * w + x) * 4;
+                        if (std::abs(plain[i + 2] - italic[i + 2]) > 80)
+                            ++count;
+                    }
+                return count;
+            };
+            const auto label = changed(652, 21, 795, 49);
+            const auto option = changed(652, 51, 795, 79);
+            const auto text = changed(881, 21, 1039, 55);
+            const auto hint = changed(1061, 21, 1219, 55);
+            std::cout << "[UIData] font label=" << label << " option=" << option << " field=" << text << " placeholder=" << hint << '\n';
+            EXPECT_GT(label, 50u);
+            EXPECT_GT(option, 50u);
+            EXPECT_GT(text, 50u);
+            EXPECT_GT(hint, 50u);
+            EXPECT_EQ(dropdown.GetComponent<UIDropdownComponent>().m_FontAsset, Font::GetDefault());
+            EXPECT_EQ(field.GetComponent<UIInputFieldComponent>().m_FontAsset, Font::GetDefault());
+            EXPECT_EQ(placeholder.GetComponent<UIInputFieldComponent>().m_FontAsset, Font::GetDefault());
         }
 
         void Capture(u32 width, u32 height, const std::string& cell)
@@ -236,6 +294,8 @@ namespace OloEngine::Tests
             EXPECT_GT(ink, 20u);
             EXPECT_EQ(clipped, 0u);
             EXPECT_GT(tooltip, 100u);
+            if (cell == "Forward_1920x1080_1x_Native")
+                CheckThemeFont(dropdown, field, empty, scale);
             GetScene().DestroyEntity(canvas);
         }
     };
