@@ -922,6 +922,23 @@ namespace OloEngine
                     }
                 }
             }
+            Ref<Scene> scene;
+            if (asset->GetAssetType() == AssetType::Scene)
+                scene = asset.As<Scene>();
+            else if (asset->GetAssetType() == AssetType::Prefab)
+                scene = asset.As<Prefab>()->GetScene();
+            if (!scene)
+                continue;
+            for (const auto& [entity, binding] : scene->GetAllEntitiesWith<UIDataComponent>().each())
+            {
+                const auto theme = binding.m_Theme;
+                if (theme != 0 && (!loadedAssets.contains(theme) || loadedAssets.at(theme)->GetAssetType() != AssetType::UITheme ||
+                                   !loadedAssets.at(theme).As<UITheme>()->Styles().contains(binding.m_Style)))
+                {
+                    result.m_ErrorMessage = std::format("Include UI theme {} with style '{}' in the pack", static_cast<u64>(theme), binding.m_Style);
+                    return false;
+                }
+            }
         }
         for (const auto handle : sceneTextureSources)
         {

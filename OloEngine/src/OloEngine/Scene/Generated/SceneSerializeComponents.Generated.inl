@@ -1304,6 +1304,26 @@ if (entity.HasComponent<UICheckboxComponent>())
     out << YAML::EndMap; // UICheckboxComponent
 }
 
+if (entity.HasComponent<UIDataComponent>())
+{
+    out << YAML::Key << "UIDataComponent";
+    out << YAML::BeginMap; // UIDataComponent
+    auto const& comp = entity.GetComponent<UIDataComponent>();
+    out << YAML::Key << "Source" << YAML::Value << comp.m_Source;
+    out << YAML::Key << "Columns" << YAML::Value << comp.m_Columns;
+    out << YAML::Key << "KeyColumn" << YAML::Value << comp.m_KeyColumn;
+    out << YAML::Key << "Property" << YAML::Value << comp.m_Property;
+    out << YAML::Key << "FormatKey" << YAML::Value << comp.m_FormatKey;
+    out << YAML::Key << "Tooltip" << YAML::Value << comp.m_Tooltip;
+    out << YAML::Key << "Style" << YAML::Value << comp.m_Style;
+    out << YAML::Key << "Theme" << YAML::Value << static_cast<u64>(comp.m_Theme);
+    out << YAML::Key << "RowHeight" << YAML::Value << comp.m_RowHeight;
+    out << YAML::Key << "SortColumn" << YAML::Value << comp.m_SortColumn;
+    out << YAML::Key << "Descending" << YAML::Value << comp.m_Descending;
+    out << YAML::Key << "ChartType" << YAML::Value << comp.m_ChartType;
+    out << YAML::EndMap; // UIDataComponent
+}
+
 if (entity.HasComponent<UIDropdownComponent>())
 {
     out << YAML::Key << "UIDropdownComponent";

@@ -15,6 +15,7 @@
 
 #include <mono/jit/jit.h>
 #include <mono/metadata/assembly.h>
+#include <mono/metadata/attrdefs.h>
 #include <mono/metadata/blob.h>
 #include <mono/metadata/class.h>
 #include <mono/metadata/loader.h>
@@ -845,6 +846,23 @@ namespace OloEngine
         m_Instance = nullptr;
     }
 
+    MonoClassField* ScriptInstance::GetAutoPropertyField(const std::string& name)
+    {
+        if (name == m_PropertyName)
+            return m_PropertyField;
+        m_PropertyName = name;
+        m_PropertyField = nullptr;
+        auto* property = mono_class_get_property_from_name(m_ScriptClass->GetMonoClass(), name.c_str());
+        auto* getter = property ? mono_property_get_get_method(property) : nullptr;
+        if (!getter || (mono_method_get_flags(getter, nullptr) & MONO_METHOD_ATTR_ACCESS_MASK) != MONO_METHOD_ATTR_PUBLIC)
+            return nullptr;
+        // Read storage only. Invoking a getter could mutate the world or destroy this entity.
+        auto* field = mono_class_get_field_from_name(mono_property_get_parent(property), ("<" + name + ">k__BackingField").c_str());
+        if (field && (mono_field_get_flags(field) & MONO_FIELD_ATTR_STATIC) == 0)
+            m_PropertyField = field;
+        return m_PropertyField;
+    }
+
     void ScriptInstance::InvokeOnCreate()
     {
         if (m_OnCreateMethod)
@@ -1023,6 +1041,10 @@ namespace OloEngine
 
     ScriptInstance::ScriptInstance(const Ref<ScriptClass>&, Entity) {}
     ScriptInstance::~ScriptInstance() = default;
+    MonoClassField* ScriptInstance::GetAutoPropertyField(const std::string&)
+    {
+        return nullptr;
+    }
     void ScriptInstance::InvokeOnCreate() {}
     void ScriptInstance::InvokeOnUpdate(f32) {}
     bool ScriptInstance::GetFieldValueInternal(const std::string&, void*)

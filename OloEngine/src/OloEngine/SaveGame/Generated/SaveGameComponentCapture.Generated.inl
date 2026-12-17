@@ -139,6 +139,7 @@ SAVE_COMPONENT(TriangleMeshCollider3DComponent, entity, writer);
 SAVE_COMPONENT(UIButtonComponent, entity, writer);
 SAVE_COMPONENT(UICanvasComponent, entity, writer);
 SAVE_COMPONENT(UICheckboxComponent, entity, writer);
+SAVE_COMPONENT(UIDataComponent, entity, writer);
 SAVE_COMPONENT(UIDropdownComponent, entity, writer);
 SAVE_COMPONENT(UIGridLayoutComponent, entity, writer);
 SAVE_COMPONENT(UIImageComponent, entity, writer);

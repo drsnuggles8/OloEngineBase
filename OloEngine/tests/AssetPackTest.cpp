@@ -12,6 +12,9 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/UI/UITheme.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/UI/UIDataLayer.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Renderer/LightmapAsset.h"
 #include "OloEngine/Renderer/SkinProfile.h"
 #include "OloEngine/Serialization/AssetPackFile.h"
@@ -618,6 +621,86 @@ TEST(AssetPackBuilderTest, InstrumentStylesSurviveReloadAndCook)
     EXPECT_FLOAT_EQ(button.m_BorderWidth, 2.0f);
     EXPECT_TRUE(button.m_DisabledDashed);
     EXPECT_FALSE(UITheme::Parse("Styles: {Invalid: {ShadowBlur: .nan}}"));
+}
+
+TEST(AssetPackBuilderTest, ThemeReloadRestylesReferencesAndRecooksTheSameHandle)
+{
+    namespace fs = std::filesystem;
+    const auto dir = OloEngine::Tests::TempDir() / "Theme";
+    fs::create_directories(dir / "Assets");
+    const auto project = dir / "Theme.oloproj";
+    std::ofstream(project) << "Project:\n  Name: Theme\n  StartScene: ''\n  AssetDirectory: Assets\n  ScriptModulePath: ''\n";
+    ASSERT_TRUE(Project::Load(project));
+    auto editor = Ref<EditorAssetManager>::Create();
+    editor->Initialize(false);
+    Project::SetAssetManager(editor);
+    const auto path = dir / "Assets/Line.olotheme";
+    std::ofstream(path) << "Styles:\n  Route: {FontSize: 15}\n";
+    const auto handle = editor->ImportAsset(path);
+    ASSERT_NE(static_cast<u64>(handle), 0u);
+    AssetRegistry registry;
+    registry.AddAsset(editor->GetMetadata(handle));
+    ASSERT_TRUE(editor->SerializeAssetRegistry());
+    auto scene = Scene::Create();
+    auto add = [&](AssetHandle theme)
+    {
+        auto label = scene->CreateEntity("Label");
+        label.AddComponent<UIResolvedRectComponent>();
+        auto& data = label.AddComponent<UIDataComponent>();
+        data.m_Theme = theme;
+        data.m_Style = "Route";
+        return label;
+    };
+    const auto first = add(handle);
+    const auto second = add(handle);
+    const auto unrelated = add(AssetHandle(0));
+    auto& ui = scene->GetUIData();
+    AssetPackBuilder::BuildSettings settings;
+    settings.m_CompressAssets = false;
+    settings.m_IncludeScriptModule = false;
+    std::atomic<f32> progress = 0;
+    for (const int size : { 15, 27, 36 })
+    {
+        if (size == 27)
+        {
+            std::ofstream(path) << "Styles:\n  Route: {FontSize: 27, Accent: [1, 0, 0, 1]}\n";
+            ASSERT_TRUE(editor->ReloadData(handle));
+        }
+        ui.Update(*scene);
+        for (auto entity : { first, second })
+        {
+            const auto* state = ui.Find(entity);
+            ASSERT_NE(state, nullptr);
+            ASSERT_TRUE(state->Style);
+            EXPECT_FLOAT_EQ(state->Style->FontSize, size == 15 ? 15.0f : 27.0f);
+            EXPECT_EQ(entity.GetComponent<UIDataComponent>().m_Style, "Route");
+        }
+        ASSERT_NE(ui.Find(unrelated), nullptr);
+        EXPECT_FALSE(ui.Find(unrelated)->Style);
+        if (size == 36)
+        {
+            // The editor still has 27 cached. The cook validates a fresh disk snapshot.
+            std::ofstream(path) << "Styles:\n  Route: {FontSize: 36}\n";
+            ASSERT_FLOAT_EQ(editor->GetAsset(handle).As<UITheme>()->Styles().at("Route").FontSize, 27.0f);
+        }
+        settings.m_OutputPath = dir / (std::to_string(size) + ".olopack");
+        const auto built = AssetPackBuilder::BuildFromRegistry(registry, settings, progress);
+        ASSERT_TRUE(built.m_Success) << built.m_ErrorMessage;
+        RuntimeAssetManager player(false);
+        ASSERT_TRUE(player.LoadAssetPack(settings.m_OutputPath));
+        auto asset = player.GetAsset(handle);
+        ASSERT_TRUE(asset);
+        ASSERT_EQ(asset->GetAssetType(), AssetType::UITheme);
+        EXPECT_FLOAT_EQ(asset.As<UITheme>()->Styles().at("Route").FontSize, static_cast<f32>(size));
+    }
+    std::ofstream(path) << "Styles:\n  Route: {Icon: 123456789}\n";
+    ASSERT_TRUE(editor->ReloadData(handle));
+    settings.m_OutputPath = dir / "Missing.olopack";
+    const auto missing = AssetPackBuilder::BuildFromRegistry(registry, settings, progress);
+    EXPECT_FALSE(missing.m_Success);
+    EXPECT_NE(missing.m_ErrorMessage.find("123456789"), std::string::npos);
+    EXPECT_FALSE(UITheme::Parse("Styles: {Bad: {FontSize: .nan}}"));
+    EXPECT_FALSE(UITheme::Parse("Styles: {Bad: {Accent: [0,0,.inf,1]}}"));
 }
 
 // A project registry the build cannot read stops the pack build. The builder ignored

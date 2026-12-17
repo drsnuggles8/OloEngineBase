@@ -2133,6 +2133,13 @@ namespace OloEngine
         ar << c.m_CharacterLimit << c.m_Interactable;
     }
 
+    void SaveGameComponentSerializer::Serialize(FArchive& ar, UIDataComponent& c)
+    {
+        ar << c.m_Source << c.m_Columns << c.m_KeyColumn << c.m_Property;
+        ar << c.m_FormatKey << c.m_Tooltip << c.m_Style << c.m_Theme;
+        ar << c.m_RowHeight << c.m_SortColumn << c.m_Descending << c.m_ChartType;
+    }
+
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UIScrollViewComponent& c)
     {
         ar << c.m_ScrollPosition << c.m_ContentSize;
@@ -5479,6 +5486,7 @@ namespace OloEngine
         REGISTER_SAVE_COMPONENT(UICheckboxComponent);
         REGISTER_SAVE_COMPONENT(UIProgressBarComponent);
         REGISTER_SAVE_COMPONENT(UIInputFieldComponent);
+        REGISTER_SAVE_COMPONENT(UIDataComponent);
         REGISTER_SAVE_COMPONENT(UIScrollViewComponent);
         REGISTER_SAVE_COMPONENT(UIDropdownComponent);
         REGISTER_SAVE_COMPONENT(UIGridLayoutComponent);

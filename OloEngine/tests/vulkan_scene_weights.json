@@ -6,6 +6,7 @@
     "TerrainLayerTextureEvidence at its post-#1905 share, and the TerrainDataOverlay suites measured locally and scaled like it.",
     "SnowRecoveryEvidence took 64.7 s locally on lavapipe 26.2.0. Re-measure from a job log when the shards drift apart.",
     "CrowdUploadEvidence took 33.6 s locally on lavapipe 26.2.0 with 20,000 moving members and a Quick Load (#2040, #2041).",
+    "UIDataVisualEvidence took 18.0 s locally on lavapipe 26.2.0 across 15 display configurations (#1929).",
     "LiftVisualEvidence took 4.697 s for all three paths on Windows lavapipe in job 153465726924 (#2058).",
     "UIShapesEvidenceTest took 10.75 s across all three paths on local Windows lavapipe 26.2.0 (#2078).",
     "`together`: suites that must share a shard, as one unbroken run of the listing in this order. ShadowAtlasVisualEvidenceTest renders a Forward and a clustered (Forward+) case, and the groom suite measures the light after that and its own Deferred case (#1666)."
@@ -88,6 +89,7 @@
     "TAACoverageMotionRampTest": 0,
     "TerrainLayerTextureMaterial": 0,
     "TiltedWaterEvidenceTest": 80,
+    "UIDataVisualEvidence": 18,
     "VirtualShadowMapLocalSingleLightTest": 31,
     "VirtualShadowMapLocalVisualEvidenceTest": 8,
     "VirtualShadowMapVisualEvidenceTest": 13,

@@ -1518,6 +1518,29 @@ case 2478631945u: // UICheckboxComponent
     if (!SceneBinIO::Read(reader, comp.m_Interactable)) return false;
     break;
 }
+case 1695328318u: // UIDataComponent
+{
+    auto& comp = deserializedEntity.AddComponent<UIDataComponent>();
+    if (!SceneBinIO::Read(reader, comp.m_Source)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Columns)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_KeyColumn)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Property)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_FormatKey)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Tooltip)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Style)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Theme)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_RowHeight)) return false;
+    comp.m_RowHeight = std::clamp(comp.m_RowHeight, static_cast<i32>(8), static_cast<i32>(512));
+    if (!SceneBinIO::Read(reader, comp.m_SortColumn)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Descending)) return false;
+    {
+        decltype(comp.m_ChartType) v{};
+        if (!SceneBinIO::Read(reader, v)) return false;
+        if (v >= static_cast<decltype(comp.m_ChartType)>(0) && v <= static_cast<decltype(comp.m_ChartType)>(2))
+            comp.m_ChartType = v;
+    }
+    break;
+}
 case 1516665977u: // UIDropdownComponent
 {
     auto& comp = deserializedEntity.AddComponent<UIDropdownComponent>();

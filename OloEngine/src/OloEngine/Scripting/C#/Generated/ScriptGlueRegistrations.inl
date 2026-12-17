@@ -1154,6 +1154,32 @@ OLO_ADD_INTERNAL_CALL(UICheckboxComponent_SetIsChecked);
 OLO_ADD_INTERNAL_CALL(UICheckboxComponent_GetInteractable);
 OLO_ADD_INTERNAL_CALL(UICheckboxComponent_SetInteractable);
 
+// UIDataComponent
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetSource);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetSource);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetColumns);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetColumns);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetKeyColumn);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetKeyColumn);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetProperty);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetProperty);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetFormatKey);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetFormatKey);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetTooltip);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetTooltip);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetStyle);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetStyle);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetTheme);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetTheme);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetRowHeight);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetRowHeight);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetSortColumn);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetSortColumn);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetDescending);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetDescending);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_GetChartType);
+OLO_ADD_INTERNAL_CALL(UIDataComponent_SetChartType);
+
 // UIDropdownComponent
 OLO_ADD_INTERNAL_CALL(UIDropdownComponent_GetSelectedIndex);
 OLO_ADD_INTERNAL_CALL(UIDropdownComponent_SetSelectedIndex);
@@ -1251,8 +1277,14 @@ OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetScrollPosition);
 OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetScrollPosition);
 OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetContentSize);
 OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetContentSize);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetScrollDirection);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetScrollDirection);
 OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetScrollSpeed);
 OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetScrollSpeed);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetShowHorizontalScrollbar);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetShowHorizontalScrollbar);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetShowVerticalScrollbar);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetShowVerticalScrollbar);
 
 // UISliderComponent
 OLO_ADD_INTERNAL_CALL(UISliderComponent_GetValue);
@@ -1271,6 +1303,8 @@ OLO_ADD_INTERNAL_CALL(UITextComponent_GetFontSize);
 OLO_ADD_INTERNAL_CALL(UITextComponent_SetFontSize);
 OLO_ADD_INTERNAL_CALL(UITextComponent_GetColor);
 OLO_ADD_INTERNAL_CALL(UITextComponent_SetColor);
+OLO_ADD_INTERNAL_CALL(UITextComponent_GetAlignment);
+OLO_ADD_INTERNAL_CALL(UITextComponent_SetAlignment);
 OLO_ADD_INTERNAL_CALL(UITextComponent_GetKerning);
 OLO_ADD_INTERNAL_CALL(UITextComponent_SetKerning);
 OLO_ADD_INTERNAL_CALL(UITextComponent_GetLineSpacing);

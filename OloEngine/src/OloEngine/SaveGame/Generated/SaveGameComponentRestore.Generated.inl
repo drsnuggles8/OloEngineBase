@@ -139,6 +139,7 @@ TRY_LOAD_COMPONENT(TriangleMeshCollider3DComponent);
 TRY_LOAD_COMPONENT(UIButtonComponent);
 TRY_LOAD_COMPONENT(UICanvasComponent);
 TRY_LOAD_COMPONENT(UICheckboxComponent);
+TRY_LOAD_COMPONENT(UIDataComponent);
 TRY_LOAD_COMPONENT(UIDropdownComponent);
 TRY_LOAD_COMPONENT(UIGridLayoutComponent);
 TRY_LOAD_COMPONENT(UIImageComponent);

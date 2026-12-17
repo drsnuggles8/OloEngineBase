@@ -11255,6 +11255,264 @@ static void UICheckboxComponent_SetInteractable(UUID entityID, bool value)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////
+// UIDataComponent                                                                //
+///////////////////////////////////////////////////////////////////////////////////////////
+
+static MonoString* UIDataComponent_GetSource(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return ScriptEngine::CreateString(comp.m_Source.c_str());
+}
+
+static void UIDataComponent_SetSource(UUID entityID, MonoString* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!value)
+        return;
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_Source = Utils::MonoStringToString(value);
+}
+
+static MonoString* UIDataComponent_GetColumns(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return ScriptEngine::CreateString(comp.m_Columns.c_str());
+}
+
+static void UIDataComponent_SetColumns(UUID entityID, MonoString* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!value)
+        return;
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_Columns = Utils::MonoStringToString(value);
+}
+
+static MonoString* UIDataComponent_GetKeyColumn(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return ScriptEngine::CreateString(comp.m_KeyColumn.c_str());
+}
+
+static void UIDataComponent_SetKeyColumn(UUID entityID, MonoString* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!value)
+        return;
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_KeyColumn = Utils::MonoStringToString(value);
+}
+
+static MonoString* UIDataComponent_GetProperty(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return ScriptEngine::CreateString(comp.m_Property.c_str());
+}
+
+static void UIDataComponent_SetProperty(UUID entityID, MonoString* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!value)
+        return;
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_Property = Utils::MonoStringToString(value);
+}
+
+static MonoString* UIDataComponent_GetFormatKey(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return ScriptEngine::CreateString(comp.m_FormatKey.c_str());
+}
+
+static void UIDataComponent_SetFormatKey(UUID entityID, MonoString* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!value)
+        return;
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_FormatKey = Utils::MonoStringToString(value);
+}
+
+static MonoString* UIDataComponent_GetTooltip(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return ScriptEngine::CreateString(comp.m_Tooltip.c_str());
+}
+
+static void UIDataComponent_SetTooltip(UUID entityID, MonoString* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!value)
+        return;
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_Tooltip = Utils::MonoStringToString(value);
+}
+
+static MonoString* UIDataComponent_GetStyle(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return ScriptEngine::CreateString(comp.m_Style.c_str());
+}
+
+static void UIDataComponent_SetStyle(UUID entityID, MonoString* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!value)
+        return;
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_Style = Utils::MonoStringToString(value);
+}
+
+static u64 UIDataComponent_GetTheme(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return static_cast<u64>(comp.m_Theme);
+}
+
+static void UIDataComponent_SetTheme(UUID entityID, u64 value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_Theme = AssetHandle(value);
+}
+
+static int UIDataComponent_GetRowHeight(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return comp.m_RowHeight;
+}
+
+static void UIDataComponent_SetRowHeight(UUID entityID, int value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_RowHeight = value;
+}
+
+static int UIDataComponent_GetSortColumn(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return comp.m_SortColumn;
+}
+
+static void UIDataComponent_SetSortColumn(UUID entityID, int value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_SortColumn = value;
+}
+
+static bool UIDataComponent_GetDescending(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return comp.m_Descending;
+}
+
+static void UIDataComponent_SetDescending(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_Descending = value;
+}
+
+static int UIDataComponent_GetChartType(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    return comp.m_ChartType;
+}
+
+static void UIDataComponent_SetChartType(UUID entityID, int value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIDataComponent>();
+    comp.m_ChartType = value;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////
 // UIDropdownComponent                                                            //
 ///////////////////////////////////////////////////////////////////////////////////////////
 
@@ -12190,6 +12448,27 @@ static void UIScrollViewComponent_SetContentSize(UUID entityID, glm::vec2 const*
     comp.m_ContentSize = *value;
 }
 
+static int UIScrollViewComponent_GetScrollDirection(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIScrollViewComponent>();
+    return static_cast<int>(comp.m_ScrollDirection);
+}
+
+static void UIScrollViewComponent_SetScrollDirection(UUID entityID, int value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIScrollViewComponent>();
+    if (value >= 0 && value <= 2)
+        comp.m_ScrollDirection = static_cast<UIScrollDirection>(value);
+}
+
 static float UIScrollViewComponent_GetScrollSpeed(UUID entityID)
 {
     Scene* scene = ScriptEngine::GetSceneContext();
@@ -12210,6 +12489,46 @@ static void UIScrollViewComponent_SetScrollSpeed(UUID entityID, float value)
         return;
     auto& comp = entity.GetComponent<UIScrollViewComponent>();
     comp.m_ScrollSpeed = value;
+}
+
+static bool UIScrollViewComponent_GetShowHorizontalScrollbar(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIScrollViewComponent>();
+    return comp.m_ShowHorizontalScrollbar;
+}
+
+static void UIScrollViewComponent_SetShowHorizontalScrollbar(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIScrollViewComponent>();
+    comp.m_ShowHorizontalScrollbar = value;
+}
+
+static bool UIScrollViewComponent_GetShowVerticalScrollbar(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIScrollViewComponent>();
+    return comp.m_ShowVerticalScrollbar;
+}
+
+static void UIScrollViewComponent_SetShowVerticalScrollbar(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIScrollViewComponent>();
+    comp.m_ShowVerticalScrollbar = value;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////
@@ -12371,6 +12690,27 @@ static void UITextComponent_SetColor(UUID entityID, glm::vec4 const* value)
         if (!std::isfinite((*value)[i]))
             return;
     comp.m_Color = *value;
+}
+
+static int UITextComponent_GetAlignment(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UITextComponent>();
+    return static_cast<int>(comp.m_Alignment);
+}
+
+static void UITextComponent_SetAlignment(UUID entityID, int value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UITextComponent>();
+    if (value >= 0 && value <= 8)
+        comp.m_Alignment = static_cast<UITextAlignment>(value);
 }
 
 static float UITextComponent_GetKerning(UUID entityID)

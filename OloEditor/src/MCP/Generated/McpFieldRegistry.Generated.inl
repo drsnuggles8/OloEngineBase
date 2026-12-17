@@ -1307,6 +1307,20 @@ registry.push_back(OLO_GFW_FIELD(UICheckboxComponent, "CheckedColor", m_CheckedC
 registry.push_back(OLO_GFW_FIELD(UICheckboxComponent, "CheckmarkColor", m_CheckmarkColor));
 registry.push_back(OLO_GFW_FIELD(UICheckboxComponent, "Interactable", m_Interactable));
 
+// UIDataComponent
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "Source", m_Source));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "Columns", m_Columns));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "KeyColumn", m_KeyColumn));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "Property", m_Property));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "FormatKey", m_FormatKey));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "Tooltip", m_Tooltip));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "Style", m_Style));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "Theme", m_Theme));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIDataComponent, "RowHeight", m_RowHeight, OLO_GFW_BOUND(8), OLO_GFW_BOUND(512)));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "SortColumn", m_SortColumn));
+registry.push_back(OLO_GFW_FIELD(UIDataComponent, "Descending", m_Descending));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIDataComponent, "ChartType", m_ChartType, OLO_GFW_BOUND(0), OLO_GFW_BOUND(2)));
+
 // UIDropdownComponent
 registry.push_back(OLO_GFW_FIELD(UIDropdownComponent, "SelectedIndex", m_SelectedIndex));
 registry.push_back(OLO_GFW_FIELD(UIDropdownComponent, "BackgroundColor", m_BackgroundColor));
@@ -1376,6 +1390,10 @@ registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Pivot", m_Pivot));
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Rotation", m_Rotation));
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Scale", m_Scale));
 
+}
+
+static void BuildRegistryChunk19(std::vector<FieldEntry>& registry)
+{
 // UIScrollViewComponent
 registry.push_back(OLO_GFW_FIELD(UIScrollViewComponent, "ScrollPosition", m_ScrollPosition));
 registry.push_back(OLO_GFW_FIELD(UIScrollViewComponent, "ContentSize", m_ContentSize));

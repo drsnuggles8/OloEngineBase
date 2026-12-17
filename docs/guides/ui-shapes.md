@@ -40,10 +40,12 @@ and vertical bars start at the top left.
 
 ## Theme tokens
 
-Load the `.olotheme` asset through `AssetManager::GetAsset<UITheme>(handle)`.
-Look up `theme->Styles().at("Switch").Shape` for the typed tokens.
-Apply it to a copy of the panel, button or progress bar before drawing. Missing
-tokens leave authored fields intact. Button state determines the border at application time.
+Set the widget's `UIDataComponent` theme handle and style name to use an
+`.olotheme` entry. The scene applies theme colours and then shape tokens to a
+temporary copy of the panel, button or progress bar. Missing shape tokens keep
+the widget's current values. Button state determines the border at draw time.
+For a custom draw, load the asset through `AssetManager::GetAsset<UITheme>(handle)`
+and call `theme->Styles().at("Switch").Shape.Apply(button)` on a copy.
 
 ```yaml
 Styles:

@@ -1430,6 +1430,24 @@ if (auto node = entity["UICheckboxComponent"]; node)
     comp.m_Interactable = node["Interactable"].as<bool>(comp.m_Interactable);
 }
 
+if (auto node = entity["UIDataComponent"]; node)
+{
+    auto& comp = deserializedEntity.AddComponent<UIDataComponent>();
+    comp.m_Source = node["Source"].as<std::string>(comp.m_Source);
+    comp.m_Columns = node["Columns"].as<std::string>(comp.m_Columns);
+    comp.m_KeyColumn = node["KeyColumn"].as<std::string>(comp.m_KeyColumn);
+    comp.m_Property = node["Property"].as<std::string>(comp.m_Property);
+    comp.m_FormatKey = node["FormatKey"].as<std::string>(comp.m_FormatKey);
+    comp.m_Tooltip = node["Tooltip"].as<std::string>(comp.m_Tooltip);
+    comp.m_Style = node["Style"].as<std::string>(comp.m_Style);
+    comp.m_Theme = node["Theme"].as<u64>(static_cast<u64>(comp.m_Theme));
+    comp.m_RowHeight = std::clamp(node["RowHeight"].as<i32>(comp.m_RowHeight), static_cast<i32>(8), static_cast<i32>(512));
+    comp.m_SortColumn = node["SortColumn"].as<i32>(comp.m_SortColumn);
+    comp.m_Descending = node["Descending"].as<bool>(comp.m_Descending);
+    if (const i32 v = node["ChartType"].as<i32>(comp.m_ChartType); v >= static_cast<i32>(0) && v <= static_cast<i32>(2))
+        comp.m_ChartType = v;
+}
+
 if (auto node = entity["UIDropdownComponent"]; node)
 {
     auto& comp = deserializedEntity.AddComponent<UIDropdownComponent>();

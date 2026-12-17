@@ -460,6 +460,22 @@ namespace OloEngine
                                                 "characterLimit", &UIInputFieldComponent::m_CharacterLimit,
                                                 "interactable", &UIInputFieldComponent::m_Interactable);
 
+        lua.new_usertype<UIDataComponent>("UIDataComponent", sol::no_constructor,
+                                          "source", &UIDataComponent::m_Source,
+                                          "columns", &UIDataComponent::m_Columns,
+                                          "keyColumn", &UIDataComponent::m_KeyColumn,
+                                          "property", &UIDataComponent::m_Property,
+                                          "formatKey", &UIDataComponent::m_FormatKey,
+                                          "tooltip", &UIDataComponent::m_Tooltip,
+                                          "style", &UIDataComponent::m_Style,
+                                          "rowHeight", &UIDataComponent::m_RowHeight,
+                                          "sortColumn", &UIDataComponent::m_SortColumn,
+                                          "descending", &UIDataComponent::m_Descending,
+                                          "chartType", &UIDataComponent::m_ChartType,
+                                          "theme", sol::property([](const UIDataComponent& c)
+                                                                 { return static_cast<i64>(static_cast<u64>(c.m_Theme)); }, [](UIDataComponent& c, i64 value)
+                                                                 { c.m_Theme = AssetHandle(static_cast<u64>(value)); }));
+
         // --- UIScrollViewComponent ---
         lua.new_usertype<UIScrollViewComponent>("UIScrollViewComponent",
                                                 "scrollPosition", sol::property([](const UIScrollViewComponent& c)

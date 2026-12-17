@@ -3523,6 +3523,81 @@ namespace OloEngine
 		}
 	}
 
+	public partial class UIDataComponent : Component
+	{
+		public string Source
+		{
+			get => InternalCalls.UIDataComponent_GetSource(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetSource(Entity.ID, value);
+		}
+
+		public string Columns
+		{
+			get => InternalCalls.UIDataComponent_GetColumns(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetColumns(Entity.ID, value);
+		}
+
+		public string KeyColumn
+		{
+			get => InternalCalls.UIDataComponent_GetKeyColumn(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetKeyColumn(Entity.ID, value);
+		}
+
+		public string Property
+		{
+			get => InternalCalls.UIDataComponent_GetProperty(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetProperty(Entity.ID, value);
+		}
+
+		public string FormatKey
+		{
+			get => InternalCalls.UIDataComponent_GetFormatKey(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetFormatKey(Entity.ID, value);
+		}
+
+		public string Tooltip
+		{
+			get => InternalCalls.UIDataComponent_GetTooltip(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetTooltip(Entity.ID, value);
+		}
+
+		public string Style
+		{
+			get => InternalCalls.UIDataComponent_GetStyle(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetStyle(Entity.ID, value);
+		}
+
+		public ulong Theme
+		{
+			get => InternalCalls.UIDataComponent_GetTheme(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetTheme(Entity.ID, value);
+		}
+
+		public int RowHeight
+		{
+			get => InternalCalls.UIDataComponent_GetRowHeight(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetRowHeight(Entity.ID, value);
+		}
+
+		public int SortColumn
+		{
+			get => InternalCalls.UIDataComponent_GetSortColumn(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetSortColumn(Entity.ID, value);
+		}
+
+		public bool Descending
+		{
+			get => InternalCalls.UIDataComponent_GetDescending(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetDescending(Entity.ID, value);
+		}
+
+		public int ChartType
+		{
+			get => InternalCalls.UIDataComponent_GetChartType(Entity.ID);
+			set => InternalCalls.UIDataComponent_SetChartType(Entity.ID, value);
+		}
+	}
+
 	public partial class UIDropdownComponent : Component
 	{
 		public int SelectedIndex
@@ -3872,10 +3947,28 @@ namespace OloEngine
 			set => InternalCalls.UIScrollViewComponent_SetContentSize(Entity.ID, ref value);
 		}
 
+		public int ScrollDirection
+		{
+			get => InternalCalls.UIScrollViewComponent_GetScrollDirection(Entity.ID);
+			set => InternalCalls.UIScrollViewComponent_SetScrollDirection(Entity.ID, value);
+		}
+
 		public float ScrollSpeed
 		{
 			get => InternalCalls.UIScrollViewComponent_GetScrollSpeed(Entity.ID);
 			set => InternalCalls.UIScrollViewComponent_SetScrollSpeed(Entity.ID, value);
+		}
+
+		public bool ShowHorizontalScrollbar
+		{
+			get => InternalCalls.UIScrollViewComponent_GetShowHorizontalScrollbar(Entity.ID);
+			set => InternalCalls.UIScrollViewComponent_SetShowHorizontalScrollbar(Entity.ID, value);
+		}
+
+		public bool ShowVerticalScrollbar
+		{
+			get => InternalCalls.UIScrollViewComponent_GetShowVerticalScrollbar(Entity.ID);
+			set => InternalCalls.UIScrollViewComponent_SetShowVerticalScrollbar(Entity.ID, value);
 		}
 	}
 
@@ -3928,6 +4021,12 @@ namespace OloEngine
 				return value;
 			}
 			set => InternalCalls.UITextComponent_SetColor(Entity.ID, ref value);
+		}
+
+		public int Alignment
+		{
+			get => InternalCalls.UITextComponent_GetAlignment(Entity.ID);
+			set => InternalCalls.UITextComponent_SetAlignment(Entity.ID, value);
 		}
 
 		public float Kerning
