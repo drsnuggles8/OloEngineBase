@@ -231,6 +231,7 @@ namespace OloEngine
 
     void Input::EndScriptTick()
     {
+        RecordTickPresses(s_PressedSinceScriptTick);
         s_ScriptTextLength = 0;
         std::memset(s_PressedSinceScriptTick, 0, sizeof(s_PressedSinceScriptTick));
         std::memset(s_ReleasedSinceScriptTick, 0, sizeof(s_ReleasedSinceScriptTick));

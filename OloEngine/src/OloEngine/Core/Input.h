@@ -8,6 +8,7 @@
 
 #include <array>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace OloEngine
@@ -37,6 +38,30 @@ namespace OloEngine
         static bool WasKeyPressedSinceScriptTick(KeyCode key);
         static bool WasKeyReleasedSinceScriptTick(KeyCode key);
         static void EndScriptTick();
+
+        // Who acted on a key press (issue #1759). A script that handles a press it shares with
+        // the app around it (Escape closing a panel, which would otherwise also open a game's
+        // pause menu) consumes it during its tick. After the tick, the front end asks for the
+        // presses nobody consumed. A press the tick saw and nobody consumed is kept until it is
+        // taken, so it is not lost when several ticks run in one frame.
+        static void ConsumeKeyPress(KeyCode key)
+        {
+            if (const auto k = static_cast<sizet>(key); k < s_ConsumedThisTick.size())
+                s_ConsumedThisTick[k] = true;
+        }
+        // True once if a completed script tick saw `key` pressed and no script consumed it.
+        [[nodiscard]] static bool TakeUnconsumedTickPress(KeyCode key)
+        {
+            const auto k = static_cast<sizet>(key);
+            return k < s_UnconsumedTickPress.size() && std::exchange(s_UnconsumedTickPress[k], false);
+        }
+        // Forget presses nobody took: a front end that paused the scene calls it on resume, so
+        // the keys used in its menu do not reach the first tick after it.
+        static void DiscardPendingKeyPresses()
+        {
+            s_UnconsumedTickPress.fill(false);
+            s_ConsumedThisTick.fill(false);
+        }
         // A key went down or up, from the window's key callback. Latches the script
         // edges at once, so a tap that starts and ends between two frame polls (which
         // the per-frame snapshot cannot see) still reaches the next simulation step.
@@ -90,6 +115,14 @@ namespace OloEngine
         static void Update();
 
       private:
+        // EndScriptTick's half of the above, with the presses the finished tick saw.
+        static void RecordTickPresses(std::span<const bool> pressed)
+        {
+            for (sizet k = 0; k < pressed.size() && k < s_UnconsumedTickPress.size(); ++k)
+                s_UnconsumedTickPress[k] = s_UnconsumedTickPress[k] || (pressed[k] && !s_ConsumedThisTick[k]);
+            s_ConsumedThisTick.fill(false);
+        }
+
         static void AppendScriptText(u32 codepoint)
         {
             if (s_ScriptTextLength < s_ScriptText.size())
@@ -118,5 +151,8 @@ namespace OloEngine
         // Edit-only sessions may run indefinitely without a script tick.
         static inline std::array<u32, 1024> s_ScriptText{};
         static inline sizet s_ScriptTextLength = 0;
+        // GLFW_KEY_LAST is 348.
+        static inline std::array<bool, 512> s_ConsumedThisTick{};
+        static inline std::array<bool, 512> s_UnconsumedTickPress{};
     };
 } // namespace OloEngine

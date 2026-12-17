@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Window.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
+#include "Platform/GLFW/GLFWDisplayMode.h"
 
 #include <GLFW/glfw3.h>
 #include <string>
@@ -56,6 +57,14 @@ namespace OloEngine
             return m_Data.Title;
         }
 
+        bool SetDisplayMode(const DisplayModeRequest& request) override;
+        [[nodiscard]] WindowMode GetWindowMode() const override
+        {
+            return m_Mode;
+        }
+        [[nodiscard]] std::vector<VideoMode> GetVideoModes() const override;
+        [[nodiscard]] VideoMode GetDesktopMode() const override;
+
       private:
         virtual void Init(const WindowProps& props);
         virtual void Shutdown();
@@ -75,6 +84,8 @@ namespace OloEngine
         };
 
         WindowData m_Data;
+        WindowMode m_Mode = WindowMode::Windowed;
+        GLFWDisplay::WindowedRect m_Windowed;
     };
 
 } // namespace OloEngine

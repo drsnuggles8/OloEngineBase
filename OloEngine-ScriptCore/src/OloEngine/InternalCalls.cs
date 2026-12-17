@@ -73,6 +73,8 @@ namespace OloEngine
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Input_IsKeyJustReleased(KeyCode keycode);
         [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern void Input_ConsumeKeyPress(KeyCode keycode);
+        [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Input_GetTypedText();
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void Input_GetMousePosition(out Vector2 position);

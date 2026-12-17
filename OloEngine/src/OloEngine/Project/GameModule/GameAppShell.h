@@ -24,11 +24,12 @@
 //                 not start (no other hook follows). Its answer decides whether
 //                 any other hook is called.
 //   SceneChanged  each time a scene becomes the running one, after its
-//                 OnRuntimeStart (opened == true), the start scene included; and
-//                 when a scene the shell asked for was refused, so the previous one
-//                 keeps running (opened == false). A request made while another
-//                 scene is still opening is refused this way too: one scene opens
-//                 at a time, and a request never replaces a pending one.
+//                 OnRuntimeStart and before its first update (`started` is that
+//                 scene), the start scene included; and when a scene the shell
+//                 asked for was refused, so the previous one keeps running
+//                 (`started` is null). A request made while another scene is
+//                 still opening is refused this way too: one scene opens at a
+//                 time, and a request never replaces a pending one.
 //   Frame         each frame with a running scene, after its fixed-step update and
 //                 before the save-game tick. Its answer is what the runtime does
 //                 next: nothing, open a scene, quit, or quit with a failure.
@@ -128,7 +129,7 @@ namespace OloEngine
     struct GameAppShellHooks
     {
         GameAppShellStart (*Start)(const GameAppShellLaunch& launch, FString& outReason) = nullptr;
-        void (*SceneChanged)(const std::filesystem::path& scene, bool opened) = nullptr;
+        void (*SceneChanged)(const std::filesystem::path& scene, Scene* started) = nullptr;
         GameAppShellRequest (*Frame)(Scene& running) = nullptr;
         void (*Draw)() = nullptr;
         bool (*KeyPressed)(KeyCode key, Scene& running) = nullptr;

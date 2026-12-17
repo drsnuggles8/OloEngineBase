@@ -13,6 +13,7 @@
 #include "OloEngine/Core/InputActionManager.h"
 #include "OloEngine/Core/InputActionSerializer.h"
 #include "OloEngine/Core/KeyCodes.h"
+#include "OloEngine/Core/UserSettings.h"
 #include "OloEngine/Events/KeyEvent.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -25,6 +26,7 @@
 #include "OloEngine/SaveGame/SaveGameManager.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
+#include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/ScenePipelineGate.h"
@@ -44,6 +46,62 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        // The player's settings, read before the window exists when the package's manifest
+        // names the game (issue #1759), so the window opens in the player's mode. The runtime
+        // layer installs them once the project confirms the name.
+        struct EarlyUserSettings
+        {
+            std::string Game;
+            std::filesystem::path Path;
+            UserSettingsLoadResult Loaded;
+        };
+        std::optional<EarlyUserSettings> s_EarlyUserSettings;
+
+        // --windowed, --borderless and --fullscreen choose this session's window mode over the
+        // saved one; the menu then shows it, and a Save keeps it.
+        [[nodiscard]] std::optional<WindowMode> SessionWindowMode(const ApplicationCommandLineArgs& args)
+        {
+            if (args.Contains("--windowed"))
+                return WindowMode::Windowed;
+            if (args.Contains("--borderless"))
+                return WindowMode::BorderlessFullscreen;
+            if (args.Contains("--fullscreen"))
+                return WindowMode::ExclusiveFullscreen;
+            return std::nullopt;
+        }
+
+        [[nodiscard]] UserSettingsLoadResult LoadUserSettings(const std::filesystem::path& path, const ApplicationCommandLineArgs& args)
+        {
+            UserSettingsLoadResult loaded = UserSettings::LoadFromFile(path);
+            if (const auto mode = SessionWindowMode(args))
+            {
+                OLO_CORE_INFO("[Settings] {} for this session (command line)", ToString(*mode));
+                loaded.Settings.Display.Mode = *mode;
+            }
+            return loaded;
+        }
+
+        // Settings changed in the menu, applied at the top of a frame (outside a Vulkan frame's
+        // recording, which a window resize must not happen inside).
+        void ApplyChangedUserSettings(const UserSettingsData& settings)
+        {
+            ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display);
+            ApplyUserAudioSettings(settings.Audio);
+            if (const auto project = Project::GetActive())
+            {
+                auto& tiering = project->GetConfig().QualityTiering;
+                tiering = settings.Graphics.Resolve();
+                if (Renderer3D::HasInitialized())
+                    SceneTransition::ApplyQualityTier(tiering);
+            }
+            OLO_CORE_INFO("[Settings] Applied: {} {}x{}, vsync {}, graphics {}, master volume {:.2f}", ToString(settings.Display.Mode),
+                          Application::Get().GetWindow().GetWidth(), Application::Get().GetWindow().GetHeight(),
+                          settings.Display.VSync ? "on" : "off", QualityPresetToString(settings.Graphics.Preset), settings.Audio.MasterVolume);
+        }
+    } // namespace
+
     /**
      * @brief Runtime game layer — loads an asset pack and runs the start scene
      *
@@ -181,6 +239,7 @@ namespace OloEngine
             }
 
             const auto& config = Project::GetActive()->GetConfig();
+            InstallUserSettings(config.Name, !verifyPackage);
             const bool scriptLoaded = ScriptEngine::SetProjectAssembly(config.ScriptModulePath);
             SaveGameManager::Initialize();
             m_InputActionsPath = Project::GetInputActionMapPath();
@@ -334,6 +393,46 @@ namespace OloEngine
                 OLO_CORE_INFO("[Runtime] Game started successfully");
         }
 
+        // The player's settings (issue #1759): installed for the app shell's menus, and applied
+        // to the window, the audio and the quality tier. A first launch keeps the project's own
+        // tier; a saved file replaces it with the player's.
+        void InstallUserSettings(const std::string& gameName, const bool interactive)
+        {
+            const auto& args = Application::Get().GetSpecification().CommandLineArgs;
+            std::filesystem::path path;
+            UserSettingsLoadResult loaded;
+            if (s_EarlyUserSettings && s_EarlyUserSettings->Game == gameName)
+            {
+                path = std::move(s_EarlyUserSettings->Path);
+                loaded = std::move(s_EarlyUserSettings->Loaded);
+            }
+            else
+            {
+                path = UserSettings::DefaultPath(gameName);
+                loaded = LoadUserSettings(path, args);
+            }
+            s_EarlyUserSettings.reset();
+            if (path.empty())
+                OLO_CORE_WARN("[Settings] '{}' has no per-user settings directory on this machine; changed settings will not be kept",
+                              gameName);
+
+            auto& tiering = Project::GetActive()->GetConfig().QualityTiering;
+            if (loaded.Source == UserSettingsSource::File)
+                tiering = loaded.Settings.Graphics.Resolve();
+            else
+                loaded.Settings.Graphics = UserGraphicsSettings::FromTier(tiering);
+            UserSettings::Install(std::move(path), std::move(loaded));
+            if (!interactive)
+                return;
+
+            const auto& settings = UserSettings::Get();
+            ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display);
+            ApplyUserAudioSettings(settings.Audio);
+            OLO_CORE_INFO("[Settings] {} {}x{}, vsync {}, graphics {}, master volume {:.2f}", ToString(settings.Display.Mode),
+                          Application::Get().GetWindow().GetWidth(), Application::Get().GetWindow().GetHeight(),
+                          settings.Display.VSync ? "on" : "off", QualityPresetToString(settings.Graphics.Preset), settings.Audio.MasterVolume);
+        }
+
         // Restore project and player key bindings so rebinds persist across
         // restarts (issue #475). Generic Gameplay defaults are merged only for
         // hosts/content that still depend on them; authored contexts such as
@@ -437,6 +536,7 @@ namespace OloEngine
             // Tears the menu down before the scene it built into goes away.
             StopActiveScene();
             SaveGameManager::Shutdown();
+            UserSettings::Uninstall();
         }
 
         void OnUpdate(Timestep const ts) override
@@ -445,6 +545,11 @@ namespace OloEngine
             // background. Done before the early-out so async loads still complete while
             // no scene is active (e.g. during a load transition).
             AssetManager::SyncWithAssetThread();
+
+            // Settings a menu changed this frame apply at the top of the next one.
+            if (auto changed = UserSettings::ConsumePendingApply())
+                Tasks::EnqueueGameThreadTask([settings = std::move(*changed)]()
+                                             { ApplyChangedUserSettings(settings); }, "ApplyUserSettings");
 
             // A Renderer3D::Init that ran at a 0x0 framebuffer leaves the frame
             // graph unbuilt until a non-zero resize. With no running scene yet
@@ -512,11 +617,11 @@ namespace OloEngine
                             OLO_CORE_WARN("[Runtime] The app shell asked for '{}' while '{}' is still opening; refused",
                                           path.string(), m_PendingScene->Path.string());
                             if (shell->SceneChanged)
-                                shell->SceneChanged(path, /*opened=*/false);
+                                shell->SceneChanged(path, /*started=*/nullptr);
                             return;
                         }
                         if (!OpenScene(path, std::string(request.SaveSlot.ToView())) && shell->SceneChanged)
-                            shell->SceneChanged(path, /*opened=*/false);
+                            shell->SceneChanged(path, /*started=*/nullptr);
                         return;
                     }
                     case GameAppShellRequest::Kind::None:
@@ -1238,7 +1343,7 @@ namespace OloEngine
             NetworkManager::SetActiveScene(m_ActiveScene.get());
 
             if (const auto* shell = GetAppShell(); shell && shell->SceneChanged)
-                shell->SceneChanged(path, /*opened=*/true);
+                shell->SceneChanged(path, m_ActiveScene.get());
         }
     };
 
@@ -1326,11 +1431,28 @@ namespace OloEngine
                 if (manifest["Game"] && manifest["Game"]["Name"])
                 {
                     spec.Name = manifest["Game"]["Name"].as<std::string>();
+                    const auto path = UserSettings::DefaultPath(spec.Name);
+                    s_EarlyUserSettings = EarlyUserSettings{ spec.Name, path, LoadUserSettings(path, args) };
                 }
             }
             catch (const std::exception& e)
             {
                 OLO_CORE_WARN("[Runtime] Failed to parse game manifest: {}", e.what());
+            }
+        }
+
+        // Borderless fullscreen unless the player chose otherwise (the owner's CP1 decision on
+        // #1759). Without a manifest the project is only known later; its settings then switch
+        // the window once, in RuntimeLayer::OnAttach.
+        spec.InitialWindowMode = SessionWindowMode(args).value_or(WindowMode::BorderlessFullscreen);
+        if (s_EarlyUserSettings)
+        {
+            const auto& display = s_EarlyUserSettings->Loaded.Settings.Display;
+            spec.InitialWindowMode = display.Mode;
+            if (display.Width > 0 && display.Height > 0)
+            {
+                spec.InitialWindowWidth = display.Width;
+                spec.InitialWindowHeight = display.Height;
             }
         }
 

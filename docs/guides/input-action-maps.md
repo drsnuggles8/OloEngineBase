@@ -52,6 +52,15 @@ A paused frame that runs no step drops the latches: input made while Play is pau
 replayed on resume. Engine C++ that runs once per frame keeps the per-frame
 `Input::IsKeyJustPressed`.
 
+**A script that acts on a shared key consumes it.** Some keys also mean something to the game's
+front end around the scene: Escape opens KESTREL's pause menu (#1759). A script that closes a
+panel or cancels a tool on such a press calls `Input.ConsumeKeyPress(KeyCode.Escape)` (Lua
+`Input.ConsumeKeyPress(key)`) in the same step. Other scripts still see the press. After the step,
+the front end asks `Input::TakeUnconsumedTickPress(key)`: true once when a step saw the press
+and no script consumed it. A press is answered only after a step has seen it, so a frame
+without a step never decides before the scripts could. A front end that paused the scene calls
+`Input::DiscardPendingKeyPresses()` when it resumes.
+
 ## Persistence (`Config/InputActions.yaml`)
 
 Every authored context's map is saved together under an `InputActionContexts`

@@ -2496,6 +2496,11 @@ namespace OloEngine
         return Input::WasKeyPressedSinceScriptTick(keycode);
     }
 
+    static void Input_ConsumeKeyPress(KeyCode keycode)
+    {
+        Input::ConsumeKeyPress(keycode);
+    }
+
     static bool Input_IsKeyJustReleased(KeyCode keycode)
     {
         return Input::WasKeyReleasedSinceScriptTick(keycode);
@@ -4818,6 +4823,7 @@ namespace OloEngine
 
         OLO_ADD_INTERNAL_CALL(Input_IsKeyDown);
         OLO_ADD_INTERNAL_CALL(Input_IsKeyJustPressed);
+        OLO_ADD_INTERNAL_CALL(Input_ConsumeKeyPress);
         OLO_ADD_INTERNAL_CALL(Input_GetTypedText);
         OLO_ADD_INTERNAL_CALL(Input_IsKeyJustReleased);
 

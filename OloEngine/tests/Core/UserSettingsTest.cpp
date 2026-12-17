@@ -1,0 +1,245 @@
+// OLO_TEST_LAYER: unit
+//
+// Guards Core/UserSettings.{h,cpp}, a player's per-user game settings (issue #1759): the file
+// round-trips, a missing file is the first launch, an unreadable file falls back loudly to the
+// defaults and is kept aside, one bad value keeps every good one, and the live state hands a
+// change to the runtime exactly once. Arbitrary bytes are FuzzUserSettingsYaml's. The window and
+// audio effects need a real window and are covered by the packaged checks
+// (scripts/steam/Test-KestrelPlaytest.ps1 -Settings).
+
+#include "OloEngine/Core/UserSettings.h"
+
+#include "TestTempDir.h"
+
+#include <gtest/gtest.h>
+
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace OloEngine::Tests
+{
+    namespace
+    {
+        [[nodiscard]] UserSettingsData NonDefault()
+        {
+            UserSettingsData s;
+            s.Display.Mode = WindowMode::ExclusiveFullscreen;
+            s.Display.Width = 2560;
+            s.Display.Height = 1440;
+            s.Display.RefreshRate = 144;
+            s.Display.VSync = true;
+            s.Graphics.SelectPreset(QualityPreset::Low);
+            s.Graphics.Bloom = true;
+            s.Graphics.Preset = QualityPreset::Custom;
+            s.Audio.MasterVolume = 0.35f;
+            s.Interface.Theme = "glacier-instrument";
+            return s;
+        }
+
+        [[nodiscard]] std::string ReadAll(const std::filesystem::path& path)
+        {
+            std::ifstream file(path, std::ios::binary);
+            std::stringstream text;
+            text << file.rdbuf();
+            return text.str();
+        }
+
+        void Write(const std::filesystem::path& path, const std::string& text)
+        {
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            file << text;
+        }
+
+        [[nodiscard]] UserGraphicsSettings Preset(const QualityPreset preset)
+        {
+            UserGraphicsSettings graphics;
+            graphics.SelectPreset(preset);
+            return graphics;
+        }
+
+        // The live settings are process-global: a test that installs them leaves them uninstalled.
+        class UserSettingsLiveTest : public ::testing::Test
+        {
+          protected:
+            void TearDown() override
+            {
+                UserSettings::Uninstall();
+            }
+        };
+    } // namespace
+
+    TEST(UserSettingsTest, BorderlessFullscreenIsTheDefault)
+    {
+        // The owner's CP1 decision on #1759.
+        EXPECT_EQ(UserSettingsData{}.Display.Mode, WindowMode::BorderlessFullscreen);
+    }
+
+    TEST(UserSettingsTest, EverySettingRoundTripsThroughTheFile)
+    {
+        const UserSettingsData original = NonDefault();
+        const auto path = TempFile("Settings.yaml");
+        ASSERT_TRUE(UserSettings::SaveToFile(path, original));
+
+        const auto loaded = UserSettings::LoadFromFile(path);
+        EXPECT_EQ(loaded.Source, UserSettingsSource::File);
+        EXPECT_TRUE(loaded.Problems.empty()) << (loaded.Problems.empty() ? "" : loaded.Problems.front());
+        EXPECT_TRUE(Equivalent(loaded.Settings, original));
+        EXPECT_EQ(loaded.Settings.Display, original.Display);
+        EXPECT_EQ(loaded.Settings.Graphics, original.Graphics);
+        EXPECT_FLOAT_EQ(loaded.Settings.Audio.MasterVolume, 0.35f);
+        EXPECT_EQ(loaded.Settings.Interface.Theme, "glacier-instrument");
+    }
+
+    TEST(UserSettingsTest, AMissingFileIsTheFirstLaunch)
+    {
+        const auto loaded = UserSettings::LoadFromFile(TempDir() / "never-written" / "Settings.yaml");
+        EXPECT_EQ(loaded.Source, UserSettingsSource::Defaults);
+        EXPECT_TRUE(loaded.Problems.empty());
+        EXPECT_TRUE(loaded.PreservedCopy.empty());
+        EXPECT_TRUE(Equivalent(loaded.Settings, UserSettingsData{}));
+    }
+
+    TEST(UserSettingsTest, AnUnreadableFileGivesTheDefaultsAndIsKeptAside)
+    {
+        const auto path = TempFile("Settings.yaml");
+        const std::string corrupt = "UserSettings: [SchemaVersion: 1, Display: {Mode: Windowed\n";
+        Write(path, corrupt);
+
+        const auto loaded = UserSettings::LoadFromFile(path);
+        EXPECT_EQ(loaded.Source, UserSettingsSource::DefaultsAfterError);
+        ASSERT_EQ(loaded.Problems.size(), 1u);
+        EXPECT_NE(loaded.Problems.front().find("not valid YAML"), std::string::npos) << loaded.Problems.front();
+        EXPECT_TRUE(Equivalent(loaded.Settings, UserSettingsData{}));
+        // The only copy of the player's file survives the next save.
+        ASSERT_FALSE(loaded.PreservedCopy.empty());
+        EXPECT_EQ(ReadAll(loaded.PreservedCopy), corrupt);
+    }
+
+    TEST(UserSettingsTest, AFileWithoutTheSectionOrItsVersionIsUnreadable)
+    {
+        EXPECT_EQ(UserSettings::Parse("Something: else\n").Source, UserSettingsSource::DefaultsAfterError);
+        EXPECT_EQ(UserSettings::Parse("UserSettings:\n  Display:\n    Mode: Windowed\n").Source, UserSettingsSource::DefaultsAfterError);
+        EXPECT_EQ(UserSettings::Parse("").Source, UserSettingsSource::DefaultsAfterError);
+    }
+
+    TEST(UserSettingsTest, AFileFromANewerVersionIsNotGuessedAt)
+    {
+        const auto loaded = UserSettings::Parse("UserSettings:\n  SchemaVersion: 99\n  Display:\n    Mode: Windowed\n");
+        EXPECT_EQ(loaded.Source, UserSettingsSource::DefaultsAfterError);
+        EXPECT_EQ(loaded.Settings.Display.Mode, WindowMode::BorderlessFullscreen);
+        ASSERT_EQ(loaded.Problems.size(), 1u);
+        EXPECT_NE(loaded.Problems.front().find("newer version"), std::string::npos);
+    }
+
+    TEST(UserSettingsTest, OneBadValueKeepsEveryGoodOneAndIsReported)
+    {
+        const auto loaded = UserSettings::Parse("UserSettings:\n"
+                                                "  SchemaVersion: 1\n"
+                                                "  Display:\n"
+                                                "    Mode: Sideways\n"
+                                                "    Width: 100\n"
+                                                "    Height: 900\n"
+                                                "    VSync: true\n"
+                                                "  Graphics:\n"
+                                                "    Preset: Medium\n"
+                                                "  Audio:\n"
+                                                "    MasterVolume: .nan\n");
+        EXPECT_EQ(loaded.Source, UserSettingsSource::File);
+        // Mode, Width (whose Height then has no partner) and the volume.
+        EXPECT_EQ(loaded.Problems.size(), 4u);
+        EXPECT_EQ(loaded.Settings.Display.Mode, WindowMode::BorderlessFullscreen);
+        EXPECT_EQ(loaded.Settings.Display.Width, 0u);
+        EXPECT_EQ(loaded.Settings.Display.Height, 0u);
+        EXPECT_TRUE(loaded.Settings.Display.VSync);
+        EXPECT_EQ(loaded.Settings.Graphics.Preset, QualityPreset::Medium);
+        EXPECT_FLOAT_EQ(loaded.Settings.Audio.MasterVolume, 1.0f);
+    }
+
+    TEST(UserSettingsTest, ANamedPresetOwnsItsOptionsAndCustomKeepsThePlayers)
+    {
+        // A named preset's options are the preset's, whatever else the file says.
+        const auto named = UserSettings::Parse("UserSettings:\n  SchemaVersion: 1\n  Graphics:\n    Preset: Low\n    Shadows: true\n");
+        EXPECT_EQ(named.Settings.Graphics, Preset(QualityPreset::Low));
+        EXPECT_FALSE(named.Settings.Graphics.Shadows);
+
+        const auto custom = UserSettings::Parse("UserSettings:\n  SchemaVersion: 1\n  Graphics:\n    Preset: Custom\n    Shadows: false\n    Bloom: false\n");
+        EXPECT_EQ(custom.Settings.Graphics.Preset, QualityPreset::Custom);
+        const QualityTieringSettings tier = custom.Settings.Graphics.Resolve();
+        EXPECT_EQ(tier.Preset, QualityPreset::Custom);
+        EXPECT_FALSE(tier.ShadowEnabled);
+        EXPECT_FALSE(tier.SoftShadows);
+        EXPECT_FALSE(tier.BloomEnabled);
+        EXPECT_TRUE(tier.DDGIEnabled);
+    }
+
+    TEST(UserSettingsTest, ANamedPresetResolvesToThatTier)
+    {
+        for (const auto preset : { QualityPreset::Low, QualityPreset::Medium, QualityPreset::High, QualityPreset::Ultra })
+        {
+            const UserGraphicsSettings graphics = Preset(preset);
+            EXPECT_EQ(graphics.Preset, preset);
+            const auto tier = graphics.Resolve();
+            const auto expected = GetPresetSettings(preset);
+            EXPECT_EQ(tier.ShadowEnabled, expected.ShadowEnabled) << QualityPresetToString(preset);
+            EXPECT_EQ(tier.AO, expected.AO) << QualityPresetToString(preset);
+            EXPECT_EQ(tier.DDGIEnabled, expected.DDGIEnabled) << QualityPresetToString(preset);
+            EXPECT_EQ(UserGraphicsSettings::FromTier(expected).Shadows, graphics.Shadows) << QualityPresetToString(preset);
+        }
+    }
+
+    TEST(UserSettingsTest, WindowModeTokensRoundTrip)
+    {
+        for (const auto mode : { WindowMode::Windowed, WindowMode::BorderlessFullscreen, WindowMode::ExclusiveFullscreen })
+        {
+            WindowMode parsed = WindowMode::Windowed;
+            EXPECT_TRUE(TryParseWindowMode(ToString(mode), parsed));
+            EXPECT_EQ(parsed, mode);
+        }
+        WindowMode untouched = WindowMode::ExclusiveFullscreen;
+        EXPECT_FALSE(TryParseWindowMode("Fullscreen", untouched));
+        EXPECT_EQ(untouched, WindowMode::ExclusiveFullscreen);
+    }
+
+    TEST(UserSettingsTest, ThePathIsOneDirectoryPerGame)
+    {
+        for (const char* unusable : { "", ".", "..", "../Other", "A/B", "C:\\Windows", "a:b" })
+            EXPECT_TRUE(UserSettings::DefaultPath(unusable).empty()) << unusable;
+        // Empty only on a machine that names no per-user directory at all.
+        if (const auto path = UserSettings::DefaultPath("KESTREL"); !path.empty())
+        {
+            EXPECT_EQ(path.filename(), "Settings.yaml");
+            EXPECT_EQ(path.parent_path().filename(), "KESTREL");
+        }
+    }
+
+    TEST(UserSettingsTest, VolumesCompareWithinTheFilesPrecision)
+    {
+        const UserSettingsData a;
+        UserSettingsData b;
+        b.Audio.MasterVolume = a.Audio.MasterVolume - 0.00001f;
+        EXPECT_TRUE(Equivalent(a, b));
+        b.Audio.MasterVolume = 0.5f;
+        EXPECT_FALSE(Equivalent(a, b));
+    }
+
+    TEST_F(UserSettingsLiveTest, AChangeIsHandedToTheRuntimeOnce)
+    {
+        UserSettings::Set(NonDefault());
+        EXPECT_FALSE(UserSettings::ConsumePendingApply()) << "nothing is applied before the runtime installs settings";
+
+        UserSettings::Install(TempFile("Settings.yaml"), {});
+        EXPECT_TRUE(UserSettings::IsInstalled());
+        EXPECT_FALSE(UserSettings::ConsumePendingApply()) << "installing applies nothing by itself";
+
+        UserSettings::Set(NonDefault());
+        EXPECT_TRUE(Equivalent(UserSettings::Get(), NonDefault()));
+        const auto pending = UserSettings::ConsumePendingApply();
+        ASSERT_TRUE(pending);
+        EXPECT_TRUE(Equivalent(*pending, NonDefault()));
+        EXPECT_FALSE(UserSettings::ConsumePendingApply());
+
+        ASSERT_TRUE(UserSettings::Save());
+        EXPECT_TRUE(Equivalent(UserSettings::LoadFromFile(UserSettings::GetPath()).Settings, NonDefault()));
+    }
+} // namespace OloEngine::Tests

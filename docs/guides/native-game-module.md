@@ -320,7 +320,7 @@ server never call it.
 | hook | when `OloRuntime` calls it |
 |---|---|
 | `Start` (required) | once, after the project and its scripts are ready, before the start scene opens. Answers `Active`, `Inactive` (no other hook is called) or `Refused` with a reason (the runtime exits with it). Under `--verify-package` it is called with `Interactive == false` and may refuse the package, but must not start. |
-| `SceneChanged` | after a scene becomes the running one, and when a scene the shell asked for was refused |
+| `SceneChanged` | after a scene becomes the running one (after its `OnRuntimeStart`, before its first update, with the scene), and when a scene the shell asked for was refused (with no scene) |
 | `Frame` | each frame after the scene's update; returns nothing, open a scene (with a save slot), quit, or fail |
 | `Draw` | in the ImGui pass, while a scene runs and no other is opening |
 | `KeyPressed` | on each non-repeat key press, before the runtime's own keys |
