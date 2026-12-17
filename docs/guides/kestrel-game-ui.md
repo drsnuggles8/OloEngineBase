@@ -114,6 +114,9 @@ through Mono and compares the HUD's funds, building lifecycle and build date wit
 through Mono, checks the one command it sends, and replays it headless at every speed; the fixture
 replays the same bytes in OloServer ([headless-fixture.md](../../OloEditor/KestrelProject/docs/validation/headless-fixture.md)).
 
+The [First Descent capture report](../testing/evidence/kestrel-cp1-2068.md) covers the construction
+controls and Runs overlay in Play and in the cooked Windows build.
+
 ## Style and layout
 
 `KestrelStyle` holds every colour; the scene's widgets carry neutral colours and the script applies the
