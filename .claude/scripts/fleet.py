@@ -2354,7 +2354,7 @@ READY_RULE = ("a timing claim names the prebuilt binaries it will measure (`--re
               "building (task-loop 2c)")
 
 
-def binary_problem(binary: str, cwd: str | None = None) -> str | None:
+def binary_problem(binary: str) -> str | None:
     """Why `binary` is not ready for a timing run, or None (#2082). It must be a file inside a git
     worktree, and no build input (BUILD_INPUT) that worktree tracks may have changed after it was
     built: no such file that a commit newer than the binary (by commit time) changed, and no
@@ -2362,7 +2362,7 @@ def binary_problem(binary: str, cwd: str | None = None) -> str | None:
     time is ready unless an uncommitted edit came after it, and the usual build -> commit order
     passes too: committing changes no file, and a rebuild that has nothing to do would never make
     the binary newer than the commit."""
-    path = Path(cwd or ".", binary).resolve()
+    path = Path(binary).resolve()
     if not path.is_file():
         return f"{path}: no such file"
     built = path.stat().st_mtime
