@@ -43,7 +43,11 @@ PROVIDER_DEFAULTS = {
 }
 AGY_FIX_MODEL = "claude-opus-5-5-medium"  # agy's own Claude pool, separate from the owner's plan
 AGY_ENGINE_REVIEW_MODEL = "claude-opus-5-5-high"  # a review of engine or renderer work, agy's Claude pool
-AGY_REVIEW_MODEL = "gemini-4-neon-high"  # a review of anything else
+AGY_REVIEW_MODEL = "gemini-4-neon-medium"  # a review of anything else
+# Every Gemini model the fleet launches runs at this effort at most (owner, 2026-12-18: "definitely
+# not higher than that"). agy carries the effort in the model name and also takes `--effort`.
+GEMINI_EFFORT_MAX = "medium"
+GEMINI_OVER_MAX = ("high", "xhigh", "max")
 # A review (stage B) goes to the Claude plan only while its weekly use is under this: the plan also
 # carries the orchestrator and every Claude stage until the weekly reset (owner, 2026-12-14).
 REVIEW_CLAUDE_WEEKLY_MAX = 70.0
@@ -339,6 +343,25 @@ def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None]
             return (AGY_ENGINE_REVIEW_MODEL if engine else AGY_REVIEW_MODEL), effort
         return AGY_FIX_MODEL, effort
     return PROVIDER_DEFAULTS["codex"]["model"], effort or PROVIDER_DEFAULTS["codex"]["effort"]
+
+
+def cap_gemini(model: str | None, effort: str | None) -> tuple[str | None, str | None, list[str]]:
+    """A Gemini model and effort lowered to GEMINI_EFFORT_MAX, with a note for each change: a
+    `-high`/`-xhigh`/`-max` model from HANDOVER.md, `--model` or A's run becomes `-medium`, and so
+    does an `--effort` or STATE.md effort above it. Anything else passes unchanged."""
+    if not (model or "").startswith("gemini-"):
+        return model, effort, []
+    notes = []
+    stem, _, level = model.rpartition("-")
+    if level in GEMINI_OVER_MAX:
+        capped = f"{stem}-{GEMINI_EFFORT_MAX}"
+        notes.append(f"{model} lowered to {capped}: Gemini models run at effort {GEMINI_EFFORT_MAX} at most")
+        model = capped
+    if effort in GEMINI_OVER_MAX:
+        notes.append(f"effort {effort} lowered to {GEMINI_EFFORT_MAX}: Gemini models run at effort "
+                     f"{GEMINI_EFFORT_MAX} at most")
+        effort = GEMINI_EFFORT_MAX
+    return model, effort, notes
 
 
 @dataclass
@@ -928,7 +951,7 @@ def add_fix_review(ledger: dict, slug: str, head: str, text: str, at: str) -> di
     `fix_reviews`, one entry per push: what the session and the other model found and fixed.
     The text is the session's own summary; empty text is refused."""
     if not text.strip():
-        raise ValueError("--fix-review needs the result, e.g. \"self: 1, gemini-4-neon-high: 2, fixed: 3\"")
+        raise ValueError("--fix-review needs the result, e.g. \"self: 1, gemini-4-neon-medium: 2, fixed: 3\"")
     entry = {"at": at, "head": head[:12], "text": text.strip()}
     ledger.setdefault("fix_reviews", {}).setdefault(slug, []).append(entry)
     return entry

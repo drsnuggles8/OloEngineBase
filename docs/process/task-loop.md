@@ -37,6 +37,10 @@ every few minutes, and that starts the next session when its event happens.
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
 | **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
+A Gemini model (agy) runs at effort medium at most, review fallback included: a `-high` or
+`-xhigh` from `HANDOVER.md` or `--model`, and an `--effort` above medium, are lowered to medium at
+launch, with a printed note (owner, 2026-12-18).
+
 Which rules each stage runs:
 
 | phase below | stage |
@@ -446,6 +450,12 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   own use, and its numbers get thrown away. Only an owner-opened window
   (`gpu window --open-until HH:MM`, one night) starts it earlier; book a timing run as timing even
   then, because the build lock holds other worktrees' builds off only for a timing claim.
+- **Open no visible window on the owner's PC.** Tests, helper scripts and launches run hidden: a
+  child process gets `CREATE_NO_WINDOW` (Python: `creationflags=subprocess.CREATE_NO_WINDOW`), a
+  PowerShell `Start-Process` gets `-WindowStyle Hidden`. The owner works and games on this machine,
+  and a console or app window takes their focus. The one exception is a live or visual check the
+  owner asked for, which includes the 2b live-editor cells a task's matrix names. On 2026-12-17
+  #2059's launcher tests opened CMD windows running `ping 127.0.0.1` on the owner's desktop.
 - **Correctness runs may claim at any time.** Exit 0 means the box is yours. Exit 3 means you're
   queued: run `gpu status` later. You become the holder when the claim ahead of you releases. At
   night a timing claim goes ahead of queued correctness claims.
@@ -668,7 +678,7 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
 2. Then one read-only review of that diff by **another model family** than the one that wrote the
    fix, with the diff and the findings it answers as the prompt. An Opus fix (Claude Code, or agy's
    Opus pool, which agy fix stages use) goes to `codex exec -s read-only` or
-   `agy --mode plan --model gemini-4-neon-high`; a Codex or Gemini fix goes to Claude in plan mode.
+   `agy --mode plan --model gemini-4-neon-medium`; a Codex or Gemini fix goes to Claude in plan mode.
 
 Fix what is valid, re-run the tests the fixes touch, then push. A round that commits nothing (a
 rebuttal-only review round, a re-run, the closing gate) has no fix diff and skips this. Record the result in `STATE.md`

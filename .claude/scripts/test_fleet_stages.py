@@ -188,6 +188,10 @@ class GoalTest(unittest.TestCase):
         loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
         self.assertIn("**A timing grant is for measuring, never for building.**", loop)
         self.assertIn(f"Start measuring within {st.TIMING_START_MINUTES} minutes of the grant", loop)
+        # The owner's 2026-12-17 addition beside it: no visible window on the owner's PC (#2059's CMD pop-ups).
+        self.assertIn("**Open no visible window on the owner's PC.**", loop)
+        agents = (REPO / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("On the owner's PC, open no visible window (console or app)", agents)
 
     def test_a_gpu_round_that_returns_to_b_or_c_is_not_contradicted_by_the_d_goal(self):
         # The event says `next: B` (and, before the PR, not to push); the D goal's own exit
@@ -385,7 +389,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.stage_model("C", "claude", opus), ("claude-opus-5-5", "high"))
         self.assertEqual(st.stage_model("D", "claude", opus, effort="medium"), ("claude-opus-5-5", "medium"))
         self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-6.3-astra", "high"))
-        self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-high", None))
+        self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-medium", None))
         self.assertEqual(st.stage_model("B", "agy", opus, engine=True), ("claude-opus-5-5-high", None))
         self.assertEqual(st.stage_model("C", "agy", opus), (st.AGY_FIX_MODEL, None))
         self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
@@ -936,7 +940,7 @@ class UsageTest(unittest.TestCase):
 
     def test_meter_for_agy_follows_the_model_pool(self):
         self.assertEqual(st.meter_for("agy", "claude-opus-5-5-medium"), "agy-claude")
-        self.assertEqual(st.meter_for("agy", "gemini-4-neon-high"), "agy-gemini")
+        self.assertEqual(st.meter_for("agy", "gemini-4-neon-medium"), "agy-gemini")
         self.assertEqual(st.meter_for("codex", None), "codex")
 
     def test_table_has_one_row_per_meter(self):
@@ -2025,6 +2029,32 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual(fleet.findings_ready(runs, self.HEAD), result == 0)
                 self.assertEqual((root / st.FINDINGS_FILE).exists(), result == 0)
                 fleet.save(root / "ledger.json", ledger)
+
+    def test_a_gemini_launch_runs_at_effort_medium_at_most(self):
+        # Owner, 2026-12-18: Neon at effort medium, "definitely not higher than that". A `--model`
+        # or HANDOVER.md `-high`/`-xhigh` and an `--effort` above medium are lowered, with a note.
+        import io
+        import tempfile
+        from unittest import mock
+        self.assertEqual(st.AGY_REVIEW_MODEL, "gemini-4-neon-medium")
+        self.assertEqual(st.cap_gemini("gemini-4-neon-medium", None), ("gemini-4-neon-medium", None, []))
+        self.assertEqual(st.cap_gemini("gemini-4-carbon-low", "low"), ("gemini-4-carbon-low", "low", []))
+        self.assertEqual(st.cap_gemini("claude-opus-5-5-high", "xhigh"), ("claude-opus-5-5-high", "xhigh", []))
+        model, effort, notes = st.cap_gemini("gemini-4-carbon-xhigh", "high")
+        self.assertEqual((model, effort), ("gemini-4-carbon-medium", "medium"))
+        self.assertEqual(notes, ["gemini-4-carbon-xhigh lowered to gemini-4-carbon-medium: Gemini models run at effort "
+                                 "medium at most", "effort high lowered to medium: Gemini models run at effort medium at most"])
+        with tempfile.TemporaryDirectory() as tmp:
+            out = io.StringIO()
+            with (mock.patch.object(fleet, "stage_exes", return_value={"agy": "agy"}),
+                  mock.patch("sys.stdout", out)):
+                self.assertEqual(fleet.launch_stage("base", Path(tmp), "x", tmp, "B", "agy", "gemini-4-neon-high", "xhigh",
+                                                   ["stage:B:" + self.HEAD[:12]], None, [], True, self.HEAD), 0)
+            shown = out.getvalue()
+            self.assertIn("note: gemini-4-neon-high lowered to gemini-4-neon-medium", shown)
+            self.assertIn("note: effort xhigh lowered to medium", shown)
+            self.assertIn("--model gemini-4-neon-medium --effort medium", shown)
+            self.assertNotIn("neon-high", shown.split("note:")[-1].split("\n", 1)[1])
 
     def test_c_preview_sees_an_exited_successful_b_before_the_watcher_closes_it(self):
         import argparse

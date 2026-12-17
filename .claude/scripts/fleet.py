@@ -3033,6 +3033,9 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
         model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
                                        engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
+        model, effort, capped = st.cap_gemini(model, effort)
+        for note in capped:
+            print(f"note: {note}")
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
             raise ValueError(f"stage {stage} needs an event for the selected head")
@@ -3857,7 +3860,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("slug", nargs="?")
     p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
     p.add_argument("--fix-review", metavar="TEXT", help="record the pre-push review of a fix diff at the "
-                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, gemini-4-neon-high: 2, fixed: 3\"")
+                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, gemini-4-neon-medium: 2, fixed: 3\"")
     p = sub.add_parser("state", help="print and check a worktree's STATE.md header; --set k=v updates it (head=HEAD resolves)")
     p.add_argument("slug")
     p.add_argument("--set", nargs="+", metavar="KEY=VALUE")
