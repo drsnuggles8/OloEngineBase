@@ -58,13 +58,36 @@ namespace OloEngine::Tests
 
         constexpr u32 kSize = 256;
 
-        fs::path VisualOutputPath()
+        fs::path VisualOutputPath(const char* filename = "VideoOverlay_VisualEvidence.png")
         {
             fs::path dir = fs::path("assets") / "tests" / "visual";
             std::error_code ec;
             fs::create_directories(dir, ec);
-            return dir / "VideoOverlay_VisualEvidence.png";
+            return dir / filename;
         }
+
+        std::vector<u8> MakeSolidMagentaFrame(u32 width, u32 height)
+        {
+            std::vector<u8> frame(static_cast<std::size_t>(width) * height * 4u);
+            for (std::size_t i = 0; i < frame.size(); i += 4)
+            {
+                frame[i + 0] = 255; // R
+                frame[i + 1] = 0;   // G
+                frame[i + 2] = 255; // B
+                frame[i + 3] = 255; // A
+            }
+            return frame;
+        }
+
+        // Tear the global fullscreen player down on every exit path (incl. ASSERT_* early
+        // returns) so it can't leak into later tests.
+        struct AutoStopFullscreen
+        {
+            ~AutoStopFullscreen()
+            {
+                VideoSystem::StopFullscreen();
+            }
+        };
     } // namespace
 
     class VideoOverlayScene : public RendererAttachedTest
@@ -92,25 +115,10 @@ namespace OloEngine::Tests
         // 64x32 solid-magenta synthetic frame.
         constexpr u32 frameW = 64;
         constexpr u32 frameH = 32;
-        std::vector<u8> frame(static_cast<std::size_t>(frameW) * frameH * 4u);
-        for (std::size_t i = 0; i < frame.size(); i += 4)
-        {
-            frame[i + 0] = 255; // R
-            frame[i + 1] = 0;   // G
-            frame[i + 2] = 255; // B
-            frame[i + 3] = 255; // A
-        }
+        const std::vector<u8> frame = MakeSolidMagentaFrame(frameW, frameH);
 
         VideoSystem::ShowFullscreenImage(frame.data(), frameW, frameH);
-        // Tear the global fullscreen player down on every exit path (incl. ASSERT_* early
-        // returns) so it can't leak into later tests.
-        struct AutoStopFullscreen
-        {
-            ~AutoStopFullscreen()
-            {
-                VideoSystem::StopFullscreen();
-            }
-        } autoStop;
+        AutoStopFullscreen autoStop;
 
         // Two frames: first seeds render-graph history, second produces the stable image.
         RunFrames(2);
@@ -156,5 +164,148 @@ namespace OloEngine::Tests
         EXPECT_TRUE(isBlack(pixel(width / 2, height - 8u)))
             << "bottom letterbox bar should be black";
         // autoStop tears down the fullscreen player on scope exit.
+    }
+
+    TEST_F(VideoOverlayScene, FullscreenVideoCoversQueuedUIText)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        Scene& scene = GetScene();
+
+        Entity canvas = scene.CreateEntity("HudCanvas");
+        {
+            auto& c = canvas.AddComponent<UICanvasComponent>();
+            c.m_RenderMode = UICanvasRenderMode::ScreenSpaceOverlay;
+            c.m_SortOrder = 10;
+
+            auto& rect = canvas.AddComponent<UIRectTransformComponent>();
+            rect.m_AnchorMin = { 0.0f, 0.0f };
+            rect.m_AnchorMax = { 1.0f, 1.0f };
+            canvas.AddComponent<RelationshipComponent>();
+        }
+
+        auto addGreenLabel = [&](const char* name, f32 anchorMinY, f32 anchorMaxY)
+        {
+            Entity label = scene.CreateEntity(name);
+            auto& rect = label.AddComponent<UIRectTransformComponent>();
+            rect.m_AnchorMin = { 0.05f, anchorMinY };
+            rect.m_AnchorMax = { 0.95f, anchorMaxY };
+
+            auto& text = label.AddComponent<UITextComponent>();
+            text.m_Text = "HUD TEXT";
+            text.m_FontSize = 36.0f;
+            text.m_Color = { 0.0f, 1.0f, 0.0f, 1.0f };
+            text.m_Alignment = UITextAlignment::MiddleCenter;
+
+            auto& rel = label.AddComponent<RelationshipComponent>();
+            rel.m_ParentHandle = canvas.GetUUID();
+            canvas.GetComponent<RelationshipComponent>().m_Children.Add(label.GetUUID());
+        };
+
+        // Place bright-green HUD text across both letterbox regions and the centred video band.
+        addGreenLabel("TopHudText", 0.02f, 0.22f);
+        addGreenLabel("CenterHudText", 0.35f, 0.65f);
+        addGreenLabel("BottomHudText", 0.78f, 0.98f);
+
+        // Negative control: before activating fullscreen video, queued UI text must render visibly
+        // in both the letterbox bands and the centre band.
+        RunFrames(2);
+
+        std::vector<u8> beforePx;
+        u32 width = 0;
+        u32 height = 0;
+        ASSERT_TRUE(ReadbackComposite(beforePx, width, height))
+            << "ReadbackComposite failed on negative-control frame";
+        ASSERT_EQ(width, kSize);
+        ASSERT_EQ(height, kSize);
+        ASSERT_EQ(beforePx.size(), static_cast<std::size_t>(width) * height * 4u);
+
+        u32 letterboxGreenBefore = 0;
+        u32 centerGreenBefore = 0;
+        for (u32 y = 0; y < height; ++y)
+        {
+            const bool inCenterBand = (y >= height / 4u) && (y < (height * 3u) / 4u);
+            for (u32 x = 0; x < width; ++x)
+            {
+                const std::size_t idx = (static_cast<std::size_t>(y) * width + x) * 4u;
+                const u8 r = beforePx[idx + 0];
+                const u8 g = beforePx[idx + 1];
+                const u8 b = beforePx[idx + 2];
+                if (g > 150u && r < 100u && b < 100u)
+                {
+                    if (inCenterBand)
+                        ++centerGreenBefore;
+                    else
+                        ++letterboxGreenBefore;
+                }
+            }
+        }
+        ASSERT_GT(centerGreenBefore, 50u)
+            << "negative control failed: expected visible green HUD text in the centre band";
+        ASSERT_GT(letterboxGreenBefore, 50u)
+            << "negative control failed: expected visible green HUD text in the letterbox bands";
+
+        // Activate fullscreen video overlay (64x32 solid magenta -> centred 256x128 band + black bars).
+        constexpr u32 frameW = 64;
+        constexpr u32 frameH = 32;
+        const std::vector<u8> frame = MakeSolidMagentaFrame(frameW, frameH);
+
+        VideoSystem::ShowFullscreenImage(frame.data(), frameW, frameH);
+        AutoStopFullscreen autoStop;
+
+        RunFrames(2);
+
+        std::vector<u8> afterPx;
+        width = 0;
+        height = 0;
+        ASSERT_TRUE(ReadbackComposite(afterPx, width, height))
+            << "ReadbackComposite failed with fullscreen video active";
+        ASSERT_EQ(width, kSize);
+        ASSERT_EQ(height, kSize);
+        ASSERT_EQ(afterPx.size(), static_cast<std::size_t>(width) * height * 4u);
+
+        // Always write the visual evidence PNG before pixel assertions.
+        const fs::path out = VisualOutputPath("VideoOverlay_CoversUIText_VisualEvidence.png");
+        const int wrote = ::stbi_write_png(out.string().c_str(),
+                                           static_cast<int>(width), static_cast<int>(height),
+                                           4, afterPx.data(), static_cast<int>(width) * 4);
+        EXPECT_NE(wrote, 0) << "failed to write visual evidence PNG to " << out.string();
+
+        u32 greenBleedPixels = 0;
+        u8 maxGreen = 0;
+        for (std::size_t i = 0; i < afterPx.size(); i += 4)
+        {
+            const u8 g = afterPx[i + 1];
+            if (g > maxGreen)
+                maxGreen = g;
+            if (g > 40u)
+                ++greenBleedPixels;
+        }
+        EXPECT_EQ(greenBleedPixels, 0u)
+            << "queued HUD text bled through fullscreen video overlay (maxG="
+            << static_cast<u32>(maxGreen) << ")";
+
+        const auto pixel = [&](u32 x, u32 y) -> std::tuple<u8, u8, u8>
+        {
+            const std::size_t idx = (static_cast<std::size_t>(y) * width + x) * 4u;
+            return { afterPx[idx + 0], afterPx[idx + 1], afterPx[idx + 2] };
+        };
+        const auto isMagenta = [](std::tuple<u8, u8, u8> t)
+        {
+            const auto [r, g, b] = t;
+            return r > 150 && g < 100 && b > 150;
+        };
+        const auto isBlack = [](std::tuple<u8, u8, u8> t)
+        {
+            const auto [r, g, b] = t;
+            return r < 40 && g < 40 && b < 40;
+        };
+
+        EXPECT_TRUE(isMagenta(pixel(width / 2, height / 2)))
+            << "centre pixel should show the magenta video frame";
+        EXPECT_TRUE(isBlack(pixel(width / 2, 8u)))
+            << "top letterbox bar should be black";
+        EXPECT_TRUE(isBlack(pixel(width / 2, height - 8u)))
+            << "bottom letterbox bar should be black";
     }
 } // namespace OloEngine::Tests

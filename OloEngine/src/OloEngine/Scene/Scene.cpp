@@ -10363,6 +10363,12 @@ namespace OloEngine
         // top of the scene and UI, letterboxed to the video's aspect with black bars.
         if (auto fullscreenPlayer = VideoSystem::GetFullscreenPlayer(); fullscreenPlayer && fullscreenPlayer->GetTexture().IsInitialized())
         {
+            // Flush pending UI geometry/text (and clear any active clip stack) into its own
+            // batch first so deterministic Quad -> ... -> Text painter's order in
+            // Renderer2D::Flush() cannot draw queued HUD text over the fullscreen video.
+            UIRenderer::EndScene();
+            UIRenderer::BeginScene(uiProjection);
+
             const f32 vw = static_cast<f32>(m_ViewportWidth);
             const f32 vh = static_cast<f32>(m_ViewportHeight);
             const f32 texW = static_cast<f32>(fullscreenPlayer->GetWidth());
