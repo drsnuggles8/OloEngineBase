@@ -2635,6 +2635,26 @@ class DispatchOneTest(unittest.TestCase):
                           {"holder": holder, "queue": []})
         self.assertEqual((d.stage, d.events), ("D", [f"gpu:{holder['since']}"]))
 
+    def test_the_last_check_before_a_gpu_launch_uses_the_kind_the_goal_was_written_for(self):
+        # Gemini on #2082's fix: with a bare `holds: gpu pc` the goal follows the held claim's kind, so the
+        # recheck must too; given None it would let a renewal as another kind through under the same grant.
+        import tempfile
+        from unittest import mock
+        holder = {"slug": "x", "kind": "correctness", "minutes": 600, "since": fleet.local_now().isoformat()}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                   "holds: gpu pc\n", encoding="utf-8")
+            ledger = {"stages": {"x": [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"}]},
+                      "gpu": {"holder": holder, "queue": []}}
+            kinds, launched = [], []
+            with (mock.patch.object(fleet, "gpu_grant_current", lambda *a: kinds.append(a[5]) or False),
+                  mock.patch.object(fleet, "launch_stage", lambda *a, **k: launched.append(a) or 0)):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger, [], {},
+                                          {"claude": "c"}, True, None, 0.0, [], {"prs": {}})
+        self.assertEqual(kinds, ["correctness"])
+        self.assertEqual((d.action, launched), ("wait", []))
+        self.assertIn("the GPU claim changed after this pass read the ledger", d.text)
+
     def test_b_after_a_codex_a_launches_on_neon_and_a_deferral_names_the_skips(self):
         # #2082: #2068 waited 3 h and #2078 ~1 h on "deferred: no other provider is over its quota line".
         import tempfile

@@ -3564,8 +3564,9 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if not apply:
         return decision, 0.0
     grant = gpu.get("gpu_grant")
-    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(base, fdir, slug, gpu.get("gpu_claim"), grant,
-                                                                             st.held_gpu_kind(state)):
+    # The kind the round's goal was written for: `holds:`'s, else the held claim's (a bare `holds: gpu pc`).
+    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(
+            base, fdir, slug, gpu.get("gpu_claim"), grant, st.held_gpu_kind(state) or gpu.get("gpu_kind")):
         # Not launched, so the event stays unhandled: the next pass decides on the ledger as it is then.
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
