@@ -114,6 +114,16 @@ namespace Kestrel.UI
             KestrelStyle.ToggleButton(button, label, true);
         }
 
+        /// <summary>Helper invoked by native tests to verify BadgeGlyph selects contrasting ink per tone.</summary>
+        public static void StyleBadgeGlyph(string entityName, int tone)
+        {
+            var lookup = new SceneLookup();
+            UITextComponent glyph = lookup.Find(entityName)?.GetComponent<UITextComponent>();
+            if (glyph == null)
+                throw new InvalidOperationException($"UITextComponent not found on '{entityName}'");
+            KestrelStyle.BadgeGlyph(glyph, (BadgeTone)tone);
+        }
+
         private static UITextComponent s_CapturedText;
 
         /// <summary>Helper invoked by native tests to assert UITextComponent.SetFont return value.</summary>
@@ -186,19 +196,6 @@ namespace Kestrel.UI
 
         private static float Luminance(Vector4 c) => 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
 
-        private static float SrgbChannelToLinear(float c)
-        {
-            float clamped = Math.Max(0.0f, Math.Min(1.0f, c));
-            return clamped <= 0.04045f
-                ? clamped / 12.92f
-                : (float)Math.Pow((clamped + 0.055f) / 1.055f, 2.4);
-        }
-
-        private static float RelativeLuminance(Vector4 c) =>
-            0.2126f * SrgbChannelToLinear(c.X) +
-            0.7152f * SrgbChannelToLinear(c.Y) +
-            0.0722f * SrgbChannelToLinear(c.Z);
-
         private static Vector4 CompositeOver(Vector4 fg, Vector4 bg)
         {
             float a = Math.Max(0.0f, Math.Min(1.0f, fg.W));
@@ -210,18 +207,9 @@ namespace Kestrel.UI
                 1.0f);
         }
 
-        private static float ContrastRatio(Vector4 a, Vector4 b)
-        {
-            float l1 = RelativeLuminance(a);
-            float l2 = RelativeLuminance(b);
-            float hi = Math.Max(l1, l2);
-            float lo = Math.Min(l1, l2);
-            return (hi + 0.05f) / (lo + 0.05f);
-        }
-
         private static void ExpectWcagContrast(Vector4 fg, Vector4 bg, float minRatio, string what)
         {
-            float ratio = ContrastRatio(fg, bg);
+            float ratio = KestrelStyle.ContrastRatio(fg, bg);
             Expect(ratio >= minRatio, $"{what} WCAG contrast {ratio:F2}:1 >= {minRatio:F1}:1");
         }
 
@@ -335,6 +323,16 @@ namespace Kestrel.UI
                 ExpectWcagContrast(preset.StateNeutralText, renderedSurface, wcagAA, $"{tag}.StateNeutralText on Surface");
                 ExpectWcagContrast(preset.StateNeutralText, CompositeOver(preset.StateNeutralSoft, renderedSurface), wcagAA, $"{tag}.StateNeutralText on StateNeutralSoft");
 
+                // Large-display badge glyphs over solid semantic tone fills require >= 3:1 WCAG contrast
+                // across every preset and tone (Glacier/Timber Caution and Glacier Good select dark ink).
+                const float wcagLargeGlyph = 3.0f;
+                foreach (BadgeTone tone in new[] { BadgeTone.Alert, BadgeTone.Caution, BadgeTone.Good, BadgeTone.Neutral })
+                {
+                    Vector4 toneFill = KestrelStyle.Tone(preset, tone);
+                    Vector4 glyphInk = KestrelStyle.ToneGlyph(preset, tone);
+                    ExpectWcagContrast(glyphInk, toneFill, wcagLargeGlyph, $"{tag}.ToneGlyph({tone}) on {tone} fill");
+                }
+
                 // Typography tokens
                 Expect(!string.IsNullOrWhiteSpace(preset.DisplayFont) && preset.DisplayFont.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase),
                        $"{tag}.DisplayFont is a bundled .ttf path");
@@ -391,6 +389,10 @@ namespace Kestrel.UI
                 ExpectEqual(v0, KestrelStyle.Version, "no-op swap keeps Version unchanged");
                 ExpectEqual(countBeforeNoOp, observed.Count, "no-op swap does not fire ThemeChanged");
 
+                ExpectEqual(KestrelThemePresets.GlacierInstrument.TextInverse, KestrelStyle.ToneGlyph(BadgeTone.Caution), "Glacier Caution badge selects dark glyph ink");
+                ExpectEqual(KestrelThemePresets.GlacierInstrument.TextInverse, KestrelStyle.ToneGlyph(BadgeTone.Good), "Glacier Good badge selects dark glyph ink");
+                ExpectEqual(KestrelThemePresets.GlacierInstrument.TextOnState, KestrelStyle.ToneGlyph(BadgeTone.Neutral), "Glacier Neutral badge selects light glyph ink");
+
                 // Swap to Alpine Enamel
                 KestrelStyle.SetTheme(KestrelThemeId.AlpineEnamel);
                 ExpectEqual(KestrelThemeId.AlpineEnamel, KestrelStyle.ActiveId, "active ID switches to Alpine Enamel");
@@ -405,6 +407,8 @@ namespace Kestrel.UI
                 ExpectEqual(KestrelThemePresets.AlpineEnamel.StateClosedSoft, KestrelStyle.ToneSoft(BadgeTone.Alert), "Soft tone tracks active preset");
                 ExpectEqual(KestrelThemePresets.AlpineEnamel.StateTestBorder, KestrelStyle.ToneBorder(BadgeTone.Caution), "Border tone tracks active preset");
                 ExpectEqual(KestrelThemePresets.AlpineEnamel.StateOpenText, KestrelStyle.ToneText(BadgeTone.Good), "Text tone tracks active preset");
+                ExpectEqual(KestrelThemePresets.AlpineEnamel.Text, KestrelStyle.ToneGlyph(BadgeTone.Caution), "Alpine Caution badge selects dark glyph ink");
+                ExpectEqual(KestrelThemePresets.AlpineEnamel.TextOnState, KestrelStyle.ToneGlyph(BadgeTone.Good), "Alpine Good badge selects light glyph ink");
 
                 // Swap to Timber & Brass
                 KestrelStyle.SetTheme(KestrelThemeId.TimberAndBrass);
@@ -414,6 +418,8 @@ namespace Kestrel.UI
                 ExpectEqual(KestrelThemePresets.TimberAndBrass.ActiveFill, KestrelStyle.ActiveFill, "ActiveFill matches Timber & Brass");
                 ExpectEqual(KestrelThemePresets.TimberAndBrass.ActiveText, KestrelStyle.ActiveText, "ActiveText matches Timber & Brass");
                 ExpectEqual(KestrelThemePresets.TimberAndBrass.DisplayFont, KestrelStyle.DisplayFont, "DisplayFont matches Timber & Brass");
+                ExpectEqual(KestrelThemePresets.TimberAndBrass.TextInverse, KestrelStyle.ToneGlyph(BadgeTone.Caution), "Timber Caution badge selects dark glyph ink");
+                ExpectEqual(KestrelThemePresets.TimberAndBrass.TextOnState, KestrelStyle.ToneGlyph(BadgeTone.Alert), "Timber Alert badge selects light glyph ink");
 
                 // Swap back to Glacier Instrument
                 KestrelStyle.SetTheme(KestrelThemeId.GlacierInstrument);

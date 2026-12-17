@@ -631,6 +631,7 @@ namespace Kestrel.UI
                 SetText(m_FeedText[i], isNotification ? HudFormat.NotificationLine(notification) : isRefusal ? refusal : line);
                 SetText(m_FeedGlyph[i], badge.Glyph);
                 KestrelStyle.Panel(m_FeedBadge[i], KestrelStyle.Tone(badge.Tone));
+                KestrelStyle.BadgeGlyphColor(m_FeedGlyph[i], badge.Tone);
             }
         }
 
@@ -665,6 +666,7 @@ namespace Kestrel.UI
             SetText(m_LiftSummary, content.Summary);
             SetText(m_LiftGlyph, content.Badge.Glyph);
             KestrelStyle.Panel(m_LiftBadge, KestrelStyle.Tone(content.Badge.Tone));
+            KestrelStyle.BadgeGlyphColor(m_LiftGlyph, content.Badge.Tone);
             SetText(m_LiftDetailsLabel, m_ShowDetail ? "Hide details" : "Show details");
             m_Visibility.SetShown(m_LiftDetail, m_ShowDetail);
             if (m_ShowDetail)

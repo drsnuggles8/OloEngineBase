@@ -76,6 +76,7 @@ namespace Kestrel::Tests
             GLFWwindow* Window = nullptr;
             Scope<GraphicsContext> Context;
             Ref<EditorAssetManager> Assets;
+            Ref<AssetManagerBase> PrevAssets;
             bool Started = false;
 
             void Start(bool vulkan)
@@ -106,6 +107,7 @@ namespace Kestrel::Tests
                 Started = true;
                 LowLevelTasks::FScheduler::Get().StartWorkers();
                 Renderer3D::ResetSceneState();
+                PrevAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
                 Assets = Ref<EditorAssetManager>::Create();
                 Assets->InitializeReadOnly();
                 Project::SetAssetManager(Assets);
@@ -117,7 +119,8 @@ namespace Kestrel::Tests
                 {
                     Assets->UnloadLoadedAssets();
                     Assets->Shutdown();
-                    Project::RestoreActive(Project::GetActive(), nullptr);
+                    Project::RestoreActive(Project::GetActive(), PrevAssets);
+                    PrevAssets.Reset();
                     Assets.Reset();
                 }
                 if (Started)
@@ -265,19 +268,11 @@ namespace Kestrel::Tests
             ThemeRenderDevice device;
             ASSERT_NO_FATAL_FAILURE(device.Start(vulkan));
 
+            ASSERT_NE(Project::GetActive(), nullptr) << "KestrelTestMain must have Kestrel.oloproj mounted";
             ASSERT_TRUE(std::filesystem::is_regular_file("Resources/Scripts/OloEngine-ScriptCore.dll"));
             const std::filesystem::path kestrelDll = "KestrelProject/Assets/Scripts/Binaries/Kestrel-Scripting.dll";
             ASSERT_TRUE(std::filesystem::is_regular_file(kestrelDll)) << "build OloProjectScripts first";
-
-            ScriptEngine::Init(false);
-            struct ShutdownScripts
-            {
-                ~ShutdownScripts()
-                {
-                    ScriptEngine::Shutdown();
-                }
-            } shutdownScripts;
-            ASSERT_TRUE(ScriptEngine::SetProjectAssembly(kestrelDll));
+            ASSERT_TRUE(StartScriptRuntimeOnce());
 
             auto scene = Scene::Create();
             ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));

@@ -122,13 +122,55 @@ namespace Kestrel.UI
         }
 
         // Tones back up a badge's glyph and label; they never carry the meaning alone (U-21).
-        public static Vector4 Tone(BadgeTone tone) => tone switch
+        public static Vector4 Tone(BadgeTone tone) => Tone(s_Active, tone);
+
+        internal static Vector4 Tone(KestrelTheme theme, BadgeTone tone) => tone switch
         {
-            BadgeTone.Good => s_Active.StateOpen,
-            BadgeTone.Caution => s_Active.StateTest,
-            BadgeTone.Alert => s_Active.StateClosed,
-            _ => s_Active.StateNeutral
+            BadgeTone.Good => theme.StateOpen,
+            BadgeTone.Caution => theme.StateTest,
+            BadgeTone.Alert => theme.StateClosed,
+            _ => theme.StateNeutral
         };
+
+        /// <summary>High-contrast glyph ink paired with a solid semantic state badge fill (Closed/Test/Open/Neutral).</summary>
+        public static Vector4 ToneGlyph(BadgeTone tone) => ToneGlyph(s_Active, tone);
+
+        internal static Vector4 ToneGlyph(KestrelTheme theme, BadgeTone tone) =>
+            ContrastInkOn(theme, Tone(theme, tone));
+
+        /// <summary>Selects the active theme's light or dark ink with higher WCAG 2.1 contrast on an opaque fill.</summary>
+        public static Vector4 ContrastInkOn(Vector4 background) => ContrastInkOn(s_Active, background);
+
+        internal static Vector4 ContrastInkOn(KestrelTheme theme, Vector4 background)
+        {
+            Vector4 lightInk = theme.TextOnState;
+            Vector4 darkInk = theme.IsLight ? theme.Text : theme.TextInverse;
+            return ContrastRatio(lightInk, background) >= ContrastRatio(darkInk, background)
+                ? lightInk
+                : darkInk;
+        }
+
+        internal static float ContrastRatio(Vector4 a, Vector4 b)
+        {
+            float l1 = RelativeLuminance(a);
+            float l2 = RelativeLuminance(b);
+            float hi = Math.Max(l1, l2);
+            float lo = Math.Min(l1, l2);
+            return (hi + 0.05f) / (lo + 0.05f);
+        }
+
+        private static float RelativeLuminance(Vector4 c) =>
+            0.2126f * SrgbChannelToLinear(c.X) +
+            0.7152f * SrgbChannelToLinear(c.Y) +
+            0.0722f * SrgbChannelToLinear(c.Z);
+
+        private static float SrgbChannelToLinear(float c)
+        {
+            float clamped = Math.Max(0.0f, Math.Min(1.0f, c));
+            return clamped <= 0.04045f
+                ? clamped / 12.92f
+                : (float)Math.Pow((clamped + 0.055f) / 1.055f, 2.4);
+        }
 
         public static Vector4 ToneSoft(BadgeTone tone) => tone switch
         {
@@ -248,12 +290,28 @@ namespace Kestrel.UI
         }
 
         /// <summary>Glyph drawn over a solid semantic state badge (Closed/Test/Open/Neutral).</summary>
-        public static void BadgeGlyph(UITextComponent text)
+        public static void BadgeGlyph(UITextComponent text, BadgeTone tone = BadgeTone.Neutral)
         {
             if (text == null)
                 return;
-            text.Color = TextOnState;
+            text.Color = ToneGlyph(tone);
             ApplyFont(text, DisplayFont);
+        }
+
+        /// <summary>Updates a badge glyph's ink for a semantic tone without re-applying its font.</summary>
+        public static void BadgeGlyphColor(UITextComponent text, BadgeTone tone)
+        {
+            if (text == null)
+                return;
+            text.Color = ToneGlyph(tone);
+        }
+
+        /// <summary>Updates a swatch glyph's ink for an arbitrary opaque background without re-applying its font.</summary>
+        public static void BadgeGlyphColor(UITextComponent text, Vector4 background)
+        {
+            if (text == null)
+                return;
+            text.Color = ContrastInkOn(background);
         }
 
         private static void ApplyFont(UITextComponent text, string fontPath)

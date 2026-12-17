@@ -1234,6 +1234,8 @@ namespace Kestrel::Tests
         ASSERT_NE(selectThemeOptionWithPath, nullptr);
         MonoMethod* styleDisabledSelectedRow = themeChecks.GetMethod("StyleDisabledSelectedRow", 2);
         ASSERT_NE(styleDisabledSelectedRow, nullptr);
+        MonoMethod* styleBadgeGlyph = themeChecks.GetMethod("StyleBadgeGlyph", 2);
+        ASSERT_NE(styleBadgeGlyph, nullptr);
         auto setTheme = [&](i32 id)
         {
             void* arg = &id;
@@ -1276,6 +1278,27 @@ namespace Kestrel::Tests
         const f32 glacierOptionX = themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x;
         const f32 glacierPanelH = themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y;
         EXPECT_NEAR(glacierOptionX, 14.0f, 1e-3f);
+
+        // BadgeGlyph selects per-tone ink so Caution (2) and Good (1) badges stay >= 3:1 over Glacier's bright fills.
+        Entity badgeGlyphProbe = MakeLabel("Badge Glyph Probe");
+        auto styleBadge = [&](i32 tone)
+        {
+            MonoString* nameArg = ScriptEngine::CreateString("Badge Glyph Probe");
+            i32 toneArg = tone;
+            void* args[2] = { nameArg, &toneArg };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, styleBadgeGlyph, args, &threw);
+            ASSERT_FALSE(threw);
+        };
+        styleBadge(2); // Caution
+        EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
+            << "Glacier Caution badge glyph must use dark ink";
+        styleBadge(1); // Good
+        EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
+            << "Glacier Good badge glyph must use dark ink";
+        styleBadge(0); // Neutral
+        EXPECT_GT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.85f)
+            << "Glacier Neutral badge glyph must use light ink";
 
         // Opening then closing ThemePanel must restore the Theme button's inactive fill and ink.
         const glm::vec4 closedBtnFill = themeButton.GetComponent<UIButtonComponent>().m_NormalColor;
@@ -1356,6 +1379,9 @@ namespace Kestrel::Tests
                 << "inactive toggle must keep its own Pressed fill in Timber & Brass";
         }
         EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.05f, 1e-3f);
+        styleBadge(2); // Caution in Timber & Brass
+        EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
+            << "Timber & Brass Caution badge glyph must use dark ink";
 
         // Unwritable preference target must surface a save-failure notice rather than claiming saved.
         {

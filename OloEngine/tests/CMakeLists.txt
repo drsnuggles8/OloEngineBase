@@ -285,6 +285,7 @@ add_executable(OloEngine-Tests
 		Rendering/EditorCameraPoseTest.cpp
 		Rendering/CameraRelativeTest.cpp
 		Rendering/Renderer2DCameraRelativeTest.cpp
+		Rendering/Renderer2DFlushOrderTest.cpp
 		Rendering/TerrainCameraRelativeLODTest.cpp
 		Rendering/TerrainGPUQuadtreeTest.cpp
 		Rendering/TerrainGPUPickerLayoutTest.cpp

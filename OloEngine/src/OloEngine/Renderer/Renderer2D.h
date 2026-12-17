@@ -120,6 +120,34 @@ namespace OloEngine
         static void ResetStats();
         static Statistics GetStats();
 
+        enum class FlushBatchKind : u8
+        {
+            Quad = 0,
+            Polygon,
+            Circle,
+            Line,
+            Text
+        };
+
+        struct FlushTestConfig
+        {
+            Ref<Shader> QuadShader;
+            Ref<Shader> PolygonShader;
+            Ref<Shader> CircleShader;
+            Ref<Shader> LineShader;
+            Ref<Shader> TextShader;
+            u32 QuadIndexCount = 0;
+            u32 PolygonVertexCount = 0;
+            u32 CircleIndexCount = 0;
+            u32 LineVertexCount = 0;
+            u32 TextIndexCount = 0;
+        };
+
+        // CPU-only contract test seam: installs synthetic batch counts and caller-controlled
+        // shader pointers, runs the real Renderer2D::Flush() collection/ordering/dispatch loop
+        // with an observer instead of GPU draw calls, and restores all Renderer2D state on return.
+        static void FlushForTesting(const FlushTestConfig& config, std::vector<FlushBatchKind>& outOrder);
+
       private:
         static void StartBatch();
         static void NextBatch();

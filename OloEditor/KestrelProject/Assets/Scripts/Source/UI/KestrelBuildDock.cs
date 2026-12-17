@@ -398,6 +398,7 @@ namespace Kestrel.UI
                     continue;
                 OverlayLegendEntry entry = description.Legend[i];
                 KestrelStyle.Panel(m_LegendSwatch[i], entry.Color);
+                KestrelStyle.BadgeGlyphColor(m_LegendGlyph[i], entry.Color);
                 SetText(m_LegendGlyph[i], entry.Glyph);
                 SetText(m_LegendLabel[i], $"{entry.Label}   ({entry.Pattern})");
             }
