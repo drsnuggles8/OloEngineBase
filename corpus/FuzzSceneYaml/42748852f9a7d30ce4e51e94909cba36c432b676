@@ -1,0 +1,39 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Foliag   WindDebugDisplacement:ent     Wintitie  FoliageCTilemapComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliCeaogmponent:
+      Enabled:ompo)nent:
+          L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nentty: 1237
+
+  - Entity: 1236
+    Terran  Wintities:
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    L     - Namty: 36
+    LocalizedTextComponent:
+  - Entity: 1236
+    Fponeolity: 123WWWWWW×WWWWWWWWWWWWWWWWWWWWWWWWWWWW
+    FoliageComponent:
+         
+    FoliageCTilemapComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+       PrefabComponent   L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+          L  - N- Enÿÿ: 1236
+    FoliaYgeComponenpo)nent:
+       PrefabComponent   L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+        Scene:

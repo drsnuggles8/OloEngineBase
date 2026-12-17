@@ -1,0 +1,8 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  -   ntity     Enablÿÿÿÿÿ      es:
+  - Entity: 1235
+    MeshCollider3DComponent:
+  - Entity: NULL1236
+    AbilityComponennComponent

@@ -1,0 +1,10 @@
+Scene: VinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MÿÿÿÿÿaterialCobled: true
+    Entities:
+  - Entity: 1235
+    PlayerRespawnComponent:
+      :
+        - Name:

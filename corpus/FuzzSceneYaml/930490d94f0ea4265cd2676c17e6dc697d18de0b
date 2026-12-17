@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1237
+    FoliageComponent:
+      Eõÿ:
+      Enabled: true
+      Layers:
+        - DensityLodMinFraction: 0
+mpone~t:
+    PÿÿÿÿÿÿScene: Win`ÿÿÿ
