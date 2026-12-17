@@ -115,10 +115,14 @@ A game can share one theme across its screens. For example, edit
 The next frame reads the new style for every reference. Unreferenced widgets keep their
 authored appearance. Panels use `Background`, text uses `Foreground` and `FontSize`,
 charts use `Accent`, and buttons, progress bars and scroll views combine these colours.
-Optional `Font` and `Icon` handles select a font and an image texture. Use normalized
+The optional `Font` applies to labels, input text and placeholders, dropdown selections
+and options. `Icon` selects an image texture. Use normalized
 RGBA values. Keep a text label with icons. The default atlas has limited glyph coverage.
 Include the theme and its referenced fonts and textures in the cook. Rebuild the pack
 after editing. The player also needs the loose project localization directory.
+
+Inside a scroll view, only the visible part of a UI Data widget accepts a press.
+Scrolling a control completely out of view clears its focus and cancels a slider drag.
 
 Hover or focus a widget to show its tooltip. A leading `@` looks up a string-table
 key. Otherwise the tooltip is a literal format pattern. For rows, `{key}` follows the

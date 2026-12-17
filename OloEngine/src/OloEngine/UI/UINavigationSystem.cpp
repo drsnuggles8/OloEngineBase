@@ -29,8 +29,8 @@ namespace OloEngine
             glm::vec2 Center{ 0.0f, 0.0f };
         };
 
-        // Interactable == the widget currently accepts input. Mirrors the
-        // per-type m_Interactable gate UIInputSystem uses.
+        // Match pointer input: fully clipped widgets cannot take or retain
+        // focus, even when their own m_Interactable flag is set.
         [[nodiscard]] bool IsNavigable(Scene& scene, Entity entity)
         {
             if (const auto* state = scene.GetUIData().Find(entity); state && state->Clipped && !state->Visible())

@@ -436,7 +436,8 @@ namespace OloEngine::Tests
         auto& checkbox = box.AddComponent<UICheckboxComponent>();
         auto& toggle = control(25).AddComponent<UIToggleComponent>();
         auto& button = control(50).AddComponent<UIButtonComponent>();
-        auto& slider = control(75).AddComponent<UISliderComponent>();
+        auto track = control(75);
+        auto& slider = track.AddComponent<UISliderComponent>();
         auto behind = m_Scene->CreateEntity("Unbound field");
         behind.AddComponent<UIResolvedRectComponent>().m_Size = { 100, 150 };
         auto& field = behind.AddComponent<UIInputFieldComponent>();
@@ -459,6 +460,15 @@ namespace OloEngine::Tests
         }
         EXPECT_TRUE(checkbox.m_IsChecked);
         EXPECT_TRUE(toggle.m_IsOn);
+        UIInputSystem::ProcessInput(*m_Scene, { 80, 95 }, true, true);
+        ASSERT_TRUE(slider.m_IsDragging);
+        const f32 value = slider.m_Value;
+        track.GetComponent<UIResolvedRectComponent>().m_Position.y = 110;
+        m_Scene->GetUIData().Update(*m_Scene);
+        UIInputSystem::ProcessInput(*m_Scene, { 90, 115 }, true, false);
+        EXPECT_FALSE(slider.m_IsDragging);
+        EXPECT_FLOAT_EQ(slider.m_Value, value);
+
         m_Scene->GetUINavigation().SetFocus(box.GetUUID());
         box.GetComponent<UIResolvedRectComponent>().m_Position.y = 110;
         m_Scene->GetUIData().Update(*m_Scene);
