@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UIRenderer.h"
+#include "UITextLayout.h"
 
 // Raw GL below is part of the issue #691 step-2 sweep backlog; the
 // include is direct rather than transitive through RendererAPI.h, which is
@@ -37,15 +38,6 @@ namespace OloEngine
     static std::stack<ClipRect> s_ClipStack;
     static f32 s_ViewportHeight = 0.0f;
     static glm::mat4 s_CurrentProjection{ 1.0f };
-
-    // Em size the input-field and dropdown text paths normalise by: their font
-    // size is a pixel height while Renderer2D::DrawString takes a transform
-    // scale. Named once because it appeared at three call sites — and the
-    // text-scale coverage test only proves each site wraps m_FontSize in
-    // ResolveFontSize, so it could not catch one site drifting to a different
-    // divisor. DrawUIText does NOT use this: it derives its own normalisation
-    // from the font metrics (fsScale).
-    static constexpr f32 kTextTransformEmSize = 48.0f;
 
     void UIRenderer::BeginScene(const glm::mat4& projection)
     {
@@ -248,17 +240,30 @@ namespace OloEngine
     // measured byte-by-byte and lacked fallback, so any non-ASCII line drifted
     // out of alignment.
 
-    void UIRenderer::DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID, f32 canvasScale)
+    struct TextRun
+    {
+        const std::string& Value;
+        const Ref<Font>& FontAsset;
+        glm::vec4 Color;
+        f32 PixelHeight;
+        UITextAlignment Alignment = UITextAlignment::MiddleLeft;
+        f32 Kerning = 0;
+        f32 LineSpacing = 0;
+        // Editable text scrolls to the insertion point instead of truncating.
+        const UIInputFieldComponent* Input = nullptr;
+    };
+
+    static void DrawTextBlock(const glm::vec2& position, const glm::vec2& size, const TextRun& text, int entityID, f32 canvasScale, bool fitCell)
     {
         OLO_PROFILE_FUNCTION();
 
-        if (text.m_Text.empty())
+        if (text.Value.empty())
         {
             return;
         }
 
         // Use default font as fallback when the component's font failed to load
-        Ref<Font> fontAsset = text.m_FontAsset;
+        Ref<Font> fontAsset = text.FontAsset;
         if (!fontAsset)
         {
             fontAsset = Font::GetDefault();
@@ -293,7 +298,7 @@ namespace OloEngine
         // range is 1.0 local unit. Multiplying by fontSize gives fontSize pixels in the
         // screen-space ortho projection (1 unit = 1 pixel).
         //
-        // The global accessibility text scale (issue #458) is applied HERE, at draw
+        // The global accessibility text scale (issue #458) is applied at draw
         // time, and never written back to the component: the authored m_FontSize
         // stays author-intent, so changing the scale is lossless and scene data
         // never records a player's preference.
@@ -304,20 +309,62 @@ namespace OloEngine
         // truncating a caption is strictly worse for the reader this feature
         // exists for than letting it spill. Authors who need a hard bound should
         // size the rect for the maximum scale (kMaxUITextScale).
-        const f32 scale = Accessibility::ResolveFontSize(text.m_FontSize) * canvasScale;
+        const f32 scale = text.PixelHeight;
 
         // Line height in local space (pre-transform) and screen space.
         // m_LineSpacing is added in pixels (post-scale) so small values like 2.0
         // translate directly to 2 extra pixels between lines.
         const f32 lineHeightLocal = static_cast<f32>(fsScale * metrics.LineHeight);
-        const f32 lineSpacingScreen = text.m_LineSpacing * canvasScale;
-        const f32 lineHeightScreen = lineHeightLocal * scale + lineSpacingScreen;
+        const f32 lineSpacingScreen = text.LineSpacing * canvasScale;
+        const f32 glyphLineHeight = lineHeightLocal * scale;
+        const f32 lineHeightScreen = glyphLineHeight + lineSpacingScreen;
+        const f32 ascenderScreen = static_cast<f32>(metrics.AscenderY * fsScale) * scale;
+        Renderer2D::TextParams params;
+        params.Color = text.Color;
+        params.Kerning = text.Kerning;
+        params.LineSpacing = text.LineSpacing;
+        const auto measure = [&](std::string_view value)
+        {
+            return fontAsset->MeasureLine(value, static_cast<f32>(fsScale), text.Kerning) * scale;
+        };
+
+        // Most control labels fit on one line. Keep the original string and
+        // avoid building the multiline layout arrays for every visible row.
+        if (text.Alignment == UITextAlignment::MiddleLeft && text.Value.find_first_of("\r\n") == std::string::npos)
+        {
+            const f32 baseline = position.y + (size.y - glyphLineHeight) * 0.5f + ascenderScreen;
+            const f32 overflow = fitCell ? measure(text.Value) - size.x : 0.0f;
+            if (overflow <= 0.0f)
+            {
+                Renderer2D::DrawString(text.Value, fontAsset, UITextLayout::GlyphTransform({ position.x, baseline }, scale), params, entityID);
+                return;
+            }
+            if (text.Input)
+            {
+                // A prefix and ellipsis would hide every subsequent keystroke.
+                // Shift the intact UTF-8 run and clip only the overflowing field.
+                if (size.x >= 1.0f && size.y >= 1.0f)
+                {
+                    f32 shift = overflow;
+                    if (text.Input->m_IsFocused)
+                    {
+                        const auto cursor = static_cast<sizet>(glm::max(text.Input->m_CursorPosition, 0));
+                        const auto beforeCursor = std::string_view(text.Value).substr(0, cursor);
+                        shift = glm::clamp(measure(beforeCursor) - size.x, 0.0f, overflow);
+                    }
+                    UIRenderer::PushClipRect(position, size);
+                    Renderer2D::DrawString(text.Value, fontAsset, UITextLayout::GlyphTransform({ position.x - shift, baseline }, scale), params, entityID);
+                    UIRenderer::PopClipRect();
+                }
+                return;
+            }
+        }
 
         // Split text into lines and measure each line's width
         TArray<FString> lines;
         TArray<f32> lineWidths;
         {
-            std::string_view sv(text.m_Text);
+            std::string_view sv(text.Value);
             sizet start = 0;
             while (start <= sv.size())
             {
@@ -332,8 +379,35 @@ namespace OloEngine
                 {
                     line = line.substr(0, line.size() - 1);
                 }
+                if (fitCell && (end < sv.size() || measure(line) > size.x))
+                {
+                    // Binary search UTF-8 prefixes. Use dots available in the
+                    // built-in Latin-1 atlas, including for localized labels.
+                    if (measure("...") > size.x)
+                        return;
+                    sizet lo = 0, hi = line.size();
+                    std::string best = "...";
+                    while (lo < hi)
+                    {
+                        const sizet mid = lo + (hi - lo + 1) / 2;
+                        sizet cut = mid;
+                        while (cut && cut < line.size() && (static_cast<u8>(line[cut]) & 0xC0u) == 0x80u)
+                            --cut;
+                        auto candidate = std::string(line.substr(0, cut)) + "...";
+                        if (measure(candidate) <= size.x)
+                        {
+                            best = std::move(candidate);
+                            lo = mid;
+                        }
+                        else
+                            hi = mid - 1;
+                    }
+                    lines.Emplace(best);
+                    lineWidths.Add(measure(best));
+                    break;
+                }
                 lines.Emplace(line);
-                lineWidths.Add(fontAsset->MeasureLine(line, static_cast<f32>(fsScale), text.m_Kerning) * scale);
+                lineWidths.Add(measure(line));
                 start = end + 1;
             }
         }
@@ -344,7 +418,7 @@ namespace OloEngine
         // Compute vertical start of text block
         f32 blockY = position.y;
         using enum UITextAlignment;
-        switch (text.m_Alignment)
+        switch (text.Alignment)
         {
             case MiddleLeft:
             case MiddleCenter:
@@ -360,20 +434,8 @@ namespace OloEngine
                 break; // Top: starts at position.y
         }
 
-        const bool isCenter = text.m_Alignment == TopCenter || text.m_Alignment == MiddleCenter || text.m_Alignment == BottomCenter;
-        const bool isRight = text.m_Alignment == TopRight || text.m_Alignment == MiddleRight || text.m_Alignment == BottomRight;
-
-        Renderer2D::TextParams params;
-        params.Color = text.m_Color;
-        params.Kerning = text.m_Kerning;
-        params.LineSpacing = text.m_LineSpacing;
-
-        // DrawString emits quads in Y-up local space (ascender is positive Y).
-        // The UI ortho projection is Y-down (0 at top, height at bottom).
-        // Negate Y scale so the font's Y-up becomes Y-down in screen space.
-        // Offset lineY by the ascender so the top of the glyph aligns with the
-        // intended top of each line.
-        const f32 ascenderScreen = static_cast<f32>(metrics.AscenderY * fsScale) * scale;
+        const bool isCenter = text.Alignment == TopCenter || text.Alignment == MiddleCenter || text.Alignment == BottomCenter;
+        const bool isRight = text.Alignment == TopRight || text.Alignment == MiddleRight || text.Alignment == BottomRight;
 
         for (sizet i = 0; i < lines.Num(); ++i)
         {
@@ -398,10 +460,14 @@ namespace OloEngine
 
             const f32 lineY = blockY + static_cast<f32>(i) * lineHeightScreen + ascenderScreen;
 
-            glm::mat4 transform = glm::translate(glm::mat4(1.0f), { lineX, lineY, 0.0f }) * glm::scale(glm::mat4(1.0f), { scale, -scale, 1.0f });
-
-            Renderer2D::DrawString(lines[i].ToStdString(), fontAsset, transform, params, entityID);
+            Renderer2D::DrawString(lines[i].ToStdString(), fontAsset, UITextLayout::GlyphTransform({ lineX, lineY }, scale), params, entityID);
         }
+    }
+
+    void UIRenderer::DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID, f32 canvasScale, bool fitCell)
+    {
+        const f32 scale = Accessibility::ResolveFontSize(text.m_FontSize) * canvasScale;
+        DrawTextBlock(position, size, { text.m_Text, text.m_FontAsset, text.m_Color, scale, text.m_Alignment, text.m_Kerning, text.m_LineSpacing }, entityID, canvasScale, fitCell);
     }
 
     void UIRenderer::DrawButton(const glm::vec2& position, const glm::vec2& size, const UIButtonComponent& button, int entityID)
@@ -537,28 +603,14 @@ namespace OloEngine
 
         // Text or placeholder. Global accessibility text scale applied at draw
         // time (issue #458) — see DrawUIText for why it is not written back.
-        const f32 scale = Accessibility::ResolveFontSize(inputField.m_FontSize) * canvasScale / kTextTransformEmSize;
+        const f32 scale = Accessibility::ResolveFontSize(inputField.m_FontSize) * canvasScale;
         const f32 padding = 4.0f * canvasScale;
-        glm::vec2 textPos = { position.x + padding, position.y + size.y * 0.5f };
-        glm::mat4 transform = glm::translate(glm::mat4(1.0f), { textPos.x, textPos.y, 0.0f }) * glm::scale(glm::mat4(1.0f), { scale, scale, 1.0f });
-
-        Renderer2D::TextParams params;
-        if (inputField.m_Text.empty())
-        {
-            params.Color = inputField.m_PlaceholderColor;
-            if (inputField.m_FontAsset)
-            {
-                Renderer2D::DrawString(inputField.m_Placeholder, inputField.m_FontAsset, transform, params, entityID);
-            }
-        }
-        else
-        {
-            params.Color = inputField.m_TextColor;
-            if (inputField.m_FontAsset)
-            {
-                Renderer2D::DrawString(inputField.m_Text, inputField.m_FontAsset, transform, params, entityID);
-            }
-        }
+        const bool empty = inputField.m_Text.empty();
+        const auto& value = empty ? inputField.m_Placeholder : inputField.m_Text;
+        const auto color = empty ? inputField.m_PlaceholderColor : inputField.m_TextColor;
+        DrawTextBlock({ position.x + padding, position.y }, { size.x - 2 * padding, size.y },
+                      { .Value = value, .FontAsset = inputField.m_FontAsset, .Color = color, .PixelHeight = scale, .Input = empty ? nullptr : &inputField },
+                      entityID, canvasScale, true);
     }
 
     void UIRenderer::DrawScrollView(const glm::vec2& position, const glm::vec2& size, const UIScrollViewComponent& scrollView, int entityID, f32 canvasScale)
@@ -604,38 +656,36 @@ namespace OloEngine
         }
     }
 
-    void UIRenderer::DrawDropdown(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID, f32 canvasScale)
+    void UIRenderer::DrawDropdownBody(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID, f32 canvasScale)
     {
         // Main dropdown background
         DrawRect(position, size, dropdown.m_BackgroundColor, entityID);
 
-        // Selected text
+        // Reserve the arrow and its padding when fitting the selected label.
+        const f32 arrowSize = size.y * 0.4f;
+        const f32 padding = 4.0f * canvasScale;
         if (dropdown.m_SelectedIndex >= 0 && dropdown.m_SelectedIndex < static_cast<i32>(dropdown.m_Options.Num()))
         {
-            // Global accessibility text scale (issue #458).
-            const f32 scale = Accessibility::ResolveFontSize(dropdown.m_FontSize) * canvasScale / kTextTransformEmSize;
-            const f32 padding = 4.0f * canvasScale;
-            glm::mat4 transform = glm::translate(glm::mat4(1.0f), { position.x + padding, position.y + size.y * 0.5f, 0.0f }) * glm::scale(glm::mat4(1.0f), { scale, scale, 1.0f });
-            Renderer2D::TextParams params;
-            params.Color = dropdown.m_TextColor;
-            if (dropdown.m_FontAsset)
-            {
-                Renderer2D::DrawString(dropdown.m_Options[static_cast<sizet>(dropdown.m_SelectedIndex)].m_Label.ToStdString(), dropdown.m_FontAsset, transform, params, entityID);
-            }
+            const f32 scale = Accessibility::ResolveFontSize(dropdown.m_FontSize) * canvasScale;
+            const auto& label = dropdown.m_Options[static_cast<sizet>(dropdown.m_SelectedIndex)].m_Label;
+            DrawTextBlock({ position.x + padding, position.y }, { size.x - arrowSize - 3 * padding, size.y },
+                          { label.ToStdString(), dropdown.m_FontAsset, dropdown.m_TextColor, scale }, entityID, canvasScale, true);
         }
 
         // Arrow indicator
-        const f32 arrowSize = size.y * 0.4f;
-        const glm::vec2 arrowPos = { position.x + size.x - arrowSize - 4.0f * canvasScale, position.y + (size.y - arrowSize) * 0.5f };
+        const glm::vec2 arrowPos = { position.x + size.x - arrowSize - padding, position.y + (size.y - arrowSize) * 0.5f };
         DrawRect(arrowPos, { arrowSize, arrowSize }, dropdown.m_TextColor, entityID);
+    }
 
-        // Popup list when open
+    void UIRenderer::DrawDropdownPopup(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID, f32 canvasScale)
+    {
         if (dropdown.m_IsOpen && !dropdown.m_Options.IsEmpty())
         {
             // Hoisted: dropdown.m_FontSize does not change across options, so
             // resolving the scale per option was redundant work in the loop.
-            const f32 optionScale = Accessibility::ResolveFontSize(dropdown.m_FontSize) * canvasScale / kTextTransformEmSize;
-            const f32 itemHeight = dropdown.m_ItemHeight * canvasScale;
+            const f32 optionScale = Accessibility::ResolveFontSize(dropdown.m_FontSize) * canvasScale;
+            const f32 padding = 4.0f * canvasScale;
+            const f32 itemHeight = glm::max(dropdown.m_ItemHeight * canvasScale, 1.0f);
             const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * itemHeight;
             const glm::vec2 listPos = { position.x, position.y + size.y };
 
@@ -650,14 +700,8 @@ namespace OloEngine
                     DrawRect({ listPos.x, itemY }, { size.x, itemHeight }, dropdown.m_HighlightColor, entityID);
                 }
 
-                const f32 padding = 4.0f * canvasScale;
-                glm::mat4 transform = glm::translate(glm::mat4(1.0f), { listPos.x + padding, itemY + itemHeight * 0.5f, 0.0f }) * glm::scale(glm::mat4(1.0f), { optionScale, optionScale, 1.0f });
-                Renderer2D::TextParams params;
-                params.Color = dropdown.m_TextColor;
-                if (dropdown.m_FontAsset)
-                {
-                    Renderer2D::DrawString(dropdown.m_Options[i].m_Label.ToStdString(), dropdown.m_FontAsset, transform, params, entityID);
-                }
+                DrawTextBlock({ listPos.x + padding, itemY }, { size.x - 2 * padding, itemHeight },
+                              { dropdown.m_Options[i].m_Label.ToStdString(), dropdown.m_FontAsset, dropdown.m_TextColor, optionScale }, entityID, canvasScale, true);
             }
         }
     }

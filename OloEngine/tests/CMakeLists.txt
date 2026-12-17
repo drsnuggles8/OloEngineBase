@@ -1163,6 +1163,9 @@ add_executable(OloEngine-Tests
 		SyntheticInputTest.cpp
 		InputRebindControllerTest.cpp
 		UI/RuntimeInputRebindMenuTest.cpp
+		UI/UIChartTest.cpp
+		UI/UIRowWindowTest.cpp
+		UI/UIDataTest.cpp
 		UI/UICanvasScaleTest.cpp
 		GamepadTest.cpp
 		Networking/NetworkMessageTest.cpp
@@ -2054,6 +2057,7 @@ add_executable(OloEngine-Tests
 		Accessibility/AccessibilitySettingsTest.cpp
 		Rendering/ColorBlindMathTest.cpp
 		Rendering/PropertyTests/ColorBlindVisualEvidenceTest.cpp
+		Rendering/PropertyTests/UIDataVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UITextScaleVisualEvidenceTest.cpp
 		Functional/Accessibility/SubtitlesFollowDialogueStateTest.cpp
 

@@ -18,6 +18,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/UI/UIInputSystem.h"
 #include "OloEngine/UI/UILayoutSystem.h"
+#include "OloEngine/UI/UITextLayout.h"
 
 #include <glm/glm.hpp>
 
@@ -71,6 +72,21 @@ namespace
         }
     };
 } // namespace
+
+TEST(UITextLayoutTest, NormalizedGlyphSpanMapsToUprightCanvasPixels)
+{
+    for (const f32 canvasScale : { 1.0f, 1.5f, 2.0f })
+    {
+        const f32 height = 24.0f * canvasScale;
+        const auto transform = UITextLayout::GlyphTransform({ 50, 80 }, height);
+        const auto top = transform * glm::vec4(0, 0.75f, 0, 1);
+        const auto bottom = transform * glm::vec4(0.5f, -0.25f, 0, 1);
+        EXPECT_FLOAT_EQ(top.x, 50.0f);
+        EXPECT_FLOAT_EQ(top.y, 80.0f - 0.75f * height);
+        EXPECT_FLOAT_EQ(bottom.y - top.y, height);
+        EXPECT_FLOAT_EQ(bottom.x - top.x, height * 0.5f);
+    }
+}
 
 TEST_F(UICanvasScaleTest, ContentScalesWithTheViewportAt1080pAnd1440p)
 {

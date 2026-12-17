@@ -154,6 +154,10 @@ namespace OloEngine
         void InvokeOnCreate();
         void InvokeOnUpdate(f32 ts);
 
+        // One binding per entity. Cache the class lookup (including misses)
+        // only for this instance's lifetime in its assembly domain.
+        [[nodiscard]] MonoClassField* GetAutoPropertyField(const std::string& name);
+
         [[nodiscard("Store this!")]] Ref<ScriptClass> GetScriptClass() const
         {
             return m_ScriptClass;
@@ -191,6 +195,8 @@ namespace OloEngine
 
       private:
         Ref<ScriptClass> m_ScriptClass;
+        std::string m_PropertyName;
+        MonoClassField* m_PropertyField = nullptr;
 
         MonoObject* m_Instance = nullptr;
         // Pinned GC handle on m_Instance. SGen is a moving collector and never scans

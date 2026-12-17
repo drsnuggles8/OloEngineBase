@@ -1,0 +1,353 @@
+Scene: Management.olo
+Version: 2
+GameModule: UIData
+Entities:
+  - Entity: 192900
+    TagComponent:
+      Tag: Camera
+    TransformComponent:
+      Translation: [0, 0, 10]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 0.7853982
+        PerspectiveNear: 0.01
+        PerspectiveFar: 1000
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 192901
+    TagComponent:
+      Tag: Dashboard
+    UICanvasComponent:
+      ScaleMode: 1
+      ReferenceResolution: [1280, 720]
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      SizeDelta: [0, 0]
+    RelationshipComponent:
+      ParentHandle: 0
+      Children: [192902, 192903, 192904, 192905, 192906, 192907, 192908, 192909, 192910, 192911, 192912, 192913, 192914, 192915, 192916]
+  - Entity: 192902
+    TagComponent:
+      Tag: Clock 1
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [24, 22]
+      SizeDelta: [400, 52]
+    UIPanelComponent: {}
+    UITextComponent:
+      Text: Network
+    ScriptComponent:
+      ClassName: UIData.Counter
+    UIDataComponent:
+      Theme: 192947
+      Style: Heading
+      Property: Caption
+      Tooltip: "Elapsed simulation time"
+  - Entity: 192903
+    TagComponent:
+      Tag: Routes 1
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [24, 82]
+      SizeDelta: [400, 340]
+    UIScrollViewComponent:
+      ScrollSpeed: 30
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: Traffic
+      KeyColumn: Route
+      Columns: "Route,Waiting,Change"
+      SortColumn: 0
+      Descending: true
+      RowHeight: 26
+      Tooltip: "@transit.route"
+  - Entity: 192904
+    TagComponent:
+      Tag: Flow 1
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [24, 430]
+      SizeDelta: [400, 136]
+    UIPanelComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: History
+      Columns: Flow
+      ChartType: 1
+      Tooltip: "Net flow over the last 36 seconds"
+  - Entity: 192905
+    TagComponent:
+      Tag: Bar history 1
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [24, 574]
+      SizeDelta: [260, 120]
+    UIPanelComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Heading
+      Source: History
+      Columns: Flow
+      ChartType: 2
+      Tooltip: "Net flow   /   bars"
+  - Entity: 192906
+    TagComponent:
+      Tag: List 1
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [292, 574]
+      SizeDelta: [132, 120]
+    UIScrollViewComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: Traffic
+      KeyColumn: Route
+      Columns: Route
+      Tooltip: "Route {key}"
+  - Entity: 192907
+    TagComponent:
+      Tag: Clock 2
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [440, 22]
+      SizeDelta: [400, 52]
+    UIPanelComponent: {}
+    UITextComponent:
+      Text: Network
+    ScriptComponent:
+      ClassName: UIData.Counter
+    UIDataComponent:
+      Theme: 192947
+      Style: Heading
+      Property: Caption
+      Tooltip: "Elapsed simulation time"
+  - Entity: 192908
+    TagComponent:
+      Tag: Routes 2
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [440, 82]
+      SizeDelta: [400, 340]
+    UIScrollViewComponent:
+      ScrollSpeed: 30
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: Traffic
+      KeyColumn: Route
+      Columns: "Route,Waiting,Change"
+      SortColumn: 1
+      Descending: true
+      RowHeight: 26
+      Tooltip: "@transit.route"
+  - Entity: 192909
+    TagComponent:
+      Tag: Flow 2
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [440, 430]
+      SizeDelta: [400, 136]
+    UIPanelComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: History
+      Columns: Flow
+      ChartType: 1
+      Tooltip: "Net flow over the last 36 seconds"
+  - Entity: 192910
+    TagComponent:
+      Tag: Bar history 2
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [440, 574]
+      SizeDelta: [260, 120]
+    UIPanelComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Heading
+      Source: History
+      Columns: Flow
+      ChartType: 2
+      Tooltip: "Net flow   /   bars"
+  - Entity: 192911
+    TagComponent:
+      Tag: List 2
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [708, 574]
+      SizeDelta: [132, 120]
+    UIScrollViewComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: Traffic
+      KeyColumn: Route
+      Columns: Route
+      Tooltip: "Route {key}"
+  - Entity: 192912
+    TagComponent:
+      Tag: Clock 3
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [856, 22]
+      SizeDelta: [400, 52]
+    UIPanelComponent: {}
+    UITextComponent:
+      Text: Network
+    ScriptComponent:
+      ClassName: UIData.Counter
+    UIDataComponent:
+      Theme: 192947
+      Style: Heading
+      Property: Caption
+      Tooltip: "Elapsed simulation time"
+  - Entity: 192913
+    TagComponent:
+      Tag: Routes 3
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [856, 82]
+      SizeDelta: [400, 340]
+    UIScrollViewComponent:
+      ScrollSpeed: 30
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: Traffic
+      KeyColumn: Route
+      Columns: "Route,Waiting,Change"
+      SortColumn: 2
+      Descending: true
+      RowHeight: 26
+      Tooltip: "@transit.route"
+  - Entity: 192914
+    TagComponent:
+      Tag: Flow 3
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [856, 430]
+      SizeDelta: [400, 136]
+    UIPanelComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: History
+      Columns: Flow
+      ChartType: 1
+      Tooltip: "Net flow over the last 36 seconds"
+  - Entity: 192915
+    TagComponent:
+      Tag: Bar history 3
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [856, 574]
+      SizeDelta: [260, 120]
+    UIPanelComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Heading
+      Source: History
+      Columns: Flow
+      ChartType: 2
+      Tooltip: "Net flow   /   bars"
+  - Entity: 192916
+    TagComponent:
+      Tag: List 3
+    RelationshipComponent:
+      ParentHandle: 192901
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      Pivot: [0, 0]
+      AnchoredPosition: [1124, 574]
+      SizeDelta: [132, 120]
+    UIScrollViewComponent: {}
+    UIDataComponent:
+      Theme: 192947
+      Style: Route
+      Source: Traffic
+      KeyColumn: Route
+      Columns: Route
+      Tooltip: "Route {key}"

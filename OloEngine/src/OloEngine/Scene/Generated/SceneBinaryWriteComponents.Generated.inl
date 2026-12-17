@@ -1115,6 +1115,24 @@ if (entity.HasComponent<UICheckboxComponent>())
     SceneBinIO::Write(out, comp.m_Interactable);
 }
 
+if (entity.HasComponent<UIDataComponent>())
+{
+    SceneBinIO::WriteU32(out, 1695328318u); // UIDataComponent
+    auto const& comp = entity.GetComponent<UIDataComponent>();
+    SceneBinIO::Write(out, comp.m_Source);
+    SceneBinIO::Write(out, comp.m_Columns);
+    SceneBinIO::Write(out, comp.m_KeyColumn);
+    SceneBinIO::Write(out, comp.m_Property);
+    SceneBinIO::Write(out, comp.m_FormatKey);
+    SceneBinIO::Write(out, comp.m_Tooltip);
+    SceneBinIO::Write(out, comp.m_Style);
+    SceneBinIO::Write(out, comp.m_Theme);
+    SceneBinIO::Write(out, comp.m_RowHeight);
+    SceneBinIO::Write(out, comp.m_SortColumn);
+    SceneBinIO::Write(out, comp.m_Descending);
+    SceneBinIO::Write(out, comp.m_ChartType);
+}
+
 if (entity.HasComponent<UIDropdownComponent>())
 {
     SceneBinIO::WriteU32(out, 1516665977u); // UIDropdownComponent

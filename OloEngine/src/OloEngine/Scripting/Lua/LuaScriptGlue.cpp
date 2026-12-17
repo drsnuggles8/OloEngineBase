@@ -121,6 +121,7 @@ namespace OloEngine
             REGISTER_COMPONENT(UICheckboxComponent),
             REGISTER_COMPONENT(UIProgressBarComponent),
             REGISTER_COMPONENT(UIInputFieldComponent),
+            REGISTER_COMPONENT(UIDataComponent),
             REGISTER_COMPONENT(UIScrollViewComponent),
             REGISTER_COMPONENT(UIDropdownComponent),
             REGISTER_COMPONENT(UIGridLayoutComponent),

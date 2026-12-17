@@ -1,0 +1,6 @@
+Project:
+  Name: UIData
+  GameModule: UIData
+  StartScene: "Scenes/Management.olo"
+  AssetDirectory: "Assets"
+  ScriptModulePath: "Scripts/Binaries/UIData-Scripting.dll"

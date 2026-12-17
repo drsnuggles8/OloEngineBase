@@ -69,7 +69,7 @@ namespace OloEngine
         const std::filesystem::path& destination);
 
     /**
-     * @brief Stage path-based textures and notices for project content definitions.
+     * @brief Stage project localization tables, path-based textures and notices for project content definitions.
      *
      * Runtime scene deserialization still resolves UIImage/Sprite texture paths
      * through Texture2D::Create, so those files must remain available beside the

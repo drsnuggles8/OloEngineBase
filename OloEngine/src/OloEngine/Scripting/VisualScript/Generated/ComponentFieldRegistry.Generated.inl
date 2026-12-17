@@ -1300,6 +1300,20 @@ registry.push_back(OLO_VSF_FIELD(UICheckboxComponent, "CheckedColor", m_CheckedC
 registry.push_back(OLO_VSF_FIELD(UICheckboxComponent, "CheckmarkColor", m_CheckmarkColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UICheckboxComponent, "Interactable", m_Interactable, Bool));
 
+// UIDataComponent
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "Source", m_Source, String));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "Columns", m_Columns, String));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "KeyColumn", m_KeyColumn, String));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "Property", m_Property, String));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "FormatKey", m_FormatKey, String));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "Tooltip", m_Tooltip, String));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "Style", m_Style, String));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "Theme", m_Theme, Asset));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIDataComponent, "RowHeight", m_RowHeight, Int, OLO_VSF_BOUND(8), OLO_VSF_BOUND(512)));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "SortColumn", m_SortColumn, Int));
+registry.push_back(OLO_VSF_FIELD(UIDataComponent, "Descending", m_Descending, Bool));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIDataComponent, "ChartType", m_ChartType, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(2)));
+
 // UIDropdownComponent
 registry.push_back(OLO_VSF_FIELD(UIDropdownComponent, "SelectedIndex", m_SelectedIndex, Int));
 registry.push_back(OLO_VSF_FIELD(UIDropdownComponent, "BackgroundColor", m_BackgroundColor, Vec4));
@@ -1351,6 +1365,10 @@ registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "Pivot", m_Pivot, Vec
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "Rotation", m_Rotation, Float));
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "Scale", m_Scale, Vec2));
 
+}
+
+static void BuildRegistryChunk19(std::vector<ComponentFieldEntry>& registry)
+{
 // UIScrollViewComponent
 registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ScrollPosition", m_ScrollPosition, Vec2));
 registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ContentSize", m_ContentSize, Vec2));
@@ -1361,10 +1379,6 @@ registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ShowVerticalScrollbar",
 registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ScrollbarColor", m_ScrollbarColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ScrollbarTrackColor", m_ScrollbarTrackColor, Vec4));
 
-}
-
-static void BuildRegistryChunk19(std::vector<ComponentFieldEntry>& registry)
-{
 // UISliderComponent
 registry.push_back(OLO_VSF_FIELD(UISliderComponent, "Value", m_Value, Float));
 registry.push_back(OLO_VSF_FIELD(UISliderComponent, "MinValue", m_MinValue, Float));
@@ -1418,6 +1432,10 @@ registry.push_back(OLO_VSF_FIELD_RANGE(VehicleComponent, "ThrottleInput", m_Thro
 registry.push_back(OLO_VSF_FIELD_RANGE(VehicleComponent, "SteerInput", m_SteerInput, Float, OLO_VSF_BOUND(-1.0f), OLO_VSF_BOUND(1.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(VehicleComponent, "BrakeInput", m_BrakeInput, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(1.0f)));
 
+}
+
+static void BuildRegistryChunk20(std::vector<ComponentFieldEntry>& registry)
+{
 // VideoOverlayComponent
 registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "VideoPath", VideoPath, String));
 registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "PlayOnStart", PlayOnStart, Bool));
@@ -1425,10 +1443,6 @@ registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "SkipOnInput", SkipOnInp
 registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "Looping", Looping, Bool));
 registry.push_back(OLO_VSF_FIELD(VideoOverlayComponent, "Volume", Volume, Float));
 
-}
-
-static void BuildRegistryChunk20(std::vector<ComponentFieldEntry>& registry)
-{
 // VideoSurfaceComponent
 registry.push_back(OLO_VSF_FIELD(VideoSurfaceComponent, "VideoPath", VideoPath, String));
 registry.push_back(OLO_VSF_FIELD(VideoSurfaceComponent, "AutoPlay", AutoPlay, Bool));

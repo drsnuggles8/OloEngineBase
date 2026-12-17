@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UIInputSystem.h"
+#include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 
 #include "OloEngine/Core/UTF8.h"
@@ -13,6 +14,11 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         return point.x >= rectPos.x && point.x <= rectPos.x + rectSize.x &&
                point.y >= rectPos.y && point.y <= rectPos.y + rectSize.y;
+    }
+
+    static bool HitsWidget(glm::vec2 point, const UIResolvedRectComponent& rect, const UIDataState* state)
+    {
+        return state && state->Clipped ? state->Contains(point) : PointInRect(point, rect.m_Position, rect.m_Size);
     }
 
     // m_CursorPosition is a byte offset into the UTF-8 m_Text (matching the
@@ -141,13 +147,16 @@ namespace OloEngine
                 auto& dropdown = view.get<UIDropdownComponent>(entity);
                 const auto& resolved = view.get<UIResolvedRectComponent>(entity);
 
-                if (!dropdown.m_Interactable)
+                const auto* state = scene.GetUIData().Find(entity);
+                const bool clipped = state && state->Clipped;
+                if (!dropdown.m_Interactable || (clipped && !state->Visible()))
                 {
                     dropdown.m_IsOpen = false;
+                    dropdown.m_HoveredIndex = -1;
                     continue;
                 }
 
-                const bool hoveredMain = PointInRect(mousePos, resolved.m_Position, resolved.m_Size);
+                const bool hoveredMain = HitsWidget(mousePos, resolved, state);
 
                 if (dropdown.m_IsOpen && !dropdown.m_Options.IsEmpty())
                 {
@@ -155,7 +164,8 @@ namespace OloEngine
                     const f32 itemHeight = glm::max(dropdown.m_ItemHeight * resolved.m_Scale, 1.0f);
                     const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * itemHeight;
                     const glm::vec2 listPos = { resolved.m_Position.x, resolved.m_Position.y + resolved.m_Size.y };
-                    const bool hoveredList = PointInRect(mousePos, listPos, { resolved.m_Size.x, listHeight });
+                    const bool hoveredList = PointInRect(mousePos, listPos, { resolved.m_Size.x, listHeight }) &&
+                                             (!clipped || (mousePos.x >= state->Min.x && mousePos.x < state->Max.x && mousePos.y < state->ScrollBottom));
 
                     if (hoveredList)
                     {
@@ -203,11 +213,16 @@ namespace OloEngine
                 const auto& resolved = view.get<UIResolvedRectComponent>(entity);
 
                 if (!slider.m_Interactable)
+                    continue;
+
+                const auto* state = scene.GetUIData().Find(entity);
+                if (state && state->Clipped && !state->Visible())
                 {
+                    slider.m_IsDragging = false;
                     continue;
                 }
 
-                if (const bool hovered = PointInRect(mousePos, resolved.m_Position, resolved.m_Size); !consumed && mousePressed && hovered)
+                if (!consumed && mousePressed && HitsWidget(mousePos, resolved, state))
                 {
                     slider.m_IsDragging = true;
                     consumed = true;
@@ -259,12 +274,7 @@ namespace OloEngine
                     continue;
                 }
 
-                const bool hovered = PointInRect(mousePos, resolved.m_Position, resolved.m_Size);
-                if (consumed)
-                {
-                    button.m_State = hovered ? UIButtonState::Normal : UIButtonState::Normal;
-                    continue;
-                }
+                const bool hovered = !consumed && HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity));
 
                 if (hovered && mouseDown)
                 {
@@ -298,7 +308,7 @@ namespace OloEngine
                     continue;
                 }
 
-                if (!consumed && mousePressed && PointInRect(mousePos, resolved.m_Position, resolved.m_Size))
+                if (!consumed && mousePressed && HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity)))
                 {
                     checkbox.m_IsChecked = !checkbox.m_IsChecked;
                     consumed = true;
@@ -319,7 +329,7 @@ namespace OloEngine
                     continue;
                 }
 
-                if (!consumed && mousePressed && PointInRect(mousePos, resolved.m_Position, resolved.m_Size))
+                if (!consumed && mousePressed && HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity)))
                 {
                     toggle.m_IsOn = !toggle.m_IsOn;
                     consumed = true;
@@ -335,7 +345,8 @@ namespace OloEngine
                 auto& inputField = view.get<UIInputFieldComponent>(entity);
                 const auto& resolved = view.get<UIResolvedRectComponent>(entity);
 
-                if (!inputField.m_Interactable)
+                const auto* state = scene.GetUIData().Find(entity);
+                if (!inputField.m_Interactable || (state && state->Clipped && !state->Visible()))
                 {
                     inputField.m_IsFocused = false;
                     continue;
@@ -349,7 +360,7 @@ namespace OloEngine
                     }
                     else
                     {
-                        inputField.m_IsFocused = PointInRect(mousePos, resolved.m_Position, resolved.m_Size);
+                        inputField.m_IsFocused = HitsWidget(mousePos, resolved, state);
                         if (inputField.m_IsFocused)
                         {
                             consumed = true;
@@ -375,6 +386,8 @@ namespace OloEngine
                 auto& scrollView = view.get<UIScrollViewComponent>(entity);
                 const auto& resolved = view.get<UIResolvedRectComponent>(entity);
 
+                if (const auto* state = scene.GetUIData().Find(entity); state && !state->Contains(mousePos))
+                    continue;
                 if (!PointInRect(mousePos, resolved.m_Position, resolved.m_Size))
                 {
                     continue;
@@ -402,5 +415,6 @@ namespace OloEngine
                 }
             }
         }
+        scene.GetUIData().ProcessInput(scene, mousePos, mousePressed, consumed);
     }
 } // namespace OloEngine
