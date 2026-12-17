@@ -565,10 +565,24 @@ namespace Kestrel::Tests
         EXPECT_EQ(frame.Riders.at(11).Grip, left.Grip);
         EXPECT_LT(glm::distance(frame.Riders.at(11).Transform[3], left.Transform[3]), 1e-4f);
         EXPECT_LT(glm::distance(frame.Riders.at(12).Transform[3], right.Transform[3]), 1e-4f);
-        sample(65);
         EXPECT_LT(glm::distance(frame.Riders.at(9).Transform[3], waiting.Transform[3]), 1e-4f);
+        EXPECT_GT(frame.Riders.at(7).Transform[3].z - waiting.Transform[3].z, 1.0f);
+
+        // A newly opened view has no projected seat records. It must not
+        // collapse the thirteen equal arrival times onto a single grip.
+        LiftVisuals::World cold;
+        LiftVisuals::Present(scene, cold, start + 60, false);
+        ASSERT_EQ(cold.Riders.size(), 13u);
+        EXPECT_EQ(cold.Lines.at(built.Record).Occupied, 2u);
+        EXPECT_LT(cold.Riders.at(9).Grip, 0);
+        EXPECT_GT(cold.Riders.at(7).Transform[3].z - cold.Riders.at(9).Transform[3].z, 1.0f);
+        EXPECT_NEAR(glm::distance(cold.Riders.at(11).Transform[3], cold.Riders.at(12).Transform[3]), 0.56f, 1e-4f);
+        sample(65);
+        const auto ramp = frame.Riders.at(9).Transform[3];
+        EXPECT_NEAR(ramp.y, waiting.Transform[3].y, 1e-4f);
+        EXPECT_NEAR(ramp.z - waiting.Transform[3].z, 1.0f, 1e-4f);
         sample(68);
-        EXPECT_NEAR(frame.Riders.at(9).Transform[3].z - waiting.Transform[3].z, 3.0f, 1e-4f);
+        EXPECT_NEAR(frame.Riders.at(9).Transform[3].z - ramp.z, 3.0f, 1e-4f);
         AdvanceTo(scene, start + 120);
         sample(120);
         EXPECT_TRUE(frame.Riders.empty());

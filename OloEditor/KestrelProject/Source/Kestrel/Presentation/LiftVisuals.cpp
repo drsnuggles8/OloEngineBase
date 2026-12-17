@@ -461,7 +461,7 @@ namespace Kestrel::LiftVisuals
         // Dispatch floors the pass second. Choose the closest actual pass
         // instead of putting the skier at a separately interpolated position.
         void PlaceRider(World& world, Line& line, const Lifts::Rider& rider, f64 age, u32 seat, f64 delivery,
-                        const WindSettings& wind, const Construction::GroundHeightQuery& ground)
+                        const WindSettings& wind, const Construction::GroundHeightQuery& ground, bool delayed)
         {
             const f64 speed = line.Machine.RopeSpeedMm * 0.001;
             const f64 pitch = speed * line.Machine.IntervalMs * 0.001;
@@ -495,7 +495,10 @@ namespace Kestrel::LiftVisuals
                 const f64 leaving = std::clamp(line.Machine.UnloadSeconds - remaining, 0.0, pastDeck);
                 // A late chair may have only a fraction of a second left.
                 const f64 ramp = std::clamp(pastDeck + remaining, 0.0, static_cast<f64>(line.Machine.UnloadSeconds));
-                const f32 exit = static_cast<f32>(std::min(leaving, ramp) + 0.2 * std::max(0.0, leaving - ramp));
+                // A FIFO hold can put several chairs on the deck at once.
+                // Keep walking at the run-out speed during that extra wait.
+                const f64 waiting = delayed ? pastDeck - leaving : 0.0;
+                const f32 exit = static_cast<f32>(std::min(leaving, ramp) + 0.2 * (waiting + std::max(0.0, leaving - ramp)));
                 pose.Transform = glm::translate(SupportFrame(line, line.Layout.Supports.Last()),
                                                 glm::vec3(0.5f * line.Gauge + across, 0.0f, forward + exit));
                 if (line.Machine.Aerial && leaving < ramp)
@@ -541,20 +544,37 @@ namespace Kestrel::LiftVisuals
             line.Occupied = 0;
             const auto& machine = line.Machine;
             const u64 ride = Lifts::RideSeconds(machine, lift.LengthMetres);
-            u32 seat = 0;
-            for (i32 i = static_cast<i32>(lift.LineHead); i < lift.Line.Num(); ++i)
+            const f64 interval = machine.IntervalMs * 0.001;
+            for (i32 begin = static_cast<i32>(lift.LineHead); begin < lift.Line.Num();)
             {
-                const auto& rider = lift.Line[i];
-                seat = i > static_cast<i32>(lift.LineHead) && lift.Line[i - 1].Since == rider.Since ? seat + 1 : 0;
-                const auto delivery = static_cast<f64>(rider.Since);
-                // A faster replacement machine can give several passes the
-                // same delivery. Keep the actual boarding we showed, since
-                // the arrival second no longer identifies its grip or seat.
-                const auto known = line.Delayed.find(rider.Id);
-                if (known != line.Delayed.end() && known->second.Delivery == rider.Since)
-                    PlaceRider(world, line, rider, line.RiderTime - known->second.Pass, known->second.Seat, delivery, wind, ground);
-                else
-                    PlaceRider(world, line, rider, line.RiderTime + static_cast<f64>(ride) - delivery, seat, delivery, wind, ground);
+                const u64 arrival = lift.Line[begin].Since;
+                const f64 delivery = static_cast<f64>(arrival);
+                i32 end = begin + 1;
+                while (end < lift.Line.Num() && lift.Line[end].Since == arrival)
+                    ++end;
+
+                // Delivery alone cannot identify a chair after a faster
+                // machine inherits a queue. Prefer observed boardings. On a
+                // cold view assign full chairs backwards from the last pass,
+                // leaving any partial row at the front of the FIFO.
+                const u32 capacity = machine.CarrierCapacity;
+                const u32 padding = (capacity - static_cast<u32>(end - begin) % capacity) % capacity;
+                for (i32 i = begin; i < end; ++i)
+                {
+                    const auto& rider = lift.Line[i];
+                    const auto known = line.Delayed.find(rider.Id);
+                    if (known != line.Delayed.end() && known->second.Delivery == arrival)
+                    {
+                        PlaceRider(world, line, rider, line.RiderTime - known->second.Pass, known->second.Seat, delivery, wind, ground, true);
+                        continue;
+                    }
+                    const u32 row = static_cast<u32>(end - 1 - i) / capacity;
+                    const u32 rank = static_cast<u32>(i - begin);
+                    const u32 seat = rank < capacity - padding ? rank : (rank + padding) % capacity;
+                    const f64 age = line.RiderTime + static_cast<f64>(ride) - delivery + row * interval;
+                    PlaceRider(world, line, rider, age, seat, delivery, wind, ground, row > 0);
+                }
+                begin = end;
             }
 
             // Between ticks only project seats already waiting in the FIFO,
@@ -589,7 +609,7 @@ namespace Kestrel::LiftVisuals
                     credit -= 100;
                     if (nominal <= last)
                         line.Delayed.insert_or_assign(front.Id, Line::Boarding{ pass, delivery, boarded });
-                    PlaceRider(world, line, front, line.RiderTime - pass, boarded, static_cast<f64>(delivery), wind, ground);
+                    PlaceRider(world, line, front, line.RiderTime - pass, boarded, static_cast<f64>(delivery), wind, ground, nominal <= last);
                     ++boarded;
                     --line.Queue;
                 }
