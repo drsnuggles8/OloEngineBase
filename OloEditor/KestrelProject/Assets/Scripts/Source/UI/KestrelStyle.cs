@@ -37,9 +37,23 @@ namespace Kestrel.UI
 
         public static float SpeedMarkerX(SimSpeed speed) => 10 + (int)speed * 38;
 
-        public static Vector2 HoverPosition(Vector2 cursor, Vector2 viewport, float scale) =>
-            new Vector2(System.Math.Min(viewport.X / scale - 254, cursor.X / scale + 14),
-                        System.Math.Max(0, cursor.Y / scale - 36));
+        private const float HoverWidth = 250;
+        private const float HoverHeight = 30;
+
+        public static Vector2 HoverPosition(Vector2 cursor, Vector2 viewport, float scale, Vector2 legendInset)
+        {
+            float x = cursor.X / scale, y = cursor.Y / scale;
+            float width = viewport.X / scale, height = viewport.Y / scale;
+            float top = y - HoverHeight - PanelGap;
+            if (top < 0)
+                top = y + PanelGap;
+            // The legend is anchored to the bottom right and draws over the label.
+            float right = top + HoverHeight + PanelGap > height - legendInset.Y ? width - legendInset.X : width;
+            float left = x + PanelGap;
+            if (left + HoverWidth + PanelGap > right)
+                left = x - HoverWidth - PanelGap;
+            return new Vector2(System.Math.Max(0, left), top);
+        }
 
         public static void ActionLabel(UITextComponent label)
         {
@@ -73,7 +87,7 @@ namespace Kestrel.UI
         {
             Size(pause, 252, 160);
             Size(notice, 428, 32);
-            Size(hover, 250, 30);
+            Size(hover, HoverWidth, HoverHeight);
         }
 
         public static void DockSizes(Entity dock, Entity maps, Entity menu)

@@ -123,6 +123,8 @@ namespace Kestrel.UI
         public static void CheckFirstDescent(uint fixtureStaffing)
         {
             s_Failures.Clear();
+            var hover = KestrelStyle.HoverPosition(new Vector2(1010, 535), new Vector2(1920, 1080), 1.5f, new Vector2(432, 392));
+            Expect(hover.X >= 0 && hover.X + 250 <= 1280 - 432, "run name clears the legend at the First Descent bend");
             var resort = new NativeResort();
             resort.Refresh();
             Expect(InternalCalls.Construction_GetBase(out Vector2 center, out float radius) && radius > 0, "playable base");

@@ -336,6 +336,7 @@ namespace Kestrel.UI
 
         // The legend shows the active overlay, or why the one asked for cannot show.
         private bool IsLegendShown => m_Overlays.Active != MapOverlay.None || m_Overlays.Problem != null;
+        internal Vector2 LegendInset { get; private set; }
 
         private void PresentLegend()
         {
@@ -343,6 +344,10 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_Legend, shown);
             if (!shown)
                 return;
+            var rect = m_Legend?.GetComponent<UIRectTransformComponent>();
+            Vector2 size = rect?.SizeDelta ?? Vector2.Zero;
+            Vector2 offset = rect?.AnchoredPosition ?? Vector2.Zero;
+            LegendInset = new Vector2(size.X - offset.X, size.Y - offset.Y);
             OverlayDescription description = m_Overlays.Description;
             SetText(m_LegendTitle, m_Overlays.Problem != null ? "Overlay unavailable" : description.Title);
             for (int i = 0; i < LegendRows; ++i)

@@ -108,9 +108,14 @@ namespace Kestrel.UI
                 var row = m_View.FindBuilding(test.Key);
                 if (row?.Lifecycle == BuildingLifecycle.TestRun && m_View.Now < test.Value)
                     continue;
+                // The command receipt can arrive before the published building row turns
+                // yellow. Confirm an apparent stop or expiry against the live timer.
+                InternalCalls.Construction_GetOperation(test.Key, out ulong remaining, out _, out _, out _);
+                if (remaining > 0)
+                    continue;
                 m_Finished.Add(test.Key);
                 Notice(row?.Lifecycle == BuildingLifecycle.TestRun || row?.Lifecycle == BuildingLifecycle.Open
-                    ? $"Lift #{test.Key} passed its test. Choose Open."
+                    ? $"Lift #{test.Key} passed its test."
                     : $"Lift #{test.Key} test stopped. Start a new test.");
             }
             foreach (var id in m_Finished)
@@ -258,7 +263,7 @@ namespace Kestrel.UI
                 }
                 float scale = CanvasRect.Scale(viewport, s_Reference);
                 m_Hover.GetComponent<UIRectTransformComponent>().AnchoredPosition =
-                    KestrelStyle.HoverPosition(cursor, viewport, scale);
+                    KestrelStyle.HoverPosition(cursor, viewport, scale, m_Dock.LegendInset);
             }
             m_HoverId = id;
         }

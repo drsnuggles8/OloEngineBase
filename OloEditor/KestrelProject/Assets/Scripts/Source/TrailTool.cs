@@ -430,7 +430,8 @@ namespace Kestrel
             Draw(cursor.HasValue ? hit : (Vector3?)null, Refusal == null);
             if (build && m_PreviewRefusal == null)
             {
-                request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Quote), $"{m_Name} built   Assessed {m_Assessed}   Advertised {m_Label}");
+                string result = m_Edit == 0 ? "built" : "edited";
+                request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Quote), $"{m_Name} {result}   Assessed {m_Assessed}   Advertised {m_Label}");
                 TrackSubmission(request);
             }
             if (Refusal != null && Refusal.Contains("tower stands inside the trail"))
