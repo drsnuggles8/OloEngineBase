@@ -51,6 +51,8 @@ namespace Kestrel::LiftVisuals
         constexpr f32 kSeatDrop = 2.40f;
         constexpr f64 kDeckGap = 0.08;
         constexpr f32 kLabelFontSize = 15.0f;
+        constexpr f32 kLabelPanelAlpha = 0.84f;
+        constexpr f32 kLabelCollisionGapPx = 6.0f;
         constexpr i32 kStationRimSegments = 32;
         constexpr f32 kRimOffset = 0.08f;
         constexpr f32 kMastClearanceAboveWheel = 0.85f;
@@ -296,20 +298,201 @@ namespace Kestrel::LiftVisuals
             return RigidMesh(std::move(vertices), std::move(indices));
         }
 
-        glm::vec2 LabelSize(const UITextComponent& text)
+        glm::vec2 LabelSize(const Ref<Font>& fontAsset, f32 fontPx, f32 kerning, std::string_view labelText)
         {
-            const f32 fontPx = Accessibility::ResolveFontSize(text.m_FontSize);
-            f32 widthPx = static_cast<f32>(text.m_Text.size()) * fontPx * 0.56f;
-            if (Ref<Font> font = text.m_FontAsset ? text.m_FontAsset : Font::GetDefault())
+            f32 widthPx = static_cast<f32>(labelText.size()) * fontPx * 0.56f;
+            if (Ref<Font> font = fontAsset ? fontAsset : Font::GetDefault())
             {
                 if (const auto* slug = font->GetSlugData())
                 {
                     const f64 span = static_cast<f64>(slug->Metrics.AscenderY) - static_cast<f64>(slug->Metrics.DescenderY);
                     if (std::isfinite(span) && std::abs(span) > 1e-12)
-                        widthPx = font->MeasureLine(text.m_Text, static_cast<f32>(1.0 / span), text.m_Kerning) * fontPx;
+                        widthPx = font->MeasureLine(labelText, static_cast<f32>(1.0 / span), kerning) * fontPx;
                 }
             }
             return { std::max(72.0f, std::ceil(widthPx) + 18.0f), std::max(24.0f, std::ceil(fontPx * 1.55f) + 6.0f) };
+        }
+
+        bool IsFiniteMat4(const glm::mat4& m)
+        {
+            for (i32 c = 0; c < 4; ++c)
+                for (i32 r = 0; r < 4; ++r)
+                    if (!std::isfinite(m[c][r]))
+                        return false;
+            return true;
+        }
+
+        bool IsIdentityMat4(const glm::mat4& m)
+        {
+            constexpr glm::mat4 kIdentity(1.0f);
+            for (i32 c = 0; c < 4; ++c)
+                for (i32 r = 0; r < 4; ++r)
+                    if (std::abs(m[c][r] - kIdentity[c][r]) > 1e-6f)
+                        return false;
+            return true;
+        }
+
+        bool TryPrimaryCameraVP(const Scene& scene, glm::mat4& outVP)
+        {
+            const Entity primary = scene.GetPrimaryCameraEntity();
+            if (!primary || !primary.HasComponent<CameraComponent>())
+                return false;
+            const auto& cam = primary.GetComponent<CameraComponent>();
+            const glm::mat4 worldTransform = scene.GetWorldTransform(static_cast<entt::entity>(primary));
+            const glm::mat4 vp = cam.Camera.GetProjection() * glm::inverse(worldTransform);
+            if (!IsFiniteMat4(vp) || IsIdentityMat4(vp))
+                return false;
+            outVP = vp;
+            return true;
+        }
+
+        bool ResolveCameraViewProjection(const Scene& scene, glm::mat4& outVP)
+        {
+            if (scene.GetViewportWidth() == 0 || scene.GetViewportHeight() == 0)
+                return false;
+            if (scene.IsRunning())
+            {
+                if (TryPrimaryCameraVP(scene, outVP))
+                    return true;
+                const glm::mat4& cached = scene.GetCameraViewProjection();
+                if (IsFiniteMat4(cached) && !IsIdentityMat4(cached))
+                {
+                    outVP = cached;
+                    return true;
+                }
+                return false;
+            }
+            const glm::mat4& cached = scene.GetCameraViewProjection();
+            if (IsFiniteMat4(cached) && !IsIdentityMat4(cached))
+            {
+                outVP = cached;
+                return true;
+            }
+            return TryPrimaryCameraVP(scene, outVP);
+        }
+
+        void SetLabelVisible(Entity entity, std::string_view labelText, bool visible)
+        {
+            auto& anchor = entity.GetComponent<UIWorldAnchorComponent>();
+            auto& panel = entity.GetComponent<UIPanelComponent>();
+            auto& text = entity.GetComponent<UITextComponent>();
+            if (visible)
+            {
+                anchor.m_TargetEntity = entity.GetUUID();
+                panel.m_BackgroundColor.a = kLabelPanelAlpha;
+                text.m_Color.a = 1.0f;
+                if (text.m_Text != labelText)
+                    text.m_Text.assign(labelText);
+            }
+            else
+            {
+                anchor.m_TargetEntity = UUID(0);
+                panel.m_BackgroundColor.a = 0.0f;
+                text.m_Color.a = 0.0f;
+                text.m_Text.clear();
+            }
+        }
+
+        // Keep closer station labels unobstructed when multiple stations align in view.
+        void ResolveLabelCollisions(Scene& scene, World& world)
+        {
+            bool anyLabels = false;
+            for (const auto& [recordId, line] : world.Lines)
+            {
+                if (line.Labels[0] || line.Labels[1])
+                {
+                    anyLabels = true;
+                    break;
+                }
+            }
+            if (!anyLabels)
+                return;
+
+            glm::mat4 cameraVP(1.0f);
+            if (!ResolveCameraViewProjection(scene, cameraVP))
+            {
+                for (const auto& [recordId, line] : world.Lines)
+                {
+                    for (i32 end = 0; end < 2; ++end)
+                    {
+                        if (!line.Labels[end])
+                            continue;
+                        auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
+                        SetLabelVisible(entity, line.LabelText[end], true);
+                    }
+                }
+                return;
+            }
+
+            const f32 vpW = static_cast<f32>(scene.GetViewportWidth());
+            const f32 vpH = static_cast<f32>(scene.GetViewportHeight());
+            world.LabelCandidates.Reset();
+            world.PlacedLabelRects.Reset();
+
+            for (const auto& [recordId, line] : world.Lines)
+            {
+                for (i32 end = 0; end < 2; ++end)
+                {
+                    if (!line.Labels[end])
+                        continue;
+                    auto entity = *scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
+                    const auto& anchor = entity.GetComponent<UIWorldAnchorComponent>();
+                    const auto& rect = entity.GetComponent<UIRectTransformComponent>();
+                    const glm::vec3 worldPos = scene.ComputeWorldPosition(entity) + anchor.m_WorldOffset;
+                    const glm::vec4 clipPos = cameraVP * glm::vec4(worldPos, 1.0f);
+                    if (clipPos.w <= 0.0f)
+                    {
+                        SetLabelVisible(entity, line.LabelText[end], false);
+                        continue;
+                    }
+                    const glm::vec3 ndc = glm::vec3(clipPos) / clipPos.w;
+                    if (ndc.z < -1.0f || ndc.z > 1.0f)
+                    {
+                        SetLabelVisible(entity, line.LabelText[end], false);
+                        continue;
+                    }
+                    const f32 screenX = (ndc.x * 0.5f + 0.5f) * vpW;
+                    const f32 screenY = (1.0f - (ndc.y * 0.5f + 0.5f)) * vpH;
+                    const glm::vec2 minPt{ screenX - rect.m_SizeDelta.x * 0.5f, screenY - rect.m_SizeDelta.y };
+                    const glm::vec2 maxPt = minPt + rect.m_SizeDelta;
+                    if (maxPt.x < 0.0f || minPt.x > vpW || maxPt.y < 0.0f || minPt.y > vpH)
+                    {
+                        SetLabelVisible(entity, line.LabelText[end], false);
+                        continue;
+                    }
+                    world.LabelCandidates.Add(World::LabelSlot{ recordId, end, line.Labels[end], clipPos.w, ndc.z, minPt, maxPt });
+                }
+            }
+
+            std::ranges::sort(world.LabelCandidates, [](const World::LabelSlot& a, const World::LabelSlot& b)
+                              {
+                if (std::abs(a.DepthW - b.DepthW) > 1e-3f)
+                    return a.DepthW < b.DepthW;
+                if (std::abs(a.DepthZ - b.DepthZ) > 1e-5f)
+                    return a.DepthZ < b.DepthZ;
+                if (a.End != b.End)
+                    return a.End < b.End;
+                return a.Record < b.Record; });
+
+            for (const auto& slot : world.LabelCandidates)
+            {
+                const auto& line = world.Lines.at(slot.Record);
+                auto entity = *scene.TryGetEntityWithUUID(UUID(slot.Entity));
+                const bool overlaps = std::ranges::any_of(world.PlacedLabelRects, [&](const glm::vec4& placed)
+                                                          { return slot.Min.x < placed.z + kLabelCollisionGapPx &&
+                                                                   slot.Max.x + kLabelCollisionGapPx > placed.x &&
+                                                                   slot.Min.y < placed.w + kLabelCollisionGapPx &&
+                                                                   slot.Max.y + kLabelCollisionGapPx > placed.y; });
+                if (overlaps)
+                {
+                    SetLabelVisible(entity, line.LabelText[slot.End], false);
+                }
+                else
+                {
+                    world.PlacedLabelRects.Add({ slot.Min.x, slot.Min.y, slot.Max.x, slot.Max.y });
+                    SetLabelVisible(entity, line.LabelText[slot.End], true);
+                }
+            }
         }
 
         // Fit the platform under the seated rider, without moving the rider
@@ -422,7 +605,7 @@ namespace Kestrel::LiftVisuals
                     worldAnchor.m_TargetEntity = label.GetUUID();
                     worldAnchor.m_WorldOffset = kUp * (static_cast<f32>(s.Height) + rise + kMastClearanceAboveWheel + 1.15f);
                     auto& panel = label.AddComponent<UIPanelComponent>();
-                    panel.m_BackgroundColor = { 0.07f, 0.09f, 0.13f, 0.84f };
+                    panel.m_BackgroundColor = { 0.07f, 0.09f, 0.13f, kLabelPanelAlpha };
                     auto& text = label.AddComponent<UITextComponent>();
                     text.m_FontSize = kLabelFontSize;
                     text.m_Color = { 0.96f, 0.97f, 0.99f, 1.0f };
@@ -811,7 +994,7 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        void Publish(Scene& scene, const Line& line)
+        void Publish(Scene& scene, Line& line)
         {
             const glm::vec4 origin(scene.RebasedToAbsolute(glm::vec3(0)), 0);
             auto moving = *scene.TryGetEntityWithUUID(UUID(line.Moving));
@@ -895,13 +1078,13 @@ namespace Kestrel::LiftVisuals
                                                                       : "Top - Open";
                     }
                     const f32 fontPx = Accessibility::ResolveFontSize(text.m_FontSize);
-                    const f32 expectedHeight = std::max(24.0f, std::ceil(fontPx * 1.55f) + 6.0f);
                     auto& rect = entity.GetComponent<UIRectTransformComponent>();
-                    const bool textChanged = text.m_Text != nextText;
-                    if (textChanged)
-                        text.m_Text.assign(nextText);
-                    if (textChanged || std::abs(rect.m_SizeDelta.y - expectedHeight) > 0.5f)
-                        rect.m_SizeDelta = LabelSize(text);
+                    if (line.LabelText[end] != nextText || std::abs(line.LabelFontPx[end] - fontPx) > 0.25f)
+                    {
+                        line.LabelText[end].assign(nextText);
+                        line.LabelFontPx[end] = fontPx;
+                        rect.m_SizeDelta = LabelSize(text.m_FontAsset, fontPx, text.m_Kerning, line.LabelText[end]);
+                    }
                 }
             }
             wheels.InvalidateMergedCache();
@@ -984,6 +1167,8 @@ namespace Kestrel::LiftVisuals
                     Clear(scene, line.Owners);
                     line.Owners.Reset();
                     line.Labels = {};
+                    line.LabelText = {};
+                    line.LabelFontPx = {};
                     CreateOwners(scene, line, loadModels);
                 }
                 present.insert(record.Id);
@@ -1026,8 +1211,9 @@ namespace Kestrel::LiftVisuals
             return true; });
         if (repack)
             PackLines(scene, world, loadModels);
-        for (const auto& [id, line] : world.Lines)
+        for (auto& [id, line] : world.Lines)
             Publish(scene, line);
+        ResolveLabelCollisions(scene, world);
     }
 
     void Register(GameModuleRegistry& registry)

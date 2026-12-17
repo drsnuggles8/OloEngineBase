@@ -26,6 +26,7 @@
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/UI/UILayoutSystem.h"
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
@@ -2227,5 +2228,127 @@ namespace Kestrel::Tests
         LiftVisuals::Present(scene, world, 2.0, true);
         for (const u64 id : labelIds)
             EXPECT_FALSE(scene.TryGetEntityWithUUID(UUID(id)));
+    }
+
+    TEST_F(KestrelLiftTool, StationLabelsCullOverlappingDistantStationsAndRecoverWhenCameraMoves)
+    {
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+        std::array<u64, 6> records{};
+        for (i32 i = 0; i < 6; ++i)
+        {
+            const f32 z = 20.0f + 22.0f * static_cast<f32>(i);
+            const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, z }, { 200, z } }));
+            ASSERT_NE(built.Record, 0u);
+            records[static_cast<sizet>(i)] = built.Record;
+        }
+
+        // Primary camera looking along the row of bottom stations so distant labels
+        // project directly behind nearer ones, matching the 10-lift station view.
+        Entity camEntity = scene.CreateEntity("Camera");
+        auto& camComp = camEntity.AddComponent<CameraComponent>();
+        camComp.Primary = true;
+        camComp.Camera.SetProjectionType(SceneCamera::ProjectionType::Perspective);
+        camComp.Camera.SetPerspectiveVerticalFOV(glm::radians(45.0f));
+        camComp.Camera.SetPerspectiveNearClip(0.2f);
+        camComp.Camera.SetPerspectiveFarClip(1600.0f);
+        camComp.Camera.SetViewportSize(1920, 1080);
+        auto& camXform = camEntity.GetComponent<TransformComponent>();
+        const auto aimCamera = [&](glm::vec3 eye, glm::vec3 target)
+        {
+            const glm::mat4 look = glm::inverse(glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f)));
+            camXform.Translation = eye;
+            camXform.SetRotationEuler(glm::eulerAngles(glm::quat_cast(look)));
+        };
+        aimCamera({ 36.0f, 16.0f, 150.0f }, { 40.0f, 11.0f, 20.0f });
+        scene.OnViewportResize(1920, 1080);
+
+        LiftVisuals::World world;
+        LiftVisuals::Present(scene, world, 0.0, true);
+        const glm::mat4 vp = camComp.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(camEntity)));
+        UILayoutSystem::ResolveLayout(scene, 1920, 1080, vp);
+
+        struct VisibleBox
+        {
+            u64 Record = 0;
+            i32 End = 0;
+            glm::vec2 Pos{ 0.0f };
+            glm::vec2 Size{ 0.0f };
+        };
+        const auto collectVisible = [&](const glm::mat4& activeVP, i32& outInViewportCulled) -> std::vector<VisibleBox>
+        {
+            std::vector<VisibleBox> boxes;
+            outInViewportCulled = 0;
+            for (const u64 rec : records)
+            {
+                const auto& line = world.Lines.at(rec);
+                for (i32 end = 0; end < 2; ++end)
+                {
+                    const auto entity = scene.TryGetEntityWithUUID(UUID(line.Labels[end]));
+                    EXPECT_TRUE(entity);
+                    if (!entity)
+                        continue;
+                    const auto& text = entity->GetComponent<UITextComponent>();
+                    const auto& panel = entity->GetComponent<UIPanelComponent>();
+                    const auto& anchor = entity->GetComponent<UIWorldAnchorComponent>();
+                    if (text.m_Text.empty())
+                    {
+                        EXPECT_EQ(static_cast<u64>(anchor.m_TargetEntity), 0u);
+                        EXPECT_LE(panel.m_BackgroundColor.a, 1e-4f);
+                        const glm::vec3 wp = scene.ComputeWorldPosition(*entity) + anchor.m_WorldOffset;
+                        const glm::vec4 clip = activeVP * glm::vec4(wp, 1.0f);
+                        if (clip.w > 0.0f)
+                        {
+                            const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+                            if (ndc.x >= -1.0f && ndc.x <= 1.0f && ndc.y >= -1.0f && ndc.y <= 1.0f &&
+                                ndc.z >= -1.0f && ndc.z <= 1.0f)
+                                ++outInViewportCulled;
+                        }
+                        continue;
+                    }
+                    EXPECT_EQ(anchor.m_TargetEntity, entity->GetUUID());
+                    EXPECT_GT(panel.m_BackgroundColor.a, 0.5f);
+                    EXPECT_TRUE(entity->HasComponent<UIResolvedRectComponent>());
+                    const auto& resolved = entity->GetComponent<UIResolvedRectComponent>();
+                    boxes.push_back(VisibleBox{ rec, end, resolved.m_Position, resolved.m_Size });
+                }
+            }
+            for (sizet a = 0; a < boxes.size(); ++a)
+            {
+                for (sizet b = a + 1; b < boxes.size(); ++b)
+                {
+                    const bool overlaps = boxes[a].Pos.x < boxes[b].Pos.x + boxes[b].Size.x &&
+                                          boxes[a].Pos.x + boxes[a].Size.x > boxes[b].Pos.x &&
+                                          boxes[a].Pos.y < boxes[b].Pos.y + boxes[b].Size.y &&
+                                          boxes[a].Pos.y + boxes[a].Size.y > boxes[b].Pos.y;
+                    EXPECT_FALSE(overlaps) << "Labels overlap between record " << boxes[a].Record << ":" << boxes[a].End
+                                           << " and " << boxes[b].Record << ":" << boxes[b].End;
+                }
+            }
+            return boxes;
+        };
+
+        i32 culledCount = 0;
+        const auto visibleFirst = collectVisible(vp, culledCount);
+        EXPECT_GT(culledCount, 0);
+        // The closest bottom station (records[5] at z=130) must stay visible and unobstructed.
+        const auto frontLabel = scene.TryGetEntityWithUUID(UUID(world.Lines.at(records[5]).Labels[0]));
+        ASSERT_TRUE(frontLabel);
+        EXPECT_FALSE(frontLabel->GetComponent<UITextComponent>().m_Text.empty());
+        EXPECT_GT(visibleFirst.size(), 0u);
+
+        // Move the camera directly in front of the farthest station (records[0] at z=20):
+        // its label must recover with intact text and remain non-overlapping.
+        aimCamera({ 36.0f, 16.0f, 0.0f }, { 40.0f, 11.0f, 130.0f });
+        LiftVisuals::Present(scene, world, 1.0, true);
+        const glm::mat4 vp2 = camComp.Camera.GetProjection() * glm::inverse(scene.GetWorldTransform(static_cast<entt::entity>(camEntity)));
+        UILayoutSystem::ResolveLayout(scene, 1920, 1080, vp2);
+        i32 culledSecond = 0;
+        const auto visibleSecond = collectVisible(vp2, culledSecond);
+        EXPECT_GT(culledSecond, 0);
+        EXPECT_GT(visibleSecond.size(), 0u);
+        const auto backLabel = scene.TryGetEntityWithUUID(UUID(world.Lines.at(records[0]).Labels[0]));
+        ASSERT_TRUE(backLabel);
+        EXPECT_FALSE(backLabel->GetComponent<UITextComponent>().m_Text.empty());
     }
 } // namespace Kestrel::Tests
