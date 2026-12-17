@@ -18328,6 +18328,10 @@ namespace OloEngine
         // InstanceData overload of Renderer3D::DrawMeshInstanced.
         {
             auto view = m_Registry.view<InstancedMeshComponent>();
+            // Reuse one list for all linked submeshes in this view. Default
+            // batches keep the Renderer3DMeshSubmission legacy path because
+            // GPU compaction runs before draw links resolve.
+            TArray<u32> drawLinks;
             for (auto entity : view)
             {
                 auto& imc = view.get<InstancedMeshComponent>(entity);
@@ -18496,35 +18500,32 @@ namespace OloEngine
                 {
                     for (i32 i = 0; i < imc.MeshSource->GetSubmeshes().Num(); ++i)
                     {
+                        drawLinks.Reset();
+                        if (imc.UseGPUSceneHistory)
+                            drawLinks.Reserve(static_cast<i32>(totalCount));
                         for (sizet k = 0; k < totalCount; ++k)
                         {
                             const u64 sourceNamespace = k < inlineCount
                                                             ? 0
                                                             : InstancedMeshComponent::AssetStableIDNamespace;
                             const u64 stableInstanceId = instData[k].StableID | sourceNamespace;
-                            // The explicit instancing path is an approved legacy
-                            // adapter (GPUSceneLegacyAdapters.h): the records are
-                            // extracted so RT and diagnostics see the geometry,
-                            // but the draw is one instanced call over N sources
-                            // and InstanceData carries no per-instance link lane
-                            // yet. Asking for no link keeps a 20k-instance
-                            // scatter scene from staging and resolving 20k links
-                            // per frame that nothing can read.
-                            //
                             // The record carries the instance's tint (issue
                             // #1691): the draw below reads it from the same
                             // InstanceData, so a ray and a raster fragment
                             // shade this instance with one colour.
-                            (void)Renderer3D::ExtractGPUSceneMesh(stableEntityId, stableInstanceId, imc.MeshSource,
-                                                                  static_cast<u32>(i), instData[k].Transform,
-                                                                  materialKey, GPUSceneDrawLinkRequest::None, {},
-                                                                  InstanceTint(instData[k].Color));
+                            const u32 link = Renderer3D::ExtractGPUSceneMesh(
+                                stableEntityId, stableInstanceId, imc.MeshSource, static_cast<u32>(i),
+                                instData[k].Transform, materialKey,
+                                imc.UseGPUSceneHistory ? GPUSceneDrawLinkRequest::Link : GPUSceneDrawLinkRequest::None,
+                                {}, InstanceTint(instData[k].Color));
+                            if (imc.UseGPUSceneHistory)
+                                drawLinks.Add(link);
                         }
                         auto submesh = Ref<Mesh>::Create(imc.MeshSource, i);
                         auto* packet = Renderer3D::DrawMeshInstanced(
                             submesh,
                             std::span<const InstanceData>(instData, totalCount),
-                            material, true, ownerKey);
+                            material, true, ownerKey, { drawLinks.GetData(), static_cast<sizet>(drawLinks.Num()) });
                         if (packet)
                             Renderer3D::SubmitPacket(packet);
 

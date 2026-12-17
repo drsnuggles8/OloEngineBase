@@ -878,11 +878,10 @@ namespace OloEngine
         // read `instances[gl_InstanceIndex].Color` etc. (see
         // InstanceBlock_Vertex.glsl) get the values the caller supplied.
         // Used by Scene's InstancedMeshComponent loop to plumb authored
-        // per-instance tints + free-float data end-to-end. PrevTransform is
-        // aliased from Transform per-instance (per-instance motion vectors
-        // for explicit InstancedMeshComponent placements are a future
-        // extension).
-        static CommandPacket* DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic = true, u64 ownerKey = 0);
+        // per-instance tints + free-float data end-to-end. When supplied,
+        // drawLinks names one GPU Scene record per source before culling.
+        static CommandPacket* DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic = true, u64 ownerKey = 0,
+                                                std::span<const u32> drawLinks = {});
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
                                      u32 memberCount, const CrowdCull& cull);
         static CommandPacket* DrawLightCube(const glm::mat4& modelMatrix);
@@ -2891,7 +2890,8 @@ namespace OloEngine
         static CommandPacket* BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const glm::mat4> transforms,
                                                            const Material& material, bool isStatic, u64 ownerKey,
                                                            bool& outOverlayRoute,
-                                                           std::span<const InstanceData> authoredInstances = {});
+                                                           std::span<const InstanceData> authoredInstances = {},
+                                                           std::span<const u32> drawLinks = {});
 
         // GPU-cull submission helper called from DrawMeshInstanced when the
         // input count exceeds `s_Data.GPUCullThreshold`. Builds the full

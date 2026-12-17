@@ -15,7 +15,6 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "OloEngine/Core/Application.h"
-#include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Project/Project.h"
@@ -33,16 +32,12 @@
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
 
-#include <glm/gtc/quaternion.hpp>
-#include <glm/gtx/quaternion.hpp>
-
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <format>
 #include <limits>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -55,14 +50,6 @@ namespace Kestrel::Construction
         OloEngine::FString Definition;
     };
 
-    // One stand-in part of a built lift (#1741): a station, a tower or a piece of
-    // rope, until #1744 draws the 1950s lift models at the same supports.
-    struct LiftVisual
-    {
-        u64 Id;
-        u64 Asset;
-        u64 Effect;
-    };
 } // namespace Kestrel::Construction
 
 namespace OloEngine
@@ -72,10 +59,6 @@ namespace OloEngine
     {
     }
 
-    template<>
-    void Scene::OnComponentAdded<Kestrel::Construction::LiftVisual>(Entity, Kestrel::Construction::LiftVisual&)
-    {
-    }
 } // namespace OloEngine
 
 namespace Kestrel::Construction
@@ -1201,99 +1184,7 @@ namespace Kestrel::Construction
             building.AddComponent<LODGroupComponent>(std::move(shared));
         }
 
-        Entity CreateBox(Scene& scene, std::string_view name, glm::vec3 center, glm::vec3 size, glm::quat rotation, glm::vec4 color)
-        {
-            Entity entity = scene.CreateEntity(std::string(name));
-            scene.MarkRuntimeOwned(entity);
-            auto& transform = entity.GetComponent<TransformComponent>();
-            transform.Translation = scene.AbsoluteToRebased(center);
-            transform.Scale = size;
-            transform.SetRotation(rotation);
-            const auto cube = MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube);
-            entity.AddComponent<MeshComponent>(cube->GetMeshSource()).m_Primitive = MeshPrimitive::Cube;
-            auto& material = entity.AddComponent<MaterialComponent>().m_Material;
-            material.SetBaseColorFactor(color);
-            material.SetMetallicFactor(0.0f);
-            material.SetRoughnessFactor(0.9f);
-            return entity;
-        }
-
-        // What a lift's stand-in is drawn from: its line, its corridor and its
-        // supports. A replacement at no cost keeps its asset id, so the parts are
-        // matched by this, not by the asset.
-        u64 LiftGeometryFingerprint(const Record& record)
-        {
-            CanonicalHasher hasher;
-            hasher.WriteString(record.Definition.ToView());
-            hasher.WriteF32(record.Shape.HalfWidth);
-            for (const glm::vec2 point : record.Shape.Points)
-            {
-                hasher.WriteF32(point.x);
-                hasher.WriteF32(point.y);
-            }
-            for (const LiftSupport& support : record.Supports)
-            {
-                hasher.WriteF32(support.Distance);
-                hasher.WriteF32(support.Ground);
-                hasher.WriteF32(support.Height);
-            }
-            return hasher.Finish();
-        }
-
-        // A built lift's stand-in: a box for each station and tower, standing on its
-        // pivot and facing up the line, and the loaded rope in straight pieces
-        // between them. #1744 replaces it with the lift set's models at the same
-        // supports (Record::Supports).
-        void ProjectLift(Scene& scene, const Record& record, const ContentDatabase* content)
-        {
-            const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
-            const auto geometry = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
-            if (!geometry || record.Supports.Num() < 2)
-                return;
-            const LiftLine::Layout line = StoredLine(record);
-            const glm::quat facing = glm::angleAxis(static_cast<f32>(line.Heading()), glm::vec3(0.0f, 1.0f, 0.0f));
-            const u64 effect = LiftGeometryFingerprint(record);
-            const auto tag = [&](Entity entity)
-            { entity.AddComponent<LiftVisual>(record.Id, record.Asset, effect); };
-            const auto at = [&](f64 distance, f64 height)
-            {
-                const glm::dvec2 point = line.PointAt(distance);
-                return glm::vec3(static_cast<f32>(point.x), static_cast<f32>(height), static_cast<f32>(point.y));
-            };
-            const f32 width = 2.0f * record.Shape.HalfWidth;
-            for (i32 i = 0; i < line.Supports.Num(); ++i)
-            {
-                const LiftLine::Support& support = line.Supports[i];
-                const bool station = i == 0 || i == line.Supports.Num() - 1;
-                const auto height = static_cast<f32>(support.Height);
-                const glm::vec3 size = station ? glm::vec3(width, height, 6.0f) : glm::vec3(0.8f, height, 0.8f);
-                const glm::vec4 color = station ? glm::vec4(0.45f, 0.30f, 0.18f, 1.0f) : glm::vec4(0.35f, 0.40f, 0.48f, 1.0f);
-                tag(CreateBox(scene, station ? "Lift station" : "Lift tower", at(support.Distance, support.Ground + height * 0.5), size, facing, color));
-            }
-            // The loaded rope, three straight pieces a span.
-            constexpr i32 kPieces = 3;
-            for (i32 i = 1; i < line.Supports.Num(); ++i)
-            {
-                const f64 from = line.Supports[i - 1].Distance;
-                const f64 to = line.Supports[i].Distance;
-                for (i32 piece = 0; piece < kPieces; ++piece)
-                {
-                    const f64 a = from + (to - from) * piece / kPieces;
-                    const f64 b = from + (to - from) * (piece + 1) / kPieces;
-                    const glm::vec3 start = at(a, LiftLine::RopeHeightAt(line, *geometry, a, true));
-                    const glm::vec3 end = at(b, LiftLine::RopeHeightAt(line, *geometry, b, true));
-                    const glm::vec3 along = end - start;
-                    const f32 length = glm::length(along);
-                    if (length <= 0.0f)
-                        continue;
-                    const glm::quat rotation = glm::rotation(glm::vec3(0.0f, 0.0f, 1.0f), along / length);
-                    tag(CreateBox(scene, "Lift rope", (start + end) * 0.5f, glm::vec3(0.12f, 0.12f, length), rotation,
-                                  glm::vec4(0.08f, 0.08f, 0.08f, 1.0f)));
-                }
-            }
-        }
-
-        // Buildings are drawn from their models (or their build boxes), lifts as
+        // Built lifts share GuestCrowd's displayed instant in LiftVisuals.
         // Trails project separately because the parcel's foliage renderer can
         // appear later or be replaced without a construction change.
         void SyncVisuals(Scene& scene, const Site& site)
@@ -1323,35 +1214,9 @@ namespace Kestrel::Construction
                 else
                     projected.insert(visual.Id);
             }
-            // A lift's parts stand as long as its record, its asset and its geometry
-            // do; each present lift's geometry is hashed once, not once a part.
-            std::unordered_map<u64, u64> fingerprints;
-            for (const Record& record : site.Records)
-            {
-                if (record.Present && record.Kind == Kind::Lift)
-                    fingerprints.emplace(record.Id, LiftGeometryFingerprint(record));
-            }
-            std::unordered_set<u64> projectedLifts;
-            auto liftParts = scene.GetAllEntitiesWith<LiftVisual>();
-            for (auto handle : liftParts)
-            {
-                const auto& part = liftParts.get<LiftVisual>(handle);
-                const Record* record = FindPresent(site, part.Id);
-                const auto fingerprint = fingerprints.find(part.Id);
-                if (!record || record->Kind != Kind::Lift || record->Asset != part.Asset || fingerprint == fingerprints.end() ||
-                    part.Effect != fingerprint->second)
-                    obsolete.Add(Entity(handle, &scene));
-                else
-                    projectedLifts.insert(part.Id);
-            }
             for (Entity entity : obsolete)
                 scene.DestroyEntity(entity);
 
-            for (const Record& record : site.Records)
-            {
-                if (record.Present && record.Kind == Kind::Lift && !projectedLifts.contains(record.Id))
-                    ProjectLift(scene, record, content.get());
-            }
             for (const Record& record : site.Records)
             {
                 if (!record.Present || record.Kind != Kind::Building || projected.contains(record.Id))

@@ -295,10 +295,26 @@ namespace OloEngine::Tests
     {
       public:
         ScopedVulkanRenderCommandSelection()
+            : ScopedVulkanRenderCommandSelection(TestRenderBackend::IsVulkanProcess(), glfwGetCurrentContext() != nullptr)
+        {
+        }
+
+        // A standalone test executable has no TestRenderBackend or GLFW
+        // lifetime. It may switch only before creating its first context.
+        struct BeforeFirstContext
+        {
+        };
+        explicit ScopedVulkanRenderCommandSelection(BeforeFirstContext)
+            : ScopedVulkanRenderCommandSelection(RendererAPI::GetAPI() != RendererAPI::API::OpenGL, false)
+        {
+        }
+
+      private:
+        ScopedVulkanRenderCommandSelection(bool vulkanProcess, bool hasOpenGlContext)
             : m_PreviousApi(RendererAPI::GetAPI()),
               m_PreviousDescriptorHeapEnabled(RHI::DescriptorHeap::Get().IsEnabled()),
-              m_HadOpenGlContext(glfwGetCurrentContext() != nullptr),
-              m_Swapped(!TestRenderBackend::IsVulkanProcess())
+              m_HadOpenGlContext(hasOpenGlContext),
+              m_Swapped(!vulkanProcess)
         {
             if (!m_Swapped)
             {
@@ -313,6 +329,7 @@ namespace OloEngine::Tests
             RenderCommand::RecreateForSelectedBackend();
         }
 
+      public:
         ~ScopedVulkanRenderCommandSelection()
         {
             if (!m_Swapped)
