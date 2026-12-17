@@ -1185,8 +1185,10 @@ namespace Kestrel::Tests
         EXPECT_FALSE(clock.Pacing.Advancing);
     }
 
-    // #2071: switching themes updates live UIPanelComponent, UIButtonComponent, and
-    // UITextComponent (colour + bundled font) across HUD panels with no restart.
+    // #2071: switching themes updates live UIPanelComponent, UIButtonComponent,
+    // UITextComponent (colour + bundled font + heading size + tracking), and ThemePanel
+    // layout metrics across HUD panels with no restart; also pins ThemePanel open/close
+    // button state, disabled-selected row legibility, and failed-save feedback.
     TEST_F(KestrelHudScript, ThemeSwapRestylesLiveHudWidgetsAndFontsWithoutRestart)
     {
         Entity bar = m_Scene->CreateEntity("HUD Bar");
@@ -1199,19 +1201,33 @@ namespace Kestrel::Tests
         speedBtn0.AddComponent<UIButtonComponent>();
         Entity themeOption0 = m_Scene->CreateEntity("Theme Option 0");
         themeOption0.AddComponent<UIButtonComponent>();
+        themeOption0.AddComponent<UIRectTransformComponent>();
         Entity themeOptionLabel0 = MakeLabel("Theme Option Label 0");
         Entity themeOption1 = m_Scene->CreateEntity("Theme Option 1");
         themeOption1.AddComponent<UIButtonComponent>();
+        themeOption1.AddComponent<UIRectTransformComponent>();
         Entity themeOptionLabel1 = MakeLabel("Theme Option Label 1");
         Entity themePanel = m_Scene->CreateEntity("Theme Panel");
         themePanel.AddComponent<UIPanelComponent>();
         themePanel.AddComponent<UIRectTransformComponent>();
+        Entity themeTitle = MakeLabel("Theme Title");
+        themeTitle.GetComponent<UITextComponent>().m_FontSize = 12.0f;
+        themeTitle.AddComponent<UIRectTransformComponent>();
+        Entity themeSubtitle = MakeLabel("Theme Subtitle");
+        themeSubtitle.AddComponent<UIRectTransformComponent>();
         Entity themeButton = m_Scene->CreateEntity("Theme Button");
         themeButton.AddComponent<UIButtonComponent>();
+        Entity themeButtonLabel = MakeLabel("Theme Button Label");
 
         ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
         MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
         ASSERT_NE(applyPreset, nullptr);
+        MonoMethod* setThemePanelOpen = themeChecks.GetMethod("SetThemePanelOpen", 1);
+        ASSERT_NE(setThemePanelOpen, nullptr);
+        MonoMethod* selectThemeOptionWithPath = themeChecks.GetMethod("SelectThemeOptionWithPath", 3);
+        ASSERT_NE(selectThemeOptionWithPath, nullptr);
+        MonoMethod* styleDisabledSelectedRow = themeChecks.GetMethod("StyleDisabledSelectedRow", 2);
+        ASSERT_NE(styleDisabledSelectedRow, nullptr);
         auto setTheme = [&](i32 id)
         {
             void* arg = &id;
@@ -1230,7 +1246,9 @@ namespace Kestrel::Tests
         } restore{ [&]
                    { setTheme(0); } };
 
-        ASSERT_TRUE(StartScript(AddScript("Kestrel.UI.KestrelHud")));
+        Entity hudEntity = m_Scene->CreateEntity("Kestrel HUD");
+        hudEntity.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
+        ASSERT_TRUE(StartScript(hudEntity.GetUUID()));
         // Force known default regardless of any local developer preference file on disk.
         setTheme(0);
         RunFrames(1);
@@ -1247,6 +1265,27 @@ namespace Kestrel::Tests
         ASSERT_TRUE(indicators.GetComponent<UITextComponent>().m_FontAsset);
         EXPECT_NE(indicators.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Medium"), std::string::npos);
         EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "> Glacier Instrument");
+        EXPECT_NEAR(themeTitle.GetComponent<UITextComponent>().m_FontSize, 17.0f, 1e-3f);
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.04f, 1e-3f);
+        const f32 glacierOptionX = themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x;
+        const f32 glacierPanelH = themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y;
+        EXPECT_NEAR(glacierOptionX, 14.0f, 1e-3f);
+
+        // Opening then closing ThemePanel must restore the Theme button's inactive fill and ink.
+        const glm::vec4 closedBtnFill = themeButton.GetComponent<UIButtonComponent>().m_NormalColor;
+        {
+            bool openArg = true;
+            void* arg = &openArg;
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, setThemePanelOpen, &arg, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_GT(glm::length(themeButton.GetComponent<UIButtonComponent>().m_NormalColor - closedBtnFill), 0.05f);
+
+            openArg = false;
+            (void)themeChecks.InvokeMethod(nullptr, setThemePanelOpen, &arg, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_LT(glm::length(themeButton.GetComponent<UIButtonComponent>().m_NormalColor - closedBtnFill), 1e-3f);
+        }
 
         // Direction 1 — Alpine Enamel (light porcelain + dark ink + Alpine cobalt + Roboto Bold)
         setTheme(1);
@@ -1261,8 +1300,26 @@ namespace Kestrel::Tests
         EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Bold"), std::string::npos);
         EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "  Glacier Instrument");
         EXPECT_EQ(themeOptionLabel1.GetComponent<UITextComponent>().m_Text, "> Alpine Enamel");
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.08f, 1e-3f);
+        EXPECT_NEAR(themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, 13.0f, 1e-3f);
+        EXPECT_LT(themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y, glacierPanelH);
 
-        // Direction 2 — Timber & Brass (dark timber + warm parchment + brass accent + OpenSans BoldItalic)
+        // A selected non-interactable row in Alpine Enamel must keep dark readable ink on pale DisabledFill.
+        {
+            Entity disabledBtn = m_Scene->CreateEntity("Disabled Build Row");
+            disabledBtn.AddComponent<UIButtonComponent>();
+            Entity disabledLbl = MakeLabel("Disabled Build Row Label");
+            MonoString* btnName = ScriptEngine::CreateString("Disabled Build Row");
+            MonoString* lblName = ScriptEngine::CreateString("Disabled Build Row Label");
+            void* args[2] = { btnName, lblName };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, styleDisabledSelectedRow, args, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_LT(disabledLbl.GetComponent<UITextComponent>().m_Color.r, 0.25f)
+                << "disabled selected row must not receive near-white ActiveText on Alpine's pale DisabledFill";
+        }
+
+        // Direction 2 — Timber & Brass (dark timber + warm parchment + brass accent + Caladea Bold serif)
         setTheme(2);
         RunFrames(1);
         const glm::vec4 timberBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
@@ -1273,7 +1330,43 @@ namespace Kestrel::Tests
         EXPECT_GT(timberText.r, 0.90f);
         EXPECT_GT(timberAccent.r, 0.70f);
         EXPECT_GT(timberAccent.g, 0.55f);
-        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("OpenSans-BoldItalic"), std::string::npos);
+        EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Caladea-Bold"), std::string::npos);
+        EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.05f, 1e-3f);
+
+        // Unwritable preference target must surface a save-failure notice rather than claiming saved.
+        {
+            const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "kestrel-theme-panel-save-test";
+            const std::filesystem::path blockedDir = tempRoot / "dir-as-prefs";
+            const std::filesystem::path validPrefs = tempRoot / "prefs.yaml";
+            std::error_code ec;
+            std::filesystem::remove_all(tempRoot, ec);
+            std::filesystem::create_directories(blockedDir, ec);
+            struct CleanupTemp
+            {
+                std::filesystem::path Root;
+                ~CleanupTemp()
+                {
+                    std::error_code ignored;
+                    std::filesystem::remove_all(Root, ignored);
+                }
+            } cleanup{ tempRoot };
+
+            i32 optionIdx = 1;
+            bool expectSaved = false;
+            MonoString* badPath = ScriptEngine::CreateString(blockedDir.string().c_str());
+            void* badArgs[3] = { &optionIdx, badPath, &expectSaved };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, selectThemeOptionWithPath, badArgs, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_EQ(themeSubtitle.GetComponent<UITextComponent>().m_Text, "Applied live; could not save preferences");
+
+            expectSaved = true;
+            MonoString* goodPath = ScriptEngine::CreateString(validPrefs.string().c_str());
+            void* goodArgs[3] = { &optionIdx, goodPath, &expectSaved };
+            (void)themeChecks.InvokeMethod(nullptr, selectThemeOptionWithPath, goodArgs, &threw);
+            ASSERT_FALSE(threw);
+            EXPECT_EQ(themeSubtitle.GetComponent<UITextComponent>().m_Text, "Applies live; saved in player preferences");
+        }
     }
 #endif
 } // namespace Kestrel::Tests

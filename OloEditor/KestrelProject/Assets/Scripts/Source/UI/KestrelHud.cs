@@ -680,6 +680,13 @@ namespace Kestrel.UI
         /// <summary>Open or close the Theme switcher popover (for tests and tools).</summary>
         public void SetThemePanelOpen(bool open) => m_Theme?.SetOpen(open);
 
+        /// <summary>True while the Theme switcher popover is open (for tests and visual evidence checks).</summary>
+        public bool IsThemePanelOpen => m_Theme?.IsOpen ?? false;
+
+        /// <summary>Select a theme option through ThemePanel with an optional preferences path override (for tests).</summary>
+        internal bool SelectThemeOption(int index, string preferencesPath = null) =>
+            m_Theme?.SelectOption(index, preferencesPath) ?? false;
+
         private void ApplyStyle()
         {
             m_StyledVersion = KestrelStyle.Version;
@@ -688,14 +695,14 @@ namespace Kestrel.UI
             KestrelStyle.Panel(m_LiftPanel?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Panel(m_SpeedMarker?.GetComponent<UIPanelComponent>(), KestrelStyle.Accent);
             KestrelStyle.NumericLabel(m_Indicators);
-            KestrelStyle.Heading(m_Clock);
+            KestrelStyle.DisplayLabel(m_Clock);
             KestrelStyle.Heading(m_LiftTitle);
             KestrelStyle.Label(m_LiftSubtitle, muted: true);
             KestrelStyle.Label(m_LiftSummary);
             KestrelStyle.Label(m_LiftDetailText, muted: true);
             KestrelStyle.BadgeGlyph(m_LiftGlyph);
             KestrelStyle.Label(m_LiftDetailsLabel);
-            KestrelStyle.Label(Text("HUD Keys"), muted: true);
+            KestrelStyle.MicroLabel(Text("HUD Keys"), muted: true);
             for (int i = 0; i < SpeedButtons; ++i)
             {
                 KestrelStyle.Button(m_SpeedButtons[i]?.GetComponent<UIButtonComponent>());
@@ -714,7 +721,7 @@ namespace Kestrel.UI
             KestrelStyle.Panel(m_AdvanceDialog?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             foreach (string name in new[] { "Advance Button", "Advance Go", "Advance Cancel" })
                 KestrelStyle.Button(FindEntityByName(name)?.GetComponent<UIButtonComponent>());
-            KestrelStyle.Heading(Text("Advance Title"));
+            KestrelStyle.Heading(Text("Advance Title"), applySize: false);
             foreach (string name in new[] { "Advance Label", "Advance Date", "Advance Go Label", "Advance Cancel Label" })
                 KestrelStyle.Label(Text(name));
             KestrelStyle.Label(Text("Advance Stops Title"), muted: true);

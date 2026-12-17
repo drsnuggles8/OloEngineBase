@@ -4316,7 +4316,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [700, 46]
-      SizeDelta: [260, 178]
+      SizeDelta: [260, 188]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -4329,12 +4329,12 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 8]
-      SizeDelta: [210, 22]
+      AnchoredPosition: [14, 8]
+      SizeDelta: [202, 24]
       Pivot: [0, 0]
     UITextComponent:
       Text: "UI Theme"
-      FontSize: 15
+      FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 3
   - Entity: 173000000001304

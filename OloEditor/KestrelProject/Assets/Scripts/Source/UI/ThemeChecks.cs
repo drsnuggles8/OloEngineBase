@@ -68,6 +68,52 @@ namespace Kestrel.UI
             }
         }
 
+        /// <summary>Helper invoked by visual evidence tests to verify Build menu and Theme
+        /// popover states are identical across every theme capture; throws on divergence.</summary>
+        public static void AssertVisualStageReady(bool expectThemePopover)
+        {
+            var lookup = new SceneLookup();
+            KestrelBuildDock dock = lookup.Find("Build Dock")?.As<KestrelBuildDock>();
+            KestrelHud hud = lookup.Find("Kestrel HUD")?.As<KestrelHud>();
+            if (dock == null || hud == null || !dock.IsMenuOpen || hud.IsThemePanelOpen != expectThemePopover)
+            {
+                throw new InvalidOperationException(
+                    $"Visual stage diverged: dockBound={dock != null}, menuOpen={dock?.IsMenuOpen}, " +
+                    $"hudBound={hud != null}, themeOpen={hud?.IsThemePanelOpen}, expectedThemeOpen={expectThemePopover}");
+            }
+        }
+
+        /// <summary>Helper invoked by native tests to toggle ThemePanel open/closed through KestrelHud.</summary>
+        public static void SetThemePanelOpen(bool open)
+        {
+            var lookup = new SceneLookup();
+            KestrelHud hud = lookup.Find("Kestrel HUD")?.As<KestrelHud>();
+            hud?.SetThemePanelOpen(open);
+        }
+
+        /// <summary>Helper invoked by native tests to exercise ThemePanel preset selection and assert save result.</summary>
+        public static void SelectThemeOptionWithPath(int index, string preferencesPath, bool expectSaved)
+        {
+            var lookup = new SceneLookup();
+            KestrelHud hud = lookup.Find("Kestrel HUD")?.As<KestrelHud>();
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            bool saved = hud.SelectThemeOption(index, preferencesPath);
+            if (saved != expectSaved)
+                throw new InvalidOperationException($"SelectThemeOption({index}, '{preferencesPath}') returned {saved}, expected {expectSaved}");
+        }
+
+        /// <summary>Helper invoked by native tests to verify ToggleButton never paints ActiveText on a disabled button.</summary>
+        public static void StyleDisabledSelectedRow(string buttonName, string labelName)
+        {
+            var lookup = new SceneLookup();
+            UIButtonComponent button = lookup.Find(buttonName)?.GetComponent<UIButtonComponent>();
+            UITextComponent label = lookup.Find(labelName)?.GetComponent<UITextComponent>();
+            if (button != null)
+                button.Interactable = false;
+            KestrelStyle.ToggleButton(button, label, true);
+        }
+
         private static void Expect(bool condition, string what)
         {
             if (!condition)
@@ -213,6 +259,8 @@ namespace Kestrel.UI
             ExpectEqual(3, surfaces.Count, "all three presets have distinct surface colours");
             ExpectEqual(3, accents.Count, "all three presets have distinct brand accents");
             ExpectEqual(3, displayFonts.Count, "all three presets map to distinct display fonts");
+            Expect(KestrelThemePresets.TimberAndBrass.DisplayFont.IndexOf("Caladea", StringComparison.OrdinalIgnoreCase) >= 0,
+                   "Timber & Brass DisplayFont maps to the bundled Caladea transitional serif");
             Expect(KestrelThemePresets.AlpineEnamel.IsLight, "Alpine Enamel is a light theme");
             Expect(!KestrelThemePresets.GlacierInstrument.IsLight, "Glacier Instrument is a dark theme");
             Expect(!KestrelThemePresets.TimberAndBrass.IsLight, "Timber & Brass is a dark theme");
@@ -303,6 +351,14 @@ namespace Kestrel.UI
                 File.WriteAllText(prefsPath, "KestrelPreferences:\n  UiTheme: not-a-real-theme\n");
                 ExpectEqual(KestrelThemeId.GlacierInstrument, KestrelThemePreferences.Load(prefsPath),
                             "unknown theme key falls back to Glacier Instrument");
+
+                // Unwritable target (an existing directory) returns false and leaves no leftover .tmp file
+                string unwritableDir = Path.Combine(tempDir, "blocked-prefs");
+                Directory.CreateDirectory(unwritableDir);
+                Expect(!KestrelThemePreferences.Save(KestrelThemeId.TimberAndBrass, unwritableDir),
+                       "Save returns false when target path is an existing directory");
+                Expect(!File.Exists(unwritableDir + ".tmp"),
+                       "failed Save cleans up its temporary file");
             }
             finally
             {

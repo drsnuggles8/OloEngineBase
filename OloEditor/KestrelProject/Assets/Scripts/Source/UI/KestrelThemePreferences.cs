@@ -59,13 +59,13 @@ namespace Kestrel.UI
                 "KestrelPreferences:\n" +
                 $"  UiTheme: {theme.Key}\n";
 
+            string tempPath = resolved + ".tmp";
             try
             {
                 string directory = Path.GetDirectoryName(resolved);
                 if (!string.IsNullOrEmpty(directory))
                     Directory.CreateDirectory(directory);
 
-                string tempPath = resolved + ".tmp";
                 File.WriteAllText(tempPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 if (File.Exists(resolved))
                     File.Delete(resolved);
@@ -74,6 +74,15 @@ namespace Kestrel.UI
             }
             catch (Exception)
             {
+                try
+                {
+                    if (File.Exists(tempPath))
+                        File.Delete(tempPath);
+                }
+                catch (Exception)
+                {
+                    // Best-effort cleanup of temp file on failed save.
+                }
                 return false;
             }
         }

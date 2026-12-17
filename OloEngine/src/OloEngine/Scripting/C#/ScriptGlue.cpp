@@ -4757,6 +4757,41 @@ namespace OloEngine
         return ScriptEngine::CreateString(font ? font->GetPath().c_str() : "");
     }
 
+    static bool FontPathMatchesRequest(std::string_view loadedPath, std::string_view requested)
+    {
+        if (loadedPath.empty() || requested.empty() || requested.size() > loadedPath.size())
+            return false;
+
+        auto charEq = [](char a, char b) -> bool
+        {
+            const auto norm = [](char c) -> char
+            {
+                if (c == '\\')
+                    return '/';
+#ifdef OLO_PLATFORM_WINDOWS
+                if (c >= 'A' && c <= 'Z')
+                    return static_cast<char>(c - 'A' + 'a');
+#endif
+                return c;
+            };
+            return norm(a) == norm(b);
+        };
+
+        const sizet offset = loadedPath.size() - requested.size();
+        if (offset > 0)
+        {
+            const char boundary = loadedPath[offset - 1];
+            if (boundary != '/' && boundary != '\\')
+                return false;
+        }
+        for (sizet i = 0; i < requested.size(); ++i)
+        {
+            if (!charEq(loadedPath[offset + i], requested[i]))
+                return false;
+        }
+        return true;
+    }
+
     static bool UITextComponent_SetFont(UUID entityID, MonoString* fontPath)
     {
         Scene* scene = ScriptEngine::GetSceneContext();
@@ -4772,6 +4807,12 @@ namespace OloEngine
         {
             text.m_FontAsset = Font::GetDefault();
             return text.m_FontAsset && text.m_FontAsset->IsLoaded();
+        }
+
+        if (text.m_FontAsset && text.m_FontAsset->IsLoaded() &&
+            FontPathMatchesRequest(text.m_FontAsset->GetPath(), requested))
+        {
+            return true;
         }
 
         const std::filesystem::path rawPath(requested);

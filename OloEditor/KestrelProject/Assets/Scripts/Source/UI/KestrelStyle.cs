@@ -79,7 +79,9 @@ namespace Kestrel.UI
         public static float MicroLabelSize => s_Active.MicroLabelSize;
         public static float MicroLabelTracking => s_Active.MicroLabelTracking;
 
-        // Metrics tokens
+        // Metrics tokens (PanelPadding, SectionGap, RowGap drive live layout in ThemePanel;
+        // PanelRadius, ControlRadius, PillRadius, BorderWidth, EdgeMargin are defined ready
+        // for #1929 once UIPanelComponent/UIButtonComponent render rounded corners and borders).
         public static float PanelRadius => s_Active.PanelRadius;
         public static float ControlRadius => s_Active.ControlRadius;
         public static float PillRadius => s_Active.PillRadius;
@@ -171,7 +173,8 @@ namespace Kestrel.UI
         }
 
         /// <summary>Style a toggle/tab/selection button and its label together so both light
-        /// and dark themes keep legible ink on active highlights.</summary>
+        /// and dark themes keep legible ink on active highlights. Non-interactable buttons render
+        /// with DisabledFill, so they never receive ActiveText.</summary>
         public static void ToggleButton(UIButtonComponent button, UITextComponent label, bool active)
         {
             if (button != null)
@@ -183,8 +186,9 @@ namespace Kestrel.UI
             }
             if (label != null)
             {
-                label.Color = active ? ActiveText : Text;
-                ApplyFont(label, active ? DisplayFont : BodyFont);
+                bool showActiveText = active && (button == null || button.Interactable);
+                label.Color = showActiveText ? ActiveText : Text;
+                ApplyFont(label, showActiveText ? DisplayFont : BodyFont);
             }
         }
 
@@ -204,12 +208,35 @@ namespace Kestrel.UI
             ApplyFont(text, BodyFont);
         }
 
-        public static void Heading(UITextComponent text)
+        public static void Heading(UITextComponent text, bool applySize = true)
         {
             if (text == null)
                 return;
             text.Color = Text;
+            if (applySize)
+                text.FontSize = HeadingSize;
             ApplyFont(text, DisplayFont);
+        }
+
+        /// <summary>Compact display-font label sized at BodySize (for tight single-line readouts such as HUD Clock).</summary>
+        public static void DisplayLabel(UITextComponent text)
+        {
+            if (text == null)
+                return;
+            text.Color = Text;
+            text.FontSize = BodySize;
+            ApplyFont(text, DisplayFont);
+        }
+
+        /// <summary>Small secondary caption or hint driven by MicroLabelSize and MicroLabelTracking.</summary>
+        public static void MicroLabel(UITextComponent text, bool muted = true)
+        {
+            if (text == null)
+                return;
+            text.Color = muted ? TextMuted : Text;
+            text.FontSize = MicroLabelSize;
+            text.Kerning = MicroLabelTracking;
+            ApplyFont(text, BodyFont);
         }
 
         public static void NumericLabel(UITextComponent text, bool muted = false)

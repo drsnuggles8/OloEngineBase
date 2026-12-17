@@ -52,6 +52,7 @@ namespace Kestrel.UI
         private UIButtonComponent m_DepthButton, m_QualityButton;
         private UITextComponent m_BuildLabel, m_SlopeLabel, m_RunsLabel, m_DepthLabel, m_QualityLabel;
         private int m_StyledVersion = -1;
+        private (bool MenuOpen, MapOverlay Overlay, int StyleVersion) m_PresentedDock = (false, MapOverlay.None, -1);
         private Entity m_Menu, m_Legend;
         private UITextComponent m_MenuTitle, m_MenuFooter, m_LegendTitle, m_LegendNotes;
         private StrategyBuildMode m_BuildMode;
@@ -207,7 +208,12 @@ namespace Kestrel.UI
                 m_MenuPresented = false;
                 m_PresentedLegend = -1;
             }
-            PresentDock();
+            var dockState = (m_MenuOpen, m_Overlays.Active, KestrelStyle.Version);
+            if (!dockState.Equals(m_PresentedDock))
+            {
+                m_PresentedDock = dockState;
+                PresentDock();
+            }
             if (m_MenuOpen)
             {
                 if (!m_MenuPresented || !MenuState().Equals(m_PresentedMenu))
@@ -316,32 +322,35 @@ namespace Kestrel.UI
                 if (!shown)
                     continue;
                 BuildMenuRow row = m_Shown[index];
+                bool route = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
+                             m_BuildMode?.Construction.IsRouteAsset(id) == true;
+                bool interactable = row.Enabled && (m_Tab == BuildMenuTab.Buildings || m_Tab == BuildMenuTab.Lifts || route);
+                bool activeHighlight = row.Selected && interactable;
+                bool disabledRow = !row.Enabled && m_Tab != BuildMenuTab.Built;
                 if (m_RowButtons[i] != null)
                 {
-                    bool route = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
-                                 m_BuildMode?.Construction.IsRouteAsset(id) == true;
-                    m_RowButtons[i].Interactable = row.Enabled && (m_Tab == BuildMenuTab.Buildings || m_Tab == BuildMenuTab.Lifts || route);
-                    StyleToggle(m_RowButtons[i], m_RowName[i], row.Selected);
+                    m_RowButtons[i].Interactable = interactable;
+                    StyleToggle(m_RowButtons[i], m_RowName[i], activeHighlight);
                 }
                 SetText(m_RowGlyph[i], row.Glyph);
                 SetText(m_RowName[i], row.Name);
                 SetText(m_RowDetail[i], row.Detail);
                 SetText(m_RowReason[i], row.Reason ?? "");
-                if (m_RowName[i] != null && !row.Selected)
+                if (m_RowName[i] != null && !activeHighlight)
                 {
-                    if (!row.Enabled && m_Tab != BuildMenuTab.Built)
+                    if (disabledRow)
                         KestrelStyle.DisabledLabel(m_RowName[i]);
                     else
                         KestrelStyle.Label(m_RowName[i]);
                 }
                 if (m_RowDetail[i] != null)
                 {
-                    if (row.Selected)
+                    if (activeHighlight)
                     {
                         m_RowDetail[i].Color = KestrelStyle.ActiveText;
                         m_RowDetail[i].SetFont(KestrelStyle.NumericFont);
                     }
-                    else if (!row.Enabled && m_Tab != BuildMenuTab.Built)
+                    else if (disabledRow)
                     {
                         KestrelStyle.DisabledLabel(m_RowDetail[i]);
                     }
@@ -352,7 +361,7 @@ namespace Kestrel.UI
                 }
                 if (m_RowReason[i] != null)
                 {
-                    if (row.Selected)
+                    if (activeHighlight)
                     {
                         m_RowReason[i].Color = KestrelStyle.ActiveText;
                         m_RowReason[i].SetFont(KestrelStyle.BodyFont);
@@ -363,7 +372,7 @@ namespace Kestrel.UI
                     }
                 }
                 if (m_RowGlyph[i] != null)
-                    m_RowGlyph[i].Color = row.Selected ? KestrelStyle.ActiveText
+                    m_RowGlyph[i].Color = activeHighlight ? KestrelStyle.ActiveText
                         : m_Tab == BuildMenuTab.Built ? KestrelStyle.Tone(row.Tone) : KestrelStyle.TextMuted;
             }
             string more = pages > 1 ? $"Page {m_Page + 1} of {pages}: press the tab again for more   ·   " : "";

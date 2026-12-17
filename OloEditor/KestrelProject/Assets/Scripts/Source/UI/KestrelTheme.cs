@@ -227,8 +227,9 @@ namespace Kestrel.UI
 
     /// <summary>
     /// Built-in theme presets matching the three 2026-12 UI visual directions (#2071).
-    /// Fonts map strictly onto the engine-bundled Open Sans and Roboto typefaces
-    /// (both Apache 2.0, shipped under OloEditor/assets/fonts/).
+    /// Glacier Instrument and Alpine Enamel use the engine-bundled Apache-2.0 Open Sans
+    /// and Roboto typefaces; Timber &amp; Brass pairs Open Sans with the bundled SIL OFL 1.1
+    /// Caladea transitional serif (all under OloEditor/assets/fonts/).
     /// </summary>
     public static class KestrelThemePresets
     {
@@ -390,7 +391,7 @@ namespace Kestrel.UI
             stateNeutralSoft: Rgba(89, 75, 62, 0.25f),
             stateNeutralBorder: Rgba(200, 161, 90, 0.28f),
             stateNeutralText: Hex(0xE2D5C3),
-            displayFont: "assets/fonts/opensans/OpenSans-BoldItalic.ttf",
+            displayFont: "assets/fonts/caladea/Caladea-Bold.ttf",
             bodyFont: "assets/fonts/opensans/OpenSans-Regular.ttf",
             numericFont: "assets/fonts/opensans/OpenSans-SemiBold.ttf",
             headingSize: 17.0f,

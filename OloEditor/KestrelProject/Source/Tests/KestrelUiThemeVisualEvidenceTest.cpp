@@ -158,6 +158,8 @@ namespace Kestrel::Tests
                 return {};
             EXPECT_EQ(target->GetSpecification().Width, kWidth);
             EXPECT_EQ(target->GetSpecification().Height, kHeight);
+            if (target->GetSpecification().Width != kWidth || target->GetSpecification().Height != kHeight)
+                return {};
             constexpr u32 row = kWidth * 4;
             std::vector<u8> pixels(row * kHeight);
             EXPECT_TRUE(RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data()));
@@ -259,6 +261,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
             scene->SetRenderingEnabled(false);
             scene->OnViewportResize(kWidth, kHeight);
+            Renderer3D::OnWindowResize(kWidth, kHeight);
             scene->PinGameContent();
             scene->OnRuntimeStart();
 
@@ -292,6 +295,8 @@ namespace Kestrel::Tests
             ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
             MonoMethod* prepareStage = themeChecks.GetMethod("PrepareVisualStage", 3);
             ASSERT_NE(prepareStage, nullptr);
+            MonoMethod* assertStageReady = themeChecks.GetMethod("AssertVisualStageReady", 1);
+            ASSERT_NE(assertStageReady, nullptr);
 
             const std::filesystem::path outDir = editorRoot / "assets" / "tests" / "visual";
             struct ThemeCase
@@ -304,6 +309,22 @@ namespace Kestrel::Tests
                 { 1, "AlpineEnamel" },
                 { 2, "TimberAndBrass" },
             } };
+
+            // Open the Build menu (Lifts tab) and select the Valley lift once before the
+            // capture loop and settle two runtime frames so KestrelHud records m_MenuWasOpen=true
+            // before ThemePanel opens; otherwise capture 0 would see Build newly opened and
+            // auto-close Theme while captures 1 and 2 leave both open.
+            {
+                u64 idArg = liftId;
+                i32 themeArg = kThemes[0].Id;
+                bool popoverArg = false;
+                void* args[3] = { &idArg, &themeArg, &popoverArg };
+                bool threw = false;
+                (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
+                ASSERT_FALSE(threw) << "initial PrepareVisualStage threw";
+                for (int frame = 0; frame < 2; ++frame)
+                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            }
 
             std::array<std::vector<u8>, 3> captures;
             std::array<f64, 3> hudLuminance{};
@@ -320,6 +341,14 @@ namespace Kestrel::Tests
 
                 for (int frame = 0; frame < 3; ++frame)
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+
+                {
+                    bool expectPopover = popoverArg;
+                    void* readyArgs[1] = { &expectPopover };
+                    bool readyThrew = false;
+                    (void)themeChecks.InvokeMethod(nullptr, assertStageReady, readyArgs, &readyThrew);
+                    ASSERT_FALSE(readyThrew) << "panel/popover state diverged for " << kThemes[i].Name;
+                }
 
                 scene->SetRenderingEnabled(true);
                 for (int warmup = 0; warmup < 2; ++warmup)
