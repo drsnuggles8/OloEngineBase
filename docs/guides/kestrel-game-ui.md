@@ -20,6 +20,20 @@ Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, 
 Status is never told by colour alone: every badge has a glyph and a text label, the active speed is
 underlined and named, and every overlay class has a pattern and a label.
 
+## Main menu, settings and pause menu
+
+The front end around the game is the module's app shell, drawn with ImGui in
+`Source/Kestrel/Playtest/` (#1759): the main menu (`PlaytestShell`), the Settings screen
+(`SettingsScreen`) and the pause menu (`MenuFlow`). Their colours copy `KestrelStyle` (`MenuStyle`),
+so they read as the same game as the HUD. What each screen offers and where settings are kept:
+[shipping.md](../ops/shipping.md#kestrel-playtest-candidate).
+
+Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
+(`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
+menu opens only on an Esc that nothing consumed. `KestrelHud` consumes it when it closes the
+advance dialog or the info panel, and `StrategyBuildMode` when a tool or the piste name field was
+active at the start of the step. A new panel that closes on Esc must consume it too.
+
 ## Build menu and map overlays
 
 `Kestrel.UI.KestrelBuildDock` (on the `Build Dock` widget) runs the dock, the menu and the legend (#1754).

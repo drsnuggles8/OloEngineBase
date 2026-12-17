@@ -9,15 +9,22 @@
 # OloHeaderTool into Generated/ and Assets/Scripts/Source/Generated/. Every file here is game
 # code under the KESTREL license (../LICENSE); anything another game could use belongs in
 # OloEngine/ instead (docs/guides/native-game-module.md).
-# The playtest launcher, the module's app shell in OloRuntime (issue #1983), ships only in the
-# Windows playtest package (scripts/steam), so it is built only there.
+# The playtest launcher, the module's app shell in OloRuntime (issue #1983) with its main menu,
+# settings and pause menu (#1759), ships only in the Windows package (scripts/steam), so it is
+# built only there.
 set(_kestrel_windows_sources)
 if(WIN32)
     list(APPEND _kestrel_windows_sources
+        Kestrel/Playtest/MenuFlow.cpp
+        Kestrel/Playtest/MenuFlow.h
+        Kestrel/Playtest/MenuStyle.cpp
+        Kestrel/Playtest/MenuStyle.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
-        Kestrel/Playtest/PlaytestShell.h)
+        Kestrel/Playtest/PlaytestShell.h
+        Kestrel/Playtest/SettingsScreen.cpp
+        Kestrel/Playtest/SettingsScreen.h)
 endif()
 
 olo_add_game_module(Kestrel

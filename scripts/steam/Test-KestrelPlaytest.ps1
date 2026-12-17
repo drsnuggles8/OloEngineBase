@@ -15,6 +15,12 @@ param(
 
     [switch]$FirstDescent,
 
+    # Main menu -> game -> pause -> main menu -> the other mode, twice (#1759).
+    [switch]$MenuRoundTrip,
+
+    # Settings change, save, read back on relaunch, and a corrupt file's loud fallback (#1759).
+    [switch]$Settings,
+
     [ValidatePattern('^[0-9a-fA-F]{64}$')]
     [string]$ExpectedSha256
 )
@@ -34,6 +40,9 @@ if ($Benchmark -and $Backend -eq 'Headless') {
 }
 if ($FirstDescent -and ($Backend -eq 'Headless' -or $Benchmark)) {
     throw 'FirstDescent needs a graphics backend and runs separately from the benchmark.'
+}
+if (($MenuRoundTrip -or $Settings) -and ($Backend -eq 'Headless' -or $Benchmark -or $FirstDescent -or ($MenuRoundTrip -and $Settings))) {
+    throw 'MenuRoundTrip and Settings each need a graphics backend and run on their own.'
 }
 if ($SoftwareOpenGLDirectory -and $Backend -ne 'OpenGL') {
     throw 'SoftwareOpenGLDirectory applies only to the OpenGL check.'
@@ -95,60 +104,86 @@ foreach ($subdir in @('Local', 'Roaming', 'Temp')) {
     New-Item -ItemType Directory -Path (Join-Path $profile $subdir) | Out-Null
 }
 
-$start = New-Object Diagnostics.ProcessStartInfo
-$start.FileName = Join-Path $isolated 'KESTREL.exe'
-$start.WorkingDirectory = $isolated
-$start.UseShellExecute = $false
-$start.CreateNoWindow = $true
-$start.EnvironmentVariables.Clear()
-$start.EnvironmentVariables['SystemRoot'] = $env:SystemRoot
-$start.EnvironmentVariables['WINDIR'] = $env:SystemRoot
-$start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
-$start.EnvironmentVariables['USERPROFILE'] = $profile
-$start.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $profile 'Local'
-$start.EnvironmentVariables['APPDATA'] = Join-Path $profile 'Roaming'
-$start.EnvironmentVariables['TEMP'] = Join-Path $profile 'Temp'
-$start.EnvironmentVariables['TMP'] = $start.EnvironmentVariables['TEMP']
-if ($SoftwareOpenGLDirectory) {
-    # Mesa's Windows WGL build also offers D3D12. Force the software driver.
-    $start.EnvironmentVariables['GALLIUM_DRIVER'] = 'llvmpipe'
+# One launch of the isolated install, with this script's clean profile. Every launch shares the
+# profile, so a later launch sees what an earlier one saved (the -Settings check relies on it).
+function Invoke-Kestrel([string]$Arguments, [string]$Label) {
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = Join-Path $isolated 'KESTREL.exe'
+    $start.WorkingDirectory = $isolated
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.EnvironmentVariables.Clear()
+    $start.EnvironmentVariables['SystemRoot'] = $env:SystemRoot
+    $start.EnvironmentVariables['WINDIR'] = $env:SystemRoot
+    $start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+    $start.EnvironmentVariables['USERPROFILE'] = $profile
+    $start.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $profile 'Local'
+    $start.EnvironmentVariables['APPDATA'] = Join-Path $profile 'Roaming'
+    $start.EnvironmentVariables['TEMP'] = Join-Path $profile 'Temp'
+    $start.EnvironmentVariables['TMP'] = $start.EnvironmentVariables['TEMP']
+    if ($SoftwareOpenGLDirectory) {
+        # Mesa's Windows WGL build also offers D3D12. Force the software driver.
+        $start.EnvironmentVariables['GALLIUM_DRIVER'] = 'llvmpipe'
+    }
+    $start.Arguments = $Arguments
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        # Software renderers also compile the cold shader cache before the two-minute run.
+        $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
+        if (-not $process.WaitForExit($timeoutMs)) {
+            $process.Kill()
+            $process.WaitForExit()
+            throw "The packaged runtime timed out ($Label)."
+        }
+        if ($process.ExitCode -ne 0) {
+            throw "The packaged runtime exited with $($process.ExitCode) ($Label)."
+        }
+    } finally {
+        $process.Dispose()
+        $log = Join-Path $isolated 'OloEngine.log'
+        if (Test-Path -LiteralPath $log -PathType Leaf) {
+            Copy-Item -LiteralPath $log -Destination (Join-Path $evidence "$Label.log")
+        }
+    }
+    return Get-Content -LiteralPath (Join-Path $evidence "$Label.log") -Raw
 }
+
+$rhi = "--rhi=$($Backend.ToLowerInvariant())"
 $marker = '[Runtime] Package verified: KestrelShell.olo'
 if ($Backend -eq 'Headless') {
-    $start.Arguments = '--verify-package'
+    $arguments = '--verify-package'
 } elseif ($FirstDescent) {
-    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-cp1"
+    $arguments = "$rhi --playtest-cp1"
     $marker = '[Playtest] First Descent rendered and exiting'
 } elseif ($Benchmark) {
-    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
+    $arguments = "$rhi --playtest-benchmark"
     $marker = '[Playtest] Wrote benchmark-'
+} elseif ($MenuRoundTrip) {
+    # New sandbox, First Descent lab, twice: each entered from the main menu, paused with Esc and
+    # left through the pause menu's Return to main menu (#1759).
+    $arguments = "$rhi --playtest-menu-roundtrip"
+    $marker = '[Menu] Round trip passed'
+} elseif ($Settings) {
+    # Change and save settings, then read them back in a second launch (#1759).
+    $arguments = "$rhi --playtest-settings-check"
+    $marker = '[Menu] Settings read back from'
+    $changed = Invoke-Kestrel "$rhi --playtest-settings" 'settings-change'
+    if (-not $changed.Contains('[Menu] Settings changed, applied and saved to')) {
+        throw 'The first launch did not change and save the settings.'
+    }
+    $settingsFile = Join-Path $profile 'Local/KESTREL/Settings.yaml'
+    if (-not (Test-Path -LiteralPath $settingsFile -PathType Leaf)) {
+        throw "No settings file at $settingsFile."
+    }
+    Copy-Item -LiteralPath $settingsFile -Destination (Join-Path $evidence 'Settings.yaml')
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.
-    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-smoke --playtest-credits"
+    $arguments = "$rhi --playtest-smoke --playtest-credits"
     $marker = '[Playtest] Launcher rendered and exiting'
 }
 
-$process = [Diagnostics.Process]::Start($start)
-try {
-    # Software renderers also compile the cold shader cache before the two-minute run.
-    $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
-    if (-not $process.WaitForExit($timeoutMs)) {
-        $process.Kill()
-        $process.WaitForExit()
-        throw 'The packaged runtime timed out.'
-    }
-    if ($process.ExitCode -ne 0) {
-        throw "The packaged runtime exited with $($process.ExitCode)."
-    }
-} finally {
-    $process.Dispose()
-    $log = Join-Path $isolated 'OloEngine.log'
-    if (Test-Path -LiteralPath $log -PathType Leaf) {
-        Copy-Item -LiteralPath $log -Destination (Join-Path $evidence 'launch.log')
-    }
-}
+$logText = Invoke-Kestrel $arguments 'launch'
 
-$logText = Get-Content -LiteralPath (Join-Path $evidence 'launch.log') -Raw
 $appName = if ($Backend -eq 'Headless') { 'OloEngine Game' } else { 'KESTREL' }
 $appBuild = [regex]::Match($logText, "\[$([regex]::Escape($appName))\] Build: (?<id>[^\r\n]+)")
 if (-not $appBuild.Success -or $appBuild.Groups['id'].Value -cne $buildId) {
@@ -175,7 +210,7 @@ if ($Backend -ne 'Headless') {
         throw 'The packaged runtime did not log the KESTREL content fingerprint.'
     }
     $fingerprint = $content.Groups['fp'].Value
-    if (-not $Benchmark -and -not $FirstDescent) {
+    if (-not $Benchmark -and -not $FirstDescent -and -not $MenuRoundTrip -and -not $Settings) {
         $creditsFile = Join-Path $isolated 'Assets/Credits/Credits.yaml'
         # Only Attributions are shown. Assets also has Notice keys (licence file paths).
         $credits = Get-Content -LiteralPath $creditsFile -Raw
@@ -194,7 +229,9 @@ if ($Backend -ne 'Headless') {
     if ($Benchmark) { $modes += 'benchmark' }
     foreach ($mode in $modes) {
         $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
-        if ($files.Count -ne 1) { throw "Expected one $mode report." }
+        # A -Settings run launches twice before this check, each writing its session report.
+        $expectedReports = if ($Settings -and $mode -eq 'session') { 2 } else { 1 }
+        if ($files.Count -ne $expectedReports) { throw "Expected $expectedReports $mode report(s), found $($files.Count)." }
         $report = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
         $fields = @(
             'schemaVersion', 'mode', 'benchmarkScene', 'elapsedSeconds', 'buildId', 'commit',
@@ -218,6 +255,19 @@ if ($Backend -ne 'Headless') {
             throw "The $mode report did not identify Mesa's llvmpipe software renderer."
         }
         Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $evidence "$mode.json")
+    }
+}
+
+if ($Settings) {
+    # A settings file nobody can read: the launch must say so, keep the file and use the defaults,
+    # which open borderless fullscreen.
+    $settingsFile = Join-Path $profile 'Local/KESTREL/Settings.yaml'
+    Set-Content -LiteralPath $settingsFile -Value 'UserSettings: [SchemaVersion: 1, Display: {Mode: Windowed' -Encoding ascii
+    $corrupt = Invoke-Kestrel "$rhi --playtest-smoke" 'settings-corrupt'
+    if (-not ($corrupt -match '\[Settings\] .*Settings\.yaml could not be read: .*Using the defaults') -or
+        -not $corrupt.Contains('[Settings] Borderless') -or
+        -not (Test-Path -LiteralPath "$settingsFile.unreadable" -PathType Leaf)) {
+        throw 'A corrupt settings file did not fall back loudly to the defaults and keep the file.'
     }
 }
 

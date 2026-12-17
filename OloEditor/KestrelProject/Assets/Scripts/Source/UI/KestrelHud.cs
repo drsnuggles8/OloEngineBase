@@ -406,6 +406,9 @@ namespace Kestrel.UI
             // state is the one from before this tick, so the answer does not depend
             // on which script ran first.
             bool escape = Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart();
+            // An Escape that closes a panel is not the pause menu's (#1759).
+            if (escape && (m_Advance.IsOpen || m_SelectedLift >= 0 || m_SelectedBuilding != 0))
+                Input.ConsumeKeyPress(KeyCode.Escape);
             if (escape && m_Advance.IsOpen)
             {
                 m_Advance.Close();
