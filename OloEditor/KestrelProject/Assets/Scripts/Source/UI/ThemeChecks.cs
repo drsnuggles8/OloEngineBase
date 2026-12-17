@@ -114,6 +114,18 @@ namespace Kestrel.UI
             KestrelStyle.ToggleButton(button, label, true);
         }
 
+        /// <summary>Helper invoked by native tests to assert UITextComponent.SetFont return value.</summary>
+        public static void AssertSetFontResult(string entityName, string fontPath, bool expectOk)
+        {
+            var lookup = new SceneLookup();
+            UITextComponent text = lookup.Find(entityName)?.GetComponent<UITextComponent>();
+            if (text == null)
+                throw new InvalidOperationException($"UITextComponent not found on '{entityName}'");
+            bool ok = text.SetFont(fontPath);
+            if (ok != expectOk)
+                throw new InvalidOperationException($"SetFont('{fontPath}') returned {ok}, expected {expectOk}");
+        }
+
         private static void Expect(bool condition, string what)
         {
             if (!condition)

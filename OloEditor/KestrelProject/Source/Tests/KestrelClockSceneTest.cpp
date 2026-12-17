@@ -1368,5 +1368,89 @@ namespace Kestrel::Tests
             EXPECT_EQ(themeSubtitle.GetComponent<UITextComponent>().m_Text, "Applies live; saved in player preferences");
         }
     }
+
+    // #2071: idle KestrelBuildDock frames must not re-run PresentDock/ApplyFont, and
+    // UITextComponent.SetFont's loaded-font fast path must preserve the loaded font on
+    // repeated relative paths without falsely matching bare unresolvable filenames.
+    TEST_F(KestrelHudScript, IdleBuildDockSkipsFontRestyleAndSetFontFastPathValidatesBoundaries)
+    {
+        Entity dock = m_Scene->CreateEntity("Build Dock");
+        dock.AddComponent<UIPanelComponent>();
+        dock.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelBuildDock";
+        Entity dockBuild = m_Scene->CreateEntity("Dock Build");
+        dockBuild.AddComponent<UIButtonComponent>();
+        Entity dockBuildLabel = MakeLabel("Dock Build Label");
+
+        ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
+        ASSERT_NE(applyPreset, nullptr);
+        MonoMethod* assertSetFontResult = themeChecks.GetMethod("AssertSetFontResult", 3);
+        ASSERT_NE(assertSetFontResult, nullptr);
+
+        auto setTheme = [&](i32 id)
+        {
+            void* arg = &id;
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, applyPreset, &arg, &threw);
+            ASSERT_FALSE(threw);
+        };
+        struct RestoreDefaultTheme
+        {
+            std::function<void()> Fn;
+            ~RestoreDefaultTheme()
+            {
+                if (Fn)
+                    Fn();
+            }
+        } restore{ [&]
+                   { setTheme(0); } };
+
+        setTheme(0);
+        ASSERT_TRUE(StartScript(dock.GetUUID()));
+        RunFrames(1);
+
+        auto& labelText = dockBuildLabel.GetComponent<UITextComponent>();
+        ASSERT_TRUE(labelText.m_FontAsset);
+        const Font* initialFont = labelText.m_FontAsset.Raw();
+        EXPECT_NE(labelText.m_FontAsset->GetPath().find("OpenSans-Regular"), std::string::npos);
+
+        // Clear the native font handle and step several idle frames: if PresentDock ran
+        // every frame it would immediately reload OpenSans-Regular.
+        labelText.m_FontAsset.Reset();
+        RunFrames(5);
+        EXPECT_FALSE(labelText.m_FontAsset) << "idle dock frames must not re-invoke PresentDock / ApplyFont";
+
+        // Switching themes invalidates m_PresentedDock and restyles the dock button label.
+        setTheme(1);
+        RunFrames(1);
+        ASSERT_TRUE(labelText.m_FontAsset);
+        EXPECT_NE(labelText.m_FontAsset->GetPath().find("Roboto-Regular"), std::string::npos);
+        const Font* robotoFont = labelText.m_FontAsset.Raw();
+        EXPECT_NE(robotoFont, initialFont);
+
+        // Fast path: re-applying the same relative path (including Windows backslash/case
+        // variation) succeeds and retains the exact Font instance; a bare unresolvable
+        // filename must NOT falsely match the loaded path.
+        auto checkSetFont = [&](const char* path, bool expectOk)
+        {
+            MonoString* entityName = ScriptEngine::CreateString("Dock Build Label");
+            MonoString* fontPath = ScriptEngine::CreateString(path);
+            bool expected = expectOk;
+            void* args[3] = { entityName, fontPath, &expected };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, assertSetFontResult, args, &threw);
+            EXPECT_FALSE(threw) << "path=" << path << " expectOk=" << expectOk;
+        };
+
+        checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont);
+#ifdef OLO_PLATFORM_WINDOWS
+        checkSetFont("ASSETS\\FONTS\\ROBOTO\\roboto-regular.ttf", true);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont);
+#endif
+        checkSetFont("Roboto-Regular.ttf", false);
+        checkSetFont("assets/fonts/roboto/NoSuchFont.ttf", false);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont) << "failed SetFont must leave existing font intact";
+    }
 #endif
 } // namespace Kestrel::Tests

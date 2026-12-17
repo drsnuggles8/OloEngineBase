@@ -4762,6 +4762,19 @@ namespace OloEngine
         if (loadedPath.empty() || requested.empty() || requested.size() > loadedPath.size())
             return false;
 
+        const sizet offset = loadedPath.size() - requested.size();
+        if (offset > 0)
+        {
+            // A suffix match must include at least one directory segment (e.g.
+            // "assets/fonts/...") and start on a path separator boundary, so a bare
+            // unresolvable filename cannot falsely match an already-loaded font.
+            if (requested.find('/') == std::string_view::npos && requested.find('\\') == std::string_view::npos)
+                return false;
+            const char boundary = loadedPath[offset - 1];
+            if (boundary != '/' && boundary != '\\')
+                return false;
+        }
+
         auto charEq = [](char a, char b) -> bool
         {
             const auto norm = [](char c) -> char
@@ -4777,13 +4790,6 @@ namespace OloEngine
             return norm(a) == norm(b);
         };
 
-        const sizet offset = loadedPath.size() - requested.size();
-        if (offset > 0)
-        {
-            const char boundary = loadedPath[offset - 1];
-            if (boundary != '/' && boundary != '\\')
-                return false;
-        }
         for (sizet i = 0; i < requested.size(); ++i)
         {
             if (!charEq(loadedPath[offset + i], requested[i]))
