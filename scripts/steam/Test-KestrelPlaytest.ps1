@@ -148,7 +148,14 @@ try {
         foreach ($letter in ([int][char]'Z')..([int][char]'D')) {
             $drive = "$([char]$letter):"
             if ("$drive\" -in $used) { continue }
-            $network.MapNetworkDrive($drive, $isolated, $false)
+            try {
+                $network.MapNetworkDrive($drive, $isolated, $false)
+            } catch {
+                # A concurrent or remembered mapping can reserve a letter absent from GetLogicalDrives.
+                $mappingError = $_.Exception.GetBaseException().HResult -band 0xffff
+                if ($mappingError -in 85, 1202) { continue }
+                throw
+            }
             $mappedDrive = $drive
             $start.WorkingDirectory = "$drive\"
             break
@@ -172,10 +179,19 @@ try {
     }
 } finally {
     if ($process) { $process.Dispose() }
-    if ($mappedDrive) { $network.RemoveNetworkDrive($mappedDrive, $false, $false) }
-    $log = Join-Path $isolated 'OloEngine.log'
-    if (Test-Path -LiteralPath $log -PathType Leaf) {
-        Copy-Item -LiteralPath $log -Destination (Join-Path $evidence 'launch.log')
+    try {
+        $log = Join-Path $isolated 'OloEngine.log'
+        if (Test-Path -LiteralPath $log -PathType Leaf) {
+            Copy-Item -LiteralPath $log -Destination (Join-Path $evidence 'launch.log')
+        }
+    } finally {
+        if ($mappedDrive) {
+            try {
+                $network.RemoveNetworkDrive($mappedDrive, $false, $false)
+            } catch {
+                Write-Warning "Could not release benchmark drive $mappedDrive for $isolated. $_"
+            }
+        }
     }
 }
 
