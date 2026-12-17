@@ -1,8 +1,0 @@
-Scene: WinnulldFuzz
-Version:: WinnulldFuzz
-Version: 2
-Entities:
-  - Entity: 1236
-    FNamty: 36
-    TextComponent:
-  - Emponenterr
