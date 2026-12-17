@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/Renderer3DDrawHelpers.h"
 #include "OloEngine/Renderer/Instancing/GPUFrustumCuller.h"
 #include "OloEngine/Renderer/Instancing/LinkedInstancePackets.h"
+#include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionCuller.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
@@ -1461,6 +1462,13 @@ namespace OloEngine
         // i-th color/custom/entityID aligned with the i-th transform.
         auto* cmd = packet->GetCommandData<DrawMeshInstancedCommand>();
         const u32 visibleCount = cmd->instanceCount;
+        if (instances.size() == 1 && !drawLinks.empty() && instances.front().CrowdPose.z == BakedStrandTag)
+        {
+            // The scene band already includes the upscale preset. Dynamic
+            // resolution can further restrict its active viewport.
+            const auto height = s_Data.Pipeline->FrameCorePasses.Scene->GetFramebufferSpecification().Height;
+            cmd->strandSceneHeight = s_Data.RGraph ? std::min(height, s_Data.RGraph->GetRenderHeight()) : height;
+        }
         if (visibleCount == 0)
         {
             if (overlayRoute)

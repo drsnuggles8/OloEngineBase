@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
+#include "OloEngine/Renderer/DDGI/DDGICommon.h"
+#include "OloEngine/Renderer/MeshSource.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -119,6 +121,51 @@ namespace OloEngine
             result.Add(MakeRopeInstance(static_cast<u64>(i), model, color));
         }
         return result;
+    }
+
+    Vertex BakeStrandVertex(const InstanceData& chord, glm::vec3 anchor, const Vertex& corner)
+    {
+        // Every duplicate of a corner must expand in the same direction,
+        // independent of which face normal it carries.
+        auto local = chord.Transform;
+        local[3] -= glm::vec4(anchor, 0);
+        const glm::vec3 radial = glm::mat3(local) * glm::vec3(corner.Position.x, corner.Position.y, 0);
+        return { glm::vec3(local * glm::vec4(corner.Position, 1)),
+                 glm::normalize(glm::mat3(chord.Normal) * corner.Normal), DDGI::OctEncode(radial) };
+    }
+
+    Ref<MeshSource> RopePath::BakeStrands(const MeshSource& cube, glm::vec3 anchor, f32 thickness) const
+    {
+        const auto chords = Strands(thickness, glm::vec4(1));
+        if (chords.IsEmpty())
+            return {};
+        TArray<Vertex> vertices;
+        TArray<u32> indices;
+        vertices.Reserve(chords.Num() * cube.GetVertices().Num());
+        indices.Reserve(chords.Num() * cube.GetIndices().Num());
+        for (const auto& chord : chords)
+        {
+            const auto base = static_cast<u32>(vertices.Num());
+            for (const auto& vertex : cube.GetVertices())
+                vertices.Add(BakeStrandVertex(chord, anchor, vertex));
+            for (const u32 index : cube.GetIndices())
+                indices.Add(base + index);
+        }
+        Submesh whole;
+        whole.m_IndexCount = static_cast<u32>(indices.Num());
+        whole.m_VertexCount = static_cast<u32>(vertices.Num());
+        auto mesh = Ref<MeshSource>::Create(std::move(vertices), std::move(indices));
+        mesh->AddSubmesh(whole);
+        mesh->Build();
+        return mesh;
+    }
+
+    InstanceData MakeStrandInstance(glm::vec3 anchor, f32 thickness, glm::vec4 color)
+    {
+        auto instance = MakeRopeInstance(1, glm::translate(glm::mat4(1), anchor), color);
+        instance.CrowdPose.z = BakedStrandTag;
+        instance.Custom = thickness;
+        return instance;
     }
 
     CarrierInstances::CarrierInstances(const RopePath& path, f64 pitch)

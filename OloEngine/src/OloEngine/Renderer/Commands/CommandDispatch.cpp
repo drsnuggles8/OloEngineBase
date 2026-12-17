@@ -17,6 +17,7 @@
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/OITBlendState.h"
 #include "OloEngine/Renderer/CameraRelative.h"
+#include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Renderer/SkinProfile.h"
@@ -3066,6 +3067,10 @@ namespace OloEngine
                 // Rigid geometry never has a pose. In a merged HLOD the
                 // third lane names the vertex block size (FarFieldLOD.glsl).
                 scratch[0].CrowdPose.z = cmd->farFieldVertexShift;
+            }
+            else if (cmd->strandSceneHeight && instanceCount == 1 && customs)
+            {
+                scratch[0].CrowdPose = { cmd->strandSceneHeight, 0u, BakedStrandTag, 0u };
             }
             const std::span<const InstanceData> instances(scratch.data(), instanceCount);
             BindMeshInstances(api, instances);

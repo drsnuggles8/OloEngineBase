@@ -4,6 +4,8 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/DDGI/DDGICommon.h"
+#include "OloEngine/Renderer/Vertex.h"
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Renderer/Instancing/LinkedInstancePackets.h"
@@ -31,6 +33,29 @@ namespace OloEngine::Tests
                 EXPECT_LT(glm::distance(actual[i], expected[i]), kPositionError) << "column " << i;
         }
     } // namespace
+
+    TEST(RopePlacement, BakedCornersExpandAboutTheSameContactOnBothStrandsAndTurns)
+    {
+        constexpr f32 width = 0.075f;
+        const auto path = RopePath::Build(kLevel, 1.8, 1.25);
+        const auto chords = path.Strands(width, glm::vec4(1));
+        ASSERT_GT(chords.Num(), 2);
+        const glm::vec3 anchor(path.Points()[0].Position);
+        for (const auto& chord : chords)
+        {
+            for (const f32 x : { -0.5f, 0.5f })
+                for (const f32 y : { -0.5f, 0.5f })
+                    for (const f32 z : { -0.5f, 0.5f })
+                    {
+                        const Vertex corner{ { x, y, z }, { 1, 0, 0 }, {} };
+                        const auto baked = BakeStrandVertex(chord, anchor, corner);
+                        const auto radial = DDGI::OctDecode(baked.TexCoord);
+                        const glm::vec3 centre(chord.Transform * glm::vec4(0, 0, z, 1));
+                        EXPECT_LT(glm::distance(baked.Position + anchor - radial * (width / std::sqrt(2.0f)), centre), kPositionError);
+                        EXPECT_NEAR(glm::dot(radial, glm::normalize(glm::vec3(chord.Transform[2]))), 0.0f, 1e-5f);
+                    }
+        }
+    }
 
     TEST(RopePlacement, InvalidSamplesAndPitchDoNotPublishInstances)
     {

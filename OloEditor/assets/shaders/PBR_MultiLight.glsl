@@ -56,6 +56,7 @@ layout(location = 3) in vec2 a_TexCoord2;
 // Model UBO (binding 3)
 #include "include/InstanceBlock_Vertex.glsl"
 #include "include/FarFieldLOD.glsl"
+#include "include/StrandCoverage.glsl"
 
 // Output to fragment shader
 layout(location = 0) out vec3 v_WorldPos;
@@ -99,13 +100,14 @@ void main()
     }
 #endif
     v_InstanceIndex = instanceIndex;
-    v_WorldPos = vec3(instances[instanceIndex].Transform * vec4(a_Position, 1.0));
+    vec3 position = oloStrandPosition(instanceIndex, a_Position, a_TexCoord);
+    v_WorldPos = vec3(instances[instanceIndex].Transform * vec4(position, 1.0));
     v_Normal = mat3(instances[instanceIndex].Normal) * a_Normal;
     v_TexCoord = a_TexCoord;
     v_TexCoord2 = a_TexCoord2;
 
     vec4 clipCurr = u_ViewProjection * vec4(v_WorldPos, 1.0);
-    vec4 prevWorldPos = instances[instanceIndex].PrevTransform * vec4(a_Position, 1.0);
+    vec4 prevWorldPos = instances[instanceIndex].PrevTransform * vec4(position, 1.0);
     vec4 clipPrev = u_PrevViewProjection * prevWorldPos;
 
     v_ClipPosCurr = clipCurr;

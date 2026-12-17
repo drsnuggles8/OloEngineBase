@@ -82,6 +82,7 @@ layout(std140, binding = 0) uniform CameraMatrices {
 // Model UBO (binding 3)
 #include "include/InstanceBlock_Vertex.glsl"
 #include "include/FarFieldLOD.glsl"
+#include "include/StrandCoverage.glsl"
 
 // MotionBlur UBO (binding 8) — reused for previous-frame ViewProjection so we
 // can compute screen-space velocity. PrevViewProjection equals
@@ -125,7 +126,8 @@ void main()
     }
 #endif
     v_InstanceIndex = instanceIndex;
-    v_WorldPos = vec3(instances[instanceIndex].Transform * vec4(a_Position, 1.0));
+    vec3 position = oloStrandPosition(instanceIndex, a_Position, a_TexCoord);
+    v_WorldPos = vec3(instances[instanceIndex].Transform * vec4(position, 1.0));
     v_Normal = mat3(instances[instanceIndex].Normal) * a_Normal;
     v_TexCoord = a_TexCoord;
     v_TexCoord2 = a_TexCoord2;
@@ -136,7 +138,7 @@ void main()
     // velocity including object motion. Renderer3D caches prev transforms per
     // entity ID; the first frame copies current→prev so velocity reads zero
     // for newly-spawned geometry.
-    vec4 prevWorldPos = instances[instanceIndex].PrevTransform * vec4(a_Position, 1.0);
+    vec4 prevWorldPos = instances[instanceIndex].PrevTransform * vec4(position, 1.0);
     v_ClipPosPrev = u_PrevViewProjection * prevWorldPos;
 
     gl_Position = v_ClipPosCurr;

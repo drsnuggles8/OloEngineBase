@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
 
 #include <glm/glm.hpp>
@@ -9,6 +10,15 @@
 
 namespace OloEngine
 {
+    class MeshSource;
+    struct Vertex;
+
+    // Rigid draws have no animation palette. Distinct from the 1..31
+    // vertex shifts of merged HLODs. See StrandCoverage.glsl.
+    inline constexpr u32 BakedStrandTag = 0x524F5045u;
+
+    [[nodiscard]] Vertex BakeStrandVertex(const InstanceData& chord, glm::vec3 anchor, const Vertex& corner);
+
     // A closed cable through the samples of one vertical plane. Local +Z follows
     // the outgoing run. Distances are measured on the very chords we draw.
     class RopePath
@@ -40,6 +50,9 @@ namespace OloEngine
         [[nodiscard]] glm::mat4 Grip(f64 arc, f32 sway = 0.0f) const;
         // Unit cubes, centred on their origin, with +Z along each chord.
         [[nodiscard]] TArray<InstanceData> Strands(f32 thickness, glm::vec4 color) const;
+        // Bake one untextured mesh relative to anchor. Submit it as a
+        // single linked rigid instance with the matching physical width.
+        [[nodiscard]] Ref<MeshSource> BakeStrands(const MeshSource& cube, glm::vec3 anchor, f32 thickness) const;
 
       private:
         TArray<Point> m_Points;
@@ -69,4 +82,5 @@ namespace OloEngine
     // Publish only the current placement. Submit with UseGPUSceneHistory
     // so the stable ID selects the previous pose from the committed record.
     [[nodiscard]] InstanceData MakeRopeInstance(u64 id, const glm::mat4& transform, glm::vec4 color);
+    [[nodiscard]] InstanceData MakeStrandInstance(glm::vec3 anchor, f32 thickness, glm::vec4 color);
 } // namespace OloEngine

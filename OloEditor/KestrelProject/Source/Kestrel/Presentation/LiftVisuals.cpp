@@ -220,32 +220,6 @@ namespace Kestrel::LiftVisuals
             return RigidMesh(std::move(vertices), model->GetIndices());
         }
 
-        // The cable never deforms after construction. Bake the same cube
-        // faces, normals and UVs relative to the first contact instead of
-        // extracting a GPU scene record per four metres on both runs.
-        Ref<MeshSource> Cable(const MeshSource& cube, const RopePath& rope, glm::vec3 anchor)
-        {
-            const auto chords = rope.Strands(0.075f, kCable);
-            TArray<Vertex> vertices;
-            TArray<u32> indices;
-            vertices.Reserve(chords.Num() * cube.GetVertices().Num());
-            indices.Reserve(chords.Num() * cube.GetIndices().Num());
-            for (const auto& chord : chords)
-            {
-                const auto base = static_cast<u32>(vertices.Num());
-                auto local = chord.Transform;
-                local[3] -= glm::vec4(anchor, 0);
-                for (const auto& vertex : cube.GetVertices())
-                {
-                    vertices.Add(Vertex{ glm::vec3(local * glm::vec4(vertex.Position, 1)),
-                                         glm::normalize(glm::mat3(chord.Normal) * vertex.Normal), vertex.TexCoord });
-                }
-                for (const u32 index : cube.GetIndices())
-                    indices.Add(base + index);
-            }
-            return RigidMesh(std::move(vertices), std::move(indices));
-        }
-
         // A compact drive frame, boarding deck and spoked wheel. Even at an
         // end-cap the ground contact fits inside the reserved corridor.
         void AddStation(Line& line, TArray<InstanceData>& parts, i32 end)
@@ -283,11 +257,14 @@ namespace Kestrel::LiftVisuals
         void CreateOwners(Scene& scene, Line& line, bool loadModels)
         {
             const auto anchor = glm::vec3(line.Rope.Points()[0].Position);
-            const auto mesh = loadModels ? Cable(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
-                                                 line.Rope, anchor)
+            constexpr f32 thickness = 0.075f;
+            // Keep a single linked record for both runs. The active view
+            // widens subpixel chords in the opaque vertex programs.
+            const auto mesh = loadModels ? line.Rope.BakeStrands(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
+                                                                 anchor, thickness)
                                          : Ref<MeshSource>{};
             auto& strand = Batch(scene, line.Owners, "Lift rope", mesh);
-            strand.Instances.Add(MakeRopeInstance(1, glm::translate(glm::mat4(1), scene.AbsoluteToRebased(anchor)), kCable));
+            strand.Instances.Add(MakeStrandInstance(scene.AbsoluteToRebased(anchor), thickness, kCable));
             if (loadModels)
             {
                 for (i32 i = 0; i < 2; ++i)

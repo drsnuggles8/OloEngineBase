@@ -234,6 +234,31 @@ namespace OloEngine::Tests
             return camera;
         }
 
+        static void CheckUpscaler(Cell cell)
+        {
+            using namespace TemporalUpscalePolicy;
+            const auto& resolution = Renderer3D::GetUpscaleResolution();
+            const auto result = resolution.Result;
+            const bool temporal = cell.Technique == UpscalerTechnique::Temporal;
+            if (cell.Mode == UpscaleMode::Off)
+            {
+                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Native);
+            }
+            else if (!temporal || resolution.SceneSampleCount > 1 || TestRenderBackend::IsVulkanProcess())
+            {
+                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Spatial);
+                if (temporal)
+                {
+                    EXPECT_EQ(result.Fallback, resolution.SceneSampleCount > 1 ? TemporalFallback::MSAAResolved : TemporalFallback::BackendNotOpenGL);
+                }
+            }
+            else if (result.Resolved != ResolvedUpscaler::Temporal)
+            {
+                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Spatial);
+                EXPECT_EQ(result.Fallback, TemporalFallback::UpscalerUnavailable);
+            }
+        }
+
         void CheckCell(RenderingPath path, const View& view, Cell cell)
         {
             using namespace TemporalUpscalePolicy;
@@ -291,23 +316,7 @@ namespace OloEngine::Tests
             Save(moved, name + "Moved");
             Save(held, name + "Held");
             const auto result = resolution.Result;
-            if (cell.Mode == UpscaleMode::Off)
-            {
-                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Native);
-            }
-            else if (!temporal || resolution.SceneSampleCount > 1 || TestRenderBackend::IsVulkanProcess())
-            {
-                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Spatial);
-                if (temporal)
-                {
-                    EXPECT_EQ(result.Fallback, resolution.SceneSampleCount > 1 ? TemporalFallback::MSAAResolved : TemporalFallback::BackendNotOpenGL);
-                }
-            }
-            else if (result.Resolved != ResolvedUpscaler::Temporal)
-            {
-                EXPECT_EQ(result.Resolved, ResolvedUpscaler::Spatial);
-                EXPECT_EQ(result.Fallback, TemporalFallback::UpscalerUnavailable);
-            }
+            CheckUpscaler(cell);
             const auto scene = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
             ASSERT_TRUE(scene);
             const u32 width = scene->GetActiveViewportWidth();
@@ -345,11 +354,95 @@ namespace OloEngine::Tests
             EXPECT_LE(drift, texel);
         }
 
+        // CP1 base view (#2066). A moving grip can pass its centroid test
+        // even when whole spans of the paused tow disappear over snow.
+        void CheckPausedTow(RenderingPath path)
+        {
+            constexpr View base{ "Base", { 0, 50, 32 }, 1.0f };
+            constexpr std::array<glm::dvec3, 2> run{ glm::dvec3(0, 1, 16), glm::dvec3(0, 1, -48) };
+            const auto tow = RopePath::Build(run, 1.8, 1.25);
+            constexpr f32 width = 0.075f;
+            auto snow = GetScene().CreateEntity("Snow");
+            auto& ground = snow.AddComponent<InstancedMeshComponent>();
+            auto& cable = m_Owner.GetComponent<InstancedMeshComponent>();
+            ground.MeshSource = cable.MeshSource;
+            ground.CastShadows = false;
+            ground.Instances.Add(MakeRopeInstance(1, glm::scale(glm::translate(glm::mat4(1), glm::vec3(0, -1, 0)), glm::vec3(150, 2, 150)), glm::vec4(1)));
+            cable.MeshSource = tow.BakeStrands(*ground.MeshSource, {}, width);
+            ASSERT_TRUE(cable.MeshSource);
+            cable.Instances.Reset();
+            cable.Instances.Add(MakeStrandInstance({}, width, glm::vec4(0.055f, 0.045f, 0.04f, 1)));
+            cable.InvalidateMergedCache();
+            for (const Cell cell : { Cell{}, Cell{ UpscaleMode::UltraPerformance },
+                                     Cell{ UpscaleMode::UltraPerformance, UpscalerTechnique::Temporal } })
+            {
+                const auto camera = ConfigureCamera(path, base, cell);
+                const bool native = cell.Mode == UpscaleMode::Off;
+                const bool temporal = cell.Technique == UpscalerTechnique::Temporal;
+                const std::string label = TestRenderBackend::EvidenceName("LiftTow") + ToToken(path) +
+                                          (native ? "_Native" : temporal ? "_UltraTemporal"
+                                                                         : "_UltraSpatial");
+                SCOPED_TRACE(label);
+                RunEditorFrames(camera, 12);
+                const auto& resolution = Renderer3D::GetUpscaleResolution();
+                ASSERT_TRUE(resolution.Latched);
+                ASSERT_EQ(resolution.Path, path);
+                ASSERT_EQ(resolution.Mode, cell.Mode);
+                ASSERT_EQ(resolution.Technique, cell.Technique);
+                const auto scene = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+                ASSERT_TRUE(scene);
+                ASSERT_EQ(scene->GetActiveViewportWidth(), native ? kWidth : 639u);
+                ASSERT_EQ(scene->GetActiveViewportHeight(), native ? kHeight : 359u);
+                ASSERT_EQ(resolution.SceneSampleCount, 1u);
+                CheckUpscaler(cell);
+                for (u32 frame = 0; frame < 6; ++frame)
+                {
+                    RunEditorFrames(camera, 1);
+                    Frame pixels;
+                    u32 w = 0, h = 0;
+                    ASSERT_TRUE(ReadbackComposite(pixels, w, h));
+                    ASSERT_EQ(w, kWidth);
+                    ASSERT_EQ(h, kHeight);
+                    ASSERT_EQ(pixels.size(), static_cast<sizet>(w) * h * 4);
+                    if (frame == 0)
+                        Save(pixels, label);
+                    std::cout << "[LiftTow] " << label << " frame=" << frame << " resolved=" << ToToken(resolution.Result.Resolved)
+                              << " fallback=" << ToToken(resolution.Result.Fallback);
+                    for (const int x : { 938, 978 })
+                    {
+                        int gap = 0, longest = 0, visible = 0;
+                        for (u32 row = 90; row < 470; ++row)
+                        {
+                            const auto luma = [&](int column)
+                            {
+                                const auto i = 4 * ((h - 1 - row) * w + static_cast<u32>(column));
+                                return (299 * pixels[i] + 587 * pixels[i + 1] + 114 * pixels[i + 2] + 500) / 1000;
+                            };
+                            int darkest = 255;
+                            for (int i = x - 9; i < x + 9; ++i)
+                                darkest = std::min(darkest, luma(i));
+                            const bool hit = luma(890) - darkest >= 22;
+                            visible += hit ? 1 : 0;
+                            gap = hit ? 0 : gap + 1;
+                            longest = std::max(longest, gap);
+                        }
+                        std::cout << " x=" << x << " visible=" << visible << " longest=" << longest;
+                        EXPECT_LE(longest, 3) << "frame " << frame << " strand " << x;
+                        EXPECT_GE(visible, 375) << "frame " << frame << " strand " << x;
+                    }
+                    std::cout << '\n';
+                }
+            }
+        }
+
         void Sweep(RenderingPath path)
         {
             ASSERT_NO_FATAL_FAILURE(CheckCell(path, kSide, {}));
             if (!Env::IsTruthy("OLO_LIFT_MATRIX"))
+            {
+                ASSERT_NO_FATAL_FAILURE(CheckPausedTow(path));
                 return;
+            }
             ASSERT_NO_FATAL_FAILURE(CheckCell(path, kStation, {}));
             for (const u32 samples : { 1u, 2u, 4u, 8u })
             {
@@ -367,6 +460,7 @@ namespace OloEngine::Tests
             }
             AppendFullDraw(m_Strands);
             ASSERT_NO_FATAL_FAILURE(CheckCell(path, kOverview, {}));
+            ASSERT_NO_FATAL_FAILURE(CheckPausedTow(path));
         }
 
         static void AppendFullDraw(TArray<InstanceData>& members)

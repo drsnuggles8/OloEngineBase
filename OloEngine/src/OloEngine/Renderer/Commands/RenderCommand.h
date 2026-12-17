@@ -776,6 +776,9 @@ namespace OloEngine
         // Nonzero for a merged rigid HLOD. One indexed draw addresses
         // transformCount records by vertex index, not hardware instance.
         u32 farFieldVertexShift = 0;
+        // A baked strand draw uses the raster height of this view, before
+        // reconstruction. Zero leaves every ordinary rigid draw unchanged.
+        u32 strandSceneHeight = 0;
 
         // Shader handle (for asset tracking — shaderRendererID lives in PODMaterialData)
         AssetHandle shaderHandle = 0;
