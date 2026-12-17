@@ -146,6 +146,24 @@ namespace Kestrel::Tests
             return site;
         }
 
+        // Start the presentation clock with the first dispatch. Automatic
+        // hiring at 08:30 would run the cable for half an hour before the
+        // fixture supplies its operators at 09:00.
+        void AdvanceUnstaffedTo(Scene& scene, u64 when)
+        {
+            // Before #1750 there is no hiring command and no automatic staff.
+            constexpr std::string_view limit = "Kestrel.SetOperatorLimit";
+            const auto* module = GameModuleHost::GetActive();
+            ASSERT_NE(module, nullptr);
+            if (module->FindCommand(limit))
+                Apply(scene, limit, u32{ 0 });
+            AdvanceTo(scene, when, 0);
+            const auto* lifts = Lifts::Find(scene);
+            ASSERT_NE(lifts, nullptr);
+            for (const auto& lift : lifts->Operated)
+                EXPECT_EQ(lift.CarrierPhaseMs, 0u);
+        }
+
         // A lift line as the tool sends it: the type's corridor, priced and sourced
         // by the module's own quote.
         C::PlacementCommand Line(const Scene& scene, std::string_view type, std::initializer_list<glm::vec2> points, f32 raise = 0.0f)
@@ -335,7 +353,7 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ bar.Record });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         for (u64 id : { 11u, 12u })
             ASSERT_TRUE(Lifts::Join(scene, bar.Segment, id, Lifts::Skill::Expert));
@@ -394,7 +412,7 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         LiftVisuals::World frame;
         LiftVisuals::Present(scene, frame, start, false);
@@ -429,7 +447,7 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         Apply(scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 1, 0 });
         constexpr u64 rider = Lifts::kGuestRiderBit | 11;
@@ -503,7 +521,7 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         for (u64 id = 1; id <= 10; ++id)
             ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
@@ -543,7 +561,7 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         // Model a rider already on the line under an older, slower
         // definition. Dispatch must keep that arrival ahead of the queue.
@@ -626,7 +644,7 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         const auto* lift = Lifts::FindLift(*Lifts::Find(scene), built.Segment);
         ASSERT_NE(lift, nullptr);
@@ -657,7 +675,7 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         for (u64 id : { 11u, 12u })
             ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
@@ -722,7 +740,7 @@ namespace Kestrel::Tests
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         for (u64 id : { 11u, 12u })
             ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
@@ -799,7 +817,7 @@ namespace Kestrel::Tests
         for (const auto object : { late.Record, early.Record, longLine.Record })
             Apply(scene, C::kOpen, C::ObjectCommand{ object });
         constexpr u64 start = 9 * 3600;
-        AdvanceTo(scene, start, 0);
+        AdvanceUnstaffedTo(scene, start);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         ASSERT_TRUE(Lifts::Join(scene, early.Segment, 11, Lifts::Skill::Expert));
         for (u64 id = 12; id <= 20; ++id)
@@ -910,7 +928,7 @@ namespace Kestrel::Tests
         EXPECT_TRUE(view.Riders.empty());
         AdvanceTo(scene, site.TestDurationSeconds);
         Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
-        AdvanceTo(scene, 9 * 3600, 0);
+        AdvanceUnstaffedTo(scene, 9 * 3600);
         EXPECT_EQ(sample(0).Status.Cause, Lifts::StopCause::NoOperators);
         Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
         ASSERT_EQ(sample(0).Status.State, Lifts::LiftState::Running);
