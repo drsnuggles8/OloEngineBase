@@ -20,6 +20,7 @@ namespace Kestrel
         public int SeenRows;
         public bool SeenBook;
         public long SeenCash;
+        public long SeenWages;
         public long SeenLoans;
 
         public int SeenMetadataRows;
@@ -57,6 +58,7 @@ namespace Kestrel
             long? cash = m_Balances.Balance(Resort, Owner, LedgerAccount.Cash);
             SeenBook = cash.HasValue;
             SeenCash = cash ?? 0;
+            SeenWages = m_Balances.Balance(Resort, Owner, LedgerAccount.Wages) ?? 0;
             SeenLoans = m_Balances.Balance(Resort, Owner, LedgerAccount.Loans) ?? 0;
 
             m_Accounts.RefreshIfStale();

@@ -14,6 +14,7 @@ namespace Kestrel.UI
         public bool Refused;
         public bool LateRefused;
         public bool StableRevision;
+        public bool HasStopReason;
         public bool Resume;
         public bool SimulateLateRefusal;
         public bool SendToHud;
@@ -42,6 +43,7 @@ namespace Kestrel.UI
             long before = m_Resort.Revision;
             m_Resort.Refresh();
             StableRevision = before == m_Resort.Revision;
+            HasStopReason = m_Resort.StopReason != null;
             LastRunningSpeed = (int)m_Resort.LastRunningSpeed;
             MaxSpeed = (int)m_Resort.MaxSpeed;
             if (Request >= 0)
@@ -102,6 +104,59 @@ namespace Kestrel.UI
         }
 
         private static readonly StringBuilder s_Failures = new StringBuilder();
+
+        public static void CheckReturnLink(ulong id, uint expected)
+        {
+            uint link = InternalCalls.Construction_GetOperation(id, out _, out _, out _, out _);
+            if (link != expected)
+                throw new InvalidOperationException($"Construction {id} has link {link}, expected {expected}.");
+        }
+
+        // The native fixture invokes this with the two live records published.
+        public static void CheckFirstDescent(uint fixtureStaffing)
+        {
+            s_Failures.Clear();
+            var resort = new NativeResort();
+            resort.Refresh();
+            Expect(InternalCalls.Construction_GetBase(out Vector2 center, out float radius) && radius > 0, "playable base");
+            var tow = resort.FindBuilding(1);
+            var piste = resort.FindBuilding(2);
+            ExpectEqual("Larch Meadow", piste?.Name, "selected named return");
+            foreach (var row in new[] { tow, piste })
+            {
+                Expect(row != null, "Built includes both constructions");
+                if (row == null)
+                    continue;
+                uint link = InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out _);
+                ExpectEqual(0u, link, "connected route");
+                ExpectEqual(0UL, remaining, "paid test finished");
+                bool isLift = row.Id == 1;
+                var panel = KestrelHud.RoutePanel(resort, row, isLift, false);
+                ExpectEqual("Open", panel.Badge.Label, "green after first opening");
+                ExpectEqual(BadgeTone.Good, panel.Badge.Tone, "green badge");
+                Expect(panel.Summary.Contains("Ctrl+L close"), "construction controls remain visible");
+                var expanded = KestrelHud.RoutePanel(resort, row, isLift, true);
+                Expect(expanded.Summary.Contains(panel.Summary), "expanding keeps the route controls and connection");
+                if (isLift)
+                {
+                    Expect(expanded.Subtitle.Contains("Build cost"), "expanded tow cost");
+                    if (fixtureStaffing != 0)
+                        Expect(expanded.Detail.Contains("Test coverage, no wages"), "explicit lab coverage");
+                    else
+                        Expect(expanded.Detail.Contains("Resort limit auto") && expanded.Detail.Contains("Wage "), "paid operators");
+                    Expect(expanded.Summary.Contains("Queue"), "operating line details");
+                    Expect(expanded.Detail.Split('\n').Length <= 7, "staff panel fits above dock");
+                }
+                else
+                {
+                    Expect(KestrelHud.LineFor(resort, row.Id) == null, "another record cannot select the tow");
+                    Expect(expanded.Detail.Contains("Test fees"), "piste keeps construction details");
+                }
+                Expect(!ConstructionCommands.Undo(row.Id).Accepted, "opening is permanent");
+            }
+            if (s_Failures.Length != 0)
+                throw new InvalidOperationException(s_Failures.ToString());
+        }
 
         public static void Run()
         {
@@ -388,6 +443,17 @@ namespace Kestrel.UI
 
         private static void BuildingStatusIsInWordsFromTheLifecycle()
         {
+            var sketch = new TrailTool();
+            sketch.Place(new Vector3(342, 0, -2070), 2, false);
+            sketch.Place(new Vector3(381, 0, -2070), 0, false);
+            ExpectEqual(1200u, sketch.Payload(1, 2).Widths[0], "a first piste leaves room beside the tow");
+            ExpectEqual(BadgeTone.Alert, InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Tone, "closed is red");
+            ExpectEqual("Testing   60 sim s left", InfoPanel.TestStatus(60), "the clock owns the countdown");
+            ExpectEqual("Test complete   Ctrl+G open", InfoPanel.TestStatus(0), "open only when ready");
+            ExpectEqual("Missing piste from top to base", InfoPanel.Connection(1, LiftCause.None), "no return");
+            ExpectEqual("No base access at bottom station", InfoPanel.Connection(2, LiftCause.None), "missing access");
+            ExpectEqual("Return piste closed", InfoPanel.Connection(3, LiftCause.None), "closed return");
+            ExpectEqual("NoOperators   No lift staff", InfoPanel.Connection(0, LiftCause.NoOperators), "sandbox hold");
             ExpectEqual("Closed", InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Label, "red is closed");
             ExpectEqual("Test run", InfoPanel.BuildingBadge(BuildingLifecycle.TestRun, BuildingClosures.None).Label, "yellow is a test run");
             ExpectEqual("Open", InfoPanel.BuildingBadge(BuildingLifecycle.Open, BuildingClosures.None).Label, "green is open");

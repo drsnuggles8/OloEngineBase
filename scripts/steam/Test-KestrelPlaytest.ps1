@@ -11,17 +11,29 @@ param(
 
     [switch]$Benchmark,
 
-    [string]$SoftwareOpenGLDirectory
+    [string]$SoftwareOpenGLDirectory,
+
+    [switch]$FirstDescent,
+
+    [ValidatePattern('^[0-9a-fA-F]{64}$')]
+    [string]$ExpectedSha256
 )
 
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $PackagePath).Path
+$archive = (Test-Path -LiteralPath $source -PathType Leaf) -and [IO.Path]::GetExtension($source) -eq '.zip'
+if ($ExpectedSha256 -and -not $archive) {
+    throw 'ExpectedSha256 applies only to a ZIP.'
+}
 $evidence = [IO.Path]::GetFullPath($EvidenceDirectory)
 if ($evidence.TrimEnd('\', '/') -eq $source -or $evidence.StartsWith("$source\", [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Keep verification evidence outside the candidate directory.'
 }
 if ($Benchmark -and $Backend -eq 'Headless') {
     throw 'The benchmark needs a graphics backend.'
+}
+if ($FirstDescent -and ($Backend -eq 'Headless' -or $Benchmark)) {
+    throw 'FirstDescent needs a graphics backend and runs separately from the benchmark.'
 }
 if ($SoftwareOpenGLDirectory -and $Backend -ne 'OpenGL') {
     throw 'SoftwareOpenGLDirectory applies only to the OpenGL check.'
@@ -31,7 +43,18 @@ if (Test-Path -LiteralPath $isolated) {
     throw "Select a fresh evidence directory. An install already exists at $isolated."
 }
 New-Item -ItemType Directory -Force -Path $evidence | Out-Null
-Copy-Item -LiteralPath $source -Destination $isolated -Recurse
+if ($archive) {
+    $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+    if ($ExpectedSha256 -and $hash -ne $ExpectedSha256) {
+        throw "The ZIP checksum differs from the expected SHA256. Received $hash."
+    }
+    "$hash  $([IO.Path]::GetFileName($source))" | Set-Content -LiteralPath "$evidence/archive.sha256" -Encoding ascii
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($source, $isolated)
+    $isolated = Join-Path $isolated 'KESTREL'
+} else {
+    Copy-Item -LiteralPath $source -Destination $isolated -Recurse
+}
 if ($SoftwareOpenGLDirectory) {
     # Stays in this install copy. The clean-container check uses the exact candidate.
     Copy-Item -LiteralPath (Join-Path $SoftwareOpenGLDirectory 'opengl32.dll') -Destination $isolated
@@ -41,13 +64,17 @@ if ($SoftwareOpenGLDirectory) {
     }
 }
 
-foreach ($file in @(
+$required = @(
     'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
     'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Assets/Credits/Credits.yaml',
     'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
     'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
-    'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt'
-)) {
+    'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt', 'assets/shaders/Basic3D.glsl'
+)
+if ($archive) {
+    $required += @('README.txt', 'Kestrel.oloproj', 'KESTREL-LICENSE.txt', 'OloEngine-LICENSE.txt')
+}
+foreach ($file in $required) {
     $path = Join-Path $isolated $file
     if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
         throw "Missing or empty package file: $file"
@@ -89,6 +116,9 @@ if ($SoftwareOpenGLDirectory) {
 $marker = '[Runtime] Package verified: KestrelShell.olo'
 if ($Backend -eq 'Headless') {
     $start.Arguments = '--verify-package'
+} elseif ($FirstDescent) {
+    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-cp1"
+    $marker = '[Playtest] First Descent rendered and exiting'
 } elseif ($Benchmark) {
     if ($Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")) {
         $start.FileName = "$env:SystemRoot/System32/cmd.exe"
@@ -155,7 +185,7 @@ if ($Backend -ne 'Headless') {
         throw 'The packaged runtime did not log the KESTREL content fingerprint.'
     }
     $fingerprint = $content.Groups['fp'].Value
-    if (-not $Benchmark) {
+    if (-not $Benchmark -and -not $FirstDescent) {
         $creditsFile = Join-Path $isolated 'Assets/Credits/Credits.yaml'
         # Only Attributions are shown. Assets also has Notice keys (licence file paths).
         $credits = Get-Content -LiteralPath $creditsFile -Raw

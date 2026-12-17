@@ -100,6 +100,7 @@ namespace Kestrel
             m_Availability = availability ?? AllBuildable.Instance;
         }
 
+        internal bool NeedsBottom => !m_HasBottom;
         public bool IsActive => m_Selected >= 0 && m_Selected < m_Types.Length;
         /// <summary>The pinned towers' distances along the line, nearest the bottom station first.</summary>
         internal IReadOnlyList<float> Pins => m_Pins;

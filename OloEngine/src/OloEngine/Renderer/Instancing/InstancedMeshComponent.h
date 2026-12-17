@@ -109,6 +109,12 @@ namespace OloEngine
         // time (asset instances are appended to this list).
         TArray<InstanceData> Instances;
 
+        // Runtime producers with stable member identities can source motion
+        // from GPU Scene instead of the legacy, slot-ordered transform cache.
+        // These batches use CPU culling so links survive until EndScene.
+        OLO_SERIALIZE(Skip)
+        bool UseGPUSceneHistory = false;
+
         // Optional reference to an authored .oloinstances placement asset.
         // Scene render loop loads the asset (if handle valid) and includes
         // its instances in the per-frame draw. Useful for sharing dense

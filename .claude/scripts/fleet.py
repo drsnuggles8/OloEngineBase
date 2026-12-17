@@ -34,11 +34,10 @@ Subcommands:
                                      claim: nothing was released. --hold-for keeps the box
                                      reserved, idle, for the next run of a chain (max 30)
   gpu extend <slug> --minutes N      the holder keeps the box N more minutes from now
-  gpu ack <slug>                     the promoted holder has seen it (any gpu command from its
-                                     worktree does this too)
+  gpu ack <slug> [--grant G]         acknowledge a promotion, optionally for this grant alone
   gpu window --open-until HH:MM --reason TEXT | --close
                                      the owner's one-night override of the timing window
-  gpu status | gpu queue             who holds the box, and who waits
+  gpu status [--no-ack] | gpu queue  who holds the box, and who waits
   launch <slug> [--dry-run]          start a background worker session in a standby worktree
          [--ignore-hold]
   resume <slug> | --held-for KIND    resume a worker by its FULL session id (stopping a running
@@ -60,9 +59,25 @@ Subcommands:
                                      findings; exit 3 (INCOMPLETE on stderr) = a partial count
   goal                               print the kickoff /goal (single source: start-work SKILL.md)
 
+The staged loop (#2048, docs/process/task-loop.md; goals in docs/process/stage-goals.md):
+  launch <slug> --stage A|B|C|D      one stage session; B runs on another provider than A, read-only,
+         [--provider claude|codex|agy] and writes FINDINGS.md; D needs --event, and A/B/C append it
+         [--model M] [--effort E]    to the goal as an orchestrator message (refused without --stage).
+         [--event TEXT]              Each run is recorded in ledger.json `stages` (the per-PR ledger)
+  dispatch [--apply]                 per worktree with a STATE.md: launch B, C or a D per new event
+                                     (CodeRabbit review, red CI once every check is terminal, a
+                                     conflict, a GPU grant); never into a live session, a hold, a
+                                     full Claude capacity or a provider over its quota line
+  watch [--interval S] [--once]      dispatch --apply in a loop: the script that waits for events
+  usage [--json] [--refresh]         Claude, Codex and Antigravity meters in one table (usage.json)
+  ledger [<slug>] [--rate WHO=N ...] per stage: model, effort, wall hours, tokens, quota moved;
+         [--fix-review TEXT]         per PR: CodeRabbit rounds, threads per 1k changed lines;
+                                     --fix-review records a fix session's pre-push review (5c)
+  state <slug> [--set KEY=VALUE ...] print and check STATE.md's header, or update it
+
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
 shared by every worktree of the repository.
-  ledger.json    holds, launches, the GPU claim, messages and CI re-runs (written by hold /
+  ledger.json    holds, launches, the GPU claim, messages, CI re-runs and fix reviews (written by hold /
                  release / launch / resume / pause / note / gpu / a saving status, under
                  ledger.lock so two worktrees writing at once do not lose a write). Every key a
                  newer fleet.py added is optional: an older ledger loads unchanged
@@ -70,6 +85,8 @@ shared by every worktree of the repository.
   view.json      the last gathered status, for `status --max-age`; never diffed against
   view.lock      held by the one caller refreshing view.json
   ci_history.json, ci_logs.json   job-duration medians (daily) and parsed failed-job logs (once each)
+  usage.json     the three quota meters, reused for 10 min (`agy usage` is slow)
+  runs/          each stage launch's goal, log and error log: <slug>-<stage>-<n>.*
   coderabbit_history.json         CodeRabbit's reviews and refusals of the last 48 h, the evidence the
                                   review slots are planned from (written by a gather that saw something new)
 
@@ -90,17 +107,22 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import worktree_status as ws  # noqa: E402  (the shared gate; same directory)
 import fleet_ci as ci  # noqa: E402  (GitHub Actions and CodeRabbit, #1892)
+import fleet_stages as st  # noqa: E402  (the staged task loop, #2048)
 
 START_WORK_SKILL = Path(".claude/skills/start-work/SKILL.md")
 LAUNCH_SETTLE_SECONDS = 60
+CLAUDE_COMMAND_SECONDS = 60
 STATUS_JSON_VERSION = 1  # bump when a `status --json` key changes meaning; the olo-fleet mod checks it
 QUIET_TICKS = 3  # idle with an unchanged worktree for this many ticks in a row = "quiet" (stuck?)
 SUCCESS_CONCLUSIONS = {"SUCCESS"}
@@ -216,6 +238,9 @@ def session_status(raw: dict) -> str:
     if status == "idle" or state == "idle":
         return "idle"
     return status or state or "?"
+
+
+TERMINAL_SESSIONS = {"stopped", "failed", "finished", "completed", "exited"}
 
 
 def session_record(raw: dict | None) -> dict | None:
@@ -542,7 +567,7 @@ def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
 from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
-    TIMING_START_HOUR, active_window, builds_ahead, describe_builds, empty_gpu, expire, gpu_ack, gpu_claim,
+    TIMING_START_HOUR, active_window, builds_ahead, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
     next_timing_start, open_window, owner, parse_time, promote, server_run_message, timing_allowed,
 )
@@ -663,8 +688,7 @@ def norm(path: str) -> str:
 def activity_marker(tree: ws.Worktree) -> str:
     """Changes whenever the worker commits or touches a changed file."""
     newest = 0
-    for line in tree.wip_files:
-        name = line[3:].strip().strip('"').split(" -> ")[-1]
+    for name in tree.wip_paths:
         try:
             newest = max(newest, int((Path(tree.path) / name).stat().st_mtime))
         except OSError:
@@ -689,15 +713,21 @@ def load(path: Path, default: dict) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def save(path: Path, data: dict) -> None:
-    """Atomic replace. The temp name is the writer's own: every session's mod writes view.json,
-    and two writers sharing one temp file moved each other's half-written file into place."""
+@contextmanager
+def temporary_sibling(path: Path):
+    """Keep each writer's temporary file on the destination volume for atomic replacement.
+    Two writers sharing one temp file once moved each other's half-written view.json into place."""
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
     try:
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, path)
+        yield tmp
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def save(path: Path, data: dict) -> None:
+    with temporary_sibling(path) as tmp:
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, path)
 
 
 def _try_lock(handle) -> bool:
@@ -742,7 +772,7 @@ def ledger_lock(fdir: Path, timeout: float = 30.0):
 
 
 def save_ledger(fdir: Path, ledger: dict) -> None:
-    """Write the ledger, dropping a GPU state with no holder and no queue: a free box leaves no key."""
+    """Write the ledger, dropping GPU state only when no claim, window or scoped release remains."""
     if "gpu" in ledger and is_empty(ledger["gpu"]):
         ledger.pop("gpu")
     save(fdir / "ledger.json", ledger)
@@ -810,10 +840,53 @@ def claude_exe() -> str:
     return exe
 
 
+def claude_command(cmd: list[str], *, timeout: float, cwd: str | None = None,
+                   pending: Path | None = None) -> subprocess.CompletedProcess:
+    """Bound the CLI calls made under dispatch.lock. A background worker may inherit the
+    launcher's handles, so don't wait for EOF on pipes, even during timeout cleanup."""
+    action = cmd[1] if len(cmd) > 1 else "launch"
+    child = None
+    try:
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            child = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=err)
+            try:
+                code = child.wait(timeout=timeout)
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                # Popen.__exit__ would wait without a deadline. Kill only the CLI, not a
+                # worker it may already have started. Keep its marker for reconciliation.
+                try:
+                    child.kill()
+                    child.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired) as cleanup:
+                    raise RuntimeError(f"claude {action} failed and cleanup failed for PID {child.pid}") from cleanup
+                raise RuntimeError(f"claude {action} failed ({type(exc).__name__}, limit {timeout}s)") from exc
+            out.seek(0)
+            err.seek(0)
+            # Read a snapshot even if a descendant still writes to an inherited handle.
+            stdout = out.read(os.fstat(out.fileno()).st_size).decode("utf-8", "replace")
+            stderr = err.read(os.fstat(err.fileno()).st_size).decode("utf-8", "replace")
+            return subprocess.CompletedProcess(cmd, code, stdout, stderr)
+    except OSError as exc:
+        if child is None and pending is not None:
+            pending.unlink(missing_ok=True)
+        raise RuntimeError(f"cannot run claude {action}: {exc}") from exc
+
+
 def sessions() -> list[dict]:
     """Every live session on this machine, interactive and background (`claude agents --json`)."""
-    data = run_json([claude_exe(), "agents", "--json"])
-    return data if isinstance(data, list) else []
+    result = claude_command([claude_exe(), "agents", "--json"], timeout=15)
+    if result.returncode:
+        raise RuntimeError(f"cannot list Claude sessions (exit {result.returncode}): {result.stderr.strip()[:200]}")
+    try:
+        data = json.loads(result.stdout)
+    except ValueError as exc:
+        raise RuntimeError("cannot list Claude sessions: invalid JSON") from exc
+    # A row missing its cwd might own any of the candidate worktrees.
+    if not isinstance(data, list) or not all(isinstance(s, dict) and isinstance(s.get("cwd"), str) and s["cwd"]
+                                             and isinstance(s.get("id") or s.get("sessionId"), str)
+                                             and (s.get("id") or s.get("sessionId")) for s in data):
+        raise RuntimeError("cannot list Claude sessions: incomplete session listing")
+    return data
 
 
 def builds_running(cdir: Path) -> int:
@@ -831,6 +904,7 @@ def builds_running(cdir: Path) -> int:
     return held
 
 
+OPEN_PR_LIMIT = 50  # the open PRs the view reads; dispatch reports a worktree whose PR is not among them
 PR_FIELDS = "number,title,url,isDraft,headRefName,headRefOid,mergeable,statusCheckRollup,changedFiles"
 ROLLUP_KEEP = ("__typename", "name", "context", "workflowName", "status", "conclusion", "state", "startedAt",
                "detailsUrl")  # a StatusContext carries context/state where a CheckRun carries name/conclusion
@@ -1110,7 +1184,8 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: b
         if tree.branch:
             branch_to_slug[tree.branch] = slug
 
-    for pr in run_json(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--json", PR_FIELDS]) or []:
+    for pr in run_json(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", str(OPEN_PR_LIMIT),
+                        "--json", PR_FIELDS]) or []:
         entry = {
             "branch": pr["headRefName"],
             "head": pr["headRefOid"],
@@ -1321,7 +1396,10 @@ def format_status(payload: dict) -> str:
                                ("GPU", payload["gpu"], "GPU: none"),
                                ("CAPACITY", [capacity_line(payload["capacity"])] if "capacity" in payload else [], "CAPACITY: none"),
                                ("CI", (payload.get("ci") or {}).get("lines", []), "CI: nothing running"),
-                               ("CODERABBIT", (payload.get("coderabbit") or {}).get("lines", []), "CODERABBIT: none")):
+                               ("CODERABBIT", (payload.get("coderabbit") or {}).get("lines", []), "CODERABBIT: none"),
+                               ("STAGES", payload.get("stages") or [], "STAGES: none on the staged loop"),
+                               ("USAGE", st.usage_table([st.Meter(**m) for m in payload["usage"]]).splitlines()
+                                if payload.get("usage") else [], "USAGE: not gathered (--max-age)")):
         out.append(f"{title}:" if rows else empty)
         out.extend(f"  {line}" for line in rows)
     return "\n".join(out)
@@ -1495,6 +1573,9 @@ def cmd_status(args, base: str, repo: str) -> int:
     cur = attach_local(remote, base, ledger, prev, sessions())
     payload = status_payload(prev, cur, ledger, now, process_alive, ci.medians(ci_history(fdir, False).get("samples", {})))
     payload["events"] += expired  # why a claim ended: a crashed --pid run is not a normal release
+    if not args.max_age:  # the orchestrator's one call: the usage meters and the staged loop too
+        payload["usage"] = [vars(m) for m in gather_usage(fdir)]
+        payload["stages"] = stage_lines(cur, ledger)
     if not args.no_save:
         save(fdir / "snapshot.json", cur)
         record_session_ids(fdir, session_id_updates(cur, ledger))
@@ -1530,34 +1611,18 @@ def parse_launch_id(output: str) -> str | None:
     return match.group(1) if match else None
 
 
-def cmd_launch(args, base: str, repo: str) -> int:
-    slug = args.slug
-    trees = [t for t in ws.list_worktrees(base) if t.branch == f"feature/{slug}"]
-    if not trees:
-        print(f"refused: no worktree on feature/{slug}", file=sys.stderr)
+def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Path) -> int:
+    if args.event is not None:
+        print("refused: --event needs --stage A|B|C|D (a whole-loop launch uses start-work's fixed /goal)",
+              file=sys.stderr)
         return 1
-    tree = trees[0]
+    slug = args.slug
     ws.classify(tree, base, repo)
     if tree.status != "incomplete-standby":
         print(f"refused: {slug} is {tree.status}, not incomplete-standby ({'; '.join(tree.reasons)}). "
               "A started task is resumed, not relaunched: `claude --bg --resume <session-id>` from its worktree.",
               file=sys.stderr)
         return 1
-    live = [s for s in sessions() if norm(s.get("cwd", "")) == norm(tree.path)]
-    if live:
-        print(f"refused: a session already runs there: {[s.get('name') for s in live]}", file=sys.stderr)
-        return 1
-
-    fdir = fleet_dir(base)
-    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
-    hold = ledger.get("holds", {}).get(slug)
-    if hold and not args.ignore_hold:
-        merged = {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"}
-        if not hold_cleared(hold, merged):
-            print(f"refused: {slug} is held ({hold}); merged so far: {sorted(merged)}. "
-                  "Pass --ignore-hold only on the user's word.", file=sys.stderr)
-            return 1
-
     handover_path = Path(tree.path) / "HANDOVER.md"
     if not handover_path.is_file():
         print(f"refused: {handover_path} is missing: a worker needs its handover", file=sys.stderr)
@@ -1579,25 +1644,12 @@ def cmd_launch(args, base: str, repo: str) -> int:
         print("dry run: would also ensure MCP approval and run:", " ".join(cmd[1:-1]), "'<goal>'")
         return 0
     print(ensure_mcp_approval(base, Path(tree.path)))
-
-    result = subprocess.run(cmd, cwd=tree.path, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    print(result.stdout.strip())
-    session_id = parse_launch_id(result.stdout)
-    if result.returncode != 0 or not session_id:
-        print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
-        return 1
-
-    state, uuid = "?", None
-    deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
-    while time.monotonic() < deadline:
-        time.sleep(5)
-        mine = [s for s in sessions() if ((s.get("id") or s.get("sessionId") or "").startswith(session_id)
-                                          and norm(s.get("cwd", "")) == norm(tree.path))]
-        state = session_status(mine[0]) if mine else "not listed"
-        uuid = uuid or (mine[0].get("sessionId") if mine else None)
-        if state in ("blocked", "busy") and uuid:
-            break
-    uuid = uuid or find_session_uuid(session_id, tree.path, CLAUDE_PROJECTS)
+    pending = pending_launch(fdir, slug)
+    pending.parent.mkdir(exist_ok=True)
+    save(pending, {"stage": "whole", "provider": "claude", "started": now_iso()})
+    code, session_id, uuid, state = start_claude_bg(cmd, tree.path, pending)
+    if code:
+        return code
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         ledger.setdefault("launches", {})[slug] = {
@@ -1607,6 +1659,44 @@ def cmd_launch(args, base: str, repo: str) -> int:
             ledger["launches"][slug]["session_uuid"] = uuid
         ledger.get("holds", {}).pop(slug, None)
         save(fdir / "ledger.json", ledger)
+    pending.unlink()
+    return report_bg_state(session_id, uuid, state)
+
+
+def start_claude_bg(cmd: list[str], cwd: str, pending: Path) -> tuple[int, str | None, str | None, str]:
+    """Clear the marker only on process creation failure. After Popen succeeds a worker may exist."""
+    try:
+        result = claude_command(cmd, cwd=cwd, pending=pending, timeout=CLAUDE_COMMAND_SECONDS)
+    except RuntimeError as err:
+        print(f"launch failed: {err}", file=sys.stderr)
+        if pending.exists():
+            print(f"check for a running worker before clearing {pending}", file=sys.stderr)
+        return 1, None, None, "?"
+    print(result.stdout.strip())
+    session_id = parse_launch_id(result.stdout)
+    if result.returncode != 0 or not session_id:
+        print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
+        print(f"check for a running worker before clearing {pending}", file=sys.stderr)
+        return 1, None, None, "?"
+    state, uuid = "?", None
+    deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
+    while time.monotonic() < deadline:
+        time.sleep(5)
+        try:
+            live = sessions()
+        except RuntimeError as err:
+            print(f"warning: launched {session_id}, still checking its state: {err}", file=sys.stderr)
+            continue
+        mine = [s for s in live if ((s.get("id") or s.get("sessionId") or "").startswith(session_id)
+                                     and norm(s.get("cwd", "")) == norm(cwd))]
+        state = session_status(mine[0]) if mine else "not listed"
+        uuid = uuid or (mine[0].get("sessionId") if mine else None)
+        if state in ("blocked", "busy") and uuid:
+            break
+    return 0, session_id, uuid or find_session_uuid(session_id, cwd, CLAUDE_PROJECTS), state
+
+
+def report_bg_state(session_id: str, uuid: str | None, state: str) -> int:
     print(f"session {session_id} state after launch: {state}; full id {uuid or 'NOT FOUND: `fleet.py resume` will look it up again'}")
     if state == "blocked":
         print(f"BLOCKED at startup: a dialog waits for a person. `claude attach {session_id}` to answer it.")
@@ -1615,7 +1705,6 @@ def cmd_launch(args, base: str, repo: str) -> int:
 
 
 CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
-RESUME_SETTLE_SECONDS = 60
 RESUMED_AS_NEW_ID = 5
 FULL_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")  # `resume` exit code: it runs, but under another id (the ledger now has it)
 
@@ -1627,11 +1716,7 @@ def worktree_for(base: str, slug: str) -> ws.Worktree | None:
 def quick_activity(path: str) -> str:
     """activity_marker for one worktree without the GitHub half of classify()."""
     tree = ws.Worktree(path=path, head=ws.run(["git", "-C", path, "rev-parse", "HEAD"]).stdout.strip(), branch=None)
-    porcelain = ws.run(["git", "-C", path, "status", "--porcelain", "--untracked-files=all"]).stdout
-    for line in porcelain.splitlines():
-        name = line[3:].strip().strip('"').split(" -> ")[-1]
-        if not any(pat.search(name) for pat in ws.DISPOSABLE):
-            tree.wip_files.append(line)
+    ws.add_porcelain(tree)  # the same entries and predicate as classify(), so the two markers agree
     return activity_marker(tree)
 
 
@@ -1682,7 +1767,21 @@ def pause_targets(base: str, live: list[dict], slugs: list[str] | None) -> tuple
     return stop, skipped
 
 
+def serialized_command(base: str, action, *args, dry_run: bool = False) -> int:
+    """Order operator changes with applied dispatch. A lock timeout refuses the command."""
+    try:
+        with nullcontext() if dry_run else dispatch_lock(fleet_dir(base), wait=600.0):
+            return action(*args)
+    except RuntimeError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+
+
 def cmd_pause(args, base: str, repo: str) -> int:
+    return serialized_command(base, pause_locked, args, base)
+
+
+def pause_locked(args, base: str) -> int:
     """Stop background workers (the 5-hour usage limit) and hold each with what resume needs."""
     if not args.all and not args.slug:
         print("refused: name a slug or pass --all", file=sys.stderr)
@@ -1705,8 +1804,12 @@ def cmd_pause(args, base: str, repo: str) -> int:
             if uuid:
                 record_session(ledger.setdefault("launches", {}).setdefault(slug, {}), uuid)
             save_ledger(fdir, ledger)
-        result = subprocess.run([claude_exe(), "stop", session.get("id") or uuid], capture_output=True, text=True,
-                                encoding="utf-8", errors="replace")
+        try:
+            result = claude_command([claude_exe(), "stop", session.get("id") or uuid], timeout=CLAUDE_COMMAND_SECONDS)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as err:
+            failed += 1
+            print(f"{slug}: held, but cannot stop session: {err}", file=sys.stderr)
+            continue
         if result.returncode != 0:
             failed += 1
             print(f"{slug}: held, but `claude stop` failed (exit {result.returncode}): {result.stderr.strip()[:200]}",
@@ -1725,15 +1828,17 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
     copy), and the model and effort to pass. Raises ValueError when it cannot be done safely."""
     launch = ledger.get("launches", {}).get(slug) or {}
     paused = (ledger.get("holds", {}).get(slug) or {}).get("paused") or {}
-    here = [s for s in live if norm(s.get("cwd", "")) == norm(worktree)]
+    here = [s for s in live if norm(s.get("cwd", "")) == norm(worktree) and session_status(s) not in TERMINAL_SESSIONS]
     interactive = [s for s in here if s.get("kind") != "background"]
     if interactive:
         raise ValueError(f"an interactive session runs in {worktree} ('{interactive[0].get('name')}'): the user's window")
+    if len(here) > 1 or (here and not FULL_UUID.fullmatch(here[0].get("sessionId") or "")):
+        raise ValueError(f"cannot identify a single background conversation in {worktree}")
     running = here[0] if here else None
     short = launch.get("session_id") or paused.get("session_id")
     uuid = launch.get("session_uuid") or paused.get("session_uuid")
     note = None
-    if running and running.get("sessionId"):
+    if running:
         # The session running in the worktree IS the conversation, whatever the ledger says: on
         # 2026-11-30 the ledger still held abad362d while its resume, 46c67165, ran there, and
         # resuming the ledger's id would have stopped the live one and revived the old one.
@@ -1744,7 +1849,7 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
         raise ValueError(f"--session {session} is not a full session UUID; a short id resumes as a copy without "
                          "the saved model, effort and permission mode")
     if session:  # the user named the full id: it wins over the ledger, never over a running session
-        if running and running.get("sessionId") and running["sessionId"] != session:
+        if running and running["sessionId"] != session:
             raise ValueError(f"--session {session} is not the session running in {worktree} ({running['sessionId']})")
         uuid = session
     if not uuid and short:
@@ -1752,12 +1857,22 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
     if not uuid:
         raise ValueError(f"no full session id for {slug} (ledger short id {short or 'none'}); "
                          "find `<uuid>.jsonl` under ~/.claude/projects/<worktree>/ and pass --session")
+    for run in ledger.get("stages", {}).get(slug, []):
+        if run.get("ended") or not run_alive(run, live, worktree):
+            continue
+        # Only the conversation we are about to stop can be replaced by resume.
+        if (running and run.get("background") and len(run.get("session_id") or "") >= 6 and uuid.startswith(run["session_id"])
+                and (not run.get("session_uuid") or run["session_uuid"] == uuid)):
+            continue
+        raise ValueError(f"a stage worker already runs in {worktree}")
     model, effort = launch.get("model"), launch.get("effort")
     if not (model and effort) and handover:
         model, effort = parse_model_effort(handover) or (model, effort)
     if not (model and effort):
         raise ValueError(f"no model/effort for {slug} in the ledger or HANDOVER.md")
-    stop = running.get("id") or running.get("sessionId") if running else None
+    stop = running.get("id") or uuid if running else None
+    if stop and not uuid.startswith(stop):
+        raise ValueError(f"session id {stop} does not match the running conversation {uuid}")
     plan = {"uuid": uuid, "stop": stop, "model": model, "effort": effort}
     if note:
         plan["note"] = note
@@ -1765,11 +1880,17 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
 
 
 def resume_one(base: str, slug: str, args) -> int:
+    return serialized_command(base, resume_locked, base, slug, args, dry_run=args.dry_run)
+
+
+def resume_locked(base: str, slug: str, args) -> int:
     tree = worktree_for(base, slug)
     if not tree:
         print(f"refused: no worktree for {slug}", file=sys.stderr)
         return 1
     fdir = fleet_dir(base)
+    if problem := launch_problem(fdir, slug):
+        raise RuntimeError(problem)
     handover = Path(tree.path) / "HANDOVER.md"
     try:
         plan = resume_plan(slug, load_ledger(fdir), sessions(), tree.path,
@@ -1779,22 +1900,30 @@ def resume_one(base: str, slug: str, args) -> int:
         print(f"refused {slug}: {err}", file=sys.stderr)
         return 1
     prompt = args.prompt or (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else None)
-    cmd = [claude_exe(), "--bg", "--resume", plan["uuid"], "-n", slug, "--model", plan["model"], "--effort", plan["effort"],
-           "--permission-mode", "auto"] + ([prompt] if prompt else [])
+    options = ["--bg", "--resume", plan["uuid"], "-n", slug, "--model", plan["model"], "--effort", plan["effort"],
+               "--permission-mode", "auto"]
     stopping = f"; stopping running session {plan['stop']} first" if plan["stop"] else ""
     print(f"resume {slug}: {plan['uuid']} ({plan['model']}, {plan['effort']}), cwd {tree.path}{stopping}")
     if plan.get("note"):
         print(f"NOTE: {plan['note']}")
     if args.dry_run:
-        print("dry run: would run claude", " ".join(cmd[1:12]), "<prompt>" if prompt else "")
+        print("dry run: would run claude", " ".join(options), "<prompt>" if prompt else "")
         return 0
+    exe = claude_exe()
+    cmd = [exe, *options] + ([prompt] if prompt else [])
     if plan["stop"]:
-        stopped = subprocess.run([claude_exe(), "stop", plan["stop"]], capture_output=True, text=True,
-                                 encoding="utf-8", errors="replace")
+        stopped = claude_command([exe, "stop", plan["stop"]], timeout=CLAUDE_COMMAND_SECONDS)
         deadline = time.monotonic() + 60
         still = True
-        while time.monotonic() < deadline:
-            still = any(norm(s.get("cwd", "")) == norm(tree.path) for s in sessions())
+        while not stopped.returncode and time.monotonic() < deadline:
+            try:
+                live = sessions()
+            except RuntimeError as err:
+                print(f"warning: cannot confirm stop of {plan['stop']}: {err}", file=sys.stderr)
+                time.sleep(2)
+                continue
+            still = any(norm(s.get("cwd", "")) == norm(tree.path) and session_status(s) not in TERMINAL_SESSIONS
+                        for s in live)
             if not still:
                 break
             time.sleep(2)
@@ -1802,18 +1931,12 @@ def resume_one(base: str, slug: str, args) -> int:
             print(f"refused {slug}: session {plan['stop']} did not stop (claude stop exit {stopped.returncode}: "
                   f"{stopped.stderr.strip()[:160]}); nothing was resumed and the hold stays", file=sys.stderr)
             return 1
-    result = subprocess.run(cmd, cwd=tree.path, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    print(result.stdout.strip())
-    short = parse_launch_id(result.stdout)
-    if result.returncode != 0 or not short:
-        print(f"resume failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
-        return 1
-    new_uuid = None
-    deadline = time.monotonic() + RESUME_SETTLE_SECONDS
-    while time.monotonic() < deadline and not new_uuid:
-        time.sleep(3)
-        new_uuid = next((s.get("sessionId") for s in sessions() if (s.get("id") or "").startswith(short)), None)
-    new_uuid = new_uuid or find_session_uuid(short, tree.path, CLAUDE_PROJECTS)
+    pending = pending_launch(fdir, slug)
+    pending.parent.mkdir(exist_ok=True)
+    save(pending, {"stage": "resume", "provider": "claude", "resume": plan["uuid"], "started": now_iso()})
+    code, short, new_uuid, _ = start_claude_bg(cmd, tree.path, pending)
+    if code:
+        return code
     with ledger_lock(fdir):
         ledger = load_ledger(fdir)
         launch = ledger.setdefault("launches", {}).setdefault(slug, {})
@@ -1824,6 +1947,7 @@ def resume_one(base: str, slug: str, args) -> int:
             launch.pop("session_uuid", None)  # it came back as another session whose full id is unknown yet
         dropped = ledger.get("holds", {}).pop(slug, None)
         save_ledger(fdir, ledger)
+    pending.unlink()
     if dropped:
         print(f"released the hold: {hold_text(dropped)}")
     if new_uuid == plan["uuid"] or (not new_uuid and plan["uuid"].startswith(short)):
@@ -2160,7 +2284,17 @@ def cmd_coderabbit(args, base: str, repo: str) -> int:
     return 0
 
 
+def on_hold(ledger: dict, slug: str, repo: str) -> bool:
+    hold = ledger.get("holds", {}).get(slug)
+    return hold is not None and not hold_cleared(
+        hold, {n for n in hold.get("after_prs", []) if pr_state(repo, n) == "MERGED"})
+
+
 def cmd_hold(args, base: str, repo: str) -> int:
+    return serialized_command(base, hold_locked, args, base)
+
+
+def hold_locked(args, base: str) -> int:
     if not args.after_pr and not args.note:
         print("refused: a hold needs --after-pr and/or --note", file=sys.stderr)
         return 1
@@ -2171,11 +2305,15 @@ def cmd_hold(args, base: str, repo: str) -> int:
             "after_prs": sorted(set(args.after_pr or [])), "note": args.note or "", "since": now_iso(),
         }
         save(fdir / "ledger.json", ledger)
-    print(f"held {args.slug}: {ledger['holds'][args.slug]}")
+    print(f"held {args.slug}: {ledger['holds'][args.slug]} (future launches only, any admitted worker continues)")
     return 0
 
 
 def cmd_release(args, base: str, repo: str) -> int:
+    return serialized_command(base, release_locked, args, base)
+
+
+def release_locked(args, base: str) -> int:
     fdir = fleet_dir(base)
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
@@ -2194,8 +2332,8 @@ def next_clock_time(hhmm: str, now: datetime) -> datetime:
     return t if t >= now else t + timedelta(days=1)
 
 
-def holder_slugs(gpu: dict) -> list[tuple[str, str | None]]:
-    return [(h["slug"], h.get("since")) for h in holders(gpu)]
+def holder_slugs(gpu: dict) -> list[tuple[str, str]]:
+    return [(h["slug"], grant_of(h)) for h in holders(gpu)]
 
 
 def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str] | None = None) -> dict:
@@ -2229,12 +2367,14 @@ def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str
 def gpu_command(gpu: dict, args, now: datetime, kw: dict) -> tuple[int, str | None]:
     """The one subcommand's change to the GPU state (status and queue change nothing)."""
     if args.gpu_cmd == "claim":
-        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, **kw)
+        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, after_grant=args.after_grant, **kw)
     if args.gpu_cmd == "release":
-        return gpu_release(gpu, args.slug, now, args.hold_for)
+        return gpu_release(gpu, args.slug, now, args.hold_for, grant=args.grant)
     if args.gpu_cmd == "extend":
-        return gpu_extend(gpu, args.slug, args.minutes, now)
+        return gpu_extend(gpu, args.slug, args.minutes, now, grant=args.grant)
     if args.gpu_cmd == "ack":
+        if args.grant is not None:
+            return gpu_ack_grant(gpu, args.slug, args.grant, now)
         if gpu_ack(gpu, args.slug, now):
             return 0, f"acknowledged: {args.slug} holds the GPU"
         if args.slug in {h["slug"] for h in holders(gpu)} | {h.get("for") for h in holders(gpu)}:
@@ -2264,10 +2404,16 @@ def gpu_transaction(fdir: Path, args, now: datetime, kw: dict, me: str | None) -
             code, message = gpu_command(gpu, args, now, kw)
         except ValueError as err:
             code, message = 1, f"refused: {err}"
-        if me and gpu_ack(gpu, me, now):  # any `gpu` command from the holder's own worktree acknowledges
+        # A scoped command must never acknowledge a sibling or a new promotion after release.
+        scoped = (args.gpu_cmd in ("release", "extend", "ack") and args.grant is not None) or \
+            (args.gpu_cmd == "claim" and args.after_grant is not None)
+        if scoped and args.gpu_cmd == "extend" and code == GPU_GRANTED and me:
+            if gpu_ack(gpu, me, now, (args.slug, args.grant)):
+                out.append(f"acknowledged: {me} holds the GPU")
+        elif me and not scoped and not (args.gpu_cmd == "status" and args.no_ack) and gpu_ack(gpu, me, now):
             out.append(f"acknowledged: {me} holds the GPU")
-        for slug, since in holder_slugs(gpu):
-            if (slug, since) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
+        for slug, grant in holder_slugs(gpu):
+            if (slug, grant) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
                 out.append(f"promoted: {slug} now holds the GPU")
         if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
@@ -2284,10 +2430,10 @@ def wait_deadline(args, now: datetime) -> float:
 
 
 def build_check_key(claim: dict) -> tuple:
-    """Every field builds_ahead() reads, plus the claim's identity (`since`): a grant is valid only
-    for the claim the build check was made for. A renewal keeps `since` and can change any of the
-    others (correctness -> timing, a new --for, a reservation)."""
-    return claim["slug"], claim.get("since"), claim["kind"], owner(claim), is_reserved(claim)
+    """Every field builds_ahead() reads, plus the claim's identity: a grant is valid only
+    for the claim the build check was made for. A renewal by the same owner keeps its ID
+    but can change the kind or reservation."""
+    return claim["slug"], grant_of(claim), claim["kind"], owner(claim), is_reserved(claim)
 
 
 def report_grant(fdir: Path, checked: dict) -> int | None:
@@ -2435,6 +2581,1105 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     return code
 
 
+# --- the staged task loop (#2048): launch per stage and provider, dispatch, usage, ledger -----
+
+USAGE_MAX_AGE = 600  # seconds a gathered usage.json is reused: `agy usage` takes several seconds
+CODEX_SESSIONS = Path.home() / ".codex" / "sessions"
+SCRIPT_CHECKOUT = Path(__file__).resolve().parents[2]  # the goals version with the script that launches them
+CLAUDE_USAGE = Path.home() / ".claude" / "usage-latest.json"
+
+
+def stage_exes() -> dict[str, str]:
+    """The three CLIs, each only if installed. A launch on a missing one is refused by name."""
+    return {k: v for k, v in {"claude": shutil.which("claude"), "codex": shutil.which("codex"),
+                              "agy": shutil.which("agy") or st.local_appdata_agy()}.items() if v}
+
+
+def read_state(worktree: str) -> dict | None:
+    path = Path(worktree) / st.STATE_FILE
+    return st.parse_state(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else None
+
+
+def newest_codex_lines(root: Path, files: int = 20) -> list[str]:
+    """The newest Codex session log that carries a rate_limits object, as lines (the newest few
+    files by mtime are read: a session that only started has none yet)."""
+    if not root.is_dir():
+        return []
+    def mtime(path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:  # rotated away between the listing and the stat
+            return 0.0
+    for path in sorted(root.rglob("*.jsonl"), key=mtime, reverse=True)[:files]:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        if any(st.RATE_LIMITS.search(line) for line in lines):
+            return lines
+    return []
+
+
+def gather_usage(fdir: Path, max_age: int = USAGE_MAX_AGE, refresh: bool = False) -> list[st.Meter]:
+    """The three providers' meters, cached in usage.json for max_age seconds."""
+    cache = fdir / "usage.json"
+    if not refresh and cache.is_file() and time.time() - cache.stat().st_mtime < max_age:
+        try:
+            return [st.Meter(**m) for m in json.loads(cache.read_text(encoding="utf-8"))["meters"]]
+        except (ValueError, KeyError, TypeError):
+            pass
+    try:
+        claude = st.claude_meter(json.loads(CLAUDE_USAGE.read_text(encoding="utf-8")) if CLAUDE_USAGE.is_file() else None)
+    except (ValueError, OSError) as err:  # the status line rewrites it constantly: a read can catch it half-written
+        claude = st.Meter("claude", error=f"{CLAUDE_USAGE.name} unreadable: {type(err).__name__}")
+    meters = [claude, st.codex_meter(newest_codex_lines(CODEX_SESSIONS))]
+    agy = stage_exes().get("agy")
+    if not agy:
+        meters += [st.Meter(name, error="agy is not installed") for name in st.AGY_POOLS.values()]
+    else:
+        try:
+            out = subprocess.run([agy, "usage"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+            meters += st.agy_meters(out.stdout)
+        except subprocess.TimeoutExpired:
+            meters += [st.Meter(name, error="`agy usage` timed out") for name in st.AGY_POOLS.values()]
+        except OSError as err:
+            meters += [st.Meter(name, error=f"cannot start `agy usage`: {err}") for name in st.AGY_POOLS.values()]
+    save(cache, {"at": now_iso(), "meters": [vars(m) for m in meters]})
+    return meters
+
+
+def state_snapshot(worktree: str) -> tuple[dict | None, float | None, str | None]:
+    """STATE.md's header, mtime and stamp (st.state_stamp) from one read, (None, None, None) when
+    the worktree has none. The bytes and the mtime come from the same open handle, and a write
+    during the read (the mtime or size moved) reads again. A writer can also pause partway through
+    a UTF-8 character in the notes, leaving stable bytes and a complete but premature `done`."""
+    path = Path(worktree) / st.STATE_FILE
+    for _ in range(5):
+        try:
+            with open(path, "rb") as handle:
+                before = os.fstat(handle.fileno())
+                data = handle.read()
+                after = os.fstat(handle.fileno())
+        except FileNotFoundError:
+            return None, None, None
+        if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size) or len(data) != after.st_size:
+            reason = "kept changing while it was read"
+        else:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError as err:
+                reason = f"contains invalid UTF-8 at byte {err.start}"
+            else:
+                return st.parse_state(text), after.st_mtime_ns / 1e9, st.state_stamp(data, after.st_mtime_ns)
+        time.sleep(0.05)
+    raise RuntimeError(f"{path} {reason}")
+
+
+def state_stamp(worktree: str) -> str | None:
+    """STATE.md's stamp (st.state_stamp) in this worktree, None when it has none."""
+    return state_snapshot(worktree)[2]
+
+
+def weekly_snapshot(meters: list[st.Meter]) -> dict:
+    return {m.name: m.weekly for m in meters if not m.error}
+
+
+@dataclass(frozen=True)
+class RunStatus:
+    alive: bool
+    handoff: str | None = None
+    stamp: str | None = None
+
+
+def run_status(run: dict, live: list[dict], worktree: str | None = None) -> RunStatus:
+    """A Claude `--bg` stage is alive while its session is busy or blocked, and also while it is idle
+    without having handed over: a session waiting on a background build sits idle
+    (next_quiet_ticks), and may have written a `status: working` checkpoint first. It is finished
+    once it is gone, or idle with its own terminal STATE.md handoff (done or blocked).
+    Every other stage is a process, alive while its pid runs
+    with the same start time."""
+    if run.get("session_id") and run.get("background"):
+        mine = [s for s in live if session_status(s) not in TERMINAL_SESSIONS
+                and (s.get("id") or s.get("sessionId") or "").startswith(run["session_id"])]
+        if any(session_status(s) in ("busy", "blocked") for s in mine):
+            return RunStatus(True)
+        if not mine:
+            return RunStatus(False)
+        if not worktree:
+            return RunStatus(True)
+        try:
+            state, mtime, stamp = state_snapshot(worktree)
+        except (RuntimeError, OSError):
+            return RunStatus(True)  # still being written: decide on the next pass
+        if state and state.get("status") in ("done", "blocked") and st.handed_over(run, state, mtime, stamp):
+            return RunStatus(False, state["status"], stamp)
+        return RunStatus(True)
+    return RunStatus(bool(run.get("pid")) and process_alive(run["pid"], run.get("pid_start")))
+
+
+def run_alive(run: dict, live: list[dict], worktree: str | None = None) -> bool:
+    return run_status(run, live, worktree).alive
+
+
+def stage_tokens(run: dict, worktree: str) -> str | None:
+    """What the stage spent: Claude in input-token equivalents (its transcript), Codex in tokens
+    (its session log). agy logs no usage: its quota meter is the measure."""
+    if run["provider"] == "claude" and run.get("session_uuid"):
+        want = project_dir_name(worktree).lower()
+        for d in (CLAUDE_PROJECTS.glob("*") if CLAUDE_PROJECTS.is_dir() else []):
+            path = d / f"{run['session_uuid']}.jsonl"
+            if d.name.lower() == want and path.is_file():
+                units = st.claude_units(path.read_text(encoding="utf-8", errors="replace").splitlines())
+                return f"{units / 1e6:.1f} M units"
+    if run["provider"] == "codex" and run.get("log"):
+        err = Path(run["log"] + ".err.log")
+        match = re.search(r"session id:\s*([0-9a-f-]{36})", err.read_text(encoding="utf-8", errors="replace")) if err.is_file() else None
+        found = sorted(CODEX_SESSIONS.rglob(f"*{match.group(1)}.jsonl")) if match and CODEX_SESSIONS.is_dir() else []
+        if found:
+            used = st.codex_tokens(found[-1].read_text(encoding="utf-8", errors="replace").splitlines())
+            if used:
+                return f"{used.get('input_tokens', 0) / 1e6:.1f}M in/{used.get('output_tokens', 0) / 1e6:.2f}M out"
+    return None
+
+
+def finalize_runs(ledger: dict, live: list[dict], meters: list[st.Meter], paths: dict[str, str],
+                  publish: bool = True) -> tuple[list[str], list[tuple[str, dict, RunStatus]]]:
+    """Close every stage run that is no longer alive: its end time, the meters after it, its tokens.
+    With `publish` false (a `dispatch` preview, run on a copy of the ledger) it copies no
+    FINDINGS.md. Return idle sessions for cleanup after the ledger has been saved and unlocked."""
+    lines = []
+    cleanup = []
+    for slug, runs in ledger.get("stages", {}).items():
+        for run in runs:
+            if run.get("ended"):
+                continue
+            status = run_status(run, live, paths.get(slug))
+            if status.alive:
+                continue
+            run["ended"] = now_iso()
+            fixing = any(r.get("stage") == "C" and not r.get("ended") for r in runs)
+            if run.get("stage") == "B" and slug in paths and not fixing:
+                # C restores its selected review separately and refuses to start if that copy fails.
+                target = Path(paths[slug]) / st.FINDINGS_FILE
+                try:
+                    if found := completed_review(run):
+                        if publish:
+                            with temporary_sibling(target) as tmp:
+                                shutil.copyfile(found, tmp)
+                                os.replace(tmp, target)
+                        lines.append(f"findings {slug}: {found.name} -> {st.FINDINGS_FILE}")
+                except OSError as err:
+                    lines.append(f"warning: {slug}: cannot publish {target}: {err}")
+            run["usage_after"] = weekly_snapshot(meters)
+            try:
+                run["tokens"] = stage_tokens(run, paths.get(slug, "")) if slug in paths else None
+            except (OSError, ValueError, TypeError, AttributeError) as err:
+                # A rotated file or an unexpected JSON usage shape cannot undo a completed run.
+                run["tokens"] = None
+                lines.append(f"warning: {slug}: token data unavailable: {err}")
+            lines.append(f"stage-ended {slug}: {run['stage']} on {run['provider']} ({run.get('model')})")
+            if publish and status.handoff:
+                cleanup.append((slug, run, status))
+    return lines, cleanup
+
+
+def stop_finished_session(slug: str, run: dict, status: RunStatus, worktree: str) -> list[str]:
+    """A `--bg` stage that handed over sits idle in `claude agents` until stopped, and the next
+    event's D starts beside it (three idle D sessions were seen at once on 2026-12-15). Its run is
+    closed, so a session that handed over `status: done` is stopped; one that handed over
+    `blocked` is left for the person to attach to, and said. A failed stop is said, not skipped."""
+    reason = "unreadable"
+    if status.handoff == "blocked":
+        reason = "blocked"
+    elif status.handoff == "done" and status.stamp:
+        try:
+            current = state_stamp(worktree)
+        except (RuntimeError, OSError):
+            current = None
+        if current:
+            reason = None if current == status.stamp else "changed"
+    if reason:
+        return [f"left {slug}: finished {run['stage']} session {run['session_id']} idle (STATE.md "
+                f"{reason}); `claude stop {run['session_id']}` once it is no longer needed"]
+    try:  # dispatch.lock is held: a hung stop must not hold up the fleet
+        result = claude_command([claude_exe(), "stop", run["session_id"]], timeout=CLAUDE_COMMAND_SECONDS)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as err:
+        return [f"warning {slug}: finished session {run['session_id']} not stopped ({type(err).__name__}: {err})"]
+    if result.returncode != 0:
+        return [f"warning {slug}: finished session {run['session_id']} not stopped "
+                f"(claude stop failed, exit {result.returncode}: {result.stderr.strip()[:200]})"]
+    return [f"stopped {slug}: finished {run['stage']} session {run['session_id']}"]
+
+
+def spawn_detached(cmd: st.LaunchCommand, cwd: str) -> int:
+    """Start a stage process that outlives this script (and the session that ran it)."""
+    flags = 0
+    if os.name == "nt":
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    files = [open(f, mode, encoding="utf-8") if f else None
+             for f, mode in ((cmd.stdin, "r"), (cmd.stdout, "w"), (cmd.stderr, "w"))]
+    try:
+        for extra in ((0x01000000,) if os.name == "nt" else ()) + (0,):  # CREATE_BREAKAWAY_FROM_JOB, if the job allows it
+            try:
+                proc = subprocess.Popen(cmd.argv, cwd=cwd, stdin=files[0] or subprocess.DEVNULL,
+                                        stdout=files[1] or subprocess.DEVNULL, stderr=files[2] or subprocess.DEVNULL,
+                                        creationflags=flags | extra, start_new_session=os.name != "nt", close_fds=True)
+                return proc.pid
+            except OSError:
+                if not extra:
+                    raise
+        raise RuntimeError("unreachable")
+    finally:
+        for f in files:
+            if f:
+                f.close()
+
+
+def handover_worker(worktree: str) -> tuple[str, str, str | None] | None:
+    path = Path(worktree) / "HANDOVER.md"
+    return st.handover_worker(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else None
+
+
+def a_stage_provider(runs: list[dict], worktree: str = "") -> str:
+    """Who ran (or runs) stage A: the recorded A run's provider, else HANDOVER.md's line, else Claude."""
+    worker = handover_worker(worktree) if worktree else None
+    return next((r["provider"] for r in reversed(runs) if r["stage"] == "A"), worker[0] if worker else "claude")
+
+
+def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
+                   worktree: str = "", b_provider: str | None = None, *, state_provider: str | None = None,
+                   notes: list[str] | None = None) -> str | None:
+    """The provider a stage runs on: the caller's choice, except A's own provider for B; for B
+    another provider than A's (by quota and installed CLI); for D the provider STATE.md's
+    `provider:` names, else the newest hand launch's `--provider` (`pinned_provider`), while that
+    one is installed and under its quota line; otherwise A's provider: the recorded A run's, else
+    HANDOVER.md's line, else Claude. A named D provider passed over is said in `notes`."""
+    a_provider = a_stage_provider(runs, worktree)
+    if wanted:
+        return None if stage == "B" and wanted == a_provider else wanted
+    if stage == "D":
+        pinned = next((r["provider"] for r in reversed(runs) if r.get("pinned_provider") and r.get("stage") != "B"), None)
+        if state_provider and state_provider not in st.PROVIDERS and notes is not None:
+            notes.append(f"STATE.md's `provider: {state_provider}` is not one of {', '.join(st.PROVIDERS)}: ignored")
+        named, source = (state_provider, "STATE.md's `provider:`") if state_provider in st.PROVIDERS \
+            else (pinned, "the last `launch --provider` of A, C or D")
+        if named and named != a_provider:
+            meter = {m.name: m for m in meters if not m.error}.get(stage_meter(stage, named, runs, worktree))
+            why = "not installed" if named not in exes else "over its quota line" if meter and meter.over() else None
+            if not why:
+                return named
+            if notes is not None:
+                notes.append(f"{source} names {named}, which is {why}: stage D falls back to A's provider {a_provider}")
+        return a_provider
+    if stage != "B":
+        return a_provider
+    agy_model = None
+    if worktree:
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
+        agy_model = st.AGY_ENGINE_REVIEW_MODEL if st.engine_work(changed) else st.AGY_REVIEW_MODEL
+    usable = st.review_usable({m.name: m for m in meters if not m.error}, set(exes), agy_model)
+    return st.review_provider(a_provider, usable, b_provider)
+
+
+STALE_HANDOFF = 3  # launch_stage's exit when STATE.md changed after the dispatch pass read it
+
+
+def pending_launch(fdir: Path, slug: str) -> Path:
+    return fdir / "runs" / f"{slug}.launching.json"
+
+
+def launch_problem(fdir: Path, slug: str) -> str | None:
+    path = pending_launch(fdir, slug)
+    if path.exists():
+        return (f"interrupted launch: check {path} against the ledger, worker and log before removing "
+                "the marker (task-loop, Launching and the watcher)")
+    return None
+
+
+def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, provider: str, model: str | None,
+                 effort: str | None, events: list[str], event_text: str | None, meters: list[st.Meter],
+                 dry_run: bool, head: str | None = None, *, expect_stamp: str | None = None,
+                 pinned: bool = False) -> int:
+    """Start one stage session and record it in the ledger's `stages` list (the per-PR ledger).
+    `expect_stamp` is the STATE.md stamp an automatic launch was decided on. Recheck it before
+    preparation and again just before spawning. Only locked edits serialize with the spawn.
+    `pinned` records a provider named by hand (`launch --provider`), which a later D keeps."""
+    exes = stage_exes()
+    if provider not in exes:
+        print(f"refused: the {provider} CLI is not installed (no {provider} on PATH)", file=sys.stderr)
+        return 1
+    try:
+        state, _, stamp = state_snapshot(worktree)
+    except (RuntimeError, OSError) as err:
+        if expect_stamp is None:
+            print(f"refused: {err}", file=sys.stderr)
+            return 1
+        state, stamp = None, None  # still being written: not the STATE.md this pass decided on
+    if expect_stamp is not None and stamp != expect_stamp:
+        print(f"deferred: STATE.md changed since this pass selected stage {stage}", file=sys.stderr)
+        return STALE_HANDOFF
+    if stage == "C" and (state or {}).get("head") != head:
+        print(f"refused: STATE.md changed since selecting stage C for {head}", file=sys.stderr)
+        return 1
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    runs = ledger.get("stages", {}).get(slug, [])
+    try:
+        a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
+        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
+                                       engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
+        goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
+        if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
+            raise ValueError(f"stage {stage} needs an event for the selected head")
+        handoff = uuid4().hex if stage != "B" else None
+        doc = Path(worktree) / st.LOOP_DOC
+        loop_doc = st.loop_doc_for(st.LOOP_DOC, doc.read_text(encoding="utf-8") if doc.is_file() else None,
+                                   (SCRIPT_CHECKOUT / st.LOOP_DOC).as_posix())
+        goal = st.goal_text(goals, stage, provider, slug, event_text, head, handoff=handoff, loop_doc=loop_doc)
+    except (ValueError, OSError) as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+    runs_dir = fdir / "runs"
+    runs_dir.mkdir(exist_ok=True)
+    run_base = str(runs_dir / f"{slug}-{stage}-{st.next_run_index(runs, stage)}")
+    uuid = str(uuid4()) if provider == "claude" and stage == "B" else None
+    cmd = st.launch_command(provider, stage, slug, worktree, model, effort, goal, run_base, exes, uuid)
+    shown = [a if a != goal else "'<goal>'" for a in cmd.argv]
+    print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")
+    print("  " + " ".join(shown) + (f" < {cmd.stdin}" if cmd.stdin else "") + (f" > {cmd.stdout}" if cmd.stdout else ""))
+    found = head_findings(runs, head) if stage == "C" and not dry_run else None
+    if dry_run:
+        print("dry run: nothing started. Goal:\n" + goal)
+        return 0
+    if stage == "C" and not found:
+        print(f"refused: no stage B review of {(head or 'none')[:12]} wrote findings for C to fix", file=sys.stderr)
+        return 1
+    Path(run_base + ".goal.txt").write_text(goal, encoding="utf-8")
+    run = {"stage": stage, "provider": provider, "model": model, "effort": effort, "events": events,
+           "started": now_iso(), "log": run_base, "meter": st.meter_for(provider, model),
+           "usage_before": weekly_snapshot(meters), "state_before": stamp}
+    if handoff:
+        run["handoff"] = handoff
+    if pinned:
+        run["pinned_provider"] = True
+    if stage == "B":
+        # A detached process can die with a nonempty prefix of the review on stdout.
+        if Path(st.run_findings(run_base)).exists():
+            print(f"refused: archive orphaned findings at {st.run_findings(run_base)} first", file=sys.stderr)
+            return 1
+        run["review_ok"] = run_base + "." + uuid4().hex + ".ok"
+        cmd.argv = [sys.executable, str(Path(__file__).with_name("fleet_review.py")), run["review_ok"], *cmd.argv]
+    if provider == "claude":
+        print(ensure_mcp_approval(base, Path(worktree)))
+    # dispatch.lock covers both entry points. Leave the marker in place if we lose the
+    # launcher between starting a worker and durably recording its identity.
+    pending = pending_launch(fdir, slug)
+    try:
+        save(pending, run)
+    except OSError as err:
+        print(f"refused: cannot record launch at {pending}: {err}", file=sys.stderr)
+        return 1
+    # C restores its own B review. Every launch can depend on STATE.md's effort.
+    findings = Path(worktree) / st.FINDINGS_FILE
+    try:
+        with temporary_sibling(findings) if found else nullcontext() as tmp:
+            if found:
+                shutil.copyfile(found, tmp)
+            try:
+                unchanged = state_stamp(worktree) == stamp
+            except (RuntimeError, OSError):
+                unchanged = False
+            if not unchanged:
+                pending.unlink()
+                print(f"deferred: STATE.md changed while preparing stage {stage}", file=sys.stderr)
+                return STALE_HANDOFF if expect_stamp is not None else 1
+            if found:
+                os.replace(tmp, findings)
+    except OSError as err:
+        pending.unlink(missing_ok=True)
+        print(f"refused: cannot publish {findings}: {err}", file=sys.stderr)
+        return 1
+    if cmd.background:
+        code, session_id, uuid, state = start_claude_bg(cmd.argv, worktree, pending)
+        if code:
+            return code
+        run.update(background=True, session_id=session_id, session_uuid=uuid)
+        launch = {"session_id": session_id, "launched_at": run["started"], "model": model, "effort": effort,
+                  "stage": stage}  # status, capacity, resume and pause read the session's model here
+        if uuid:
+            launch["session_uuid"] = uuid
+    else:
+        try:
+            pid = spawn_detached(cmd, worktree)
+        except OSError as err:
+            pending.unlink()
+            print(f"launch failed: {cmd.argv[0]}: {err}", file=sys.stderr)
+            return 1
+        run.update(pid=pid, pid_start=process_start(pid), session_uuid=uuid)
+        state = "started"
+        print(f"pid {pid}; log {run_base}.*")
+    with ledger_lock(fdir):
+        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+        ledger.setdefault("stages", {}).setdefault(slug, []).append(run)
+        if cmd.background:
+            ledger.setdefault("launches", {})[slug] = launch
+        save(fdir / "ledger.json", ledger)
+    pending.unlink()
+    return report_bg_state(run["session_id"], run.get("session_uuid"), state) if cmd.background else 0
+
+
+def cmd_launch(args, base: str, repo: str) -> int:
+    """Whole-loop and staged launches. Under dispatch.lock unless a dry run: the watcher's pass and a manual
+    launch both check for a live run, allocate the run's paths, spawn and record it, so they must
+    not interleave."""
+    return serialized_command(base, launch_locked, args, base, repo, dry_run=args.dry_run)
+
+
+def session_owns_tree(session: dict, runs: list[dict]) -> bool:
+    # An idle whole-loop worker may be waiting for a background job. Only staged workers
+    # have a separate liveness check (run_status) that can prove an idle handoff.
+    status = session_status(session)
+    if status in TERMINAL_SESSIONS:
+        return False
+    if status != "idle":
+        return True
+    identity = session.get("sessionId") or session.get("uuid") or session.get("id") or ""
+    return not any(r.get("background") and r.get("session_id") and identity.startswith(r["session_id"])
+                   for r in runs)
+
+
+def launch_locked(args, base: str, repo: str) -> int:
+    trees = [t for t in ws.list_worktrees(base) if t.branch == f"feature/{args.slug}"]
+    if not trees:
+        print(f"refused: no worktree on feature/{args.slug}", file=sys.stderr)
+        return 1
+    tree = trees[0]
+    fdir = fleet_dir(base)
+    if problem := launch_problem(fdir, args.slug):
+        print(f"refused: {problem}", file=sys.stderr)
+        return 1
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    live = sessions()
+    runs = ledger.get("stages", {}).get(args.slug, [])
+    busy = [s.get("name") for s in live if norm(s.get("cwd", "")) == norm(tree.path) and session_owns_tree(s, runs)]
+    running = [r for r in runs if not r.get("ended") and run_alive(r, live, tree.path)]
+    if busy or running:
+        print(f"refused: a session already runs there: {busy or [r['stage'] + ' ' + r['provider'] for r in running]}", file=sys.stderr)
+        return 1
+    if not args.ignore_hold and on_hold(ledger, args.slug, repo):
+        print(f"refused: {args.slug} is held ({ledger['holds'][args.slug]}). Pass --ignore-hold only on the user's word.",
+              file=sys.stderr)
+        return 1
+    if not args.stage:
+        return launch_whole_locked(args, base, repo, tree, fdir)
+    if args.stage == "A":
+        ws.classify(tree, base, repo)
+        # A relaunch of an interrupted A finds its own uncommitted edits: the new session keeps
+        # them (its goal reads STATE.md and `git status` first), so a dirty tree is no refusal then.
+        relaunch = tree.status == "incomplete-dirty" and any(r.get("stage") == "A" for r in runs)
+        if tree.status != "incomplete-standby" and not relaunch:
+            print(f"refused: stage A starts a standby worktree, or relaunches an interrupted A; {args.slug} is "
+                  f"{tree.status}", file=sys.stderr)
+            return 1
+    if args.stage == "D" and not args.event:
+        print("refused: a stage D launch needs --event TEXT (dispatch passes the one it saw)", file=sys.stderr)
+        return 1
+    if args.stage != "D" and args.event is not None and not args.event.strip():
+        print("refused: --event cannot be empty", file=sys.stderr)
+        return 1
+    if args.stage == "B" and args.provider and args.provider == a_stage_provider(runs, tree.path):
+        print(f"refused: stage B runs on another provider than stage A's ({args.provider}): task-loop, the stages",
+              file=sys.stderr)
+        return 1
+    meters = gather_usage(fdir)
+    if any(not r.get("ended") for r in runs):
+        # A new handoff would make an idle predecessor look live again. Close only this
+        # worktree's rows, reloading under ledger.lock to preserve concurrent ledger edits.
+        # A preview uses the private snapshot already loaded above and publishes nothing.
+        with nullcontext() if args.dry_run else ledger_lock(fdir):
+            if not args.dry_run:
+                ledger = load(fdir / "ledger.json", {})
+                runs = ledger.get("stages", {}).get(args.slug, [])
+            lines, cleanup = finalize_runs({"stages": {args.slug: runs}}, live, meters, {args.slug: tree.path},
+                                           publish=not args.dry_run)
+            if lines and not args.dry_run:
+                save(fdir / "ledger.json", ledger)
+        for slug, run, status in cleanup:
+            lines.extend(stop_finished_session(slug, run, status, tree.path))
+        if not args.dry_run:
+            for line in lines:
+                print(line)
+        if any(not r.get("ended") for r in runs):
+            print("refused: a predecessor is still running", file=sys.stderr)
+            return 1
+    notes: list[str] = []
+    state_now = state_snapshot(tree.path)[0] or {}
+    provider = stage_provider(args.stage, runs, meters, stage_exes(), args.provider, tree.path,
+                              state_provider=state_now.get("provider"), notes=notes)
+    for note in notes:
+        print(note)
+    if not provider:
+        print("refused: no provider other than stage A's is installed and under its quota line", file=sys.stderr)
+        return 1
+    state_head = state_now.get("head")
+    if args.stage == "C" and not (state_head and findings_ready(runs, state_head)):
+        # C fixes the findings of STATE.md's head: dispatch starts it only once that head's B run wrote
+        # them, and a hand launch is held to the same.
+        print(f"refused: no closed stage B review of STATE.md's head ({(state_head or 'none')[:12]}) wrote "
+              f"findings. If a B run for it has finished, `fleet.py dispatch --apply` closes it in the ledger; "
+              f"otherwise `fleet.py launch {args.slug} --stage B` first", file=sys.stderr)
+        return 1
+    head = state_head if args.stage == "C" else tree.head  # C is keyed on the head its findings reviewed
+    key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{head[:12]}"])
+    code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model, args.effort, key,
+                        args.event, meters, args.dry_run, head, pinned=bool(args.provider))
+    if code == 0 and args.stage == "A" and not args.dry_run:
+        with ledger_lock(fdir):
+            ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+            ledger.get("holds", {}).pop(args.slug, None)
+            save(fdir / "ledger.json", ledger)
+    return code
+
+
+def newest_coderabbit_review(repo: str, number: int) -> str | None:
+    times = coderabbit_reviews(repo, number)
+    return times[-1] if times else None
+
+
+REPLIES_QUERY = (
+    "query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){pullRequest(number:$n)"
+    "{reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor}"
+    "nodes{isResolved comments(last:30){nodes{author{login} createdAt}}}}}}}"
+)
+
+
+def newest_open_reply(repo: str, number: int, since: str | None) -> str | None:
+    """When CodeRabbit last answered on a thread it left open, at or after `since` (st.newest_open_reply)."""
+    owner, name = repo.split("/", 1)
+    threads, after = [], None
+    while True:
+        args = ["api", "graphql", "-f", f"query={REPLIES_QUERY}", "-F", f"o={owner}", "-F", f"r={name}", "-F", f"n={number}"]
+        if after:
+            args += ["-f", f"after={after}"]
+        data = gh_call(args)
+        page = (((data.get("data") or {}).get("repository") or {}).get("pullRequest") or {}).get("reviewThreads") \
+            if isinstance(data, dict) and not data.get("errors") else None
+        if not isinstance(page, dict):
+            raise RuntimeError(f"review threads of #{number}: no pullRequest.reviewThreads in the reply")
+        threads += page.get("nodes") or []
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            return st.newest_open_reply(threads, set(ci.CODERABBIT_LOGINS), since)
+        if not info.get("endCursor") or info["endCursor"] == after:
+            raise RuntimeError(f"review threads of #{number}: hasNextPage without a new cursor")
+        after = info["endCursor"]
+
+
+def worktree_head(worktree: str) -> str:
+    """The worktree's checked-out commit, read now; "" when git cannot tell."""
+    return ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout.strip()
+
+
+def completed_review(run: dict) -> Path | None:
+    # A legacy transcript can be a prefix from a stopped review. Only the wrapper proves exit zero.
+    if not run.get("log") or not run.get("review_ok") or not Path(run["review_ok"]).is_file():
+        return None
+    path = Path(st.run_findings(run["log"]))
+    return path if path.is_file() and path.stat().st_size > 0 else None
+
+
+def latest_review(runs: list[dict], key: str) -> dict | None:
+    return next((r for r in reversed(runs) if r.get("stage") == "B" and key in (r.get("events") or [])), None)
+
+
+def head_findings(runs: list[dict], head: str | None) -> Path | None:
+    """The findings file of the newest ended stage B run launched for this head
+    (`stage:B:<head>`), if it wrote one."""
+    if not head:
+        return None
+    key = f"stage:B:{head[:12]}"
+    run = latest_review(runs, key)
+    return completed_review(run) if run and run.get("ended") else None
+
+
+def findings_ready(runs: list[dict], head: str | None) -> bool:
+    """The newest stage B run launched for this head (`stage:B:<head>`) has ended and wrote a
+    findings file of its own, which finalize_runs copied to FINDINGS.md. Reading the run's own file
+    ties the findings to the head C will fix: a FINDINGS.md that an older head's review left, or
+    that its late finalisation overwrote, does not count, and a dispatch preview (which copies
+    nothing) sees what an applied pass would."""
+    return head_findings(runs, head) is not None
+
+
+@contextmanager
+def dispatch_lock(fdir: Path, wait: float = 120.0):
+    """One dispatch pass at a time across the machine: the watcher and a hand-run `dispatch --apply`
+    each read the ledger's handled events at their start, and a Claude launch takes up to a minute
+    to be recorded, so two overlapping passes could start the same stage twice."""
+    deadline = time.monotonic() + wait
+    with open(fdir / "dispatch.lock", "a+b") as handle:
+        while not _try_lock(handle):
+            if time.monotonic() > deadline:
+                raise RuntimeError("another dispatch pass has held dispatch.lock for over "
+                                   f"{wait:.0f} s; not dispatching beside it")
+            time.sleep(1.0)
+        try:
+            yield
+        finally:
+            _unlock(handle)
+
+
+def dispatch(base: str, repo: str, apply: bool, max_age: int | None,
+             b_provider: str | None = None) -> tuple[list[st.Decision], list[str]]:
+    """One pass of the event dispatcher over every worktree on the staged loop (under dispatch.lock
+    when it may launch)."""
+    if not apply:
+        return dispatch_pass(base, repo, False, max_age, b_provider)
+    with dispatch_lock(fleet_dir(base)):
+        return dispatch_pass(base, repo, True, max_age, b_provider)
+
+
+def stage_meter(stage: str, provider: str, runs: list[dict], worktree: str) -> str:
+    """The meter a stage draws on: agy's pool follows the model the stage would run."""
+    if provider != "agy":
+        return provider
+    a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
+    try:
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
+        model, _ = st.stage_model(stage, provider, handover_worker(worktree), None, None, a_run, engine=st.engine_work(changed))
+    except ValueError:
+        model = None
+    return st.meter_for(provider, model)
+
+
+def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
+                  b_provider: str | None) -> tuple[list[st.Decision], list[str]]:
+    fdir = fleet_dir(base)
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    remote = gather_view(fdir, base, repo, ledger, None, max_age, deep=False)
+    live = sessions()
+    cur = attach_local(remote, base, ledger, None, live)
+    meters = gather_usage(fdir)
+    paths = {slug: rec["path"] for slug, rec in cur["worktrees"].items()}
+    with ledger_lock(fdir):
+        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+        before = json.dumps(ledger, sort_keys=True)
+        # A preview decides on what an applied pass would see, but in memory: no run is closed in
+        # the ledger and no FINDINGS.md is written.
+        log, cleanup = finalize_runs(ledger, live, meters, paths, publish=apply)
+        if apply:  # a claim queued with --not-before is promoted here too, not only by a saving `status`
+            now = local_now()
+            gpu = ledger.setdefault("gpu", empty_gpu())
+            log += expire(gpu, now, process_alive)
+            promote(gpu, now)
+            if log or json.dumps(ledger, sort_keys=True) != before:
+                save(fdir / "ledger.json", ledger)
+    for slug, run, status in cleanup:
+        log.extend(stop_finished_session(slug, run, status, paths[slug]))
+    by_name = {m.name: m for m in meters}
+    exes = stage_exes()
+    decisions = []
+    load_now = capacity(cur)["load"]
+    for runs in ledger.get("stages", {}).values():  # a stage-B `claude -p` is no listed session: count it too
+        load_now += sum(MODEL_WEIGHTS.get(model_family(r.get("model")) or "", 1.0) for r in runs
+                        if not r.get("ended") and r.get("provider") == "claude" and not r.get("background"))
+    for slug, rec in sorted(cur["worktrees"].items()):
+        try:
+            decision, launched_weight = dispatch_one(base, repo, fdir, slug, rec, ledger, meters, by_name, exes,
+                                                     apply, b_provider, load_now, log, cur, live_sessions=live)
+        except Exception as err:  # noqa: BLE001  (one worktree's failure must not starve the rest)
+            decision, launched_weight = st.Decision(slug, "report", text=f"dispatch failed: {type(err).__name__}: {err}"), 0.0
+        if decision is not None:
+            decisions.append(decision)
+        load_now += launched_weight
+    return decisions, log
+
+
+def closing_gate_problem(repo: str, number: int, head: str) -> str | None:
+    """A cached green view nominates a candidate. Confirm it on GitHub before routing the closing D."""
+    fresh = run_json(["gh", "pr", "view", str(number), "--repo", repo, "--json",
+                      "state,headRefOid,mergeable,statusCheckRollup"])
+    if not fresh or fresh.get("state") != "OPEN" or not (fresh.get("headRefOid") or "").startswith(head):
+        return "PR closed, unreadable or at another head"
+    if not fresh.get("statusCheckRollup"):
+        return "no checks reported"
+    _, missing = gate_status({"mergeable": fresh.get("mergeable"),
+                              "checks": summarize_checks(fresh["statusCheckRollup"]),
+                              "threads": unresolved_threads(repo, number)})
+    return ", ".join(missing) or None
+
+
+def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger: dict, meters: list[st.Meter],
+                 by_name: dict, exes: dict, apply: bool, b_provider: str | None, load_now: float, log: list[str],
+                 cur: dict, *, live_sessions: list[dict] | None = None) -> tuple[st.Decision | None, float]:
+    """One worktree's decision, and the capacity weight it added by launching a Claude stage."""
+    if rec.get("kind") != "feature":
+        return None, 0.0
+    if problem := launch_problem(fdir, slug):
+        return st.Decision(slug, "report", text=problem), 0.0
+    try:
+        state, state_mtime, stamp = state_snapshot(rec["path"])  # one read: header, mtime and stamp agree
+    except RuntimeError as err:
+        return st.Decision(slug, "wait", text=f"deferred: {err}"), 0.0
+    runs = ledger.get("stages", {}).get(slug, [])
+    if not state and not runs:
+        return None, 0.0  # not on the staged loop (no STATE.md, or a free-form one with no header)
+    pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
+    newest = reply = None
+    if pr and state and state.get("next") in ("D", "done"):
+        try:
+            newest = newest_coderabbit_review(repo, rec["open_pr"])
+        except RuntimeError as err:
+            log.append(f"warning: CodeRabbit reviews of #{rec['open_pr']} unknown: {err}")
+        if pr.get("threads"):
+            try:
+                reply = newest_open_reply(repo, rec["open_pr"], st.thread_round_start(runs))
+            except RuntimeError as err:
+                log.append(f"warning: CodeRabbit replies on #{rec['open_pr']} unknown: {err}")
+    # The summary keeps only one session. An idle staged predecessor can hide another owner.
+    here = ([rec["session"]] if rec.get("session") else []) if live_sessions is None else [
+        s for s in live_sessions if norm(s.get("cwd", "")) == norm(rec["path"])]
+    busy = any(session_owns_tree(s, runs) for s in here)
+    held = on_hold(ledger, slug, repo)
+    live = busy or any(not r.get("ended") for r in runs)
+    if not (live or held):  # decide() waits on a live session or a hold before anything it would report
+        if rec.get("open_pr") and pr is None and (state or {}).get("next") != "done":
+            # Without the PR's snapshot decide() would take the branch for one with no PR (a GPU round
+            # told not to push, a D told there is no PR): say so instead.
+            return st.Decision(slug, "report", text=f"PR #{rec['open_pr']} is open but not in the fleet view (it "
+                                                    f"reads the newest {OPEN_PR_LIMIT} open PRs): decide this "
+                                                    "worktree by hand"), 0.0
+        if (state or {}).get("pr") and not rec.get("open_pr") and state.get("next") != "done":
+            # The view may predate the PR (an applied pass reuses one for --max-age): a GPU round would
+            # be told not to push, a D that there is no PR. Not decided on a view that contradicts STATE.md.
+            return st.Decision(slug, "report", text=f"STATE.md names PR #{state['pr']}, but the fleet view has no "
+                                                    "open PR for the branch (a view read before the PR opened, or "
+                                                    "the PR is closed): not decided; a fresh view decides it, or "
+                                                    f"check `gh pr view {state['pr']}`"), 0.0
+        if (state or {}).get("pr") and rec.get("open_pr") and str(state["pr"]) != str(rec["open_pr"]) \
+                and state.get("next") != "done":
+            # A replacement PR opened inside the view's --max-age: deciding on the old PR's checks,
+            # reviews and threads could emit its gate for the branch while the new PR's still run.
+            return st.Decision(slug, "report", text=f"STATE.md names PR #{state['pr']}, but the fleet view shows PR "
+                                                    f"#{rec['open_pr']} for the branch (a view read before a "
+                                                    "replacement PR opened, or a STATE.md not updated for it): not "
+                                                    "decided; a fresh view decides it, or fix STATE.md's `pr:`"), 0.0
+    handled = {k for r in runs for k in r.get("events", [])}
+    gpu = gpu_claim_view(base, ledger.get("gpu") or empty_gpu(), slug, handled, local_now(), st.held_gpu_kind(state)) \
+        if state and st.holds_gpu_claim(state) else {"gpu_grant": None}
+    interrupted = st.interrupted_run(runs, state, state_mtime, stamp)
+    head = (state or {}).get("head") or ""
+    ready = findings_ready(runs, head)
+    if not ready and (state or {}).get("next") in ("B", "C"):
+        # Retire an unproven legacy review once. A failed wrapped retry still needs intervention.
+        key = f"stage:B:{head[:12]}"
+        last = latest_review(runs, key)
+        if last and last.get("ended") and "review_ok" not in last:
+            handled.discard(key)
+    gate_key = f"gate:{head[:12]}"
+    if state and state.get("next") == "D" and state.get("stage") == "D":
+        # A closing worker can discover a rerun or thread and return to D at the same head.
+        handled.discard(gate_key)
+    decision = st.decide(slug, state, held=held, live=live,
+                         findings_ready=ready, pr=pr, newest_review=newest,
+                         handled=handled, interrupted=interrupted, newest_reply=reply, **gpu)
+    if decision.action == "advance" or (decision.action == "launch" and decision.stage in ("B", "C")):
+        # B reviews, and C fixes the findings of, the head STATE.md names: a commit made after it
+        # (by hand, or a round that did not update STATE.md) would be reviewed under the wrong key,
+        # or fixed from findings about another commit.
+        actual = worktree_head(rec["path"])
+        if len(state["head"]) < 12 or not actual.startswith(state["head"]):  # the event key's 12 characters at least
+            return st.Decision(slug, "report", decision.stage, decision.events,
+                               f"STATE.md names head {state['head'][:12]}, but the worktree is at "
+                               f"{actual[:12] or 'an unreadable HEAD'}: not routed to stage {decision.stage}. Write "
+                               f"STATE.md's `head:` for the commit to review (`fleet.py state {slug} --set head=HEAD`), "
+                               "or check it out"), 0.0
+    if decision.action == "advance":
+        # Only `next:` moves: the stage that wrote STATE.md stays named, so its run still reads as
+        # handed over if C is then deferred (a pre-PR GPU round D that returned to B with this head's
+        # findings already written would otherwise read as a D that never wrote STATE.md).
+        values = {"status": "done", "next": "C"} if runs and runs[-1].get("stage") != "B" \
+            else {"stage": "B", "status": "done", "next": "C"}
+        if apply:
+            path = Path(rec["path"]) / st.STATE_FILE
+            try:
+                # Operator edits use state --set under this same dispatch.lock. Direct edits can
+                # still race the write, so finish preparing the text before the last check.
+                text = st.set_state(path.read_text(encoding="utf-8"), values)
+                with temporary_sibling(path) as tmp:
+                    tmp.write_text(text, encoding="utf-8", newline="\n")
+                    if state_stamp(rec["path"]) != stamp:
+                        return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed before the advance"), 0.0
+                    os.replace(tmp, path)
+                written, _, stamp = state_snapshot(rec["path"])  # the launch below checks against this write
+            except (RuntimeError, FileNotFoundError, ValueError):  # mid-write, replaced, or cut inside a UTF-8 character
+                written = None
+            except OSError as err:
+                return st.Decision(slug, "wait", "C", text=f"deferred: cannot advance {path}: {err}"), 0.0
+            if written != {**state, **values}:
+                return st.Decision(slug, "wait", "C", text="deferred: STATE.md changed during the advance"), 0.0
+        state = {**state, **values}
+        decision = st.decide(slug, state, held=False, live=False, findings_ready=ready, pr=pr, newest_review=newest,
+                             handled=handled, newest_reply=reply, **gpu)
+    if decision.action != "launch":
+        return decision, 0.0
+    notes: list[str] = []
+    provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"], b_provider,
+                              state_provider=state.get("provider"), notes=notes)
+    log.extend(f"{slug}: {note}" for note in notes)
+    meter = by_name.get(stage_meter(decision.stage, provider, runs, rec["path"])) if provider else None
+    if not provider or (meter and meter.over()):
+        return st.Decision(slug, "wait", decision.stage, decision.events,
+                           f"deferred: {provider or 'no other provider'} is over its quota line or not installed"), 0.0
+    weight = 0.0
+    if provider == "claude":
+        a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
+        try:
+            model, _ = st.stage_model(decision.stage, provider, handover_worker(rec["path"]), None, None, a_run)
+        except ValueError:
+            model = None
+        weight = MODEL_WEIGHTS.get(model_family(model) or "", 1.0)
+        if load_now + weight > CAPACITY_CAP:
+            return st.Decision(slug, "wait", decision.stage, decision.events,
+                               f"deferred: Claude capacity is full (load {load_now:g} + {weight:g} > {CAPACITY_CAP:g})"), 0.0
+    if gate_key in decision.events:
+        if problem := closing_gate_problem(repo, rec["open_pr"], pr["head"]):
+            return st.Decision(slug, "wait", "D", text=f"closing gate deferred: {problem}"), 0.0
+        if len(runs) >= 2 and all(gate_key in r.get("events", []) for r in runs[-2:]):
+            return st.Decision(slug, "report", "D", text="closing D deferred twice at this head. Inspect STATE.md "
+                                                       "and the last two runs before another manual D"), 0.0
+    if not apply:
+        return decision, 0.0
+    grant = gpu.get("gpu_grant")
+    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(base, fdir, slug, gpu.get("gpu_claim"), grant,
+                                                                             st.held_gpu_kind(state)):
+        # Not launched, so the event stays unhandled: the next pass decides on the ledger as it is then.
+        return st.Decision(slug, "wait", decision.stage, decision.events,
+                           "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
+    code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
+                        decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"],
+                        expect_stamp=stamp)
+    if code == STALE_HANDOFF:  # not launched, so the event stays unhandled: the next pass decides afresh
+        return st.Decision(slug, "wait", decision.stage, decision.events,
+                           "deferred: STATE.md changed after this pass read it"), 0.0
+    if code not in (0, 2):
+        return st.Decision(slug, "report", decision.stage, decision.events, f"launch failed (exit {code})"), 0.0
+    return decision, weight
+
+
+def gpu_grant_current(base: str, fdir: Path, slug: str, claim: str | None, grant: str, kind: str | None = None) -> bool:
+    """The grant a dispatch pass decided on still holds in the ledger as it is now: the same claim
+    (two shareable claims of one worktree promoted together share their grant time) at the same
+    grant. The pass reads the ledger once, and a `gpu release` (which promotes the next claim) may
+    have run since. A holder whose process ended counts as gone, as `expire` would make it. The
+    window between this check and the launch is closed by the session itself: its goal runs
+    `gpu ack` before any cell."""
+    with ledger_lock(fdir):
+        gpu = load(fdir / "ledger.json", {}).get("gpu") or empty_gpu()
+    now = local_now()
+    expire(gpu, now, process_alive)  # in memory only: this check saves nothing
+    view = gpu_claim_view(base, gpu, slug, set(), now, kind)  # a renewal as another kind keeps the grant
+    return (view.get("gpu_claim"), view.get("gpu_grant")) == (claim, grant)
+
+
+def fleet_gpu_owner(entry: dict) -> str:
+    return entry.get("for") or entry.get("slug", "")
+
+
+def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: datetime,
+                   kind: str | None = None) -> dict:
+    """This worktree's GPU claim as st.decide takes it (gpu_grant, gpu_claim, gpu_pending,
+    gpu_problem). A held claim is a usable grant only inside its window and, for a timing claim,
+    once every build that started before its promotion has ended: the check `gpu claim --wait`
+    makes, since the build lock holds off only new builds. A queued or reserved claim is pending.
+    A grant whose round already ran (its key handled) is passed through: decide() skips it. `kind`
+    is the kind STATE.md holds for: a held claim of another kind (a correctness claim someone queued
+    for a timing hold) is no grant for those cells, and is reported."""
+    holder = next((h for h in holders(gpu) if fleet_gpu_owner(h) == slug), None)
+    if holder is None:
+        queued = next((e for e in gpu.get("queue", []) if fleet_gpu_owner(e) == slug), None)
+        return {"gpu_grant": None, "gpu_claim": queued["slug"] if queued else None,
+                "gpu_pending": "queued" if queued else None}
+    view = {"gpu_grant": None, "gpu_claim": holder["slug"]}
+    grant = grant_of(holder)
+    if kind and holder.get("kind") != kind and not is_reserved(holder):
+        # Before the handled pass-through: a renewal as another kind keeps a handled grant's ID,
+        # and would otherwise wait unreported.
+        # A handled grant's round already ran: only a new grant starts another, so `holds:` alone is no fix.
+        fix = "" if f"gpu:{grant}" in handled else ", or fix `holds:`"
+        return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` holds the box as {holder.get('kind')}, but "
+                                       f"STATE.md holds for a {kind} run: its cells do not run under it. Release it "
+                                       f"(`fleet.py gpu release {holder['slug']}`) and claim as {kind}{fix}"}
+    if f"gpu:{grant}" in handled:
+        return {**view, "gpu_grant": grant}
+    if is_reserved(holder):
+        return {**view, "gpu_pending": "reserved between runs"}
+    if holder.get("since") and claim_end(holder) <= now:
+        return {**view, "gpu_problem": f"GPU claim `{holder['slug']}` ran out at {claim_end(holder):%H:%M} before a "
+                                       f"round could run its cells: `fleet.py gpu release {holder['slug']}`, then "
+                                       "claim it again for the next window"}
+    if holder.get("kind") == "timing":
+        waits, error = live_holder_waits(base, gpu)
+        if error:
+            return {**view, "gpu_pending": f"held, but running builds are unknown ({error}): not started on a box "
+                                           "that may still be compiling"}
+        ahead = (waits or {}).get(holder["slug"]) or []
+        if ahead:
+            return {**view, "gpu_pending": f"held, waiting for {describe_builds(ahead)}"}
+    return {**view, "gpu_grant": grant}
+
+
+def decision_line(d: st.Decision) -> str:
+    what = {"launch": f"LAUNCH {d.stage}", "advance": "ADVANCE B->C", "wait": "wait", "report": "NEEDS A LOOK"}[d.action]
+    return f"{d.slug}: {what}" + (f" - {d.text}" if d.text else "")
+
+
+def cmd_dispatch(args, base: str, repo: str) -> int:
+    decisions, log = dispatch(base, repo, args.apply, args.max_age, args.b_provider)
+    for line in log:
+        print(line)
+    for d in decisions:
+        print(decision_line(d) if args.apply or d.action != "launch" else decision_line(d) + "  (dry: --apply starts it)")
+    if not decisions:
+        print("no worktree on the staged loop")
+    return 0
+
+
+def cmd_watch(args, base: str, repo: str) -> int:
+    """The watcher: dispatch --apply every --interval seconds, forever (or --once). A script waits
+    here so that no model waits on CI or CodeRabbit (#2048)."""
+    while True:
+        print(f"--- {datetime.now().astimezone().strftime('%a %H:%M:%S')}", flush=True)
+        try:
+            decisions, log = dispatch(base, repo, apply=True, max_age=args.max_age, b_provider=args.b_provider)
+            for line in log + [decision_line(d) for d in decisions if d.action != "wait" or d.text.startswith("deferred")]:
+                print(line, flush=True)
+        except Exception as err:  # noqa: BLE001  (one bad pass must not end the watcher)
+            print(f"dispatch failed: {type(err).__name__}: {err}", flush=True)
+        if args.once:
+            return 0
+        time.sleep(args.interval)
+
+
+def cmd_usage(args, base: str, repo: str) -> int:
+    meters = gather_usage(fleet_dir(base), refresh=args.refresh)
+    print(json.dumps([vars(m) for m in meters], indent=2) if args.json else st.usage_table(meters))
+    return 0
+
+
+def pr_size(repo: str, number: int) -> int:
+    data = run_json(["gh", "pr", "view", str(number), "--repo", repo, "--json", "additions,deletions"])
+    return (data or {}).get("additions", 0) + (data or {}).get("deletions", 0) if isinstance(data, dict) else 0
+
+
+def cmd_ledger(args, base: str, repo: str) -> int:
+    fdir = fleet_dir(base)
+    if (args.rate or args.fix_review is not None) and not args.slug:
+        print("refused: --rate and --fix-review record for one worktree: name its slug", file=sys.stderr)
+        return 1
+    if args.fix_review is not None:
+        tree = worktree_for(base, args.slug)
+        if not tree:
+            print(f"refused: no worktree for {args.slug}", file=sys.stderr)
+            return 1
+        head = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
+        with ledger_lock(fdir):
+            ledger = load_ledger(fdir)
+            try:
+                st.add_fix_review(ledger, args.slug, head, args.fix_review, datetime.now().astimezone().isoformat())
+            except ValueError as err:
+                print(f"refused: {err}", file=sys.stderr)
+                return 1
+            save_ledger(fdir, ledger)
+    if args.rate:
+        with ledger_lock(fdir):
+            ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+            rating = ledger.setdefault("ratings", {}).setdefault(args.slug, {})
+            for item in args.rate:
+                who, _, value = item.partition("=")
+                rating[who] = value
+            save(fdir / "ledger.json", ledger)
+    ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+    slugs = [args.slug] if args.slug else sorted(set(ledger.get("stages", {})) | set(ledger.get("fix_reviews", {})))
+    for slug in slugs:
+        runs = ledger.get("stages", {}).get(slug, [])
+        tree = worktree_for(base, slug)
+        state = read_state(tree.path) if tree else None
+        pr = (state or {}).get("pr")
+        print(f"{slug}" + (f"  PR #{pr}" if pr else ""))
+        for row in st.stage_rows(runs) + st.fix_review_rows(ledger.get("fix_reviews", {}).get(slug, [])):
+            print("  " + row)
+        if pr and repo:
+            try:
+                rounds = len(coderabbit_reviews(repo, pr))
+                threads = len(pr_threads(repo, pr))
+                size = pr_size(repo, pr)
+                print(f"  CodeRabbit rounds {rounds}; review threads {threads}; changed lines {size}; "
+                      f"threads per 1k lines {st.review_density(threads, size)}")
+            except RuntimeError as err:
+                print(f"  PR numbers unknown: {err}")
+        rating = ledger.get("ratings", {}).get(slug)
+        if rating:
+            print("  rating: " + ", ".join(f"{k} {v}" for k, v in sorted(rating.items())))
+    return 0
+
+
+def cmd_state(args, base: str, repo: str) -> int:
+    tree = worktree_for(base, args.slug)
+    if not tree:
+        print(f"no worktree for {args.slug}", file=sys.stderr)
+        return 1
+    path = Path(tree.path) / st.STATE_FILE
+    if args.set:
+        try:
+            with dispatch_lock(fleet_dir(base), wait=600.0):
+                values = {}
+                for item in args.set:
+                    key, separator, value = item.partition("=")
+                    if not separator or key not in st.STATE_KEYS or item.splitlines() != [item]:
+                        raise RuntimeError(f"expected KEY=VALUE with KEY in {', '.join(st.STATE_KEYS)}, got {item!r}")
+                    values[key] = value
+                if values.get("provider") and values["provider"] not in st.PROVIDERS:
+                    raise RuntimeError(f"provider `{values['provider']}` is not one of {', '.join(st.PROVIDERS)}")
+                if values.get("pr") and st.pr_number(values["pr"]) is None:
+                    raise RuntimeError("pr must be a decimal number (up to 20 digits, optional #)")
+                if values.get("head") == "HEAD":
+                    values["head"] = ws.run(["git", "-C", tree.path, "rev-parse", "HEAD"]).stdout.strip()
+                text = st.set_state(path.read_text(encoding="utf-8") if path.is_file() else "", values)
+                if problems := st.state_problems(st.parse_state(text)):
+                    raise RuntimeError("; ".join(problems))
+                with temporary_sibling(path) as tmp:
+                    tmp.write_text(text, encoding="utf-8")
+                    os.replace(tmp, path)
+        except (RuntimeError, OSError, UnicodeError) as err:
+            print(f"refused: {err}", file=sys.stderr)
+            return 1
+    state = read_state(tree.path)
+    if state is None:
+        print(f"{path}: none")
+        return 1
+    print("\n".join(f"{k}: {v}" for k, v in state.items()))
+    problems = st.state_problems(state)
+    for p in problems:
+        print(f"PROBLEM: {p}")
+    return 1 if problems else 0
+
+
+def stage_lines(cur: dict, ledger: dict) -> list[str]:
+    """STAGES: each worktree on the staged loop, its STATE.md header and its newest stage run."""
+    out = []
+    for slug, rec in sorted(cur["worktrees"].items()):
+        state = read_state(rec["path"]) if rec.get("kind") == "feature" else None
+        runs = ledger.get("stages", {}).get(slug, [])
+        if not state and not runs:
+            continue
+        head = f"stage {state.get('stage', '?')} {state.get('status', '?')}, next {state.get('next', '?')}" if state else "no STATE.md"
+        last = runs[-1] if runs else None
+        tail = f"; last run {last['stage']} on {last['provider']} {'ended ' + last['ended'] if last.get('ended') else 'running'}" if last else ""
+        out.append(f"{slug}: {head}{tail}")
+    return out
+
+
 def cmd_goal(args, base: str, repo: str) -> int:
     goal = extract_goal((Path(base) / START_WORK_SKILL).read_text(encoding="utf-8"))
     if not goal:
@@ -2456,10 +3701,16 @@ def find_base() -> str:
                        "directory is inside a git checkout; run fleet.py from the repository or one of its worktrees")
 
 
-def main() -> int:
-    # Claude's own output carries "·" and "❯"; a cp1252 Windows console would raise on print.
-    for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(errors="replace")
+class SingleValueAction(argparse.Action):
+    """Refuse a repeated option instead of letting argparse silently discard the earlier value."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} may be given only once (earlier value would be discarded)")
+        setattr(namespace, self.dest, values)
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("status")
@@ -2467,10 +3718,38 @@ def main() -> int:
     p.add_argument("--no-save", action="store_true", help="do not replace the stored snapshot")
     p.add_argument("--max-age", type=int, metavar="SECONDS",
                    help="reuse the git/GitHub half of a view at most this old (the mod's refresh)")
-    p = sub.add_parser("launch")
+    p = sub.add_parser("launch", help="start a worker session: the whole loop, or with --stage one stage of the staged loop")
     p.add_argument("slug")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--ignore-hold", action="store_true")
+    p.add_argument("--stage", choices=st.STAGES, help="one stage of the staged loop (task-loop.md); without it, the whole loop")
+    p.add_argument("--provider", choices=st.PROVIDERS, help="default: A's provider; stage B another one than A's")
+    p.add_argument("--model", help="default: HANDOVER.md's line (Claude), Astra (Codex), Carbon/agy's Opus (agy)")
+    p.add_argument("--effort")
+    p.add_argument("--event", action=SingleValueAction,
+                   help="stage D (required): the event the session handles; stages A-C (optional): "
+                        "message from the orchestrator appended to the goal (refused without --stage or if repeated)")
+    p = sub.add_parser("dispatch", help="the staged loop's event dispatcher: which stage each worktree needs next")
+    p.add_argument("--apply", action="store_true", help="launch them (the watcher's call); without it, only print")
+    p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
+    p.add_argument("--b-provider", choices=st.PROVIDERS, help="stage B's provider when usable and not A's")
+    p = sub.add_parser("watch", help="dispatch --apply every --interval seconds: the script that waits instead of a model")
+    p.add_argument("--interval", type=int, default=300, metavar="SECONDS")
+    p.add_argument("--b-provider", choices=st.PROVIDERS, help="stage B's provider when usable and not A's "
+                   f"(default: Claude only under {st.REVIEW_CLAUDE_WEEKLY_MAX:g} %% weekly, else Codex/agy)")
+    p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
+    p.add_argument("--once", action="store_true")
+    p = sub.add_parser("usage", help="the Claude, Codex and Antigravity quota meters in one table")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--refresh", action="store_true", help="ignore the 10-minute usage.json cache")
+    p = sub.add_parser("ledger", help="per-PR ledger: each stage's model, effort, hours, tokens and quota; CodeRabbit rounds")
+    p.add_argument("slug", nargs="?")
+    p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
+    p.add_argument("--fix-review", metavar="TEXT", help="record the pre-push review of a fix diff at the "
+                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, gemini-4-neon-high: 2, fixed: 3\"")
+    p = sub.add_parser("state", help="print and check a worktree's STATE.md header; --set k=v updates it (head=HEAD resolves)")
+    p.add_argument("slug")
+    p.add_argument("--set", nargs="+", metavar="KEY=VALUE")
     p = sub.add_parser("hold")
     p.add_argument("slug")
     p.add_argument("--after-pr", type=int, nargs="+")
@@ -2540,22 +3819,37 @@ def main() -> int:
                    help="block until the claim holds the box and, for timing, no other worktree's build still runs; "
                         "exit 3 on a timeout: queued after --minutes, or holding after 45 min of builds")
     g.add_argument("--poll", type=float, default=15.0, metavar="SECONDS", help="--wait's poll interval (default 15)")
+    g.add_argument("--after-grant", metavar="GRANT",
+                   help="a requeue by the round that held GRANT (`grant <GRANT>` in `gpu status`): never renews a holder "
+                        "of this slug; exit 1 and nothing changed if it holds the box")
     g = gsub.add_parser("release")
     g.add_argument("slug")
+    g.add_argument("--grant", metavar="GRANT", help="only the holder under GRANT; a replacement grant is left untouched (exit 1)")
     g.add_argument("--hold-for", type=int, metavar="MIN",
                    help=f"the next run of a chain starts within MIN (1-{HOLD_FOR_MAX_MINUTES}) min: keep the box reserved, "
                         "idle, so no other worktree builds or claims in the gap")
     g = gsub.add_parser("extend", help="the holder keeps the box N more minutes from now, same kind and flags")
     g.add_argument("slug")
+    g.add_argument("--grant", metavar="GRANT", help="only the holder under GRANT; a replacement grant is left untouched (exit 1)")
     g.add_argument("--minutes", "--max", dest="minutes", type=int, required=True)
-    g = gsub.add_parser("ack", help="the holder's worker has seen it holds the box (any `gpu` command from its worktree does too)")
+    g = gsub.add_parser("ack", help="the holder's worker has seen it holds the box")
     g.add_argument("slug")
+    g.add_argument("--grant", metavar="GRANT", help="acknowledge only this claim and grant, exit 1 if it changed or is reserved")
     g = gsub.add_parser("window", help="the owner's one-night override: timing claims may start before 23:00")
     g.add_argument("--open-until", metavar="HH:MM")
     g.add_argument("--reason")
     g.add_argument("--close", action="store_true")
-    gsub.add_parser("status")
+    g = gsub.add_parser("status")
+    g.add_argument("--no-ack", action="store_true", help="show the GPU state without acknowledging any promotion")
     gsub.add_parser("queue")
+    return parser
+
+
+def main() -> int:
+    # Claude's own output carries "·" and "❯"; a cp1252 Windows console would raise on print.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")
+    parser = build_parser()
     args = parser.parse_args()
     if args.cmd == "gpu" and args.gpu_cmd == "claim" and (args.minutes <= 0 or (args.estimate is not None and args.estimate <= 0)):
         parser.error("--minutes and --estimate must be positive")
@@ -2581,7 +3875,8 @@ def main() -> int:
         repo = ""
     handler = {"status": cmd_status, "launch": cmd_launch, "hold": cmd_hold, "release": cmd_release, "goal": cmd_goal,
                "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume,
-               "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit}
+               "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit,
+               "dispatch": cmd_dispatch, "watch": cmd_watch, "usage": cmd_usage, "ledger": cmd_ledger, "state": cmd_state}
     return handler[args.cmd](args, base, repo)
 
 

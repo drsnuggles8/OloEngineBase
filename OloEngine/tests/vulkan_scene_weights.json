@@ -4,6 +4,7 @@
     "scripts/vulkan_scene_shards.py splits the suites across the scene jobs by these weights, so the shards finish together.",
     "EditorOverlayInSimulateTest took 12.6 s locally on lavapipe 26.2.0 with four threads, including renderer startup (#1757); re-measure from a CI job log once it completes there.",
     "`shardOverheadSeconds`: measured non-scene test work that runs in a shard's job before/after the scene step (shard 1 runs the L7 Vulkan suites and the raster-fallback step: median 774 s normalized across runs 49213394371, 49464000560 and 49718351415).",
+    "LiftVisualEvidence took 4.697 s for all three paths on Windows lavapipe in job 153465726924 (#2058).",
     "`together`: suites that must share a shard, as one unbroken run of the listing in this order. ShadowAtlasVisualEvidenceTest renders a Forward and a clustered (Forward+) case, and the groom suite measures the light after that and its own Deferred case (#1666)."
   ],
   "shardOverheadSeconds": {
@@ -56,6 +57,7 @@
     "GPUFluidFeedbackTest": 64,
     "GroomSceneShadowVisualEvidenceTest": 240,
     "ImpostorBakeEvidenceTest": 0,
+    "LiftVisualEvidence": 5,
     "LightProbeRasterBakeTest": 2,
     "MultiViewAlternateCamera": 39,
     "MultiViewConfigurations": 72,

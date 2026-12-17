@@ -25,6 +25,9 @@ namespace Kestrel.UI
         // "<" and ">", not "-" and "+": at the HUD's smallest scale a hyphen's one
         // thin stroke falls between pixels and the label reads "Day".
         private static readonly string[] s_DateButtonLabels = { "< Day", "Day >", "< Month", "Month >", "< Year", "Year >" };
+        // Keep the summary and its button fixed when expanding. In the 1280x720
+        // canvas the top bar ends at 40 and the build dock starts at 300.
+        private const float LiftPanelTop = 46;
         private const float LiftPanelCollapsedHeight = 160;
         // Expanded height: the detail text starts 158 units down and a 12-unit line
         // takes about 12.4 units; the panel ends just below its last line.
@@ -79,6 +82,7 @@ namespace Kestrel.UI
         private int m_SelectedLift = -1;
         private ulong m_SelectedBuilding;
         private bool m_ShowDetail;
+        private bool m_LiftShortcutDown;
         private int m_UpdateCount;
         private long m_PresentedRevision = -1;
         private (int Lift, ulong Building, bool Detail, int Shown, int Dismissed) m_PresentedUiState = (int.MinValue, 0, false, -1, -1);
@@ -121,6 +125,9 @@ namespace Kestrel.UI
             }
 
             m_LiftPanel = FindEntityByName("Lift Panel");
+            var panelRect = m_LiftPanel?.GetComponent<UIRectTransformComponent>();
+            if (panelRect != null)
+                panelRect.AnchoredPosition = new Vector2(panelRect.AnchoredPosition.X, LiftPanelTop);
             m_LiftTitle = Text("Lift Title");
             m_LiftSubtitle = Text("Lift Subtitle");
             m_LiftSummary = Text("Lift Summary");
@@ -196,7 +203,7 @@ namespace Kestrel.UI
             }
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
-            HandlePanelInput();
+            HandlePanelInput(PollLiftShortcut(cursor, viewport));
 
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
@@ -310,12 +317,95 @@ namespace Kestrel.UI
                 m_Advance.Close();
         }
 
-        private void HandlePanelInput()
+        // World picking selects a construction object. Keep that selection for
+        // test/open/close, even while showing the registered segment's status.
+        private ILiftView SelectedLift()
+        {
+            if (m_SelectedLift >= 0)
+                return m_View.FindLift(m_SelectedLift);
+            return LineFor(m_View, SelectedBuildingId);
+        }
+
+        internal static ILiftView LineFor(IResortStateView view, ulong building)
+        {
+            if (building != 0 && view.Lifts != null)
+                foreach (ILiftView row in view.Lifts)
+                    if (row is IOperatorCoverage coverage && coverage.ConstructionObject == building)
+                        return row;
+            return null;
+        }
+
+        // Match StrategyBuildMode's LiftBit even while the panel is closed.
+        // Releasing the last Ctrl while holding L starts a new lift shortcut.
+        private bool PollLiftShortcut(Vector2 cursor, Vector2 viewport)
+        {
+            if (m_BuildMode == null || viewport.X <= 0 || viewport.Y <= 0)
+                return false;
+
+            bool down = Input.IsKeyDown(KeyCode.L) &&
+                        !Input.IsKeyDown(KeyCode.LeftControl) && !Input.IsKeyDown(KeyCode.RightControl);
+            bool pressed = down && !m_LiftShortcutDown;
+            m_LiftShortcutDown = down;
+            return pressed && StrategyCamera.IsOverViewport(cursor, viewport);
+        }
+
+        private void HandleOperatorInput()
+        {
+            if (!m_ShowDetail || m_Advance.IsOpen || m_Research.IsOpen || m_Dock?.IsMenuOpen == true ||
+                m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true ||
+                m_BuildMode?.IsToolActive == true || BuildToolWasActiveAtTickStart())
+                return;
+
+            KeyCode key;
+            if (Input.IsKeyJustPressed(KeyCode.Home))
+                key = KeyCode.Home;
+            else if (Input.IsKeyJustPressed(KeyCode.PageDown))
+                key = KeyCode.PageDown;
+            else if (Input.IsKeyJustPressed(KeyCode.PageUp))
+                key = KeyCode.PageUp;
+            else
+                return;
+
+            if (m_BuildMode == null || !ToolShortcutPressed())
+                ApplyOperatorKey(SelectedLift(), key);
+        }
+
+        // The HUD can run before StrategyBuildMode.UpdateToolAndHistory has
+        // activated the tool. Give its shortcuts priority in either order.
+        private static bool ToolShortcutPressed()
+        {
+            if (Input.IsKeyJustPressed(KeyCode.T) || Input.IsKeyJustPressed(KeyCode.L))
+                return true;
+            for (int i = 0; i < BuildToolCatalog.ToolKeys; ++i)
+                if (Input.IsKeyJustPressed((KeyCode)((int)KeyCode.D1 + i)))
+                    return true;
+            return false;
+        }
+
+        internal static bool ApplyOperatorKey(ILiftView lift, KeyCode key)
+        {
+            if (!(lift is IOperatorCoverage staff) || staff.FixtureStaffing)
+                return false;
+
+            // From automatic, one step down should affect the current pool even
+            // on a one-lift mountain. The simulation owns the resulting assignments.
+            uint limit = staff.OperatorLimit;
+            uint next = key switch
+            {
+                KeyCode.Home => NativeLifts.Automatic,
+                KeyCode.PageDown => Math.Max(1u, limit == NativeLifts.Automatic ? staff.Hired : limit) - 1,
+                KeyCode.PageUp when limit < NativeLifts.Automatic => limit + 1,
+                _ => limit
+            };
+            return next != limit && NativeLifts.SetOperatorLimit(next).Accepted;
+        }
+
+        private void HandlePanelInput(bool liftShortcutPressed)
         {
             // Esc cancels a build tool first, then closes the advance dialog. The tool
             // state is the one from before this tick, so the answer does not depend
             // on which script ran first.
-            bool escape = Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolHadEscape();
+            bool escape = Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart();
             if (escape && m_Advance.IsOpen)
             {
                 m_Advance.Close();
@@ -325,6 +415,8 @@ namespace Kestrel.UI
                 Select(-1, 0);
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
+            if (!liftShortcutPressed)
+                HandleOperatorInput();
 
             // N opens what the newest notification is about, without the mouse.
             int keyed = !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
@@ -339,9 +431,9 @@ namespace Kestrel.UI
             }
         }
 
-        // Esc belongs to an active build tool. The answer is the tool state from
-        // before this tick's input, whichever of the two scripts ran first.
-        private bool BuildToolHadEscape()
+        // A tool cancelled by Escape still owns input for the rest of the tick,
+        // whichever of the two scripts ran first.
+        private bool BuildToolWasActiveAtTickStart()
         {
             if (m_BuildMode == null)
                 return false;
@@ -510,19 +602,32 @@ namespace Kestrel.UI
             }
         }
 
+        // The same tow has a construction record and an operating line. Keep the
+        // record selected for commands while the expanded panel shows the line.
+        internal static InfoPanelContent RoutePanel(IResortStateView view, IBuildingView row, bool isLift, bool expanded)
+        {
+            ILiftView line = expanded && isLift ? LineFor(view, row.Id) : null;
+            uint link = InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out uint cause, out uint committed, out long testCost);
+            return InfoPanel.ForRoute(row, isLift, link, remaining, (LiftCause)cause, committed != 0, testCost, line);
+        }
+
         private void PresentInfoPanel()
         {
             ILiftView lift = m_SelectedLift >= 0 ? m_View.FindLift(m_SelectedLift) : null;
-            IBuildingView building = lift == null && m_SelectedBuilding != 0 ? m_View.FindBuilding(m_SelectedBuilding) : null;
+            IBuildingView building = m_SelectedBuilding != 0 ? m_View.FindBuilding(m_SelectedBuilding) : null;
             if (lift == null && building == null && (m_SelectedLift >= 0 || m_SelectedBuilding != 0))
                 Select(-1, 0); // the selected thing is gone (an undone building): do not reopen on redo
             m_Visibility.SetShown(m_LiftPanel, lift != null || building != null);
             if (lift == null && building == null)
                 return;
 
-            InfoPanelContent content = lift != null ? InfoPanel.ForLift(lift)
-                : m_BuildMode?.Construction.IsNamedTrail(building.Id) == true ? InfoPanel.ForTrail(building)
-                : InfoPanel.ForBuilding(building);
+            InfoPanelContent content;
+            if (building != null && m_BuildMode?.Construction.IsRouteAsset(building.Id) == true)
+                content = RoutePanel(m_View, building, m_BuildMode.Construction.IsLift(building.Id), m_ShowDetail);
+            else if ((lift ?? SelectedLift()) is ILiftView selected)
+                content = InfoPanel.ForLift(selected);
+            else
+                content = InfoPanel.ForBuilding(building);
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);

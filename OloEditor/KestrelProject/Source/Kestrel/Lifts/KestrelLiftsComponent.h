@@ -10,6 +10,20 @@
 
 namespace Kestrel::Lifts
 {
+    inline constexpr u32 kMaxLifts = 4'096;
+
+    // One interchangeable operator per eligible lift, in segment ID order.
+    // These are derived from the contracts below, never a second save authority.
+    struct OperatorRoster
+    {
+        u64 Construction = 0;
+        u64 Network = 0;
+        u64 Content = 0;
+        i64 HourlyWage = 0;
+        u32 Hired = 0;
+        bool Valid = false;
+    };
+
     // How well a rider boards (G-07). Mirrored by RiderSkill in
     // Assets/Scripts/Source/UI/ResortStateView.cs.
     enum class Skill : u8
@@ -141,6 +155,7 @@ namespace Kestrel::Lifts
         // riders join, board and leave; rebuilt on load), and the machine read
         // from the content whose fingerprint is CachedContent.
         std::array<u32, kSkillCount> Queued{};
+        mutable u32 OperatorSlot = 0; // one-based in the resort pool, zero if uncovered
         mutable std::optional<Machine> CachedMachine;
         mutable std::optional<u64> CachedContent;
 
@@ -154,10 +169,7 @@ namespace Kestrel::Lifts
         }
     };
 
-    // Who runs the lifts. Staff are #1750's; until then no lift can open in the
-    // game. FixtureSatisfied is the explicit test-only policy the amendment of
-    // #1743 asks for, set only by Kestrel.Test.SatisfyLiftStaffing and shown as
-    // such in the lift view: never a default.
+    // Required hires real operators. Only the explicit test command bypasses it.
     enum class StaffingPolicy : u8
     {
         Required,
@@ -192,6 +204,19 @@ namespace Kestrel
 
         OLO_SERIALIZE(Skip)
         Lifts::StaffingPolicy Staffing = Lifts::StaffingPolicy::Required;
+
+        // Resort shift contracts. The limit survives fixture mode. Fractional
+        // wages follow the resort even if its last lift is removed.
+        OLO_SERIALIZE(Skip)
+        u32 OperatorLimit = Lifts::kMaxLifts;
+        OLO_SERIALIZE(Skip)
+        u64 WageRemainder = 0;
+        OLO_SERIALIZE(Skip)
+        i64 UnpostedWages = 0;
+        OLO_SERIALIZE(Skip)
+        bool WageErrorReported = false;
+        OLO_SERIALIZE(Skip)
+        mutable Lifts::OperatorRoster Roster;
 
         // G-07's skill disruption: beginners and intermediates miss seats. The
         // player may switch it off; on is the designed default.

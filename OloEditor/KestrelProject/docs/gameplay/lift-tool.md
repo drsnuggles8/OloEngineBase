@@ -8,7 +8,7 @@ Status: technical contract of the native module (#1741), implemented 2026-12-13.
 [piste network](piste-network.md) (#1845) and the lift with [operated lifts](lifts.md) (#1743). It is not a
 design decision. Every number is a `LiftType` tunable (schema 4,
 [content definitions](../validation/content-definitions.md#lifttype)); the clearances are game tuning, not
-engineering certification. Nothing here is human-playtested. Drawing the 1950s lift models is #1744's.
+engineering certification. Nothing here is human-playtested.
 Code: `Source/Kestrel/Lifts/KestrelLiftLine.h` (the engineering), `KestrelLiftTool.h` (the command),
 `Assets/Scripts/Source/LiftTool.cs` (the C# tool).
 
@@ -187,8 +187,30 @@ submits, and every 30 frames otherwise, since the engineering samples the whole 
 A second click on a valid line submits `Kestrel.BuildLift`; an invalid one is never sent. **Shift+click** fixes the top station instead; then each Shift+click pins a
 tower where the cursor meets the line (up to four), and a plain click builds. **]** and **[** raise
 and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the latest pin, then the fixed top station, then
-the bottom station; **Escape** puts the tool away. The preview and the built lift are drawn as stand-in
-boxes (stations, towers, rope pieces) until #1744.
+the bottom station; **Escape** puts the tool away. The preview keeps the simple boxes.
+
+## Built lines on screen
+
+The frame callback draws the stored supports and the loaded catenary (#1744). Both rope runs pass
+over the tower sheaves and wrap around the station wheels. The shafts adjust to the stored heights.
+The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. A compact
+station frame replaces the wide buildings so the feet stay inside the reserved corridor even at a
+parcel boundary. The lift leaves the ground, ownership and existing rights unchanged.
+
+The [machine](lifts.md) sets the speed, seats and dispatch interval. The two runs keep this spacing.
+The turns take up the remainder of an interval so a whole number of carriers can circulate. The
+rope tow has coloured bindings and a high return strand. The station arm is horizontal when
+stopped, diagonal on an empty test run and upright in service. Stations show the operating cause,
+queue and rider counts. A closing lift drains its queue. A gate that shuts the line stops travel
+and the machine releases its riders at the next tick.
+
+The lift and its [riders](guests.md) share one displayed instant. Between ticks the presentation
+projects only people already in the queue, using the machine's loading credit. The next tick replaces
+that projection with the actual FIFO. The render entities, motion history and projected seats are
+transient. A restored game builds them again from the register and the operated lifts.
+If a gate closes and reopens between ticks, the first second back in service advances a double
+chair by 2.2 m. The drive and its passengers skip the time spent on hold. The station signs turn
+with the gameplay camera so players can read the cause from either side of the line.
 
 ## State, saves and the digest
 
@@ -209,6 +231,33 @@ build. `KestrelGuestsTest.GuestsRideALiftTheLiftToolBuilt`: guests ride a tool-b
 every speed and on the editor's path. The engine's helpers are pinned by `CatenaryTest` and
 `TerrainProfileTest` in OloEngine-Tests.
 
+### Measuring motion on screen
+
+Run `LiftVisualEvidence.*` in OloEngine-Tests from the OloEditor directory with
+`OLO_LIFT_MATRIX=1`, once with the default backend and once with `--olo-rhi=vulkan`.
+The red grip travels 1.1 m in half a second. Each cell compares its silhouette with the
+projected position, repeats the last pose to measure drift and compares against an empty frame.
+Weighting the two visible faces by brightness biased the native side view by 2.8 pixels.
+Counting each red pixel once at its centre preserves the original two-texel position tolerance.
+
+On 2026-12-16 the Windows Release run on an RTX 4090 passed all 120 cells at 1920 × 1080 output.
+The table gives the smallest number of pixels changed by adding the lift and by moving it,
+then the largest absolute displacement error and stopped drift in output pixels.
+
+| Backend | Path | Cells | Added | Moved | Error | Drift |
+|---|---|---:|---:|---:|---:|---:|
+| OpenGL | Forward | 11 | 8,290 | 15,586 | 0.750 | 0.392 |
+| OpenGL | Forward+ | 11 | 8,290 | 15,586 | 0.750 | 0.392 |
+| OpenGL | Deferred | 38 | 7,335 | 15,559 | 0.739 | 0.392 |
+| Vulkan | Forward | 11 | 15,049 | 19,846 | 0.395 | 0 |
+| Vulkan | Forward+ | 11 | 15,049 | 19,846 | 0.395 | 0 |
+| Vulkan | Deferred | 38 | 14,191 | 19,846 | 0.395 | 0 |
+
+Quality, Balanced, Performance and Ultra Performance rendered at 1280 × 720, 1132 × 637,
+960 × 540 and 639 × 359. Both Deferred paths accepted 2×, 4× and 8× MSAA. Temporal requests
+used spatial reconstruction on Vulkan and after MSAA resolve. All twelve single-sample
+OpenGL temporal requests used temporal reconstruction.
+
 ## Open and not built
 
 - Every tunable above (the `LiftType` line fields, the 2.5 m sampling, the 0.5 m tower steps, the ±5 m
@@ -216,4 +265,3 @@ every speed and on the editor's path. The engine's helpers are pinned by `Catena
 - Angle stations, lifts that bend, mid-stations and a lift's stations joined to an existing node (a
   station snaps to nothing yet: runs join it by their own corridors).
 - Lifting the network elements out on demolition (they stay, closed).
-- Drawing the lift models, rope and moving carriers: #1744.

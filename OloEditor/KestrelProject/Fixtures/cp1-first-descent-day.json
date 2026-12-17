@@ -1,0 +1,6 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "first-descent-day", "engine_steps": 574, "stress": false, "data": {} }
+  ]
+}

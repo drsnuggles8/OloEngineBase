@@ -165,6 +165,18 @@ export function backgroundOutputPath(toolText: string): string | null {
   return /Output is being written to:\s*(\S+\.output)/.exec(toolText)?.[1] ?? null
 }
 
+// Match olo-output-truth's parseTaskNotification. Plugins cannot import each other's files.
+export function shellOutputFiles(text: string): string[] {
+  const paths = new Set<string>()
+  for (const [, block] of text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)) {
+    if (!block) continue
+    const summary = /<summary>([\s\S]*?)<\/summary>/.exec(block)?.[1]?.trim() ?? ''
+    const path = /<output-file>([^<]+)<\/output-file>/.exec(block)?.[1]?.trim()
+    if (path && /^Background command\b/.test(summary)) paths.add(path)
+  }
+  return [...paths]
+}
+
 // ---------------------------------------------------------------- outcome ---
 
 const NINJA_STOPPED = /^ninja: build stopped: (.*)$/m
@@ -458,7 +470,7 @@ export function prProblems(
     if (outcome.state === 'running') {
       problems.push({
         rule: 'still-running',
-        message: `${run.kind} ${run.config} ${run.scope} has not finished (${outcome.detail}). Push and open the PR only after every local check has finished.`,
+        message: `${run.kind} ${run.config} ${run.scope} has not finished (${outcome.detail}). If the process ended without a final result, re-run the check. Push and open the PR only after every local check has finished.`,
         waivedBy: [APPROVAL_MARKER],
       })
     }

@@ -1,0 +1,1222 @@
+// OLO_TEST_LAYER: L6
+
+// Run this test in its own process with OLO_LIFT_BENCH=gl or vulkan.
+// OLO_LIFT_CAPTURE=1 takes the operational sequence instead of measuring.
+// The owner machine decides the budget. A developer GPU only reports a trend.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Research/KestrelResearch.h"
+
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
+#include "OloEngine/Asset/AssetPackBuilder.h"
+#include "OloEngine/Asset/AssetRegistry.h"
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
+#include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/GraphicsContext.h"
+#include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/Renderer.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Task/Scheduler.h"
+
+#include <glad/gl.h>
+#include <GLFW/glfw3.h>
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <stb_image/stb_image_write.h>
+
+#if OLO_WITH_VULKAN
+#include "../../../../OloEngine/tests/Rendering/VulkanTestSupport.h"
+#endif
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <typeinfo>
+#include <utility>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace OloEngine;
+        using namespace ConstructionFixture;
+        constexpr u32 kWidth = 1920;
+        constexpr u32 kHeight = 1080;
+        constexpr u32 kLines = 10;
+        constexpr f32 kLeft = 50;
+        constexpr f32 kBack = 20;
+        constexpr f32 kStepZ = 23;
+        constexpr f32 kFront = kBack + kStepZ * (kLines - 1);
+        constexpr u64 kStart = 9 * 3600;
+
+        // A private renderer lifetime. Only the requested benchmark process
+        // initializes a context. Release every model before the device.
+        struct Device
+        {
+#if OLO_WITH_VULKAN
+            // Destroy the context and its assets before restoring the facade.
+            using Selection = OloEngine::Tests::ScopedVulkanRenderCommandSelection;
+            std::optional<Selection> Backend;
+
+            void SelectVulkan()
+            {
+                ASSERT_EQ(RendererAPI::GetAPI(), RendererAPI::API::OpenGL);
+                Backend.emplace(Selection::BeforeFirstContext{});
+            }
+#endif
+            GLFWwindow* Window = nullptr;
+            Scope<GraphicsContext> Context;
+            Ref<EditorAssetManager> Assets;
+            Ref<RuntimeAssetManager> Cooked;
+            bool Started = false;
+
+            void Start(bool vulkan)
+            {
+                if (vulkan)
+                {
+#if OLO_WITH_VULKAN
+                    ASSERT_NO_FATAL_FAILURE(SelectVulkan());
+                    Context = GraphicsContext::CreateWindowless(kWidth, kHeight);
+#else
+                    FAIL() << "Vulkan benchmark requested in a build without Vulkan";
+#endif
+                }
+                else
+                {
+                    ASSERT_TRUE(glfwInit());
+                    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+                    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+                    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
+                    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+                    Window = glfwCreateWindow(1, 1, "KESTREL lift benchmark", nullptr, nullptr);
+                    ASSERT_NE(Window, nullptr);
+                    Context = GraphicsContext::Create(Window);
+                }
+                ASSERT_TRUE(Context);
+                Context->Init();
+                Renderer::Init(RendererType::Renderer3D);
+                Started = true;
+                LowLevelTasks::FScheduler::Get().StartWorkers();
+                Renderer3D::ResetSceneState();
+                Assets = Ref<EditorAssetManager>::Create();
+                Assets->InitializeReadOnly();
+                Project::SetAssetManager(Assets);
+            }
+
+            // A second capture process can exercise exactly the same scene
+            // against a real pack. Check the identities before rendering so
+            // neither a loose fallback nor a placeholder counts as a pass.
+            void Cook()
+            {
+                AssetRegistry published;
+                ASSERT_TRUE(published.Deserialize(ProjectDirectory() / "AssetRegistry.oar"));
+                AssetRegistry selected;
+                for (const auto handle : published.GetAssetHandlesOfType(AssetType::ContentDefinitions))
+                    ASSERT_TRUE(selected.AddAsset(published.GetMetadata(handle)));
+                for (const auto handle : published.GetAssetHandlesOfType(AssetType::MeshSource))
+                {
+                    const auto metadata = published.GetMetadata(handle);
+                    const auto file = std::filesystem::path(metadata.FilePath).generic_string();
+                    if (file.starts_with("Assets/Models/Lifts/") && (file.ends_with("Tower.gltf") ||
+                                                                     file.ends_with("Post.gltf") || file.ends_with("Carrier.gltf")))
+                        ASSERT_TRUE(selected.AddAsset(metadata));
+                }
+                const auto models = selected.GetAssetHandlesOfType(AssetType::MeshSource);
+                ASSERT_EQ(models.size(), 7u);
+                AssetPackBuilder::BuildSettings settings;
+                settings.m_OutputPath = FreshTempDir("Lifts") / "Lifts.olopack";
+                settings.m_IncludeScriptModule = false;
+                settings.m_IncludeLocalizationFiles = false;
+                std::atomic<f32> progress = 0.0f;
+                const auto built = AssetPackBuilder::BuildFromRegistry(selected, settings, progress);
+                ASSERT_TRUE(built.m_Success) << built.m_ErrorMessage;
+                Cooked = Ref<RuntimeAssetManager>::Create(false);
+                ASSERT_TRUE(Cooked->LoadAssetPack(settings.m_OutputPath));
+                Project::SetAssetManager(Cooked);
+                for (const auto handle : models)
+                {
+                    const auto asset = Cooked->GetAsset(handle);
+                    ASSERT_TRUE(asset);
+                    ASSERT_EQ(asset->GetAssetType(), AssetType::MeshSource);
+                    const auto model = asset.As<MeshSource>();
+                    ASSERT_TRUE(model);
+                    ASSERT_EQ(static_cast<u64>(model->GetHandle()), static_cast<u64>(handle));
+                    ASSERT_FALSE(model->GetVertices().IsEmpty());
+                    std::cout << "[LiftPack] handle=" << static_cast<u64>(handle) << " vertices=" << model->GetVertices().Num() << '\n';
+                }
+            }
+
+            ~Device()
+            {
+                if (Cooked)
+                {
+                    Cooked->Shutdown();
+                    Project::SetAssetManager(Assets);
+                    Cooked.Reset();
+                }
+                if (Assets)
+                {
+                    Assets->UnloadLoadedAssets();
+                    Assets->Shutdown();
+                    Project::RestoreActive(Project::GetActive(), nullptr);
+                    Assets.Reset();
+                }
+                if (Started)
+                {
+                    LowLevelTasks::FScheduler::Get().StopWorkers();
+                    Renderer::Shutdown();
+                }
+                Context.reset();
+                if (Window)
+                {
+                    glfwDestroyWindow(Window);
+                    glfwTerminate();
+                }
+            }
+
+            // Vulkan owns the recording bracket. A callback which did not
+            // complete must fail, even if the context caught the exception.
+            template<typename F>
+            void Frame(F&& draw)
+            {
+                if (!Context->DrivesFrameRendering())
+                    return draw();
+                bool completed = false;
+                Context->SetFrameRenderCallback([&](const GraphicsContext::FrameRenderTarget&)
+                                                {
+                    draw();
+                    completed = true;
+                    return true; });
+                Context->SwapBuffers();
+                Context->SetFrameRenderCallback({});
+                ASSERT_TRUE(completed);
+            }
+        };
+
+        // Build through the player's command. No synthetic construction
+        // records, hidden carrier cap, or per-view copy of the simulation.
+        void BuildLines(Scene& scene, f32 length, bool capture)
+        {
+            scene.SetRenderingEnabled(false);
+            scene.PinGameContent();
+            auto terrain = scene.CreateEntityWithUUID(OloEngine::UUID(kTerrainId), "Parcel");
+            auto& surface = terrain.AddComponent<TerrainComponent>();
+            surface.m_WorldSizeX = surface.m_WorldSizeZ = 2048.0f;
+            auto& site = scene.CreateEntityWithUUID(OloEngine::UUID(kSiteId), "Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 10'000'000;
+            auto& start = Clock::Ensure(scene);
+            start.StartYear = 1960;
+            start.StartMonth = 1;
+            start.StartDay = 6;
+            scene.PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(scene);
+            clock.Pacing.Speed = 0;
+            clock.State.Now = 0;
+            clock.DriveTimeOfDay = false;
+            clock.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            const auto content = GameModuleHost::GetActiveContent();
+            ASSERT_TRUE(content && content->Database);
+            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
+            {
+                const auto* definition = content->Database->Find(tech);
+                ASSERT_NE(definition, nullptr);
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, Research::kResearchCommand,
+                                              Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
+            }
+            ASSERT_NO_FATAL_FAILURE(Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+            std::array<u64, kLines> records{};
+            for (u32 i = 0; i < kLines; ++i)
+            {
+                const f32 z = kBack + kStepZ * static_cast<f32>(i);
+                auto command = Shaped(scene, C::Kind::Lift, "kestrel.lift.double_chair", { { kLeft, z }, { kLeft + length, z } }, kLiftCorridor);
+                command.Uses = C::QuotePlacement(scene, command).Required;
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, LiftTool::kBuildCommand, command));
+                records[i] = C::Find(scene)->Records.Last().Id;
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kTest, C::ObjectCommand{ records[i] }));
+            }
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, site.TestDurationSeconds, 0));
+            for (const u64 record : records)
+                ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ record }));
+            ASSERT_NO_FATAL_FAILURE(Apply(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ kStart, 0, 0 }));
+            for (u32 step = 0; step < kStart / 60 && Clock::Now(scene) < kStart; ++step)
+                scene.OnUpdateRuntime(Timestep{ 1.0f });
+            ASSERT_EQ(Clock::Now(scene), kStart);
+            ASSERT_NE(Lifts::Find(scene), nullptr);
+            ASSERT_EQ(Lifts::Find(scene)->Operated.Num(), static_cast<i32>(kLines));
+            for (const auto& lift : Lifts::Find(scene)->Operated)
+                ASSERT_EQ(Lifts::StatusOf(scene, lift).State, Lifts::LiftState::Running);
+            if (capture)
+            {
+                // Give the foreground line a queue of expert fixture skiers.
+                // The actual dispatch listener decides who boards. No guest
+                // assets or crowd work enter the incremental lift timings.
+                const u64 segment = Lifts::Find(scene)->Operated.Last().Id;
+                const auto* network = PisteNetwork::Find(scene);
+                ASSERT_NE(network, nullptr);
+                const u64 station = network->GetGraph().Segments.at(segment).From;
+                auto& guests = Guests::Ensure(scene);
+                for (u32 i = 0; i < 24; ++i)
+                {
+                    Guests::Guest guest;
+                    guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+                    guest.Home = station;
+                    guest.Since = kStart;
+                    guest.StaminaSeconds = 3600;
+                    guest.Skill = 1000;
+                    guest.Mood = 1000;
+                    guest.Act = Guests::Activity::WithLift;
+                    guest.Where = segment;
+                    ASSERT_TRUE(Lifts::Join(scene, segment, guest.Id, Lifts::Skill::Expert));
+                    guests.Present.Add(guest);
+                    ++guests.ArrivedToday;
+                }
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, kStart + 60, 0));
+                ASSERT_GT(Lifts::Find(scene)->Operated.Last().OnLine(), 0u);
+            }
+        }
+
+        void EnableView(Scene& scene)
+        {
+            auto& sun = scene.CreateEntity("Sun").AddComponent<DirectionalLightComponent>();
+            sun.m_Direction = glm::normalize(glm::vec3(0.15f, -0.75f, -1.0f));
+            sun.m_Intensity = 2.0f;
+            scene.SetGridVisible(false);
+            scene.SetWorldAxisHelperVisible(false);
+            scene.SetLightGizmosVisible(false);
+            scene.SetIs3DModeEnabled(true);
+            scene.OnViewportResize(kWidth, kHeight);
+            Renderer3D::OnWindowResize(kWidth, kHeight);
+            scene.SetRenderingEnabled(true);
+        }
+
+        TArray<u64> AllOwners(const LiftVisuals::World& world)
+        {
+            TArray<u64> owners(world.SharedOwners);
+            for (const auto& [id, line] : world.Lines)
+                owners.Append(line.Owners);
+            return owners;
+        }
+
+        TEST(LiftVisualBenchmark, TenLinesKeepEveryPartWithoutShadowSubmissions)
+        {
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false));
+            LiftVisuals::World world;
+            LiftVisuals::Present(*scene, world, kStart, false);
+            ASSERT_EQ(world.Lines.size(), kLines);
+            std::map<std::string, std::pair<i32, i32>> counts;
+            for (const u64 owner : AllOwners(world))
+            {
+                auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner));
+                ASSERT_TRUE(entity);
+                auto& batch = entity->GetComponent<InstancedMeshComponent>();
+                EXPECT_FALSE(batch.CastShadows);
+                auto& [groups, members] = counts[entity->GetName()];
+                ++groups;
+                members += batch.Instances.Num();
+                for (i32 i = 0; i < batch.Instances.Num(); ++i)
+                    EXPECT_EQ(batch.Instances[i].StableID, static_cast<u64>(i + 1));
+            }
+            for (const auto& [part, count] : counts)
+                std::cout << "[LiftLayout] " << part << " batches=" << count.first << " instances=" << count.second << '\n';
+            EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, 680));
+            EXPECT_EQ(counts["Lift tower"], std::make_pair(3, 30));
+            EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
+            EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 860));
+            const auto owners = world.SharedOwners;
+            ASSERT_FALSE(owners.IsEmpty());
+            const auto carrier = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.begin()->second.Moving));
+            ASSERT_TRUE(carrier);
+            const auto before = carrier->GetComponent<InstancedMeshComponent>().Instances;
+            ASSERT_EQ(before.Num(), 680);
+            LiftVisuals::Present(*scene, world, kStart + 0.1, false);
+            ASSERT_EQ(world.SharedOwners, owners);
+            const glm::vec3 shift(-200, 12, 400);
+            scene->RebaseOrigin(shift);
+            for (const auto& [id, line] : world.Lines)
+            {
+                ASSERT_EQ(line.Grips.Num(), 68);
+                auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
+                ASSERT_TRUE(entity);
+                const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
+                EXPECT_TRUE(entity->GetComponent<InstancedMeshComponent>().UseGPUSceneHistory);
+                ASSERT_GE(line.FirstCarrier, 0);
+                ASSERT_LE(line.FirstCarrier + line.Grips.Num(), instances.Num());
+                for (i32 i = 0; i < line.Grips.Num(); ++i)
+                {
+                    const auto& member = instances[line.FirstCarrier + i];
+                    EXPECT_LT(glm::distance(member.Transform[3], line.Grips[i][3] + glm::vec4(shift, 0)), 1e-4f);
+                    EXPECT_EQ(member.StableID, before[line.FirstCarrier + i].StableID);
+                }
+            }
+            scene->DestroyEntity(*scene->TryGetEntityWithUUID(OloEngine::UUID(owners[0])));
+            LiftVisuals::Present(*scene, world, kStart + 0.2, false);
+            for (const auto owner : owners)
+                EXPECT_FALSE(scene->TryGetEntityWithUUID(OloEngine::UUID(owner)));
+        }
+
+        void Capture(const std::filesystem::path& file)
+        {
+            const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
+            ASSERT_TRUE(target);
+            ASSERT_EQ(target->GetSpecification().Width, kWidth);
+            ASSERT_EQ(target->GetSpecification().Height, kHeight);
+            constexpr u32 row = kWidth * 4;
+            std::vector<u8> pixels(row * kHeight);
+            ASSERT_TRUE(RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data()));
+            if (RHI::RenderTargetRowsAreBottomUp())
+            {
+                for (u32 y = 0; y < kHeight / 2; ++y)
+                    std::swap_ranges(pixels.data() + row * y, pixels.data() + row * (y + 1), pixels.data() + row * (kHeight - 1 - y));
+            }
+            ASSERT_NE(stbi_write_png(file.string().c_str(), kWidth, kHeight, 4, pixels.data(), row), 0);
+        }
+
+        // Hide every renderable on the runtime owners, including the text.
+        // On both arms the same scene has the same simulation and camera.
+        struct DrawToggle
+        {
+            std::vector<std::pair<InstancedMeshComponent*, TArray<InstanceData>>> Batches;
+            std::vector<std::pair<TextComponent*, std::string>> Labels;
+            void Bind(Scene& scene, const LiftVisuals::World& world, std::string_view part = "all")
+            {
+                u64 triangles = 0;
+                for (const u64 owner : AllOwners(world))
+                {
+                    auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(owner));
+                    ASSERT_TRUE(entity);
+                    if (part != "all" && entity->GetName() != part)
+                        continue;
+                    if (entity->HasComponent<InstancedMeshComponent>())
+                    {
+                        auto& group = entity->GetComponent<InstancedMeshComponent>();
+                        ASSERT_TRUE(group.MeshSource);
+                        ASSERT_FALSE(group.Instances.IsEmpty());
+                        ASSERT_EQ(group.MeshSource->GetSubmeshes().Num(), 1);
+                        ASSERT_TRUE(group.MeshSource->IsBuilt());
+                        ASSERT_FALSE(group.CastShadows);
+                        triangles += static_cast<u64>(group.MeshSource->GetSubmeshes()[0].m_IndexCount / 3) * group.Instances.Num();
+                        Batches.emplace_back(&group, TArray<InstanceData>{});
+                    }
+                    else
+                    {
+                        ASSERT_TRUE(entity->HasComponent<TextComponent>());
+                        Labels.emplace_back(&entity->GetComponent<TextComponent>(), std::string{});
+                    }
+                }
+                ASSERT_FALSE(Batches.empty() && Labels.empty());
+                if (part == "all")
+                {
+                    // Same 680 chairs, 30 towers and 4,360 boxes as before batching.
+                    ASSERT_EQ(triangles, 680u * 808 + 30u * 8044 + 4360u * 12);
+                    ASSERT_EQ(Labels.size(), 2 * kLines);
+                    ASSERT_EQ(Batches.size(), 15u);
+                }
+            }
+            void Flip()
+            {
+                for (auto& [batch, other] : Batches)
+                {
+                    std::swap(batch->Instances, other);
+                    batch->InvalidateMergedCache();
+                }
+                for (auto& [label, other] : Labels)
+                    label->TextString.swap(other);
+            }
+        };
+
+        // GL submits immediately. Keep the queue busy *before* the first
+        // timestamp, then prove the entire frame reached the GL server before
+        // that timestamp retired (ARB_timer_query, section 5.4). A late CPU
+        // submission invalidates both arms. Vulkan records both timestamps
+        // in the frame command buffer, so it needs no artificial queue.
+        struct FrameTimer
+        {
+            FrameTimer() = default;
+            FrameTimer(const FrameTimer&) = delete;
+            FrameTimer& operator=(const FrameTimer&) = delete;
+
+            std::array<RHI::ResourceHandle, 2> Stamps{};
+            std::array<RHI::ResourceHandle, 2> Scratch{};
+            static constexpr u64 kBytes = 32 * 1024 * 1024;
+            u32 Copies = 0;
+
+            void Init(bool openGL)
+            {
+                RenderCommand::CreateQueries(RHI::QueryType::Timestamp, Stamps);
+                if (!openGL)
+                    return;
+                for (auto& buffer : Scratch)
+                {
+                    buffer = RenderCommand::CreateBufferHandle();
+                    ASSERT_TRUE(buffer.IsValid());
+                    RenderCommand::AllocateBufferStorage(buffer, kBytes, RHI::MemoryResidency::DeviceLocal);
+                    RenderCommand::ClearBufferUInt(buffer, 0);
+                }
+                Copies = 16;
+            }
+
+            ~FrameTimer()
+            {
+                for (const auto buffer : Scratch)
+                    if (buffer.IsValid())
+                        RenderCommand::DeleteBuffer(buffer);
+                RenderCommand::DeleteQueries(Stamps);
+            }
+
+            bool Begin() const
+            {
+                for (u32 i = 0; i < Copies; ++i)
+                    RenderCommand::CopyBufferSubData(Scratch[i % 2], Scratch[1 - i % 2], 0, 0, kBytes);
+                const bool stamped = RenderCommand::WriteTimestamp(Stamps[0]);
+                if (!stamped || Copies == 0)
+                    return stamped;
+
+                // A timestamp observes prior work but does not stop independent
+                // draws overlapping the copies. Order both arms behind the
+                // start query on the server, leaving the client free to submit.
+                const GLsync ready = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                if (!ready)
+                    return false;
+                glWaitSync(ready, 0, GL_TIMEOUT_IGNORED);
+                glDeleteSync(ready);
+                return true;
+            }
+
+            struct Result
+            {
+                f64 Milliseconds = 0;
+                u64 LeadNs = 0;
+            };
+
+            static Result Interval(u64 begin, u64 end, u64 submitted, bool openGL)
+            {
+                if (end <= begin || (openGL && (submitted == 0 || submitted >= begin)))
+                    return {};
+                return { static_cast<f64>(end - begin) * 1e-6, openGL ? begin - submitted : 0 };
+            }
+        };
+
+        TEST(LiftVisualBenchmark, RejectsFramesStillSubmittingWhenTheGLTimerStarted)
+        {
+            EXPECT_LE(FrameTimer::Interval(100, 500, 300, true).Milliseconds, 0.0);
+            EXPECT_LE(FrameTimer::Interval(100, 500, 100, true).Milliseconds, 0.0);
+            EXPECT_LE(FrameTimer::Interval(100, 500, 0, true).Milliseconds, 0.0);
+            const auto queued = FrameTimer::Interval(100, 500, 80, true);
+            EXPECT_EQ(queued.LeadNs, 20u);
+            EXPECT_NEAR(queued.Milliseconds, 0.0004, 1e-10);
+            EXPECT_NEAR(FrameTimer::Interval(100, 500, 0, false).Milliseconds, queued.Milliseconds, 1e-10);
+        }
+
+        struct TimingBlock
+        {
+            u32 First;
+            u32 Count;
+            bool Visible;
+
+            void Begin(Scene& scene, LiftVisuals::World& world, bool loadModels) const
+            {
+                // Rewind to the drive start, even for the second half. Starting
+                // at First would restart the damped swing partway through.
+                LiftVisuals::Present(scene, world, kStart, loadModels);
+                if (First > 0)
+                    LiftVisuals::Present(scene, world, kStart + First / 60.0, loadModels);
+            }
+        };
+
+        // Reverse the order for the second half to balance clock drift.
+        constexpr std::array<TimingBlock, 4> TimingBlocks(u32 pairs)
+        {
+            const u32 half = pairs / 2;
+            return { TimingBlock{ 0, half, true }, TimingBlock{ 0, half, false },
+                     TimingBlock{ half, pairs - half, false }, TimingBlock{ half, pairs - half, true } };
+        }
+
+        TEST(LiftVisualBenchmark, SteadyBlocksMeasureEachInstantOncePerArmInBothOrders)
+        {
+            for (const u32 pairs : { 16u, 120u, 121u })
+            {
+                std::vector<std::array<u32, 2>> seen(pairs);
+                u32 sample = 0;
+                for (const auto& block : TimingBlocks(pairs))
+                {
+                    for (u32 i = 0; i < block.Count; ++i)
+                    {
+                        auto& order = seen.at(block.First + i)[block.Visible ? 0 : 1];
+                        ASSERT_EQ(order, 0u);
+                        order = ++sample;
+                    }
+                }
+                for (u32 i = 0; i < pairs; ++i)
+                {
+                    ASSERT_GT(seen[i][0], 0u);
+                    ASSERT_GT(seen[i][1], 0u);
+                    EXPECT_EQ(seen[i][0] < seen[i][1], i < pairs / 2);
+                }
+            }
+        }
+
+        TEST(LiftVisualBenchmark, SecondHalfKeepsTheUninterruptedDrivePhase)
+        {
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false));
+            LiftVisuals::World world;
+            LiftVisuals::Present(*scene, world, kStart, false);
+            for (u32 frame = 1; frame <= 84; ++frame)
+                LiftVisuals::Present(*scene, world, kStart + frame / 60.0, false);
+            ASSERT_EQ(world.Lines.size(), kLines);
+            const auto id = world.Lines.begin()->first;
+            ASSERT_FALSE(world.Lines.at(id).Grips.IsEmpty());
+            const auto expected = world.Lines.at(id).Grips[0];
+            for (const auto& block : TimingBlocks(120))
+            {
+                block.Begin(*scene, world, false);
+                for (u32 i = 0; i < (block.First == 0 ? 84u : 25u); ++i)
+                    LiftVisuals::Present(*scene, world, kStart + (block.First + i) / 60.0, false);
+                if (block.First == 0)
+                    continue;
+                const auto& line = world.Lines.at(id);
+                ASSERT_FALSE(line.Grips.IsEmpty());
+                EXPECT_NEAR(line.Displayed - line.Started, 1.4, 1e-8);
+                for (i32 axis = 0; axis < 4; ++axis)
+                    EXPECT_LT(glm::distance(line.Grips[0][axis], expected[axis]), 1e-4f);
+            }
+        }
+
+        struct LiftRun
+        {
+            LiftRun(Device& gpu, Scene& view)
+                : GPU(gpu), View(view)
+            {
+            }
+
+            Device& GPU;
+            Scene& View;
+            LiftVisuals::World World;
+            const LiftVisuals::World* Sample = &World;
+            bool WithGuests = false;
+            EditorCamera Camera{ 45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 1600.0f };
+            std::filesystem::path Directory;
+            std::string Name;
+            f32 Length = 0.0f;
+
+            void Configure(RenderingPath path)
+            {
+                auto& settings = Renderer3D::GetRendererSettings();
+                settings.Path = path;
+                settings.ShowGrid = false;
+                settings.Deferred.MSAASampleCount = 1;
+                auto& post = Renderer3D::GetPostProcessSettings();
+                post.Upscale = UpscaleMode::Off;
+                post.AutoExposureEnabled = false;
+                post.Exposure = 1;
+                post.TAAEnabled = false;
+                Renderer3D::ApplyRendererSettings();
+                Camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+                Overview();
+            }
+
+            void Overview()
+            {
+                Camera.Focus({ kLeft + 0.5f * Length, 5, (kFront + kBack) * 0.5f }, 530.0f, 0.0f, 1.15f);
+            }
+
+            void Draw()
+            {
+                View.OnUpdateEditor(Timestep{ 1.0f / 60.0f }, Camera);
+            }
+
+            void Show(f64 elapsed)
+            {
+                GPU.Frame([&]()
+                          {
+                    if (WithGuests)
+                    {
+                        Clock::Ensure(View).Pacing.OwedMicroseconds = static_cast<u64>(elapsed * 1'000'000);
+                        GuestCrowd::Present(View, 0.0f, true);
+                        Sample = GuestCrowd::LiftFrame(View);
+                        ASSERT_NE(Sample, nullptr);
+                        ASSERT_FALSE(Sample->Riders.empty());
+                    }
+                    else
+                        LiftVisuals::Present(View, World, kStart + elapsed, true);
+                    Draw(); });
+            }
+
+            void CheckFraming()
+            {
+                ASSERT_EQ(Sample->Lines.size(), kLines);
+                const auto projection = Camera.GetViewProjection();
+                u32 count = 0;
+                for (const auto& [id, line] : Sample->Lines)
+                {
+                    ASSERT_FALSE(line.Grips.IsEmpty());
+                    ASSERT_EQ(line.Status.State, Lifts::LiftState::Running);
+                    auto entity = View.TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
+                    ASSERT_TRUE(entity);
+                    const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
+                    ASSERT_GE(line.FirstCarrier, 0);
+                    ASSERT_LE(line.FirstCarrier + line.Grips.Num(), instances.Num());
+                    for (i32 i = 0; i < line.Grips.Num(); ++i)
+                    {
+                        const auto& member = instances[line.FirstCarrier + i];
+                        const auto clip = projection * member.Transform[3];
+                        ASSERT_GT(clip.w, 0.0f);
+                        ASSERT_LT(std::abs(clip.x), clip.w * 0.99f);
+                        ASSERT_LT(std::abs(clip.y), clip.w * 0.99f);
+                        ++count;
+                    }
+                }
+                std::cout << "[LiftBenchmark] " << Name << " 1920x1080 native, " << Sample->Lines.size() << " lines, " << count
+                          << " carrier origins in frame, " << Length << " m per line\n";
+            }
+
+            void Closure(u32 mask)
+            {
+                View.SetRenderingEnabled(false);
+                for (const auto& [id, line] : Sample->Lines)
+                    ASSERT_NO_FATAL_FAILURE(Apply(View, C::kSetClosures, C::ClosuresCommand{ id, mask, 0 }));
+                View.SetRenderingEnabled(true);
+            }
+
+            void CheckCarrierMotion(u64 owner, u64 grip, glm::vec4 expected)
+            {
+                bool found = false;
+                for (u32 i = 0; const auto* link = Renderer3D::GetGPUSceneDrawLink(i); ++i)
+                {
+                    if (link->m_InstanceKey.m_EntityId != owner || link->m_InstanceKey.m_InstanceId != grip)
+                        continue;
+                    ASSERT_TRUE(link->m_Resolved);
+                    const auto motion = link->m_CurrentTransform[3] - link->m_PreviousTransform[3];
+                    EXPECT_LT(glm::distance(motion, expected), 1e-3f);
+                    found = true;
+                }
+                EXPECT_TRUE(found);
+            }
+
+            // Look at the same paused world from two cameras in one frame,
+            // then move the origin while the carriers and guests are live.
+            void CheckViews()
+            {
+                const auto digest = StateDigest::Compute(View);
+                const auto secondary = Renderer3D::CreateView({ kWidth, kHeight, "Station" });
+                ASSERT_FALSE(secondary.IsMain());
+                EditorCamera station = Camera;
+                station.Focus({ kLeft + 3, 3.5f, kFront }, 17.0f, 0.5f, 0.31f);
+                View.RequestAdditionalView({ secondary, glm::inverse(station.GetViewMatrix()), station.GetProjection(), 0.1f, 1600.0f });
+                Show(0);
+                const auto main = Renderer3D::GetViewInfo(kMainRenderView);
+                const auto other = Renderer3D::GetViewInfo(secondary);
+                EXPECT_EQ(other.FramesRendered, 1u);
+                EXPECT_EQ(other.LastRenderedFrameSerial, main.LastRenderedFrameSerial);
+                {
+                    Renderer3D::ScopedView active(secondary);
+                    Capture(Directory / ("Lift_" + Name + "_SecondView.png"));
+                }
+                Renderer3D::DestroyView(secondary);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_MainView.png")));
+
+                const glm::vec3 shift(-256, 0, 128);
+                View.RebaseOrigin(shift);
+                Camera.Focus(glm::vec3(kLeft + 0.5f * Length, 5, (kFront + kBack) * 0.5f) + shift, 530.0f, 0.0f, 1.15f);
+                ASSERT_NO_FATAL_FAILURE(Show(0));
+                ASSERT_NO_FATAL_FAILURE(CheckFraming());
+                // This paused carrier changed world coordinates, not pose.
+                // Verify history on the committed record the draw reads.
+                const auto record = Sample->Lines.begin()->first;
+                const auto& line = Sample->Lines.at(record);
+                const auto owner = line.Moving;
+                const auto grip = static_cast<u64>(line.FirstCarrier) + 1;
+                const auto before = line.Grips[0][3];
+                ASSERT_NO_FATAL_FAILURE(CheckCarrierMotion(owner, grip, glm::vec4(0)));
+                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_Rebased.png")));
+                // Move on the return rebase. Grips are absolute, so their
+                // delta excludes the shift and cannot pass with lost history.
+                View.RebaseOrigin(-shift);
+                Overview();
+                ASSERT_NO_FATAL_FAILURE(Show(1));
+                const auto& moved = Sample->Lines.at(record);
+                ASSERT_EQ(moved.Moving, owner);
+                ASSERT_EQ(static_cast<u64>(moved.FirstCarrier) + 1, grip);
+                ASSERT_FALSE(moved.Grips.IsEmpty());
+                const auto delta = moved.Grips[0][3] - before;
+                ASSERT_GT(glm::length(delta), 0.1f);
+                ASSERT_NO_FATAL_FAILURE(CheckCarrierMotion(owner, grip, delta));
+                ASSERT_NO_FATAL_FAILURE(Show(0));
+                EXPECT_EQ(StateDigest::Compute(View), digest);
+                std::cout << "[LiftViews] " << Name << " main=" << main.LastRenderedFrameSerial << " station=" << other.LastRenderedFrameSerial
+                          << " digest=" << digest.ToString() << '\n';
+            }
+
+            void CheckRestore(const char* state)
+            {
+                const auto digest = StateDigest::Compute(View);
+                auto restored = Scene::Create();
+                restored->SetRenderingEnabled(false);
+                ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(View)));
+                ASSERT_EQ(StateDigest::Compute(*restored), digest);
+                ASSERT_EQ(GuestCrowd::LiftFrame(*restored), nullptr);
+                restored->SetIs3DModeEnabled(true);
+                restored->OnViewportResize(kWidth, kHeight);
+                restored->SetRenderingEnabled(true);
+                LiftRun resumed{ GPU, *restored };
+                resumed.WithGuests = true;
+                resumed.Camera = Camera;
+                ASSERT_NO_FATAL_FAILURE(resumed.Show(0));
+                ASSERT_NO_FATAL_FAILURE(resumed.Show(0));
+                ASSERT_EQ(resumed.Sample->Lines.size(), Sample->Lines.size());
+                for (const auto& [id, line] : Sample->Lines)
+                {
+                    const auto& copy = resumed.Sample->Lines.at(id);
+                    EXPECT_EQ(copy.Status.State, line.Status.State);
+                    EXPECT_EQ(copy.Status.Cause, line.Status.Cause);
+                    EXPECT_EQ(copy.Grips.Num(), line.Grips.Num());
+                    EXPECT_TRUE(restored->TryGetEntityWithUUID(OloEngine::UUID(copy.Moving)));
+                }
+                EXPECT_EQ(StateDigest::Compute(*restored), digest);
+                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_Restore_" + state + ".png")));
+                std::cout << "[LiftRestore] " << Name << " " << state << " digest=" << digest.ToString()
+                          << " riders=" << resumed.Sample->Riders.size() << '\n';
+            }
+
+            void Sequence()
+            {
+                static constexpr std::array names{ "Start", "Running", "Closed", "Held", "Restart" };
+                std::map<u64, glm::vec4> previous;
+                std::map<u64, f64> travel;
+                for (u32 step = 0; step < names.size(); ++step)
+                {
+                    if (step == 2 || step == 4)
+                        ASSERT_NO_FATAL_FAILURE(Closure(step == 2 ? static_cast<u32>(C::Safety) : 0u));
+                    const bool held = step == 2 || step == 3;
+                    const auto shot = [&](const char* angle)
+                    {
+                        const auto digest = StateDigest::Compute(View);
+                        ASSERT_NO_FATAL_FAILURE(Show(step));
+                        ASSERT_NO_FATAL_FAILURE(Show(step));
+                        EXPECT_EQ(StateDigest::Compute(View), digest);
+                        ASSERT_NO_FATAL_FAILURE(Capture(Directory / ("Lift_" + Name + "_" + angle + "_" + names[step] + ".png")));
+                    };
+                    Overview();
+                    ASSERT_NO_FATAL_FAILURE(shot("Overview"));
+                    Camera.Focus({ kLeft + 3, 3.5f, kFront }, 17.0f, 0.5f, 0.31f);
+                    ASSERT_NO_FATAL_FAILURE(shot("Station"));
+                    Camera.Focus({ kLeft + 65, 6, kFront }, 45.0f, 0.0f, 0.12f);
+                    ASSERT_NO_FATAL_FAILURE(shot("Side"));
+                    if (step == 0 || step == 3)
+                        ASSERT_NO_FATAL_FAILURE(CheckRestore(names[step]));
+                    for (const auto& [id, line] : Sample->Lines)
+                    {
+                        ASSERT_EQ(line.Status.State, held ? Lifts::LiftState::Stopped : Lifts::LiftState::Running);
+                        const auto position = line.Grips[0][3];
+                        if (step > 0)
+                            EXPECT_NEAR(line.Travel - travel.at(id), held ? 0.0 : line.Machine.RopeSpeedMm * 0.001, 1e-6);
+                        travel[id] = line.Travel;
+                        if (held)
+                        {
+                            EXPECT_EQ(line.Status.Cause, Lifts::StopCause::TemporaryClosure);
+                            EXPECT_LT(glm::distance(position, previous.at(id)), 1e-4f);
+                        }
+                        else if (step > 0)
+                            EXPECT_GT(glm::distance(position, previous.at(id)), 0.1f);
+                        previous[id] = position;
+                        std::cout << "[LiftCapture] " << Name << " " << names[step] << " second=" << line.Displayed << " record=" << id
+                                  << " cause=" << Lifts::Describe(line.Status.Cause) << " mps=" << (held ? 0.0 : line.Machine.RopeSpeedMm * 0.001)
+                                  << " queue=" << line.Queue << " on=" << line.Occupied << " travel=" << line.Travel
+                                  << " grip=" << position.x << "," << position.y << "," << position.z << '\n';
+                    }
+                }
+            }
+
+            void TimeDraw(const FrameTimer& timer, FrameTimer::Result& result)
+            {
+                bool valid = false;
+                GLint64 submitted = 0;
+                GPU.Frame([&]()
+                          {
+                    const bool start = timer.Begin();
+                    Draw();
+                    valid = RenderCommand::WriteTimestamp(timer.Stamps[1]) && start;
+                    if (timer.Copies > 0)
+                    {
+                        glFlush();
+                        glGetInteger64v(GL_TIMESTAMP, &submitted);
+                    } });
+                ASSERT_TRUE(valid);
+                RenderCommand::WaitForDeviceIdle();
+                u64 begin = 0;
+                u64 end = 0;
+                ASSERT_TRUE(RenderCommand::TryGetQueryResultU64(timer.Stamps[0], begin));
+                ASSERT_TRUE(RenderCommand::TryGetQueryResultU64(timer.Stamps[1], end));
+                ASSERT_GT(end, begin);
+                if (timer.Copies > 0)
+                {
+                    ASSERT_GT(submitted, 0);
+                }
+                result = FrameTimer::Interval(begin, end, static_cast<u64>(submitted), timer.Copies > 0);
+            }
+
+            // Estimate geometric overdraw at the overview, outside timing.
+            // Count front-facing triangle hits before depth testing at pixel
+            // centres. Excludes terrain, text, MSAA and GPU fill conventions.
+            void Coverage(const DrawToggle& selection, std::string_view part) const
+            {
+                std::vector<u32> hits(kWidth * kHeight);
+                const auto edge = [](glm::vec2 a, glm::vec2 b, glm::vec2 p)
+                { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); };
+                for (const auto& entry : selection.Batches)
+                {
+                    const auto& mesh = *entry.first->MeshSource;
+                    const auto& indices = mesh.GetIndices();
+                    std::vector<glm::vec2> points;
+                    for (const auto& member : entry.first->Instances)
+                    {
+                        const auto mvp = Camera.GetViewProjection() * member.Transform;
+                        points.clear();
+                        for (const auto& vertex : mesh.GetVertices())
+                        {
+                            const auto p = mvp * glm::vec4(vertex.Position, 1);
+                            ASSERT_GT(p.w, 0.0f);
+                            points.push_back((glm::vec2(p) / p.w + 1.0f) * glm::vec2(kWidth, kHeight) * 0.5f);
+                        }
+                        for (i32 i = 0; i + 2 < indices.Num(); i += 3)
+                        {
+                            const auto a = points.at(indices[i]);
+                            const auto b = points.at(indices[i + 1]);
+                            const auto c = points.at(indices[i + 2]);
+                            if (edge(a, b, c) <= 0.0f)
+                                continue;
+                            const auto low = glm::ivec2(glm::clamp(glm::min(a, glm::min(b, c)), glm::vec2(0), glm::vec2(kWidth, kHeight)));
+                            const auto high = glm::ivec2(glm::clamp(glm::max(a, glm::max(b, c)), glm::vec2(0), glm::vec2(kWidth - 1, kHeight - 1)));
+                            for (i32 y = low.y; y <= high.y; ++y)
+                                for (i32 x = low.x; x <= high.x; ++x)
+                                {
+                                    const glm::vec2 p(x + 0.5f, y + 0.5f);
+                                    if (edge(a, b, p) >= 0 && edge(b, c, p) >= 0 && edge(c, a, p) >= 0)
+                                        ++hits[y * kWidth + x];
+                                }
+                        }
+                    }
+                }
+                u32 covered = 0;
+                u64 samples = 0;
+                for (const auto n : hits)
+                {
+                    covered += n > 0;
+                    samples += n;
+                }
+                std::cout << "[LiftCoverage] " << Name << " " << part << " covered=" << covered << " hits=" << samples << '\n';
+            }
+
+            // The pool resolves a previous frame at BeginFrame. Buffer each
+            // diagnostic block so a late GL submission cannot leave orphan rows.
+            struct ProfileLog
+            {
+                std::ostringstream Frames, Passes;
+                u64 Pending = 0;
+
+                void Resolve()
+                {
+                    if (!Pending)
+                        return;
+                    const auto sample = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                    ASSERT_EQ(sample.FrameNumber, Pending);
+                    ASSERT_FALSE(sample.IsStale());
+                    ASSERT_FALSE(sample.Passes.IsEmpty());
+                    for (const auto& pass : sample.Passes)
+                    {
+                        Passes << Pending << ",\"" << pass.Name.ToView() << "\"," << pass.IsSubPass << ','
+                               << static_cast<int>(pass.Queue) << ',' << pass.Sample.IsValid() << ',';
+                        if (pass.Sample.IsValid())
+                            Passes << pass.Sample.GpuMs;
+                        Passes << '\n';
+                    }
+                    Pending = 0;
+                }
+
+                void Record(std::string_view part, u32 pair, bool visible, FrameTimer::Result result)
+                {
+                    const auto& profiler = RendererProfiler::GetInstance();
+                    Pending = GPUPassTimerPool::GetInstance().GetCurrentFrameNumber();
+                    ASSERT_NE(Pending, 0u);
+                    const auto& draws = profiler.GetInstancedDrawRecords();
+                    u64 triangles = 0;
+                    for (const auto& draw : draws)
+                        triangles += static_cast<u64>(draw.m_IndexCount / 3) * draw.m_InstanceCount;
+                    const auto& stats = Renderer3D::GetGPUSceneStats();
+                    Frames << Pending << ',' << part << ',' << pair << ',' << visible << ',' << result.Milliseconds
+                           << ',' << result.LeadNs << ',' << profiler.GetCurrentFrameData().m_DrawCalls << ',' << draws.Num() << ',' << triangles << ','
+                           << stats.m_Instances.m_Live << ',' << stats.m_UploadBytes << '\n';
+                }
+            };
+
+            using Pair = std::array<FrameTimer::Result, 2>;
+
+            // GPU Scene retires unstaged records. Run each arm continuously
+            // and discard the transition plus warmup. Pair by machine instant.
+            void TimeBlocks(FrameTimer& timer, u32 warmup, std::vector<Pair>& times, std::string_view part, ProfileLog* log)
+            {
+                bool needCoverage = log != nullptr;
+                for (;;)
+                {
+                    if (log)
+                        *log = ProfileLog{};
+                    bool late = false;
+                    for (const auto& block : TimingBlocks(static_cast<u32>(times.size())))
+                    {
+                        if (late)
+                            break;
+                        // Rewinding rebuilds transient owners. Bind only afterwards.
+                        block.Begin(View, World, true);
+                        DrawToggle toggle;
+                        ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World, part));
+                        const bool visible = block.Visible;
+                        if (needCoverage && !toggle.Batches.empty())
+                        {
+                            ASSERT_NO_FATAL_FAILURE(Coverage(toggle, part));
+                            needCoverage = false;
+                        }
+                        for (u32 i = 0; i < warmup + block.Count; ++i)
+                        {
+                            LiftVisuals::Present(View, World, kStart + (block.First + i) / 60.0, true);
+                            if (!visible)
+                                toggle.Flip();
+                            FrameTimer::Result result;
+                            if (log)
+                                RendererProfiler::GetInstance().SetRecordInstancedDraws(true);
+                            TimeDraw(timer, result);
+                            if (log)
+                                RendererProfiler::GetInstance().SetRecordInstancedDraws(false);
+                            // Restore for Present, without submitting a visible frame.
+                            if (!visible)
+                                toggle.Flip();
+                            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                            if (log)
+                                ASSERT_NO_FATAL_FAILURE(log->Resolve());
+                            if (!log && block.First == 0 && i + 1 == warmup)
+                                ASSERT_NO_FATAL_FAILURE(Capture(Directory / ((visible ? "Lift_" : "LiftOff_") + Name + "_Overview_Warm.png")));
+                            // TimeDraw already checked both queries. Only retained
+                            // samples need a positive GL submission lead.
+                            if (i < warmup)
+                                continue;
+                            if (result.Milliseconds <= 0.0)
+                            {
+                                late = true;
+                                break;
+                            }
+                            const u32 pair = block.First + i - warmup;
+                            times[pair][visible ? 0 : 1] = result;
+                            if (log)
+                                ASSERT_NO_FATAL_FAILURE(log->Record(part, pair, visible, result));
+                        }
+                    }
+                    if (!late)
+                        break;
+                    std::cout << "[LiftBenchmark] " << Name << " late GL submission, retry all blocks, copies=" << timer.Copies << '\n';
+                    ASSERT_GT(timer.Copies, 0u);
+                    ASSERT_LT(timer.Copies, 512u) << "Cannot isolate GPU time from CPU submission";
+                    timer.Copies *= 2;
+                }
+                if (log)
+                {
+                    GPU.Frame([&]()
+                              { Draw(); });
+                    ASSERT_NO_FATAL_FAILURE(log->Resolve());
+                }
+            }
+
+            // Keep component controls and draw recording out of acceptance.
+            void Profile()
+            {
+                FrameTimer timer;
+                ASSERT_NO_FATAL_FAILURE(timer.Init(GPU.Window != nullptr));
+                std::ofstream frames(Directory / ("Frames_" + Name + ".csv"));
+                std::ofstream passes(Directory / ("Passes_" + Name + ".csv"));
+                ASSERT_TRUE(frames && passes);
+                frames << "frame,part,pair,on,total_ms,lead_ns,draws,instanced_draws,triangles,live_instances,upload_bytes\n";
+                passes << "frame,pass,subpass,queue,valid,gpu_ms\n";
+                for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Bullwheels and signals", "Lift station" })
+                {
+                    ProfileLog log;
+                    std::vector<Pair> times(16);
+                    ASSERT_NO_FATAL_FAILURE(TimeBlocks(timer, 4, times, part, &log));
+                    frames << log.Frames.view();
+                    passes << log.Passes.view();
+                }
+                ASSERT_TRUE(frames.flush() && passes.flush());
+            }
+
+            void Measure(u32 warmup, u32 pairs)
+            {
+                const auto digest = StateDigest::Compute(View);
+                FrameTimer timer;
+                ASSERT_NO_FATAL_FAILURE(timer.Init(GPU.Window != nullptr));
+                std::vector<Pair> times(pairs);
+                ASSERT_NO_FATAL_FAILURE(TimeBlocks(timer, warmup, times, "all", nullptr));
+                std::ofstream out(Directory / ("Lift_" + Name + ".csv"));
+                ASSERT_TRUE(out);
+                out << "pair,on_ms,off_ms,delta_ms,gl_copies,on_lead_ns,off_lead_ns\n";
+                std::vector<f64> on, off, delta;
+                for (u32 i = 0; i < pairs; ++i)
+                {
+                    const auto& [visible, hidden] = times[i];
+                    on.push_back(visible.Milliseconds);
+                    off.push_back(hidden.Milliseconds);
+                    delta.push_back(on.back() - off.back());
+                    out << i << ',' << on.back() << ',' << off.back() << ',' << delta.back() << ','
+                        << timer.Copies << ',' << visible.LeadNs << ',' << hidden.LeadNs << '\n';
+                }
+                out.flush();
+                ASSERT_TRUE(out);
+                ASSERT_EQ(StateDigest::Compute(View), digest);
+                ASSERT_NO_FATAL_FAILURE(CheckFraming());
+                const auto report = [&](const char* series, std::vector<f64>& values)
+                {
+                    std::sort(values.begin(), values.end());
+                    const sizet n = values.size();
+                    const auto median = 0.5 * (values[n / 2] + values[(n - 1) / 2]);
+                    const auto p95 = values[(95 * n + 99) / 100 - 1];
+                    std::cout << "[LiftBenchmark] " << Name << " " << series << " n=" << n
+                              << " median_ms=" << median << " p95_ms=" << p95 << '\n';
+                };
+                report("on", on);
+                report("off", off);
+                report("delta", delta);
+            }
+        };
+
+#if OLO_WITH_VULKAN
+        TEST(LiftVisualBenchmark, RestoresTheFacadeEvenBeforeContextCreation)
+        {
+            const auto api = RendererAPI::GetAPI();
+            const auto facade = []() -> const std::type_info&
+            {
+                const auto& current = RenderCommand::GetRendererAPI();
+                return typeid(current);
+            };
+            const auto& original = facade();
+            {
+                Device gpu;
+                ASSERT_NO_FATAL_FAILURE(gpu.SelectVulkan());
+                EXPECT_EQ(RendererAPI::GetAPI(), RendererAPI::API::Vulkan);
+                EXPECT_NE(facade(), original);
+            }
+            EXPECT_EQ(RendererAPI::GetAPI(), api);
+            EXPECT_EQ(facade(), original);
+        }
+#endif
+
+        std::filesystem::path EvidenceDirectory(const std::optional<std::string>& output, bool cooked)
+        {
+            if (output)
+                return *output;
+            return std::filesystem::path("assets/tests/visual") / (cooked ? "cooked" : "loose");
+        }
+
+        TEST(LiftVisualBenchmark, SeparatesAssetSourcesUnlessGivenAnOutputDirectory)
+        {
+            EXPECT_NE(EvidenceDirectory(std::nullopt, true), EvidenceDirectory(std::nullopt, false));
+            for (const bool cooked : { false, true })
+                EXPECT_EQ(EvidenceDirectory("custom", cooked), std::filesystem::path("custom"));
+        }
+
+        TEST(LiftVisualBenchmark, TenToolBuiltLines)
+        {
+            const auto backend = Env::Get("OLO_LIFT_BENCH");
+            if (!backend)
+                GTEST_SKIP() << "Opt in on a reserved GPU with OLO_LIFT_BENCH=gl or vulkan";
+            ASSERT_TRUE(*backend == "gl" || *backend == "vulkan");
+            const bool capture = Env::IsTruthy("OLO_LIFT_CAPTURE");
+            const bool cooked = Env::IsTruthy("OLO_LIFT_COOKED");
+            const auto directory = EvidenceDirectory(Env::Get("OLO_LIFT_OUTPUT"), cooked);
+            std::filesystem::create_directories(directory);
+            std::ifstream input(ProjectDirectory() / "Fixtures/ten-lifts.json");
+            ASSERT_TRUE(input);
+            const auto fixture = nlohmann::json::parse(input);
+            ASSERT_EQ(fixture.at("lines").get<u32>(), kLines);
+            const auto length = fixture.at("metres").get<f32>();
+            ASSERT_TRUE(std::isfinite(length));
+            ASSERT_FLOAT_EQ(length, 600.0f);
+            const auto warmup = fixture.at("warmup_pairs").get<u32>();
+            const auto samples = fixture.at("sample_pairs").get<u32>();
+            ASSERT_TRUE(warmup >= 10 && warmup <= 120 && samples >= 100 && samples <= 600);
+
+            Device gpu;
+            ASSERT_FALSE(Project::HasAssetManager());
+            ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
+            if (cooked)
+                ASSERT_NO_FATAL_FAILURE(gpu.Cook());
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, length, capture));
+            EnableView(*scene);
+            LiftRun run{ gpu, *scene };
+            run.WithGuests = capture;
+            run.Directory = directory;
+            run.Length = length;
+            for (const auto path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+            {
+                run.Name = *backend + "_" + std::string(ToToken(path));
+                run.Configure(path);
+                ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
+                ASSERT_NO_FATAL_FAILURE(run.CheckFraming());
+                if (capture)
+                {
+                    // The Play inspector can remove only the text, leaving
+                    // the station entity alive. Repair it at the same instant.
+                    const auto record = run.Sample->Lines.begin()->first;
+                    const auto& line = run.Sample->Lines.at(record);
+                    auto label = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Labels[0]));
+                    ASSERT_TRUE(label);
+                    ASSERT_TRUE(label->HasComponent<TextComponent>());
+                    label->RemoveComponent<TextComponent>();
+                    const auto travel = line.Travel;
+                    ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
+                    const auto& repaired = run.Sample->Lines.at(record);
+                    const auto replacement = scene->TryGetEntityWithUUID(OloEngine::UUID(repaired.Labels[0]));
+                    ASSERT_TRUE(replacement);
+                    ASSERT_TRUE(replacement->HasComponent<TextComponent>());
+                    EXPECT_FALSE(replacement->GetComponent<TextComponent>().TextString.empty());
+                    EXPECT_NEAR(repaired.Travel, travel, 1e-6);
+                    ASSERT_NO_FATAL_FAILURE(run.CheckViews());
+                    ASSERT_NO_FATAL_FAILURE(run.Sequence());
+                }
+                else
+                {
+                    ASSERT_NO_FATAL_FAILURE(run.Measure(warmup, samples));
+                    if (Env::IsTruthy("OLO_LIFT_PROFILE"))
+                        ASSERT_NO_FATAL_FAILURE(run.Profile());
+                }
+            }
+        }
+    } // namespace
+} // namespace Kestrel::Tests

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using OloEngine;
 
 namespace Kestrel.UI
@@ -40,7 +41,7 @@ namespace Kestrel.UI
             LiftCause.UnderConstruction => "under construction or closed by the operator",
             LiftCause.TestRun => "test run, no public riders until it opens",
             LiftCause.TemporaryClosure => "temporarily closed",
-            LiftCause.NoOperators => "no lift operators (staff are not simulated yet)",
+            LiftCause.NoOperators => "no operator. See details",
             LiftCause.OutOfSeason => "out of season",
             LiftCause.AfterHours => "outside operating hours",
             LiftCause.UnknownType => "its lift type is not in this world's content",
@@ -73,12 +74,24 @@ namespace Kestrel.UI
 
     // The Kestrel.Lifts view (#1743) as the HUD's ILiftView rows. Every value is a
     // published column; what the simulation does not produce yet (wear, revenue per
-    // lift, staff) is null.
+    // lift) is null.
     internal sealed class NativeLifts
     {
         private const string View = "Kestrel.Lifts";
 
-        private sealed class Row : ILiftView
+        private const string Policy = "Kestrel.LiftPolicy";
+        internal const uint Automatic = 4096; // Lifts::kMaxLifts
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LimitPayload
+        {
+            public uint Limit;
+        }
+
+        internal static CommandReceipt SetOperatorLimit(uint limit) =>
+            GameCommands.Submit("Kestrel.SetOperatorLimit", new LimitPayload { Limit = limit });
+
+        private sealed class Row : ILiftView, IOperatorCoverage
         {
             public int Id { get; set; }
             public string Name { get; set; }
@@ -98,11 +111,21 @@ namespace Kestrel.UI
             public long? RevenueToday => null; // passes are sold for the domain (#1751)
             public long? RunningCostToday { get; set; }
             public long? OperatingCostPerDay => null;
-            public int? Staff => null; // #1750
+            public int? Staff { get; set; }
+            public ulong ConstructionObject { get; set; }
+            public uint OperatorLimit { get; set; }
+            public uint Hired { get; set; }
+            public uint OnDuty { get; set; }
+            public long HourlyWage { get; set; }
+            public bool FixtureStaffing { get; set; }
             public float? PowerKilowatts { get; set; }
         }
 
         private ulong[] m_Ids = new ulong[0], m_Types = new ulong[0], m_BuiltAt = new ulong[0], m_Offered = new ulong[0], m_Missed = new ulong[0];
+        private ulong[] m_Objects = Array.Empty<ulong>();
+        private uint[] m_Staff = Array.Empty<uint>(), m_Limit = Array.Empty<uint>(), m_Policy = Array.Empty<uint>(),
+                       m_Hired = Array.Empty<uint>(), m_OnDuty = Array.Empty<uint>();
+        private long[] m_Wage = Array.Empty<long>();
         private uint[] m_Built = new uint[0];
         private uint[] m_Kinds = new uint[0], m_States = new uint[0], m_Causes = new uint[0], m_Rated = new uint[0], m_Actual = new uint[0],
                        m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0], m_Power = new uint[0];
@@ -137,7 +160,16 @@ namespace Kestrel.UI
             if (!Available)
                 return true;
 
+            Available = GameState.ReadColumn(Policy, "OperatorLimit", ref m_Limit) == 1 &&
+                        GameState.ReadColumn(Policy, "Staffing", ref m_Policy) == 1 &&
+                        GameState.ReadColumn(Policy, "Hired", ref m_Hired) == 1 &&
+                        GameState.ReadColumn(Policy, "OnDuty", ref m_OnDuty) == 1 &&
+                        GameState.ReadColumn(Policy, "HourlyWage", ref m_Wage) == 1;
+            if (!Available)
+                return true;
             int count = GameState.ReadColumn(View, "LiftId", ref m_Ids);
+            count = Math.Min(count, GameState.ReadColumn(View, "ConstructionObject", ref m_Objects));
+            count = Math.Min(count, GameState.ReadColumn(View, "Staff", ref m_Staff));
             count = Math.Min(count, GameState.ReadColumn(View, "TypeKey", ref m_Types));
             count = Math.Min(count, GameState.ReadColumn(View, "Built", ref m_Built));
             count = Math.Min(count, GameState.ReadColumn(View, "BuiltAt", ref m_BuiltAt));
@@ -167,6 +199,13 @@ namespace Kestrel.UI
                 var row = new Row
                 {
                     Id = hudId,
+                    Staff = (int)m_Staff[i],
+                    ConstructionObject = m_Objects[i],
+                    OperatorLimit = m_Limit[0],
+                    Hired = m_Hired[0],
+                    OnDuty = m_OnDuty[0],
+                    HourlyWage = m_Wage[0],
+                    FixtureStaffing = m_Policy[0] != 0,
                     TypeName = typeName,
                     Name = $"{typeName ?? "Lift"} {m_Ids[i]}",
                     Kind = m_Kinds[i] == 1 ? LiftKind.Chairlift : LiftKind.SurfaceLift,

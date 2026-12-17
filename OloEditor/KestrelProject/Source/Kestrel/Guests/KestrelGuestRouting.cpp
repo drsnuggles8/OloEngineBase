@@ -6,6 +6,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -222,10 +223,12 @@ namespace Kestrel::Guests
                 return availability(kind, id).State == PisteNetwork::Availability::Open;
             };
 
+            const auto* site = Construction::Find(scene);
+            const bool valley = site && site->Parcel == FirstDescent::kParcel;
             for (const auto& [id, node] : network->GetNodes())
             {
                 cache.NodeIds.Add(id);
-                if (node.Kind == PisteNetwork::NodeKind::Access)
+                if (node.Kind == PisteNetwork::NodeKind::Access || (valley && FirstDescent::HasAccess(*network, node)))
                     cache.Homes.Add(static_cast<u32>(cache.NodeIds.Num() - 1));
             }
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
