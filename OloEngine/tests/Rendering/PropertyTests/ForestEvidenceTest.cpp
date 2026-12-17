@@ -617,12 +617,16 @@ namespace OloEngine::Tests
         ASSERT_TRUE(m_Terrain.HasComponent<FoliageComponent>());
         auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
         foliage.m_Enabled = false;
+        constexpr StrategyPose startView{ "StartView", { 362.0f, 570.0f, -1666.0f }, 0.0f, 57.3f };
         std::array<std::vector<u8>, kStrategyPoses.size()> controls;
         for (sizet i = 0; i < kStrategyPoses.size(); ++i)
         {
             Look(kStrategyPoses[i], i == 0 ? 24 : 6);
             ASSERT_NO_FATAL_FAILURE(Save(kStrategyPoses[i].Name, controls[i], true));
         }
+        std::vector<u8> startViewControl;
+        Look(startView, 6);
+        ASSERT_NO_FATAL_FAILURE(Save(startView.Name, startViewControl, true));
         foliage.m_Enabled = true;
         Look(kStrategyPoses[0], 24);
         ASSERT_EQ(Renderer3D::GetRendererSettings().Path, GetParam());
@@ -656,6 +660,22 @@ namespace OloEngine::Tests
             const auto changed = ChangedPixels(frame, controls[i]);
             std::cout << "[Forest] " << pose.Name << " changed=" << changed << '\n';
             EXPECT_GT(changed, 1000u) << pose.Name;
+            if (i == 1 || i == 2)
+            {
+                const auto poseCull = VerifyCutFrameCullViews(
+                    renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
+                    [&](u32 layer, u32 slot)
+                    { return renderer.IsCullViewActive(layer, slot); },
+                    [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+                    { return renderer.ReadbackCull(layer, slot, rows); },
+                    [&](u32 layer, u32 slot)
+                    { return renderer.GetCullStreamCapacity(layer, slot); });
+                ASSERT_TRUE(poseCull.ReadbackSucceeded);
+                EXPECT_FALSE(poseCull.Dropped) << pose.Name;
+                std::cout << "[Forest] " << pose.Name << " main=" << poseCull.MainSubmitted
+                          << " shadows=" << poseCull.ShadowSubmitted << '\n';
+                EXPECT_GT(poseCull.MainSubmitted, 500u) << pose.Name;
+            }
             if (i == 4)
             {
                 u32 horizon = 0;
@@ -671,13 +691,34 @@ namespace OloEngine::Tests
                 EXPECT_GT(horizon, 1000u);
             }
         }
+        {
+            Look(startView, 8);
+            std::vector<u8> startFrame;
+            ASSERT_NO_FATAL_FAILURE(Save(startView.Name, startFrame));
+            const auto startChanged = ChangedPixels(startFrame, startViewControl);
+            const auto startCull = VerifyCutFrameCullViews(
+                renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
+                [&](u32 layer, u32 slot)
+                { return renderer.IsCullViewActive(layer, slot); },
+                [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+                { return renderer.ReadbackCull(layer, slot, rows); },
+                [&](u32 layer, u32 slot)
+                { return renderer.GetCullStreamCapacity(layer, slot); });
+            ASSERT_TRUE(startCull.ReadbackSucceeded);
+            EXPECT_FALSE(startCull.Dropped) << startView.Name;
+            std::cout << "[Forest] " << startView.Name << " changed=" << startChanged
+                      << " main=" << startCull.MainSubmitted << " shadows=" << startCull.ShadowSubmitted << '\n';
+            EXPECT_GT(startChanged, 1000u) << startView.Name;
+            EXPECT_GT(startCull.MainSubmitted, 500u) << startView.Name;
+            EXPECT_GT(startCull.ShadowSubmitted, 100u) << startView.Name;
+        }
         ASSERT_NO_FATAL_FAILURE(CheckCuts(renderer));
         auto& surface = m_Terrain.GetComponent<TerrainComponent>();
         const std::array cuts{ ForestCorridor{ { 5050, 4300 }, { 5050, 5700 }, 30 } };
         // Look almost vertically down the strip. Its axis stays on the
         // centre column across the height range. No tree can be close enough
         // to draw a card, so this measures just the coverage layer.
-        const StrategyPose overhead{ "Corridor", { 50, 1650, 0 }, 0, 89.9f };
+        const StrategyPose overhead{ "Corridor", { 50, 2250, 0 }, 0, 89.9f };
         Look(overhead, 24);
         std::vector<u8> before;
         ASSERT_NO_FATAL_FAILURE(Save("ValleyBefore", before));
@@ -817,6 +858,9 @@ namespace OloEngine::Tests
         EXPECT_GT(target->GetActiveViewportWidth(), 0u);
         EXPECT_LT(target->GetActiveViewportWidth(), kWidth);
         ASSERT_NO_FATAL_FAILURE(Save("SlopeQuality", cleared));
+        Renderer3D::GetPostProcessSettings().Upscale = UpscaleMode::UltraPerformance;
+        Look(startView, 8);
+        ASSERT_NO_FATAL_FAILURE(Save("StartViewUltraPerf", cleared));
         Renderer3D::GetPostProcessSettings().Upscale = UpscaleMode::Off;
         if (GetParam() == RenderingPath::Deferred)
         {

@@ -551,12 +551,29 @@ namespace OloEngine::FoliagePlacement
                 const f32 groundY = height + rules.m_GroundOffset +
                                     GroundSinkFor(rules.m_SlopeSinkFactor, upDot, scale);
 
+                glm::vec3 instanceColor = layer.BaseColor;
+                if (masks.Forest)
+                {
+                    // Natural per-tree alpine conifer value and cool/warm shift
+                    // so stands read as individual conifers rather than cloned
+                    // copies across both meshes, impostors and canopy maps.
+                    const f32 tone = draw(ix, iz, seed + 17);
+                    const f32 warmth = draw(ix, iz, seed + 19);
+                    const f32 valueScale = glm::mix(0.76f, 1.18f, tone);
+                    const glm::vec3 tintShift{
+                        glm::mix(0.92f, 1.10f, warmth),
+                        glm::mix(0.96f, 1.05f, tone),
+                        glm::mix(1.08f, 0.90f, warmth),
+                    };
+                    instanceColor = layer.BaseColor * (valueScale * tintShift);
+                }
+
                 Placement placement;
                 placement.m_CellX = ix;
                 placement.m_CellZ = iz;
                 placement.m_Row.PositionScale = glm::vec4(worldX, groundY, worldZ, scale);
                 placement.m_Row.RotationHeight = glm::vec4(rotation, instanceHeight, 1.0f, 0.0f); // fade=1 (full)
-                placement.m_Row.ColorAlpha = glm::vec4(layer.BaseColor, layer.AlphaCutoff);
+                placement.m_Row.ColorAlpha = glm::vec4(instanceColor, layer.AlphaCutoff);
                 out.Add(placement);
             }
         }

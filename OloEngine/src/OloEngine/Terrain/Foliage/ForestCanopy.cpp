@@ -1,12 +1,22 @@
 #include "OloEnginePCH.h"
 #include "ForestCanopy.h"
 
+#include "OloEngine/Project/ContentPath.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 
+#include <stb_image/stb_image.h>
+
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace OloEngine
@@ -14,6 +24,162 @@ namespace OloEngine
     namespace
     {
         constexpr f32 kCrownRadiusRatio = 0.31f;
+
+        f32 SrgbByteToLinear(u8 byte)
+        {
+            const f32 c = static_cast<f32>(byte) / 255.0f;
+            return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+        }
+
+        std::string LowerAscii(std::string_view text)
+        {
+            std::string out(text);
+            for (char& ch : out)
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return out;
+        }
+
+        std::filesystem::path FindFoliageAlbedoForMesh(const std::filesystem::path& meshFile)
+        {
+            if (meshFile.empty() || LowerAscii(meshFile.extension().string()) != ".obj")
+                return {};
+            std::ifstream obj(meshFile);
+            if (!obj)
+                return {};
+            std::string line;
+            std::filesystem::path mtlPath;
+            while (std::getline(obj, line))
+            {
+                std::istringstream iss(line);
+                std::string keyword;
+                if (!(iss >> keyword))
+                    continue;
+                if (keyword == "mtllib")
+                {
+                    std::string mtlName;
+                    std::getline(iss >> std::ws, mtlName);
+                    if (!mtlName.empty())
+                    {
+                        mtlPath = (meshFile.parent_path() / mtlName).lexically_normal();
+                        break;
+                    }
+                }
+            }
+            if (mtlPath.empty())
+                return {};
+            std::ifstream mtl(mtlPath);
+            if (!mtl)
+                return {};
+            std::string currentMat;
+            std::filesystem::path chosen;
+            std::filesystem::path fallback;
+            while (std::getline(mtl, line))
+            {
+                std::istringstream iss(line);
+                std::string keyword;
+                if (!(iss >> keyword))
+                    continue;
+                if (keyword == "newmtl")
+                {
+                    iss >> currentMat;
+                }
+                else if (keyword == "map_Kd")
+                {
+                    std::string texName;
+                    std::getline(iss >> std::ws, texName);
+                    if (texName.empty())
+                        continue;
+                    const auto texPath = (mtlPath.parent_path() / texName).lexically_normal();
+                    const std::string lowerMat = LowerAscii(currentMat);
+                    const std::string lowerTex = LowerAscii(texName);
+                    const bool isBark = lowerMat.find("bark") != std::string::npos ||
+                                        lowerMat.find("trunk") != std::string::npos ||
+                                        lowerTex.find("bark") != std::string::npos ||
+                                        lowerTex.find("trunk") != std::string::npos;
+                    if (!isBark)
+                        chosen = texPath;
+                    else if (fallback.empty())
+                        fallback = texPath;
+                }
+            }
+            return !chosen.empty() ? chosen : fallback;
+        }
+
+        glm::vec3 MeanOpaqueLinearAlbedo(const std::filesystem::path& imagePath, f32 alphaCutoff)
+        {
+            if (imagePath.empty())
+                return glm::vec3(1.0f);
+            std::error_code ec;
+            const auto fileSize = std::filesystem::file_size(imagePath, ec);
+            const auto writeTime = std::filesystem::last_write_time(imagePath, ec);
+            if (ec || fileSize == 0)
+                return glm::vec3(1.0f);
+
+            struct CachedMean
+            {
+                u64 Size = 0;
+                std::filesystem::file_time_type Mtime{};
+                f32 Cutoff = 0.0f;
+                glm::vec3 LinearRgb{ 1.0f };
+            };
+            static std::mutex s_CacheMutex;
+            static std::unordered_map<std::string, CachedMean> s_Cache;
+            const std::string key = imagePath.generic_string();
+            const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
+            {
+                std::scoped_lock lock(s_CacheMutex);
+                if (const auto it = s_Cache.find(key);
+                    it != s_Cache.end() && it->second.Size == fileSize && it->second.Mtime == writeTime &&
+                    Math::BitwiseEqual(it->second.Cutoff, cutoff))
+                {
+                    return it->second.LinearRgb;
+                }
+            }
+
+            int width = 0, height = 0, channels = 0;
+            stbi_uc* pixels = stbi_load(imagePath.string().c_str(), &width, &height, &channels, 4);
+            if (!pixels || width <= 0 || height <= 0)
+                return glm::vec3(1.0f);
+
+            const u8 threshold = static_cast<u8>(std::clamp(cutoff * 255.0f, 0.0f, 255.0f));
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            const u64 total = static_cast<u64>(width) * static_cast<u64>(height);
+            for (u64 i = 0; i < total; ++i)
+            {
+                const u8* p = pixels + i * 4u;
+                if (p[3] < threshold)
+                    continue;
+                sum.r += SrgbByteToLinear(p[0]);
+                sum.g += SrgbByteToLinear(p[1]);
+                sum.b += SrgbByteToLinear(p[2]);
+                ++count;
+            }
+            stbi_image_free(pixels);
+
+            const glm::vec3 mean = count > 0 ? glm::vec3(sum / static_cast<f64>(count)) : glm::vec3(1.0f);
+            {
+                std::scoped_lock lock(s_CacheMutex);
+                s_Cache[key] = CachedMean{ fileSize, writeTime, cutoff, mean };
+            }
+            return mean;
+        }
+
+        // Effective linear crown colour for a species layer: multiplies its
+        // authored BaseColor by the mean opaque albedo of its foliage texture
+        // when the mesh carries a material library (so textured conifers with
+        // neutral BaseColor still project their true evergreen+snow crown hue
+        // onto the distant canopy map, while untextured layers keep BaseColor).
+        glm::vec3 ResolveLayerCrownColor(const FoliageLayer& layer)
+        {
+            if (layer.MeshPath.IsEmpty())
+                return layer.BaseColor;
+            const auto meshFile = ResolveContentPath(layer.MeshPath.ToView());
+            const auto texPath = FindFoliageAlbedoForMesh(meshFile);
+            if (texPath.empty())
+                return layer.BaseColor;
+            return layer.BaseColor * MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
+        }
 
         ForestImage EmptyImage(u32 size)
         {
@@ -70,35 +236,67 @@ namespace OloEngine
         };
         if (trees.Num() != layers.Num())
             return {};
+        // Sun direction matching Slice Valley's primary alpine light (-0.50, -0.77, -0.39)
+        // so distant conifer crowns show a sunlit NW face and shaded SE leeward skirt.
+        const glm::vec3 sunDir = glm::normalize(glm::vec3(0.50f, 0.77f, 0.39f));
+        const glm::vec2 shadowOffsetDir = -glm::normalize(glm::vec2(sunDir.x, sunDir.z));
         i32 index = 0;
         for (const auto& placements : trees)
         {
             const auto& layer = layers[index++];
+            const glm::vec3 crownBase = ResolveLayerCrownColor(layer);
+            const glm::vec3 baseSafe = glm::max(layer.BaseColor, glm::vec3(1.0e-4f));
             for (const auto& tree : placements)
             {
                 const auto& row = tree.m_Row;
                 const auto root = glm::vec2(row.PositionScale.x, row.PositionScale.z);
-                const f32 radius = kCrownRadiusRatio * row.PositionScale.w * row.RotationHeight.y;
+                const f32 height = row.RotationHeight.y;
+                const f32 yaw = row.RotationHeight.x;
+                const f32 radius = kCrownRadiusRatio * row.PositionScale.w * height;
                 if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(root.x) || !std::isfinite(root.y) ||
                     IsForestCleared(clearings, root))
                     continue;
-                const auto lo = texel(root - radius);
-                const auto hi = texel(root + radius);
+                const glm::vec3 relTint = glm::clamp(glm::vec3(row.ColorAlpha) / baseSafe, glm::vec3(0.5f), glm::vec3(1.5f));
+                const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
+                const glm::vec3 treeColor = crownBase * relTint * heightBoost;
+                const glm::vec2 shadowCenter = root + shadowOffsetDir * (radius * 0.72f);
+                const f32 reach = radius * 1.65f;
+                const auto lo = texel(root - reach);
+                const auto hi = texel(root + reach);
                 for (i32 y = lo.y; y <= hi.y; ++y)
                     for (i32 x = lo.x; x <= hi.x; ++x)
                     {
                         const auto point = (glm::vec2(x, y) + 0.5f) * step;
-                        const f32 d = glm::distance(point, root) / radius;
-                        if (d >= 1.0f || IsForestCleared(clearings, point))
+                        if (IsForestCleared(clearings, point))
                             continue;
                         auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
-                        const f32 cover = 1.0f - glm::smoothstep(0.55f, 1.0f, d);
-                        if (cover * 255.0f > pixel[3])
+                        const glm::vec2 delta = point - root;
+                        const f32 dist = glm::length(delta);
+                        const f32 angle = std::atan2(delta.y, delta.x) - yaw;
+                        // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
+                        const f32 star = 1.0f + 0.18f * std::cos(5.0f * angle) + 0.08f * std::cos(9.0f * angle + 1.1f);
+                        const f32 d = dist / (radius * star);
+                        if (d < 1.0f)
                         {
-                            // Crown centres see more sky than the skirt. The
-                            // varying tip brightness survives mip filtering.
-                            const f32 light = 0.55f + 1.15f * (1.0f - d) * (1.0f - d);
-                            Store(pixel, layer.BaseColor * light, cover);
+                            const f32 cover = 1.0f - glm::smoothstep(0.42f, 1.0f, d);
+                            if (cover * 255.0f > pixel[3])
+                            {
+                                const glm::vec3 coneN = glm::normalize(glm::vec3(delta.x / radius, 1.15f, delta.y / radius));
+                                const f32 sunDot = std::clamp(glm::dot(coneN, sunDir), 0.0f, 1.0f);
+                                const f32 apex = (1.0f - d) * (1.0f - d);
+                                const f32 light = 0.36f + 0.88f * sunDot + 0.28f * apex;
+                                Store(pixel, treeColor * light, cover);
+                            }
+                        }
+                        else
+                        {
+                            const f32 sd = glm::distance(point, shadowCenter) / (radius * 0.90f);
+                            if (sd < 1.0f)
+                            {
+                                const f32 shadowCover = 0.42f * (1.0f - glm::smoothstep(0.25f, 1.0f, sd));
+                                if (shadowCover * 255.0f > pixel[3])
+                                    Store(pixel, treeColor * 0.22f, shadowCover);
+                            }
                         }
                     }
             }
@@ -115,6 +313,10 @@ namespace OloEngine
         const auto resolution = tile.GetResolution();
         if (!image.Size || resolution < 2 || heights.IsEmpty())
             return {};
+        TArray<glm::vec3> crownColors;
+        crownColors.Reserve(layers.Num());
+        for (const auto& layer : layers)
+            crownColors.Add(ResolveLayerCrownColor(layer));
         for (u32 z = 0; z < size; ++z)
             for (u32 x = 0; x < size; ++x)
             {
@@ -127,8 +329,9 @@ namespace OloEngine
                 const auto normal = TerrainData::SampleNormal(heights, resolution, uv.x, uv.y, dimensions.x, dimensions.y, dimensions.z);
                 glm::vec3 color(0);
                 f32 area = 0.0f;
-                for (const auto& layer : layers)
+                for (i32 layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
                 {
+                    const auto& layer = layers[layerIdx];
                     if (!layer.Enabled || !(layer.Density > 0.0f))
                         continue;
                     const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
@@ -136,7 +339,7 @@ namespace OloEngine
                     // Integral of the soft disc above is about 1.92 r².
                     const f32 contribution = weight * habitat * layer.Density * 1.92f * r * r;
                     area += contribution;
-                    color += layer.BaseColor * contribution;
+                    color += crownColors[layerIdx] * contribution;
                 }
                 // Independent overlapping crowns cover a fraction 1-exp(-area).
                 if (area > 0.0f)

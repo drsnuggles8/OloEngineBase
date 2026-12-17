@@ -555,7 +555,7 @@ void main()
 
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before snow and weather.
-    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), albedo, roughness);
+    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), albedo, N, roughness, ao);
 
     // THE SNOW LAYER (issue #1451) — include/SnowLayer.glsl, the same calls
     // Terrain_GBuffer makes. The material is blended toward snow before any

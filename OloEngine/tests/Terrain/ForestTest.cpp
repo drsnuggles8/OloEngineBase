@@ -222,4 +222,81 @@ namespace OloEngine::Tests
         ASSERT_TRUE(resident->GetRecipe()->Forest.has_value());
         EXPECT_EQ(*resident->GetRecipe()->Forest, base);
     }
+
+    TEST(Forest, PlacementVariesTreeTintAndCanopyResolvesTexturedCrownColor)
+    {
+        auto field = Field(0.5f);
+        auto layer = Species();
+        layer.BaseColor = glm::vec3(1.0f, 1.0f, 1.0f);
+
+        const auto forestA = Place(*field, layer, ForestMask{ .Seed = 7, .PatchMetres = 20.0f });
+        const auto forestB = Place(*field, layer, ForestMask{ .Seed = 7, .PatchMetres = 20.0f });
+        ASSERT_GT(forestA.Num(), 50);
+        ASSERT_EQ(forestA.Num(), forestB.Num());
+
+        f32 minG = std::numeric_limits<f32>::max();
+        f32 maxG = std::numeric_limits<f32>::lowest();
+        for (i32 i = 0; i < forestA.Num(); ++i)
+        {
+            EXPECT_EQ(forestA[i].m_Row.ColorAlpha, forestB[i].m_Row.ColorAlpha);
+            minG = std::min(minG, forestA[i].m_Row.ColorAlpha.g);
+            maxG = std::max(maxG, forestA[i].m_Row.ColorAlpha.g);
+        }
+        EXPECT_GT(maxG - minG, 0.1f);
+
+        // Without a ForestMask (non-forest foliage), placement preserves BaseColor verbatim.
+        auto plainSnapshot = FoliagePlacement::SnapshotMasks(nullptr, field.get());
+        TArray<FoliagePlacement::Placement> plain;
+        FoliagePlacement::GenerateLayer(layer, 0, field->GetHeightData(), field->GetResolution(),
+                                        plainSnapshot, kExtent, kExtent, 1500.0f, plain);
+        ASSERT_GT(plain.Num(), 50);
+        for (const auto& plant : plain)
+            EXPECT_EQ(glm::vec3(plant.m_Row.ColorAlpha), layer.BaseColor);
+
+        // ForestCanopy resolves foliage texture color from an OBJ's mtllib so BaseColor=(1,1,1)
+        // textured conifers bake evergreen crowns instead of white blobs.
+        const auto dir = TempDir("canopy-textured-crown");
+        std::array<u8, 4 * 4 * 4> bough{};
+        for (sizet i = 0; i < 16; ++i)
+        {
+            bough[i * 4 + 0] = 48;
+            bough[i * 4 + 1] = 112;
+            bough[i * 4 + 2] = 56;
+            bough[i * 4 + 3] = 255;
+        }
+        ASSERT_NE(stbi_write_png((dir / "SpruceBough.png").string().c_str(), 4, 4, 4, bough.data(), 16), 0);
+        std::ofstream(dir / "Conifers.mtl") << "newmtl SpruceFoliage\nmap_Kd SpruceBough.png\n";
+        const auto objPath = dir / "Spruce.obj";
+        std::ofstream(objPath) << "mtllib Conifers.mtl\nusemtl SpruceFoliage\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+
+        TArray<FoliageLayer> layers;
+        layer.MeshPath = objPath.string();
+        layers.Add(layer);
+        ForestPlacements trees;
+        trees.Add(forestA);
+        const auto image = ForestImage::FromTrees(kSize, glm::vec2(kExtent), layers, trees, {});
+        ASSERT_EQ(image.Size, kSize);
+
+        u64 opaqueCount = 0;
+        u64 rSum = 0;
+        u64 gSum = 0;
+        u64 bSum = 0;
+        for (i32 i = 0; i + 3 < image.Pixels.Num(); i += 4)
+        {
+            if (image.Pixels[i + 3] > 160)
+            {
+                ++opaqueCount;
+                rSum += image.Pixels[i + 0];
+                gSum += image.Pixels[i + 1];
+                bSum += image.Pixels[i + 2];
+            }
+        }
+        ASSERT_GT(opaqueCount, 100u);
+        const f64 meanR = static_cast<f64>(rSum) / static_cast<f64>(opaqueCount);
+        const f64 meanG = static_cast<f64>(gSum) / static_cast<f64>(opaqueCount);
+        const f64 meanB = static_cast<f64>(bSum) / static_cast<f64>(opaqueCount);
+        EXPECT_GT(meanG, meanR + 20.0);
+        EXPECT_GT(meanG, meanB + 15.0);
+        EXPECT_LT(meanR, 140.0);
+    }
 } // namespace OloEngine::Tests
