@@ -18,6 +18,7 @@
 // variant then runs against it. A system that runs only on authored scene content
 // names that scene in its fixture (fixture "scene", schema 2).
 
+#include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
@@ -33,6 +34,7 @@
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelRngDomains.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -71,6 +73,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -1276,10 +1279,168 @@ namespace Kestrel::Tests
             return s_Trace;
         }
 
+        enum class CP1Trace
+        {
+            Construction,
+            ConstructionSave,
+            DuringTest,
+            Guests,
+            GuestsSave
+        };
+
+        constexpr u64 kCP1Opening = 8 * 3600 + 30 * 60;
+        constexpr u64 kCP1Morning = 9 * 3600;
+        constexpr u64 kCP1End = 10 * 3600;
+
+        // Advance through the editor accumulator, checking the same published
+        // reason and instant that the HUD reads. Targets leave the clock paused.
+        void AdvanceCP1(Scene& scene, u32& frame, u64 target, bool stopAtOpening = false)
+        {
+            const u32 mask = stopAtOpening ? ClockEventBit(ClockEventClass::LiftsOpen) : 0;
+            const u64 expected = stopAtOpening ? kCP1Opening : target;
+            Submit(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, mask, 0 });
+            for (u32 i = 0; i < 5000 && Clock::Now(scene) < expected; ++i)
+                EditorFrame(scene, frame++);
+            ASSERT_EQ(Clock::Now(scene), expected);
+            const auto& views = scene.GetGameState().Views;
+            const auto at = views.GetColumn<u64>(Clock::kView, Clock::kViewStopAt);
+            const auto reason = views.GetColumn<u32>(Clock::kView, Clock::kViewStopReason);
+            ASSERT_EQ(at.size(), 1u);
+            ASSERT_EQ(reason.size(), 1u);
+            EXPECT_EQ(at[0], expected);
+            EXPECT_EQ(reason[0], static_cast<u32>(stopAtOpening ? ClockStopReason::Event : ClockStopReason::Target));
+            if (stopAtOpening)
+            {
+                const auto event = views.GetColumn<u32>(Clock::kView, Clock::kViewStopClass);
+                ASSERT_EQ(event.size(), 1u);
+                EXPECT_EQ(event[0], static_cast<u32>(ClockEventClass::LiftsOpen));
+            }
+        }
+
+        // The two fixture recordings start with the empty playable mountain.
+        // The save recordings enter the same sequence before construction,
+        // during the two paid tests or with passengers already on the tow.
+        void PlayFirstDescent(Scene& scene, CP1Trace which, const Json& initial, GameTrace& result)
+        {
+            const bool guests = which == CP1Trace::Guests || which == CP1Trace::GuestsSave;
+            u32 frame = 0;
+            std::string error;
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = 5 * 60;
+            std::shared_ptr<GameTraceRecorder> recorder;
+            auto start = [&]()
+            {
+                recorder = GameTraceRecorder::Start(scene, options, &error);
+                ASSERT_TRUE(recorder) << error;
+            };
+            if (which == CP1Trace::Construction || which == CP1Trace::Guests)
+            {
+                options.Initial = initial;
+                ASSERT_NO_FATAL_FAILURE(start());
+            }
+            Submit(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+            ASSERT_NO_FATAL_FAILURE(AdvanceCP1(scene, frame, FirstDescent::kMorning));
+            if (which == CP1Trace::ConstructionSave)
+                ASSERT_NO_FATAL_FAILURE(start());
+
+            auto apply = [&](std::string_view name, const auto& command)
+            {
+                const auto receipt = Submit(scene, name, command);
+                for (u32 i = 0; i < 2; ++i)
+                    EditorFrame(scene, frame++);
+                const auto outcome = scene.GetGameState().Commands.GetOutcome(receipt.Id);
+                ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << name << ": " << outcome.Reason;
+            };
+            ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(scene)));
+            const auto* site = Construction::Find(scene);
+            ASSERT_TRUE(site);
+            ASSERT_EQ(site->Records.Num(), 1);
+            const auto built = LiftTool::FindBuilt(scene, site->Records[0].Id);
+            ASSERT_TRUE(built);
+            ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(scene, *built)));
+            ASSERT_EQ(site->Records.Num(), 2);
+            const std::array objects{ built->Record, site->Records[1].Id };
+            for (const u64 id : objects)
+            {
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ id }));
+                // This refusal occurs at submission, before the journal's command point.
+                const auto early = scene.GetGameState().Commands.Submit(scene, Construction::kOpen, Construction::ObjectCommand{ id });
+                EXPECT_FALSE(early.Accepted);
+                EXPECT_NE(early.Reason.find("Complete the test run"), std::string::npos);
+            }
+            ASSERT_EQ(Clock::Now(scene), FirstDescent::kMorning);
+            if (which == CP1Trace::DuringTest)
+                ASSERT_NO_FATAL_FAILURE(start());
+            ASSERT_NO_FATAL_FAILURE(AdvanceCP1(scene, frame, FirstDescent::kMorning + site->TestDurationSeconds));
+            for (const u64 id : objects)
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ id }));
+
+            if (guests)
+            {
+                ASSERT_NO_FATAL_FAILURE(AdvanceCP1(scene, frame, kCP1Morning, true));
+                ASSERT_NO_FATAL_FAILURE(AdvanceCP1(scene, frame, kCP1Morning));
+                const auto* lifts = Lifts::Find(scene);
+                ASSERT_TRUE(lifts);
+                const auto* tow = Lifts::FindLift(*lifts, built->Segment);
+                ASSERT_TRUE(tow);
+                // At a low arrival rate a minute can pass without a rider.
+                while (tow->OnLine() == 0 && Clock::Now(scene) < kCP1Morning + 15 * 60)
+                {
+                    ASSERT_NO_FATAL_FAILURE(AdvanceCP1(scene, frame, Clock::Now(scene) + 60));
+                }
+                ASSERT_GT(tow->OnLine(), 0u);
+                if (which == CP1Trace::GuestsSave)
+                    ASSERT_NO_FATAL_FAILURE(start());
+                const u64 pausedAt = Clock::Now(scene);
+                // At speed 1 the two editor frames are shorter than a tick.
+                // Cancel the advance with the player's pause command.
+                ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ kCP1End, 0, 1 }));
+                ASSERT_NO_FATAL_FAILURE(apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
+                EXPECT_EQ(Clock::Find(scene)->Pacing.LastStop.Reason, ClockStopReason::Cancelled);
+                EXPECT_EQ(Clock::Now(scene), pausedAt);
+                ASSERT_NO_FATAL_FAILURE(apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 3, 0 }));
+                for (u32 i = 0; i < 10; ++i)
+                    EditorFrame(scene, frame++);
+                EXPECT_GT(Clock::Now(scene), pausedAt);
+                ASSERT_NO_FATAL_FAILURE(AdvanceCP1(scene, frame, kCP1End));
+                const auto* visitors = Guests::Find(scene);
+                ASSERT_TRUE(visitors);
+                EXPECT_TRUE(visitors->Sources.IsEmpty());
+                EXPECT_GT(visitors->ArrivedToday, 0u);
+                EXPECT_GT(visitors->RidesToday, 0u);
+                EXPECT_GT(visitors->RunsToday, 0u);
+                EXPECT_TRUE(std::ranges::any_of(visitors->Present, [&](const Guests::Guest& guest)
+                                                { return guest.Home == built->Bottom && guest.Rides >= 2 && guest.Runs > 0; }))
+                    << "a visitor returned to the base and rode again";
+            }
+            ASSERT_TRUE(recorder);
+            auto trace = recorder->Finish(scene, &error);
+            ASSERT_TRUE(trace) << error;
+            result = std::move(*trace);
+        }
+
+        template<CP1Trace Which>
+        const GameTrace& FirstDescentTrace()
+        {
+            static const GameTrace s_Trace = []
+            {
+                const auto fixture = LoadDocument("cp0-start.json");
+                const auto config = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
+                auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
+                const SceneSession session(*scene);
+                GameTrace trace;
+                PlayFirstDescent(*scene, Which, GameFixtureTraceInitial(fixture, config, kSeed), trace);
+                return trace;
+            }();
+            return s_Trace;
+        }
+
         struct InvarianceScenario
         {
             const char* Name;
             const GameTrace& (*Trace)();
+            bool FirstDescent = false;
+            bool ExpectGuests = false;
         };
 
         // Later systems add themselves here (see the file comment).
@@ -1287,10 +1448,14 @@ namespace Kestrel::Tests
             { "Foundation", &FoundationTrace },
             { "Research", &ResearchTrace },
             { "Lifts", &LiftsTrace },
-            { "Guests", &GuestsTrace },
+            { "Guests", &GuestsTrace, false, true },
             { "Snowpack", &SnowTrace },
             { "Trail", &TrailTrace },
             { "Economy", &EconomyTrace },
+            { "CP1Construction", &FirstDescentTrace<CP1Trace::Construction>, true },
+            { "CP1ConstructionSave", &FirstDescentTrace<CP1Trace::ConstructionSave>, true },
+            { "CP1Guests", &FirstDescentTrace<CP1Trace::Guests>, true, true },
+            { "CP1GuestsSave", &FirstDescentTrace<CP1Trace::GuestsSave>, true, true },
         };
 
         struct InvarianceVariant
@@ -1348,6 +1513,58 @@ namespace Kestrel::Tests
         RecordProperty("storm_checkpoints", std::to_string(trace.Checkpoints.size()));
     }
 
+    TEST(KestrelReplay, EditorFirstDescentTracesForOloServer)
+    {
+        for (const auto& scenario : kScenarios)
+        {
+            if (!scenario.FirstDescent)
+                continue;
+            SCOPED_TRACE(scenario.Name);
+            const auto& trace = scenario.Trace();
+            ASSERT_GE(trace.Checkpoints.size(), 2u);
+            ASSERT_FALSE(trace.Commands.empty());
+            EXPECT_EQ(trace.Initial.at("kind"), std::string_view(scenario.Name).ends_with("Save") ? "save" : "fixture");
+            EXPECT_FALSE(trace.ContentFingerprint.empty());
+            RecordProperty(scenario.Name, GameTraceToBlob(trace));
+        }
+    }
+
+    TEST(KestrelSaveResume, FirstDescentDuringThePaidTestsReachesTheSameOpening)
+    {
+        const auto& trace = FirstDescentTrace<CP1Trace::DuringTest>();
+        ASSERT_GE(trace.Checkpoints.size(), 2u);
+        EXPECT_EQ(trace.Checkpoints.front().Instant, FirstDescent::kMorning);
+        const auto report = Replay(trace);
+        ASSERT_TRUE(report.Matched) << Describe(report);
+        EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
+        const auto& fixture = FirstDescentTrace<CP1Trace::Construction>();
+        ASSERT_FALSE(fixture.Checkpoints.empty());
+        EXPECT_EQ(trace.Checkpoints.back().Instant, fixture.Checkpoints.back().Instant);
+        EXPECT_EQ(trace.Checkpoints.back().Digest, fixture.Checkpoints.back().Digest);
+        EXPECT_EQ(trace.Checkpoints.back().Parts, fixture.Checkpoints.back().Parts);
+    }
+
+    TEST(KestrelReplay, FirstDescentDetectsAnExtraGuestDrawAfterResume)
+    {
+        const auto& trace = FirstDescentTrace<CP1Trace::GuestsSave>();
+        ASSERT_GE(trace.Checkpoints.size(), 2u);
+        const u64 at = trace.Checkpoints[1].Instant;
+        GameReplayOptions options;
+        options.BeforeCheckpoint = [at](Scene& scene, const GameTraceCheckpoint& checkpoint)
+        {
+            if (checkpoint.Instant == at)
+                (void)Simulation::Rng(scene, RngDomain::Guests).NextU32();
+        };
+        const auto report = Replay(trace, options);
+        ASSERT_FALSE(report.Matched);
+        ASSERT_TRUE(report.Mismatch);
+        EXPECT_EQ(report.Mismatch->Kind, "digest");
+        EXPECT_EQ(report.Mismatch->Checkpoint, 1u);
+        EXPECT_EQ(report.Mismatch->Instant, at);
+        const std::vector<std::string> expected{ "Kestrel.Simulation", "rng:" + std::string(RngDomainName(RngDomain::Guests)) };
+        EXPECT_EQ(report.Mismatch->DifferingParts, expected) << Describe(report);
+    }
+
     class KestrelInvariance : public ::testing::TestWithParam<std::tuple<sizet, sizet>>
     {
     };
@@ -1382,6 +1599,21 @@ namespace Kestrel::Tests
         GameReplayOptions options;
         options.Pace = variant.Pace;
         options.Level = variant.Level;
+        if (scenario.FirstDescent)
+        {
+            options.BeforeCheckpoint = [](Scene& stepped, const GameTraceCheckpoint& checkpoint)
+            {
+                EXPECT_EQ(StateDigest::ComputeParts(stepped), checkpoint.Parts) << checkpoint.Instant;
+                if (checkpoint.Instant == kCP1Opening)
+                {
+                    // Stop reasons are presentation state, outside the digest.
+                    const auto& stop = Clock::Find(stepped)->Pacing.LastStop;
+                    EXPECT_EQ(stop.At, kCP1Opening);
+                    EXPECT_EQ(stop.Reason, ClockStopReason::Event);
+                    EXPECT_EQ(stop.EventClass, ClockEventClass::LiftsOpen);
+                }
+            };
+        }
         u32 frame = 0;
         if (variant.EditorSteps)
         {
@@ -1428,7 +1660,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(report.Matched) << scenario.Name << " / " << variant.Name << ":\n"
                                     << Describe(report);
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
-        if (variant.GuestCrowd && std::string_view(scenario.Name) == "Guests")
+        if (variant.GuestCrowd && scenario.ExpectGuests)
             EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
         RecordProperty("checkpoints", std::to_string(report.CheckpointsCompared));
         RecordProperty("most_guests_drawn", std::to_string(mostDrawn));

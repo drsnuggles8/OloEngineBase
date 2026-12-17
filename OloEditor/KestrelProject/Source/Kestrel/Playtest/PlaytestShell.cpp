@@ -18,6 +18,10 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Scene/Scene.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -233,7 +237,7 @@ namespace Kestrel
         // The Credits page is wider and uses the window's height, so every licence notice
         // fits the default 1280x720 window without scrolling.
         const f32 width = m_ShowCredits ? 860.0f : 620.0f;
-        const f32 height = m_ShowCredits ? viewport->WorkSize.y * 0.94f : 490.0f;
+        const f32 height = m_ShowCredits ? viewport->WorkSize.y * 0.94f : 550.0f;
         ImGui::SetNextWindowSize({ std::min(width, viewport->WorkSize.x), std::min(height, viewport->WorkSize.y) });
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 24.0f, 20.0f });
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 10.0f, 10.0f });
@@ -315,6 +319,10 @@ namespace Kestrel
             else
             {
                 constexpr ImVec2 buttonSize{ 220.0f, 34.0f };
+                if (ImGui::Button("First Descent lab", buttonSize))
+                    choice = Choice::FirstDescent;
+                ImGui::SameLine();
+                ImGui::TextUnformatted("1950   /   Test operators provided");
                 if (ImGui::Button("New sandbox", buttonSize))
                     choice = Choice::NewSandbox;
                 ImGui::SameLine();
@@ -367,6 +375,10 @@ namespace Kestrel
             bool OnShell = false;
             bool OnSandbox = false;
             bool Smoke = false;
+            bool SmokeDescent = false;
+            bool StartDescent = false;
+            bool LoadFailed = false;
+            u32 DescentFrames = 0;
             bool Benchmark = false;
         };
 
@@ -394,6 +406,7 @@ namespace Kestrel
                                 Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
             session.Feedback = CreatePlaytestFeedback();
             session.Smoke = launch.HasArgument("--playtest-smoke");
+            session.SmokeDescent = launch.HasArgument("--playtest-cp1");
             session.Benchmark = launch.HasArgument("--playtest-benchmark");
             if (launch.HasArgument("--playtest-credits"))
                 session.Shell.ShowCredits();
@@ -408,6 +421,8 @@ namespace Kestrel
             {
                 // Only a scene the launcher asked for is reported refused.
                 s_Session->Shell.ShowLoadError();
+                s_Session->StartDescent = false;
+                s_Session->LoadFailed = true;
                 return;
             }
             s_Session->OnShell = IsScene(scene, PlaytestShell::ShellScene);
@@ -428,6 +443,35 @@ namespace Kestrel
                 return GameAppShellRequest::Fail("[Playtest] The benchmark report could not be saved.");
             if (choice == Choice::Quit || (session.Benchmark && benchmark == Result::Completed))
                 return GameAppShellRequest::Quit();
+            if (session.SmokeDescent && session.LoadFailed)
+                return GameAppShellRequest::Fail("[Playtest] First Descent could not load.");
+            if (session.OnSandbox && std::exchange(session.StartDescent, false))
+            {
+                // Only an explicit lab start bypasses paid staffing. Continue restores
+                // the saved policy. Advance through the night with all listeners.
+                auto& commands = running.GetGameState().Commands;
+                const auto staff = commands.Submit(running, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+                const auto morning = commands.Submit(running, Clock::kAdvanceToCommand, AdvanceToCommand{ FirstDescent::kMorning, 0, 0 });
+                if (!staff.Accepted || !morning.Accepted)
+                    return GameAppShellRequest::Fail("[Playtest] First Descent lab setup refused.");
+            }
+            if (session.OnSandbox && session.SmokeDescent)
+            {
+                const auto* site = Construction::Find(running);
+                const auto* lifts = Lifts::Find(running);
+                if (session.DescentFrames >= SmokeTestTickCount && site && site->Parcel == FirstDescent::kParcel &&
+                    site->TerrainFingerprint && site->Records.IsEmpty() && lifts && lifts->Staffing == Lifts::StaffingPolicy::FixtureSatisfied &&
+                    Clock::Now(running) == FirstDescent::kMorning)
+                {
+                    OLO_CORE_INFO("[Playtest] First Descent rendered and exiting");
+                    return GameAppShellRequest::Quit();
+                }
+            }
+            if (choice == Choice::FirstDescent)
+            {
+                session.StartDescent = true;
+                return GameAppShellRequest::Open(PlaytestShell::SandboxScene, {});
+            }
             if (choice == Choice::NewSandbox || choice == Choice::Continue)
                 return GameAppShellRequest::Open(PlaytestShell::SandboxScene,
                                                  choice == Choice::Continue ? FString(std::string_view(session.Shell.SaveSlot())) : FString{});
@@ -441,6 +485,8 @@ namespace Kestrel
             auto& session = *s_Session;
             if (!session.OnShell)
             {
+                if (session.OnSandbox && session.SmokeDescent)
+                    ++session.DescentFrames;
                 session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
                 return;
             }
@@ -450,7 +496,10 @@ namespace Kestrel
             if (session.LastChoice == PlaytestShell::Choice::Feedback)
                 session.Feedback->Open();
             session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
-            if (++session.LauncherFrames == SmokeTestTickCount && session.Smoke)
+            ++session.LauncherFrames;
+            if (session.LauncherFrames == SmokeTestTickCount && session.SmokeDescent)
+                session.LastChoice = PlaytestShell::Choice::FirstDescent;
+            else if (session.LauncherFrames == SmokeTestTickCount && session.Smoke)
             {
                 OLO_CORE_INFO("[Playtest] Launcher rendered and exiting");
                 session.LastChoice = PlaytestShell::Choice::Quit;

@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "first-descent-pause", "engine_steps": 60, "stress": false, "data": { "speed": 0, "warm_to_minute": 630 } },
+    { "id": "first-descent-speed1", "engine_steps": 60, "stress": false, "data": { "speed": 1, "warm_to_minute": 630 } },
+    { "id": "first-descent-speed2", "engine_steps": 60, "stress": false, "data": { "speed": 2, "warm_to_minute": 630 } },
+    { "id": "first-descent-speed3", "engine_steps": 60, "stress": false, "data": { "speed": 3, "warm_to_minute": 630 } },
+    { "id": "first-descent-speed4", "engine_steps": 60, "stress": false, "data": { "speed": 4, "warm_to_minute": 630 } },
+    { "id": "first-descent-speed5", "engine_steps": 60, "stress": false, "data": { "speed": 5, "warm_to_minute": 630 } }
+  ]
+}

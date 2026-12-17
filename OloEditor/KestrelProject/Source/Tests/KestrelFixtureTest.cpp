@@ -2,9 +2,14 @@
 
 // OLO_TEST_LAYER: Functional
 
+#include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -17,10 +22,21 @@
 
 #include <nlohmann/json.hpp>
 
-#include <fstream>
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include <mono/jit/jit.h>
+#include <mono/metadata/class.h>
+#include <mono/metadata/object.h>
+#endif
+
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <fstream>
+#include <memory>
 #include <span>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -273,5 +289,392 @@ namespace Kestrel::Tests
         auto scene = Prepare(rung);
         RunEditorSteps(*scene, steps);
         CheckWork(*scene, 1000, steps);
+    }
+
+    TEST(KestrelFixture, FirstDescentFollowsOneSkierFromTheQueueBackToTheTow)
+    {
+        const auto fixture = LoadDocument("cp1-first-descent.json");
+        const auto config = LoadDocument("cp1-first-descent-day.json").at("configurations").at(0);
+        auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
+        const SceneSession session(*scene);
+        const auto* site = Construction::Find(*scene);
+        ASSERT_TRUE(site);
+        ASSERT_EQ(site->Records.Num(), 2);
+        ASSERT_TRUE(site->TerrainFingerprint);
+        const auto built = LiftTool::FindBuilt(*scene, site->Records[0].Id);
+        ASSERT_TRUE(built);
+        const auto& piste = site->Records[1];
+        EXPECT_EQ(piste.Trail.From, built->Top);
+        EXPECT_EQ(piste.Trail.To, built->Bottom);
+        EXPECT_EQ(piste.Trail.Name.ToView(), "Larch Meadow");
+
+        // Test the authored opening shot against the actual ground. The
+        // controller's zero yaw looks along -Z, towards the upper meadow.
+        const auto camera = scene->GetPrimaryCameraEntity();
+        ASSERT_TRUE(camera);
+        ASSERT_EQ(camera.GetUUID(), UUID(173'000'000'000'001));
+        auto lens = camera.GetComponent<CameraComponent>().Camera;
+        lens.SetViewportSize(1920, 1080);
+        const auto view = glm::inverse(camera.GetComponent<TransformComponent>().GetTransform());
+        const auto viewProjection = lens.GetProjection() * view;
+        const auto& line = site->Records[0].Shape.Points;
+        const auto base = Construction::GroundHeight(*scene, line[0]);
+        const auto summit = Construction::GroundHeight(*scene, line.Last());
+        ASSERT_TRUE(base && summit);
+        EXPECT_GT(*summit, *base);
+        const auto project = [&](glm::vec2 p, f32 y)
+        {
+            return viewProjection * glm::vec4(p.x, y, p.y, 1.0f);
+        };
+        const auto top = project(line.Last(), *summit);
+        const auto bottom = project(line[0], *base);
+        for (const auto& clip : { top, bottom })
+        {
+            ASSERT_GT(clip.w, 0.0f);
+            EXPECT_LT(std::abs(clip.x), clip.w);
+            EXPECT_LT(std::abs(clip.y), clip.w);
+            EXPECT_LT(std::abs(clip.z), clip.w);
+        }
+        const f32 topY = 0.5f - 0.5f * top.y / top.w;
+        const f32 bottomY = 0.5f - 0.5f * bottom.y / bottom.w;
+        EXPECT_LT(topY, bottomY);
+        RecordProperty("summit_screen_x", std::to_string(0.5f + 0.5f * top.x / top.w));
+        RecordProperty("base_screen_x", std::to_string(0.5f + 0.5f * bottom.x / bottom.w));
+        RecordProperty("summit_screen_y", std::to_string(topY));
+        RecordProperty("base_screen_y", std::to_string(bottomY));
+        RecordProperty("rise_m", std::to_string(*summit - *base));
+        EXPECT_TRUE(piste.EverOpened);
+        EXPECT_TRUE(site->Records[0].EverOpened);
+        const auto* lifts = Lifts::Find(*scene);
+        ASSERT_TRUE(lifts);
+        EXPECT_EQ(lifts->Staffing, Lifts::StaffingPolicy::FixtureSatisfied);
+        const auto* tow = Lifts::FindLift(*lifts, built->Segment);
+        ASSERT_TRUE(tow);
+        EXPECT_EQ(Lifts::StatusAt(*scene, *tow, Clock::Now(*scene)).Cause, Lifts::StopCause::AfterHours);
+        EXPECT_FALSE(scene->GetGameState().Commands.Submit(*scene, Construction::kUndo, Construction::ObjectCommand{ piste.Id }).Accepted);
+        EXPECT_FALSE(scene->GetGameState().Commands.Submit(*scene, Construction::kDemolish, Construction::ObjectCommand{ built->Record }).Accepted);
+
+        // Only count an ID if it went through every activity in order. Never
+        // infer a return by comparing aggregate arrivals and boardings.
+        std::unordered_map<u64, u32> stages;
+        u64 returned = 0;
+        for (u32 step = 0; step < config.at("engine_steps").get<u32>(); ++step)
+        {
+            RunEditorSteps(*scene, 1);
+            const auto* guests = Guests::Find(*scene);
+            if (!guests)
+                continue;
+            if (Clock::Now(*scene) <= 8 * 3600 + 30 * 60)
+                EXPECT_EQ(guests->ArrivedToday, 0u);
+            for (u32 i = tow->QueueHead; i < static_cast<u32>(tow->Queue.Num()); ++i)
+            {
+                const auto id = tow->Queue[static_cast<i32>(i)].Id;
+                auto& stage = stages[id];
+                if (stage == 0)
+                    stage = 1;
+                if (stage == 3 && !returned)
+                    returned = id;
+            }
+            for (u32 i = tow->LineHead; i < static_cast<u32>(tow->Line.Num()); ++i)
+            {
+                auto& stage = stages[tow->Line[static_cast<i32>(i)].Id];
+                if (stage == 1)
+                    stage = 2;
+            }
+            for (const auto& guest : guests->Present)
+            {
+                if (stages[guest.Id] == 2 && guest.Act == Guests::Activity::Skiing && guest.Rides && guest.Home == built->Bottom)
+                    stages[guest.Id] = 3;
+            }
+        }
+        RecordProperty("returning_guest", std::to_string(returned));
+        EXPECT_NE(returned, 0u);
+        EXPECT_EQ(Clock::Now(*scene), 18 * 3600u);
+        const auto* guests = Guests::Find(*scene);
+        ASSERT_TRUE(guests);
+        EXPECT_TRUE(guests->Sources.IsEmpty());
+        EXPECT_GT(guests->ArrivedToday, 0u);
+        // Departed records stay addressable for the rest of the day.
+        EXPECT_EQ(Guests::CensusOf(*guests).Present, 0u);
+        EXPECT_EQ(tow->QueueLength() + tow->OnLine(), 0u);
+        EXPECT_EQ(guests->LeftToday[static_cast<u32>(Guests::Departure::Recovered)], 0u);
+        Json metrics = Json::object(), invariants = Json::object();
+        GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, fixture, config.at("data"), metrics, invariants);
+        for (const auto& [name, result] : invariants.items())
+            EXPECT_EQ(result, Json(true)) << name << " " << metrics.dump();
+    }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    TEST(KestrelFixture, FirstDescentManagedPanelReadsTheBuiltRoute)
+    {
+        ASSERT_TRUE(StartScriptRuntimeOnce());
+        auto scene = PrepareGameFixtureScene(LoadDocument("cp1-first-descent.json"),
+                                             LoadDocument("cp1-first-descent-day.json").at("configurations").at(0), kSeed);
+        ResetWaterSystems();
+        RunEditorSteps(*scene, 1);
+        ScriptClass checks("Kestrel.UI", "HudSeamChecks");
+        auto* method = checks.GetMethod("CheckFirstDescent", 1);
+        ASSERT_NE(method, nullptr);
+        const auto check = [&](u32 fixtureStaffing)
+        {
+            void* args[] = { &fixtureStaffing };
+            ScriptEngine::OnRuntimeStart(scene.Raw());
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, method, args, &threw);
+            ScriptEngine::OnRuntimeStop();
+            EXPECT_FALSE(threw) << "CheckFirstDescent reports the failed view or command in the Mono log.";
+        };
+        check(1);
+        auto& queue = scene->GetGameState().Commands;
+        const auto receipt = queue.Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 0, 0 });
+        ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+        RunEditorSteps(*scene, 1);
+        ASSERT_EQ(queue.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied);
+        check(0);
+    }
+
+    namespace
+    {
+        // Call the real collapsed piste panel without adding a test entry point
+        // to the shipped script assembly. Refresh from the current published rows.
+        void CheckPistePanel(u64 id, std::string_view expectedConnection)
+        {
+            SCOPED_TRACE(id);
+            ScriptClass resort("Kestrel.UI", "NativeResort");
+            ScriptClass hud("Kestrel.UI", "KestrelHud");
+            ASSERT_NE(resort.GetMonoClass(), nullptr);
+            ASSERT_NE(hud.GetMonoClass(), nullptr);
+            auto* ctor = resort.GetMethod(".ctor", 3);
+            auto* refresh = resort.GetMethod("Refresh", 0);
+            auto* find = resort.GetMethod("FindBuilding", 1);
+            auto* route = hud.GetMethod("RoutePanel", 4);
+            ASSERT_NE(ctor, nullptr);
+            ASSERT_NE(refresh, nullptr);
+            ASSERT_NE(find, nullptr);
+            ASSERT_TRUE(ScriptClass::IsMethodStatic(route));
+
+            auto* view = mono_object_new(mono_domain_get(), resort.GetMonoClass());
+            ASSERT_NE(view, nullptr);
+            const std::unique_ptr<void, decltype(&mono_gchandle_free_v2)> pin(mono_gchandle_new_v2(view, true), mono_gchandle_free_v2);
+            ASSERT_TRUE(pin);
+            void* defaults[] = { nullptr, nullptr, nullptr };
+            bool threw = false;
+            (void)resort.InvokeMethod(view, ctor, defaults, &threw);
+            ASSERT_FALSE(threw);
+            (void)resort.InvokeMethod(view, refresh, nullptr, &threw);
+            ASSERT_FALSE(threw);
+            void* lookup[] = { &id };
+            auto* row = resort.InvokeMethod(view, find, lookup, &threw);
+            ASSERT_FALSE(threw);
+            ASSERT_NE(row, nullptr);
+            bool isLift = false, expanded = false;
+            void* args[] = { view, row, &isLift, &expanded };
+            auto* panel = hud.InvokeMethod(nullptr, route, args, &threw);
+            ASSERT_FALSE(threw);
+            ASSERT_NE(panel, nullptr);
+            auto* field = mono_class_get_field_from_name(mono_object_get_class(panel), "Summary");
+            ASSERT_NE(field, nullptr);
+            MonoString* summary = nullptr;
+            mono_field_get_value(panel, field, &summary);
+            ASSERT_NE(summary, nullptr);
+            const std::unique_ptr<char, decltype(&mono_free)> text(mono_string_to_utf8(summary), mono_free);
+            ASSERT_TRUE(text);
+            const std::string_view lines(text.get());
+            const auto first = lines.find('\n');
+            ASSERT_NE(first, std::string_view::npos) << lines;
+            const auto connection = lines.substr(first + 1);
+            EXPECT_EQ(connection.substr(0, connection.find('\n')), expectedConnection);
+        }
+    } // namespace
+
+    TEST(KestrelFixture, FirstDescentPanelFollowsTheSelectedBranchAndItsClosures)
+    {
+        ASSERT_TRUE(StartScriptRuntimeOnce());
+        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-start.json"),
+                                             LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
+        const SceneSession session(*scene);
+        UseOneTickPerStep(*scene);
+        const auto* site = Construction::Find(*scene);
+        ASSERT_TRUE(site);
+        ScriptClass checks("Kestrel.UI", "HudSeamChecks");
+        auto* method = checks.GetMethod("CheckReturnLink", 2);
+        ASSERT_NE(method, nullptr);
+        const auto check = [&](u64 id, u32 expected)
+        {
+            void* args[] = { &id, &expected };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, method, args, &threw);
+            EXPECT_FALSE(threw) << "record " << id << ", expected link " << expected;
+        };
+        auto& queue = scene->GetGameState().Commands;
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = queue.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            RunEditorSteps(*scene, 1);
+            const auto result = queue.GetOutcome(receipt.Id);
+            ASSERT_EQ(result.Status, GameCommandStatus::Applied) << result.Reason;
+        };
+        const auto build = [&](PisteNetwork::TrailCommand trail, std::string_view name)
+        {
+            ASSERT_LT(name.size(), trail.Name.size());
+            trail.Name.fill(0);
+            std::ranges::copy(name, trail.Name.begin());
+            const auto quote = Construction::GetTrailPreview(*scene, trail);
+            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            trail.QuotedCost = quote.Cost;
+            trail.TerrainSource = quote.Required.TerrainSource;
+            trail.ForestSource = quote.Required.ForestSource;
+            apply(PisteNetwork::kBuildTrail, trail);
+        };
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const auto tow = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
+        ASSERT_TRUE(tow);
+        auto run = FirstDescent::Run(*scene, *tow);
+        auto upper = run;
+        upper.To = 0;
+        upper.Count = 3;
+        upper.Points[2].Z = -194'300;
+        ASSERT_NO_FATAL_FAILURE(build(upper, "High Meadow"));
+        const u64 high = site->Records.Last().Id;
+        check(tow->Record, 1); // No way back yet.
+        check(high, 1);
+        auto lower = run;
+        glm::vec3 join{ upper.Points[2].X / 100.0f, 0.0f, upper.Points[2].Z / 100.0f };
+        lower.From = PisteNetwork::SnapTrailPoint(*scene, join);
+        ASSERT_NE(lower.From, 0u);
+        lower.Count = 3;
+        lower.Points[0] = upper.Points[2];
+        lower.Points[1] = run.Points[2];
+        lower.Points[2] = run.Points[3];
+        ASSERT_NO_FATAL_FAILURE(build(lower, "Low Meadow"));
+        const u64 low = site->Records.Last().Id;
+        for (const auto id : { tow->Record, high, low })
+        {
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ id }));
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ id }));
+        }
+        for (const auto id : { tow->Record, high, low })
+            check(id, 0);
+
+        // A separate run down the other side of the lift must earn its own green.
+        run.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        run.Points[1].X = 30'300;
+        run.Points[2].X = 30'300;
+        ASSERT_NO_FATAL_FAILURE(build(run, "West Meadow"));
+        const u64 west = site->Records.Last().Id;
+        check(west, 3);
+        check(tow->Record, 0);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ west }));
+        check(west, 3);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ west }));
+        check(west, 0);
+        // Outside operating hours the panel explains the lift stop first.
+        RunEditorSteps(*scene, 540);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ low, Construction::Weather }));
+        check(high, 3);
+        check(low, 3);
+        CheckPistePanel(high, "Return piste closed");
+        check(tow->Record, 0);
+        check(west, 0);
+        CheckPistePanel(west, "Connected   Morning arrivals");
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ west, Construction::Weather }));
+        check(tow->Record, 3);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ low, 0 }));
+        CheckPistePanel(high, "Connected   Morning arrivals");
+        check(tow->Record, 0);
+        check(west, 3);
+
+        // Let guests leave before replacing the split course on the same ground.
+        RunEditorSteps(*scene, 540);
+        for (const auto id : { low, high })
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ id }));
+        check(tow->Record, 3);
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *tow)));
+        const u64 direct = site->Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ direct }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ direct }));
+        check(direct, 0);
+        check(west, 3);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ west, 0 }));
+        check(west, 0);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ west }));
+        check(west, 3);
+        check(tow->Record, 0);
+    }
+#endif
+
+    TEST(KestrelFixture, FirstDescentSandboxAutomaticallyStaffsTheOpenTow)
+    {
+        const auto fixture = LoadDocument("cp0-start.json");
+        auto scene = PrepareGameFixtureScene(fixture, LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
+        const SceneSession session(*scene);
+        UseOneTickPerStep(*scene);
+        const auto* site = Construction::Find(*scene);
+        ASSERT_TRUE(site);
+        ASSERT_TRUE(site->Records.IsEmpty());
+        auto& queue = scene->GetGameState().Commands;
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = queue.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            RunEditorSteps(*scene, 1);
+            const auto result = queue.GetOutcome(receipt.Id);
+            ASSERT_EQ(result.Status, GameCommandStatus::Applied) << result.Reason;
+        };
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const auto built = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
+        ASSERT_TRUE(built);
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
+        const u64 trail = site->Records.Last().Id;
+        EXPECT_FALSE(queue.Submit(*scene, Construction::kUndo, Construction::ObjectCommand{ built->Record }).Accepted);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ trail }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{ trail }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{ built->Record }));
+        const auto* book = Ledger::FindBook(*Ledger::Find(*scene), Construction::kBook);
+        ASSERT_TRUE(book);
+        EXPECT_EQ(Ledger::Balance(*book, Ledger::Account::Cash), Ledger::ToMinorUnits(site->OpeningCapital - site->TestCost));
+        for (const auto id : { built->Record, trail })
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kRedo, Construction::ObjectCommand{ id }));
+        for (const auto id : { built->Record, trail })
+        {
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ id }));
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ id }));
+        }
+        RunEditorSteps(*scene, 540);
+        const auto* lifts = Lifts::Find(*scene);
+        ASSERT_TRUE(lifts);
+        const auto* lift = Lifts::FindLift(*lifts, built->Segment);
+        ASSERT_TRUE(lift);
+        EXPECT_EQ(lifts->Staffing, Lifts::StaffingPolicy::Required);
+        EXPECT_EQ(lifts->OperatorLimit, Lifts::kMaxLifts);
+        EXPECT_EQ(lifts->Roster.Hired, 1u);
+        EXPECT_EQ(Lifts::StatusAt(*scene, *lift, Clock::Now(*scene)).State, Lifts::LiftState::Running);
+        EXPECT_GT(lift->BoardedToday, 0u);
+        ASSERT_TRUE(Guests::Find(*scene));
+        EXPECT_GT(Guests::Find(*scene)->ArrivedToday, 0u);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ built->Record, Construction::Weather }));
+        EXPECT_EQ(Lifts::StatusAt(*scene, *lift, Clock::Now(*scene)).Cause, Lifts::StopCause::TemporaryClosure);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ built->Record, 0 }));
+        EXPECT_EQ(Lifts::StatusAt(*scene, *lift, Clock::Now(*scene)).State, Lifts::LiftState::Running);
+
+        // A paid structural change cannot leave the old lift's joins behind.
+        auto replacement = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"),
+                                                 site->Records[0].Paid, std::array{ glm::vec2{ 342, -1816 }, glm::vec2{ 342, -2020 } }, 2.0f);
+        replacement.Object = built->Record;
+        EXPECT_FALSE(queue.Submit(*scene, Construction::kModify, replacement).Accepted);
+        // Let the last guests leave before measuring demolition in isolation.
+        RunEditorSteps(*scene, 540);
+        ASSERT_GE(Clock::Now(*scene), 18 * 3600u);
+        EXPECT_EQ(Guests::CensusOf(*Guests::Find(*scene)).Present, 0u);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ trail }));
+        EXPECT_FALSE(queue.Submit(*scene, Construction::kUndo, Construction::ObjectCommand{ trail }).Accepted);
+        const auto cash = [&]()
+        { return Ledger::Balance(*Ledger::FindBook(*Ledger::Find(*scene), Construction::kBook), Ledger::Account::Cash); };
+        const i64 before = cash();
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ trail }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ built->Record }));
+        EXPECT_EQ(cash(), before - 2 * Ledger::ToMinorUnits(site->DemolitionCost));
+        EXPECT_TRUE(site->Records.IsEmpty());
     }
 } // namespace Kestrel::Tests

@@ -12,6 +12,15 @@ Suggested sequence, not approved issue order or dates: first descent → functio
 
 Checkpoint plan reconciled with the backlog on 2026-11-28 (EXP-17 v0.3, owner decisions [AUD-21](../gameplay/guests-and-networks.md#aud-21) to [AUD-28](../gameplay/geography.md#aud-28)): CP0 foundation, CP1 First Descent ([#1865](https://github.com/drsnuggles8/OloEngineBase/issues/1865)), CP2 First Business ([#1866](https://github.com/drsnuggles8/OloEngineBase/issues/1866)), CP3 congestion as the First Fun Prototype ([#1867](https://github.com/drsnuggles8/OloEngineBase/issues/1867)) and the first external Steam playtest ([#1868](https://github.com/drsnuggles8/OloEngineBase/issues/1868), [AUD-26](steam-and-feedback.md#aud-26)), CP4 difficult winter, CP5 whole year on the real mountain, CP6 the vertical slice. Checkpoints set no dates; each carries representative-scale evidence from the start ([AUD-21](../gameplay/guests-and-networks.md#aud-21)).
 
+## CP1 technical evidence
+
+The [First Descent lab](headless-fixture.md#first-descent-lab) checks player commands,
+native demand, guest circulation and replay on Slice Valley. The separate regional
+network exercises 20,000 concurrent individual guests. Keep both sets of technical
+results separate from human validation and from the busiest-view frame budget.
+The owner alone answers “Is watching guests use what I built satisfying, and is the
+pace right?” on the integrated Windows build. EXP-01 remains open.
+
 ## Decision records
 
 <a id="aud-18"></a>

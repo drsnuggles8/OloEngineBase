@@ -323,9 +323,14 @@ namespace Kestrel.UI
         {
             if (m_SelectedLift >= 0)
                 return m_View.FindLift(m_SelectedLift);
-            if (m_SelectedBuilding != 0 && SelectedBuildingId != 0 && m_View.Lifts != null)
-                foreach (ILiftView row in m_View.Lifts)
-                    if (row is IOperatorCoverage coverage && coverage.ConstructionObject == m_SelectedBuilding)
+            return LineFor(m_View, SelectedBuildingId);
+        }
+
+        internal static ILiftView LineFor(IResortStateView view, ulong building)
+        {
+            if (building != 0 && view.Lifts != null)
+                foreach (ILiftView row in view.Lifts)
+                    if (row is IOperatorCoverage coverage && coverage.ConstructionObject == building)
                         return row;
             return null;
         }
@@ -597,19 +602,32 @@ namespace Kestrel.UI
             }
         }
 
+        // The same tow has a construction record and an operating line. Keep the
+        // record selected for commands while the expanded panel shows the line.
+        internal static InfoPanelContent RoutePanel(IResortStateView view, IBuildingView row, bool isLift, bool expanded)
+        {
+            ILiftView line = expanded && isLift ? LineFor(view, row.Id) : null;
+            uint link = InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out uint cause, out uint committed, out long testCost);
+            return InfoPanel.ForRoute(row, isLift, link, remaining, (LiftCause)cause, committed != 0, testCost, line);
+        }
+
         private void PresentInfoPanel()
         {
-            ILiftView lift = SelectedLift();
-            IBuildingView building = lift == null && m_SelectedBuilding != 0 ? m_View.FindBuilding(m_SelectedBuilding) : null;
+            ILiftView lift = m_SelectedLift >= 0 ? m_View.FindLift(m_SelectedLift) : null;
+            IBuildingView building = m_SelectedBuilding != 0 ? m_View.FindBuilding(m_SelectedBuilding) : null;
             if (lift == null && building == null && (m_SelectedLift >= 0 || m_SelectedBuilding != 0))
                 Select(-1, 0); // the selected thing is gone (an undone building): do not reopen on redo
             m_Visibility.SetShown(m_LiftPanel, lift != null || building != null);
             if (lift == null && building == null)
                 return;
 
-            InfoPanelContent content = lift != null ? InfoPanel.ForLift(lift)
-                : m_BuildMode?.Construction.IsNamedTrail(building.Id) == true ? InfoPanel.ForTrail(building)
-                : InfoPanel.ForBuilding(building);
+            InfoPanelContent content;
+            if (building != null && m_BuildMode?.Construction.IsRouteAsset(building.Id) == true)
+                content = RoutePanel(m_View, building, m_BuildMode.Construction.IsLift(building.Id), m_ShowDetail);
+            else if ((lift ?? SelectedLift()) is ILiftView selected)
+                content = InfoPanel.ForLift(selected);
+            else
+                content = InfoPanel.ForBuilding(building);
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);

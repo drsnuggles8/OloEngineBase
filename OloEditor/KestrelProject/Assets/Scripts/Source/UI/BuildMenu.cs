@@ -148,7 +148,7 @@ namespace Kestrel.UI
 
         /// <summary>Each built object with its lifecycle as a glyph and words (red, yellow and green
         /// never by colour alone), and the build mode's last refusal when it concerned that object.
-        /// Buildings are the only construction kind today; lifts and runs join when their tools do.</summary>
+        /// The row ID is the construction record, including for lift lines and named pistes.</summary>
         internal static BuildMenuRow[] Built(IEnumerable<BuildingRecord> records, IResortStateView view,
                                              IReadOnlyDictionary<ulong, string> refusals = null)
         {
