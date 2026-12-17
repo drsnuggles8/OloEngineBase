@@ -96,6 +96,7 @@ foreach ($subdir in @('Local', 'Roaming', 'Temp')) {
 }
 
 $start = New-Object Diagnostics.ProcessStartInfo
+$mapBenchmarkShare = $false
 $start.FileName = Join-Path $isolated 'KESTREL.exe'
 $start.WorkingDirectory = $isolated
 $start.UseShellExecute = $false
@@ -123,11 +124,8 @@ if ($Backend -eq 'Headless') {
     if ($Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")) {
         # With /cmd.exe in the shell path, cmd interprets /c and creates a directory named .exe.
         $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
-        # cmd cannot start in a UNC directory. RunBenchmark.cmd pairs pushd with popd for the share.
-        # /s strips the outer quotes. Expand the path once, keeping shell characters quoted.
-        $start.WorkingDirectory = $env:SystemRoot
-        $start.EnvironmentVariables['KESTREL_INSTALL'] = $isolated
-        $start.Arguments = '/d /e:on /v:off /s /c ""%KESTREL_INSTALL%\RunBenchmark.cmd""'
+        $mapBenchmarkShare = $isolated.StartsWith('\\')
+        $start.Arguments = '/d /e:on /v:off /c .\RunBenchmark.cmd'
         $start.EnvironmentVariables['PATH'] += ";$env:SystemRoot\System32\WindowsPowerShell\v1.0"
     } else {
         $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
@@ -139,8 +137,25 @@ if ($Backend -eq 'Headless') {
     $marker = '[Playtest] Launcher rendered and exiting'
 }
 
-$process = [Diagnostics.Process]::Start($start)
+$process = $null
+$mappedDrive = $null
 try {
+    if ($mapBenchmarkShare) {
+        # cmd cannot start in a UNC directory. Own the temporary drive here so a timeout
+        # that kills cmd before its popd cannot strand the mapping.
+        $network = New-Object -ComObject WScript.Network
+        $used = [Environment]::GetLogicalDrives()
+        foreach ($letter in ([int][char]'Z')..([int][char]'D')) {
+            $drive = "$([char]$letter):"
+            if ("$drive\" -in $used) { continue }
+            $network.MapNetworkDrive($drive, $isolated, $false)
+            $mappedDrive = $drive
+            $start.WorkingDirectory = "$drive\"
+            break
+        }
+        if (!$mappedDrive) { throw "No free drive letter for $isolated." }
+    }
+    $process = [Diagnostics.Process]::Start($start)
     # The cold shader cache builds before the bounded tour.
     $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
     if (-not $process.WaitForExit($timeoutMs)) {
@@ -156,7 +171,8 @@ try {
         throw "The packaged runtime exited with $($process.ExitCode)."
     }
 } finally {
-    $process.Dispose()
+    if ($process) { $process.Dispose() }
+    if ($mappedDrive) { $network.RemoveNetworkDrive($mappedDrive, $false, $false) }
     $log = Join-Path $isolated 'OloEngine.log'
     if (Test-Path -LiteralPath $log -PathType Leaf) {
         Copy-Item -LiteralPath $log -Destination (Join-Path $evidence 'launch.log')
