@@ -540,12 +540,10 @@ namespace OloEngine
             drawCalls.push_back(drawCall);
         }
 
-        // Sort draw calls by shader and textures
-        std::ranges::sort(drawCalls, [](const DrawCall& a, const DrawCall& b)
-                          {
-			if (a.Shader != b.Shader)
-				return a.Shader < b.Shader;
-			return a.Textures < b.Textures; });
+        // Preserve deterministic painter's order (quads -> polygons -> circles -> lines -> text).
+        // Each primitive kind has its own distinct shader, so sorting by Ref<Shader> pointer
+        // address performed no batching while non-deterministically drawing text behind quads
+        // whenever TextShader allocated at a lower address than QuadShader.
 
         // Execute draw calls
         for (const auto& drawCall : drawCalls)
