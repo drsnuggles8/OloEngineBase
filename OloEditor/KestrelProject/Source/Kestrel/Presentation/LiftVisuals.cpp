@@ -560,7 +560,8 @@ namespace Kestrel::LiftVisuals
                 const f64 delivery = static_cast<f64>(front.Since);
                 if (const auto* known = recorded(front))
                 {
-                    PlaceRider(world, line, front, line.RiderTime - known->Pass, known->Seat, delivery, wind, ground, true);
+                    const bool delayed = known->Pass < delivery - static_cast<f64>(ride);
+                    PlaceRider(world, line, front, line.RiderTime - known->Pass, known->Seat, delivery, wind, ground, delayed);
                     ++begin;
                     continue;
                 }
@@ -627,9 +628,10 @@ namespace Kestrel::LiftVisuals
                     if (credit < 100)
                         continue;
                     credit -= 100;
+                    // A tie obscures the seat group but adds no waiting time.
                     if (nominal <= last)
                         line.Delayed.insert_or_assign(front.Id, Line::Boarding{ pass, delivery, boarded });
-                    PlaceRider(world, line, front, line.RiderTime - pass, boarded, static_cast<f64>(delivery), wind, ground, nominal <= last);
+                    PlaceRider(world, line, front, line.RiderTime - pass, boarded, static_cast<f64>(delivery), wind, ground, nominal < last);
                     ++boarded;
                     --line.Queue;
                 }
