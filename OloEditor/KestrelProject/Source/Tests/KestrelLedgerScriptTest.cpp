@@ -58,6 +58,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(script->GetFieldValue<i32>("SeenRows"), static_cast<i32>(2 * kAccountCount));
         EXPECT_TRUE(script->GetFieldValue<bool>("SeenBook"));
         EXPECT_EQ(script->GetFieldValue<i64>("SeenCash"), cash);
+        EXPECT_EQ(script->GetFieldValue<i64>("SeenWages"), 3'000'000'000'000);
         EXPECT_EQ(script->GetFieldValue<i64>("SeenLoans"), 0);
 
         // A loan beyond 32 bits, read back after the next publish.

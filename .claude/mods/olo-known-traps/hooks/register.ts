@@ -2,7 +2,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { formatTraps, matchTraps, type Trap } from './traps'
 
-const REPEAT_WINDOW_MS = 20 * 60 * 1000
+export const REPEAT_WINDOW_MS = 20 * 60 * 1000
 
 // Each trap is pointed out once per window: once is the help, every time is noise.
 const lastShown = new Map<string, number>()

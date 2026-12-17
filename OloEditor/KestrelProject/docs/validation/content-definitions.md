@@ -28,7 +28,7 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 
 The five buildings are the values the build mode carried as C# literals before #1843, unchanged, except that the ski school now needs the Ski school technology (#1752); the First-aid hut (#1752) needs Mountain first aid. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
 
-Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the machine from the `LiftType` fields and the HUD reads its `Kestrel.Lifts` view. The HUD seam fixture carries sample lift values for presenter tests. Staffing per lift type becomes a field, with a schema version bump, when staff (#1750) need it.
+Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the machine from the `LiftType` fields and the HUD reads its `Kestrel.Lifts` view. The HUD seam fixture carries sample lift values for presenter tests. All lift types require one operator under the resort policy (#1750).
 
 ### LiftType
 
@@ -46,7 +46,7 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)).
 | `BeginnerLoading`, `IntermediateLoading`, `ExpertLoading` | integer 1–100 | percent of offered seats a rider of that skill takes ([G-07](../gameplay/guests-and-networks.md#g-07)) |
 | `UnloadSeconds` | integer 0–120 | seconds a rider needs to get clear of the top station; added to the ride |
 | `PowerKilowatts` | number 0.1–5000 | the drive's electrical power, shown with the lift; the energy cost is its own figure |
-| `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer ≥ 0 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense |
+| `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer 0–5,000,000,000 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense. Signed 64-bit minor units must hold a loaded balance plus 31 days of unpaid costs for 4,096 lifts. |
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre of line: the price of a lift-kind construction record ([construction transactions](../gameplay/construction-transactions.md#records)) |
 | `MaxGradientPercent` | number 1–300 | a surface lift's steepest ground over 10 m; an aerial lift's steepest line and span |
 | `MinSpanMetres`, `MaxSpanMetres` | number 1–1000, 1–5000 | horizontal metres between two supports (stations and towers); the minimum at most the maximum |
@@ -105,7 +105,7 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 
 ### PassProduct, LoanProduct and EconomyModel
 
-File: `Economy.olocontent`. Schema version 1 (#1751, [economy](../gameplay/economy.md#native-module-contract-1751)). Money amounts (`DefaultPrice`, `ReferencePrice`, `MinDraw`, `MaxPrincipal`, `MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`) are authored in whole currency units and scaled ×100 into minor units on build ([D-8](../gameplay/economy.md#d-8)). Every value in `Economy.olocontent` is an unselected placeholder proposal under EXP-05, EXP-07 and EXP-10.
+File: `Economy.olocontent`. EconomyModel version 2 adds `OperatorHourlyWage` (#1750), a whole amount from 1 to 10,000 per hour. PassProduct and LoanProduct use schema version 1 (#1751, [economy](../gameplay/economy.md#native-module-contract-1751)). Money amounts (`OperatorHourlyWage`, `DefaultPrice`, `ReferencePrice`, `MinDraw`, `MaxPrincipal`, `MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`) are authored in whole currency units and scaled ×100 into minor units on build ([D-8](../gameplay/economy.md#d-8)). Every value in `Economy.olocontent` is an unselected placeholder proposal under EXP-05, EXP-07 and EXP-10.
 
 `PassProduct` (`kestrel.pass.*`):
 

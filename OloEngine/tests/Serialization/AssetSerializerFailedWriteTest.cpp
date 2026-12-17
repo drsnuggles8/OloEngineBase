@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
+#include "ProjectIsolation.h"
 #include "TestTempDir.h"
+#include <optional>
 
 // OLO_TEST_LAYER: unit
 
@@ -64,6 +66,7 @@ namespace
             {
                 std::ofstream blocker(m_TempDir / "Assets" / "Blocked");
             }
+            m_ProjectGuard.emplace();
             ASSERT_TRUE(Project::Load(m_TempDir / "Test.oloproj"));
 
             m_AssetManager = Ref<EditorAssetManager>::Create();
@@ -74,6 +77,7 @@ namespace
         void TearDown() override
         {
             m_AssetManager.Reset();
+            m_ProjectGuard.reset();
         }
 
         [[nodiscard]] static AssetMetadata MetadataFor(AssetType type, const fs::path& projectRelativePath)
@@ -86,6 +90,7 @@ namespace
         }
 
         fs::path m_TempDir;
+        std::optional<OloEngine::Tests::ProjectIsolation::ScopedProjectRestore> m_ProjectGuard;
         Ref<EditorAssetManager> m_AssetManager;
     };
 } // namespace

@@ -289,3 +289,7 @@ OloEditor/KestrelProject/Saves/
 !/docs/testing/evidence/**/*.md
 !/docs/testing/evidence/**/.gitignore
 !/docs/testing/evidence/**/.gitattributes
+
+# Staged task loop handoff files (task-loop.md): per worktree, never committed
+/STATE.md
+/FINDINGS.md

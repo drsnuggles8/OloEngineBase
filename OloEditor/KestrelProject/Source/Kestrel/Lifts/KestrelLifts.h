@@ -20,8 +20,7 @@
 // A lift runs only when every gate is open, and the view names the first one
 // that is shut: its network segment exists, its construction object exists and
 // is green with no temporary closure (yellow: a test run with no public riders,
-// #1850), its operators are there (#1750; until then the explicit test-only
-// fixture policy), the ski season and the operating day. After the operating
+// #1850), an operator covers it (except in explicit test fixtures), the ski season and the operating day. After the operating
 // day the queue closes to newcomers and the lift serves the riders already in
 // it, then stops. A lift stopped by any other gate turns its queue away and
 // unloads its line at once (wind holds and breakdowns with riders on the line
@@ -62,12 +61,19 @@ namespace Kestrel::Lifts
     inline constexpr std::string_view kRegisterCommand = "Kestrel.RegisterLift";
     inline constexpr std::string_view kRemoveCommand = "Kestrel.RemoveLift";
     inline constexpr std::string_view kSetLoadingDisruptionCommand = "Kestrel.SetLiftLoadingDisruption";
+    inline constexpr std::string_view kSetOperatorLimitCommand = "Kestrel.SetOperatorLimit";
+
+    struct SetOperatorLimitCommand
+    {
+        u32 Limit = kMaxLifts;
+    };
+    static_assert(sizeof(SetOperatorLimitCommand) == 4);
+
     // Test-only: the staffing fixture policy and the test rider source.
     inline constexpr std::string_view kSatisfyStaffingCommand = "Kestrel.Test.SatisfyLiftStaffing";
     inline constexpr std::string_view kSetDemandCommand = "Kestrel.Test.SetLiftDemand";
 
-    // The most lifts a world operates, and the longest lift.
-    inline constexpr u32 kMaxLifts = 4'096;
+    // The longest lift.
     inline constexpr u32 kMaxLengthMetres = 20'000;
 
     // The longest queue a lift keeps: a rider who would join a full queue is
@@ -89,9 +95,10 @@ namespace Kestrel::Lifts
     //   rider's own missed seats and the loading credit are not counted), OnLine u32, LengthMetres u32, RiseMetres u32, RideSeconds u32,
     //   BoardedToday u64, TurnedAwayToday u64, SeatsOfferedToday u64, SeatsMissedToday u64,
     //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units),
-    //   PowerWatts u32 (the drive's electrical power).
+    //   PowerWatts u32 (the drive's electrical power), Staff u32 (0 or 1).
     inline constexpr std::string_view kView = "Kestrel.Lifts";
     // One row: Staffing u32 (StaffingPolicy), LoadingDisruption u32 (1 or 0),
+    // OperatorLimit, Hired and OnDuty u32, HourlyWage and UnpostedWages i64,
     // UnpostedCost i64 (minor units the ledger refused, retried every tick).
     inline constexpr std::string_view kPolicyView = "Kestrel.LiftPolicy";
 
@@ -192,6 +199,9 @@ namespace Kestrel::Lifts
 
     [[nodiscard]] const KestrelLiftsComponent* Find(const OloEngine::Scene& scene);
     KestrelLiftsComponent& Ensure(OloEngine::Scene& scene);
+
+    // The outgoing month cannot close with lift expenses still due.
+    [[nodiscard]] bool SettleExpenses(OloEngine::Scene& scene, i32 year, u32 month);
     [[nodiscard]] const Lift* FindLift(const KestrelLiftsComponent& lifts, u64 id);
     // Whether a registered lift follows this construction record (#1990): such
     // a record is not replaced under it, and no second lift registers on it.

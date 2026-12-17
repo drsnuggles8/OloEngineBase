@@ -447,7 +447,7 @@ namespace Kestrel
                 return GameAppShellRequest::Fail("[Playtest] First Descent could not load.");
             if (session.OnSandbox && std::exchange(session.StartDescent, false))
             {
-                // Only an explicit lab start supplies operators. Continue restores
+                // Only an explicit lab start bypasses paid staffing. Continue restores
                 // the saved policy. Advance through the night with all listeners.
                 auto& commands = running.GetGameState().Commands;
                 const auto staff = commands.Submit(running, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });

@@ -14,6 +14,10 @@ import {
   prProblems,
   prStatement,
   redirectTarget,
+  redirectTargetSpan,
+  redirectTargetSpans,
+  sameLogPath,
+  shellOutputFiles,
   summaryMarkdown,
   testOutcome,
   unwaived,
@@ -98,10 +102,24 @@ test('the PR statement is found through prefixes and shell wrappers', () => {
   expect(wrapped === undefined ? '' : markersOf(wrapped)).toContain('OLO_LEDGER_INCOMPLETE')
   const quoted = prStatement('pwsh -Command "gh pr create --body OLO_USER_APPROVED"')
   expect(quoted === undefined ? 'missing' : markersOf(quoted)).not.toContain('OLO_USER_APPROVED')
-  // Invocations look through the same wrappers.
+  // Invocations look through the same wrappers (including combined -o flags and flags after -c).
   expect(parseInvocations("bash -c 'build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe --gtest_filter=A.*'")).toEqual([
     { kind: 'test', config: 'Debug', scope: 'A.*' },
   ])
+  expect(parseInvocations("bash -xo errexit -c 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -c -e 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -c -- 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -co errexit 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -oc errexit 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -xoc errexit 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations("bash -ooc errexit nounset 'ctest -C Debug -R A'")).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  // Missing -o option-name operand: the quoted string is consumed as -o's argument, leaving no command_string.
+  expect(parseInvocations("bash -xoc 'ctest -C Debug -R A'")).toEqual([])
+  expect(parseInvocations('pwsh -NoProfile -Com "ctest -C Debug -R A"')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations('env -iC sub ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations('env -uSOURCE_DATE_EPOCH ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations('env -iuSHLVL ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
+  expect(parseInvocations('env -CSubDir ctest -C Debug -R A')).toEqual([{ kind: 'test', config: 'Debug', scope: 'ctest -R A' }])
 })
 
 test('words after a script operand are the script arguments, not a command', () => {
@@ -112,13 +130,60 @@ test('words after a script operand are the script arguments, not a command', () 
   expect(parseInvocations(LOCKED_BUILD).map(i => i.kind)).toEqual(['build'])
 })
 
+test('a downstream preview does not replace the complete tee log', () => {
+  expect(redirectTarget('echo x | tee notes.txt; ctest > run.log')).toBe('run.log')
+  expect(redirectTarget('cmake --build build | tee build.log && ctest | tee test.log')).toBe('test.log')
+  expect(redirectTarget('ctest | tee test.log | head > preview.log; echo done | tee notes.log')).toBe('test.log')
+  for (const cmd of ['ctest | tee full.log | head -n 5 > preview.log', 'ctest | Tee-Object full.log | Select-Object -First 5 | Out-File preview.log']) {
+    expect(redirectTarget(cmd)).toBe('full.log')
+    expect(redirectTargetSpans(cmd).map(s => s.target)).toEqual(['full.log', 'preview.log'])
+  }
+})
+
 test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {
   expect(redirectTarget(LOCKED_BUILD)).toBe('C:/t/build.log')
   expect(redirectTarget('x 2>&1 | tee -a C:/t/run.log')).toBe('C:/t/run.log')
   expect(redirectTarget('x | Tee-Object -FilePath out.txt')).toBe('out.txt')
   expect(redirectTarget('x > /dev/null 2>&1')).toBeNull()
+  // A single-quoted path is the path, not the quotes (a PowerShell or argv-quoted log).
+  expect(redirectTarget("x > 'C:/t/run.log' 2>&1")).toBe('C:/t/run.log')
+  expect(redirectTarget("bash -lc 'x > C:/t/run.log'")).toBe('C:/t/run.log')
+  expect(redirectTarget("x | Tee-Object -FilePath 'out.txt'")).toBe('out.txt')
+  // A quoted path may hold spaces.
+  expect(redirectTarget("x > 'test results.log' 2>&1")).toBe('test results.log')
+  expect(redirectTarget('x 2>&1 | tee "C:/t/my run.log"')).toBe('C:/t/my run.log')
   expect(redirectTarget('x')).toBeNull()
+  // Span points to the redirect target itself, ignoring a duplicate filename in a trailing comment.
+  const commented = 'ctest -C Debug > "run results.log" # keep run results.log'
+  const span = redirectTargetSpan(commented)
+  expect(span).not.toBeNull()
+  expect(commented.slice(span!.start, span!.end)).toBe('run results.log')
+  expect(span!.end).toBeLessThan(commented.indexOf('#'))
+  // Leading comment line does not hide a redirect on a following line, and offsets stay exact.
+  const multiline = '# run B > fake.log\nctest -C Debug -R B > run.log # keep run.log'
+  const multiSpan = redirectTargetSpan(multiline)
+  expect(multiSpan).not.toBeNull()
+  expect(multiSpan!.target).toBe('run.log')
+  expect(multiline.slice(multiSpan!.start, multiSpan!.end)).toBe('run.log')
+  expect(multiSpan!.end).toBeLessThan(multiline.lastIndexOf('#'))
+  // Bash combined-stream redirects (&> and &>>).
+  expect(parseInvocations('cmake --build build --target Tests&>build.log')[0]?.scope).toBe('build Tests')
+  expect(parseInvocations('ctest -R A>run.log')[0]?.scope).toBe('ctest -R A')
+  expect(parseInvocations('cmake --build build --target Tests>build.log')[0]?.scope).toBe('build Tests')
+  expect(redirectTarget('ctest -j4>run.log')).toBe('run.log')
+  expect(redirectTarget('ctest | Tee-Object -Variable out')).toBeNull()
+  expect(redirectTarget('ctest | Out-File -LiteralPath:"test log"')).toBe('test log')
+  expect(redirectTarget('ctest -C Debug &> run.log')).toBe('run.log')
+  expect(redirectTarget('ctest -C Debug &>> run.log')).toBe('run.log')
+  expect(redirectTarget('ctest -C Debug &> /dev/null')).toBeNull()
+  expect(redirectTarget('ctest -C Debug &&> run.log')).toBeNull()
+  expect(sameLogPath('/tmp/run.log', '/tmp/RUN.log', false)).toBe(false)
+  expect(sameLogPath('C:/tmp/run.log', 'C:/tmp/RUN.log', true)).toBe(true)
   expect(backgroundOutputPath('Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output')).toBe('C:\\T\\tasks\\b1.output')
+  const task = (path: string) => '<task-notification><summary>Background command completed</summary>' +
+    '<output-file>' + path + '</output-file></task-notification>'
+  expect(shellOutputFiles(task('first.output') + task('second.output') + task('first.output')))
+    .toEqual(['first.output', 'second.output'])
 })
 
 test('build outcomes: failed, built, still going', () => {
@@ -183,6 +248,38 @@ test('PR problems: no runs, failing runs, unbacked claims, missing visual eviden
   expect(prProblems(green, views, shader, '').map(p => p.rule)).toEqual(['visual-evidence'])
   expect(prProblems(green, [...views, { at: 1, kind: 'live-capture', what: 'olo_screenshot' }], shader, '')).toEqual([])
   expect(prProblems(green, [], shader, 'I could not inspect a frame: no GPU in this session.')).toEqual([])
+})
+
+test('an agent that cannot record image views names the PNG in the body instead', () => {
+  const green = [judge(run({ captured: passed }), undefined)]
+  const shader = ['OloEditor/assets/shaders/include/PBRCommon.glsl']
+  const capture: EvidenceVisual[] = [{ at: 1, kind: 'live-capture', what: 'mcp__oloeditor-1__olo_screenshot' }]
+  const codex = { imageViewsRecorded: false }
+  // A recorded view does not count where views cannot be recorded; the body must name the file.
+  expect(prProblems(green, capture, shader, '', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png: the seam is gone.', codex)).toEqual([])
+  // The live capture is still required.
+  expect(prProblems(green, [], shader, 'Looked at SkinDiffusion_GL_Forward.png.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  // The whole name must end in .png, and a full stop or a link bracket may follow it.
+  expect(prProblems(green, capture, shader, 'See capture.png.md.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'See frame.png+notes', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'See frame.png~', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'Looked at [the frame](X_GL_Forward.png).', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'Looked at `docs/visual/X_GL_Forward.png`.', codex)).toEqual([])
+  // Complete PNG filenames in Markdown code spans (spaces, parentheses, Unicode) and plain Unicode names.
+  expect(prProblems(green, capture, shader, 'Looked at `Frame (left).png`.', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'Looked at `docs/visual/Frame (left).png`.', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'Looked at café.png.', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'Looked at `café (left).png`.', codex)).toEqual([])
+  expect(prProblems(green, capture, shader, 'See `capture.png.md`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'See `foo (bar.png).md`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  expect(prProblems(green, capture, shader, 'See `.png`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  for (const pattern of ['frame-*.png', 'Get-ChildItem *.png', 'frame-?.png', 'frame-[12].png', '*/frame.png']) {
+    expect(prProblems(green, capture, shader, 'See `' + pattern + '`', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  }
+  expect(prProblems(green, [], shader, 'Looked at `Frame (left).png`.', codex).map(p => p.rule)).toEqual(['visual-evidence'])
+  // Claude Code's default is unchanged: naming a PNG is not reading it.
+  expect(prProblems(green, capture, shader, 'Looked at SkinDiffusion_GL_Forward.png.').map(p => p.rule)).toEqual(['visual-evidence'])
 })
 
 test('runs with no known outcome are not evidence', () => {

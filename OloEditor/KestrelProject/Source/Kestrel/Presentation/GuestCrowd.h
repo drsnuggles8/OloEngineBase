@@ -176,10 +176,5 @@ namespace Kestrel::GuestCrowd
     // The crowd members the owners hold now, per body (0 before the first Present).
     [[nodiscard]] std::array<std::span<const OloEngine::InstanceData>, kBodyCount> Members(const OloEngine::Scene& scene);
 
-    // A world-origin rebase moved every rebased position by `shift`: move the
-    // members drawn last frame with them, so the next frame's motion vectors
-    // measure the guests' movement and not the shift.
-    void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);
-
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::GuestCrowd

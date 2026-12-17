@@ -55,6 +55,14 @@ namespace OloEngine
         // bake and the bake key both read it, so a tinted instance bounces its
         // own colour and editing the tint stales the bake.
         glm::vec3 Tint{ 1.0f };
+        // Canonical un-rebased world position for bake-key hashing. Populated
+        // directly from the authored transform for asset-backed instances so
+        // subtracting and re-adding `scene.GetWorldOrigin()` in single
+        // precision never introduces round-trip drift or loses precision at
+        // large world origins. Left unset (`HasCanonicalWorldPosition == false`)
+        // for receivers whose WorldTransform lives natively in the rebased frame.
+        glm::dvec3 CanonicalWorldPosition{ 0.0 };
+        bool HasCanonicalWorldPosition = false;
     };
 
     // The reference owns an external mesh; all other fields are values or borrowed

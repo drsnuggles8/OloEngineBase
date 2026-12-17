@@ -425,13 +425,24 @@ namespace Kestrel::Tests
         ResetWaterSystems();
         RunEditorSteps(*scene, 1);
         ScriptClass checks("Kestrel.UI", "HudSeamChecks");
-        auto* method = checks.GetMethod("CheckFirstDescent", 0);
+        auto* method = checks.GetMethod("CheckFirstDescent", 1);
         ASSERT_NE(method, nullptr);
-        ScriptEngine::OnRuntimeStart(scene.Raw());
-        bool threw = false;
-        (void)checks.InvokeMethod(nullptr, method, nullptr, &threw);
-        ScriptEngine::OnRuntimeStop();
-        EXPECT_FALSE(threw) << "CheckFirstDescent reports the failed view or command in the Mono log.";
+        const auto check = [&](u32 fixtureStaffing)
+        {
+            void* args[] = { &fixtureStaffing };
+            ScriptEngine::OnRuntimeStart(scene.Raw());
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, method, args, &threw);
+            ScriptEngine::OnRuntimeStop();
+            EXPECT_FALSE(threw) << "CheckFirstDescent reports the failed view or command in the Mono log.";
+        };
+        check(1);
+        auto& queue = scene->GetGameState().Commands;
+        const auto receipt = queue.Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 0, 0 });
+        ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+        RunEditorSteps(*scene, 1);
+        ASSERT_EQ(queue.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied);
+        check(0);
     }
 
     TEST(KestrelFixture, FirstDescentPanelFollowsTheSelectedBranchAndItsClosures)
@@ -545,7 +556,7 @@ namespace Kestrel::Tests
     }
 #endif
 
-    TEST(KestrelFixture, FirstDescentAccessAndOpeningDoNotSupplyOperatorsInASandbox)
+    TEST(KestrelFixture, FirstDescentSandboxAutomaticallyStaffsTheOpenTow)
     {
         const auto fixture = LoadDocument("cp0-start.json");
         auto scene = PrepareGameFixtureScene(fixture, LoadDocument("cp0-start-batch.json").at("configurations").at(0), kSeed);
@@ -587,19 +598,27 @@ namespace Kestrel::Tests
         ASSERT_TRUE(lifts);
         const auto* lift = Lifts::FindLift(*lifts, built->Segment);
         ASSERT_TRUE(lift);
-        EXPECT_EQ(Lifts::StatusAt(*scene, *lift, Clock::Now(*scene)).Cause, Lifts::StopCause::NoOperators);
-        EXPECT_EQ(lift->BoardedToday, 0u);
-        EXPECT_TRUE(!Guests::Find(*scene) || Guests::Find(*scene)->ArrivedToday == 0);
+        EXPECT_EQ(lifts->Staffing, Lifts::StaffingPolicy::Required);
+        EXPECT_EQ(lifts->OperatorLimit, Lifts::kMaxLifts);
+        EXPECT_EQ(lifts->Roster.Hired, 1u);
+        EXPECT_EQ(Lifts::StatusAt(*scene, *lift, Clock::Now(*scene)).State, Lifts::LiftState::Running);
+        EXPECT_GT(lift->BoardedToday, 0u);
+        ASSERT_TRUE(Guests::Find(*scene));
+        EXPECT_GT(Guests::Find(*scene)->ArrivedToday, 0u);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ built->Record, Construction::Weather }));
         EXPECT_EQ(Lifts::StatusAt(*scene, *lift, Clock::Now(*scene)).Cause, Lifts::StopCause::TemporaryClosure);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ built->Record, 0 }));
-        EXPECT_EQ(Lifts::StatusAt(*scene, *lift, Clock::Now(*scene)).Cause, Lifts::StopCause::NoOperators);
+        EXPECT_EQ(Lifts::StatusAt(*scene, *lift, Clock::Now(*scene)).State, Lifts::LiftState::Running);
 
         // A paid structural change cannot leave the old lift's joins behind.
         auto replacement = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"),
                                                  site->Records[0].Paid, std::array{ glm::vec2{ 342, -1816 }, glm::vec2{ 342, -2020 } }, 2.0f);
         replacement.Object = built->Record;
         EXPECT_FALSE(queue.Submit(*scene, Construction::kModify, replacement).Accepted);
+        // Let the last guests leave before measuring demolition in isolation.
+        RunEditorSteps(*scene, 540);
+        ASSERT_GE(Clock::Now(*scene), 18 * 3600u);
+        EXPECT_EQ(Guests::CensusOf(*Guests::Find(*scene)).Present, 0u);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ trail }));
         EXPECT_FALSE(queue.Submit(*scene, Construction::kUndo, Construction::ObjectCommand{ trail }).Accepted);
         const auto cash = [&]()

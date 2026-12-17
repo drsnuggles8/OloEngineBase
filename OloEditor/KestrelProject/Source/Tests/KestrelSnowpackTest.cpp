@@ -3,6 +3,7 @@
 
 #include "KestrelTestSupport.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
@@ -151,6 +152,13 @@ namespace Kestrel::Tests
             EXPECT_EQ(quality->GetName(), "Dock Quality");
             scene->PrepareNewGameWorld({});
             scene->OnUpdateRuntime(Timestep{ 0.0f });
+            const auto* lifts = Lifts::Find(*scene);
+            ASSERT_NE(lifts, nullptr);
+            EXPECT_EQ(lifts->Staffing, Lifts::StaffingPolicy::Required);
+            EXPECT_EQ(lifts->OperatorLimit, Lifts::kMaxLifts);
+            EXPECT_EQ(lifts->Roster.Hired, 0u);
+            EXPECT_EQ(lifts->Roster.HourlyWage, 500);
+            EXPECT_EQ(lifts->UnpostedWages, 0);
             ASSERT_NO_FATAL_FAILURE(AdvanceSnow(*scene, 12 * 3600));
             const auto* field = Snow::Find(*scene);
             ASSERT_NE(field, nullptr);

@@ -113,7 +113,7 @@ namespace Kestrel.UI
         }
 
         // The native fixture invokes this with the two live records published.
-        public static void CheckFirstDescent()
+        public static void CheckFirstDescent(uint fixtureStaffing)
         {
             s_Failures.Clear();
             var resort = new NativeResort();
@@ -127,12 +127,31 @@ namespace Kestrel.UI
                 Expect(row != null, "Built includes both constructions");
                 if (row == null)
                     continue;
-                uint link = InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out uint cause, out uint committed, out long testCost);
+                uint link = InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out _);
                 ExpectEqual(0u, link, "connected route");
                 ExpectEqual(0UL, remaining, "paid test finished");
-                var panel = InfoPanel.ForRoute(row, row.Id == 1, link, remaining, (LiftCause)cause, committed != 0, testCost);
+                bool isLift = row.Id == 1;
+                var panel = KestrelHud.RoutePanel(resort, row, isLift, false);
                 ExpectEqual("Open", panel.Badge.Label, "green after first opening");
                 ExpectEqual(BadgeTone.Good, panel.Badge.Tone, "green badge");
+                Expect(panel.Summary.Contains("Ctrl+L close"), "construction controls remain visible");
+                var expanded = KestrelHud.RoutePanel(resort, row, isLift, true);
+                Expect(expanded.Summary.Contains(panel.Summary), "expanding keeps the route controls and connection");
+                if (isLift)
+                {
+                    Expect(expanded.Subtitle.Contains("Build cost"), "expanded tow cost");
+                    if (fixtureStaffing != 0)
+                        Expect(expanded.Detail.Contains("Test coverage, no wages"), "explicit lab coverage");
+                    else
+                        Expect(expanded.Detail.Contains("Resort limit auto") && expanded.Detail.Contains("Wage "), "paid operators");
+                    Expect(expanded.Summary.Contains("Queue"), "operating line details");
+                    Expect(expanded.Detail.Split('\n').Length <= 7, "staff panel fits above dock");
+                }
+                else
+                {
+                    Expect(KestrelHud.LineFor(resort, row.Id) == null, "another record cannot select the tow");
+                    Expect(expanded.Detail.Contains("Test fees"), "piste keeps construction details");
+                }
                 Expect(!ConstructionCommands.Undo(row.Id).Accepted, "opening is permanent");
             }
             if (s_Failures.Length != 0)

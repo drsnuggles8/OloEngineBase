@@ -288,7 +288,7 @@ namespace Kestrel::Tests
         }
 
         // Lifts (#1743): a rope tow and a T-bar built, tested, opened and registered,
-        // a second T-bar built by the lift tool's one command (#1741), the test-only staffing policy, mixed-skill demand, the lifts opening at
+        // a second T-bar built by the lift tool's one command (#1741), real shift contracts, mixed-skill demand, the lifts opening at
         // 08:30, a closure and reopening, the skill disruption switched off, and an
         // advance past closing time while the last queue is served. Hourly
         // checkpoints cover the queues, riders on the line and the running costs.
@@ -322,7 +322,6 @@ namespace Kestrel::Tests
                     frames(1);
             };
             Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
-            Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
             // The T-bar's technology applies first: a lift record is quoted against it.
             frames(2);
             Submit(*scene, Construction::kPlace, LiftLine(*scene, "kestrel.lift.rope_tow", 60.0f, 20.0f, 150.0f));
@@ -362,11 +361,37 @@ namespace Kestrel::Tests
                 Submit(*scene, Lifts::kSetDemandCommand, Lifts::SetDemandCommand{ built->Segment, 700, 30, 40 });
             frames(5);
 
+            advance(9 * 3'600);
+            const auto expectCoverage = [&](u32 operators)
+            {
+                const auto* pool = Lifts::Find(*scene);
+                ASSERT_NE(pool, nullptr);
+                ASSERT_EQ(pool->Operated.Num(), 3);
+                EXPECT_EQ(pool->Staffing, Lifts::StaffingPolicy::Required);
+                EXPECT_EQ(pool->Roster.Hired, operators);
+                u32 running = 0;
+                for (const auto& lift : pool->Operated)
+                {
+                    const auto status = Lifts::StatusOf(*scene, lift);
+                    if (status.State == Lifts::LiftState::Running)
+                        ++running;
+                    else
+                        EXPECT_EQ(status.Cause, Lifts::StopCause::NoOperators);
+                }
+                EXPECT_EQ(running, operators);
+            };
+            expectCoverage(3);
+            Submit(*scene, Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ 1 });
+            frames(2);
+            expectCoverage(1);
             advance(10 * 3'600);
+            expectCoverage(1);
+            Submit(*scene, Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ Lifts::kMaxLifts });
             // An advance ends paused: the player picks a speed, then closes the T-bar
             // mid-morning and runs its test again before reopening it.
             Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1, 0 });
             frames(2);
+            expectCoverage(3);
             Submit(*scene, Construction::kClose, Construction::ObjectCommand{ tBar });
             frames(10);
             Submit(*scene, Construction::kTest, Construction::ObjectCommand{ tBar });
@@ -1898,6 +1923,7 @@ namespace Kestrel::Tests
         // v7 changed construction to 6 (#1741).
         // v8 saves named trails and join ownership in construction 7 (#1742).
         // v9 added economy 1 (#1751).
+        // v10 saves the operator limit and payroll in lifts 2 (#1750).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 7 },
@@ -1905,7 +1931,7 @@ namespace Kestrel::Tests
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
-            { "KestrelLiftsComponent", 1 },
+            { "KestrelLiftsComponent", 2 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
             { "KestrelResearchComponent", 1 },
@@ -1913,7 +1939,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 9u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 10u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

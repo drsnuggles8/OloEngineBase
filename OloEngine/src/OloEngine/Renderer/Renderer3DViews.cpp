@@ -421,7 +421,7 @@ namespace OloEngine
 
     u64 Renderer3D::GetLastPoseHistoryResetFrame()
     {
-        return s_Data.Scene.LastPoseHistoryResetFrame;
+        return s_Data.PhysicalFrame.PoseHistoryResetGeneration;
     }
 
     bool Renderer3D::IsPrimaryViewFrame()

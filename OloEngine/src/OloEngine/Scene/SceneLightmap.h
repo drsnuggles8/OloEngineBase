@@ -5,6 +5,7 @@
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Core/UUID.h"
 #include "OloEngine/Asset/Asset.h"
+#include "OloEngine/Renderer/LightmapAsset.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/Texture2DArray.h"
 
@@ -64,6 +65,22 @@ namespace OloEngine
         u32 SamplesPerTexel = 128;
         u32 MaxBounces = 4;
         f32 TexelsPerMeter = 8.0f;
+    };
+
+    // Complete staleness signature for a scene lightmap bake (issue #2039):
+    //  - Key: FNV-1a-64 hash over all non-positional inputs (bake settings,
+    //    receiver identities/geometry proxies/linear transforms/tints/materials,
+    //    and light types/identities/directions/photometric parameters).
+    //  - Positions: canonical f64 world positions + rebased magnitudes for every
+    //    receiver (in GatherLightmapReceivers order) followed by every
+    //    contributing positional light (Point, Spot, SphereArea, each in
+    //    ascending UUID order). Compared with a rebased-magnitude f32 ULP
+    //    tolerance so floating-origin rebases never stale a valid bake while
+    //    genuine edits always do.
+    struct LightmapBakeSignature
+    {
+        u64 Key = 0;
+        TArray<LightmapBakePosition> Positions;
     };
 
     // Runtime-resolved state derived from a scene's LightmapAsset: the GPU atlas
@@ -166,26 +183,37 @@ namespace OloEngine
             return m_PageCount;
         }
 
-        // The staleness key: FNV-1a-64 over everything the bake captured —
-        // every lightmap-static entity (identity, geometry proxy, world
-        // transform, resolved material factors), every light's photometric
-        // fields, and the bake settings. Deterministic (entities and lights are
-        // visited in UUID order). Any change to a hashed input stales the bake;
-        // geometry is proxied by counts + bounds + asset handle rather than a
-        // full vertex hash (a Sponza-sized position hash per load is not worth
-        // the marginal coverage).
+        // Computes the full staleness signature: non-positional bake key plus
+        // canonical f64 positions for every receiver and contributing positional
+        // light. Deterministic (receivers come pre-sorted by (UUID, SubKey),
+        // lights are sorted by UUID per type).
+        [[nodiscard]] static LightmapBakeSignature ComputeBakeSignature(Scene& scene,
+                                                                        const SceneLightmapSettings& settings);
+        [[nodiscard]] static LightmapBakeSignature ComputeBakeSignature(Scene& scene,
+                                                                        const SceneLightmapSettings& settings,
+                                                                        std::span<const LightmapReceiver> receivers);
+
+        // Non-positional staleness key only (equals ComputeBakeSignature(...).Key
+        // without allocating the position list): FNV-1a-64 over every bake
+        // setting, every lightmap-static receiver (identity, geometry proxy,
+        // linear transform, tint, resolved material factors), and every light's
+        // non-positional fields.
         [[nodiscard]] static u64 ComputeBakeKey(Scene& scene, const SceneLightmapSettings& settings);
 
-        // Same key, over a receiver list the caller already gathered. Resolve()
-        // uses this: it needs the list anyway for the self-healing re-unwrap,
-        // and GatherLightmapReceivers is O(scene) with an EnsureStableIDs scan
-        // per instanced batch — walking it twice per recheck would double that
-        // on exactly the scenes (tens of thousands of instances) where it costs
-        // anything. The two entry points must produce the same number for the
-        // same scene, which they do by construction: the one above simply
-        // gathers and calls this.
+        // Same non-positional key over a receiver list the caller already
+        // gathered.
         [[nodiscard]] static u64 ComputeBakeKey(Scene& scene, const SceneLightmapSettings& settings,
                                                 std::span<const LightmapReceiver> receivers);
+
+        // Compares a baked signature against a live signature: requires an exact
+        // match on the non-positional Key and equal position counts, and checks
+        // each canonical position against a tolerance derived from the f32 ULP
+        // at the larger of the two rebased magnitudes plus a 1 mm floor.
+        [[nodiscard]] static bool SignaturesMatch(u64 bakedKey,
+                                                  std::span<const LightmapBakePosition> bakedPositions,
+                                                  const LightmapBakeSignature& live) noexcept;
+        [[nodiscard]] static bool SignaturesMatch(const LightmapBakeSignature& baked,
+                                                  const LightmapBakeSignature& live) noexcept;
 
       private:
         // Drops the resolved asset state only — keeps the failed-unwrap memo
@@ -197,6 +225,7 @@ namespace OloEngine
         bool m_Resolved = false;
         bool m_Stale = false;
         AssetHandle m_ResolvedAsset = 0;
+        Ref<LightmapAsset> m_ResolvedAssetRef;
         u64 m_ResolvedBakeKey = 0;
         u32 m_AtlasSize = 0;
         u32 m_PageCount = 0;

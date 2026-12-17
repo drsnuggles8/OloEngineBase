@@ -200,7 +200,7 @@ namespace Kestrel
                 return "First Descent lab   ·   Test operators   ·   Guests arrive 08:30 to 11:30";
             if (GameState.GetRowCount("Kestrel.ConstructionRecords") != 0 ||
                 GameState.ReadColumn("Kestrel.Clock", "Now", ref m_ClockNow) != 1 || m_ClockNow[0] >= 30300)
-                return "Sandbox   ·   No lift operators";
+                return "Sandbox   ·   Lift details show operator coverage";
             if (active && Input.IsKeyJustPressed(KeyCode.F6) && !m_Request.IsPending)
             {
                 // SatisfyStaffingCommand is two u32s, enabled followed by reserved.
@@ -209,7 +209,7 @@ namespace Kestrel
                 if (staff.Accepted)
                     GameCommands.Submit("Kestrel.AdvanceTo", new AdvanceRequest(30300, 0));
             }
-            return "Sandbox   ·   No operators   ·   F6 start First Descent lab with test operators";
+            return "Sandbox   ·   F6 start First Descent lab with test operators";
         }
 
         // Refused or absent content is an error once per distinct reason, not once a frame.

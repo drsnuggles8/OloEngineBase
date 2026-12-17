@@ -181,7 +181,8 @@ Run the [playable fixture](../../Fixtures/cp1-first-descent.json) against the sa
 ground for every quote. Neither the scene nor the launcher builds anything. In the
 **First Descent lab**, the launcher submits the test staffing command and advances
 to 08:25 on 1 January 1950. F6 offers the same opt-in in an empty valley before
-that instant in loose Play. New sandbox keeps the normal `NoOperators` gate.
+that instant in loose Play. New sandbox [hires operators automatically](../gameplay/lifts.md).
+An eligible lift without coverage under the resort limit stops with `NoOperators`.
 Continue restores the saved policy. Both use the native economy's morning visitors.
 
 At this site a valley station inside the blue posts also serves as its own access
