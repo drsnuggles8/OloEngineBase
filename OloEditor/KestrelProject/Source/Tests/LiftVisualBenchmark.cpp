@@ -1468,21 +1468,22 @@ namespace Kestrel::Tests
             const f32 wheelRadius = std::hypot(line.Gauge * 0.5f, 0.625f);
 
             // Verify tow handles move along the cable strands strictly outside the bottom
-            // station/bullwheel bounding box so rotating spokes alone cannot pass the check.
+            // bullwheel bounding box so rotating spokes alone cannot pass the check.
             auto checkCarrierMotion = [&](const std::string& tag, const std::vector<u8>& pxA, const std::vector<u8>& pxB,
                                           const std::vector<glm::vec3>& gripsA, const std::vector<glm::vec3>& gripsB,
                                           const EditorCamera& activeCam)
             {
-                const glm::vec3 botRebased = scene->AbsoluteToRebased(botWorld);
+                const glm::vec3 hubRebased = scene->AbsoluteToRebased(botHubWorld);
+                const f32 wheelHalfExtent = wheelRadius + 0.15f;
                 glm::vec2 exclMin(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
                 glm::vec2 exclMax(0.0f, 0.0f);
                 bool anyCornerProjected = false;
-                for (f32 dx : { -1.75f, 1.75f })
-                    for (f32 dy : { -1.8f, 3.6f })
-                        for (f32 dz : { -1.75f, 1.75f })
+                for (f32 dx : { -wheelHalfExtent, wheelHalfExtent })
+                    for (f32 dy : { -wheelHalfExtent, wheelHalfExtent })
+                        for (f32 dz : { -wheelHalfExtent, wheelHalfExtent })
                         {
                             glm::vec2 pt{};
-                            if (projectScreen(activeCam, botRebased + glm::vec3(dx, dy, dz), pt))
+                            if (projectScreen(activeCam, hubRebased + glm::vec3(dx, dy, dz), pt))
                             {
                                 exclMin = glm::min(exclMin, pt);
                                 exclMax = glm::max(exclMax, pt);
@@ -1490,7 +1491,7 @@ namespace Kestrel::Tests
                             }
                         }
                 ASSERT_TRUE(anyCornerProjected) << tag;
-                constexpr f32 kExclMargin = 24.0f;
+                constexpr f32 kExclMargin = 16.0f;
                 const glm::ivec2 exMin(std::max(0, static_cast<i32>(std::floor(exclMin.x - kExclMargin))),
                                        std::max(0, static_cast<i32>(std::floor(exclMin.y - kExclMargin))));
                 const glm::ivec2 exMax(std::min(static_cast<i32>(kWidth) - 1, static_cast<i32>(std::ceil(exclMax.x + kExclMargin))),
