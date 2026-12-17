@@ -1290,13 +1290,13 @@ namespace Kestrel::Tests
             (void)themeChecks.InvokeMethod(nullptr, styleBadgeGlyph, args, &threw);
             ASSERT_FALSE(threw);
         };
-        styleBadge(2); // Caution
+        ASSERT_NO_FATAL_FAILURE(styleBadge(2)); // Caution
         EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
             << "Glacier Caution badge glyph must use dark ink";
-        styleBadge(1); // Good
+        ASSERT_NO_FATAL_FAILURE(styleBadge(1)); // Good
         EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
             << "Glacier Good badge glyph must use dark ink";
-        styleBadge(0); // Neutral
+        ASSERT_NO_FATAL_FAILURE(styleBadge(0)); // Neutral
         EXPECT_GT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.85f)
             << "Glacier Neutral badge glyph must use light ink";
 
@@ -1379,7 +1379,7 @@ namespace Kestrel::Tests
                 << "inactive toggle must keep its own Pressed fill in Timber & Brass";
         }
         EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.05f, 1e-3f);
-        styleBadge(2); // Caution in Timber & Brass
+        ASSERT_NO_FATAL_FAILURE(styleBadge(2)); // Caution in Timber & Brass
         EXPECT_LT(badgeGlyphProbe.GetComponent<UITextComponent>().m_Color.r, 0.20f)
             << "Timber & Brass Caution badge glyph must use dark ink";
 

@@ -332,6 +332,11 @@ namespace Kestrel.UI
                     Vector4 glyphInk = KestrelStyle.ToneGlyph(preset, tone);
                     ExpectWcagContrast(glyphInk, toneFill, wcagLargeGlyph, $"{tag}.ToneGlyph({tone}) on {tone} fill");
                 }
+                // Arbitrary opaque legend swatches (bright snow vs deep shadow) also stay >= 3:1 via ContrastInkOn.
+                Vector4 brightSwatch = new Vector4(0.95f, 0.92f, 0.70f, 1.0f);
+                Vector4 darkSwatch = new Vector4(0.10f, 0.14f, 0.22f, 1.0f);
+                ExpectWcagContrast(KestrelStyle.ContrastInkOn(preset, brightSwatch), brightSwatch, wcagLargeGlyph, $"{tag}.ContrastInkOn(bright swatch)");
+                ExpectWcagContrast(KestrelStyle.ContrastInkOn(preset, darkSwatch), darkSwatch, wcagLargeGlyph, $"{tag}.ContrastInkOn(dark swatch)");
 
                 // Typography tokens
                 Expect(!string.IsNullOrWhiteSpace(preset.DisplayFont) && preset.DisplayFont.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase),
