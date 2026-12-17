@@ -1220,15 +1220,15 @@ class TimingReadyTest(unittest.TestCase):
                        capture_output=True)
 
     def worktree(self, tmp: str) -> tuple[Path, Path, float]:
-        """A repo with src.cpp, other.cpp, docs/n.md and a shader committed, and build/app.exe built 100 s
+        """A repo with src.cpp, other.cpp, notes/n.md and a shader committed, and build/app.exe built 100 s
         ago, after them."""
         root = Path(tmp, "wt")
-        (root / "docs").mkdir(parents=True)
+        (root / "notes").mkdir(parents=True)
         (root / "assets/shaders").mkdir(parents=True)
         (root / "build").mkdir()
         self.git(root, "init", "-q")
         now = time.time()
-        for rel in ("src.cpp", "docs/n.md", "other.cpp", "assets/shaders/Lit.glsl"):
+        for rel in ("src.cpp", "notes/n.md", "other.cpp", "assets/shaders/Lit.glsl"):
             (root / rel).write_text("x", encoding="utf-8")
             os.utime(root / rel, (now - 200, now - 200))
         self.git(root, "add", ".")
@@ -1245,7 +1245,7 @@ class TimingReadyTest(unittest.TestCase):
             self.assertIsNone(fleet.binary_problem(str(binary)))
             # A doc or a shader edited after the build, committed or not, is no build input: shaders load
             # at run time, and a rebuild would have nothing to do, so counting them would refuse forever.
-            for rel in ("docs/n.md", "assets/shaders/Lit.glsl"):
+            for rel in ("notes/n.md", "assets/shaders/Lit.glsl"):
                 (root / rel).write_text("y", encoding="utf-8")
                 self.assertIsNone(fleet.binary_problem(str(binary)), rel)
             self.git(root, "commit", "-q", "-am", "doc and shader")
