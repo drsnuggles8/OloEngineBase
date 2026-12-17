@@ -239,6 +239,44 @@ namespace OloEngine::Tests
                 EXPECT_EQ(gold, 0u);
         }
 
+        void CheckLabelOcclusion()
+        {
+            // Draw matching labels before and after the opaque panel. Magenta
+            // distinguishes glyphs from both the panel and the bright sky.
+            constexpr glm::vec4 ink{ 1, 0, 1, 1 };
+            Label("Lift", 100, 100, 120, 32, ink);
+            Panel(80, 80, 320, 80, Recess, 6);
+            Label("Lift", 240, 100, 120, 32, ink);
+            RunFrames(3);
+            std::vector<u8> pixels;
+            u32 width = 0, height = 0;
+            ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+            ASSERT_EQ(width, 1920 * m_Scale);
+            ASSERT_EQ(height, 1080 * m_Scale);
+            ASSERT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4);
+            const auto inkPixels = [&](u32 left)
+            {
+                u32 count = 0;
+                for (u32 y = 100 * m_Scale; y < 136 * m_Scale; ++y)
+                {
+                    for (u32 x = left * m_Scale; x < (left + 120) * m_Scale; ++x)
+                    {
+                        const auto i = ((height - 1 - y) * width + x) * 4;
+                        if (pixels[i] > 170 && pixels[i + 1] < 100 && pixels[i + 2] > 170)
+                        {
+                            ++count;
+                        }
+                    }
+                }
+                return count;
+            };
+            const auto visible = inkPixels(240);
+            const auto covered = inkPixels(100);
+            std::cout << GetParam().Name << " label pixels visible=" << visible << " covered=" << covered << '\n';
+            EXPECT_GT(visible, 50u);
+            EXPECT_EQ(covered, 0u);
+        }
+
         void MeasureBusyHud()
         {
             for (int i = 0; i < 32; ++i)
@@ -292,6 +330,7 @@ namespace OloEngine::Tests
         }
         if (m_Scale == 1 && Enabled("OLO_UI_TIMING"))
             MeasureBusyHud();
+        CheckLabelOcclusion();
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, UIShapesEvidenceTest, ::testing::ValuesIn(Paths),

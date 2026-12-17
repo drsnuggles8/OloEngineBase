@@ -59,6 +59,10 @@ namespace OloEngine
         }
         void Clear()
         {
+            m_Vertices.Empty();
+        }
+        void Reset()
+        {
             m_Vertices.Reset();
         }
         void Append(glm::vec2 position, glm::vec2 size, const UIShape& shape, int entityID);

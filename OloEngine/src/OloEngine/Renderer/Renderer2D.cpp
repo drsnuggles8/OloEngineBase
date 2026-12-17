@@ -367,7 +367,7 @@ namespace OloEngine
         s_Data.UIShader.Reset();
         s_Data.UIVertexArray.Reset();
         s_Data.UIAtlas.Reset();
-        s_Data.Shapes.Clear();
+        s_Data.Shapes.Reset();
         s_Data.WhiteTexture.Reset();
         s_Data.PolygonVertexArray.Reset();
         s_Data.PolygonVertexBuffer.Reset();
@@ -647,8 +647,11 @@ namespace OloEngine
 
     void Renderer2D::DrawUIShape(glm::vec2 position, glm::vec2 size, const UIShape& shape, int entityID)
     {
-        if (s_Data.Shapes.Full() || s_Data.QuadIndexCount > 0)
+        // Flush draws shapes first. A later panel must still cover earlier labels and images.
+        if (s_Data.Shapes.Full() || s_Data.QuadIndexCount > 0 || s_Data.TextIndexCount > 0)
+        {
             NextBatch();
+        }
         s_Data.Shapes.Append(position, size, shape, entityID);
         ++s_Data.Stats.QuadCount;
     }

@@ -48,13 +48,18 @@ namespace OloEngine::Tests
             batch.Append({ 0, 0 }, { 10, 20 }, shape, 1);
         EXPECT_TRUE(batch.Full());
         EXPECT_EQ(batch.Count(), UIShapeBatch::Capacity);
+        const auto* storage = batch.Data();
         batch.Clear();
+        EXPECT_EQ(batch.Data(), storage);
         batch.Append({ 0, 0 }, { 10, 0 }, shape, 1);
         EXPECT_EQ(batch.Count(), 0u);
         panel.m_Pill = true;
         batch.Append({ 0, 0 }, { 80, 16 }, UIShapes::Resolve(panel, 1), 2);
         EXPECT_FLOAT_EQ(batch.Data()->Radii.x, 8);
         EXPECT_EQ(batch.Data()->EntityID, 2);
+        batch.Reset();
+        EXPECT_EQ(batch.Count(), 0u);
+        EXPECT_EQ(batch.Data(), nullptr);
     }
 
     TEST(UIShapesTest, SegmentsPreserveFractionAndTotalWidth)
