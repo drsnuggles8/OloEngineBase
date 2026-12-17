@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
 #include <array>
+#include <string>
 #include <unordered_map>
 
 namespace Kestrel::LiftVisuals
@@ -64,14 +65,29 @@ namespace Kestrel::LiftVisuals
         u64 Signals = 0;
         i32 FirstSignal = 0;
         std::array<u64, 2> Labels{};
+        std::array<std::string, 2> LabelText{};
+        std::array<f32, 2> LabelFontPx{};
     };
 
     struct World
     {
+        struct LabelSlot
+        {
+            u64 Record = 0;
+            i32 End = 0;
+            u64 Entity = 0;
+            f32 DepthW = 0.0f;
+            f32 DepthZ = 0.0f;
+            glm::vec2 Min{ 0.0f };
+            glm::vec2 Max{ 0.0f };
+        };
+
         std::unordered_map<u64, Line> Lines;       // construction object
         OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         std::unordered_map<u64, u32> Boarded;      // queue entries projected since this tick
+        OloEngine::TArray<LabelSlot> LabelCandidates;
+        OloEngine::TArray<glm::vec4> PlacedLabelRects;
     };
 
     // The same CPU path is used by the headless contract tests. loadModels

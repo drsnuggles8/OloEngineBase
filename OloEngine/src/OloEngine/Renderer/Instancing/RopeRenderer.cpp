@@ -50,16 +50,20 @@ namespace OloEngine
             append(p + radius * right);
         }
         path.m_Outgoing = points.Last().Arc;
+        const f64 halfRise = 0.5 * returnRise;
+        const f64 wheelRadius = std::hypot(radius, halfRise);
+        // Unit vector in the bullwheel plane pointing from the hub toward the outgoing (+right) strand.
+        // When returnRise is 0 this equals `right` and wheelRadius equals `radius`.
+        const glm::dvec3 wheelRight = (radius * right - halfRise * kUp) / wheelRadius;
         const auto turn = [&](const glm::dvec3& pivot, bool upper)
         {
             constexpr i32 kFacets = 24;
+            const glm::dvec3 hub = pivot + halfRise * kUp;
+            const f64 sign = upper ? 1.0 : -1.0;
             for (i32 i = 1; i < kFacets; ++i)
             {
-                const f64 t = static_cast<f64>(i) / kFacets;
-                const f64 angle = t * std::numbers::pi;
-                const f64 blend = t * t * (3.0 - 2.0 * t);
-                append(pivot + (upper ? radius : -radius) * (std::cos(angle) * right + std::sin(angle) * forward) +
-                       kUp * (returnRise * (upper ? blend : 1.0 - blend)));
+                const f64 angle = static_cast<f64>(i) / kFacets * std::numbers::pi;
+                append(hub + (sign * wheelRadius) * (std::cos(angle) * wheelRight + std::sin(angle) * forward));
             }
         };
         turn(centre.back(), true);
