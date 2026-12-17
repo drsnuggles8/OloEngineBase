@@ -41,6 +41,10 @@
 #include <nlohmann/json.hpp>
 #include <stb_image/stb_image_write.h>
 
+#if OLO_WITH_VULKAN
+#include "../../../../OloEngine/tests/Rendering/VulkanTestSupport.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -49,9 +53,11 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -74,6 +80,17 @@ namespace Kestrel::Tests
         // initializes a context. Release every model before the device.
         struct Device
         {
+#if OLO_WITH_VULKAN
+            // Destroy the context and its assets before restoring the facade.
+            using Selection = OloEngine::Tests::ScopedVulkanRenderCommandSelection;
+            std::optional<Selection> Backend;
+
+            void SelectVulkan()
+            {
+                ASSERT_EQ(RendererAPI::GetAPI(), RendererAPI::API::OpenGL);
+                Backend.emplace(Selection::BeforeFirstContext{});
+            }
+#endif
             GLFWwindow* Window = nullptr;
             Scope<GraphicsContext> Context;
             Ref<EditorAssetManager> Assets;
@@ -84,9 +101,12 @@ namespace Kestrel::Tests
             {
                 if (vulkan)
                 {
-                    RendererAPI::SetAPI(RendererAPI::API::Vulkan);
-                    RenderCommand::RecreateForSelectedBackend();
+#if OLO_WITH_VULKAN
+                    ASSERT_NO_FATAL_FAILURE(SelectVulkan());
                     Context = GraphicsContext::CreateWindowless(kWidth, kHeight);
+#else
+                    FAIL() << "Vulkan benchmark requested in a build without Vulkan";
+#endif
                 }
                 else
                 {
@@ -1095,6 +1115,41 @@ namespace Kestrel::Tests
             }
         };
 
+#if OLO_WITH_VULKAN
+        TEST(LiftVisualBenchmark, RestoresTheFacadeEvenBeforeContextCreation)
+        {
+            const auto api = RendererAPI::GetAPI();
+            const auto facade = []() -> const std::type_info&
+            {
+                const auto& current = RenderCommand::GetRendererAPI();
+                return typeid(current);
+            };
+            const auto& original = facade();
+            {
+                Device gpu;
+                ASSERT_NO_FATAL_FAILURE(gpu.SelectVulkan());
+                EXPECT_EQ(RendererAPI::GetAPI(), RendererAPI::API::Vulkan);
+                EXPECT_NE(facade(), original);
+            }
+            EXPECT_EQ(RendererAPI::GetAPI(), api);
+            EXPECT_EQ(facade(), original);
+        }
+#endif
+
+        std::filesystem::path EvidenceDirectory(const std::optional<std::string>& output, bool cooked)
+        {
+            if (output)
+                return *output;
+            return std::filesystem::path("assets/tests/visual") / (cooked ? "cooked" : "loose");
+        }
+
+        TEST(LiftVisualBenchmark, SeparatesAssetSourcesUnlessGivenAnOutputDirectory)
+        {
+            EXPECT_NE(EvidenceDirectory(std::nullopt, true), EvidenceDirectory(std::nullopt, false));
+            for (const bool cooked : { false, true })
+                EXPECT_EQ(EvidenceDirectory("custom", cooked), std::filesystem::path("custom"));
+        }
+
         TEST(LiftVisualBenchmark, TenToolBuiltLines)
         {
             const auto backend = Env::Get("OLO_LIFT_BENCH");
@@ -1102,7 +1157,8 @@ namespace Kestrel::Tests
                 GTEST_SKIP() << "Opt in on a reserved GPU with OLO_LIFT_BENCH=gl or vulkan";
             ASSERT_TRUE(*backend == "gl" || *backend == "vulkan");
             const bool capture = Env::IsTruthy("OLO_LIFT_CAPTURE");
-            const std::filesystem::path directory = Env::Get("OLO_LIFT_OUTPUT").value_or("assets/tests/visual");
+            const bool cooked = Env::IsTruthy("OLO_LIFT_COOKED");
+            const auto directory = EvidenceDirectory(Env::Get("OLO_LIFT_OUTPUT"), cooked);
             std::filesystem::create_directories(directory);
             std::ifstream input(ProjectDirectory() / "Fixtures/ten-lifts.json");
             ASSERT_TRUE(input);
@@ -1118,7 +1174,7 @@ namespace Kestrel::Tests
             Device gpu;
             ASSERT_FALSE(Project::HasAssetManager());
             ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
-            if (Env::IsTruthy("OLO_LIFT_COOKED"))
+            if (cooked)
                 ASSERT_NO_FATAL_FAILURE(gpu.Cook());
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, length, capture));
@@ -1135,6 +1191,22 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(run.CheckFraming());
                 if (capture)
                 {
+                    // The Play inspector can remove only the text, leaving
+                    // the station entity alive. Repair it at the same instant.
+                    const auto record = run.Sample->Lines.begin()->first;
+                    const auto& line = run.Sample->Lines.at(record);
+                    auto label = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Labels[0]));
+                    ASSERT_TRUE(label);
+                    ASSERT_TRUE(label->HasComponent<TextComponent>());
+                    label->RemoveComponent<TextComponent>();
+                    const auto travel = line.Travel;
+                    ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
+                    const auto& repaired = run.Sample->Lines.at(record);
+                    const auto replacement = scene->TryGetEntityWithUUID(OloEngine::UUID(repaired.Labels[0]));
+                    ASSERT_TRUE(replacement);
+                    ASSERT_TRUE(replacement->HasComponent<TextComponent>());
+                    EXPECT_FALSE(replacement->GetComponent<TextComponent>().TextString.empty());
+                    EXPECT_NEAR(repaired.Travel, travel, 1e-6);
                     ASSERT_NO_FATAL_FAILURE(run.CheckViews());
                     ASSERT_NO_FATAL_FAILURE(run.Sequence());
                 }

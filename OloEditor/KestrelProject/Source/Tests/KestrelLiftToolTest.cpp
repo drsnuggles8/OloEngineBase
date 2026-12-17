@@ -324,6 +324,36 @@ namespace Kestrel::Tests
             EXPECT_EQ(frame.Lines.at(object).Status.State, Lifts::LiftState::Stopped);
     }
 
+    TEST_F(KestrelLiftTool, TBarSamplesSnowAtEachSkiersFeet)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, true, 5'000'000, 256, [](f32 x, f32 z)
+                               { return 20.0f + 0.2f * x + 0.1f * z; });
+        const auto bar = Build(scene, Line(scene, "kestrel.lift.t_bar", { { 40, 20 }, { 40, 220 } }));
+        ASSERT_NE(bar.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ bar.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ bar.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        for (u64 id : { 11u, 12u })
+            ASSERT_TRUE(Lifts::Join(scene, bar.Segment, id, Lifts::Skill::Expert));
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, start + 30, false);
+        ASSERT_EQ(frame.Riders.size(), 2u);
+        ASSERT_GE(frame.Riders.at(11).Grip, 0);
+        ASSERT_EQ(frame.Riders.at(11).Grip, frame.Riders.at(12).Grip);
+        for (const auto& [id, pose] : frame.Riders)
+        {
+            const auto root = pose.Transform[3];
+            const auto snow = C::GroundHeight(scene, { root.x, root.z });
+            ASSERT_TRUE(snow);
+            EXPECT_NEAR(root.y, *snow, 1e-4);
+        }
+        EXPECT_NEAR(frame.Riders.at(12).Transform[3].y - frame.Riders.at(11).Transform[3].y, 0.56 * 0.2, 0.002);
+    }
+
     TEST_F(KestrelLiftTool, SlopedSupportsAndMotionHistoryFollowTheRebasedOriginOnce)
     {
         auto& scene = *m_Scene;
@@ -439,14 +469,79 @@ namespace Kestrel::Tests
         };
         ASSERT_EQ(sample(10.0).Status.State, Lifts::LiftState::Stopped);
         const auto stopped = sample(10.0).Travel;
+        const auto owner = sample(10.0).Owners[0];
         Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        auto rope = scene.TryGetEntityWithUUID(UUID(owner));
+        ASSERT_TRUE(rope);
+        scene.DestroyEntity(*rope);
         ASSERT_EQ(sample(10.1).Status.State, Lifts::LiftState::TestRun);
+        EXPECT_NE(sample(10.1).Owners[0], owner);
         EXPECT_NEAR(sample(10.1).Travel - stopped, 0.22, 1e-6);
         const auto before = sample(59.9).Travel;
         AdvanceTo(scene, 60);
         ASSERT_EQ(sample(60.0).Status.State, Lifts::LiftState::TestRun);
         EXPECT_NEAR(sample(60.0).Travel - before, 0.22, 1e-6);
         EXPECT_NEAR(sample(60.0).Travel - stopped, 50.0 * 2.2, 1e-6);
+    }
+
+    TEST_F(KestrelLiftTool, UnloadGlideWaitsForBothTheChairAndTheMachine)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false, 5'000'000, 660);
+        const auto late = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 40 }, { 40, 600 }, { 40, 620 } }, 13));
+        const auto early = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 80, 20 }, { 80, 221 } }));
+        ASSERT_NE(late.Record, 0u);
+        ASSERT_NE(early.Record, 0u);
+        for (const auto object : { late.Record, early.Record })
+            Apply(scene, C::kTest, C::ObjectCommand{ object });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        for (const auto object : { late.Record, early.Record })
+            Apply(scene, C::kOpen, C::ObjectCommand{ object });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        ASSERT_TRUE(Lifts::Join(scene, early.Segment, 11, Lifts::Skill::Expert));
+        ASSERT_TRUE(Lifts::Join(scene, late.Segment, 12, Lifts::Skill::Expert));
+        LiftVisuals::World frame;
+        const auto sample = [&](f64 elapsed)
+        { LiftVisuals::Present(scene, frame, start + elapsed, false); };
+        // First pass at 8.182 s, recorded at second 8. The 201 m
+        // ride rounds up to 92 s, so the chair turns before second 100.
+        AdvanceTo(scene, start + 60);
+        sample(60);
+        const auto contact = [&](u64 object)
+        { return 8.182 + frame.Lines.at(object).Rope.Outgoing() / 2.2; };
+        const f64 first = contact(early.Record);
+        ASSERT_LT(first, 99.98);
+        sample(first - 0.01);
+        ASSERT_TRUE(frame.Riders.at(11).Seated);
+        sample(first + 0.01);
+        const auto waiting = frame.Riders.at(11);
+        EXPECT_LT(waiting.Grip, 0);
+        sample(100);
+        EXPECT_LT(glm::distance(waiting.Transform[3], frame.Riders.at(11).Transform[3]), 1e-4f);
+        sample(101);
+        EXPECT_GT(frame.Riders.at(11).Transform[3].z, waiting.Transform[3].z + 0.9f);
+
+        AdvanceTo(scene, start + 240);
+        const auto before = StateDigest::Compute(scene);
+        sample(281); // 8 + ceil(600 / 2.2), still on the last span
+        const f64 last = contact(late.Record);
+        ASSERT_GT(last, 285);
+        ASSERT_LT(last, 287);
+        const auto chair = frame.Riders.at(12).Grip;
+        ASSERT_GE(chair, 0);
+        EXPECT_LT(frame.Riders.at(12).Transform[3].z, 615.0f);
+        sample(last - 0.01);
+        const auto approach = frame.Riders.at(12);
+        ASSERT_EQ(approach.Grip, chair);
+        sample(last + 0.01);
+        EXPECT_LT(frame.Riders.at(12).Grip, 0);
+        EXPECT_LT(glm::distance(approach.Transform[3], frame.Riders.at(12).Transform[3]), 0.15f);
+        EXPECT_EQ(before, StateDigest::Compute(scene));
+        AdvanceTo(scene, start + 300);
+        sample(300);
+        EXPECT_TRUE(frame.Riders.empty());
     }
 
     TEST_F(KestrelLiftTool, DoubleChairRidersShareTheDriveThroughPauseHoldRestoreAndRestart)
@@ -499,10 +594,21 @@ namespace Kestrel::Tests
         const auto grip = sample(9).Grips[first.Grip];
         EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, -0.42f, 1), first.Transform[3]), 1e-4f);
         EXPECT_LE(std::abs(proxy.Roll), sample(9).SwingLimit);
+        auto& wind = scene.GetWindSettings();
+        wind.Enabled = true;
+        wind.Direction = { 1, 0, 0 };
+        wind.Speed = 5.0f;
+        wind.GustStrength = 0.0f;
+        const auto rolled = sample(9).Grips[first.Grip];
+        EXPECT_NEAR(std::atan2(rolled[0].y, rolled[1].y) - std::atan2(grip[0].y, grip[1].y), 0.02, 1e-5);
+        const auto runningSeat = view.Riders.at(rider).Transform[3];
         const auto beforeHold = sample(9).Travel;
         Apply(scene, C::kSetClosures, C::ClosuresCommand{ built.Record, C::Safety });
         EXPECT_NEAR(sample(10).Travel, beforeHold, 1e-6);
         const auto stoppedSeat = view.Riders.at(rider).Transform[3];
+        EXPECT_LT(glm::distance(stoppedSeat, runningSeat), 1e-5f);
+        EXPECT_LT(glm::distance(view.Lines.at(built.Record).Grips[first.Grip][0], rolled[0]), 1e-5f);
+        wind.Enabled = false;
         EXPECT_EQ(sample(18).Queue, 1u);
         ASSERT_EQ(view.Riders.size(), 2u);
         EXPECT_LT(glm::distance(view.Riders.at(rider).Transform[3], stoppedSeat), 1e-4f);

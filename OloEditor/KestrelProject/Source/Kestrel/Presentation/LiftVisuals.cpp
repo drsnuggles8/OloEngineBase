@@ -15,7 +15,6 @@
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
-#include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -313,6 +312,24 @@ namespace Kestrel::LiftVisuals
             }
         }
 
+        bool OwnersIntact(Scene& scene, const Line& line)
+        {
+            if (line.Owners.IsEmpty())
+                return false;
+            const auto rope = scene.TryGetEntityWithUUID(UUID(line.Owners[0]));
+            if (!rope || !rope->HasComponent<InstancedMeshComponent>())
+                return false;
+            for (const auto id : line.Labels)
+            {
+                if (!id)
+                    continue;
+                const auto label = scene.TryGetEntityWithUUID(UUID(id));
+                if (!label || !label->HasComponent<TextComponent>() || !label->HasComponent<TransformComponent>())
+                    return false;
+            }
+            return true;
+        }
+
         // Pack whole lines into stable ranges only when the layout changes.
         // New owners start fresh motion histories, so removing one line
         // cannot give its old slot's velocity to a different lift.
@@ -380,7 +397,7 @@ namespace Kestrel::LiftVisuals
 
         // Reconstruct the nearest dispatch epoch from the saved millisecond
         // remainder. The simulation deliberately stores no revolution count.
-        void Advance(Line& line, const Lifts::Lift* lift, f64 now, f64 displayed, f64 testStart, bool wind)
+        void Advance(Line& line, const Lifts::Lift* lift, f64 now, f64 displayed, f64 testStart, const WindSettings& wind)
         {
             const auto& machine = line.Machine;
             const f64 speed = machine.RopeSpeedMm * 0.001;
@@ -416,6 +433,10 @@ namespace Kestrel::LiftVisuals
             else if (line.Started < 0.0 || reset)
                 line.Started = displayed;
             line.Displayed = displayed;
+            // Hold the entire sampled frame, including roll. A cold start
+            // still needs to reconstruct the grips from the saved phase.
+            if (stopped && !reset)
+                return;
             line.Grips.SetNum(grips.Count());
             line.Arcs.SetNum(grips.Count());
             for (i32 id = 0; id < grips.Count(); ++id)
@@ -428,9 +449,7 @@ namespace Kestrel::LiftVisuals
                 if (line.SwingLimit > 0.0f && !stopped)
                 {
                     const f32 t = static_cast<f32>(displayed - line.Started);
-                    const auto velocity = wind ? WindSystem::GetWindAtPoint(Renderer3D::GetWindSettings(), glm::vec3(frame[3]),
-                                                                            static_cast<f32>(std::fmod(displayed, 86400.0)))
-                                               : glm::vec3(0);
+                    const auto velocity = WindSystem::GetWindAtPoint(wind, glm::vec3(frame[3]), static_cast<f32>(std::fmod(displayed, 86400.0)));
                     const f32 lateral = glm::dot(velocity, glm::vec3(frame[0])) * 0.004f;
                     const f32 start = 0.04f * std::sin(3.0f * t) * std::exp(-0.7f * t);
                     const f32 bound = std::min(line.SwingLimit, 0.1f);
@@ -442,7 +461,8 @@ namespace Kestrel::LiftVisuals
 
         // Dispatch floors the pass second. Choose the closest actual pass
         // instead of putting the skier at a separately interpolated position.
-        void PlaceRider(World& world, Line& line, const Lifts::Rider& rider, f64 age, u32 seat, f64 unload)
+        void PlaceRider(World& world, Line& line, const Lifts::Rider& rider, f64 age, u32 seat, f64 unload,
+                        const Construction::GroundHeightQuery& ground)
         {
             const f64 speed = line.Machine.RopeSpeedMm * 0.001;
             const f64 pitch = speed * line.Machine.IntervalMs * 0.001;
@@ -454,43 +474,52 @@ namespace Kestrel::LiftVisuals
             RiderPose pose;
             pose.Lift = line.Lift;
             const f32 across = line.Tow ? 0.29f : (line.Machine.CarrierCapacity > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f);
+            // Chair clip pelvis 0.595 above the root, slats 1.89 below
+            // the grip. Keep the same offsets at the start of the ramp.
+            const f32 forward = line.Machine.Aerial ? -0.42f : (line.Tow ? -0.26f : 0.12f);
+            constexpr f32 seatDrop = 2.40f;
             // Compare distance from this dispatch before wrapping to the
             // carrier ID. Just below zero is the bottom of the lift, even
             // though the wrapped arc is nearly a full circuit.
             const f64 distance = line.Travel + static_cast<f64>(cycles) * pitch;
-            if (age >= unload || distance > line.Rope.Outgoing())
+            if (distance >= line.Rope.Outgoing())
             {
+                // A short trip can reach the deck before the rounded machine
+                // time. Wait there instead of following the return. A long
+                // cable starts its glide at contact, with no catch-up jump.
+                const f64 pastDeck = (distance - line.Rope.Outgoing()) / speed;
                 // Several carriers can clear the platform in one tick. Keep
                 // their occupants gliding apart while they await handoff,
                 // otherwise clamping to the unload time stacks every row.
-                const f64 leaving = std::max(0.0, age - unload);
-                const f64 ramp = line.Machine.UnloadSeconds;
+                const f64 leaving = std::max(0.0, std::min(age - unload, pastDeck));
+                const f64 delay = std::max(0.0, age - unload - pastDeck);
+                // Leave at least one second to descend even if the visual
+                // approach used the entire nominal unloading allowance.
+                const f64 ramp = std::max(1.0, line.Machine.UnloadSeconds - delay);
                 const f32 exit = static_cast<f32>(std::min(leaving, ramp) + 0.2 * std::max(0.0, leaving - ramp));
-                const f32 deck = line.Machine.Aerial ? static_cast<f32>(line.Layout.Supports.Last().Height) - 2.48f : 0.0f;
-                const f32 height = deck * static_cast<f32>(1.0 - std::min(1.0, leaving / std::max(1.0, ramp)));
+                const f32 deck = line.Machine.Aerial ? static_cast<f32>(line.Layout.Supports.Last().Height) - seatDrop : 0.0f;
+                const f32 height = deck * static_cast<f32>(1.0 - std::min(1.0, leaving / ramp));
                 pose.Transform = glm::translate(SupportFrame(line, line.Layout.Supports.Last()),
-                                                glm::vec3(0.5f * line.Gauge + across, height, 0.5f + exit));
+                                                glm::vec3(0.5f * line.Gauge + across, height, forward + exit));
             }
             else
             {
                 ++line.Occupied;
                 pose.Grip = id;
                 pose.Seated = line.Machine.Aerial;
-                const auto& grip = line.Grips[id];
-                // Chair clip pelvis 0.595 above the root, slats 1.89 below
-                // the grip. The authored backrest is on local +Z.
-                if (pose.Seated)
-                    pose.Transform = glm::translate(grip, glm::vec3(across, -2.40f, -0.42f));
-                else
-                {
-                    pose.Transform = glm::translate(grip, glm::vec3(across, 0, line.Tow ? -0.26f : 0.12f));
-                    pose.Transform[3].y = GroundAt(line, glm::vec3(grip[3]));
-                }
+                pose.Transform = glm::translate(line.Grips[id], glm::vec3(across, pose.Seated ? -seatDrop : 0.0f, forward));
+            }
+            if (!line.Machine.Aerial)
+            {
+                const auto& root = pose.Transform[3];
+                const auto snow = ground ? ground({ root.x, root.z }) : std::nullopt;
+                pose.Transform[3].y = snow ? *snow : GroundAt(line, glm::vec3(root));
             }
             world.Riders.insert_or_assign(rider.Id, pose);
         }
 
-        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption)
+        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption,
+                   const Construction::GroundHeightQuery& ground)
         {
             line.Queue = lift.QueueLength();
             line.Occupied = 0;
@@ -502,7 +531,7 @@ namespace Kestrel::LiftVisuals
             {
                 const auto& rider = lift.Line[i];
                 seat = i > static_cast<i32>(lift.LineHead) && lift.Line[i - 1].Since == rider.Since ? seat + 1 : 0;
-                PlaceRider(world, line, rider, line.RiderTime + ride - static_cast<f64>(rider.Since), seat, unload);
+                PlaceRider(world, line, rider, line.RiderTime + ride - static_cast<f64>(rider.Since), seat, unload, ground);
             }
 
             // Between ticks only project seats already waiting in the FIFO,
@@ -525,7 +554,7 @@ namespace Kestrel::LiftVisuals
                     if (credit < 100)
                         continue;
                     credit -= 100;
-                    PlaceRider(world, line, front, elapsed - pass, boarded, unload);
+                    PlaceRider(world, line, front, elapsed - pass, boarded, unload, ground);
                     ++boarded;
                     --line.Queue;
                 }
@@ -627,9 +656,7 @@ namespace Kestrel::LiftVisuals
                 const auto* lift = it == operated.end() ? nullptr : it->second;
                 const u64 key = GeometryKey(record, content->GetFingerprint().Value, lift);
                 auto& line = world.Lines[record.Id];
-                const bool reset = line.Fingerprint != key || line.Owners.IsEmpty() || loadModels != (line.Labels[0] != 0) || displayed < line.Displayed ||
-                                   std::ranges::any_of(line.Owners, [&](u64 id)
-                                                       { return !scene.TryGetEntityWithUUID(UUID(id)); });
+                const bool reset = line.Fingerprint != key || displayed < line.Displayed || line.Rope.Length() <= 0.0;
                 if (reset)
                 {
                     repack = true;
@@ -651,14 +678,33 @@ namespace Kestrel::LiftVisuals
                     line.Lift = lift ? lift->Id : 0;
                     if (!BuildPath(scene, line, *geometry))
                         continue;
+                }
+                // Render resources can disappear in Play. Only a new layout
+                // or a rewind invalidates the sampled drive and its riders.
+                const bool changeModels = loadModels != (line.Labels[0] != 0);
+                if (changeModels || !OwnersIntact(scene, line))
+                {
+                    repack |= changeModels;
+                    Clear(scene, line.Owners);
+                    line.Owners.Reset();
+                    line.Labels = {};
                     CreateOwners(scene, line, loadModels);
                 }
                 present.insert(record.Id);
                 line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
-                Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, loadModels);
+                Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 if (lift)
                 {
-                    Board(world, line, *lift, now, lifts->LoadingDisruption);
+                    // Share one terrain overlay across both seats and all
+                    // dispatches. Fall back to the strand profile off parcel.
+                    const auto board = [&](const Construction::GroundHeightQuery& ground)
+                    { Board(world, line, *lift, now, lifts->LoadingDisruption, ground); };
+                    if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0) ||
+                        !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
+                                                         [&](const auto& query, const auto&, const auto&)
+                                                         { board(query); })
+                             .Accepted)
+                        board({});
                     world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
                 }
             }
