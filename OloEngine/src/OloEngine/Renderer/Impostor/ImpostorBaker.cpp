@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Impostor/ImpostorBaker.h"
+#include "OloEngine/Renderer/Impostor/ImpostorBudget.h"
 #include "OloEngine/Renderer/Impostor/OctahedralImpostor.h"
 
 #include "OloEngine/Memory/AlignmentTemplates.h"
@@ -24,7 +25,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <unordered_map>
 
 namespace OloEngine
 {
@@ -70,8 +70,8 @@ namespace OloEngine
         // power-of-two region here before it is allowed to allocate GPU
         // textures, so N foliage layers can no longer demand N unbounded
         // full-resolution atlases with nothing to stop them.
-        constexpr u32 kBudgetAtlasSize = 8192;
-        constexpr u32 kBudgetMinTile = 32;
+        constexpr u32 kBudgetAtlasSize = ImpostorBudgetPool::kDefaultAtlasSize;
+        constexpr u32 kBudgetMinTile = ImpostorBudgetPool::kDefaultMinTile;
 
         // Single-threaded by design, same as every other renderer-owned static
         // here (s_WhiteFallback above, the GL context itself): Bake()/Free()/
@@ -80,53 +80,10 @@ namespace OloEngine
         // no internal synchronization, so that assumption is load-bearing —
         // it must stay true for every future caller, not just the current
         // ones (FoliageRenderer's ctor/dtor and UpdateImpostorAtlas).
-        AtlasAllocator& GetBudgetAllocator()
+        ImpostorBudgetPool& GetBudgetPool()
         {
-            static AtlasAllocator s_Budget(kBudgetAtlasSize, kBudgetMinTile);
+            static ImpostorBudgetPool s_Budget(kBudgetAtlasSize, kBudgetMinTile);
             return s_Budget;
-        }
-
-        // Auxiliary mip-level nodes (m >= 1) reserved alongside each bake's
-        // primary base-level BudgetNode so the allocator tracks the full mip
-        // chain VRAM footprint rather than mip 0 alone.
-        std::unordered_map<u32, TArray<u32>>& GetMipBudgetNodes()
-        {
-            static std::unordered_map<u32, TArray<u32>> s_MipNodes;
-            return s_MipNodes;
-        }
-
-        u32 ComputeTileSafeMipLevels(u32 framesPerAxis, u32 tileRes)
-        {
-            // Every 2x2 downsample stays strictly inside its own tile as long
-            // as both the tile grid and tile size are powers of two and we stop
-            // before tiles merge (8x8 minimum per tile leaves room for bilinear
-            // half-texel clamping without neighbouring views bleeding across).
-            if (!std::has_single_bit(framesPerAxis) || !std::has_single_bit(tileRes) || tileRes < 32u)
-                return 1u;
-            return static_cast<u32>(std::countr_zero(tileRes)) - 2u;
-        }
-
-        void ComputeNormalizedBakeLayout(u32 framesPerAxis, u32 atlasResolution,
-                                         u32& outFramesPerAxis, u32& outTileRes,
-                                         u32& outAtlasSize, u32& outMipLevels)
-        {
-            outFramesPerAxis = std::clamp(framesPerAxis, 2u, 32u);
-            const u32 requestedRes = std::clamp(atlasResolution, outFramesPerAxis * 16u, 4096u);
-            outTileRes = std::max(requestedRes / outFramesPerAxis, 16u);
-            outAtlasSize = outTileRes * outFramesPerAxis; // exact multiple of N so tiles divide evenly
-            outMipLevels = ComputeTileSafeMipLevels(outFramesPerAxis, outTileRes);
-        }
-
-        void FillBudgetTileSizes(u32 atlasSize, u32 mipLevels, TArray<u32>& outSizes)
-        {
-            outSizes.Reset();
-            outSizes.Reserve(static_cast<i32>(mipLevels));
-            for (u32 mip = 0; mip < mipLevels; ++mip)
-            {
-                const u32 dim = std::max(1u, atlasSize >> mip);
-                const u32 tileSize = std::min(RoundUpToPowerOfTwo(std::max(dim, kBudgetMinTile)), kBudgetAtlasSize);
-                outSizes.Add(tileSize);
-            }
         }
 
         Ref<Texture2D> CreateAtlasTexture(u32 size, u32 mipLevels)
@@ -158,10 +115,10 @@ namespace OloEngine
         // documented contract is already "call Free() before letting an
         // ImpostorAtlas go" (issue #718) — asserting it held is louder and
         // safer than quietly reassigning still-live claims.
-        OLO_CORE_ASSERT(GetBudgetAllocator().LiveAllocationCount() == 0 && GetMipBudgetNodes().empty(),
+        OLO_CORE_ASSERT(GetBudgetPool().LiveAllocationCount() == 0 && !GetBudgetPool().HasMipNodes(),
                         "ImpostorBaker::Shutdown: {} impostor VRAM budget claim(s) still live — "
                         "every ImpostorAtlas must be freed via ImpostorBaker::Free before shutdown",
-                        GetBudgetAllocator().LiveAllocationCount());
+                        GetBudgetPool().LiveAllocationCount());
     }
 
     void ImpostorBaker::ComputeBudgetTileSizes(u32 framesPerAxis, u32 atlasResolution, TArray<u32>& outTileSizes)
@@ -170,28 +127,20 @@ namespace OloEngine
         u32 tileRes = 0;
         u32 atlasSize = 0;
         u32 mipLevels = 0;
-        ComputeNormalizedBakeLayout(framesPerAxis, atlasResolution, N, tileRes, atlasSize, mipLevels);
-        FillBudgetTileSizes(atlasSize, mipLevels, outTileSizes);
+        ImpostorBudgetPool::ComputeNormalizedBakeLayout(framesPerAxis, atlasResolution, N, tileRes, atlasSize, mipLevels);
+        ImpostorBudgetPool::FillBudgetTileSizes(atlasSize, mipLevels, kBudgetMinTile, kBudgetAtlasSize, outTileSizes);
     }
 
     f32 ImpostorBaker::GetBudgetOccupancy()
     {
-        return GetBudgetAllocator().Occupancy();
+        return GetBudgetPool().Occupancy();
     }
 
     void ImpostorBaker::Free(ImpostorAtlas& atlas)
     {
         if (atlas.BudgetNode != AtlasAllocator::kInvalidNode)
         {
-            auto& budget = GetBudgetAllocator();
-            auto& mipMap = GetMipBudgetNodes();
-            if (const auto it = mipMap.find(atlas.BudgetNode); it != mipMap.end())
-            {
-                for (const u32 mipNode : it->second)
-                    budget.Free(mipNode);
-                mipMap.erase(it);
-            }
-            budget.Free(atlas.BudgetNode);
+            GetBudgetPool().Free(atlas.BudgetNode);
             atlas.BudgetNode = AtlasAllocator::kInvalidNode;
         }
     }
@@ -268,7 +217,7 @@ namespace OloEngine
         u32 tileRes = 0;
         u32 atlasSize = 0;
         u32 mipLevels = 0;
-        ComputeNormalizedBakeLayout(framesPerAxis, atlasResolution, N, tileRes, atlasSize, mipLevels);
+        ImpostorBudgetPool::ComputeNormalizedBakeLayout(framesPerAxis, atlasResolution, N, tileRes, atlasSize, mipLevels);
 
         auto bakeShader = Renderer3D::GetShaderLibrary().Get("Impostor_Bake");
         if (!bakeShader)
@@ -283,33 +232,14 @@ namespace OloEngine
         // level reserves a power-of-two square region >= its actual texel count
         // so the combined Albedo+NormalDepth RGBA8 mip chains can never exceed
         // the 8192x8192 pair (512 MiB) budget ceiling.
-        TArray<u32> budgetSizes;
-        FillBudgetTileSizes(atlasSize, mipLevels, budgetSizes);
-        auto& budget = GetBudgetAllocator();
-        TArray<u32> allocatedNodes;
-        allocatedNodes.Reserve(budgetSizes.Num());
-        for (const u32 tileSize : budgetSizes)
+        auto& budget = GetBudgetPool();
+        const u32 primaryBudgetNode = budget.Reserve(atlasSize, mipLevels);
+        if (primaryBudgetNode == AtlasAllocator::kInvalidNode)
         {
-            const u32 node = budget.Allocate(tileSize);
-            if (node == AtlasAllocator::kInvalidNode)
-            {
-                for (const u32 prior : allocatedNodes)
-                    budget.Free(prior);
-                OLO_CORE_WARN("ImpostorBaker::Bake: shared impostor VRAM budget exhausted "
-                              "(wanted {}x{} with {} mips, {:.0f}% already committed) — skipping this bake",
-                              atlasSize, atlasSize, mipLevels, budget.Occupancy() * 100.0f);
-                return atlas;
-            }
-            allocatedNodes.Add(node);
-        }
-        const u32 primaryBudgetNode = allocatedNodes[0];
-        if (allocatedNodes.Num() > 1)
-        {
-            TArray<u32> extraNodes;
-            extraNodes.Reserve(allocatedNodes.Num() - 1);
-            for (i32 i = 1; i < allocatedNodes.Num(); ++i)
-                extraNodes.Add(allocatedNodes[i]);
-            GetMipBudgetNodes().emplace(primaryBudgetNode, std::move(extraNodes));
+            OLO_CORE_WARN("ImpostorBaker::Bake: shared impostor VRAM budget exhausted "
+                          "(wanted {}x{} with {} mips, {:.0f}% already committed) — skipping this bake",
+                          atlasSize, atlasSize, mipLevels, budget.Occupancy() * 100.0f);
+            return atlas;
         }
         atlas.BudgetNode = primaryBudgetNode;
 

@@ -410,8 +410,8 @@ namespace OloEngine::Tests
         const auto crownImg = bakeSingleTree(spruceObj, 0.5f);
         constexpr f32 kRadius = 0.31f * 1.5f * 24.0f;
         u32 outsideNonZero = 0;
-        f64 sumNW = 0.0, sumSE = 0.0;
-        u32 countNW = 0, countSE = 0;
+        f64 sumPosXZ = 0.0, sumNegXZ = 0.0;
+        u32 countPosXZ = 0, countNegXZ = 0;
         for (u32 z = 0; z < kSize; ++z)
         {
             for (u32 x = 0; x < kSize; ++x)
@@ -425,20 +425,20 @@ namespace OloEngine::Tests
                 {
                     if (delta.x > 0.5f && delta.y > 0.5f)
                     {
-                        sumNW += px[1];
-                        ++countNW;
+                        sumPosXZ += px[1];
+                        ++countPosXZ;
                     }
                     else if (delta.x < -0.5f && delta.y < -0.5f)
                     {
-                        sumSE += px[1];
-                        ++countSE;
+                        sumNegXZ += px[1];
+                        ++countNegXZ;
                     }
                 }
             }
         }
         EXPECT_EQ(outsideNonZero, 0u);
-        ASSERT_GT(countNW, 5u);
-        ASSERT_GT(countSE, 5u);
-        EXPECT_NEAR(sumNW / static_cast<f64>(countNW), sumSE / static_cast<f64>(countSE), 5.0);
+        ASSERT_GT(countPosXZ, 5u);
+        ASSERT_GT(countNegXZ, 5u);
+        EXPECT_NEAR(sumPosXZ / static_cast<f64>(countPosXZ), sumNegXZ / static_cast<f64>(countNegXZ), 5.0);
     }
 } // namespace OloEngine::Tests

@@ -30,6 +30,7 @@
 #include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/Impostor/ImpostorBaker.h"
+#include "OloEngine/Renderer/Impostor/ImpostorBudget.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Texture.h"
@@ -234,35 +235,39 @@ namespace OloEngine::Tests
 
     TEST(ImpostorBakerBudgetTest, MipChainReservationStaysWithinShared512MiBCeiling)
     {
-        TArray<u32> tileSizes;
-        ImpostorBaker::ComputeBudgetTileSizes(8u, 4096u, tileSizes);
-        ASSERT_GT(tileSizes.Num(), 1);
+        u32 N = 0;
+        u32 tileRes = 0;
+        u32 atlasSize = 0;
+        u32 mipLevels = 0;
+        ImpostorBudgetPool::ComputeNormalizedBakeLayout(8u, 4096u, N, tileRes, atlasSize, mipLevels);
+        ASSERT_EQ(atlasSize, 4096u);
+        ASSERT_GT(mipLevels, 1u);
 
         // Actual RGBA8 pair mip chain for 4096x4096 (7 mips: 4096..64) is ~170.6 MiB.
         // Three pairs (~511.98 MiB) fit within the 8192x8192 (512 MiB) budget;
-        // a fourth (~682.6 MiB) must be rejected so VRAM never exceeds the ceiling.
-        AtlasAllocator budget(8192u, 32u);
-        auto tryReserve = [&]() -> bool
-        {
-            TArray<u32> nodes;
-            for (const u32 sz : tileSizes)
-            {
-                const u32 node = budget.Allocate(sz);
-                if (node == AtlasAllocator::kInvalidNode)
-                {
-                    for (const u32 prior : nodes)
-                        budget.Free(prior);
-                    return false;
-                }
-                nodes.Add(node);
-            }
-            return true;
-        };
+        // a fourth (~682.6 MiB) must fail and roll back cleanly without leaking nodes.
+        ImpostorBudgetPool pool(8192u, 32u);
+        const u32 n0 = pool.Reserve(atlasSize, mipLevels);
+        const u32 n1 = pool.Reserve(atlasSize, mipLevels);
+        const u32 n2 = pool.Reserve(atlasSize, mipLevels);
+        ASSERT_NE(n0, AtlasAllocator::kInvalidNode);
+        ASSERT_NE(n1, AtlasAllocator::kInvalidNode);
+        ASSERT_NE(n2, AtlasAllocator::kInvalidNode);
 
-        EXPECT_TRUE(tryReserve());
-        EXPECT_TRUE(tryReserve());
-        EXPECT_TRUE(tryReserve());
-        EXPECT_FALSE(tryReserve()) << "4x 4096^2 mipmapped atlases (~683 MiB) must not fit in the 512 MiB budget";
+        const u32 liveBefore4th = pool.LiveAllocationCount();
+        const f32 occBefore4th = pool.Occupancy();
+        EXPECT_EQ(pool.Reserve(atlasSize, mipLevels), AtlasAllocator::kInvalidNode)
+            << "4x 4096^2 mipmapped atlases (~683 MiB) must not fit in the 512 MiB budget";
+        EXPECT_EQ(pool.LiveAllocationCount(), liveBefore4th)
+            << "failed reservation must roll back every partial mip allocation";
+        EXPECT_NEAR(pool.Occupancy(), occBefore4th, 1e-6f);
+
+        pool.Free(n0);
+        pool.Free(n1);
+        pool.Free(n2);
+        EXPECT_EQ(pool.LiveAllocationCount(), 0u);
+        EXPECT_FALSE(pool.HasMipNodes());
+        EXPECT_NEAR(pool.Occupancy(), 0.0f, 1e-6f);
     }
 
     // The bake draws with culling off and hands its caller back the cull state it
