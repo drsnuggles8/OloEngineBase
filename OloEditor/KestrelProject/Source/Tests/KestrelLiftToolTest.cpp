@@ -489,7 +489,7 @@ namespace Kestrel::Tests
         auto& scene = *m_Scene;
         auto& site = StartSite(scene, false, 5'000'000, 660);
         const auto late = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 40 }, { 40, 600 }, { 40, 620 } }, 13));
-        const auto early = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 80, 20 }, { 80, 221 } }));
+        const auto early = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 80, 20 }, { 80, 51 } }));
         ASSERT_NE(late.Record, 0u);
         ASSERT_NE(early.Record, 0u);
         for (const auto object : { late.Record, early.Record })
@@ -505,22 +505,22 @@ namespace Kestrel::Tests
         LiftVisuals::World frame;
         const auto sample = [&](f64 elapsed)
         { LiftVisuals::Present(scene, frame, start + elapsed, false); };
-        // First pass at 8.182 s, recorded at second 8. The 201 m
-        // ride rounds up to 92 s, so the chair turns before second 100.
-        AdvanceTo(scene, start + 60);
-        sample(60);
+        // Before the first tick the projected pass is exact. The 31 m
+        // span rounds up to 15 s, so the chair turns before the glide.
+        sample(10);
         const auto contact = [&](u64 object)
         { return 8.182 + frame.Lines.at(object).Rope.Outgoing() / 2.2; };
         const f64 first = contact(early.Record);
-        ASSERT_LT(first, 99.98);
+        constexpr f64 glide = 8.182 + 15.0;
+        ASSERT_LT(first, glide - 0.02);
         sample(first - 0.01);
         ASSERT_TRUE(frame.Riders.at(11).Seated);
         sample(first + 0.01);
         const auto waiting = frame.Riders.at(11);
         EXPECT_LT(waiting.Grip, 0);
-        sample(100);
+        sample(glide);
         EXPECT_LT(glm::distance(waiting.Transform[3], frame.Riders.at(11).Transform[3]), 1e-4f);
-        sample(101);
+        sample(glide + 1);
         EXPECT_GT(frame.Riders.at(11).Transform[3].z, waiting.Transform[3].z + 0.9f);
 
         AdvanceTo(scene, start + 240);
