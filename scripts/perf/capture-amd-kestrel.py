@@ -106,13 +106,18 @@ class RadeonReservation:
         # Include system services and containers as well as other users. Allow
         # 10% of one core for background activity, with one poll of slack for
         # closely spaced checks at process boundaries.
-        outside = cpu_usage(self.host) - cpu_usage(self.job)
+        # A descheduled poll can span many cores' worth of benchmark CPU.
+        # Bound outside usage at the instant we read the job counter.
+        first = cpu_usage(self.host)
+        job = cpu_usage(self.job)
+        lower = first - job
+        upper = cpu_usage(self.host) - job
         now = time.monotonic()
-        start, before = self.previous or (now, outside)
-        elapsed, delta = now - start, outside - before
-        self.previous = now, outside
+        start, previous_upper = self.previous or (now, lower)
+        elapsed, delta = now - start, max(0, lower - previous_upper)
+        self.previous = now, upper
         with self.trace.open("a") as log:
-            print(time.time(), outside, delta, elapsed, sep="\t", file=log)
+            print(time.time(), lower, delta, elapsed, upper, sep="\t", file=log)
         if delta > 100_000 * max(POLL_SECONDS, elapsed):
             raise RuntimeError(f"CPU contention outside the benchmark ({delta} us in {elapsed:.3f} s)")
 

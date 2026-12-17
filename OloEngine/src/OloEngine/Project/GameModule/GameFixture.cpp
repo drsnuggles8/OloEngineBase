@@ -535,12 +535,13 @@ namespace OloEngine
             throw std::runtime_error("fixture batches require a headless application");
 
         const std::string_view commit = BuildInfo::GetGitHash();
+        const bool verified = commit != "unknown" && !commit.empty();
         Json report = {
             { "schema_version", kReportSchemaVersion },
             { "module", GameModuleHost::GetActiveName() },
             { "fixture", fixture },
             { "configuration", config },
-            { "build", { { "id", BuildInfo::GetBuildId() }, { "commit", commit == "unknown" ? Json(nullptr) : Json(commit) }, { "dirty", BuildInfo::IsWorkingTreeDirty() } } },
+            { "build", { { "id", BuildInfo::GetBuildId() }, { "commit", verified ? Json(commit) : Json(nullptr) }, { "dirty", verified ? Json(BuildInfo::IsWorkingTreeDirty()) : Json(nullptr) } } },
             { "hardware", Hardware() },
             { "fixed_step_seconds", app->GetFixedTimeStep() },
             { "runs", Json::array() }

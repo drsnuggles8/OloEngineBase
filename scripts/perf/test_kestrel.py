@@ -6,7 +6,7 @@ import runpy
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 report = runpy.run_path(str(Path(__file__).with_name("report-kestrel.py")))
@@ -44,6 +44,30 @@ class CampaignTest(unittest.TestCase):
                 (host.host / "cpu.stat").write_text("usage_usec 565101")
                 with self.assertRaisesRegex(RuntimeError, "CPU contention"):
                     host.check()
+                # With no outside work, a pause before or after the job
+                # read can span 40 ms of benchmark CPU on several cores.
+                host.previous = None
+                proc = Mock()
+                samples = iter([
+                    (host.host, 100000), (host.job, 140000), (host.host, 140000),
+                    (host.host, 150000), (host.job, 150000), (host.host, 190000),
+                    (host.host, 225001), (host.job, 200000), (host.host, 225001),
+                    (host.host, 260002), (host.job, 210000), (host.host, 260002),
+                ])
+
+                def usage(group):
+                    expected, value = next(samples)
+                    self.assertEqual(group, expected)
+                    return value
+
+                with patch.dict(cls.check.__globals__, cpu_usage=usage), patch(
+                        "time.monotonic", side_effect=[3, 3.25, 3.5, 3.75]):
+                    for _ in range(3):
+                        host.check_during(proc)
+                    proc.kill.assert_not_called()
+                    with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                        host.check_during(proc)
+                    proc.kill.assert_called_once_with()
             with self.assertRaisesRegex(RuntimeError, "lost second"):
                 host.check()
 
@@ -155,7 +179,8 @@ class StressTest(unittest.TestCase):
             self.end["image"] = "frame.png"
             (run / "frame.png").write_bytes(b"png")
             (run / "frames.jsonl").write_text("\n".join(map(json.dumps, [self.header, *self.rows, self.end])))
-            for build in (dict(id="release", dirty=True), dict(id="release"), dict(id="other", dirty=False)):
+            for build in (dict(id="release", dirty=True), dict(id="release", commit=None, dirty=None),
+                          dict(id="release"), dict(id="other", dirty=False)):
                 (root / "server.json").write_text(json.dumps(dict(build=build)))
                 with self.assertRaisesRegex(ValueError, "server build"):
                     report["report"](root)
