@@ -123,7 +123,10 @@ if ($Backend -eq 'Headless') {
     if ($Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")) {
         # With /cmd.exe in the shell path, cmd interprets /c and creates a directory named .exe.
         $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
-        $start.Arguments = '/d /c RunBenchmark.cmd'
+        # cmd cannot start in a UNC directory. Let pushd map the share and expand the path only once.
+        $start.WorkingDirectory = $env:SystemRoot
+        $start.EnvironmentVariables['KESTREL_INSTALL'] = $isolated
+        $start.Arguments = '/d /e:on /v:off /c pushd "%KESTREL_INSTALL%" && .\RunBenchmark.cmd'
         $start.EnvironmentVariables['PATH'] += ";$env:SystemRoot\System32\WindowsPowerShell\v1.0"
     } else {
         $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
