@@ -13,6 +13,9 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -69,6 +72,10 @@ namespace Kestrel::Tests
         ASSERT_NE(lifts, nullptr);
         ASSERT_EQ(lifts->Operated.Num(), 48);
 
+        // Keep the fixture source and machines, but pay actual operators.
+        ASSERT_TRUE(scene->GetGameState().Commands.Submit(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 0, 0 }).Accepted);
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_EQ(lifts->Staffing, Lifts::StaffingPolicy::Required);
         // The server's single-step entry: one tick (60 simulated seconds) a step,
         // from the minute the fixture's station test runs took.
         const u64 first = Clock::Now(*scene);
@@ -95,6 +102,13 @@ namespace Kestrel::Tests
         EXPECT_EQ(lift.at("turned_away").get<u64>(), 0u);
 
         const f64 simulatedHours = 60.0 * steps / 3600.0;
+        EXPECT_EQ(lifts->Roster.Hired, 48u);
+        EXPECT_EQ(lifts->UnpostedWages, 0);
+        const auto* book = Ledger::FindBook(*Ledger::Find(*scene), Construction::kBook);
+        ASSERT_NE(book, nullptr);
+        const i64 wages = Ledger::Balance(*book, Ledger::Account::Wages);
+        EXPECT_GE(wages, 48 * 8 * lifts->Roster.HourlyWage);
+        RecordProperty("wages_minor", std::to_string(wages));
         RecordProperty("lifts", "48");
         RecordProperty("riders_boarded", std::to_string(boarded));
         RecordProperty("riders_per_operating_hour", std::to_string(boarded / 8));

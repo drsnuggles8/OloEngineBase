@@ -14,6 +14,10 @@ namespace Kestrel
                                                                      out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void Construction_GetWorldOrigin(out Vector3 origin);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern bool Construction_GetBase(out Vector2 center, out float radius);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern uint Construction_GetOperation(ulong id, out ulong remaining, out uint cause, out uint committed, out long testCost);
     }
 
     internal static class ConstructionCommands
@@ -187,6 +191,16 @@ namespace Kestrel
             (m_TrailNames, m_NextNames) = (m_NextNames, m_TrailNames);
         }
 
+        public bool IsLift(ulong id)
+        {
+            for (int i = 0; i < m_Count; ++i)
+                if (m_Ids[i] == id)
+                    return m_Kinds[i] == (uint)ConstructionCommands.Kind.Lift;
+            return false;
+        }
+
+        public bool IsRouteAsset(ulong id) => IsNamedTrail(id) || IsLift(id);
+
         public bool IsNamedTrail(ulong id) => m_TrailNames.TryGetValue(id, out string name) && name != null;
 
         public IEnumerable<BuildingRecord> Records()
@@ -196,6 +210,8 @@ namespace Kestrel
                 string name = m_Names.TryGetValue(m_Definitions[i], out string label) ? label : KindName(m_Kinds[i]);
                 if (m_TrailNames.TryGetValue(m_Ids[i], out string trailName) && trailName != null)
                     name = trailName;
+                if (m_Kinds[i] == (uint)ConstructionCommands.Kind.Lift)
+                    name = $"Lift #{m_Ids[i]}";
                 yield return new BuildingRecord(m_Ids[i], name, m_Paid[i], m_Centers[i], m_Sizes[i], m_Lifecycle[i], m_Closures[i], m_BuiltAt[i]);
             }
         }

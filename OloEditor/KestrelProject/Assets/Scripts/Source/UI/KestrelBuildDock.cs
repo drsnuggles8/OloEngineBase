@@ -169,7 +169,7 @@ namespace Kestrel.UI
                 int row = m_Page * MenuRows + i;
                 if (!m_RowClicks[i].Poll() || row >= m_Shown.Length || !m_Shown[row].Enabled)
                     continue;
-                if (m_Tab == BuildMenuTab.Built && ulong.TryParse(m_Shown[row].Id, out ulong id) && m_BuildMode?.SelectBuiltTrail(id) == true)
+                if (m_Tab == BuildMenuTab.Built && ulong.TryParse(m_Shown[row].Id, out ulong id) && m_BuildMode?.SelectBuiltRoute(id) == true)
                     SetMenuOpen(false);
                 else if (m_Tab == BuildMenuTab.Buildings)
                 {
@@ -181,8 +181,8 @@ namespace Kestrel.UI
                     else
                         m_BuildMode?.SelectBuilding(m_Shown[row].Id);
                 }
-                else if (m_Tab == BuildMenuTab.Lifts)
-                    m_BuildMode?.SelectLift(m_Shown[row].Id);
+                else if (m_Tab == BuildMenuTab.Lifts && m_BuildMode?.SelectLift(m_Shown[row].Id) == true)
+                    SetMenuOpen(false);
             }
             m_Overlays.SelectRating(m_BuildMode?.TrailRating ?? 0);
             m_Overlays.Update(dt);
@@ -247,7 +247,7 @@ namespace Kestrel.UI
                         return Array.Empty<BuildMenuRow>();
                     var tools = new List<BuildMenuRow>(BuildMenuModel.Buildings(catalog, m_Resort.Money));
                     tools.Add(new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", true, m_BuildMode.DrawingTrail,
-                                              "Click to place points. Snap to branch or rejoin."));
+                                              "Snap the first and last points to the stations."));
                     return tools.ToArray();
                 case BuildMenuTab.Lifts:
                     if (m_LiftRevision != GameContent.Revision)
@@ -303,9 +303,9 @@ namespace Kestrel.UI
                 BuildMenuRow row = m_Shown[index];
                 if (m_RowButtons[i] != null)
                 {
-                    bool trail = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
-                                 m_BuildMode?.Construction.IsNamedTrail(id) == true;
-                    m_RowButtons[i].Interactable = row.Enabled && (m_Tab == BuildMenuTab.Buildings || m_Tab == BuildMenuTab.Lifts || trail);
+                    bool route = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
+                                 m_BuildMode?.Construction.IsRouteAsset(id) == true;
+                    m_RowButtons[i].Interactable = row.Enabled && (m_Tab == BuildMenuTab.Buildings || m_Tab == BuildMenuTab.Lifts || route);
                     StyleToggle(m_RowButtons[i], row.Selected);
                 }
                 SetText(m_RowGlyph[i], row.Glyph);

@@ -12,6 +12,7 @@
 #include "Kestrel/KestrelModule.h"
 
 #include "OloEngine/Core/Interactivity.h"
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
@@ -39,8 +40,18 @@
 
 namespace Kestrel::Tests
 {
+    // Let the offline rendering fixture run from a clean extraction on a
+    // machine that has neither the checkout nor the toolchain.
+    std::filesystem::path EditorRoot()
+    {
+        static const auto root = std::filesystem::absolute(OloEngine::Env::Get("OLO_LIFT_EDITOR_ROOT").value_or(OLO_TEST_EDITOR_ROOT));
+        return root;
+    }
+
     std::filesystem::path ProjectDirectory()
     {
+        if (OloEngine::Env::Get("OLO_LIFT_EDITOR_ROOT"))
+            return EditorRoot() / "KestrelProject";
         return std::filesystem::path{ OLO_GAME_PROJECT_DIR };
     }
 
@@ -153,23 +164,22 @@ namespace
 {
     int RunKestrelTests(int argc, char** argv)
     {
-        // Nobody is here to click OK: an assert logs and the run carries on
-        // instead of waiting on a dialog at ~0% CPU (issue #714). Like OloEngine-Tests.
-        OloEngine::SetNonInteractive(true);
-
         // Like the apps, the engine resolves its own resources (Resources/Scripts, the
         // Mono class libraries) relative to OloEditor/. Tests must not depend on where
         // the binary was started from.
         std::error_code ec;
-        std::filesystem::current_path(OLO_TEST_EDITOR_ROOT, ec);
+        std::filesystem::current_path(Kestrel::Tests::EditorRoot(), ec);
         if (ec)
         {
-            std::fprintf(stderr, "Kestrel-Tests: cannot enter %s: %s\n", OLO_TEST_EDITOR_ROOT, ec.message().c_str());
+            std::fprintf(stderr, "Kestrel-Tests: cannot enter %s: %s\n", Kestrel::Tests::EditorRoot().string().c_str(), ec.message().c_str());
             return EXIT_FAILURE;
         }
 
+        // SetNonInteractive logs the switch. Select the test log before
+        // that first message opens OloEngine.log in the caller's directory.
         OloEngine::Log::SetLogFile("Kestrel-Tests.log");
         OloEngine::Log::Initialize();
+        OloEngine::SetNonInteractive(true); // No blocking assert dialogs (#714).
 
         if (!OLO_REGISTER_LINKED_GAME_MODULE())
         {

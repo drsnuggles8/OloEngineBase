@@ -16,6 +16,7 @@
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Content/ContentSchema.h"
+#include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 
@@ -31,12 +32,16 @@ namespace Kestrel::Content
     // The definition types and the ID prefix each one's IDs start with.
     inline constexpr std::string_view kBuilding = "Building";
     inline constexpr std::string_view kLiftType = "LiftType";
+    // Per expense category, in minor units. A full month of unpaid energy
+    // and maintenance for every lift must fit in the policy view's i64.
+    inline constexpr i64 kMaxHourlyLiftCost = 500'000'000'000;
     // Construction works priced by size: trails, grading and forest clearing (#1990).
     inline constexpr std::string_view kWork = "Work";
     inline constexpr std::string_view kPisteRule = "PisteRule";
     inline constexpr std::string_view kTechNode = "TechNode";
     inline constexpr std::string_view kPassProduct = "PassProduct";
     inline constexpr std::string_view kLoanProduct = "LoanProduct";
+    inline constexpr i64 kMaxOperatorWage = 1'000'000; // minor units per hour
     inline constexpr std::string_view kEconomyModel = "EconomyModel";
     inline constexpr std::string_view kClimateMonth = "ClimateMonth";
     inline constexpr std::string_view kClimateStation = "ClimateStation";

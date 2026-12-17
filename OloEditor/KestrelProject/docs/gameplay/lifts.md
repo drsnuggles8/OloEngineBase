@@ -53,10 +53,32 @@ A lift runs when every gate is open. The first shut one, in this order, is its `
 | `NoOperators` | the staffing policy is satisfied |
 | `OutOfSeason`, `AfterHours` | the clock is in the operating day of the ski season |
 
-**Staffing.** The game requires operators, and staff do not exist until #1750, so no lift runs in a
-new game. `Kestrel.Test.SatisfyLiftStaffing` sets the explicit test-only `FixtureSatisfied` policy,
-logs a warning, and the `Kestrel.LiftPolicy` view publishes it. It is never a default. When #1750
-lands, an unstaffed lift stays at `NoOperators`.
+**Operator coverage (#1750).** New sandbox hires one operator per eligible lift automatically.
+A lift qualifies when its machine resolves, its line matches the construction record and the
+record is green with no temporary closure. Testing a line pays only the construction test fee.
+Permission to open a record does not guarantee public service. The resort fills its pool up to
+the hiring limit, in ascending segment ID order. A closure or removal frees the slot immediately.
+A reopened line competes in the same order. No individual roster work is required.
+
+Select a lift and choose **Show details** to see its assignment, the resort's hiring limit,
+the number hired and on duty, and the hourly wage. **Page Down** lowers the limit by one,
+starting from the number hired when automatic. **Page Up** raises it by one. **Home** returns
+to automatic hiring. These keys apply to the whole resort while lift details have focus.
+
+The limit applies resort-wide. Zero suspends service and the maximum (4,096) restores automatic
+hiring. When coverage is lost, the lift refuses new riders immediately. At the next simulated
+tick the queue returns to the bottom and riders on the line are handed back at the top, just
+as for other hard stops. Changing a policy while paused moves no riders and spends no money.
+Only the explicit test command selects `FixtureSatisfied`. It warns, bypasses the operator
+gate and supplies no paid workers. Clearing it restores the saved hiring limit.
+
+A contract reserves a slot outside opening hours. Pay accrues only during public operation,
+including the time to finish the closing queue. Each operator earns the pinned economy model's
+`OperatorHourlyWage` (initial tuning of 5 whole units per hour). The resort carries the remainder
+of minor-unit seconds divided by 3,600 across shifts, removals and saves. Each tick posts whole
+minor units to [Wages](ledger.md#time) separately from the machine costs. A refusal keeps the
+debt until a successful retry, even after the last lift is gone. Rate and priority are tuning
+assumptions for EXP-07 and EXP-14, subject to owner playtesting.
 
 **The end of the day.** After the operating day the queue closes to newcomers and the lift, in state
 `Closing`, serves the riders already in it, then stops once its line is empty. It costs its running
@@ -96,6 +118,7 @@ view), is logged once and retried every tick.
 | `Kestrel.RegisterLift` | segment, `LiftType` handle, construction object, length and rise in metres | registers a lift for operation. Refused for a type not in the content or not researched (the [research](research.md) reason), a segment that is not a lift segment, a missing construction object or one that is not a lift-kind [construction record](construction-transactions.md#records), a type other than the record's, a length or rise more than 1 m from the record's line on the ground, or a record another lift already runs on (#1990), a length outside 1 to 20 000 m, a rise above the length, or a segment already registered |
 | `Kestrel.RemoveLift` | lift | refused while riders queue or ride |
 | `Kestrel.SetLiftLoadingDisruption` | 1 or 0 | G-07's toggle |
+| `Kestrel.SetOperatorLimit` | unsigned limit, 0 to 4,096 | set resort-wide coverage |
 | `Kestrel.Test.SatisfyLiftStaffing` | 1 or 0 | test-only staffing policy |
 | `Kestrel.Test.SetLiftDemand` | lift, riders an hour, beginner and intermediate percent | the test rider source |
 
@@ -115,25 +138,70 @@ needs at its loading shares; the joining rider's own missed seats and the lift's
 counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
-`PowerWatts`.
-`Kestrel.LiftPolicy` has one row: `Staffing`, `LoadingDisruption`, `UnpostedCost`. The day's figures
+`PowerWatts` and `Staff` (0 or 1 assigned).
+`Kestrel.LiftPolicy` publishes `Staffing`, `OperatorLimit`, `Hired`, `OnDuty` (currently paid),
+`HourlyWage`, `UnpostedWages`, `LoadingDisruption` and `UnpostedCost` (machine costs only). The day's figures
 reset at midnight. The queue overlay (#1861) reads the same view.
 
 The HUD's services line reads them: lifts running, riders an hour against capacity, and the longest
 queue with its wait. The lift panel names the cause in words, including slow loading ("less skilled
-riders missed 18 % of the seats today") and demand above capacity. Condition (#1864) and staff (#1750)
-show as unavailable; there is no revenue line, because passes are sold for the domain, not per lift
-(#1751).
+riders missed 18 % of the seats today") and demand above capacity. Condition (#1864) remains unavailable.
+The lift has no revenue line because passes are sold for the domain (#1751).
 
 ## Save and digest
 
-The lifts are a save-game block (format 1): the policy, then every lift with its demand, accumulators,
+Block format 2 stores the policies, wage remainder and unpaid wages. Operator slots and counts
+are rebuilt from the eligible lift IDs, policy and pinned definitions. Each lift keeps its demand, accumulators,
 queue, line, remainders, today's figures and the last hour's boardings. A save from another format, or
 one this module could not have written (out of order, a line not in arrival order, an accumulator out of
 range, a skill outside the enum, a rise above the length), refuses the whole load with an error. The
 [digest section](../validation/deterministic-core.md#the-state-digest) `Kestrel.Lifts` (added in digest version 13)
 covers the same fields. `KestrelReplayTest`'s `Lifts` scenario replays lift commands to the same
 digest at every speed, budget, camera and preset, and on the editor's fixed-step path.
+
+## Operator controls in Play
+
+To repeat the #1750 check, start a fresh KestrelStart in Release OloEditor, build a rope tow
+from **Build → Lifts**, close the menu, press Escape to leave the tool and select the bottom
+station on the map. Use Ctrl+T to pay for a test and Ctrl+G to open. Choose **Show details**.
+Advance into service hours and pause. Use Page Down twice, Page Up and Home.
+
+On 16 December 2026 both OpenGL and Vulkan started with one hire and nobody on duty before
+opening hours. At 09:52 and 09:50 respectively the lift was running with one operator on duty
+at 5 per hour. The input sequence applied limits 0, 1 and 4096 (automatic). The second Page Down
+at zero submitted nothing. The lift stopped with the no-operator explanation at zero and ran
+again at one. Page Down also submitted nothing in the summary, Build menu, Advance dialog,
+Research panel, lift tool and piste name field. With the pointer over the world the page keys
+also zoomed the camera, an input conflict still to fix.
+
+The two command traces used world seed `5423832947860261937` and content
+`kestrel-content-v1:42a031abd40dc37e`. Neither used fixture staffing. These runs had no guests.
+The boarding refusal and recovery check with passengers is
+`KestrelGuests.GuestsRideALiftTheLiftToolBuilt`.
+
+The expanded panel previously covered the Build button. After moving the panel below the bar
+and fitting the details into seven lines, the gap to the dock measured **5 px at 1280×720 and
+8 px at 1920×1080** in all 216 live captures on a Windows RTX 4090. Measure the two facing
+edges on the left of the dock in the runtime camera image. Each row covers both resolutions,
+1× and 4× MSAA requests and nine settings per pair (native, then spatial and temporal requests
+at Quality, Balanced, Performance and Ultra Performance). Values below are effective scene
+samples and resolved techniques. The last column gives the largest absolute RGB channel
+difference out of 255 in the translucent panel against native at the same sample setting,
+at 720p and 1080p respectively.
+
+| Backend and path | Play frames | Samples | Temporal request | Max difference |
+| --- | --- | --- | --- | --- |
+| OpenGL Forward | 16533–17684 | 1 | Temporal | 4 / 7 |
+| OpenGL Forward+ | 21580–22481 | 1 | Temporal | 4 / 7 |
+| OpenGL Deferred | 25453–26752 | 1, 4 | Temporal at 1×, spatial at 4× | 4 / 7 |
+| Vulkan Forward | 8668–9873 | 1 | Spatial | 3 / 7 |
+| Vulkan Forward+ | 13167–14114 | 1 | Spatial | 5 / 7 |
+| Vulkan Deferred | 18273–19182 | 1, 4 | Spatial | 4 / 6 |
+
+The MSAA control affects the deferred G-buffer. The editor reported temporal reconstruction
+unavailable on Vulkan and after MSAA resolve. Both logs had zero errors and zero Vulkan
+validation IDs. This checks technical behavior. The owner still needs to judge whether the
+staffing controls and cost are understandable without coaching.
 
 ## Scale
 

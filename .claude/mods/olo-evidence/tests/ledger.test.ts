@@ -17,6 +17,7 @@ import {
   redirectTargetSpan,
   redirectTargetSpans,
   sameLogPath,
+  shellOutputFiles,
   summaryMarkdown,
   testOutcome,
   unwaived,
@@ -179,6 +180,10 @@ test('redirects: the file a run writes to, not 2>&1 or /dev/null', () => {
   expect(sameLogPath('/tmp/run.log', '/tmp/RUN.log', false)).toBe(false)
   expect(sameLogPath('C:/tmp/run.log', 'C:/tmp/RUN.log', true)).toBe(true)
   expect(backgroundOutputPath('Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output')).toBe('C:\\T\\tasks\\b1.output')
+  const task = (path: string) => '<task-notification><summary>Background command completed</summary>' +
+    '<output-file>' + path + '</output-file></task-notification>'
+  expect(shellOutputFiles(task('first.output') + task('second.output') + task('first.output')))
+    .toEqual(['first.output', 'second.output'])
 })
 
 test('build outcomes: failed, built, still going', () => {

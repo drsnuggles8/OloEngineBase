@@ -13,6 +13,7 @@ import {
   markersOf,
   outcomeOf,
   parseInvocations,
+  shellOutputFiles,
   pipelines,
   prBodySource,
   prProblems,
@@ -54,6 +55,17 @@ export const register: Register = on => {
     const changed = await changedFiles($)
     const problems = prProblems(judged, ledger.visuals, changed, '')
     return { text: summaryMarkdown(judged, ledger.visuals, problems, id.branch, await $.clock.now()) }
+  })
+
+  // The next stage may open the PR after this session's temporary output has gone.
+  on('session.append', async ($, e, next) => {
+    const text = e.message.content.filter(
+      (b): b is { type: 'text'; text: string } => b.type === 'text' && typeof (b as { text?: unknown }).text === 'string',
+    ).map(b => b.text).join('\n')
+    for (const path of shellOutputFiles(text)) {
+      await settle($, () => freezeRunsOn($, path, 'completion'))
+    }
+    return next(e)
   })
 
   // Record runs and visual checks; gate PR creation on the record.
@@ -102,7 +114,7 @@ export async function beforeCall($: EngineInterface, command: string, scope?: Ev
   if (command.length > 0 && parseInvocations(command).length > 0) {
     // Even a secondary output (e.g. a preview after tee) can overwrite a previous run.
     for (const path of new Set(redirectTargetSpans(command).map(span => span.target))) {
-      await settle($, () => freezeRunsOn($, path, scope?.caseInsensitivePaths), options?.propagateErrors)
+      await settle($, () => freezeRunsOn($, path, 'overwrite', scope?.caseInsensitivePaths), options?.propagateErrors)
     }
   }
   return undefined
@@ -204,8 +216,9 @@ async function prGate($: EngineInterface, command: string, scope?: EvidenceScope
   ].join('\n')
 }
 
-/** Earlier runs that read their outcome from `path` take what it says now, and stop reading it. */
-async function freezeRunsOn($: EngineInterface, path: string, caseInsensitive?: boolean): Promise<void> {
+// A notification can arrive before the log is readable. Only an overwrite invalidates it unconditionally.
+async function freezeRunsOn($: EngineInterface, path: string, reason: 'completion' | 'overwrite',
+                            caseInsensitive?: boolean): Promise<void> {
   const id = await identity($)
   if (id === undefined) {
     return
@@ -223,7 +236,13 @@ async function freezeRunsOn($: EngineInterface, path: string, caseInsensitive?: 
         return run
       }
       const outcome = log === undefined ? undefined : outcomeOf(run.kind, log)
-      return { ...run, logPath: null, captured: outcome !== undefined && outcome.state !== 'unknown' ? outcome : run.captured }
+      if (reason === 'completion' && outcome?.state === 'running') {
+        return run
+      }
+      if (outcome === undefined || outcome.state === 'unknown') {
+        return reason === 'completion' ? run : { ...run, logPath: null }
+      }
+      return { ...run, logPath: null, captured: outcome }
     }),
   }))
 }

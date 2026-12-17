@@ -249,8 +249,20 @@ namespace Kestrel.UI
             if (lift.OperatingCostPerDay is long daily)
                 text.Append($"Operating cost {KestrelMoney.FormatMoney(daily)} per day\n");
             text.Append(lift.Staff is int staff ? $"Staff {Number(staff)}\n" : "Staff unavailable\n");
+            if (lift is IOperatorCoverage coverage)
+            {
+                if (coverage.FixtureStaffing)
+                    text.Append("Test coverage, no wages\n");
+                else
+                {
+                    string limit = coverage.OperatorLimit == NativeLifts.Automatic ? "auto" : Number(coverage.OperatorLimit);
+                    text.Append($"Resort limit {limit}  |  {Number(coverage.Hired)} hired, {Number(coverage.OnDuty)} on duty\n");
+                    text.Append($"Wage {KestrelMoney.FormatMoney(coverage.HourlyWage)}/hour per operator\n");
+                    text.Append("PgUp/PgDn change limit  |  Home auto\n");
+                }
+            }
             if (lift.PowerKilowatts is float power)
-                text.Append($"Power {power.ToString(power < 10 ? "0.#" : "N0", s_Culture)} kW\n");
+                text.Append($"Power {power.ToString(power < 10 ? "0.#" : "N0", s_Culture)} kW  |  ");
             text.Append($"Length {Number(lift.LengthM)} m, vertical {Number(lift.VerticalM)} m");
             return text.ToString();
         }
@@ -288,6 +300,50 @@ namespace Kestrel.UI
             new InfoPanelContent(lift.Name, HudFormat.LiftSubtitle(lift), HudFormat.LiftBadge(lift.Status),
                                  HudFormat.LiftSummary(lift), HudFormat.LiftDetail(lift));
 
+        internal static string TestStatus(ulong remaining) => remaining == 0
+            ? "Test complete   Ctrl+G open"
+            : $"Testing   {remaining} sim s left";
+
+        internal static string Connection(uint link, LiftCause cause)
+        {
+            if (link == 2)
+                return "No base access at bottom station";
+            if (link == 1)
+                return "Missing piste from top to base";
+            if (cause == LiftCause.NoOperators)
+                return "NoOperators   No lift staff";
+            if (cause == LiftCause.TestRun)
+                return "Lift testing   No public riders";
+            if (cause == LiftCause.UnderConstruction)
+                return "Lift closed";
+            if (cause == LiftCause.AfterHours)
+                return "Lift outside operating hours";
+            if (cause == LiftCause.LineRebound)
+                return "Lift bound to another line";
+            if (cause != LiftCause.None)
+                return LiftCauses.Describe(cause);
+            return link == 3 ? "Return piste closed" : "Connected   Morning arrivals";
+        }
+
+        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, uint link, ulong remaining, LiftCause cause, bool committed, long testCost, ILiftView line)
+        {
+            StatusBadge badge = BuildingBadge(row.Lifecycle, row.Closures);
+            string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
+            string correction = committed ? "Ctrl+Del remove" : "Ctrl+Z undo";
+            string action = row.Lifecycle == BuildingLifecycle.Closed ? $"Ctrl+T test {KestrelMoney.FormatMoney(testCost)}   {correction}" :
+                row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
+            string summary = $"{state}\n{Connection(link, cause)}\n{action}";
+            string cost = $"Build cost {KestrelMoney.FormatMoney(row.BuildCost)}";
+            if (line != null)
+            {
+                // Four summary lines and seven detail lines fit above the build dock.
+                summary += $"\nQueue {HudFormat.Number(line.QueueLength)}, {line.WaitMinutes} min   {line.RidersPerHour}/{line.CapacityPerHour} riders/h";
+                return new InfoPanelContent(row.Name, $"Valley lift   {cost}", badge, summary, HudFormat.LiftDetail(line));
+            }
+            string detail = $"{cost}\nTest fees stay paid after undo.\nFirst opening ends the refund.";
+            return new InfoPanelContent(row.Name, lift ? "Valley lift" : "Piste", badge, summary, detail);
+        }
+
         public static InfoPanelContent ForTrail(IBuildingView trail)
         {
             StatusBadge badge = BuildingBadge(trail.Lifecycle, trail.Closures);
@@ -323,7 +379,7 @@ namespace Kestrel.UI
                 case BuildingLifecycle.TestRun:
                     return new StatusBadge("~", "Test run", BadgeTone.Caution);
                 case BuildingLifecycle.Closed:
-                    return new StatusBadge("-", "Closed", BadgeTone.Neutral);
+                    return new StatusBadge("-", "Closed", BadgeTone.Alert);
                 default:
                     return new StatusBadge("?", "Status unavailable", BadgeTone.Neutral);
             }

@@ -1061,6 +1061,8 @@
 		"OloEngine/Renderer/Instancing/InstanceBuffer.cpp"
 		"OloEngine/Renderer/Instancing/InstanceBuffer.h"
 		"OloEngine/Renderer/Instancing/InstanceData.h"
+		"OloEngine/Renderer/Instancing/RopeRenderer.cpp"
+		"OloEngine/Renderer/Instancing/RopeRenderer.h"
 		"OloEngine/Renderer/GPUScene/GPUScene.cpp"
 		"OloEngine/Renderer/GPUScene/GPUScene.h"
 		"OloEngine/Renderer/GPUScene/GPUSceneTypes.h"

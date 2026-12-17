@@ -71,6 +71,15 @@ namespace Kestrel::Tests
         return true;
     }
 
+    // Mirror scene-load resets for fixtures that step without Scene::OnRuntimeStart.
+    inline void ResetWaterSystems()
+    {
+        OloEngine::WaterDisturbanceSystem::Reset();
+        OloEngine::WaterWakeSystem::Reset();
+        OloEngine::WaterRainRippleSystem::Reset();
+        OloEngine::WaterSpraySystem::Reset();
+    }
+
     // A headless scene driven by the real Scene::OnUpdateRuntime, with the KESTREL
     // project open (KestrelTestMain opens it once for the process), so the module
     // is active exactly as it is in the editor and the runtime.
@@ -90,12 +99,7 @@ namespace Kestrel::Tests
             m_Scene->PinGameContent();
             OloEngine::Renderer3D::ResetFrameCamera();
             OloEngine::Renderer3D::ResetSceneState();
-            // Process-static state a scene load resets (Scene.cpp); without it one
-            // test's water fields carry into the next.
-            OloEngine::WaterDisturbanceSystem::Reset();
-            OloEngine::WaterWakeSystem::Reset();
-            OloEngine::WaterRainRippleSystem::Reset();
-            OloEngine::WaterSpraySystem::Reset();
+            ResetWaterSystems();
         }
 
         void TearDown() override

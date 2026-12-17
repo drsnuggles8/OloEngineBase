@@ -77,6 +77,30 @@ def verify_invariants(sample: dict) -> None:
     require(not sample["invariant_violations"], "correctness invariant diagnostics are present")
 
 
+def verify_first_descent(server: Path, output: Path, tests: ET.ElementTree) -> None:
+    """Replay the same CP1 construction and guest traces as the invariance suite."""
+    traces = test_properties(tests, "KestrelReplay", "EditorFirstDescentTracesForOloServer")
+    for phase in ("Construction", "Guests"):
+        final = None
+        for suffix, start in (("", "fixture"), ("Save", "save")):
+            name = f"cp1-{phase.lower()}-{start}"
+            blob = traces[f"CP1{phase}{suffix}"]
+            trace = json.loads(blob)
+            require(trace["initial"]["kind"] == start, f"{name} has the wrong starting point")
+            checkpoints = trace["checkpoints"]
+            require(len(checkpoints) >= 2 and all(point["parts"] for point in checkpoints),
+                    f"{name} lacks checkpoint digests by domain")
+            path = output / f"{name}.olotrace.json"
+            path.write_text(blob, encoding="utf-8")
+            result = replay_trace(server, path, output / f"{name}-replay.json", len(checkpoints))
+            last = checkpoints[-1]
+            state = (last["instant"], last["digest"], last["parts"])
+            require(final is None or final == state, f"{name} and the fixture disagree at the end of {phase}")
+            final = state
+            print(f"OloServer replayed {name} through {last['instant']} s. "
+                  f"{result['checkpoints_compared']} checkpoints matched, final digest {last['digest']}.")
+
+
 def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     tests = ET.parse(gtest_xml)
     prop = tests.find(
@@ -182,6 +206,8 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
         result = replay_trace(server, trace, output / f"cp0-{name}-replay.json", checkpoints)
         print(f"OloServer replayed the {name} trace: {result['checkpoints_compared']} checkpoints matched.")
 
+    verify_first_descent(server, output, tests)
+
     # A trace OloServer records itself, replayed by a second process.
     recording = run(server, config, "42", output / "cp0-recorded.json", record_traces=True)
     trace = output / "cp0-server.olotrace.json"
@@ -209,6 +235,65 @@ def ladder(server: Path, output: Path, seed: str) -> None:
         print(report, flush=True)
 
 
+def first_descent(server: Path, output: Path, seed: str) -> None:
+    """Compare two repeats per load, keeping CPU, paced time and wall throughput distinct."""
+    # A summary certifies the entire batch. Invalidate it before replacing any input or report.
+    summary = output / "cp1-summary.json"
+    summary.unlink(missing_ok=True)
+    ladder_config = json.loads((FIXTURES / "cp1-guests-ladder.json").read_text(encoding="utf-8"))
+    rung = next(c for c in ladder_config["configurations"] if c["id"] == "guests-20k")
+    day = output / "cp1-20k-day-config.json"
+    day.write_text(json.dumps({**ladder_config, "configurations": [rung]}), encoding="utf-8")
+    rows = []
+    matched = {}
+    fingerprint = None
+    for load, day_config in (("first-descent", FIXTURES / "cp1-first-descent-day.json"), ("guests", day)):
+        fixture = FIXTURES / f"cp1-{load}.json"
+        for label, config in (("day", day_config), ("speeds", FIXTURES / f"cp1-{load}-speeds.json")):
+            result = run(server, config, f"{seed},{seed}", output / f"cp1-{load}-{label}.json", fixture)
+            cases = result["runs"]
+            expected = 1 if label == "day" else 6
+            require(len(cases) == 2 * expected, f"{load}: incomplete {label} batch")
+            for index, sample in enumerate(cases):
+                key = sample["config_id"]
+                fingerprint = fingerprint or sample["content_fingerprint"]
+                require(fingerprint and sample["content_fingerprint"] == fingerprint, f"{key}: content changed")
+                require(sample["seed"] == seed, f"{key}: seed mismatch")
+                checks = sample["invariant_results"]
+                require(checks and all(value is True for value in checks.values()) and not sample["invariant_violations"],
+                        f"{key}: {sample['invariant_violations']}")
+                work = sample["work"]
+                perf = sample["performance"]
+                visitors = sample["metrics"]["guests"]
+                require(visitors["rides"] and visitors["runs"], f"{key}: no rides or descents")
+                if load == "guests":
+                    require(visitors["peak_present"] >= 20_000, f"{key}: below 20k concurrent visitors")
+                start, end = work["simulated_start_second"], work["simulated_end_second"]
+                # Saturation can end two equal wall budgets at different simulated instants.
+                point = (load, start, end)
+                require(matched.setdefault(point, sample["digest"]) == sample["digest"], f"{key}: digest mismatch at {end}")
+                rate = visitors.get("rate", {})
+                if label == "day":
+                    if load == "first-descent":
+                        require(end == 18 * 3600, f"{key}: expected closing at 18:00, got second {end}")
+                    require(visitors["present"] == 0 and not visitors["recovered"], f"{key}: guests stranded")
+                else:
+                    speed = index % expected
+                    require(rate["speed"] == speed and work["engine_steps"] == 60, f"{key}: wrong speed or step count")
+                    require(start == (630 if load == "first-descent" else 720) * 60, f"{key}: wrong warm-up")
+                    require(rate["window_us"] >= 1_000_000 if speed else start == end, f"{key}: short window or pause advanced")
+                    if not speed:
+                        require(visitors["present"] >= (1 if load == "first-descent" else 20_000), f"{key}: idle start")
+                cost = perf["cpu_seconds_per_simulated_second"]
+                rows.append(dict(config=key, repeat=index // expected + 1, start=start, end=end,
+                                 cpu_per_sim_hour=None if cost is None else cost * 3600,
+                                 wall_rate=perf["simulated_seconds_per_wall_second"], rate=rate,
+                                 peak=visitors["peak_present"], present=visitors["present"], arrived=visitors["arrived"],
+                                 rides=visitors["rides"], runs=visitors["runs"], digest=sample["digest"]))
+    summary.write_text(json.dumps(dict(seed=seed, content=fingerprint, rows=rows), indent=2), encoding="utf-8")
+    print(f"CP1 verified {len(rows)} samples. Full reports and {summary} retained.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", required=True, type=Path)
@@ -216,11 +301,14 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--verify", type=Path, metavar="GTEST_XML")
     mode.add_argument("--ladder", metavar="SEED")
+    mode.add_argument("--first-descent", metavar="SEED", type=int)
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if args.verify is not None:
         verify(args.server.resolve(), output, args.verify)
+    elif args.first_descent is not None:
+        first_descent(args.server.resolve(), output, str(args.first_descent))
     else:
         ladder(args.server.resolve(), output, args.ladder)
 

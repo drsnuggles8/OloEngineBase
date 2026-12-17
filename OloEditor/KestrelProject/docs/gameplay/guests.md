@@ -207,8 +207,8 @@ frame in the editor and the game, not per simulation step. A headless world
 
 **The seam is one function**, `GuestCrowd::MapGuest`: a guest record, read through a const reference, becomes a
 position, a facing, a clip and a phase. #1928 switches it to a compact simulation-driven member stream. #1748 swaps
-the skier asset and its clips without changing it. #1744 replaces the rider placement on a lift line with its
-carriers' positions.
+the skier asset and its clips without changing it. The [built lift](lift-tool.md#built-lines-on-screen)
+and its riders share one grip transform (#1744).
 
 | activity | drawn as |
 |---|---|
@@ -216,7 +216,7 @@ carriers' positions.
 | skiing a run | on the run's centre line, at its share of the run's time (start to end second), offset by its `lateral` lane and a turn weave whose wavelength grows with skill (12 m to 26 m). The clip follows the #1930 mapper (`SelectSkierAnimation`): below 420 skill the snowplough family, otherwise parallel; a turn's direction (the run's own bend plus the weave) picks the left or right clip, a straight stretch the centre one. No carving skis in the slice era |
 | injured on a run | skis, then lies in the held end pose of `Fall` part-way down (30-70 % of the run) until the patrol's recovery at the run's end |
 | queueing for a lift | standing in rows of three behind the bottom station, in queue order, facing the lift, on the ground there (the terrain where it agrees with the station, else the line's gradient carried on downhill) |
-| riding | on the line between the stations at its share of the ride (`RideSeconds`, from its arrival second). A chair (aerial type) seats it 5 m above the straight line or the ground, lower within 20 m of either station; a T-bar or rope tow keeps it on the ground. `Chair` or `TBar` clip. A rider past its arrival, waiting for the next tick's hand-back, stands 2-6 m from the top station |
+| riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. T-bar and rope-tow riders use `TBar` on the snow. Riders move off the grip at the upper station during unloading. Network fixtures without engineered supports retain the approximate station-to-station ride. |
 | resting in a restaurant or hut, gone home | not drawn |
 
 The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
