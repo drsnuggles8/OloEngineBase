@@ -6,6 +6,7 @@
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 
+#include <glm/gtc/constants.hpp>
 #include <stb_image/stb_image.h>
 
 #include <algorithm>
@@ -24,6 +25,29 @@ namespace OloEngine
     namespace
     {
         constexpr f32 kCrownRadiusRatio = 0.31f;
+        constexpr f32 kCrownSmoothStart = 0.42f;
+        constexpr f32 kCrownLobe5Amp = 0.18f;
+        constexpr f32 kCrownLobe9Amp = 0.08f;
+        constexpr f32 kCrownMaxStarFactor = 1.0f + kCrownLobe5Amp + kCrownLobe9Amp;
+
+        // Closed-form polar integral of (1 - smoothstep(kCrownSmoothStart, 1, r / (R * star(theta))))
+        // over an isolated scalloped crown footprint, in units of R^2 (~1.6683).
+        // Shared between FromTrees and FromHabitat so horizon coverage matches the tree rasterizer.
+        constexpr f32 kCrownAreaFactor = []() constexpr
+        {
+            constexpr f32 a = kCrownSmoothStart;
+            constexpr f32 w = 1.0f - a;
+            constexpr f32 angularMeanSq =
+                1.0f + 0.5f * (kCrownLobe5Amp * kCrownLobe5Amp + kCrownLobe9Amp * kCrownLobe9Amp);
+            constexpr f32 radialIntegral = 0.5f * a * a + w * (0.5f * a + 0.15f * w);
+            return 2.0f * glm::pi<f32>() * angularMeanSq * radialIntegral;
+        }();
+
+        struct ResolvedCrownColor
+        {
+            glm::vec3 Color{ 1.0f };
+            bool HasVisibleTexels = true;
+        };
 
         f32 SrgbByteToLinear(u8 byte)
         {
@@ -128,22 +152,22 @@ namespace OloEngine
             return !chosen.empty() ? chosen : fallback;
         }
 
-        glm::vec3 MeanOpaqueLinearAlbedo(const std::filesystem::path& imagePath, f32 alphaCutoff)
+        ResolvedCrownColor MeanOpaqueLinearAlbedo(const std::filesystem::path& imagePath, f32 alphaCutoff)
         {
             if (imagePath.empty())
-                return glm::vec3(1.0f);
+                return { glm::vec3(1.0f), true };
             std::error_code ec;
             const auto fileSize = std::filesystem::file_size(imagePath, ec);
             const auto writeTime = std::filesystem::last_write_time(imagePath, ec);
             if (ec || fileSize == 0)
-                return glm::vec3(1.0f);
+                return { glm::vec3(1.0f), true };
 
             struct CachedMean
             {
                 u64 Size = 0;
                 std::filesystem::file_time_type Mtime{};
                 f32 Cutoff = 0.0f;
-                glm::vec3 LinearRgb{ 1.0f };
+                ResolvedCrownColor Resolved{};
             };
             static std::mutex s_CacheMutex;
             static std::unordered_map<std::string, CachedMean> s_Cache;
@@ -155,14 +179,14 @@ namespace OloEngine
                     it != s_Cache.end() && it->second.Size == fileSize && it->second.Mtime == writeTime &&
                     Math::BitwiseEqual(it->second.Cutoff, cutoff))
                 {
-                    return it->second.LinearRgb;
+                    return it->second.Resolved;
                 }
             }
 
             int width = 0, height = 0, channels = 0;
             stbi_uc* pixels = stbi_load(imagePath.string().c_str(), &width, &height, &channels, 4);
             if (!pixels || width <= 0 || height <= 0)
-                return glm::vec3(1.0f);
+                return { glm::vec3(1.0f), true };
 
             glm::dvec3 sum(0.0);
             u64 count = 0;
@@ -180,12 +204,14 @@ namespace OloEngine
             }
             stbi_image_free(pixels);
 
-            const glm::vec3 mean = count > 0 ? glm::vec3(sum / static_cast<f64>(count)) : glm::vec3(1.0f);
+            const ResolvedCrownColor resolved = count > 0
+                                                    ? ResolvedCrownColor{ glm::vec3(sum / static_cast<f64>(count)), true }
+                                                    : ResolvedCrownColor{ glm::vec3(0.0f), false };
             {
                 std::scoped_lock lock(s_CacheMutex);
-                s_Cache[key] = CachedMean{ fileSize, writeTime, cutoff, mean };
+                s_Cache[key] = CachedMean{ fileSize, writeTime, cutoff, resolved };
             }
-            return mean;
+            return resolved;
         }
 
         // Effective linear crown colour for a species layer: multiplies its
@@ -193,16 +219,56 @@ namespace OloEngine
         // when the mesh carries a material library (so textured conifers with
         // neutral BaseColor still project their true evergreen+snow crown hue
         // onto the distant canopy map, while untextured layers keep BaseColor).
-        glm::vec3 ResolveLayerCrownColor(const FoliageLayer& layer)
+        // A decoded texture with zero texels surviving AlphaCutoff returns
+        // HasVisibleTexels = false so both rasterizers skip its contribution,
+        // matching the near foliage shader's discard.
+        ResolvedCrownColor ResolveLayerCrownColor(const FoliageLayer& layer)
         {
             if (layer.MeshPath.IsEmpty())
-                return layer.BaseColor;
+                return { layer.BaseColor, true };
             const auto meshFile = ResolveContentPath(layer.MeshPath.ToView());
             const auto texPath = FindFoliageAlbedoForMesh(meshFile);
             if (texPath.empty())
-                return layer.BaseColor;
-            return layer.BaseColor * MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
+                return { layer.BaseColor, true };
+            const auto mean = MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
+            if (!mean.HasVisibleTexels)
+                return { glm::vec3(0.0f), false };
+            return { layer.BaseColor * mean.Color, true };
         }
+
+        glm::vec4 PackCrownColor(const ResolvedCrownColor& resolved)
+        {
+            return glm::vec4(resolved.Color, resolved.HasVisibleTexels ? 1.0f : 0.0f);
+        }
+
+        TArray<glm::vec4> ResolveAllCrownColors(const TArray<FoliageLayer>& layers)
+        {
+            TArray<glm::vec4> out;
+            out.Reserve(layers.Num());
+            for (const auto& layer : layers)
+                out.Add(PackCrownColor(ResolveLayerCrownColor(layer)));
+            return out;
+        }
+
+        bool SameCrownColors(const TArray<glm::vec4>& lhs, const TArray<glm::vec4>& rhs)
+        {
+            if (lhs.Num() != rhs.Num())
+                return false;
+            for (i32 i = 0; i < lhs.Num(); ++i)
+            {
+                if (!Math::BitwiseEqual(lhs[i], rhs[i]))
+                    return false;
+            }
+            return true;
+        }
+
+        ForestImage BakeTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
+                              const TArray<glm::vec4>& crownColors, const ForestPlacements& trees,
+                              std::span<const ForestCorridor> clearings);
+
+        ForestImage BakeHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
+                                const TArray<FoliageLayer>& layers, const TArray<glm::vec4>& crownColors,
+                                const ForestMask& mask, std::span<const ForestCorridor> clearings);
 
         ForestImage EmptyImage(u32 size)
         {
@@ -241,124 +307,139 @@ namespace OloEngine
             RenderCommand::SetTextureWrap(texture->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
             return texture;
         }
+        ForestImage BakeTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
+                              const TArray<glm::vec4>& crownColors, const ForestPlacements& trees,
+                              std::span<const ForestCorridor> clearings)
+        {
+            auto image = EmptyImage(size);
+            if (!image.Size || !std::isfinite(extent.x) || !std::isfinite(extent.y) ||
+                !(extent.x > 0.0f && extent.y > 0.0f))
+                return {};
+            const auto step = extent / static_cast<f32>(size);
+            if (!(step.x > 0.0f && step.y > 0.0f))
+                return {};
+            const auto texel = [step, size](glm::vec2 p)
+            {
+                return glm::ivec2(glm::clamp(p / step, glm::vec2(0), glm::vec2(size - 1)));
+            };
+            if (trees.Num() != layers.Num() || crownColors.Num() != layers.Num())
+                return {};
+            // Keep the baked canopy sun-independent: directional lighting and
+            // shading are evaluated dynamically against the live sun/moon in
+            // TerrainLayerSampling.glsl via the coverage-gradient normal relief,
+            // so moving time-of-day light never conflicts with baked highlights or
+            // fixed cast shadows.
+            i32 index = 0;
+            for (const auto& placements : trees)
+            {
+                const auto& layer = layers[index];
+                const glm::vec4 packedCrown = crownColors[index++];
+                if (packedCrown.a < 0.5f)
+                    continue;
+                const glm::vec3 crownBase(packedCrown);
+                const glm::vec3 baseSafe = glm::max(layer.BaseColor, glm::vec3(1.0e-4f));
+                for (const auto& tree : placements)
+                {
+                    const auto& row = tree.m_Row;
+                    const auto root = glm::vec2(row.PositionScale.x, row.PositionScale.z);
+                    const f32 height = row.RotationHeight.y;
+                    const f32 yaw = row.RotationHeight.x;
+                    const f32 radius = kCrownRadiusRatio * row.PositionScale.w * height;
+                    if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(root.x) ||
+                        !std::isfinite(root.y) || IsForestCleared(clearings, root))
+                        continue;
+                    const glm::vec3 relTint =
+                        glm::clamp(glm::vec3(row.ColorAlpha) / baseSafe, glm::vec3(0.5f), glm::vec3(1.5f));
+                    const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
+                    const glm::vec3 treeColor = crownBase * relTint * heightBoost;
+                    const f32 reach = radius * (kCrownMaxStarFactor + 0.02f);
+                    const auto lo = texel(root - reach);
+                    const auto hi = texel(root + reach);
+                    for (i32 y = lo.y; y <= hi.y; ++y)
+                        for (i32 x = lo.x; x <= hi.x; ++x)
+                        {
+                            const auto point = (glm::vec2(x, y) + 0.5f) * step;
+                            if (IsForestCleared(clearings, point))
+                                continue;
+                            auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
+                            const glm::vec2 delta = point - root;
+                            const f32 dist = glm::length(delta);
+                            const f32 angle = std::atan2(delta.y, delta.x) - yaw;
+                            // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
+                            const f32 star = 1.0f + kCrownLobe5Amp * std::cos(5.0f * angle) +
+                                             kCrownLobe9Amp * std::cos(9.0f * angle + 1.1f);
+                            const f32 d = dist / (radius * star);
+                            if (d < 1.0f)
+                            {
+                                const f32 cover = 1.0f - glm::smoothstep(kCrownSmoothStart, 1.0f, d);
+                                if (cover * 255.0f > pixel[3])
+                                {
+                                    // Isotropic apex-to-skirt ambient self-occlusion (sun-independent).
+                                    const f32 apex = (1.0f - d) * (1.0f - d);
+                                    const f32 crownAo = 0.72f + 0.28f * apex;
+                                    Store(pixel, treeColor * crownAo, cover);
+                                }
+                            }
+                        }
+                }
+            }
+            return image;
+        }
+
+        ForestImage BakeHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
+                                const TArray<FoliageLayer>& layers, const TArray<glm::vec4>& crownColors,
+                                const ForestMask& mask, std::span<const ForestCorridor> clearings)
+        {
+            auto image = EmptyImage(size);
+            const auto& heights = tile.GetHeightData();
+            const auto resolution = tile.GetResolution();
+            if (!image.Size || resolution < 2 || heights.IsEmpty() || crownColors.Num() != layers.Num())
+                return {};
+            for (u32 z = 0; z < size; ++z)
+                for (u32 x = 0; x < size; ++x)
+                {
+                    const auto uv = (glm::vec2(x, z) + 0.5f) / static_cast<f32>(size);
+                    const auto point = origin + uv * glm::vec2(dimensions);
+                    const f32 weight = mask.Weight(point);
+                    if (weight <= 0.0f || IsForestCleared(clearings, point))
+                        continue;
+                    const f32 height = TerrainData::SampleHeight(heights, resolution, uv.x, uv.y);
+                    const auto normal =
+                        TerrainData::SampleNormal(heights, resolution, uv.x, uv.y, dimensions.x, dimensions.y, dimensions.z);
+                    glm::vec3 color(0);
+                    f32 area = 0.0f;
+                    for (i32 layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
+                    {
+                        const auto& layer = layers[layerIdx];
+                        if (!layer.Enabled || !(layer.Density > 0.0f) || crownColors[layerIdx].a < 0.5f)
+                            continue;
+                        const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
+                        const f32 r =
+                            kCrownRadiusRatio * 0.25f * (layer.MinHeight + layer.MaxHeight) * (layer.MinScale + layer.MaxScale);
+                        const f32 contribution = weight * habitat * layer.Density * kCrownAreaFactor * r * r;
+                        area += contribution;
+                        color += glm::vec3(crownColors[layerIdx]) * contribution;
+                    }
+                    // Independent overlapping crowns cover a fraction 1-exp(-area).
+                    if (area > 0.0f)
+                        Store(image.Pixels.GetData() + (z * size + x) * 4, color * (0.86f / area), 1.0f - std::exp(-area));
+                }
+            return image;
+        }
     } // namespace
 
     ForestImage ForestImage::FromTrees(u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
                                        const ForestPlacements& trees,
                                        std::span<const ForestCorridor> clearings)
     {
-        auto image = EmptyImage(size);
-        if (!image.Size || !std::isfinite(extent.x) || !std::isfinite(extent.y) || !(extent.x > 0.0f && extent.y > 0.0f))
-            return {};
-        const auto step = extent / static_cast<f32>(size);
-        if (!(step.x > 0.0f && step.y > 0.0f))
-            return {};
-        const auto texel = [step, size](glm::vec2 p)
-        {
-            return glm::ivec2(glm::clamp(p / step, glm::vec2(0), glm::vec2(size - 1)));
-        };
-        if (trees.Num() != layers.Num())
-            return {};
-        // Keep the baked canopy sun-independent: directional lighting and
-        // shading are evaluated dynamically against the live sun/moon in
-        // TerrainLayerSampling.glsl via the coverage-gradient normal relief,
-        // so moving time-of-day light never conflicts with baked highlights or
-        // fixed cast shadows.
-        i32 index = 0;
-        for (const auto& placements : trees)
-        {
-            const auto& layer = layers[index++];
-            const glm::vec3 crownBase = ResolveLayerCrownColor(layer);
-            const glm::vec3 baseSafe = glm::max(layer.BaseColor, glm::vec3(1.0e-4f));
-            for (const auto& tree : placements)
-            {
-                const auto& row = tree.m_Row;
-                const auto root = glm::vec2(row.PositionScale.x, row.PositionScale.z);
-                const f32 height = row.RotationHeight.y;
-                const f32 yaw = row.RotationHeight.x;
-                const f32 radius = kCrownRadiusRatio * row.PositionScale.w * height;
-                if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(root.x) || !std::isfinite(root.y) ||
-                    IsForestCleared(clearings, root))
-                    continue;
-                const glm::vec3 relTint = glm::clamp(glm::vec3(row.ColorAlpha) / baseSafe, glm::vec3(0.5f), glm::vec3(1.5f));
-                const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
-                const glm::vec3 treeColor = crownBase * relTint * heightBoost;
-                // Max star lobe factor is 1 + 0.18 + 0.08 = 1.26.
-                const f32 reach = radius * 1.28f;
-                const auto lo = texel(root - reach);
-                const auto hi = texel(root + reach);
-                for (i32 y = lo.y; y <= hi.y; ++y)
-                    for (i32 x = lo.x; x <= hi.x; ++x)
-                    {
-                        const auto point = (glm::vec2(x, y) + 0.5f) * step;
-                        if (IsForestCleared(clearings, point))
-                            continue;
-                        auto* pixel = image.Pixels.GetData() + (y * size + x) * 4;
-                        const glm::vec2 delta = point - root;
-                        const f32 dist = glm::length(delta);
-                        const f32 angle = std::atan2(delta.y, delta.x) - yaw;
-                        // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
-                        const f32 star = 1.0f + 0.18f * std::cos(5.0f * angle) + 0.08f * std::cos(9.0f * angle + 1.1f);
-                        const f32 d = dist / (radius * star);
-                        if (d < 1.0f)
-                        {
-                            const f32 cover = 1.0f - glm::smoothstep(0.42f, 1.0f, d);
-                            if (cover * 255.0f > pixel[3])
-                            {
-                                // Isotropic apex-to-skirt ambient self-occlusion (sun-independent).
-                                const f32 apex = (1.0f - d) * (1.0f - d);
-                                const f32 crownAo = 0.72f + 0.28f * apex;
-                                Store(pixel, treeColor * crownAo, cover);
-                            }
-                        }
-                    }
-            }
-        }
-        return image;
+        return BakeTrees(size, extent, layers, ResolveAllCrownColors(layers), trees, clearings);
     }
 
     ForestImage ForestImage::FromHabitat(u32 size, const TerrainData& tile, glm::vec2 origin, glm::vec3 dimensions,
                                          const TArray<FoliageLayer>& layers, const ForestMask& mask,
                                          std::span<const ForestCorridor> clearings)
     {
-        auto image = EmptyImage(size);
-        const auto& heights = tile.GetHeightData();
-        const auto resolution = tile.GetResolution();
-        if (!image.Size || resolution < 2 || heights.IsEmpty())
-            return {};
-        TArray<glm::vec3> crownColors;
-        crownColors.Reserve(layers.Num());
-        for (const auto& layer : layers)
-            crownColors.Add(ResolveLayerCrownColor(layer));
-        for (u32 z = 0; z < size; ++z)
-            for (u32 x = 0; x < size; ++x)
-            {
-                const auto uv = (glm::vec2(x, z) + 0.5f) / static_cast<f32>(size);
-                const auto point = origin + uv * glm::vec2(dimensions);
-                const f32 weight = mask.Weight(point);
-                if (weight <= 0.0f || IsForestCleared(clearings, point))
-                    continue;
-                const f32 height = TerrainData::SampleHeight(heights, resolution, uv.x, uv.y);
-                const auto normal = TerrainData::SampleNormal(heights, resolution, uv.x, uv.y, dimensions.x, dimensions.y, dimensions.z);
-                glm::vec3 color(0);
-                f32 area = 0.0f;
-                for (i32 layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
-                {
-                    const auto& layer = layers[layerIdx];
-                    if (!layer.Enabled || !(layer.Density > 0.0f))
-                        continue;
-                    const f32 habitat = FoliagePlacement::HabitatSuitability(layer, height * dimensions.z, height, normal.y);
-                    const f32 r = kCrownRadiusRatio * 0.25f * (layer.MinHeight + layer.MaxHeight) * (layer.MinScale + layer.MaxScale);
-                    // Integral of the soft disc above is about 1.92 r².
-                    const f32 contribution = weight * habitat * layer.Density * 1.92f * r * r;
-                    area += contribution;
-                    color += crownColors[layerIdx] * contribution;
-                }
-                // Independent overlapping crowns cover a fraction 1-exp(-area).
-                if (area > 0.0f)
-                    Store(image.Pixels.GetData() + (z * size + x) * 4, color * (0.86f / area), 1.0f - std::exp(-area));
-            }
-        return image;
+        return BakeHabitat(size, tile, origin, dimensions, layers, ResolveAllCrownColors(layers), mask, clearings);
     }
 
     bool ForestCanopy::Prepare(const TerrainData& terrain, glm::vec3 dimensions,
@@ -369,6 +450,7 @@ namespace OloEngine
         if (!recipe || !recipe->Forest || layers.IsEmpty())
         {
             m_Maps.clear();
+            m_ResolvedCrownColors.Reset();
             m_CentreId = 0;
             m_HeightRevision = 0;
             m_ClearingRevision = 0;
@@ -376,12 +458,14 @@ namespace OloEngine
             m_Start = m_End = 0.0f;
             return true;
         }
+        const auto resolvedColors = ResolveAllCrownColors(layers);
         const u64 centreId = terrain.GetRuntimeId();
         const auto clearings = terrain.GetForestClearings();
         const bool clearingChanged = m_ClearingRevision != terrain.GetClearingRevision();
         // Interior construction changes only the central map. Keep all
         // horizon uploads unless either projection crosses the rim, the
-        // habitat changes, or a grade might have moved a shared post.
+        // habitat changes, a resolved foliage crown texture changes, or a
+        // grade might have moved a shared post.
         const bool exterior = std::ranges::any_of(clearings, [dimensions](const ForestCorridor& cut)
                                                   {
             const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
@@ -389,7 +473,8 @@ namespace OloEngine
             return lo.x < 0 || lo.y < 0 || hi.x > dimensions.x || hi.y > dimensions.y; });
         if (!m_Maps.contains(centreId) || (clearingChanged && (exterior || m_ClearsHorizon)) ||
             m_HeightRevision != terrain.GetHeightRevision() || !Math::BitwiseEqual(m_Dimensions, dimensions) ||
-            !(layers == m_Layers) || !(*recipe->Forest == m_Mask))
+            !(layers == m_Layers) || !SameCrownColors(resolvedColors, m_ResolvedCrownColors) ||
+            !(*recipe->Forest == m_Mask))
         {
             m_Maps.clear();
         }
@@ -409,6 +494,7 @@ namespace OloEngine
         m_Maps.erase(centreId);
         m_CentreId = centreId;
         m_Layers = layers;
+        m_ResolvedCrownColors = resolvedColors;
         m_Mask = *recipe->Forest;
         m_Dimensions = dimensions;
         m_HeightRevision = terrain.GetHeightRevision();
@@ -424,7 +510,7 @@ namespace OloEngine
             }
         }
         m_End = std::max(m_End, m_Start + 1.0f);
-        auto image = ForestImage::FromTrees(4096, glm::vec2(dimensions), layers, trees, clearings);
+        auto image = BakeTrees(4096, glm::vec2(dimensions), layers, resolvedColors, trees, clearings);
         if (auto map = refuseUpload ? Ref<Texture2D>{} : Upload(std::move(image)))
             m_Maps.emplace(centreId, std::move(map));
         else
@@ -435,8 +521,8 @@ namespace OloEngine
             if (data && !m_Maps.contains(data->GetRuntimeId()))
             {
                 const auto origin = glm::vec2(tile->WorldOrigin.x, tile->WorldOrigin.z);
-                if (auto map = Upload(ForestImage::FromHabitat(256, *data, origin, dimensions,
-                                                               layers, *recipe->Forest, clearings)))
+                if (auto map = Upload(BakeHabitat(256, *data, origin, dimensions,
+                                                  layers, resolvedColors, *recipe->Forest, clearings)))
                     m_Maps.emplace(data->GetRuntimeId(), std::move(map));
                 else
                     return false;
@@ -465,7 +551,8 @@ namespace OloEngine
             !Math::BitwiseEqual(m_Dimensions, other.m_Dimensions) ||
             !Math::BitwiseEqual(m_Start, other.m_Start) ||
             !Math::BitwiseEqual(m_End, other.m_End) ||
-            !(m_Layers == other.m_Layers))
+            !(m_Layers == other.m_Layers) ||
+            !SameCrownColors(m_ResolvedCrownColors, other.m_ResolvedCrownColors))
         {
             return false;
         }

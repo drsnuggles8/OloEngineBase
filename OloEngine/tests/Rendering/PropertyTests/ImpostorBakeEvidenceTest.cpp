@@ -168,15 +168,16 @@ namespace OloEngine::Tests
 
         TArray64<u8> albedo;
         ASSERT_TRUE(atlas.Albedo->GetData(albedo)) << "albedo atlas readback failed";
-        ASSERT_EQ(albedo.Num(), static_cast<std::size_t>(size) * size * 4u);
+        ASSERT_EQ(albedo.Num(), static_cast<i64>(size) * static_cast<i64>(size) * 4);
 
         TArray64<u8> normalDepth;
         ASSERT_TRUE(atlas.NormalDepth->GetData(normalDepth)) << "normal/depth atlas readback failed";
+        ASSERT_EQ(normalDepth.Num(), albedo.Num()) << "normal/depth readback size differs from albedo";
 
         // Premultiplied-alpha invariant: empty pixels carry zero RGB/normal-depth so bilinear
         // and mip filtering cannot bleed dark halos or (-1,-1,-1) normals into silhouette edges.
         std::size_t nonZeroTransparent = 0;
-        for (std::size_t i = 0; i + 3 < albedo.Num(); i += 4)
+        for (i64 i = 0; i + 3 < albedo.Num(); i += 4)
         {
             if (albedo[i + 3] == 0u &&
                 (albedo[i + 0] != 0u || albedo[i + 1] != 0u || albedo[i + 2] != 0u ||
@@ -190,7 +191,7 @@ namespace OloEngine::Tests
         // (1) Real coverage — the bake rasterised the mesh, not an empty atlas.
         auto coverageAt = [&](u32 px, u32 py) -> bool
         {
-            const std::size_t idx = (static_cast<std::size_t>(py) * size + px) * 4u + 3u; // alpha
+            const i64 idx = (static_cast<i64>(py) * static_cast<i64>(size) + static_cast<i64>(px)) * 4 + 3; // alpha
             return albedo[idx] > 40u;
         };
         std::size_t totalCovered = 0;

@@ -61,6 +61,7 @@ namespace OloEngine
       private:
         std::unordered_map<u64, Ref<Texture2D>> m_Maps;
         TArray<FoliageLayer> m_Layers;
+        TArray<glm::vec4> m_ResolvedCrownColors;
         ForestMask m_Mask;
         glm::vec3 m_Dimensions{};
         u64 m_CentreId = 0;

@@ -1,19 +1,25 @@
 // OLO_TEST_LAYER: L1
 #include "OloEnginePCH.h"
 #include "../TestTempDir.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <new>
 #include <sstream>
+#include <string>
 
 namespace OloEngine::Tests
 {
@@ -238,7 +244,7 @@ namespace OloEngine::Tests
         f32 maxG = std::numeric_limits<f32>::lowest();
         for (i32 i = 0; i < forestA.Num(); ++i)
         {
-            EXPECT_EQ(forestA[i].m_Row.ColorAlpha, forestB[i].m_Row.ColorAlpha);
+            EXPECT_TRUE(Math::BitwiseEqual(forestA[i].m_Row.ColorAlpha, forestB[i].m_Row.ColorAlpha));
             minG = std::min(minG, forestA[i].m_Row.ColorAlpha.g);
             maxG = std::max(maxG, forestA[i].m_Row.ColorAlpha.g);
         }
@@ -251,7 +257,11 @@ namespace OloEngine::Tests
                                         plainSnapshot, kExtent, kExtent, 1500.0f, plain);
         ASSERT_GT(plain.Num(), 50);
         for (const auto& plant : plain)
-            EXPECT_EQ(glm::vec3(plant.m_Row.ColorAlpha), layer.BaseColor);
+        {
+            EXPECT_FLOAT_EQ(plant.m_Row.ColorAlpha.r, layer.BaseColor.r);
+            EXPECT_FLOAT_EQ(plant.m_Row.ColorAlpha.g, layer.BaseColor.g);
+            EXPECT_FLOAT_EQ(plant.m_Row.ColorAlpha.b, layer.BaseColor.b);
+        }
 
         // ForestCanopy resolves foliage texture color from an OBJ's mtllib so BaseColor=(1,1,1)
         // textured conifers bake evergreen crowns instead of white blobs.
@@ -440,5 +450,145 @@ namespace OloEngine::Tests
         ASSERT_GT(countPosXZ, 5u);
         ASSERT_GT(countNegXZ, 5u);
         EXPECT_NEAR(sumPosXZ / static_cast<f64>(countPosXZ), sumNegXZ / static_cast<f64>(countNegXZ), 5.0);
+
+        // 4. A decoded foliage PNG where zero texels survive AlphaCutoff (all alpha = 127 at cutoff 0.5)
+        // must contribute zero coverage in BOTH FromTrees and FromHabitat (matching near-shader discard),
+        // while an untextured layer still uses BaseColor.
+        writeSolidPng("AllRejected.png", 255, 255, 255, 127);
+        std::ofstream(dir / "AllRejected.mtl") << "newmtl EmptyFoliage\nmap_Kd AllRejected.png\n";
+        const auto rejectedObj = dir / "AllRejected.obj";
+        std::ofstream(rejectedObj) << "mtllib AllRejected.mtl\nusemtl EmptyFoliage\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        const auto rejectedTreesImg = bakeSingleTree(rejectedObj, 0.5f);
+        u32 rejectedTreeAlpha = 0;
+        for (i32 i = 3; i < rejectedTreesImg.Pixels.Num(); i += 4)
+            rejectedTreeAlpha += rejectedTreesImg.Pixels[i];
+        EXPECT_EQ(rejectedTreeAlpha, 0u);
+
+        auto flatTile = Field(0.5f);
+        TArray<FoliageLayer> rejectedLayers;
+        auto rejectedLayer = Species();
+        rejectedLayer.BaseColor = glm::vec3(1.0f);
+        rejectedLayer.AlphaCutoff = 0.5f;
+        rejectedLayer.MeshPath = rejectedObj.string();
+        rejectedLayers.Add(rejectedLayer);
+        const ForestMask uniformMask{ .Seed = 7, .PatchMetres = 0.0f };
+        const auto rejectedHabitat = ForestImage::FromHabitat(32, *flatTile, glm::vec2(0.0f),
+                                                              glm::vec3(kExtent, kExtent, 1500.0f),
+                                                              rejectedLayers, uniformMask, {});
+        u32 rejectedHabitatAlpha = 0;
+        for (i32 i = 3; i < rejectedHabitat.Pixels.Num(); i += 4)
+            rejectedHabitatAlpha += rejectedHabitat.Pixels[i];
+        EXPECT_EQ(rejectedHabitatAlpha, 0u);
+
+        // Untextured layer (empty MeshPath) still retains BaseColor fallback in both FromTrees and FromHabitat.
+        TArray<FoliageLayer> untexturedLayers;
+        auto untexturedLayer = Species();
+        untexturedLayer.BaseColor = glm::vec3(0.15f, 0.72f, 0.20f);
+        untexturedLayer.MeshPath = {};
+        untexturedLayers.Add(untexturedLayer);
+        const auto untexturedHabitat = ForestImage::FromHabitat(16, *flatTile, glm::vec2(0.0f),
+                                                                glm::vec3(kExtent, kExtent, 1500.0f),
+                                                                untexturedLayers, uniformMask, {});
+        const i32 centerOff = static_cast<i32>((8u * 16u + 8u) * 4u);
+        EXPECT_GT(untexturedHabitat.Pixels[centerOff + 3], 0u);
+        EXPECT_GT(untexturedHabitat.Pixels[centerOff + 1], untexturedHabitat.Pixels[centerOff + 0] + 20u);
+
+        // 5. FromHabitat's analytical crown area factor matches the empirical integral of FromTrees's
+        // isolated scalloped crown footprint (within 3% discretization tolerance).
+        constexpr f32 kSingleRadius = 0.31f * 1.5f * 24.0f;
+        f64 empiricalArea = 0.0;
+        for (u32 z = 0; z < kSize; ++z)
+            for (u32 x = 0; x < kSize; ++x)
+                empiricalArea +=
+                    static_cast<f64>(crownImg.Pixels[static_cast<i32>((z * kSize + x) * 4u + 3u)]) / 255.0;
+        const f64 empiricalAreaFactor = empiricalArea / (static_cast<f64>(kSingleRadius) * kSingleRadius);
+
+        TArray<FoliageLayer> singleSpecLayers;
+        auto specLayer = Species();
+        specLayer.Density = 0.01f;
+        specLayer.MinHeight = 16.0f;
+        specLayer.MaxHeight = 16.0f;
+        specLayer.MinScale = 1.0f;
+        specLayer.MaxScale = 1.0f;
+        ASSERT_FLOAT_EQ(FoliagePlacement::HabitatSuitability(specLayer, 0.5f * 1500.0f, 0.5f, 1.0f), 1.0f);
+        singleSpecLayers.Add(specLayer);
+        const auto habitatSample = ForestImage::FromHabitat(16, *flatTile, glm::vec2(0.0f),
+                                                            glm::vec3(kExtent, kExtent, 1500.0f),
+                                                            singleSpecLayers, uniformMask, {});
+        const f64 habitatAlpha =
+            static_cast<f64>(habitatSample.Pixels[static_cast<i32>((8u * 16u + 8u) * 4u + 3u)]) / 255.0;
+        const f64 rMean = 0.31 * 16.0;
+        const f64 expectedHabitatAlpha = 1.0 - std::exp(-0.01 * empiricalAreaFactor * rMean * rMean);
+        EXPECT_NEAR(habitatAlpha, expectedHabitatAlpha, 0.02);
+    }
+
+    TEST(Forest, CanopyReliefRampsSmoothlyAndTransformsByNormalMatrix)
+    {
+        // Contract check: pin the exact GLSL expressions in TerrainLayerSampling.glsl that ramp
+        // canopy relief from the 0.01 cutoff and transform UV-space gradients through normalMatrix,
+        // and verify both terrain shaders pass terrainNormalMatrix to oloTerrainApplyMacroMap.
+        const auto shaderRoot = std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/shaders";
+        auto readText = [](const std::filesystem::path& path)
+        {
+            std::ifstream in(path);
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            return ss.str();
+        };
+        auto countOccurrences = [](const std::string& haystack, std::string_view needle)
+        {
+            sizet count = 0;
+            sizet pos = 0;
+            while ((pos = haystack.find(needle, pos)) != std::string::npos)
+            {
+                ++count;
+                pos += needle.size();
+            }
+            return count;
+        };
+        const std::string samplingSrc = readText(shaderRoot / "include/TerrainLayerSampling.glsl");
+        const std::string pbrSrc = readText(shaderRoot / "Terrain_PBR.glsl");
+        const std::string gbufSrc = readText(shaderRoot / "Terrain_GBuffer.glsl");
+        EXPECT_EQ(countOccurrences(samplingSrc, "smoothstep(0.01, 0.25, blend) * fade"), 1u);
+        EXPECT_EQ(countOccurrences(samplingSrc, "normal = normalize(normal + normalMatrix * localRelief);"), 1u);
+        EXPECT_EQ(countOccurrences(pbrSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
+        EXPECT_EQ(countOccurrences(gbufSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
+
+        // Pin the exact GLSL canopy-relief math on a one-axis +U coverage ramp under
+        // identity and +90-degree yaw terrain normal matrices.
+        auto evalCanopyNormal = [](f32 centerCov, f32 covX, f32 covZ, f32 fade, f32 blend,
+                                   const glm::mat3& normalMatrix, const glm::vec3& baseNormal)
+        {
+            glm::vec3 n = baseNormal;
+            if (blend > 0.01f)
+            {
+                const f32 reliefStrength = glm::smoothstep(0.01f, 0.25f, blend) * fade;
+                const glm::vec3 localRelief =
+                    glm::vec3(-(covX - centerCov), 0.0f, -(covZ - centerCov)) * (1.6f * reliefStrength);
+                n = glm::normalize(n + normalMatrix * localRelief);
+            }
+            return n;
+        };
+
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        const glm::mat3 identity(1.0f);
+        const glm::mat3 yaw90 = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::half_pi<f32>(), up));
+
+        // 1. Continuous ramp across the 0.01 cutoff (no sudden jump when crossing from 0.01 to 0.015).
+        const glm::vec3 atCutoff = evalCanopyNormal(0.01f, 0.51f, 0.01f, 1.0f, 0.01f, identity, up);
+        const glm::vec3 justAbove = evalCanopyNormal(0.015f, 0.515f, 0.015f, 1.0f, 0.015f, identity, up);
+        EXPECT_NEAR(glm::distance(atCutoff, up), 0.0f, 1e-6f);
+        EXPECT_LT(glm::distance(justAbove, up), 0.01f);
+
+        // 2. Identity transform: +U coverage ramp tilts normal toward -X, with zero Z tilt.
+        const glm::vec3 tiltedId = evalCanopyNormal(0.25f, 0.75f, 0.25f, 1.0f, 0.5f, identity, up);
+        EXPECT_LT(tiltedId.x, -0.4f);
+        EXPECT_NEAR(tiltedId.z, 0.0f, 1e-5f);
+
+        // 3. +90-degree yaw around +Y maps local +X to world -Z, so local -X relief maps to world +Z.
+        const glm::vec3 tiltedYaw = evalCanopyNormal(0.25f, 0.75f, 0.25f, 1.0f, 0.5f, yaw90, up);
+        EXPECT_NEAR(tiltedYaw.x, 0.0f, 1e-5f);
+        EXPECT_GT(tiltedYaw.z, 0.4f);
+        EXPECT_NEAR(tiltedYaw.z, -tiltedId.x, 1e-5f);
     }
 } // namespace OloEngine::Tests

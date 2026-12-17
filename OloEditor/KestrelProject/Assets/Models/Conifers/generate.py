@@ -132,31 +132,35 @@ def generate_bark_texture(path: pathlib.Path, size: int = 256) -> None:
 
 def dilate_rgb(rgba: bytearray, width: int, height: int, passes: int = 12) -> None:
     """Bleed opaque needle RGB into transparent margin so mip/bilinear filtering stays clean."""
+    filled = bytearray(1 if rgba[i * 4 + 3] >= 128 else 0 for i in range(width * height))
     for _ in range(passes):
         src = bytes(rgba)
+        prev_filled = bytes(filled)
         changed = False
         for y in range(height):
             y0 = max(0, y - 1)
             y1 = min(height - 1, y + 1)
+            row_offset = y * width
             for x in range(width):
-                idx = (y * width + x) * 4
-                if src[idx + 3] >= 128:
+                pix = row_offset + x
+                if prev_filled[pix]:
                     continue
                 r_sum = g_sum = b_sum = count = 0
                 for ny in range(y0, y1 + 1):
-                    row = ny * width
+                    nrow = ny * width
                     for nx in range(max(0, x - 1), min(width - 1, x + 1) + 1):
-                        nidx = (row + nx) * 4
-                        if src[nidx + 3] >= 128 or (src[nidx] | src[nidx + 1] | src[nidx + 2]):
-                            if src[nidx + 3] >= 128:
-                                r_sum += src[nidx]
-                                g_sum += src[nidx + 1]
-                                b_sum += src[nidx + 2]
-                                count += 1
+                        if prev_filled[nrow + nx]:
+                            nidx = (nrow + nx) * 4
+                            r_sum += src[nidx]
+                            g_sum += src[nidx + 1]
+                            b_sum += src[nidx + 2]
+                            count += 1
                 if count > 0:
+                    idx = pix * 4
                     rgba[idx + 0] = r_sum // count
                     rgba[idx + 1] = g_sum // count
                     rgba[idx + 2] = b_sum // count
+                    filled[pix] = 1
                     changed = True
         if not changed:
             break

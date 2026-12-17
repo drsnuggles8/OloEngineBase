@@ -236,8 +236,8 @@ void oloTerrainBlendLayers(OloTerrainLayerCoords c, vec3 worldNormal, float view
 // The macro map, applied to the surface the layer blend or the virtual-texture
 // resolve produced. Does nothing — to the bit — when the terrain has none:
 // u_TerrainMacroParams.x is a UBO value, so the branch is uniform over the draw.
-void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, inout vec3 albedo, inout vec3 normal,
-                             inout float roughness, inout float ao)
+void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 normalMatrix, inout vec3 albedo,
+                             inout vec3 normal, inout float roughness, inout float ao)
 {
     // Negative mode is a generated canopy. Its premultiplied mip chain
     // preserves small crowns and clearings as the ground footprint grows.
@@ -257,14 +257,17 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, inout 
         vec3 crowns = forest.rgb * (cover / max(forest.a, 0.0001));
         // Perturb the shading normal from the canopy coverage gradient so
         // distant conifer clusters catch directional alpine light instead of
-        // reading as flat paint on the ground.
+        // reading as flat paint on the ground. Ramp smoothly from zero at the
+        // 0.01 cutoff (preserving tap-skipping below it) and transform the
+        // terrain-UV gradient into world space through the terrain normal matrix.
         if (blend > 0.01 && u_TerrainMacroParams.w < 0.5)
         {
             float stepUV = max(1.0 / max(mapSize, 1.0), max(length(c.TopDx), length(c.TopDy)));
             float covX = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(stepUV, 0.0), c.TopDx, c.TopDy).a;
             float covZ = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(0.0, stepUV), c.TopDx, c.TopDy).a;
-            vec3 relief = vec3(-(covX - forest.a), 0.0, -(covZ - forest.a)) * (1.6 * fade);
-            normal = normalize(normal + relief);
+            float reliefStrength = smoothstep(0.01, 0.25, blend) * fade;
+            vec3 localRelief = vec3(-(covX - forest.a), 0.0, -(covZ - forest.a)) * (1.6 * reliefStrength);
+            normal = normalize(normal + normalMatrix * localRelief);
         }
         albedo = albedo * (1.0 - blend) + crowns * fade;
         roughness = mix(roughness, 0.88, blend);

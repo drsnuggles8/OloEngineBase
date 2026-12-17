@@ -492,7 +492,8 @@ void main()
     OloTerrainLayerCoords layerCoords = oloTerrainLayerCoords(v_TexCoord, worldPosAbs.y);
     // The geometric normal, from the height map at this pixel's own scale
     // rather than the vertex stage's (include/TerrainPixelNormal.glsl).
-    vec3 N = normalize(mat3(v_NormalMatrixX, v_NormalMatrixY, v_NormalMatrixZ) *
+    mat3 terrainNormalMatrix = mat3(v_NormalMatrixX, v_NormalMatrixY, v_NormalMatrixZ);
+    vec3 N = normalize(terrainNormalMatrix *
                        oloTerrainPixelNormalLocal(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy));
 
     // Determine if we should use splatmap or procedural fallback
@@ -555,7 +556,8 @@ void main()
 
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before snow and weather.
-    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), albedo, N, roughness, ao);
+    oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix, albedo, N,
+                            roughness, ao);
 
     // THE SNOW LAYER (issue #1451) — include/SnowLayer.glsl, the same calls
     // Terrain_GBuffer makes. The material is blended toward snow before any
