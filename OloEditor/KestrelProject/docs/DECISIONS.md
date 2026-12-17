@@ -246,11 +246,14 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-17 | Accepted; owner decision 2026-12-11, settles #2008 | [D-17](experience/UX.md#d-17) |
 | D-18 | Accepted; owner decision 2026-12-11, delivered by #1743 | [D-18](gameplay/economy.md#d-18) |
 | D-19 | Accepted; owner decision 2026-12-11, owed by #2015 after #1745 | [D-19](gameplay/guests-and-networks.md#d-19) |
+| D-20 | Accepted; owner decision 2026-12-17, settles #2071 | [D-20](experience/UX.md#d-20) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 
 D-1 to D-15 are owner decisions of 2026-12-09 from the KESTREL foundation architecture review, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990) and cited in code and issues by these IDs. They are distinct from the owner-stated directions D-001 to D-009 in the vision.
 
 D-18 and D-19 are owner decisions of 2026-12-11 on the lift simulation, recorded [on PR #2016](https://github.com/drsnuggles8/OloEngineBase/pull/2016#issuecomment-7619019634).
+
+D-20 is an owner decision of 2026-12-17 on the CP1 UI visual themes, recorded [on #2071](https://github.com/drsnuggles8/OloEngineBase/issues/2071#issuecomment-7801361627).
 
 Source: [v0.15 register](archive/KESTREL-design-register-v0.15.md) and [v0.4 audit](archive/KESTREL-consistency-audit-v0.4.md).

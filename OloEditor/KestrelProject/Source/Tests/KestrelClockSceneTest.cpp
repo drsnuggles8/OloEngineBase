@@ -1209,6 +1209,10 @@ namespace Kestrel::Tests
         themeOption1.AddComponent<UIButtonComponent>();
         themeOption1.AddComponent<UIRectTransformComponent>();
         Entity themeOptionLabel1 = MakeLabel("Theme Option Label 1");
+        Entity themeOption2 = m_Scene->CreateEntity("Theme Option 2");
+        themeOption2.AddComponent<UIButtonComponent>();
+        themeOption2.AddComponent<UIRectTransformComponent>();
+        Entity themeOptionLabel2 = MakeLabel("Theme Option Label 2");
         Entity themePanel = m_Scene->CreateEntity("Theme Panel");
         themePanel.AddComponent<UIPanelComponent>();
         themePanel.AddComponent<UIRectTransformComponent>();
@@ -1302,6 +1306,15 @@ namespace Kestrel::Tests
         EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Bold"), std::string::npos);
         EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "  Glacier Instrument");
         EXPECT_EQ(themeOptionLabel1.GetComponent<UITextComponent>().m_Text, "> Alpine Enamel");
+        // Active toggle retains ActiveFill while pressed so white ActiveText stays legible; inactive keeps beige Pressed.
+        {
+            const auto& activeBtn = themeOption1.GetComponent<UIButtonComponent>();
+            const auto& inactiveBtn = themeOption0.GetComponent<UIButtonComponent>();
+            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
+                << "active toggle pressed fill must stay legible under ActiveText in Alpine Enamel";
+            EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
+                << "inactive toggle must keep its own Pressed fill";
+        }
         EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.08f, 1e-3f);
         EXPECT_NEAR(themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, 13.0f, 1e-3f);
         EXPECT_LT(themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y, glacierPanelH);
@@ -1333,25 +1346,25 @@ namespace Kestrel::Tests
         EXPECT_GT(timberAccent.r, 0.70f);
         EXPECT_GT(timberAccent.g, 0.55f);
         EXPECT_NE(liftTitle.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Caladea-Bold"), std::string::npos);
+        EXPECT_EQ(themeOptionLabel2.GetComponent<UITextComponent>().m_Text, "> Timber & Brass");
+        {
+            const auto& activeBtn = themeOption2.GetComponent<UIButtonComponent>();
+            const auto& inactiveBtn = themeOption1.GetComponent<UIButtonComponent>();
+            EXPECT_LT(glm::length(activeBtn.m_PressedColor - activeBtn.m_NormalColor), 1e-3f)
+                << "active toggle pressed fill must stay legible under dark ActiveText in Timber & Brass";
+            EXPECT_GT(glm::length(inactiveBtn.m_PressedColor - activeBtn.m_NormalColor), 0.30f)
+                << "inactive toggle must keep its own Pressed fill in Timber & Brass";
+        }
         EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.05f, 1e-3f);
 
         // Unwritable preference target must surface a save-failure notice rather than claiming saved.
         {
-            const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "kestrel-theme-panel-save-test";
+            const std::filesystem::path tempRoot = FreshTempDir("kestrel-theme-panel-save-test");
             const std::filesystem::path blockedDir = tempRoot / "dir-as-prefs";
             const std::filesystem::path validPrefs = tempRoot / "prefs.yaml";
             std::error_code ec;
-            std::filesystem::remove_all(tempRoot, ec);
             std::filesystem::create_directories(blockedDir, ec);
-            struct CleanupTemp
-            {
-                std::filesystem::path Root;
-                ~CleanupTemp()
-                {
-                    std::error_code ignored;
-                    std::filesystem::remove_all(Root, ignored);
-                }
-            } cleanup{ tempRoot };
+            ASSERT_FALSE(ec);
 
             i32 optionIdx = 1;
             bool expectSaved = false;
@@ -1427,8 +1440,8 @@ namespace Kestrel::Tests
         RunFrames(1);
         ASSERT_TRUE(labelText.m_FontAsset);
         EXPECT_NE(labelText.m_FontAsset->GetPath().find("Roboto-Regular"), std::string::npos);
-        const Font* robotoFont = labelText.m_FontAsset.Raw();
-        EXPECT_NE(robotoFont, initialFont);
+        const Ref<Font> robotoFont = labelText.m_FontAsset;
+        EXPECT_NE(robotoFont.Raw(), initialFont);
 
         // Fast path: re-applying the same relative path (including Windows backslash/case
         // variation) succeeds and retains the exact Font instance; a bare unresolvable
@@ -1445,14 +1458,86 @@ namespace Kestrel::Tests
         };
 
         checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw());
 #ifdef OLO_PLATFORM_WINDOWS
         checkSetFont("ASSETS\\FONTS\\ROBOTO\\roboto-regular.ttf", true);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont);
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw());
 #endif
         checkSetFont("Roboto-Regular.ttf", false);
         checkSetFont("assets/fonts/roboto/NoSuchFont.ttf", false);
-        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont) << "failed SetFont must leave existing font intact";
+        EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw()) << "failed SetFont must leave existing font intact";
+
+        // Suffix collision: a different file with the same trailing path segments must NOT
+        // short-circuit the fast path when requesting the real bundled font.
+        {
+            const std::filesystem::path altDir = FreshTempDir("set-font-suffix") / "assets" / "fonts" / "roboto";
+            std::error_code ec;
+            std::filesystem::create_directories(altDir, ec);
+            ASSERT_FALSE(ec);
+            const std::filesystem::path altFont = altDir / "Roboto-Regular.ttf";
+            const std::filesystem::path caladeaSrc = RepositoryRoot() / "OloEditor" / "assets" / "fonts" / "caladea" / "Caladea-Bold.ttf";
+            ASSERT_TRUE(std::filesystem::copy_file(caladeaSrc, altFont, std::filesystem::copy_options::overwrite_existing, ec)) << ec.message();
+
+            const std::string altFontStr = altFont.string();
+            checkSetFont(altFontStr.c_str(), true);
+            ASSERT_TRUE(labelText.m_FontAsset);
+            EXPECT_NE(labelText.m_FontAsset.Raw(), robotoFont.Raw());
+            EXPECT_NE(labelText.m_FontAsset->GetPath(), robotoFont->GetPath());
+
+            checkSetFont("assets/fonts/roboto/Roboto-Regular.ttf", true);
+            EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw())
+                << "requesting assets/fonts/roboto/Roboto-Regular.ttf must resolve to the bundled file, not match an external suffix";
+            EXPECT_EQ(labelText.m_FontAsset->GetPath(), robotoFont->GetPath());
+        }
+
+        // Default-font failure: SetFont("") when Font::GetDefault() cannot load must preserve the current font.
+        {
+            const std::filesystem::path originalCwd = std::filesystem::current_path();
+            const std::filesystem::path isolatedCwd = FreshTempDir("missing-default-font") / "a" / "b";
+            std::error_code ec;
+            std::filesystem::create_directories(isolatedCwd, ec);
+            ASSERT_FALSE(ec);
+            struct RestoreCwdAndDefaultFont
+            {
+                std::filesystem::path PrevCwd;
+                ~RestoreCwdAndDefaultFont()
+                {
+                    std::error_code ignored;
+                    std::filesystem::current_path(PrevCwd, ignored);
+                    Font::ShutdownDefault();
+                }
+            } guard{ originalCwd };
+
+            std::filesystem::current_path(isolatedCwd, ec);
+            ASSERT_FALSE(ec);
+            Font::ShutdownDefault();
+
+            checkSetFont("", false);
+            EXPECT_EQ(labelText.m_FontAsset.Raw(), robotoFont.Raw())
+                << "failed default-font lookup must not clobber an existing loaded font with an unloaded sentinel";
+        }
+
+        // Stale entity handle: GetFont/SetFont on a destroyed entity must return empty/false without asserting.
+        {
+            MonoMethod* captureText = themeChecks.GetMethod("CaptureTextComponent", 1);
+            ASSERT_NE(captureText, nullptr);
+            MonoMethod* assertStaleSafe = themeChecks.GetMethod("AssertCapturedTextStaleSafe", 1);
+            ASSERT_NE(assertStaleSafe, nullptr);
+
+            Entity ephemeral = MakeLabel("Ephemeral Font Label");
+            MonoString* ephName = ScriptEngine::CreateString("Ephemeral Font Label");
+            void* capArgs[1] = { ephName };
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, captureText, capArgs, &threw);
+            ASSERT_FALSE(threw);
+
+            m_Scene->DestroyEntity(ephemeral);
+
+            MonoString* fontArg = ScriptEngine::CreateString("assets/fonts/roboto/Roboto-Regular.ttf");
+            void* staleArgs[1] = { fontArg };
+            (void)themeChecks.InvokeMethod(nullptr, assertStaleSafe, staleArgs, &threw);
+            EXPECT_FALSE(threw) << "GetFont/SetFont on a destroyed entity must not assert";
+        }
     }
 
     TEST(KestrelStartSceneUiOrder, BuildReadoutPrecedesStatusAcrossSaveAndSidecarReload)

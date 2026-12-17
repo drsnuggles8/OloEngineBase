@@ -69,7 +69,7 @@ Source: [direction-2-timber-and-brass.html](direction-2-timber-and-brass.html)
 - **Palette (hex)**
   - Surfaces: panel gradient `#2A221C` → `#1C1612` at 94 %, solid `#241D18`, raised control `#2F2620`, hover `#3B3028`, recessed inset `#1A1411`, disabled `#221C18`.
   - Borders & inlay: brushed brass `#C8A15A`, highlight `#E2BE78`, standard frame `rgba(200, 161, 90, 0.34)`, subtle divider `rgba(200, 161, 90, 0.18)`.
-  - Ink: parchment primary `#F4ECE0`, birch muted `#B8A994`, disabled `#8B7D6C`, dark-on-brass `#1D1611`.
+  - Ink: parchment primary `#F4ECE0`, birch muted `#DFD3C1`, disabled `#B8A994`, dark-on-brass `#1D1611`.
   - Semantic states: Closed `#C94132` (soft `rgba(201, 65, 50, 0.16)`, border `rgba(219, 98, 84, 0.50)`), Test `#DFA02C` (soft `rgba(223, 160, 44, 0.16)`, border `rgba(223, 160, 44, 0.58)`), Open `#3E9660` (soft `rgba(62, 150, 96, 0.16)`, border `rgba(94, 179, 127, 0.45)`).
 - **Spacing scale**
   - Base unit `4px`: outer viewport margin `14px` top / `16px` sides, rail-to-panel gap `12px`, Tools-to-Overlays gap `16px`, panel header `13px 15px`, body padding `13px 15px`, section gap `12px`, row gap `6px`.
@@ -81,7 +81,7 @@ Source: [direction-2-timber-and-brass.html](direction-2-timber-and-brass.html)
   - *Normal*: raised timber bevel (`#3A2F27` → `#27201B`), `1px` brass-dim border, subtle warm top specular highlight.
   - *Hover*: lighter timber (`#473A30` → `#312822`), solid `#C8A15A` brass border.
   - *Active / Selected*: brushed brass fill (`#D5AE64` → `#AC833C`) with `#1D1611` dark ink for primary toggles, or brass-tinted timber with `3px` left `#E2BE78` bar for list rows; active RCT switch glows with lit amber lens and underlined label.
-  - *Disabled*: recessed `#1A1411` fill, `1px dashed rgba(184, 169, 148, 0.22)`, `#8B7D6C` ink, unlit darkened lens, explicit reason line.
+  - *Disabled*: recessed `#1A1411` fill, `1px dashed rgba(184, 169, 148, 0.22)`, `#B8A994` ink, unlit darkened lens, explicit reason line.
   - *Destructive (`Demolish`)*: `rgba(201, 65, 50, 0.14)` fill, `#DB6254` border, `#F8A196` text; hover fills `#C94132` with white text.
 
 ---
@@ -98,7 +98,7 @@ Source: [direction-3-glacier-instrument.html](direction-3-glacier-instrument.htm
 - **Palette (hex)**
   - Surfaces: frosted slate-glass `rgba(15, 24, 34, 0.84)` (solid fallback `#0F1822` / `#15212E`), cards `rgba(28, 43, 59, 0.78)` (`#1C2B3B`), hover `rgba(41, 61, 82, 0.88)` (`#293D52`), inset track `rgba(10, 17, 25, 0.70)` (`#0A1119`), disabled `rgba(16, 25, 35, 0.55)`.
   - Borders: standard `rgba(186, 214, 240, 0.17)`, top specular rim `rgba(220, 238, 255, 0.24)`, subtle divider `rgba(186, 214, 240, 0.10)`.
-  - Ink: snow-white `#F0F5FA`, glacier muted `#96AABF`, disabled `#74899E`, dark-on-cyan `#0D1620`.
+  - Ink: snow-white `#F0F5FA`, glacier muted `#C6D8EA`, disabled `#A6BCD2`, dark-on-cyan `#0D1620`.
   - Brand accent: Okabe-Ito ice cyan `#56B4E9` (bright `#80CBF4`, soft `rgba(86, 180, 233, 0.16)`, border `rgba(86, 180, 233, 0.52)`).
   - Semantic states: Closed `#E05252` (soft `rgba(224, 82, 82, 0.15)`), Test `#E6A82E` (soft `rgba(230, 168, 46, 0.15)`), Open `#38B27A` (soft `rgba(56, 178, 122, 0.15)`).
 - **Spacing scale**
@@ -111,7 +111,7 @@ Source: [direction-3-glacier-instrument.html](direction-3-glacier-instrument.htm
   - *Normal*: translucent slate card (`#1C2B3B` at 78 %), `1px` cool frost border.
   - *Hover*: elevated slate (`#293D52` at 88 %), brighter frost border.
   - *Active / Selected*: ice-cyan tint (`rgba(86, 180, 233, 0.16)`), `1px` cyan border, `3px` left or `2px` bottom cyan indicator bar, `#80CBF4` text; primary CTA pills use solid `#56B4E9` with `#0D1620` ink.
-  - *Disabled*: dimmed slate (`rgba(16, 25, 35, 0.55)`), `1px dashed rgba(150, 170, 191, 0.22)`, `#74899E` ink, muted indicator bar, explicit inline reason.
+  - *Disabled*: dimmed slate (`rgba(16, 25, 35, 0.55)`), `1px dashed rgba(150, 170, 191, 0.22)`, `#A6BCD2` ink, muted indicator bar, explicit inline reason.
   - *Destructive (`Demolish`)*: pill with `rgba(224, 82, 82, 0.15)` fill, `rgba(224, 82, 82, 0.48)` border, `#F89B9B` ink; hover fills `#E05252` with white text.
 
 ---

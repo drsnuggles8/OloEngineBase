@@ -4750,52 +4750,11 @@ namespace OloEngine
         Scene* scene = ScriptEngine::GetSceneContext();
         if (!scene)
             return ScriptEngine::CreateString("");
-        Entity entity = scene->GetEntityByUUID(entityID);
-        if (!entity || !entity.HasComponent<UITextComponent>())
+        auto entityOpt = scene->TryGetEntityWithUUID(entityID);
+        if (!entityOpt || !entityOpt->HasComponent<UITextComponent>())
             return ScriptEngine::CreateString("");
-        const auto& font = entity.GetComponent<UITextComponent>().m_FontAsset;
+        const auto& font = entityOpt->GetComponent<UITextComponent>().m_FontAsset;
         return ScriptEngine::CreateString(font ? font->GetPath().c_str() : "");
-    }
-
-    static bool FontPathMatchesRequest(std::string_view loadedPath, std::string_view requested)
-    {
-        if (loadedPath.empty() || requested.empty() || requested.size() > loadedPath.size())
-            return false;
-
-        const sizet offset = loadedPath.size() - requested.size();
-        if (offset > 0)
-        {
-            // A suffix match must include at least one directory segment (e.g.
-            // "assets/fonts/...") and start on a path separator boundary, so a bare
-            // unresolvable filename cannot falsely match an already-loaded font.
-            if (requested.find('/') == std::string_view::npos && requested.find('\\') == std::string_view::npos)
-                return false;
-            const char boundary = loadedPath[offset - 1];
-            if (boundary != '/' && boundary != '\\')
-                return false;
-        }
-
-        auto charEq = [](char a, char b) -> bool
-        {
-            const auto norm = [](char c) -> char
-            {
-                if (c == '\\')
-                    return '/';
-#ifdef OLO_PLATFORM_WINDOWS
-                if (c >= 'A' && c <= 'Z')
-                    return static_cast<char>(c - 'A' + 'a');
-#endif
-                return c;
-            };
-            return norm(a) == norm(b);
-        };
-
-        for (sizet i = 0; i < requested.size(); ++i)
-        {
-            if (!charEq(loadedPath[offset + i], requested[i]))
-                return false;
-        }
-        return true;
     }
 
     static bool UITextComponent_SetFont(UUID entityID, MonoString* fontPath)
@@ -4803,21 +4762,18 @@ namespace OloEngine
         Scene* scene = ScriptEngine::GetSceneContext();
         if (!scene)
             return false;
-        Entity entity = scene->GetEntityByUUID(entityID);
-        if (!entity || !entity.HasComponent<UITextComponent>())
+        auto entityOpt = scene->TryGetEntityWithUUID(entityID);
+        if (!entityOpt || !entityOpt->HasComponent<UITextComponent>())
             return false;
 
-        auto& text = entity.GetComponent<UITextComponent>();
+        auto& text = entityOpt->GetComponent<UITextComponent>();
         const std::string requested = fontPath ? Utils::MonoStringToString(fontPath) : std::string{};
         if (requested.empty())
         {
-            text.m_FontAsset = Font::GetDefault();
-            return text.m_FontAsset && text.m_FontAsset->IsLoaded();
-        }
-
-        if (text.m_FontAsset && text.m_FontAsset->IsLoaded() &&
-            FontPathMatchesRequest(text.m_FontAsset->GetPath(), requested))
-        {
+            Ref<Font> defaultFont = Font::GetDefault();
+            if (!defaultFont || !defaultFont->IsLoaded())
+                return false;
+            text.m_FontAsset = std::move(defaultFont);
             return true;
         }
 
@@ -4861,10 +4817,28 @@ namespace OloEngine
             return false;
         }
 
-        Ref<Font> font = Font::Create(resolved);
+        ec.clear();
+        const std::filesystem::path canonicalResolved = std::filesystem::weakly_canonical(resolved, ec);
+        const std::filesystem::path& effectivePath = ec ? resolved : canonicalResolved;
+
+        if (text.m_FontAsset && text.m_FontAsset->IsLoaded())
+        {
+            const std::string loadedPath = text.m_FontAsset->GetPath();
+            if (!loadedPath.empty())
+            {
+                if (loadedPath == effectivePath.string())
+                    return true;
+
+                std::error_code eqEc;
+                if (std::filesystem::equivalent(std::filesystem::path(loadedPath), effectivePath, eqEc) && !eqEc)
+                    return true;
+            }
+        }
+
+        Ref<Font> font = Font::Create(effectivePath);
         if (!font || !font->IsLoaded())
         {
-            OLO_CORE_WARN("[ScriptGlue] UITextComponent_SetFont: failed to load font '{}'", resolved.string());
+            OLO_CORE_WARN("[ScriptGlue] UITextComponent_SetFont: failed to load font '{}'", effectivePath.string());
             return false;
         }
 

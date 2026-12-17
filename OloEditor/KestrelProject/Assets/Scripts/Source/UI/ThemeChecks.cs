@@ -114,6 +114,8 @@ namespace Kestrel.UI
             KestrelStyle.ToggleButton(button, label, true);
         }
 
+        private static UITextComponent s_CapturedText;
+
         /// <summary>Helper invoked by native tests to assert UITextComponent.SetFont return value.</summary>
         public static void AssertSetFontResult(string entityName, string fontPath, bool expectOk)
         {
@@ -124,6 +126,29 @@ namespace Kestrel.UI
             bool ok = text.SetFont(fontPath);
             if (ok != expectOk)
                 throw new InvalidOperationException($"SetFont('{fontPath}') returned {ok}, expected {expectOk}");
+        }
+
+        /// <summary>Capture a UITextComponent wrapper before its entity is destroyed.</summary>
+        public static void CaptureTextComponent(string entityName)
+        {
+            var lookup = new SceneLookup();
+            s_CapturedText = lookup.Find(entityName)?.GetComponent<UITextComponent>();
+            if (s_CapturedText == null)
+                throw new InvalidOperationException($"UITextComponent not found on '{entityName}'");
+        }
+
+        /// <summary>Verify GetFont/SetFont on a destroyed entity wrapper return empty/false without asserting.</summary>
+        public static void AssertCapturedTextStaleSafe(string fontPath)
+        {
+            if (s_CapturedText == null)
+                throw new InvalidOperationException("No captured UITextComponent");
+            UITextComponent captured = s_CapturedText;
+            s_CapturedText = null;
+            string current = captured.FontPath;
+            if (!string.IsNullOrEmpty(current))
+                throw new InvalidOperationException($"Expected empty FontPath on destroyed entity, got '{current}'");
+            if (captured.SetFont(fontPath))
+                throw new InvalidOperationException($"Expected SetFont('{fontPath}') to return false on destroyed entity");
         }
 
         private static void Expect(bool condition, string what)
@@ -160,6 +185,45 @@ namespace Kestrel.UI
         }
 
         private static float Luminance(Vector4 c) => 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
+
+        private static float SrgbChannelToLinear(float c)
+        {
+            float clamped = Math.Max(0.0f, Math.Min(1.0f, c));
+            return clamped <= 0.04045f
+                ? clamped / 12.92f
+                : (float)Math.Pow((clamped + 0.055f) / 1.055f, 2.4);
+        }
+
+        private static float RelativeLuminance(Vector4 c) =>
+            0.2126f * SrgbChannelToLinear(c.X) +
+            0.7152f * SrgbChannelToLinear(c.Y) +
+            0.0722f * SrgbChannelToLinear(c.Z);
+
+        private static Vector4 CompositeOver(Vector4 fg, Vector4 bg)
+        {
+            float a = Math.Max(0.0f, Math.Min(1.0f, fg.W));
+            float inv = 1.0f - a;
+            return new Vector4(
+                fg.X * a + bg.X * inv,
+                fg.Y * a + bg.Y * inv,
+                fg.Z * a + bg.Z * inv,
+                1.0f);
+        }
+
+        private static float ContrastRatio(Vector4 a, Vector4 b)
+        {
+            float l1 = RelativeLuminance(a);
+            float l2 = RelativeLuminance(b);
+            float hi = Math.Max(l1, l2);
+            float lo = Math.Min(l1, l2);
+            return (hi + 0.05f) / (lo + 0.05f);
+        }
+
+        private static void ExpectWcagContrast(Vector4 fg, Vector4 bg, float minRatio, string what)
+        {
+            float ratio = ContrastRatio(fg, bg);
+            Expect(ratio >= minRatio, $"{what} WCAG contrast {ratio:F2}:1 >= {minRatio:F1}:1");
+        }
 
         private static void EveryPresetDefinesEveryToken()
         {
@@ -241,6 +305,35 @@ namespace Kestrel.UI
                 Expect(Math.Abs(surfaceLum - textLum) > 0.55f, $"{tag}: strong surface/text luminance separation");
                 Expect(Math.Abs(Luminance(preset.ActiveFill) - Luminance(preset.ActiveText)) > 0.35f,
                        $"{tag}: strong active button fill/text separation");
+
+                // WCAG AA (4.5:1) contrast against panel fills as actually composited over the worst-case backdrop
+                // (bright snow white for dark translucent panels, dark forest/shadow black for light panels).
+                Vector4 worstBackdrop = preset.IsLight
+                    ? new Vector4(0.0f, 0.0f, 0.0f, 1.0f)
+                    : new Vector4(1.0f, 1.0f, 1.0f, 1.0f);
+                Vector4 renderedSurface = CompositeOver(preset.Surface, worstBackdrop);
+                Vector4 renderedSurfaceRaised = CompositeOver(preset.SurfaceRaised, worstBackdrop);
+                Vector4 renderedSurfaceRaisedOnPanel = CompositeOver(preset.SurfaceRaised, renderedSurface);
+                Vector4 renderedSurfaceInset = CompositeOver(preset.SurfaceInset, worstBackdrop);
+                Vector4 renderedActiveFill = CompositeOver(preset.ActiveFill, worstBackdrop);
+
+                const float wcagAA = 4.5f;
+                ExpectWcagContrast(preset.Text, renderedSurface, wcagAA, $"{tag}.Text on Surface");
+                ExpectWcagContrast(preset.Text, renderedSurfaceRaised, wcagAA, $"{tag}.Text on SurfaceRaised");
+                ExpectWcagContrast(preset.Text, renderedSurfaceInset, wcagAA, $"{tag}.Text on SurfaceInset");
+                ExpectWcagContrast(preset.TextMuted, renderedSurface, wcagAA, $"{tag}.TextMuted on Surface");
+                ExpectWcagContrast(preset.TextMuted, renderedSurfaceRaised, wcagAA, $"{tag}.TextMuted on SurfaceRaised");
+                ExpectWcagContrast(preset.TextMuted, renderedSurfaceRaisedOnPanel, wcagAA, $"{tag}.TextMuted on nested SurfaceRaised");
+                ExpectWcagContrast(preset.TextMuted, renderedSurfaceInset, wcagAA, $"{tag}.TextMuted on SurfaceInset");
+                ExpectWcagContrast(preset.ActiveText, renderedActiveFill, wcagAA, $"{tag}.ActiveText on ActiveFill");
+                ExpectWcagContrast(preset.StateClosedText, renderedSurface, wcagAA, $"{tag}.StateClosedText on Surface");
+                ExpectWcagContrast(preset.StateClosedText, CompositeOver(preset.StateClosedSoft, renderedSurface), wcagAA, $"{tag}.StateClosedText on StateClosedSoft");
+                ExpectWcagContrast(preset.StateTestText, renderedSurface, wcagAA, $"{tag}.StateTestText on Surface");
+                ExpectWcagContrast(preset.StateTestText, CompositeOver(preset.StateTestSoft, renderedSurface), wcagAA, $"{tag}.StateTestText on StateTestSoft");
+                ExpectWcagContrast(preset.StateOpenText, renderedSurface, wcagAA, $"{tag}.StateOpenText on Surface");
+                ExpectWcagContrast(preset.StateOpenText, CompositeOver(preset.StateOpenSoft, renderedSurface), wcagAA, $"{tag}.StateOpenText on StateOpenSoft");
+                ExpectWcagContrast(preset.StateNeutralText, renderedSurface, wcagAA, $"{tag}.StateNeutralText on Surface");
+                ExpectWcagContrast(preset.StateNeutralText, CompositeOver(preset.StateNeutralSoft, renderedSurface), wcagAA, $"{tag}.StateNeutralText on StateNeutralSoft");
 
                 // Typography tokens
                 Expect(!string.IsNullOrWhiteSpace(preset.DisplayFont) && preset.DisplayFont.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase),
@@ -350,6 +443,7 @@ namespace Kestrel.UI
                 foreach (KestrelTheme preset in KestrelThemePresets.All)
                 {
                     Expect(KestrelThemePreferences.Save(preset.Id, prefsPath), $"save {preset.Key}");
+                    Expect(!File.Exists(prefsPath + ".tmp"), $"save {preset.Key} leaves no .tmp file");
                     ExpectEqual(preset.Id, KestrelThemePreferences.Load(prefsPath), $"load round-trip {preset.Key}");
                 }
 

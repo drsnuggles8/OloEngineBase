@@ -181,7 +181,7 @@ namespace Kestrel.UI
             {
                 button.NormalColor = active ? ActiveFill : SurfaceRaised;
                 button.HoveredColor = active ? ActiveFill : Hover;
-                button.PressedColor = Pressed;
+                button.PressedColor = active ? ActiveFill : Pressed;
                 button.DisabledColor = DisabledFill;
             }
             if (label != null)

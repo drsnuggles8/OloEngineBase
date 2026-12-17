@@ -68,8 +68,9 @@ namespace Kestrel.UI
 
                 File.WriteAllText(tempPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 if (File.Exists(resolved))
-                    File.Delete(resolved);
-                File.Move(tempPath, resolved);
+                    File.Replace(tempPath, resolved, null);
+                else
+                    File.Move(tempPath, resolved);
                 return true;
             }
             catch (Exception)
