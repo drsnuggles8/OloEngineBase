@@ -1,0 +1,2 @@
+Definitions:
+  - {Type: Thing, Iduzz.tx, Scheers, Needs: [fzz.node.sing, fuzz.node, uoCnig]}

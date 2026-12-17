@@ -1,0 +1,6 @@
+Definitions:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz.node.ro}
+  - Type: Thing
+    Id.]

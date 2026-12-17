@@ -1,0 +1,4 @@
+Definitions:
+  - Type: Node
+    rsion: 1
+    Next: !fmzode.root

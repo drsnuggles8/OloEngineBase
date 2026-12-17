@@ -1,0 +1,13 @@
+Definitions:
+  - Ty/1
+  - {Type: No^e, Id: fuzz.nodt2, NeedsaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    Weight: 2.5
+    Flag:n: 1}
+  - Type: Thing
+    Id: fuzznthg..
+    Flag: Lamp
+    Count: 3#
+    Weight: 2.5
+    Ffuzz.0.25.root2Y

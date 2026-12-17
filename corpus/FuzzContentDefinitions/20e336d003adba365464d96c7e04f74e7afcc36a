@@ -1,0 +1,2 @@
+Definitions:
+  - {Type: Thing, Iduzz.txrs, Needs: [fzz.node.sing, fuzz.node, uoCnig]}

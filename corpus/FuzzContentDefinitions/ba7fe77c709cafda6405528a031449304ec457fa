@@ -1,0 +1,40 @@
+Definitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzzode.roDefinitions:
+  - Type: Node
+    nitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDefinitode.roDefinitions:
+  - Type: Node
+    nitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDefinitions:
+  - Type: Node
+ 
+    rsion: 1
+    Next: !fuzzode.roDefinitions:
+  - Type: Node
+    nitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDefinitode.roDefinitions:
+  - Type: Node
+    nitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDefinitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzorsion: 1
+    Next: !:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDsion: 1
+    Next: !fuzode.roDefinitios:
+  - Type: Node
+     rsion: 1
+    Next: !fuzorsion: 1
+    Next: !fuzode.r½ofuzode.r½ooot2

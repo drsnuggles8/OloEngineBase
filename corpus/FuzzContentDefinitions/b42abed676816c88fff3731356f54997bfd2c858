@@ -1,0 +1,9 @@
+Definitions:
+  - Type: Thing
+    Id: fg.lamp
+    ScheWeight: 1
+    Name: Lamp
+    CounFlag: true
+    Size: [1,$2, 3]
+    Color: [=.5, , 1]
+    Kind:

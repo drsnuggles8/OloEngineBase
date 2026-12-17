@@ -1,0 +1,23 @@
+Definitions:
+  - nullType: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: Nuzz.node.rootode, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzNulling.lamp
+    Scheˇˇˇˇrsion: 2
+    Name: Lamp
+    Count: 3
+    Weight≈chemaVersion: 1
+    Nexi - Type: Thing
+    Id: fuzz.thingnod.erodt2
+  - {Type: Node, :z zIfdu.node.root3, SchemaVersion: ‚‚‚,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVers,,,,,,,,,,‚‚‚‚‚‚‚‚‚,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 1,F Count: 2000,,,,,,,,,,,,,,,,,,,,,‚‚‚‚‚‚‚‚‚,,,,,,,,,,,,,,,,ƒ,,,pe: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    ComaVersi: 0    Name: Lamp
+   : [ing, Id    ComaVers: ion: 5    Name: Lfuz
