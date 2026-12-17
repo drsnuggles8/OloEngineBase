@@ -440,6 +440,9 @@ namespace OloEngine::Tests
             ASSERT_NO_FATAL_FAILURE(CheckCell(path, kSide, {}));
             if (!Env::IsTruthy("OLO_LIFT_MATRIX"))
             {
+                ASSERT_NO_FATAL_FAILURE(CheckTowTestRun(path, 1u));
+                if (path == RenderingPath::Deferred)
+                    ASSERT_NO_FATAL_FAILURE(CheckTowTestRun(path, 4u));
                 ASSERT_NO_FATAL_FAILURE(CheckPausedTow(path));
                 return;
             }
@@ -460,7 +463,71 @@ namespace OloEngine::Tests
             }
             AppendFullDraw(m_Strands);
             ASSERT_NO_FATAL_FAILURE(CheckCell(path, kOverview, {}));
+            ASSERT_NO_FATAL_FAILURE(CheckTowTestRun(path, 1u));
+            if (path == RenderingPath::Deferred)
+                ASSERT_NO_FATAL_FAILURE(CheckTowTestRun(path, 4u));
             ASSERT_NO_FATAL_FAILURE(CheckPausedTow(path));
+        }
+
+        // Raised-return rope tow test run (#2069): empty carriers advance around the
+        // planar tilted bullwheel without losing the rope wrap or carrier motion.
+        void CheckTowTestRun(RenderingPath path, u32 samples = 1u)
+        {
+            const u32 settingLimit = Renderer3D::GetMaxMSAASamples();
+            const u32 framebufferLimit = std::max(1u, RenderCommand::GetMaxFramebufferSamples());
+            const u32 limit = settingLimit ? std::min(settingLimit, framebufferLimit) : framebufferLimit;
+            if (samples > limit)
+            {
+                std::cout << "[LiftUnsupported] " << TestRenderBackend::EvidenceName("LiftTowTestRun") << ToToken(path)
+                          << " requested_msaa=" << samples << " max=" << limit << '\n';
+                return;
+            }
+            constexpr View close{ "TowTestRun", { 2.5f, 3.6f, 21.5f }, 0.35f };
+            constexpr std::array<glm::dvec3, 2> run{ glm::dvec3(0, 1.0, 16), glm::dvec3(0, 1.0, -48) };
+            const auto tow = RopePath::Build(run, 1.8, 1.25);
+            ASSERT_GT(tow.Length(), 120.0);
+            const auto cube = MeshPrimitives::CreateCube();
+            ASSERT_TRUE(cube);
+            auto& batch = m_Owner.GetComponent<InstancedMeshComponent>();
+            batch.MeshSource = cube->GetMeshSource();
+            const auto strands = tow.Strands(0.075f, glm::vec4(0.15f, 0.14f, 0.13f, 1));
+            const CarrierInstances grips(tow, 15.0);
+            const auto publish = [&](f64 travel)
+            {
+                batch.Instances = strands;
+                for (i32 i = 0; i < grips.Count(); ++i)
+                {
+                    const auto grip = tow.Grip(grips.Arc(i, travel));
+                    const auto handle = glm::scale(glm::translate(grip, glm::vec3(0.0f, -0.35f, 0.0f)), glm::vec3(0.46f, 0.14f, 0.14f));
+                    batch.Instances.Add(MakeRopeInstance(static_cast<u64>(batch.Instances.Num()) + 1, handle,
+                                                         i == 0 ? glm::vec4(1.0f, 0.05f, 0.05f, 1.0f) : glm::vec4(0.86f, 0.58f, 0.20f, 1.0f)));
+                }
+                batch.InvalidateMergedCache();
+            };
+            const Cell cell{ UpscaleMode::Off, UpscalerTechnique::Spatial, samples };
+            const auto camera = ConfigureCamera(path, close, cell);
+            const std::string label = TestRenderBackend::EvidenceName("LiftTowTestRun") + ToToken(path) +
+                                      (samples > 1u ? ("_" + std::to_string(samples) + "x") : "");
+            SCOPED_TRACE(label);
+            Frame t0, t1;
+            publish(1.5);
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, t0));
+            const auto& resolution = Renderer3D::GetUpscaleResolution();
+            ASSERT_TRUE(resolution.Latched);
+            ASSERT_EQ(resolution.SceneSampleCount, samples);
+            if (path == RenderingPath::Deferred)
+            {
+                const auto* pass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+                ASSERT_TRUE(pass && pass->GetGBuffer());
+                ASSERT_EQ(pass->GetGBuffer()->GetSampleCount(), samples);
+            }
+            publish(4.0);
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, t1));
+            Save(t0, label + "_t0");
+            Save(t1, label + "_t1");
+            const u32 moved = ChangedPixels(t1, t0);
+            std::cout << "[LiftTowTestRun] " << label << " msaa=" << samples << "x motion_px=" << moved << '\n';
+            EXPECT_GT(moved, 40u);
         }
 
         static void AppendFullDraw(TArray<InstanceData>& members)
