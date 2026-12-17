@@ -17,10 +17,15 @@ UICanvasComponent          ← Root: defines render mode, sort order, reference 
        └─ Nested children (also with UIRectTransformComponent)
 ```
 
-Every frame the system runs three passes:
+During Play the UI runs after scripts. Edit and Simulate preview layout, clipping and themes
+without applying bindings or dispatching input. Saving preserves authored text, progress,
+content sizes and scroll positions even when a runtime source is unavailable.
+
 1. **Layout** (`UILayoutSystem::ResolveLayout`) — walks the canvas hierarchy and resolves anchor-based `UIRectTransformComponent` values into pixel-space `UIResolvedRectComponent`
-2. **Rendering** (`UIRenderer`) — draws each resolved widget as a screen-space overlay using `Renderer2D`
-3. **Input** (`UIInputSystem::ProcessInput`) — hit-tests mouse position against resolved rects and updates interactive widget state (buttons, sliders, checkboxes, etc.), and routes keyboard input (typed characters + edit keys) to the focused input field
+2. **Data** (`UIDataLayer::Update`) reads the published view or the script instance. Visible row counts use the resolved viewport.
+3. **Input and navigation** process the current frame's wheel, pointer and keyboard events. Moving the window refills newly visible slots before drawing.
+4. **Rendering** draws the widgets through `Renderer2D` and places the active tooltip over them. See [management screens](#management-screens).
+
 
 ## Entity Structure
 
@@ -129,6 +134,13 @@ All interactive widgets have an `m_Interactable` flag. Set to `false` to disable
 - `m_ScrollSpeed`
 - `m_ShowHorizontalScrollbar`, `m_ShowVerticalScrollbar`
 - `m_ScrollbarColor`, `m_ScrollbarTrackColor`
+
+## Management screens
+
+Add **UI Data** to a rect to [bind a value](ui-system-details.md#bind-a-value),
+[recycle rows or draw charts](ui-system-details.md#recycle-rows-and-draw-history),
+or [apply a theme and tooltip](ui-system-details.md#theme-and-tooltip).
+[Run the example project](ui-system-details.md#reproduce-the-fixture) to try all three.
 
 ## Scripting API
 

@@ -1,0 +1,11 @@
+Styles:
+  Route:
+    Background: [0.032, 0.065, 0.092, 1]
+    Foreground: [0.89, 0.96, 0.97, 1]
+    Accent: [0.08, 0.46, 0.46, 1]
+    FontSize: 17
+  Heading:
+    Background: [0.03, 0.08, 0.1, 1]
+    Foreground: [0.98, 0.86, 0.51, 1]
+    Accent: [0.95, 0.68, 0.15, 1]
+    FontSize: 25

@@ -2253,6 +2253,7 @@ namespace OloEngine
             DisplayAddComponentEntry<UICheckboxComponent>("UI Checkbox");
             DisplayAddComponentEntry<UIProgressBarComponent>("UI Progress Bar");
             DisplayAddComponentEntry<UIInputFieldComponent>("UI Input Field");
+            DisplayAddComponentEntry<UIDataComponent>("UI Data");
             DisplayAddComponentEntry<UIScrollViewComponent>("UI Scroll View");
             DisplayAddComponentEntry<UIDropdownComponent>("UI Dropdown");
             DisplayAddComponentEntry<UIGridLayoutComponent>("UI Grid Layout");
@@ -6143,6 +6144,23 @@ namespace OloEngine
             if (int charLimit = component.m_CharacterLimit; ImGui::DragInt("Character Limit", &charLimit, 1, 0, 10000))
                 component.m_CharacterLimit = charLimit;
             ImGui::Checkbox("Interactable", &component.m_Interactable); });
+
+        DrawComponent<UIDataComponent>("UI Data", entity, [](auto& component)
+                                       {
+            ImGui::InputText("View", &component.m_Source);
+            ImGui::InputText("Columns (comma separated)", &component.m_Columns);
+            ImGui::InputText("Key column", &component.m_KeyColumn);
+            ImGui::InputText("C# auto-property", &component.m_Property);
+            ImGui::InputText("Format key", &component.m_FormatKey);
+            ImGui::InputText("Tooltip", &component.m_Tooltip);
+            ImGui::InputText("Style", &component.m_Style);
+            auto theme = static_cast<u64>(component.m_Theme);
+            if (ImGui::InputScalar("Theme handle", ImGuiDataType_U64, &theme))
+                component.m_Theme = AssetHandle(theme);
+            ImGui::SliderInt("Row height", &component.m_RowHeight, 8, 512);
+            ImGui::InputInt("Sort column (-1 for source order)", &component.m_SortColumn);
+            ImGui::Checkbox("Descending", &component.m_Descending);
+            ImGui::Combo("Chart", &component.m_ChartType, "None\0Line\0Bar\0"); });
 
         DrawComponent<UIScrollViewComponent>("UI Scroll View", entity, [](auto& component)
                                              {

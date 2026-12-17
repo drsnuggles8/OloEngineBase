@@ -1,0 +1,5 @@
+locale: en
+name: English
+direction: ltr
+strings:
+  transit.route: "Route {key}   /   passengers waiting"

@@ -6,6 +6,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
 #include "OloEngine/Asset/AssetPack.h"
+#include "OloEngine/Localization/LocalizationManager.h"
 #include "OloEngine/Core/BuildInfo.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/InputAction.h"
@@ -166,6 +167,17 @@ namespace OloEngine
                 assets->Initialize(/*startFileWatcher=*/false);
                 Project::SetAssetManager(assets);
                 OLO_CORE_INFO("[Runtime] Opened project '{}' at '{}'", project->GetConfig().Name, selection.Path.string());
+            }
+
+            // Match the editor's project-relative string tables for loose and
+            // packaged projects before starting scripts or binding UI text.
+            const auto locales = Project::GetAssetDirectory() / "localization";
+            if (std::error_code ec; std::filesystem::is_directory(locales, ec))
+            {
+                LocalizationManager::Initialize(locales);
+                const auto locale = LocalizationManager::NegotiateLocale();
+                if (!locale.empty())
+                    (void)LocalizationManager::SetCurrentLocale(locale);
             }
 
             const auto& config = Project::GetActive()->GetConfig();

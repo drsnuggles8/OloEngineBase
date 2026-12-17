@@ -112,6 +112,9 @@
 #include "OloEngine/Fluid/FluidWorld.h"
 #include "OloEngine/Fluid/GPUFluidSolver.h"
 #include "OloEngine/UI/UILayoutSystem.h"
+#include "OloEngine/UI/UIDataLayer.h"
+#include "OloEngine/Core/Timer.h"
+#include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/UI/UIRenderer.h"
 #include "OloEngine/UI/UIInputSystem.h"
 #include "OloEngine/UI/UINavigationSystem.h"
@@ -400,6 +403,7 @@ namespace OloEngine
 
     Scene::Scene()
         : m_JoltScene(std::make_unique<JoltScene>(this)), m_GameplayEventBus(std::make_unique<GameplayEventBus>()),
+          m_UIData(std::make_unique<UIDataLayer>()),
           m_UINavigation(std::make_unique<UINavigation>()),
           m_FlockingWorkspace(std::make_unique<FlockingWorkspace>()),
           m_StructuralGraph(std::make_unique<StructuralGraph>())
@@ -2416,6 +2420,7 @@ namespace OloEngine
         // a clean focus state and no stale callbacks (scripts/UI re-register on start).
         if (m_UINavigation)
         {
+            m_UIData->Clear();
             m_UINavigation->Clear();
         }
         if (m_GameState)
@@ -7843,9 +7848,11 @@ namespace OloEngine
 
         // Process UI input during runtime (resolve layout first so hit-rects are current)
         m_UILayoutResolvedThisFrame = false;
-        if (m_ViewportWidth > 0 && m_ViewportHeight > 0)
+        if (m_UIData->Enabled && m_ViewportWidth > 0 && m_ViewportHeight > 0)
         {
+            Timer updateTimer;
             UILayoutSystem::ResolveLayout(*this, m_ViewportWidth, m_ViewportHeight, m_CameraViewProjection);
+            const u32 refreshed = m_UIData->Update(*this);
             m_UILayoutResolvedThisFrame = true;
 
             // GLFW reports window-client coordinates. The resolved rects
@@ -7866,13 +7873,19 @@ namespace OloEngine
             keyboard.m_CursorRight = Input::IsKeyJustPressed(Key::Right);
             keyboard.m_Home = Input::IsKeyJustPressed(Key::Home);
             keyboard.m_End = Input::IsKeyJustPressed(Key::End);
-            UIInputSystem::ProcessInput(*this, mousePos, mouseDown, mousePressed, 0.0f, 0.0f, keyboard);
+            const glm::vec2 wheel = Input::GetMouseScrollDelta();
+            UIInputSystem::ProcessInput(*this, mousePos, mouseDown, mousePressed, wheel.x, wheel.y, keyboard);
 
             // Gamepad / keyboard focus navigation + widget event delegates. Runs
             // after ProcessInput so mouse-driven state changes are visible to the
             // change-detection pass, and reads the active input context's menu
             // actions (live only while InputContextType::Menu is active).
             UINavigationSystem::Update(*this, UINavigationSystem::PollActions());
+            if (m_UIData->Measure)
+            {
+                m_UIData->LastSample.UpdateMs = updateTimer.ElapsedMillis();
+                m_UIData->LastSample.Refreshed = refreshed;
+            }
         }
 
         if (mainCamera && m_RenderingEnabled)
@@ -10173,6 +10186,15 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         OLO_PERF_SCOPE_AUTO("Scene::RenderUIOverlay");
+        Timer drawTimer;
+        if (m_UIData->Measure)
+            m_UIData->LastSample.Frame = GPUPassTimerPool::GetInstance().GetCurrentFrameNumber();
+        if (!m_UIData->Enabled)
+        {
+            m_UIData->LastSample.DrawMs = m_UIData->LastSample.UpdateMs = 0;
+            m_UIData->LastSample.Refreshed = 0;
+            return;
+        }
         if (m_ViewportWidth == 0 || m_ViewportHeight == 0)
         {
             OLO_CORE_WARN("RenderUIOverlay: viewport is {}x{} — skipping", m_ViewportWidth, m_ViewportHeight);
@@ -10188,6 +10210,9 @@ namespace OloEngine
         if (!m_UILayoutResolvedThisFrame)
         {
             UILayoutSystem::ResolveLayout(*this, m_ViewportWidth, m_ViewportHeight, m_CameraViewProjection);
+            // Edit and Simulate draw authored values. Only the runtime tick may
+            // project bindings into components that the editor can save.
+            m_UIData->Update(*this, UIDataLayer::Pass::Preview);
         }
 
         glm::mat4 uiProjection = glm::ortho(0.0f, static_cast<f32>(m_ViewportWidth),
@@ -10222,66 +10247,216 @@ namespace OloEngine
                               return std::to_underlying(a) < std::to_underlying(b);
                           });
 
+        const auto applyFont = [](auto& widget, const UIStyle& style)
+        {
+            widget.m_FontSize = style.FontSize;
+            if (style.Font != 0 && AssetManager::IsAssetHandleValid(style.Font) && AssetManager::GetAssetType(style.Font) == AssetType::Font)
+            {
+                if (auto font = AssetManager::GetAsset<Font>(style.Font))
+                    widget.m_FontAsset = std::move(font);
+            }
+        };
         for (const auto entity : uiEntities)
         {
             const auto& resolved = m_Registry.get<UIResolvedRectComponent>(entity);
             const int eid = static_cast<int>(std::to_underlying(entity));
 
+            const auto* presentation = m_UIData->Find(entity);
+            const auto* style = presentation && presentation->Style ? &*presentation->Style : nullptr;
+            if (presentation && presentation->Clipped)
+            {
+                if (!presentation->Visible())
+                    continue;
+                UIRenderer::PushClipRect(presentation->Min, presentation->Max - presentation->Min);
+            }
             if (m_Registry.all_of<UIPanelComponent>(entity))
             {
-                UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, m_Registry.get<UIPanelComponent>(entity), eid);
+                const auto& original = m_Registry.get<UIPanelComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_BackgroundColor = style->Background;
+                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, widget, eid);
+                }
+                else
+                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, original, eid);
             }
 
             if (m_Registry.all_of<UIButtonComponent>(entity))
             {
-                UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, m_Registry.get<UIButtonComponent>(entity), eid);
+                const auto& original = m_Registry.get<UIButtonComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_NormalColor = style->Background;
+                    widget.m_HoveredColor = style->Accent;
+                    widget.m_PressedColor = style->Foreground;
+                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, widget, eid);
+                }
+                else
+                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, original, eid);
             }
 
             if (m_Registry.all_of<UIImageComponent>(entity))
             {
-                UIRenderer::DrawImage(resolved.m_Position, resolved.m_Size, m_Registry.get<UIImageComponent>(entity), eid);
+                const auto& original = m_Registry.get<UIImageComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_Color = style->Foreground;
+                    if (style->Icon != 0 && AssetManager::IsAssetHandleValid(style->Icon) && AssetManager::GetAssetType(style->Icon) == AssetType::Texture2D)
+                        widget.m_Texture = AssetManager::GetAsset<Texture2D>(style->Icon);
+                    UIRenderer::DrawImage(resolved.m_Position, resolved.m_Size, widget, eid);
+                }
+                else
+                    UIRenderer::DrawImage(resolved.m_Position, resolved.m_Size, original, eid);
             }
 
             if (m_Registry.all_of<UITextComponent>(entity))
             {
-                UIRenderer::DrawUIText(resolved.m_Position, resolved.m_Size, m_Registry.get<UITextComponent>(entity), eid, resolved.m_Scale);
+                const auto& original = m_Registry.get<UITextComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_Color = style->Foreground;
+                    applyFont(widget, *style);
+                    UIRenderer::DrawUIText(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
+                }
+                else
+                    UIRenderer::DrawUIText(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UISliderComponent>(entity))
             {
-                UIRenderer::DrawSlider(resolved.m_Position, resolved.m_Size, m_Registry.get<UISliderComponent>(entity), eid);
+                const auto& original = m_Registry.get<UISliderComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_BackgroundColor = style->Background;
+                    widget.m_FillColor = style->Accent;
+                    widget.m_HandleColor = style->Foreground;
+                    UIRenderer::DrawSlider(resolved.m_Position, resolved.m_Size, widget, eid);
+                }
+                else
+                    UIRenderer::DrawSlider(resolved.m_Position, resolved.m_Size, original, eid);
             }
 
             if (m_Registry.all_of<UICheckboxComponent>(entity))
             {
-                UIRenderer::DrawCheckbox(resolved.m_Position, resolved.m_Size, m_Registry.get<UICheckboxComponent>(entity), eid);
+                const auto& original = m_Registry.get<UICheckboxComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_UncheckedColor = style->Background;
+                    widget.m_CheckedColor = style->Accent;
+                    widget.m_CheckmarkColor = style->Foreground;
+                    UIRenderer::DrawCheckbox(resolved.m_Position, resolved.m_Size, widget, eid);
+                }
+                else
+                    UIRenderer::DrawCheckbox(resolved.m_Position, resolved.m_Size, original, eid);
             }
 
             if (m_Registry.all_of<UIProgressBarComponent>(entity))
             {
-                UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, m_Registry.get<UIProgressBarComponent>(entity), eid);
+                const auto& original = m_Registry.get<UIProgressBarComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_BackgroundColor = style->Background;
+                    widget.m_FillColor = style->Accent;
+                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, widget, eid);
+                }
+                else
+                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, original, eid);
             }
 
             if (m_Registry.all_of<UIInputFieldComponent>(entity))
             {
-                UIRenderer::DrawInputField(resolved.m_Position, resolved.m_Size, m_Registry.get<UIInputFieldComponent>(entity), eid, resolved.m_Scale);
+                const auto& original = m_Registry.get<UIInputFieldComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_BackgroundColor = style->Background;
+                    widget.m_TextColor = style->Foreground;
+                    widget.m_PlaceholderColor = style->Accent;
+                    applyFont(widget, *style);
+                    UIRenderer::DrawInputField(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
+                }
+                else
+                    UIRenderer::DrawInputField(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIScrollViewComponent>(entity))
             {
-                UIRenderer::DrawScrollView(resolved.m_Position, resolved.m_Size, m_Registry.get<UIScrollViewComponent>(entity), eid, resolved.m_Scale);
+                const auto& original = m_Registry.get<UIScrollViewComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_ScrollbarTrackColor = style->Background;
+                    widget.m_ScrollbarColor = style->Accent;
+                    UIRenderer::DrawScrollView(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
+                }
+                else
+                    UIRenderer::DrawScrollView(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIDropdownComponent>(entity))
             {
-                UIRenderer::DrawDropdown(resolved.m_Position, resolved.m_Size, m_Registry.get<UIDropdownComponent>(entity), eid, resolved.m_Scale);
+                const auto& original = m_Registry.get<UIDropdownComponent>(entity);
+                const auto drawDropdown = [&](const UIDropdownComponent& dropdown)
+                {
+                    UIRenderer::DrawDropdownBody(resolved.m_Position, resolved.m_Size, dropdown, eid, resolved.m_Scale);
+                    if (!dropdown.m_IsOpen || dropdown.m_Options.IsEmpty())
+                        return;
+                    const bool clipped = presentation && presentation->Clipped;
+                    if (clipped)
+                    {
+                        const f32 top = resolved.m_Position.y + resolved.m_Size.y;
+                        if (presentation->ScrollBottom <= top)
+                            return;
+                        UIRenderer::PopClipRect();
+                        UIRenderer::PushClipRect({ presentation->Min.x, top }, { presentation->Max.x - presentation->Min.x, presentation->ScrollBottom - top });
+                    }
+                    UIRenderer::DrawDropdownPopup(resolved.m_Position, resolved.m_Size, dropdown, eid, resolved.m_Scale);
+                    if (clipped)
+                    {
+                        UIRenderer::PopClipRect();
+                        UIRenderer::PushClipRect(presentation->Min, presentation->Max - presentation->Min);
+                    }
+                };
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_BackgroundColor = style->Background;
+                    widget.m_HighlightColor = style->Accent;
+                    widget.m_TextColor = style->Foreground;
+                    applyFont(widget, *style);
+                    drawDropdown(widget);
+                }
+                else
+                    drawDropdown(original);
             }
 
             if (m_Registry.all_of<UIToggleComponent>(entity))
             {
-                UIRenderer::DrawToggle(resolved.m_Position, resolved.m_Size, m_Registry.get<UIToggleComponent>(entity), eid);
+                const auto& original = m_Registry.get<UIToggleComponent>(entity);
+                if (style)
+                {
+                    auto widget = original;
+                    widget.m_OffColor = style->Background;
+                    widget.m_OnColor = style->Accent;
+                    widget.m_KnobColor = style->Foreground;
+                    UIRenderer::DrawToggle(resolved.m_Position, resolved.m_Size, widget, eid);
+                }
+                else
+                    UIRenderer::DrawToggle(resolved.m_Position, resolved.m_Size, original, eid);
             }
+            if (presentation)
+                m_UIData->Draw(entity, resolved);
+            if (presentation && presentation->Clipped)
+                UIRenderer::PopClipRect();
         }
+        m_UIData->DrawTooltip(*this, { static_cast<f32>(m_ViewportWidth), static_cast<f32>(m_ViewportHeight) });
 
         // Nameplate rendering pass: draw floating HP/Mana bars above entities
         // with NameplateComponent.  Values are read from AbilityComponent.
@@ -10385,6 +10560,8 @@ namespace OloEngine
         // Restore depth state
         RenderCommand::SetDepthTest(true);
         RenderCommand::SetDepthMask(true);
+        if (m_UIData->Measure)
+            m_UIData->LastSample.DrawMs = drawTimer.ElapsedMillis();
     }
 
     void Scene::RenderTilemaps(const glm::mat4& viewProjection)

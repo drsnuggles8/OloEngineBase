@@ -78,6 +78,7 @@ ids.insert(entt::type_hash<TimeOfDayComponent>::value());
 ids.insert(entt::type_hash<UIButtonComponent>::value());
 ids.insert(entt::type_hash<UICanvasComponent>::value());
 ids.insert(entt::type_hash<UICheckboxComponent>::value());
+ids.insert(entt::type_hash<UIDataComponent>::value());
 ids.insert(entt::type_hash<UIDropdownComponent>::value());
 ids.insert(entt::type_hash<UIGridLayoutComponent>::value());
 ids.insert(entt::type_hash<UIImageComponent>::value());

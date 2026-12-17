@@ -137,6 +137,7 @@ using AllComponents = ComponentGroup<
     UIButtonComponent,
     UICanvasComponent,
     UICheckboxComponent,
+    UIDataComponent,
     UIDropdownComponent,
     UIGridLayoutComponent,
     UIImageComponent,

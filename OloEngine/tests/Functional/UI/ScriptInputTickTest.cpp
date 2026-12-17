@@ -59,6 +59,28 @@ namespace OloEngine::Functional
         }
     };
 
+    TEST_F(ScriptInputTickTest, WheelOverScrollViewReachesRuntimeUIOnce)
+    {
+        auto& scene = GetScene();
+        scene.OnViewportResize(800, 600);
+        auto canvas = scene.CreateEntity("Canvas");
+        canvas.AddComponent<UICanvasComponent>();
+        canvas.AddComponent<UIRectTransformComponent>();
+        auto list = scene.CreateEntity("List");
+        list.SetParent(canvas);
+        list.AddComponent<UIRectTransformComponent>();
+        auto& scroll = list.AddComponent<UIScrollViewComponent>();
+        scroll.m_ContentSize.y = 500.0f;
+        SyntheticInput::SetMousePosition({ 400.0f, 300.0f });
+        Input::OnMouseScrolled(0.0f, -2.0f);
+        Input::Update();
+        RunFrames(1);
+        EXPECT_FLOAT_EQ(scroll.m_ScrollPosition.y, 2.0f * scroll.m_ScrollSpeed);
+        Input::Update();
+        RunFrames(1);
+        EXPECT_FLOAT_EQ(scroll.m_ScrollPosition.y, 2.0f * scroll.m_ScrollSpeed);
+    }
+
     TEST_F(ScriptInputTickTest, ATapIsLatchedUntilTheNextSimulationStepEnds)
     {
         Input::EndScriptTick();
