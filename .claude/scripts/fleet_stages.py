@@ -234,26 +234,59 @@ def loop_doc_for(goal: str, worktree_doc: str | None, script_doc: str) -> str:
 
 # --- providers ----------------------------------------------------------------------------------
 
-def review_provider(a_provider: str, usable: dict[str, bool], preferred: str | None = None) -> str | None:
-    """Stage B runs on another provider than stage A: the watcher's `--b-provider` when it is usable
-    and not A's; else Claude work -> Codex, else agy; Codex or agy work -> Claude, else the third
-    one. None when no other provider is usable."""
-    if preferred and preferred != a_provider and usable.get(preferred, True):
-        return preferred
-    order = {"claude": ("codex", "agy"), "codex": ("claude", "agy"), "agy": ("claude", "codex")}[a_provider]
-    return next((p for p in order if usable.get(p, True)), None)
+REVIEW_ORDER = {"claude": ("codex", "agy"), "codex": ("claude", "agy"), "agy": ("claude", "codex")}
 
 
-def review_usable(meters: dict[str, "Meter"], installed: set[str], agy_model: str | None = None) -> dict[str, bool]:
-    """Which providers may take a review: installed, under their quota lines (agy: the pool of the
-    model it would review with), and Claude only while its weekly use is under
-    REVIEW_CLAUDE_WEEKLY_MAX. An unread meter does not block."""
-    def ok(provider: str) -> bool:
-        meter = meters.get(meter_for(provider, agy_model if provider == "agy" else None))
-        if provider not in installed or (meter and meter.over()):
-            return False
-        return not (provider == "claude" and meter and (meter.used("weekly") or 0) >= REVIEW_CLAUDE_WEEKLY_MAX)
-    return {p: ok(p) for p in PROVIDERS}
+@dataclass
+class ReviewChoice:
+    provider: str | None  # None: no provider other than A's may take the review now
+    model: str | None     # agy's model, whose pool was checked; None for Claude and Codex (stage_model decides)
+    skipped: list[str]    # each candidate passed over, and why, in the order tried
+
+
+def review_block(provider: str, meter: "Meter | None") -> str | None:
+    """Why `meter`'s provider may not take a review now, or None. An unread meter does not block."""
+    if not meter:
+        return None
+    if meter.over():
+        return (f"{meter.name} is over its quota line (5h {_pct(meter.used('five_hour'))}, "
+                f"week {_pct(meter.used('weekly'))})")
+    weekly = meter.used("weekly") or 0
+    if provider == "claude" and weekly >= REVIEW_CLAUDE_WEEKLY_MAX:
+        return f"claude's weekly use {weekly:g} % is at or over the review line {REVIEW_CLAUDE_WEEKLY_MAX:g} %"
+    return None
+
+
+def _pct(value: float | None) -> str:
+    return "?" if value is None else f"{value:g} %"
+
+
+def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[str], engine: bool = False,
+                  preferred: str | None = None) -> ReviewChoice:
+    """Stage B runs on another provider than stage A: the watcher's `--b-provider` first when it is
+    not A's; then Claude work -> Codex, then agy; Codex or agy work -> Claude, then the third one.
+    A candidate is taken when it is installed and under its quota lines (Claude also under
+    REVIEW_CLAUDE_WEEKLY_MAX). agy has one meter per model pool, so each of its review models is
+    tried, the one this work calls for first (engine work: Opus in agy's Claude pool; else Neon in
+    its Gemini pool): a full Claude pool leaves Neon (#2082). Every candidate passed over is named
+    in `skipped`, so a deferral says why each one could not take it."""
+    order = list(REVIEW_ORDER[a_provider])
+    if preferred in order:
+        order.remove(preferred)
+        order.insert(0, preferred)
+    skipped: list[str] = []
+    for provider in order:
+        if provider not in installed:
+            skipped.append(f"{provider} is not installed")
+            continue
+        models = ((AGY_ENGINE_REVIEW_MODEL, AGY_REVIEW_MODEL) if engine else (AGY_REVIEW_MODEL, AGY_ENGINE_REVIEW_MODEL)) \
+            if provider == "agy" else (None,)
+        for model in models:
+            why = review_block(provider, meters.get(meter_for(provider, model)))
+            if not why:
+                return ReviewChoice(provider, model, skipped)
+            skipped.append(f"{provider}{f' {model}' if model else ''}: {why}")
+    return ReviewChoice(None, None, skipped)
 
 
 def handover_worker(text: str) -> tuple[str, str, str | None] | None:

@@ -2849,14 +2849,25 @@ def a_stage_provider(runs: list[dict], worktree: str = "") -> str:
 def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
                    worktree: str = "", b_provider: str | None = None, *, state_provider: str | None = None,
                    notes: list[str] | None = None) -> str | None:
-    """The provider a stage runs on: the caller's choice, except A's own provider for B; for B
-    another provider than A's (by quota and installed CLI); for D the provider STATE.md's
+    """The provider of `stage_choice`, without the model."""
+    return stage_choice(stage, runs, meters, exes, wanted, worktree, b_provider, state_provider=state_provider,
+                        notes=notes)[0]
+
+
+def stage_choice(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
+                 worktree: str = "", b_provider: str | None = None, *, state_provider: str | None = None,
+                 notes: list[str] | None = None) -> tuple[str | None, str | None]:
+    """(provider, model) a stage runs on. The provider: the caller's choice, except A's own
+    provider for B; for B another provider than A's (`st.review_choice`: by quota and installed
+    CLI, agy on whichever of its pools is under its line); for D the provider STATE.md's
     `provider:` names, else the newest hand launch's `--provider` (`pinned_provider`), while that
     one is installed and under its quota line; otherwise A's provider: the recorded A run's, else
-    HANDOVER.md's line, else Claude. A named D provider passed over is said in `notes`."""
+    HANDOVER.md's line, else Claude. The model is the agy review model whose pool B's choice
+    checked, else None (`st.stage_model` decides). A named D provider passed over, and each review
+    candidate B skipped, is said in `notes`."""
     a_provider = a_stage_provider(runs, worktree)
     if wanted:
-        return None if stage == "B" and wanted == a_provider else wanted
+        return (None if stage == "B" and wanted == a_provider else wanted), None
     if stage == "D":
         pinned = next((r["provider"] for r in reversed(runs) if r.get("pinned_provider") and r.get("stage") != "B"), None)
         if state_provider and state_provider not in st.PROVIDERS and notes is not None:
@@ -2867,18 +2878,21 @@ def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: d
             meter = {m.name: m for m in meters if not m.error}.get(stage_meter(stage, named, runs, worktree))
             why = "not installed" if named not in exes else "over its quota line" if meter and meter.over() else None
             if not why:
-                return named
+                return named, None
             if notes is not None:
                 notes.append(f"{source} names {named}, which is {why}: stage D falls back to A's provider {a_provider}")
-        return a_provider
+        return a_provider, None
     if stage != "B":
-        return a_provider
-    agy_model = None
-    if worktree:
-        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
-        agy_model = st.AGY_ENGINE_REVIEW_MODEL if st.engine_work(changed) else st.AGY_REVIEW_MODEL
-    usable = st.review_usable({m.name: m for m in meters if not m.error}, set(exes), agy_model)
-    return st.review_provider(a_provider, usable, b_provider)
+        return a_provider, None
+    changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"],
+                     check=False).stdout.split() if worktree else []
+    choice = st.review_choice(a_provider, {m.name: m for m in meters if not m.error}, set(exes),
+                              st.engine_work(changed), b_provider)
+    if notes is not None and choice.skipped:
+        taken = f"stage B runs on {choice.provider}{f' {choice.model}' if choice.model else ''}" if choice.provider \
+            else "stage B has no provider"
+        notes.append(f"{taken}; skipped: {'; '.join(choice.skipped)}")
+    return choice.provider, choice.model
 
 
 STALE_HANDOFF = 3  # launch_stage's exit when STATE.md changed after the dispatch pass read it
@@ -3114,12 +3128,13 @@ def launch_locked(args, base: str, repo: str) -> int:
             return 1
     notes: list[str] = []
     state_now = state_snapshot(tree.path)[0] or {}
-    provider = stage_provider(args.stage, runs, meters, stage_exes(), args.provider, tree.path,
-                              state_provider=state_now.get("provider"), notes=notes)
+    provider, chosen_model = stage_choice(args.stage, runs, meters, stage_exes(), args.provider, tree.path,
+                                          state_provider=state_now.get("provider"), notes=notes)
     for note in notes:
         print(note)
     if not provider:
-        print("refused: no provider other than stage A's is installed and under its quota line", file=sys.stderr)
+        print("refused: no provider other than stage A's is installed and under its quota line (the skips are "
+              "named above)", file=sys.stderr)
         return 1
     state_head = state_now.get("head")
     if args.stage == "C" and not (state_head and findings_ready(runs, state_head)):
@@ -3131,8 +3146,8 @@ def launch_locked(args, base: str, repo: str) -> int:
         return 1
     head = state_head if args.stage == "C" else tree.head  # C is keyed on the head its findings reviewed
     key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{head[:12]}"])
-    code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model, args.effort, key,
-                        args.event, meters, args.dry_run, head, pinned=bool(args.provider))
+    code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model or chosen_model, args.effort,
+                        key, args.event, meters, args.dry_run, head, pinned=bool(args.provider))
     if code == 0 and args.stage == "A" and not args.dry_run:
         with ledger_lock(fdir):
             ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
@@ -3424,13 +3439,17 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if decision.action != "launch":
         return decision, 0.0
     notes: list[str] = []
-    provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"], b_provider,
-                              state_provider=state.get("provider"), notes=notes)
+    provider, chosen_model = stage_choice(decision.stage, runs, meters, exes, None, rec["path"], b_provider,
+                                          state_provider=state.get("provider"), notes=notes)
     log.extend(f"{slug}: {note}" for note in notes)
-    meter = by_name.get(stage_meter(decision.stage, provider, runs, rec["path"])) if provider else None
-    if not provider or (meter and meter.over()):
+    if not provider:  # only B has no provider: the note above names each one skipped and why
+        why = "; ".join(notes) or "no provider other than stage A's may review"
+        return st.Decision(slug, "wait", decision.stage, decision.events, f"deferred: {why}"), 0.0
+    meter = by_name.get(st.meter_for(provider, chosen_model) if chosen_model
+                        else stage_meter(decision.stage, provider, runs, rec["path"]))
+    if meter and meter.over():
         return st.Decision(slug, "wait", decision.stage, decision.events,
-                           f"deferred: {provider or 'no other provider'} is over its quota line or not installed"), 0.0
+                           f"deferred: {provider} ({meter.name}) is over its quota line"), 0.0
     weight = 0.0
     if provider == "claude":
         a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
@@ -3456,7 +3475,7 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
         # Not launched, so the event stays unhandled: the next pass decides on the ledger as it is then.
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
-    code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
+    code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, chosen_model, None, decision.events,
                         decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"],
                         expect_stamp=stamp)
     if code == STALE_HANDOFF:  # not launched, so the event stays unhandled: the next pass decides afresh
