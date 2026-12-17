@@ -550,6 +550,11 @@ namespace Kestrel::Tests
         const_cast<Lifts::Lift&>(*lift).Line.Add({ 99, start + 71, Lifts::Skill::Expert });
         for (u64 id = 1; id <= 12; ++id)
             ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
+        auto& wind = scene.GetWindSettings();
+        wind.Enabled = true;
+        wind.Direction = { 1, 0, 0 };
+        wind.Speed = 25.0f;
+        wind.GustStrength = 0.0f;
         LiftVisuals::World frame;
         const auto sample = [&](f64 elapsed)
         { LiftVisuals::Present(scene, frame, start + elapsed, false); };
@@ -577,6 +582,17 @@ namespace Kestrel::Tests
         EXPECT_LT(cold.Riders.at(9).Grip, 0);
         EXPECT_GT(cold.Riders.at(7).Transform[3].z - cold.Riders.at(9).Transform[3].z, 1.0f);
         EXPECT_NEAR(glm::distance(cold.Riders.at(11).Transform[3], cold.Riders.at(12).Transform[3]), 0.56f, 1e-4f);
+        // By +64 the first grip has already come around to unload
+        // another pair. Changing the wind must move neither pair.
+        sample(64);
+        const auto first = frame.Riders.at(1).Transform;
+        const auto last = frame.Riders.at(11).Transform;
+        ASSERT_LT(frame.Riders.at(11).Grip, 0);
+        ASSERT_GT(first[0].y, 0.05f);
+        wind.Direction = { -1, 0, 0 };
+        sample(64);
+        EXPECT_LT(glm::distance(first[3], frame.Riders.at(1).Transform[3]), 1e-4f);
+        EXPECT_LT(glm::distance(last[3], frame.Riders.at(11).Transform[3]), 1e-4f);
         sample(65);
         const auto ramp = frame.Riders.at(9).Transform[3];
         EXPECT_NEAR(ramp.y, waiting.Transform[3].y, 1e-4f);
@@ -587,6 +603,7 @@ namespace Kestrel::Tests
         sample(120);
         EXPECT_TRUE(frame.Riders.empty());
         EXPECT_TRUE(frame.Lines.at(built.Record).Delayed.empty());
+        EXPECT_TRUE(frame.Lines.at(built.Record).Contacts.IsEmpty());
     }
 
     TEST_F(KestrelLiftTool, UnloadLeavesTheRolledChairAtContactAndRightsBothRidersOnTheRamp)

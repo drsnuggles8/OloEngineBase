@@ -53,7 +53,7 @@ namespace Kestrel::LiftVisuals
         f64 Started = -1.0;
         OloEngine::TArray<glm::mat4> Grips;
         OloEngine::TArray<f32> HeldRoll;
-        OloEngine::TArray<DeckContact> Contacts;   // one per grip, shared by both seats
+        OloEngine::TArray<DeckContact> Contacts;   // one per unloading pass, shared by both seats
         std::unordered_map<u64, Boarding> Delayed; // only when FIFO order obscures a projected pass
         OloEngine::TArray<f64> Arcs;
         OloEngine::TArray<f32> Ground;

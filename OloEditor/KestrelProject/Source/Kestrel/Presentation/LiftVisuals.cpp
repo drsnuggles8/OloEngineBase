@@ -506,19 +506,22 @@ namespace Kestrel::LiftVisuals
                     // The chair turns away. Freeze its roll at contact for
                     // this pass, even across a hold or a change in wind.
                     const auto grip = line.Rope.Grip(line.Rope.Outgoing());
-                    if (line.Contacts.IsEmpty())
-                        line.Contacts.SetNum(count);
-                    auto& contact = line.Contacts[id];
-                    if (!contact.Valid || contact.Pass != cycles)
+                    // A long FIFO hold can outlast a complete circuit.
+                    // Another pass of this grip needs its own contact.
+                    auto* contact = line.Contacts.FindByPredicate([&](const auto& entry)
+                                                                  { return entry.Pass == cycles; });
+                    if (!contact)
                     {
                         const f32 roll = line.Started < 0.0 ? 0.0f : GripRoll(line, id, grip, line.Displayed - pastDeck, wind);
-                        contact = { cycles, roll, true };
+                        line.Contacts.Add(Line::DeckContact{ cycles, roll, true });
+                        contact = &line.Contacts.Last();
                     }
-                    const auto rolled = glm::rotate(grip, contact.Roll, glm::vec3(0, 0, 1));
+                    contact->Valid = true;
+                    const auto rolled = glm::rotate(grip, contact->Roll, glm::vec3(0, 0, 1));
                     const auto seated = glm::translate(rolled, glm::vec3(across, -seatDrop, forward + exit));
                     const f32 weight = static_cast<f32>(1.0 - leaving / ramp);
                     pose.Transform[3] = glm::mix(pose.Transform[3], seated[3], weight);
-                    pose.Transform = glm::rotate(pose.Transform, weight * contact.Roll, glm::vec3(0, 0, 1));
+                    pose.Transform = glm::rotate(pose.Transform, weight * contact->Roll, glm::vec3(0, 0, 1));
                 }
             }
             else
@@ -764,6 +767,8 @@ namespace Kestrel::LiftVisuals
                 {
                     // Share one terrain overlay across both seats and all
                     // dispatches. Fall back to the strand profile off parcel.
+                    for (auto& contact : line.Contacts)
+                        contact.Valid = false;
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
                     { Board(world, line, *lift, now, lifts->LoadingDisruption, scene.GetWindSettings(), ground); };
                     if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0) ||
@@ -772,6 +777,8 @@ namespace Kestrel::LiftVisuals
                                                          { board(query); })
                              .Accepted)
                         board({});
+                    line.Contacts.RemoveAll([](const auto& contact)
+                                            { return !contact.Valid; });
                     world.Boarded.emplace(lift->Id, lift->QueueLength() - line.Queue);
                     if (!line.Delayed.empty())
                         std::erase_if(line.Delayed, [&](const auto& entry)
