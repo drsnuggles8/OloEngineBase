@@ -2168,9 +2168,10 @@ namespace Kestrel::Tests
                 }
             };
 
-            checkState(0.0, Lifts::LiftState::Stopped);
+            const f64 testStart = static_cast<f64>(Clock::Now(scene));
+            checkState(testStart, Lifts::LiftState::Stopped);
             Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
-            checkState(1.5, Lifts::LiftState::TestRun);
+            checkState(testStart + 1.5, Lifts::LiftState::TestRun);
             AdvanceTo(scene, Clock::Now(scene) + site.TestDurationSeconds, 0);
             Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
             Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
@@ -2308,7 +2309,10 @@ namespace Kestrel::Tests
                     }
                     EXPECT_EQ(anchor.m_TargetEntity, entity->GetUUID());
                     EXPECT_GT(panel.m_BackgroundColor.a, 0.5f);
-                    EXPECT_TRUE(entity->HasComponent<UIResolvedRectComponent>());
+                    const bool hasResolved = entity->HasComponent<UIResolvedRectComponent>();
+                    EXPECT_TRUE(hasResolved);
+                    if (!hasResolved)
+                        continue;
                     const auto& resolved = entity->GetComponent<UIResolvedRectComponent>();
                     boxes.push_back(VisibleBox{ rec, end, resolved.m_Position, resolved.m_Size });
                 }

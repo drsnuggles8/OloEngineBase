@@ -440,13 +440,15 @@ namespace Kestrel::LiftVisuals
                     const auto& rect = entity.GetComponent<UIRectTransformComponent>();
                     const glm::vec3 worldPos = scene.ComputeWorldPosition(entity) + anchor.m_WorldOffset;
                     const glm::vec4 clipPos = cameraVP * glm::vec4(worldPos, 1.0f);
-                    if (clipPos.w <= 0.0f)
+                    if (!std::isfinite(clipPos.x) || !std::isfinite(clipPos.y) || !std::isfinite(clipPos.z) ||
+                        !std::isfinite(clipPos.w) || clipPos.w <= 0.0f)
                     {
                         SetLabelVisible(entity, line.LabelText[end], false);
                         continue;
                     }
                     const glm::vec3 ndc = glm::vec3(clipPos) / clipPos.w;
-                    if (ndc.z < -1.0f || ndc.z > 1.0f)
+                    if (!std::isfinite(ndc.x) || !std::isfinite(ndc.y) || !std::isfinite(ndc.z) ||
+                        ndc.z < -1.0f || ndc.z > 1.0f)
                     {
                         SetLabelVisible(entity, line.LabelText[end], false);
                         continue;
@@ -466,10 +468,14 @@ namespace Kestrel::LiftVisuals
 
             std::ranges::sort(world.LabelCandidates, [](const World::LabelSlot& a, const World::LabelSlot& b)
                               {
-                if (std::abs(a.DepthW - b.DepthW) > 1e-3f)
-                    return a.DepthW < b.DepthW;
-                if (std::abs(a.DepthZ - b.DepthZ) > 1e-5f)
-                    return a.DepthZ < b.DepthZ;
+                if (a.DepthW < b.DepthW)
+                    return true;
+                if (b.DepthW < a.DepthW)
+                    return false;
+                if (a.DepthZ < b.DepthZ)
+                    return true;
+                if (b.DepthZ < a.DepthZ)
+                    return false;
                 if (a.End != b.End)
                     return a.End < b.End;
                 return a.Record < b.Record; });

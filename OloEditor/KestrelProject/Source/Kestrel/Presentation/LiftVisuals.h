@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
 #include <array>
+#include <string>
 #include <unordered_map>
 
 namespace Kestrel::LiftVisuals
