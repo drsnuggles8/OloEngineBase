@@ -158,7 +158,7 @@ try {
     }
 }
 
-$logText = Get-Content -LiteralPath (Join-Path $evidence 'launch.log') -Raw
+$logText = Get-Content -LiteralPath (Join-Path $evidence 'launch.log') -Raw -Encoding UTF8
 $appName = if ($Backend -eq 'Headless') { 'OloEngine Game' } else { 'KESTREL' }
 $appBuild = [regex]::Match($logText, "\[$([regex]::Escape($appName))\] Build: (?<id>[^\r\n]+)")
 if (-not $appBuild.Success -or $appBuild.Groups['id'].Value -cne $buildId) {
