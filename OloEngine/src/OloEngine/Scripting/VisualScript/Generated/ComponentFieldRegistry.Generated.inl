@@ -1372,6 +1372,10 @@ registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "ShadowBlur", m_ShadowB
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "ShadowColor", m_ShadowColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "Pill", m_Pill, Bool));
 
+}
+
+static void BuildRegistryChunk19(std::vector<ComponentFieldEntry>& registry)
+{
 // UIProgressBarComponent
 registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "Value", m_Value, Float));
 registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "MinValue", m_MinValue, Float));
@@ -1383,10 +1387,6 @@ registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "Segments", m_Seg
 registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "SegmentGap", m_SegmentGap, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "CornerRadius", m_CornerRadius, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 
-}
-
-static void BuildRegistryChunk19(std::vector<ComponentFieldEntry>& registry)
-{
 // UIRectTransformComponent
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "AnchorMin", m_AnchorMin, Vec2));
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "AnchorMax", m_AnchorMax, Vec2));
@@ -1396,10 +1396,6 @@ registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "Pivot", m_Pivot, Vec
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "Rotation", m_Rotation, Float));
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "Scale", m_Scale, Vec2));
 
-}
-
-static void BuildRegistryChunk19(std::vector<ComponentFieldEntry>& registry)
-{
 // UIScrollViewComponent
 registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ScrollPosition", m_ScrollPosition, Vec2));
 registry.push_back(OLO_VSF_FIELD(UIScrollViewComponent, "ContentSize", m_ContentSize, Vec2));

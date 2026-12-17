@@ -1366,6 +1366,10 @@ registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "ShadowBlur", m_ShadowB
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "ShadowColor", m_ShadowColor));
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "Pill", m_Pill));
 
+}
+
+static void BuildRegistryChunk19(std::vector<FieldEntry>& registry)
+{
 // UIProgressBarComponent
 registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "Value", m_Value));
 registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "MinValue", m_MinValue));
@@ -1377,10 +1381,6 @@ registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "Segments", m_Seg
 registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "SegmentGap", m_SegmentGap, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "CornerRadius", m_CornerRadius, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 
-}
-
-static void BuildRegistryChunk19(std::vector<FieldEntry>& registry)
-{
 // UIRectTransformComponent
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "AnchorMin", m_AnchorMin));
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "AnchorMax", m_AnchorMax));
@@ -1390,10 +1390,6 @@ registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Pivot", m_Pivot));
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Rotation", m_Rotation));
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Scale", m_Scale));
 
-}
-
-static void BuildRegistryChunk19(std::vector<FieldEntry>& registry)
-{
 // UIScrollViewComponent
 registry.push_back(OLO_GFW_FIELD(UIScrollViewComponent, "ScrollPosition", m_ScrollPosition));
 registry.push_back(OLO_GFW_FIELD(UIScrollViewComponent, "ContentSize", m_ContentSize));
