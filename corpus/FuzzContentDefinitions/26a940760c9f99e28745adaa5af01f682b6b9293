@@ -1,7 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    Schnma:
-  - {Type: Node, Id: fuzz.node.root, ScheÿÿÿõmaHVersersion: 1, After: [fuzz.dfuzzocontente.b]}
-Do]}
-
