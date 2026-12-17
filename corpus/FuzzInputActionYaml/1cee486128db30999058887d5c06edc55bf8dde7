@@ -1,9 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: Te
-      Actions:
-        - Nale: e{d:sen g}
-          Bindigs:
-        -     Type: rd
-              65
