@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import time
 
+from busy_view import PROBES, profile_cells
+
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = ROOT / "OloEditor"
 ASSETS = EDITOR / "KestrelProject/Assets"
@@ -16,7 +18,7 @@ TOOLS = ROOT / "scripts/perf"
 STRATEGY = ("station", "slope", "valley", "ridge", "massif")
 BUSY = ("close", "mountain")
 ARMS = ("NoForest", "NoCrowd", "NoLifts", "NoBuildings", "NoWeather", "NoUI", "Terrain")
-CAMPAIGNS = ("baseline", "calibrate", "arms", "visual", "ladder", "speeds", "ultra", "tour")
+CAMPAIGNS = ("baseline", "calibrate", "arms", "visual", "ladder", "speeds", "ultra", "tour", "profile", "probes")
 NODE = Path("/dev/dri/renderD128")
 GPU = Path("/sys/class/drm/renderD128/device")
 POLL_SECONDS = 0.25
@@ -29,7 +31,9 @@ def cells(campaign, backend, pairs, frames):
         args.update(changes)
         return args
 
-    if campaign == "baseline":
+    if campaign in ("profile", "probes"):
+        yield from profile_cells(cell, campaign, pairs, frames)
+    elif campaign == "baseline":
         for pose in BUSY:
             yield cell(pose)
     elif campaign == "ultra":
@@ -183,16 +187,20 @@ def main():
     parser.add_argument("--pairs", type=int, default=2)
     parser.add_argument("--output", type=Path, default=ROOT / "test_results/kestrel")
     parser.add_argument("--pose", choices=(*STRATEGY, *BUSY, "zoom", "cuts", "tour"))
-    parser.add_argument("--arm", choices=(*ARMS, "Full"))
+    parser.add_argument("--arm", choices=sorted(set(ARMS).union(PROBES)))
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
     if args.frames is None:
         # Speed 5 can leave the busy period long before 1,000 frames. Short
         # CPU profiles and visual sweeps have no p99 or deadline gate.
-        args.frames = {"speeds": 60, "visual": 30, "ladder": 120, "calibrate": 120,
+        args.frames = {"profile": 120, "probes": 60, "speeds": 60, "visual": 30, "ladder": 120, "calibrate": 120,
                        "arms": 120}.get(args.campaign, 1000)
     if args.frames < 1 or args.pairs < 2 or args.pairs % 2:
         parser.error("use positive frames and an even number of AB/BA pairs")
+    if args.campaign in ("profile", "probes") and not 60 <= args.frames <= 512:
+        parser.error("profiles require 60..512 frames")
+    if args.campaign != "probes" and args.arm and args.arm not in (*ARMS, "Full"):
+        parser.error("diagnostic arms require --campaign probes")
     schedule = list(schedule_cells(args.campaign, args.backend, args.pairs, args.frames, args.pose, args.arm))
     if not schedule:
         parser.error("no matching cells")

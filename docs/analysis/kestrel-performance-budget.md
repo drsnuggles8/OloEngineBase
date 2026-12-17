@@ -71,6 +71,8 @@ change. Report overruns to the owner before changing scope.
 
 ## Radeon diagnostic, 2026-12-16
 
+See [busy-view attribution](kestrel-busy-view-profile.md) for the pass breakdown and paired experiments.
+
 Repeat [run 49773118673](https://github.com/drsnuggles8/OloEngineBase/actions/runs/49773118673)
 with both slots reserved before using it as a baseline. The `kestrel-stress-amd` archive
 at `faf10f3bb4` shows one render client per view but cannot exclude CPU-only jobs.

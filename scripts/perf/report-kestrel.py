@@ -146,10 +146,14 @@ def analyse(request, header, rows, end):
     simulation = None
     if speed:
         advanced = previous - header["startSecond"]
-        require(advanced > 0 and end["digest"] and header["requestedRate"] > 0, "no simulation work")
+        held = request.get("probe") == "HoldClock"
+        if held:
+            require(advanced == 0 and events == header["startEvents"] and not any(r["simMs"] for r in rows),
+                    "held world advanced")
+        require((held or advanced > 0) and end["digest"] and header["requestedRate"] > 0, "no simulation work")
         cpu = [r["simMs"] for r in rows]
         achieved = advanced * 1000 / elapsed
-        simulation = dict(frameMs=stats(cpu), cpuMsPerSimMinute=sum(cpu) * 60 / advanced,
+        simulation = dict(frameMs=stats(cpu), cpuMsPerSimMinute=None if held else sum(cpu) * 60 / advanced,
                           requested=header["requestedRate"], achieved=achieved,
                           saturated=achieved < header["requestedRate"] * 0.99,
                           saturatedWindows=rows[-1]["saturatedWindows"],
@@ -217,11 +221,19 @@ def report(root):
         require(identity is None or identity == host, "host or content changed")
         identity = host
         runs[key] = result
+        if plan["campaign"] in ("profile", "probes"):
+            from busy_view import attribute
+            result["profile"] = attribute(root / key, header, result, stats)
         if sim := result["simulation"]:
             checkpoint = (sim["events"], sim["digest"])
             require(digests.setdefault(sim["finalSecond"], checkpoint) == checkpoint, "replay mismatch")
         if cell.get("pair"):
-            pairs[cell["pair"]][cell["trial"]][cell["side"]] = result
+            trial = pairs[cell["pair"]][cell["trial"]]
+            require(cell["side"] not in trial, "duplicate pair side")
+            trial[cell["side"]] = result
+    if plan["campaign"] in ("profile", "probes"):
+        from busy_view import validate_profiles
+        validate_profiles(plan, pairs)
     paired = {key: compare([(sides["A"], sides["B"]) for sides in trials.values()])
               for key, trials in pairs.items()}
     server = {}
@@ -259,6 +271,9 @@ def report(root):
         print(f"| {key} | {wall['p50']:.3f} | {wall['p95']:.3f} | {wall.get('p99', 'n/a')} | "
               f"{r['times']['gpuMs']['p95']:.3f} | {r['peakTrackedBytes']/1e9:.3f} | {local_gb} | "
               f"{r['peakRssBytes']/1e9:.3f} | {r['headroomMs']:.3f} |")
+    if plan["campaign"] in ("profile", "probes"):
+        from busy_view import print_profiles
+        print_profiles(runs, paired)
 
 
 if __name__ == "__main__":

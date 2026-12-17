@@ -1164,6 +1164,8 @@ namespace OloEngine
         for (sizet item = 0; item < itemCount; ++item)
         {
             auto& tally = m_ItemTallies[item];
+            if (type == ShadowPassType::CSM)
+                profiler.RecordCascadeTerrainDraws(m_ActiveViews[item].Index, tally.TerrainDraws);
             if (tally.InstancedDraws.IsEmpty())
                 continue;
 
@@ -1230,6 +1232,7 @@ namespace OloEngine
         if (tally)
         {
             tally->InstancedDraws.Reset();
+            tally->TerrainDraws = 0;
         }
 
         // Upload light VP to this item's shadow camera UBO (binding 0).
@@ -1284,6 +1287,7 @@ namespace OloEngine
                 // thread_local, which is what makes it per ITEM when the region
                 // forks: a worker owns its own list, and inline there is one thread.
                 thread_local TArray64<ShadowMeshBatch> batches;
+                auto buildBatches = ScopedHeadlessProfiler::Zone("Shadow::BuildMeshBatches");
                 batches.Reset();
 
                 for (const auto& caster : m_MeshCasters)
@@ -1315,8 +1319,10 @@ namespace OloEngine
                     }
                 }
 
+                buildBatches.reset();
                 if (!batches.IsEmpty())
                 {
+                    const auto drawBatches = ScopedHeadlessProfiler::Zone("Shadow::SubmitMeshBatches");
                     shadowShader->Bind();
                     // Profiler records are TALLIED here and handed to
                     // RendererProfiler after the join (ReplayProfilerTallies),
@@ -1566,6 +1572,8 @@ namespace OloEngine
                         stateOwner = &caster;
                     }
                     RenderCommand::DrawIndexedPatchesRaw(caster.vaoID, caster.indexCount, caster.patchVertexCount);
+                    if (tally)
+                        ++tally->TerrainDraws;
                 }
                 RenderCommand::EnableCulling();
                 RenderCommand::FrontCull();

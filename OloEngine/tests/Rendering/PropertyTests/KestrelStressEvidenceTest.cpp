@@ -2,6 +2,7 @@
 // One fresh, module-enabled process per cell. See capture-amd-kestrel.py.
 #include "OloEnginePCH.h"
 
+#include "BusyViewProfile.h"
 #include "MountainEvidence.h"
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
@@ -37,10 +38,13 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace OloEngine::Tests
 {
@@ -88,21 +92,26 @@ namespace OloEngine::Tests
             row["crowdInputBytes"] = profiler.GetLastCompletedFrameData().m_CrowdInputBytes;
         }
 
-        Json Timers(const GPUPassTimerPool::FrameTimings& sample)
+        Json Timers(const GPUPassTimerPool::FrameTimings& sample, bool profile)
         {
             auto passes = Json::object();
+            auto nested = Json::object();
             for (const auto& pass : sample.Passes)
-                if (!pass.IsSubPass)
+                if (!pass.IsSubPass || profile)
                 {
+                    auto& target = pass.IsSubPass ? nested : passes;
                     const auto name = pass.Name.ToStdString();
                     if (!pass.Sample.IsValid())
-                        passes[name] = nullptr;
-                    else if (!passes.contains(name))
-                        passes[name] = pass.Sample.GpuMs;
-                    else if (passes[name].is_number())
-                        passes[name] = passes[name].get<f64>() + pass.Sample.GpuMs;
+                        target[name] = nullptr;
+                    else if (!target.contains(name))
+                        target[name] = pass.Sample.GpuMs;
+                    else if (target[name].is_number())
+                        target[name] = target[name].get<f64>() + pass.Sample.GpuMs;
                 }
-            return { { "gpuId", sample.FrameNumber }, { "gpuMs", sample.Frame.IsValid() ? Json(sample.Frame.GpuMs) : Json(nullptr) }, { "status", ToString(sample.Frame.Status) }, { "passes", passes } };
+            Json row{ { "gpuId", sample.FrameNumber }, { "gpuMs", sample.Frame.IsValid() ? Json(sample.Frame.GpuMs) : Json(nullptr) }, { "status", ToString(sample.Frame.Status) }, { "passes", std::move(passes) } };
+            if (profile)
+                row["nestedMs"] = std::move(nested);
+            return row;
         }
 
         Json Foliage(const Benchmark::MeasuredFrame& sample)
@@ -195,6 +204,13 @@ namespace OloEngine::Tests
             auto shadows = Renderer3D::GetShadowMap().GetSettings();
             ApplyTieringToSettings(tier, post, shadows);
             ApplyTieringToRendererSettings(tier, settings);
+            m_Probe = m_Cell.value("probe", "");
+            if (m_Probe == "NoGuestShadows")
+                BusyView::DisableGuestShadows(GetScene());
+            if (m_Probe == "NoShadows")
+                shadows.Enabled = false;
+            if (m_Probe == "HalfResolution")
+                shadows.Resolution /= 2;
             Renderer3D::GetShadowMap().SetSettings(shadows);
             Benchmark::ApplyManifestRendererState(*manifest);
             settings.Path = GetParam();
@@ -210,7 +226,7 @@ namespace OloEngine::Tests
         bool m_Attached = false;
         Json m_Cell;
         Stress::Run m_Run;
-        std::string m_Arm, m_Pose;
+        std::string m_Arm, m_Pose, m_Probe;
         u32 m_Warmup = 0;
     };
 
@@ -270,8 +286,19 @@ namespace OloEngine::Tests
         tracker.BeginPeakWindow();
         Json frames = Json::array();
         Json timers = Json::array();
+        const bool profile = !m_Probe.empty();
+        PerformanceProfiler profiler;
+        std::optional<ScopedHeadlessProfiler> binding;
+        auto& ring = profiler.GetCpuScopeRing();
+        if (profile)
+        {
+            ASSERT_LE(count, 512u);
+            ring.Arm(std::max(2u, count), 2048);
+            binding.emplace(profiler);
+            ASSERT_EQ(GetGlobalPerformanceProfiler(), &profiler);
+        }
         const Benchmark::ResolvedFrameTrace trace([&](const auto& frame)
-                                                  { timers.push_back(Timers(frame)); });
+                                                  { timers.push_back(Timers(frame, profile)); });
         // The profiler's BeginFrame is inside rendering, after simulation.
         // Our boundary precedes both. Include the cost of the same sampling
         // code in every arm and keep the uninstrumented work span separately.
@@ -289,8 +316,24 @@ namespace OloEngine::Tests
             if (i > 0)
                 closeInterval(begin);
             previous = begin;
-            m_Run.Step(GetScene(), pose, Stress::FixedStep);
-            RunFramesInFlight(1);
+            if (profile)
+                ring.BeginFrame(CpuScopeRing::NowNs());
+            {
+                OLO_PERF_SCOPE_AUTO("Stress::Step");
+                if (m_Probe == "HoldClock")
+                    m_Run.Prime(GetScene(), pose);
+                else
+                    m_Run.Step(GetScene(), pose, Stress::FixedStep);
+            }
+            {
+                OLO_PERF_SCOPE_AUTO("Stress::Render");
+                RunFramesInFlight(1);
+            }
+            if (profile)
+            {
+                ring.EndFrame(CpuScopeRing::NowNs(), {});
+                profiler.EndFrame();
+            }
             const auto wall = std::chrono::duration<f64, std::milli>(Clock::now() - begin).count();
             auto sample = Benchmark::SnapshotMeasuredFrame(m_Pose, i, wall);
             Benchmark::SnapshotSceneStreaming(GetScene(), sample, before);
@@ -327,14 +370,22 @@ namespace OloEngine::Tests
             frames.push_back(std::move(row));
         }
         closeInterval(Clock::now());
+        binding.reset();
 
         // Preserve the last measured pose. Readback comes after the
         // completion boundary, or its wait would inflate the final interval.
+        auto& renderer = RendererProfiler::GetInstance();
+        const bool wasRecording = renderer.IsRecordingInstancedDraws();
+        if (profile)
+            renderer.SetRecordInstancedDraws(true);
         RunFramesInFlight(1);
+        renderer.SetRecordInstancedDraws(wasRecording);
         auto boundary = Benchmark::SnapshotMeasuredFrame(m_Pose, count, 0);
         Benchmark::SnapshotSceneStreaming(GetScene(), boundary, Benchmark::GroomFrameTick());
         Complete(frames.back(), boundary);
         const auto memory = Memory();
+        if (profile)
+            BusyView::AttachTrace(profiler, frames);
         for (const auto& row : frames)
             out << row.dump() << '\n';
         const auto visibility = GetScene().ReadCrowdVisibilityCounts();
@@ -346,6 +397,7 @@ namespace OloEngine::Tests
         const auto name = TestRenderBackend::EvidenceName(m_Arm == "Full" ? "KestrelStress" : "KestrelStressOff") +
                           path + "_" + m_Pose;
         MountainEvidence::WriteFrame(name, pixels, width, height, Renderer3D::GetRenderScale());
+        const auto census = profile ? BusyView::ShadowCensus(GetScene()) : Json(nullptr);
         // Timer and foliage readbacks trail submission. Drain without extending
         // the CPU window, changing pose or crediting another simulated tick.
         auto tail = Json::array({ Foliage(boundary) });
@@ -359,6 +411,8 @@ namespace OloEngine::Tests
         }
         const auto final = Benchmark::SnapshotTimingValidity();
         Json footer{ { "timers", timers }, { "tail", tail }, { "completed", count }, { "resolution", { width, height } }, { "visibility", visibility.Visible }, { "members", visibility.Members }, { "memory", memory }, { "image", name + ".png" }, { "droppedTimers", final.DroppedSlots - first.DroppedSlots }, { "unstamped", final.UnstampedFrames - first.UnstampedFrames }, { "digest", m_Run.World() ? Json(Kestrel::StateDigest::Compute(*m_Run.World()).ToString()) : Json(nullptr) } };
+        if (profile)
+            footer["shadows"] = census;
         out << footer.dump() << std::endl;
         ASSERT_TRUE(out);
         out.close();
