@@ -39,6 +39,17 @@ namespace OloEngine
             return out;
         }
 
+        std::string TrimAscii(std::string_view text)
+        {
+            sizet begin = 0;
+            sizet end = text.size();
+            while (begin < end && std::isspace(static_cast<unsigned char>(text[begin])))
+                ++begin;
+            while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])))
+                --end;
+            return std::string(text.substr(begin, end - begin));
+        }
+
         std::filesystem::path FindFoliageAlbedoForMesh(const std::filesystem::path& meshFile)
         {
             if (meshFile.empty() || LowerAscii(meshFile.extension().string()) != ".obj")
@@ -48,21 +59,28 @@ namespace OloEngine
                 return {};
             std::string line;
             std::filesystem::path mtlPath;
+            std::unordered_set<std::string> usedMaterials;
             while (std::getline(obj, line))
             {
                 std::istringstream iss(line);
                 std::string keyword;
                 if (!(iss >> keyword))
                     continue;
-                if (keyword == "mtllib")
+                if (keyword == "mtllib" && mtlPath.empty())
                 {
-                    std::string mtlName;
-                    std::getline(iss >> std::ws, mtlName);
+                    std::string rest;
+                    std::getline(iss, rest);
+                    const std::string mtlName = TrimAscii(rest);
                     if (!mtlName.empty())
-                    {
                         mtlPath = (meshFile.parent_path() / mtlName).lexically_normal();
-                        break;
-                    }
+                }
+                else if (keyword == "usemtl")
+                {
+                    std::string rest;
+                    std::getline(iss, rest);
+                    const std::string matName = TrimAscii(rest);
+                    if (!matName.empty())
+                        usedMaterials.insert(matName);
                 }
             }
             if (mtlPath.empty())
@@ -81,12 +99,17 @@ namespace OloEngine
                     continue;
                 if (keyword == "newmtl")
                 {
-                    iss >> currentMat;
+                    std::string rest;
+                    std::getline(iss, rest);
+                    currentMat = TrimAscii(rest);
                 }
                 else if (keyword == "map_Kd")
                 {
-                    std::string texName;
-                    std::getline(iss >> std::ws, texName);
+                    if (!usedMaterials.empty() && !usedMaterials.contains(currentMat))
+                        continue;
+                    std::string rest;
+                    std::getline(iss, rest);
+                    const std::string texName = TrimAscii(rest);
                     if (texName.empty())
                         continue;
                     const auto texPath = (mtlPath.parent_path() / texName).lexically_normal();
@@ -96,7 +119,7 @@ namespace OloEngine
                                         lowerMat.find("trunk") != std::string::npos ||
                                         lowerTex.find("bark") != std::string::npos ||
                                         lowerTex.find("trunk") != std::string::npos;
-                    if (!isBark)
+                    if (!isBark && chosen.empty())
                         chosen = texPath;
                     else if (fallback.empty())
                         fallback = texPath;
@@ -141,14 +164,14 @@ namespace OloEngine
             if (!pixels || width <= 0 || height <= 0)
                 return glm::vec3(1.0f);
 
-            const u8 threshold = static_cast<u8>(std::clamp(cutoff * 255.0f, 0.0f, 255.0f));
             glm::dvec3 sum(0.0);
             u64 count = 0;
             const u64 total = static_cast<u64>(width) * static_cast<u64>(height);
             for (u64 i = 0; i < total; ++i)
             {
                 const u8* p = pixels + i * 4u;
-                if (p[3] < threshold)
+                // Match GPU unorm8 alpha test (tex.a < cutoff) without integer truncation.
+                if (static_cast<f32>(p[3]) / 255.0f < cutoff)
                     continue;
                 sum.r += SrgbByteToLinear(p[0]);
                 sum.g += SrgbByteToLinear(p[1]);
@@ -236,10 +259,11 @@ namespace OloEngine
         };
         if (trees.Num() != layers.Num())
             return {};
-        // Sun direction matching Slice Valley's primary alpine light (-0.50, -0.77, -0.39)
-        // so distant conifer crowns show a sunlit NW face and shaded SE leeward skirt.
-        const glm::vec3 sunDir = glm::normalize(glm::vec3(0.50f, 0.77f, 0.39f));
-        const glm::vec2 shadowOffsetDir = -glm::normalize(glm::vec2(sunDir.x, sunDir.z));
+        // Keep the baked canopy sun-independent: directional lighting and
+        // shading are evaluated dynamically against the live sun/moon in
+        // TerrainLayerSampling.glsl via the coverage-gradient normal relief,
+        // so moving time-of-day light never conflicts with baked highlights or
+        // fixed cast shadows.
         i32 index = 0;
         for (const auto& placements : trees)
         {
@@ -259,8 +283,8 @@ namespace OloEngine
                 const glm::vec3 relTint = glm::clamp(glm::vec3(row.ColorAlpha) / baseSafe, glm::vec3(0.5f), glm::vec3(1.5f));
                 const f32 heightBoost = glm::mix(0.84f, 1.14f, std::clamp((height - 9.0f) / 14.0f, 0.0f, 1.0f));
                 const glm::vec3 treeColor = crownBase * relTint * heightBoost;
-                const glm::vec2 shadowCenter = root + shadowOffsetDir * (radius * 0.72f);
-                const f32 reach = radius * 1.65f;
+                // Max star lobe factor is 1 + 0.18 + 0.08 = 1.26.
+                const f32 reach = radius * 1.28f;
                 const auto lo = texel(root - reach);
                 const auto hi = texel(root + reach);
                 for (i32 y = lo.y; y <= hi.y; ++y)
@@ -281,21 +305,10 @@ namespace OloEngine
                             const f32 cover = 1.0f - glm::smoothstep(0.42f, 1.0f, d);
                             if (cover * 255.0f > pixel[3])
                             {
-                                const glm::vec3 coneN = glm::normalize(glm::vec3(delta.x / radius, 1.15f, delta.y / radius));
-                                const f32 sunDot = std::clamp(glm::dot(coneN, sunDir), 0.0f, 1.0f);
+                                // Isotropic apex-to-skirt ambient self-occlusion (sun-independent).
                                 const f32 apex = (1.0f - d) * (1.0f - d);
-                                const f32 light = 0.36f + 0.88f * sunDot + 0.28f * apex;
-                                Store(pixel, treeColor * light, cover);
-                            }
-                        }
-                        else
-                        {
-                            const f32 sd = glm::distance(point, shadowCenter) / (radius * 0.90f);
-                            if (sd < 1.0f)
-                            {
-                                const f32 shadowCover = 0.42f * (1.0f - glm::smoothstep(0.25f, 1.0f, sd));
-                                if (shadowCover * 255.0f > pixel[3])
-                                    Store(pixel, treeColor * 0.22f, shadowCover);
+                                const f32 crownAo = 0.72f + 0.28f * apex;
+                                Store(pixel, treeColor * crownAo, cover);
                             }
                         }
                     }

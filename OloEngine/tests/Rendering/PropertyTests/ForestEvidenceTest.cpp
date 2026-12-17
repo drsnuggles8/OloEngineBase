@@ -12,6 +12,7 @@
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Terrain/TerrainTile.h"
 
+#include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Framebuffer.h"
@@ -20,6 +21,8 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+
+#include <yaml-cpp/yaml.h>
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanFrameArena.h"
@@ -617,16 +620,12 @@ namespace OloEngine::Tests
         ASSERT_TRUE(m_Terrain.HasComponent<FoliageComponent>());
         auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
         foliage.m_Enabled = false;
-        constexpr StrategyPose startView{ "StartView", { 362.0f, 570.0f, -1666.0f }, 0.0f, 57.3f };
         std::array<std::vector<u8>, kStrategyPoses.size()> controls;
         for (sizet i = 0; i < kStrategyPoses.size(); ++i)
         {
             Look(kStrategyPoses[i], i == 0 ? 24 : 6);
             ASSERT_NO_FATAL_FAILURE(Save(kStrategyPoses[i].Name, controls[i], true));
         }
-        std::vector<u8> startViewControl;
-        Look(startView, 6);
-        ASSERT_NO_FATAL_FAILURE(Save(startView.Name, startViewControl, true));
         foliage.m_Enabled = true;
         Look(kStrategyPoses[0], 24);
         ASSERT_EQ(Renderer3D::GetRendererSettings().Path, GetParam());
@@ -690,27 +689,6 @@ namespace OloEngine::Tests
                 std::cout << "[Forest] horizon=" << horizon << '\n';
                 EXPECT_GT(horizon, 1000u);
             }
-        }
-        {
-            Look(startView, 8);
-            std::vector<u8> startFrame;
-            ASSERT_NO_FATAL_FAILURE(Save(startView.Name, startFrame));
-            const auto startChanged = ChangedPixels(startFrame, startViewControl);
-            const auto startCull = VerifyCutFrameCullViews(
-                renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
-                [&](u32 layer, u32 slot)
-                { return renderer.IsCullViewActive(layer, slot); },
-                [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
-                { return renderer.ReadbackCull(layer, slot, rows); },
-                [&](u32 layer, u32 slot)
-                { return renderer.GetCullStreamCapacity(layer, slot); });
-            ASSERT_TRUE(startCull.ReadbackSucceeded);
-            EXPECT_FALSE(startCull.Dropped) << startView.Name;
-            std::cout << "[Forest] " << startView.Name << " changed=" << startChanged
-                      << " main=" << startCull.MainSubmitted << " shadows=" << startCull.ShadowSubmitted << '\n';
-            EXPECT_GT(startChanged, 1000u) << startView.Name;
-            EXPECT_GT(startCull.MainSubmitted, 500u) << startView.Name;
-            EXPECT_GT(startCull.ShadowSubmitted, 100u) << startView.Name;
         }
         ASSERT_NO_FATAL_FAILURE(CheckCuts(renderer));
         auto& surface = m_Terrain.GetComponent<TerrainComponent>();
@@ -858,9 +836,6 @@ namespace OloEngine::Tests
         EXPECT_GT(target->GetActiveViewportWidth(), 0u);
         EXPECT_LT(target->GetActiveViewportWidth(), kWidth);
         ASSERT_NO_FATAL_FAILURE(Save("SlopeQuality", cleared));
-        Renderer3D::GetPostProcessSettings().Upscale = UpscaleMode::UltraPerformance;
-        Look(startView, 8);
-        ASSERT_NO_FATAL_FAILURE(Save("StartViewUltraPerf", cleared));
         Renderer3D::GetPostProcessSettings().Upscale = UpscaleMode::Off;
         if (GetParam() == RenderingPath::Deferred)
         {
@@ -885,6 +860,289 @@ namespace OloEngine::Tests
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, ForestEvidence,
+                             ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
+                             [](const ::testing::TestParamInfo<RenderingPath>& info)
+                             { return std::string(PathName(info.param)); });
+
+    // =========================================================================
+    // KESTREL shipping start-scene forest evidence (#2070):
+    // Loads the real KestrelStart.olo terrain (winter meadow + rock + snow),
+    // foliage layers, sun/sky and 45-degree Strategy Camera, and verifies both
+    // StartView and HighZoom across {OpenGL, Vulkan} x {Forward, Forward+, Deferred},
+    // Native / Quality / UltraPerformance upscaling, and Deferred 4x MSAA.
+    // =========================================================================
+    class KestrelStartForestEvidence : public RendererAttachedTest, public ::testing::WithParamInterface<RenderingPath>
+    {
+      protected:
+        bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            EnableRendering(kWidth, kHeight);
+        }
+
+        void SaveFrame(const std::string& angle, std::vector<u8>& image, bool off = false)
+        {
+            u32 w = 0, h = 0;
+            ASSERT_TRUE(ReadbackComposite(image, w, h));
+            ASSERT_EQ(w, kWidth);
+            ASSERT_EQ(h, kHeight);
+            ASSERT_EQ(image.size(), kWidth * kHeight * 4u);
+            const auto name = TestRenderBackend::EvidenceName(off ? "KestrelForestOff" : "KestrelForest") +
+                              PathName(GetParam()) + "_" + angle;
+            MountainEvidence::WriteFrame(name, image, w, h, Renderer3D::GetRenderScale());
+        }
+    };
+
+    TEST_P(KestrelStartForestEvidence, StartViewAndHighZoomAcrossMatrix)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+#if OLO_WITH_VULKAN
+        const u64 snapshots = VulkanStorageBuffer::GetSnapshotRefusedCount();
+        const u64 transfers = VulkanStorageBuffer::GetTransferRefusedCount();
+        const u64 overflows = TestRenderBackend::IsVulkanProcess() ? VulkanFrameArena::Get().GetOverflowCount() : 0;
+#endif
+        struct RestoreProject
+        {
+            Ref<Project> Previous = Project::GetActive();
+            Ref<AssetManagerBase> PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            ~RestoreProject()
+            {
+                Project::RestoreActive(Previous, PreviousAssets);
+            }
+        } project;
+
+        struct RestoreRenderer
+        {
+            RendererSettings Settings = Renderer3D::GetRendererSettings();
+            PostProcessSettings Post = Renderer3D::GetPostProcessSettings();
+            ShadowSettings Shadow = Renderer3D::GetShadowMap().GetSettings();
+            f32 Scale = Renderer3D::GetRenderScale();
+            ~RestoreRenderer()
+            {
+                Renderer3D::GetPostProcessSettings() = Post;
+                Renderer3D::SetRenderScale(Scale);
+                Renderer3D::GetRendererSettings() = Settings;
+                Renderer3D::ApplyRendererSettings();
+                Renderer3D::GetShadowMap().SetSettings(Shadow);
+            }
+        } rendererRestore;
+
+        // Mount KestrelProject's asset tree in-memory so KestrelStart.olo's
+        // "Assets/..." terrain and conifer paths resolve without loading the
+        // native Kestrel game module into OloEngine-Tests (#1731).
+        ProjectConfig kestrelCfg;
+        kestrelCfg.Name = "KESTREL forest evidence";
+        kestrelCfg.AssetDirectory = "Assets";
+        const auto kestrelDir = std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "KestrelProject";
+        ASSERT_TRUE(Project::NewInMemory(kestrelDir, kestrelCfg));
+
+        // Extract only the world/camera/lighting entities from KestrelStart.olo
+        // (dropping GameModule, game-only components, scripts and HUD entities)
+        // so this test renders the exact shipping terrain, winter snow meadow,
+        // foliage layers, sun/sky and 45-degree Strategy Camera.
+        const auto startScenePath = kestrelDir / "Assets/Scenes/KestrelStart.olo";
+        const YAML::Node sourceRoot = YAML::LoadFile(startScenePath.string());
+        ASSERT_TRUE(sourceRoot["Entities"] && sourceRoot["Entities"].IsSequence());
+        YAML::Node filteredRoot;
+        filteredRoot["Scene"] = sourceRoot["Scene"];
+        filteredRoot["Version"] = sourceRoot["Version"];
+        YAML::Node filteredEntities(YAML::NodeType::Sequence);
+        for (const auto& ent : sourceRoot["Entities"])
+        {
+            const auto tagNode = ent["TagComponent"] ? ent["TagComponent"]["Tag"] : YAML::Node{};
+            if (!tagNode)
+                continue;
+            const std::string tag = tagNode.as<std::string>("");
+            if (tag != "Strategy Camera" && tag != "Prototype Massif" && tag != "Sun")
+                continue;
+            YAML::Node copy = YAML::Clone(ent);
+            copy.remove("ScriptComponent");
+            copy.remove("KestrelWeatherComponent");
+            filteredEntities.push_back(copy);
+        }
+        filteredRoot["Entities"] = filteredEntities;
+        ASSERT_EQ(filteredEntities.size(), 3u);
+
+        YAML::Emitter emitter;
+        emitter << filteredRoot;
+
+        Ref<Scene> scene = Scene::Create();
+        ASSERT_NO_FATAL_FAILURE(RunInFrame([&]()
+                                           { ASSERT_TRUE(SceneSerializer(scene).DeserializeFromYAML(emitter.c_str())); }));
+        scene->SetIs3DModeEnabled(true);
+        scene->SetGridVisible(false);
+        scene->SetWorldAxisHelperVisible(false);
+        scene->SetLightGizmosVisible(false);
+        scene->SetCameraFrustumsVisible(false);
+        scene->SetRenderingEnabled(true);
+        scene->OnViewportResize(kWidth, kHeight);
+        Renderer3D::OnWindowResize(kWidth, kHeight);
+
+        auto& settings = Renderer3D::GetRendererSettings();
+        settings.Path = GetParam();
+        settings.ShowGrid = false;
+        settings.Deferred.MSAASampleCount = 1;
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.AutoExposureEnabled = false;
+        post.Exposure = 1.0f;
+        post.TAAEnabled = false;
+        post.Upscale = UpscaleMode::Off;
+        Renderer3D::ApplyRendererSettings();
+
+        auto shadowSettings = Renderer3D::GetShadowMap().GetSettings();
+        shadowSettings.VSM.Enabled = false;
+        Renderer3D::GetShadowMap().SetSettings(shadowSettings);
+        ASSERT_FALSE(Renderer3D::GetShadowMap().IsVirtualShadowMapActive());
+
+        // Read the shipping 45-degree Strategy Camera pose and projection from KestrelStart.olo.
+        Entity cameraEntity;
+        for (auto e : scene->GetAllEntitiesWith<CameraComponent, TransformComponent>())
+        {
+            cameraEntity = Entity{ e, scene.get() };
+            break;
+        }
+        ASSERT_TRUE(cameraEntity);
+        const auto& camComp = cameraEntity.GetComponent<CameraComponent>();
+        const auto& camTx = cameraEntity.GetComponent<TransformComponent>();
+        const f32 startFovDeg = glm::degrees(camComp.Camera.GetPerspectiveVerticalFOV());
+        ASSERT_NEAR(startFovDeg, 45.0f, 0.25f) << "KestrelStart.olo Strategy Camera must be 45-degree vertical FOV";
+        const f32 nearClip = camComp.Camera.GetPerspectiveNearClip();
+        const f32 farClip = camComp.Camera.GetPerspectiveFarClip();
+        const glm::vec3 camEuler = camTx.GetRotationEuler();
+        const StrategyPose startView{
+            "StartView",
+            camTx.Translation,
+            glm::degrees(-camEuler.y),
+            glm::degrees(-camEuler.x),
+        };
+        // High strategy zoom over the winter valley using the same 45-degree projection.
+        const StrategyPose highZoom{ "HighZoom", { 0.0f, 1467.53f, 500.0f }, 0.0f, 60.0f };
+
+        Entity terrainEntity;
+        for (auto e : scene->GetAllEntitiesWith<TerrainComponent, FoliageComponent>())
+        {
+            terrainEntity = Entity{ e, scene.get() };
+            break;
+        }
+        ASSERT_TRUE(terrainEntity);
+        const auto& terrainComp = terrainEntity.GetComponent<TerrainComponent>();
+        ASSERT_TRUE(terrainComp.m_Material && terrainComp.m_Material->GetLayerCount() >= 3u);
+        // Confirm KestrelStart.olo's winter snow meadow (not Benchmark/Forest.olo's summer green).
+        EXPECT_GT(terrainComp.m_Material->GetLayer(0).BaseColor.b, 0.7f);
+
+        EditorCamera camera(startFovDeg, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), nearClip, farClip);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        const auto look = [&](const StrategyPose& pose, u32 frames)
+        {
+            camera.SetPose(pose.Eye, glm::radians(pose.Yaw), glm::radians(pose.Pitch));
+            RunEditorFramesOn(*scene, camera, frames);
+        };
+
+        auto& foliage = terrainEntity.GetComponent<FoliageComponent>();
+        foliage.m_Enabled = false;
+        std::vector<u8> startOff;
+        std::vector<u8> highZoomOff;
+        look(startView, 24);
+        ASSERT_NO_FATAL_FAILURE(SaveFrame("StartView", startOff, true));
+        look(highZoom, 8);
+        ASSERT_NO_FATAL_FAILURE(SaveFrame("HighZoom", highZoomOff, true));
+
+        foliage.m_Enabled = true;
+        look(startView, 24);
+        ASSERT_EQ(Renderer3D::GetRendererSettings().Path, GetParam());
+        ASSERT_TRUE(foliage.m_Renderer);
+        auto& renderer = *foliage.m_Renderer;
+
+        auto verifyView = [&](const StrategyPose& pose, const std::vector<u8>& offFrame, u32 minShadows)
+        {
+            look(pose, 8);
+            std::vector<u8> frame;
+            ASSERT_NO_FATAL_FAILURE(SaveFrame(pose.Name, frame));
+            const u32 changed = ChangedPixels(frame, offFrame);
+            const auto cull = VerifyCutFrameCullViews(
+                renderer.GetLayerCount(), ShadowMap::MAX_CSM_CASCADES,
+                [&](u32 layer, u32 slot)
+                { return renderer.IsCullViewActive(layer, slot); },
+                [&](u32 layer, FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& rows)
+                { return renderer.ReadbackCull(layer, slot, rows); },
+                [&](u32 layer, u32 slot)
+                { return renderer.GetCullStreamCapacity(layer, slot); });
+            ASSERT_TRUE(cull.ReadbackSucceeded);
+            EXPECT_FALSE(cull.Dropped) << pose.Name;
+            std::cout << "[KestrelForest] " << PathName(GetParam()) << " " << pose.Name
+                      << " changed=" << changed << " main=" << cull.MainSubmitted
+                      << " shadows=" << cull.ShadowSubmitted << '\n';
+            EXPECT_GT(changed, 1000u) << pose.Name;
+            EXPECT_GT(cull.MainSubmitted, 500u) << pose.Name;
+            if (minShadows > 0u)
+                EXPECT_GT(cull.ShadowSubmitted, minShadows) << pose.Name;
+        };
+
+        ASSERT_NO_FATAL_FAILURE(verifyView(startView, startOff, 100u));
+        ASSERT_NO_FATAL_FAILURE(verifyView(highZoom, highZoomOff, 0u));
+
+        auto verifyUpscale = [&](UpscaleMode mode, const char* suffix)
+        {
+            Renderer3D::GetPostProcessSettings().Upscale = mode;
+            for (const auto& [pose, offFrame] : std::array<std::pair<StrategyPose, const std::vector<u8>*>, 2>{
+                     { { startView, &startOff }, { highZoom, &highZoomOff } } })
+            {
+                look(pose, 8);
+                const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+                ASSERT_TRUE(target);
+                EXPECT_GT(target->GetActiveViewportWidth(), 0u);
+                EXPECT_LT(target->GetActiveViewportWidth(), kWidth);
+                std::vector<u8> frame;
+                ASSERT_NO_FATAL_FAILURE(SaveFrame(std::string(pose.Name) + suffix, frame));
+                const u32 changed = ChangedPixels(frame, *offFrame);
+                std::cout << "[KestrelForest] " << PathName(GetParam()) << " " << pose.Name << suffix
+                          << " activeW=" << target->GetActiveViewportWidth() << " changed=" << changed << '\n';
+                EXPECT_GT(changed, 1000u) << pose.Name << suffix;
+            }
+            Renderer3D::GetPostProcessSettings().Upscale = UpscaleMode::Off;
+        };
+
+        ASSERT_NO_FATAL_FAILURE(verifyUpscale(UpscaleMode::Quality, "Quality"));
+        ASSERT_NO_FATAL_FAILURE(verifyUpscale(UpscaleMode::UltraPerformance, "UltraPerf"));
+
+        // MSAA is implemented on Deferred only (DeferredSettings::MSAASampleCount);
+        // verify 4x MSAA on both StartView and HighZoom.
+        if (GetParam() == RenderingPath::Deferred)
+        {
+            Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 4;
+            Renderer3D::ApplyRendererSettings();
+            ASSERT_EQ(Renderer3D::GetRendererSettings().Deferred.MSAASampleCount, 4u);
+            for (const auto& [pose, offFrame] : std::array<std::pair<StrategyPose, const std::vector<u8>*>, 2>{
+                     { { startView, &startOff }, { highZoom, &highZoomOff } } })
+            {
+                look(pose, 6);
+                std::vector<u8> frame;
+                ASSERT_NO_FATAL_FAILURE(SaveFrame(std::string(pose.Name) + "Msaa4", frame));
+                const u32 changed = ChangedPixels(frame, *offFrame);
+                std::cout << "[KestrelForest] Deferred " << pose.Name << "Msaa4 changed=" << changed << '\n';
+                EXPECT_GT(changed, 1000u) << pose.Name << "Msaa4";
+            }
+            Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1;
+            Renderer3D::ApplyRendererSettings();
+        }
+
+        // Release the scene before RestoreProject restores the previous active project.
+        scene.Reset();
+#if OLO_WITH_VULKAN
+        if (TestRenderBackend::IsVulkanProcess())
+        {
+            EXPECT_EQ(VulkanStorageBuffer::GetSnapshotRefusedCount(), snapshots);
+            EXPECT_EQ(VulkanStorageBuffer::GetTransferRefusedCount(), transfers);
+            EXPECT_EQ(VulkanFrameArena::Get().GetOverflowCount(), overflows);
+        }
+#endif
+    }
+
+    INSTANTIATE_TEST_SUITE_P(AllPaths, KestrelStartForestEvidence,
                              ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
                              [](const ::testing::TestParamInfo<RenderingPath>& info)
                              { return std::string(PathName(info.param)); });

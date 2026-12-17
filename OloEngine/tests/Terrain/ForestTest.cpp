@@ -299,4 +299,146 @@ namespace OloEngine::Tests
         EXPECT_GT(meanG, meanB + 15.0);
         EXPECT_LT(meanR, 140.0);
     }
+
+    TEST(Forest, CanopyRespectsObjUsemtlAlphaCutoffAndSunIndependence)
+    {
+        const auto dir = TempDir("canopy-usemtl-cutoff-sun");
+
+        auto writeSolidPng = [&](const std::string& name, u8 r, u8 g, u8 b, u8 a)
+        {
+            std::array<u8, 4 * 4 * 4> px{};
+            for (sizet i = 0; i < 16; ++i)
+            {
+                px[i * 4 + 0] = r;
+                px[i * 4 + 1] = g;
+                px[i * 4 + 2] = b;
+                px[i * 4 + 3] = a;
+            }
+            ASSERT_NE(stbi_write_png((dir / name).string().c_str(), 4, 4, 4, px.data(), 16), 0);
+        };
+
+        writeSolidPng("Bark.png", 90, 60, 40, 255);
+        writeSolidPng("SpruceBough.png", 30, 170, 45, 255);
+        writeSolidPng("LarchBough.png", 210, 165, 35, 255);
+        writeSolidPng("PineBough.png", 35, 80, 195, 255);
+
+        std::ofstream(dir / "Conifers.mtl")
+            << "newmtl Bark\nmap_Kd Bark.png\n"
+            << "newmtl SpruceFoliage\nmap_Kd SpruceBough.png\n"
+            << "newmtl LarchFoliage\nmap_Kd LarchBough.png\n"
+            << "newmtl PineFoliage\nmap_Kd PineBough.png\n";
+
+        auto writeObj = [&](const std::string& name, const std::string& foliageMat)
+        {
+            const auto path = dir / name;
+            std::ofstream(path)
+                << "mtllib Conifers.mtl\n"
+                << "usemtl Bark\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+                << "usemtl " << foliageMat << "\nv 0 1 0\nv 1 1 0\nv 0 2 0\nf 4 5 6\n";
+            return path;
+        };
+
+        const auto spruceObj = writeObj("Spruce.obj", "SpruceFoliage");
+        const auto larchObj = writeObj("Larch.obj", "LarchFoliage");
+        const auto pineObj = writeObj("Pine.obj", "PineFoliage");
+
+        auto bakeSingleTree = [&](const std::filesystem::path& meshPath, f32 alphaCutoff)
+        {
+            TArray<FoliageLayer> layers;
+            auto layer = Species();
+            layer.BaseColor = glm::vec3(1.0f);
+            layer.AlphaCutoff = alphaCutoff;
+            layer.MeshPath = meshPath.string();
+            layers.Add(layer);
+
+            FoliagePlacement::Placement p{};
+            p.m_Row.PositionScale = glm::vec4(64.0f, 0.0f, 64.0f, 1.5f);
+            p.m_Row.RotationHeight = glm::vec4(0.0f, 24.0f, 0.0f, 0.0f);
+            p.m_Row.ColorAlpha = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);
+            TArray<FoliagePlacement::Placement> single;
+            single.Add(p);
+            ForestPlacements trees;
+            trees.Add(std::move(single));
+            return ForestImage::FromTrees(kSize, glm::vec2(kExtent), layers, trees, {});
+        };
+
+        auto meanOpaqueRgb = [](const ForestImage& img)
+        {
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (i32 i = 0; i + 3 < img.Pixels.Num(); i += 4)
+            {
+                if (img.Pixels[i + 3] > 180)
+                {
+                    sum.r += img.Pixels[i + 0];
+                    sum.g += img.Pixels[i + 1];
+                    sum.b += img.Pixels[i + 2];
+                    ++count;
+                }
+            }
+            EXPECT_GT(count, 20u);
+            return count > 0 ? sum / static_cast<f64>(count) : glm::dvec3(0.0);
+        };
+
+        // 1. Shared Conifers.mtl must resolve each species's own usemtl texture.
+        const auto spruceMean = meanOpaqueRgb(bakeSingleTree(spruceObj, 0.5f));
+        const auto larchMean = meanOpaqueRgb(bakeSingleTree(larchObj, 0.5f));
+        const auto pineMean = meanOpaqueRgb(bakeSingleTree(pineObj, 0.5f));
+        EXPECT_GT(spruceMean.g, spruceMean.r + 30.0);
+        EXPECT_GT(spruceMean.g, spruceMean.b + 25.0);
+        EXPECT_GT(larchMean.r, larchMean.b + 40.0);
+        EXPECT_GT(larchMean.g, larchMean.b + 20.0);
+        EXPECT_GT(pineMean.b, pineMean.r + 30.0);
+        EXPECT_GT(pineMean.b, pineMean.g + 25.0);
+
+        // 2. Alpha 127 (127/255 < 0.5) must be excluded at AlphaCutoff = 0.5,
+        // while alpha 128 (128/255 >= 0.5) is kept.
+        std::array<u8, 2 * 1 * 4> cutoffPx{
+            255, 0, 0, 127,
+            0, 210, 0, 128
+        };
+        ASSERT_NE(stbi_write_png((dir / "CutoffBough.png").string().c_str(), 2, 1, 4, cutoffPx.data(), 8), 0);
+        std::ofstream(dir / "Cutoff.mtl") << "newmtl CutoffFoliage\nmap_Kd CutoffBough.png\n";
+        const auto cutoffObj = dir / "Cutoff.obj";
+        std::ofstream(cutoffObj) << "mtllib Cutoff.mtl\nusemtl CutoffFoliage\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        const auto cutoffMean = meanOpaqueRgb(bakeSingleTree(cutoffObj, 0.5f));
+        EXPECT_LT(cutoffMean.r, 2.0);
+        EXPECT_GT(cutoffMean.g, 60.0);
+
+        // 3. Baked canopy must be sun-independent: no directional shadow offset
+        // outside the crown and symmetric luminance across opposite quadrants.
+        const auto crownImg = bakeSingleTree(spruceObj, 0.5f);
+        constexpr f32 kRadius = 0.31f * 1.5f * 24.0f;
+        u32 outsideNonZero = 0;
+        f64 sumNW = 0.0, sumSE = 0.0;
+        u32 countNW = 0, countSE = 0;
+        for (u32 z = 0; z < kSize; ++z)
+        {
+            for (u32 x = 0; x < kSize; ++x)
+            {
+                const glm::vec2 delta = (glm::vec2(static_cast<f32>(x), static_cast<f32>(z)) + 0.5f) - glm::vec2(64.0f);
+                const f32 dist = glm::length(delta);
+                const u8* px = crownImg.Pixels.GetData() + (z * kSize + x) * 4u;
+                if (dist > kRadius * 1.30f && px[3] > 0)
+                    ++outsideNonZero;
+                if (dist < kRadius * 0.85f && px[3] > 180)
+                {
+                    if (delta.x > 0.5f && delta.y > 0.5f)
+                    {
+                        sumNW += px[1];
+                        ++countNW;
+                    }
+                    else if (delta.x < -0.5f && delta.y < -0.5f)
+                    {
+                        sumSE += px[1];
+                        ++countSE;
+                    }
+                }
+            }
+        }
+        EXPECT_EQ(outsideNonZero, 0u);
+        ASSERT_GT(countNW, 5u);
+        ASSERT_GT(countSE, 5u);
+        EXPECT_NEAR(sumNW / static_cast<f64>(countNW), sumSE / static_cast<f64>(countSE), 5.0);
+    }
 } // namespace OloEngine::Tests
