@@ -43,6 +43,7 @@ namespace Kestrel::LiftVisuals
         constexpr f32 kReturnRise = 1.25f;
         constexpr f32 kDeckHalfLength = 1.40f;
         constexpr f32 kChairForward = -0.42f;
+        constexpr f32 kSeatDrop = 2.40f;
 
         // Registry handles and the #1930 attachment table in Assets/Models/Lifts.
         struct Parts
@@ -222,6 +223,30 @@ namespace Kestrel::LiftVisuals
             return RigidMesh(std::move(vertices), model->GetIndices());
         }
 
+        // Fit the platform under the seated rider, without moving the rider
+        // off the chair. Check the actual rope chords up to the deck edge.
+        f32 DeckHeight(const Line& line, const LiftLine::Support& support, bool upper)
+        {
+            const auto& points = line.Rope.Points();
+            const auto* bottom = points.GetData();
+            const auto* top = std::lower_bound(bottom, bottom + points.Num(), line.Rope.Outgoing(),
+                                               [](const auto& p, f64 arc)
+                                               { return p.Arc < arc; });
+            const i32 step = upper ? -1 : 1;
+            f64 reach = kDeckHalfLength - step * kChairForward;
+            f64 lowest = support.Ground + support.Height;
+            for (auto p = upper ? top : bottom; p != (upper ? bottom : top) && reach > 0.0; p += step)
+            {
+                const auto delta = p[step].Position - p->Position;
+                const f64 span = glm::length(glm::dvec2(delta.x, delta.z));
+                lowest = std::min(lowest, p->Position.y + delta.y * std::min(1.0, reach / span));
+                reach -= span;
+            }
+            // Keep the nominal 8 cm gap at the wheel where possible.
+            // A 0.28 m seat offset can drop at most 2.8 cm at 0.1 rad.
+            return static_cast<f32>(std::min(support.Height - 2.48, lowest - support.Ground - kSeatDrop - 0.03));
+        }
+
         // A compact drive frame, boarding deck and spoked wheel. Even at an
         // end-cap the ground contact fits inside the reserved corridor.
         void AddStation(Line& line, TArray<InstanceData>& parts, i32 end)
@@ -230,7 +255,6 @@ namespace Kestrel::LiftVisuals
             const auto base = SupportFrame(line, support);
             const f32 height = static_cast<f32>(support.Height);
             const f32 radius = line.Gauge * 0.5f;
-            const f32 deck = line.Machine.Aerial ? height - 2.48f : 0.0f;
             const auto box = [&](glm::vec3 point, glm::vec3 size, glm::vec4 color, f32 yaw = 0.0f)
             {
                 const auto model = glm::scale(glm::rotate(glm::translate(base, point), yaw, kUp), size);
@@ -240,6 +264,7 @@ namespace Kestrel::LiftVisuals
             box({ 0, height * 0.5f, 0 }, { 0.46f, height, 0.46f }, kTimber);
             if (line.Machine.Aerial)
             {
+                const f32 deck = DeckHeight(line, support, end != 0);
                 box({ radius, deck - 0.1f, 0 }, { 1.8f, 0.2f, 2 * kDeckHalfLength }, kTimber);
                 for (f32 z : { -0.85f, 0.85f })
                     box({ radius, (deck - 0.5f) * 0.5f, z }, { 0.22f, deck + 0.5f, 0.22f }, kSteel);
@@ -478,7 +503,6 @@ namespace Kestrel::LiftVisuals
             // Chair clip pelvis 0.595 above the root, slats 1.89 below
             // the grip. Keep the same offsets at the start of the ramp.
             const f32 forward = line.Machine.Aerial ? kChairForward : (line.Tow ? -0.26f : 0.12f);
-            constexpr f32 seatDrop = 2.40f;
             // Compare distance from this dispatch before wrapping to the
             // carrier ID. Just below zero is the bottom of the lift, even
             // though the wrapped arc is nearly a full circuit.
@@ -508,6 +532,8 @@ namespace Kestrel::LiftVisuals
                 const f64 exit = length * progress + 0.2 * (waiting + std::max(0.0, leaving - ramp));
                 pose.Transform = glm::translate(SupportFrame(line, line.Layout.Supports.Last()),
                                                 glm::vec3(0.5f * line.Gauge + across, 0.0f, forward + static_cast<f32>(exit)));
+                f32 descent = 1.0f;
+                f32 seatHeight = pose.Transform[3].y;
                 if (line.Machine.Aerial && leaving < ramp)
                 {
                     // The chair turns away. Freeze its roll at contact for
@@ -525,15 +551,21 @@ namespace Kestrel::LiftVisuals
                     }
                     contact->Valid = true;
                     const auto rolled = glm::rotate(grip, contact->Roll, glm::vec3(0, 0, 1));
-                    const auto seated = glm::translate(rolled, glm::vec3(across, -seatDrop, forward + static_cast<f32>(exit)));
+                    const auto seated = glm::translate(rolled, glm::vec3(across, -kSeatDrop, forward + static_cast<f32>(exit)));
                     const f32 weight = static_cast<f32>(1.0 - progress);
                     // A FIFO hold can carry the rider past the edge before
                     // the nominal glide starts. Height follows distance.
-                    const f32 descent = static_cast<f32>(std::clamp((exit - edge) / (length - edge), 0.0, 1.0));
-                    const f32 height = glm::mix(seated[3].y, pose.Transform[3].y, descent);
+                    descent = static_cast<f32>(std::clamp((exit - edge) / (length - edge), 0.0, 1.0));
+                    seatHeight = seated[3].y;
                     pose.Transform[3] = glm::mix(pose.Transform[3], seated[3], weight);
-                    pose.Transform[3].y = height;
                     pose.Transform = glm::rotate(pose.Transform, weight * contact->Roll, glm::vec3(0, 0, 1));
+                }
+                if (line.Machine.Aerial)
+                {
+                    auto& root = pose.Transform[3];
+                    const auto snow = ground ? ground({ root.x, root.z }) : std::nullopt;
+                    const f32 landing = snow.value_or(static_cast<f32>(line.Layout.Supports.Last().Ground));
+                    root.y = std::max(landing, glm::mix(seatHeight, landing, descent));
                 }
             }
             else
@@ -541,7 +573,7 @@ namespace Kestrel::LiftVisuals
                 ++line.Occupied;
                 pose.Grip = id;
                 pose.Seated = line.Machine.Aerial;
-                pose.Transform = glm::translate(line.Grips[id], glm::vec3(across, pose.Seated ? -seatDrop : 0.0f, forward));
+                pose.Transform = glm::translate(line.Grips[id], glm::vec3(across, pose.Seated ? -kSeatDrop : 0.0f, forward));
             }
             if (!line.Machine.Aerial)
             {
@@ -802,7 +834,7 @@ namespace Kestrel::LiftVisuals
                         contact.Valid = false;
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
                     { Board(world, line, *lift, now, lifts->LoadingDisruption, scene.GetWindSettings(), ground); };
-                    if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0) ||
+                    if ((lift->QueueLength() == 0 && lift->OnLine() == 0) ||
                         !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
                                                          [&](const auto& query, const auto&, const auto&)
                                                          { board(query); })

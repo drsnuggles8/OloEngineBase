@@ -711,6 +711,64 @@ namespace Kestrel::Tests
         EXPECT_NEAR(halfway[3].x, 0.5f * (left[3].x + deck[3].x), 1e-4f);
     }
 
+    TEST_F(KestrelLiftTool, UnloadOnASlopeClearsBothPlatformsAndMeetsTheSnowAfterRestart)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, true);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 51 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        for (u64 id : { 11u, 12u })
+            ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
+        LiftVisuals::World frame;
+        const auto sample = [&](f64 elapsed)
+        { LiftVisuals::Present(scene, frame, start + elapsed, false); };
+        sample(0);
+        const auto& line = frame.Lines.at(built.Record);
+        const auto& parts = scene.TryGetEntityWithUUID(UUID(line.Signals))->GetComponent<InstancedMeshComponent>().Instances;
+        u32 decks = 0;
+        for (const auto& part : parts)
+        {
+            const auto& model = part.Transform;
+            if (std::abs(glm::length(model[2]) - 2.8f) > 1e-4f)
+                continue;
+            ++decks;
+            const f32 deckTop = model[3].y + 0.5f * model[1].y;
+            const f64 contact = 8.182 + line.Rope.Outgoing() / (2.2 * line.ArcScale);
+            sample(model[3].z < 30.0f ? 8.9 : contact - 0.4);
+            for (const u64 id : { 11u, 12u })
+            {
+                const auto& rider = frame.Riders.at(id);
+                ASSERT_TRUE(rider.Seated);
+                ASSERT_LT(std::abs(rider.Transform[3].z - model[3].z), 1.4f);
+                EXPECT_GE(rider.Transform[3].y, deckTop - 1e-4f);
+            }
+        }
+        ASSERT_EQ(decks, 2u);
+        sample(25);
+        const auto held = frame.Riders.at(11).Transform[3];
+        Apply(scene, C::kSetClosures, C::ClosuresCommand{ built.Record, C::Safety });
+        sample(28);
+        EXPECT_LT(glm::distance(held, frame.Riders.at(11).Transform[3]), 1e-4f);
+        Apply(scene, C::kSetClosures, C::ClosuresCommand{ built.Record, 0 });
+        sample(28.001);
+        EXPECT_LT(glm::distance(held, frame.Riders.at(11).Transform[3]), 0.005f);
+        sample(34);
+        for (const u64 id : { 11u, 12u })
+        {
+            const auto root = frame.Riders.at(id).Transform[3];
+            ASSERT_GT(root.z, 52.4f);
+            const auto snow = C::GroundHeight(scene, { root.x, root.z });
+            ASSERT_TRUE(snow);
+            EXPECT_NEAR(root.y, *snow, 1e-4f);
+        }
+    }
+
     TEST_F(KestrelLiftTool, UnloadGlideWaitsForBothTheChairAndTheMachine)
     {
         auto& scene = *m_Scene;
