@@ -493,6 +493,94 @@ namespace Kestrel::Tests
         EXPECT_NEAR(sample(60.0).Travel - stopped, 50.0 * 2.2, 1e-6);
     }
 
+    TEST_F(KestrelLiftTool, ProjectedUnloadKeepsBothSeatsAndTheDispatchDeadlineAtTheTick)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 51 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        for (u64 id = 1; id <= 10; ++id)
+            ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
+
+        LiftVisuals::World frame;
+        const auto sample = [&](f64 elapsed)
+        { LiftVisuals::Present(scene, frame, start + elapsed, false); };
+        sample(0);
+        // The fifth pass is at 40.910 s. Dispatch records 40 s, giving
+        // a deadline of 61. The cable reaches the deck just after 55.
+        sample(56);
+        const auto gliding = frame.Riders.at(9);
+        ASSERT_LT(gliding.Grip, 0);
+        sample(60);
+        const auto left = frame.Riders.at(9).Transform;
+        const auto right = frame.Riders.at(10).Transform;
+        EXPECT_NEAR(left[3].z - gliding.Transform[3].z, 4.0f, 1e-4f);
+        EXPECT_NEAR(left[3].y, gliding.Transform[3].y / 5.0f, 1e-4f);
+        AdvanceTo(scene, start + 60);
+        sample(60);
+        ASSERT_EQ(frame.Riders.size(), 2u);
+        EXPECT_LT(glm::distance(left[3], frame.Riders.at(9).Transform[3]), 1e-4f);
+        EXPECT_LT(glm::distance(right[3], frame.Riders.at(10).Transform[3]), 1e-4f);
+        sample(61);
+        EXPECT_NEAR(frame.Riders.at(9).Transform[3].y, 0.0f, 1e-4f);
+    }
+
+    TEST_F(KestrelLiftTool, UnloadLeavesTheRolledChairAtContactAndRightsBothRidersOnTheRamp)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 51 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceTo(scene, start, 0);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        for (u64 id : { 11u, 12u })
+            ASSERT_TRUE(Lifts::Join(scene, built.Segment, id, Lifts::Skill::Expert));
+        auto& wind = scene.GetWindSettings();
+        wind.Enabled = true;
+        wind.Direction = { 1, 0, 0 };
+        wind.Speed = 25.0f;
+        wind.GustStrength = 0.0f;
+        LiftVisuals::World frame;
+        const auto sample = [&](f64 elapsed)
+        { LiftVisuals::Present(scene, frame, start + elapsed, false); };
+        sample(0);
+        const f64 contact = 8.182 + frame.Lines.at(built.Record).Rope.Outgoing() / 2.2;
+        sample(contact - 0.001);
+        const auto left = frame.Riders.at(11).Transform;
+        const auto right = frame.Riders.at(12).Transform;
+        ASSERT_GT(left[0].y, 0.05f);
+        ASSERT_TRUE(frame.Riders.at(11).Seated);
+        sample(contact + 0.001);
+        ASSERT_LT(frame.Riders.at(11).Grip, 0);
+        EXPECT_LT(glm::distance(left[3], frame.Riders.at(11).Transform[3]), 0.005f);
+        EXPECT_LT(glm::distance(right[3], frame.Riders.at(12).Transform[3]), 0.005f);
+        EXPECT_NEAR(frame.Riders.at(11).Transform[0].y, left[0].y, 1e-5f);
+        // Wind on the returning grip can no longer move the riders.
+        wind.Direction = { -1, 0, 0 };
+        sample(23);
+        EXPECT_LT(glm::distance(left[3], frame.Riders.at(11).Transform[3]), 0.005f);
+        sample(26);
+        const auto halfway = frame.Riders.at(11).Transform;
+        EXPECT_GT(halfway[0].y, 0.0f);
+        EXPECT_LT(halfway[0].y, left[0].y);
+        sample(29);
+        const auto deck = frame.Riders.at(11).Transform;
+        EXPECT_NEAR(deck[0].y, 0.0f, 1e-5f);
+        EXPECT_NEAR(deck[3].y, 0.0f, 1e-4f);
+        EXPECT_NEAR(frame.Riders.at(12).Transform[3].x - deck[3].x, 0.56f, 1e-4f);
+        EXPECT_NEAR(halfway[3].x, 0.5f * (left[3].x + deck[3].x), 1e-4f);
+    }
+
     TEST_F(KestrelLiftTool, UnloadGlideWaitsForBothTheChairAndTheMachine)
     {
         auto& scene = *m_Scene;
@@ -524,7 +612,7 @@ namespace Kestrel::Tests
         const auto contact = [&](u64 object)
         { return 8.182 + frame.Lines.at(object).Rope.Outgoing() / 2.2; };
         const f64 first = contact(early.Record);
-        constexpr f64 glide = 8.182 + 15.0;
+        constexpr f64 glide = 8.0 + 15.0; // dispatch floors the pass, even in projection
         ASSERT_LT(first, glide - 0.02);
         sample(first - 0.01);
         ASSERT_TRUE(frame.Riders.at(11).Seated);

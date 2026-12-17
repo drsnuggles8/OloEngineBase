@@ -21,6 +21,13 @@ namespace Kestrel::LiftVisuals
 
     struct Line
     {
+        struct DeckContact
+        {
+            i64 Pass = 0;
+            f32 Roll = 0.0f;
+            bool Valid = false;
+        };
+
         OloEngine::RopePath Rope;
         LiftLine::Layout Layout;
         Lifts::Machine Machine;
@@ -39,6 +46,7 @@ namespace Kestrel::LiftVisuals
         f64 Started = -1.0;
         OloEngine::TArray<glm::mat4> Grips;
         OloEngine::TArray<f32> HeldRoll;
+        OloEngine::TArray<DeckContact> Contacts; // one per grip, shared by both seats
         OloEngine::TArray<f64> Arcs;
         OloEngine::TArray<f32> Ground;
         OloEngine::TArray<u64> Owners;

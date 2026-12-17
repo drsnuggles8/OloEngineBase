@@ -395,6 +395,22 @@ namespace Kestrel::LiftVisuals
             }
         }
 
+        // Sample at the grip, including when a frame steps over deck contact.
+        f32 GripRoll(const Line& line, i32 id, const glm::mat4& frame, f64 displayed, const WindSettings& wind)
+        {
+            const f32 t = static_cast<f32>(std::max(0.0, displayed - line.Started));
+            const auto velocity = WindSystem::GetWindAtPoint(wind, glm::vec3(frame[3]), static_cast<f32>(std::fmod(displayed, 86400.0)));
+            const f32 lateral = glm::dot(velocity, glm::vec3(frame[0])) * 0.004f;
+            const f32 start = 0.04f * std::sin(3.0f * t) * std::exp(-0.7f * t);
+            const f32 bound = std::min(line.SwingLimit, 0.1f);
+            const f32 target = std::clamp(lateral + start, -bound, bound);
+            // Wind may have reversed during the hold. Ease out of
+            // the frozen pose over the first second of the restart.
+            return t < 1.0f && !line.HeldRoll.IsEmpty()
+                       ? glm::mix(line.HeldRoll[id], target, glm::smoothstep(0.0f, 1.0f, t))
+                       : target;
+        }
+
         // Reconstruct the nearest dispatch epoch from the saved millisecond
         // remainder. The simulation deliberately stores no revolution count.
         void Advance(Line& line, const Lifts::Lift* lift, f64 now, f64 displayed, f64 testStart, const WindSettings& wind)
@@ -459,18 +475,7 @@ namespace Kestrel::LiftVisuals
                 // ambient crosswind. Never decide to close the lift here.
                 if (line.SwingLimit > 0.0f && !stopped)
                 {
-                    const f32 t = static_cast<f32>(displayed - line.Started);
-                    const auto velocity = WindSystem::GetWindAtPoint(wind, glm::vec3(frame[3]), static_cast<f32>(std::fmod(displayed, 86400.0)));
-                    const f32 lateral = glm::dot(velocity, glm::vec3(frame[0])) * 0.004f;
-                    const f32 start = 0.04f * std::sin(3.0f * t) * std::exp(-0.7f * t);
-                    const f32 bound = std::min(line.SwingLimit, 0.1f);
-                    const f32 target = std::clamp(lateral + start, -bound, bound);
-                    // Wind may have reversed during the hold. Ease out of
-                    // the frozen pose over the first second of the restart.
-                    const f32 roll = t < 1.0f && !line.HeldRoll.IsEmpty()
-                                         ? glm::mix(line.HeldRoll[id], target, glm::smoothstep(0.0f, 1.0f, t))
-                                         : target;
-                    frame = glm::rotate(frame, roll, glm::vec3(0, 0, 1));
+                    frame = glm::rotate(frame, GripRoll(line, id, frame, displayed, wind), glm::vec3(0, 0, 1));
                 }
                 line.Grips[id] = frame;
             }
@@ -478,8 +483,8 @@ namespace Kestrel::LiftVisuals
 
         // Dispatch floors the pass second. Choose the closest actual pass
         // instead of putting the skier at a separately interpolated position.
-        void PlaceRider(World& world, Line& line, const Lifts::Rider& rider, f64 age, u32 seat, f64 unload,
-                        const Construction::GroundHeightQuery& ground)
+        void PlaceRider(World& world, Line& line, const Lifts::Rider& rider, f64 age, u32 seat, f64 delivery,
+                        const WindSettings& wind, const Construction::GroundHeightQuery& ground)
         {
             const f64 speed = line.Machine.RopeSpeedMm * 0.001;
             const f64 pitch = speed * line.Machine.IntervalMs * 0.001;
@@ -509,15 +514,32 @@ namespace Kestrel::LiftVisuals
                 // Several carriers can clear the platform in one tick. Keep
                 // their occupants gliding apart while they await handoff,
                 // otherwise clamping to the unload time stacks every row.
-                const f64 leaving = std::max(0.0, std::min(age - unload, pastDeck));
-                const f64 delay = std::max(0.0, age - unload - pastDeck);
+                const f64 remaining = delivery - line.RiderTime;
+                const f64 leaving = std::clamp(line.Machine.UnloadSeconds - remaining, 0.0, pastDeck);
                 // A late chair may have only a fraction of a second left.
-                const f64 ramp = std::max(0.0, line.Machine.UnloadSeconds - delay);
+                const f64 ramp = std::clamp(pastDeck + remaining, 0.0, static_cast<f64>(line.Machine.UnloadSeconds));
                 const f32 exit = static_cast<f32>(std::min(leaving, ramp) + 0.2 * std::max(0.0, leaving - ramp));
-                const f32 deck = line.Machine.Aerial ? static_cast<f32>(line.Layout.Supports.Last().Height) - seatDrop : 0.0f;
-                const f32 height = leaving < ramp ? deck * static_cast<f32>(1.0 - leaving / ramp) : 0.0f;
                 pose.Transform = glm::translate(SupportFrame(line, line.Layout.Supports.Last()),
-                                                glm::vec3(0.5f * line.Gauge + across, height, forward + exit));
+                                                glm::vec3(0.5f * line.Gauge + across, 0.0f, forward + exit));
+                if (line.Machine.Aerial && leaving < ramp)
+                {
+                    // The chair turns away. Freeze its roll at contact for
+                    // this pass, even across a hold or a change in wind.
+                    const auto grip = line.Rope.Grip(line.Rope.Outgoing());
+                    if (line.Contacts.IsEmpty())
+                        line.Contacts.SetNum(count);
+                    auto& contact = line.Contacts[id];
+                    if (!contact.Valid || contact.Pass != cycles)
+                    {
+                        const f32 roll = line.Started < 0.0 ? 0.0f : GripRoll(line, id, grip, line.Displayed - pastDeck, wind);
+                        contact = { cycles, roll, true };
+                    }
+                    const auto rolled = glm::rotate(grip, contact.Roll, glm::vec3(0, 0, 1));
+                    const auto seated = glm::translate(rolled, glm::vec3(across, -seatDrop, forward + exit));
+                    const f32 weight = static_cast<f32>(1.0 - leaving / ramp);
+                    pose.Transform[3] = glm::mix(pose.Transform[3], seated[3], weight);
+                    pose.Transform = glm::rotate(pose.Transform, weight * contact.Roll, glm::vec3(0, 0, 1));
+                }
             }
             else
             {
@@ -535,20 +557,20 @@ namespace Kestrel::LiftVisuals
             world.Riders.insert_or_assign(rider.Id, pose);
         }
 
-        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption,
+        void Board(World& world, Line& line, const Lifts::Lift& lift, f64 now, bool disruption, const WindSettings& wind,
                    const Construction::GroundHeightQuery& ground)
         {
             line.Queue = lift.QueueLength();
             line.Occupied = 0;
             const auto& machine = line.Machine;
             const f64 ride = Lifts::RideSeconds(machine, lift.LengthMetres);
-            const f64 unload = ride - machine.UnloadSeconds;
             u32 seat = 0;
             for (i32 i = static_cast<i32>(lift.LineHead); i < lift.Line.Num(); ++i)
             {
                 const auto& rider = lift.Line[i];
                 seat = i > static_cast<i32>(lift.LineHead) && lift.Line[i - 1].Since == rider.Since ? seat + 1 : 0;
-                PlaceRider(world, line, rider, line.RiderTime + ride - static_cast<f64>(rider.Since), seat, unload, ground);
+                const auto delivery = static_cast<f64>(rider.Since);
+                PlaceRider(world, line, rider, line.RiderTime + ride - delivery, seat, delivery, wind, ground);
             }
 
             // Between ticks only project seats already waiting in the FIFO,
@@ -559,9 +581,15 @@ namespace Kestrel::LiftVisuals
             if (line.Status.State == Lifts::LiftState::TestRun || elapsed <= 0.0)
                 return;
             u32 credit = lift.LoadCredit;
-            const f64 interval = machine.IntervalMs * 0.001;
-            for (f64 pass = interval - (lift.CarrierPhaseMs % machine.IntervalMs) * 0.001; pass <= elapsed && line.Queue > 0; pass += interval)
+            // Match Dispatch's integer milliseconds and whole-second
+            // delivery. Only the grip selection uses the exact pass time.
+            const u64 first = machine.IntervalMs - lift.CarrierPhaseMs % machine.IntervalMs;
+            for (u64 ms = first; line.Queue > 0; ms += machine.IntervalMs)
             {
+                const f64 pass = now + static_cast<f64>(ms) / 1000.0;
+                if (pass > line.RiderTime)
+                    break;
+                const f64 delivery = now + static_cast<f64>(ms / 1000) + ride;
                 // Dispatch records only successful boardings for this pass.
                 u32 boarded = 0;
                 for (u32 slot = 0; slot < machine.CarrierCapacity && line.Queue > 0; ++slot)
@@ -571,7 +599,7 @@ namespace Kestrel::LiftVisuals
                     if (credit < 100)
                         continue;
                     credit -= 100;
-                    PlaceRider(world, line, front, elapsed - pass, boarded, unload, ground);
+                    PlaceRider(world, line, front, line.RiderTime - pass, boarded, delivery, wind, ground);
                     ++boarded;
                     --line.Queue;
                 }
@@ -727,7 +755,7 @@ namespace Kestrel::LiftVisuals
                     // Share one terrain overlay across both seats and all
                     // dispatches. Fall back to the strand profile off parcel.
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
-                    { Board(world, line, *lift, now, lifts->LoadingDisruption, ground); };
+                    { Board(world, line, *lift, now, lifts->LoadingDisruption, scene.GetWindSettings(), ground); };
                     if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0) ||
                         !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
                                                          [&](const auto& query, const auto&, const auto&)
