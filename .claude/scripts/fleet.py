@@ -37,9 +37,10 @@ Subcommands:
                                      claim: nothing was released. --hold-for keeps the box
                                      reserved, idle, for the next run of a chain (max 30)
   gpu extend <slug> --minutes N      the holder keeps the box N more minutes from now
-  gpu ready BINARY...                exit 0 when each binary is a file in a git worktree that no
-                                     file (commit or uncommitted edit; docs do not count)
-                                     changed after it was built; else exit 1 naming the files
+  gpu ready BINARY...                exit 0 when each binary is a file in a git worktree whose
+                                     compiled sources (C/C++, CMake, vcpkg, C#) no commit or
+                                     uncommitted edit changed after it was built; else exit 1
+                                     naming the files
   gpu ack <slug> [--grant G]         acknowledge a promotion, optionally for this grant alone
   gpu window --open-until HH:MM --reason TEXT | --close
                                      the owner's one-night override of the timing window
@@ -2342,8 +2343,12 @@ def holder_slugs(gpu: dict) -> list[tuple[str, str]]:
     return [(h["slug"], grant_of(h)) for h in holders(gpu)]
 
 
-# Paths a build never reads: changing one after the build leaves its binary current (#2082).
-NOT_BUILD_INPUT = re.compile(r"(^|/)(docs|\.claude|\.github|\.agents)/|\.md$", re.IGNORECASE)
+# What a build compiles (#2082): only a change to one of these after the build makes a binary stale.
+# Shaders, assets, scripts and docs are read at run time or not at all, and a rebuild after one of
+# them changed has nothing to do, so it would never make the binary newer: counting them would
+# refuse a shader-tuning timing run forever.
+BUILD_INPUT = re.compile(r"\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|ixx|cs|csproj|props|targets|rc|def|cmake)$"
+                         r"|(^|/)(CMakeLists\.txt|CMakePresets\.json|vcpkg\.json)$|(^|/)cmake/", re.IGNORECASE)
 READY_RULE = ("a timing claim names the prebuilt binaries it will measure (`--ready <path>...`), built and "
               "verified before the claim: the grant is for measuring, started within 2 minutes, never for "
               "building (task-loop 2c)")
@@ -2351,12 +2356,12 @@ READY_RULE = ("a timing claim names the prebuilt binaries it will measure (`--re
 
 def binary_problem(binary: str, cwd: str | None = None) -> str | None:
     """Why `binary` is not ready for a timing run, or None (#2082). It must be a file inside a git
-    worktree, and nothing that worktree tracks may have changed after it was built: no file that a
-    commit newer than the binary (by commit time) changed, and no uncommitted edit, may be newer than
-    the binary or deleted. So a binary newer than HEAD's commit time is ready unless an uncommitted
-    edit came after it, and the usual build -> commit order passes too: committing changes no file,
-    and a rebuild that has nothing to do would never make the binary newer than the commit. Docs and
-    agent configuration (NOT_BUILD_INPUT) are no build's input and do not count."""
+    worktree, and no build input (BUILD_INPUT) that worktree tracks may have changed after it was
+    built: no such file that a commit newer than the binary (by commit time) changed, and no
+    uncommitted edit, may be newer than the binary or deleted. So a binary newer than HEAD's commit
+    time is ready unless an uncommitted edit came after it, and the usual build -> commit order
+    passes too: committing changes no file, and a rebuild that has nothing to do would never make
+    the binary newer than the commit."""
     path = Path(cwd or ".", binary).resolve()
     if not path.is_file():
         return f"{path}: no such file"
@@ -2373,7 +2378,8 @@ def binary_problem(binary: str, cwd: str | None = None) -> str | None:
             after = int(line[1:] or 0) > built
         elif line and after:
             changed.add(line)
-    status = ws.run(["git", "-C", top, "status", "--porcelain=v1", "-z", "--untracked-files=no"], check=False).stdout
+    status = ws.run(["git", "-C", top, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=no"],
+                    check=False).stdout  # no index refresh: the worktree's own session may be running git
     entries = iter(status.split("\0"))
     for entry in entries:
         if len(entry) > 3:
@@ -2382,7 +2388,7 @@ def binary_problem(binary: str, cwd: str | None = None) -> str | None:
                 next(entries, None)  # the rename's source path
     newer = []
     for rel in sorted(changed):
-        if NOT_BUILD_INPUT.search(rel):
+        if not BUILD_INPUT.search(rel):
             continue
         file = Path(top, rel)
         if not file.exists():
@@ -3902,8 +3908,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--estimate", type=int, help="what the run is expected to take: the queue estimates use it")
     g.add_argument("--ready", nargs="+", metavar="BINARY",
                    help="required for --kind timing: the prebuilt binaries the run measures. Each must be a file in a git "
-                        "worktree that no file changed after (commits and uncommitted edits; docs do not count): build "
-                        "and verify before claiming, never inside a grant")
+                        "worktree whose compiled sources (C/C++, CMake, vcpkg, C#) did not change after it was built, "
+                        "by a commit or an uncommitted edit: build and verify before claiming, never inside a grant")
     g.add_argument("--not-before", metavar="HH:MM", help="queue now, eligible from the next HH:MM")
     g.add_argument("--pid", type=int, help="the claim ends by itself when this process exits")
     g.add_argument("--shareable", action="store_true",

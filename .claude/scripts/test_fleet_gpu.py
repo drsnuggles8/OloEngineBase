@@ -1220,13 +1220,15 @@ class TimingReadyTest(unittest.TestCase):
                        capture_output=True)
 
     def worktree(self, tmp: str) -> tuple[Path, Path, float]:
-        """A repo with src.cpp and docs/n.md committed, and build/app.exe built 100 s ago, after both."""
+        """A repo with src.cpp, other.cpp, docs/n.md and a shader committed, and build/app.exe built 100 s
+        ago, after them."""
         root = Path(tmp, "wt")
         (root / "docs").mkdir(parents=True)
+        (root / "assets/shaders").mkdir(parents=True)
         (root / "build").mkdir()
         self.git(root, "init", "-q")
         now = time.time()
-        for rel in ("src.cpp", "docs/n.md", "other.cpp"):
+        for rel in ("src.cpp", "docs/n.md", "other.cpp", "assets/shaders/Lit.glsl"):
             (root / rel).write_text("x", encoding="utf-8")
             os.utime(root / rel, (now - 200, now - 200))
         self.git(root, "add", ".")
@@ -1241,11 +1243,19 @@ class TimingReadyTest(unittest.TestCase):
             root, binary, now = self.worktree(tmp)
             # c1 was committed after the build (commit time now), but changed nothing since: ready.
             self.assertIsNone(fleet.binary_problem(str(binary)))
-            # A doc edited after the build, committed or not, is no build input.
-            (root / "docs/n.md").write_text("y", encoding="utf-8")
+            # A doc or a shader edited after the build, committed or not, is no build input: shaders load
+            # at run time, and a rebuild would have nothing to do, so counting them would refuse forever.
+            for rel in ("docs/n.md", "assets/shaders/Lit.glsl"):
+                (root / rel).write_text("y", encoding="utf-8")
+                self.assertIsNone(fleet.binary_problem(str(binary)), rel)
+            self.git(root, "commit", "-q", "-am", "doc and shader")
             self.assertIsNone(fleet.binary_problem(str(binary)))
-            self.git(root, "commit", "-q", "-am", "doc")
-            self.assertIsNone(fleet.binary_problem(str(binary)))
+            # A CMake file is a build input.
+            (root / "CMakeLists.txt").write_text("project(x)", encoding="utf-8")
+            self.git(root, "add", "CMakeLists.txt")
+            self.assertIn("(CMakeLists.txt)", fleet.binary_problem(str(binary)))
+            self.git(root, "rm", "-q", "--cached", "CMakeLists.txt")
+            (root / "CMakeLists.txt").unlink()
             # An uncommitted source edit after the build makes it stale.
             (root / "src.cpp").write_text("y", encoding="utf-8")
             problem = fleet.binary_problem(str(binary))
