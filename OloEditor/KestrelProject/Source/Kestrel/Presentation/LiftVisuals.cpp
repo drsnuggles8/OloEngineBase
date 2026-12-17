@@ -41,6 +41,8 @@ namespace Kestrel::LiftVisuals
         constexpr glm::vec4 kSteel(0.19f, 0.24f, 0.24f, 1);
         constexpr glm::vec4 kTimber(0.45f, 0.22f, 0.09f, 1);
         constexpr f32 kReturnRise = 1.25f;
+        constexpr f32 kDeckHalfLength = 1.40f;
+        constexpr f32 kChairForward = -0.42f;
 
         // Registry handles and the #1930 attachment table in Assets/Models/Lifts.
         struct Parts
@@ -238,7 +240,7 @@ namespace Kestrel::LiftVisuals
             box({ 0, height * 0.5f, 0 }, { 0.46f, height, 0.46f }, kTimber);
             if (line.Machine.Aerial)
             {
-                box({ radius, deck - 0.1f, 0 }, { 1.8f, 0.2f, 2.8f }, kTimber);
+                box({ radius, deck - 0.1f, 0 }, { 1.8f, 0.2f, 2 * kDeckHalfLength }, kTimber);
                 for (f32 z : { -0.85f, 0.85f })
                     box({ radius, (deck - 0.5f) * 0.5f, z }, { 0.22f, deck + 0.5f, 0.22f }, kSteel);
             }
@@ -475,7 +477,7 @@ namespace Kestrel::LiftVisuals
             const f32 across = line.Tow ? 0.29f : (line.Machine.CarrierCapacity > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f);
             // Chair clip pelvis 0.595 above the root, slats 1.89 below
             // the grip. Keep the same offsets at the start of the ramp.
-            const f32 forward = line.Machine.Aerial ? -0.42f : (line.Tow ? -0.26f : 0.12f);
+            const f32 forward = line.Machine.Aerial ? kChairForward : (line.Tow ? -0.26f : 0.12f);
             constexpr f32 seatDrop = 2.40f;
             // Compare distance from this dispatch before wrapping to the
             // carrier ID. Just below zero is the bottom of the lift, even
@@ -498,9 +500,14 @@ namespace Kestrel::LiftVisuals
                 // A FIFO hold can put several chairs on the deck at once.
                 // Keep walking at the run-out speed during that extra wait.
                 const f64 waiting = delayed ? pastDeck - leaving : 0.0;
-                const f32 exit = static_cast<f32>(std::min(leaving, ramp) + 0.2 * (waiting + std::max(0.0, leaving - ramp)));
+                // Normally glide at 1 m/s. Even a late chair needs room to
+                // cross the deck and descend before the fixed delivery time.
+                constexpr f64 edge = kDeckHalfLength - kChairForward;
+                const f64 length = line.Machine.Aerial ? std::max(ramp, 2.0 * edge) : ramp;
+                const f64 progress = leaving < ramp ? leaving / ramp : 1.0;
+                const f64 exit = length * progress + 0.2 * (waiting + std::max(0.0, leaving - ramp));
                 pose.Transform = glm::translate(SupportFrame(line, line.Layout.Supports.Last()),
-                                                glm::vec3(0.5f * line.Gauge + across, 0.0f, forward + exit));
+                                                glm::vec3(0.5f * line.Gauge + across, 0.0f, forward + static_cast<f32>(exit)));
                 if (line.Machine.Aerial && leaving < ramp)
                 {
                     // The chair turns away. Freeze its roll at contact for
@@ -518,9 +525,14 @@ namespace Kestrel::LiftVisuals
                     }
                     contact->Valid = true;
                     const auto rolled = glm::rotate(grip, contact->Roll, glm::vec3(0, 0, 1));
-                    const auto seated = glm::translate(rolled, glm::vec3(across, -seatDrop, forward + exit));
-                    const f32 weight = static_cast<f32>(1.0 - leaving / ramp);
+                    const auto seated = glm::translate(rolled, glm::vec3(across, -seatDrop, forward + static_cast<f32>(exit)));
+                    const f32 weight = static_cast<f32>(1.0 - progress);
+                    // A FIFO hold can carry the rider past the edge before
+                    // the nominal glide starts. Height follows distance.
+                    const f32 descent = static_cast<f32>(std::clamp((exit - edge) / (length - edge), 0.0, 1.0));
+                    const f32 height = glm::mix(seated[3].y, pose.Transform[3].y, descent);
                     pose.Transform[3] = glm::mix(pose.Transform[3], seated[3], weight);
+                    pose.Transform[3].y = height;
                     pose.Transform = glm::rotate(pose.Transform, weight * contact->Roll, glm::vec3(0, 0, 1));
                 }
             }

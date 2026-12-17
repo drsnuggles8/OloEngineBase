@@ -521,7 +521,9 @@ namespace Kestrel::Tests
         const auto left = frame.Riders.at(9).Transform;
         const auto right = frame.Riders.at(10).Transform;
         EXPECT_NEAR(left[3].z - gliding.Transform[3].z, 4.0f, 1e-4f);
-        EXPECT_NEAR(left[3].y, gliding.Transform[3].y / 5.0f, 1e-4f);
+        // One metre remains at +60. Descent starts at the edge, z = 52.4.
+        ASSERT_LT(gliding.Transform[3].z, 52.4f);
+        EXPECT_NEAR(left[3].y, gliding.Transform[3].y / (left[3].z + 1.0f - 52.4f), 1e-4f);
         AdvanceTo(scene, start + 60);
         sample(60);
         ASSERT_EQ(frame.Riders.size(), 2u);
@@ -595,6 +597,7 @@ namespace Kestrel::Tests
         ASSERT_LT(frame.Riders.at(11).Grip, 0);
         EXPECT_LT(glm::distance(last[3], tied), 1e-4f);
         ASSERT_GT(first[0].y, 0.05f);
+        EXPECT_NEAR(first[3].y, 0.0f, 1e-4f) << "the long FIFO hold has carried this pair beyond the ramp";
         wind.Direction = { -1, 0, 0 };
         sample(64);
         EXPECT_LT(glm::distance(first[3], frame.Riders.at(1).Transform[3]), 1e-4f);
@@ -681,8 +684,23 @@ namespace Kestrel::Tests
         wind.Direction = { -1, 0, 0 };
         sample(23);
         EXPECT_LT(glm::distance(left[3], frame.Riders.at(11).Transform[3]), 0.005f);
+        const auto& top = frame.Lines.at(built.Record).Layout.Supports.Last();
+        const f64 deckTop = top.Ground + top.Height - 2.48;
+        // Start 0.42 m behind the wheel and glide across the 1.40 m half-deck.
+        for (const f64 elapsed : { 24.0, 24.819 })
+        {
+            sample(elapsed);
+            for (const u64 id : { 11u, 12u })
+            {
+                const auto root = frame.Riders.at(id).Transform[3];
+                EXPECT_NEAR(root.z, 51.0 - 0.42 + elapsed - 23.0, 1e-4);
+                EXPECT_GE(root.y, deckTop - 1e-4);
+            }
+        }
         sample(26);
         const auto halfway = frame.Riders.at(11).Transform;
+        EXPECT_GT(halfway[3].y, top.Ground);
+        EXPECT_LT(halfway[3].y, deckTop);
         EXPECT_GT(halfway[0].y, 0.0f);
         EXPECT_LT(halfway[0].y, left[0].y);
         sample(29);
@@ -760,8 +778,14 @@ namespace Kestrel::Tests
         ASSERT_LT(fifth, 319);
         sample(fifth - 0.01);
         ASSERT_TRUE(frame.Riders.at(20).Seated);
+        sample(fifth + 0.25 * (319 - fifth));
+        const auto crossing = frame.Riders.at(20).Transform[3];
+        EXPECT_GT(crossing.z, 620.0f);
+        EXPECT_LT(crossing.z, 621.4f);
+        EXPECT_GE(crossing.y, frame.Lines.at(late.Record).Layout.Supports.Last().Height - 2.48 - 1e-4);
         sample(319);
         EXPECT_LT(frame.Riders.at(20).Grip, 0);
+        EXPECT_GT(frame.Riders.at(20).Transform[3].z, 621.4f);
         EXPECT_NEAR(frame.Riders.at(20).Transform[3].y, 0.0f, 1e-4);
         AdvanceTo(scene, start + 360);
         sample(360);
