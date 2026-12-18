@@ -250,4 +250,66 @@ namespace OloEngine::Functional
             ExpectTick("---");
         }
     }
+    // A script that acts on a press the game's front end also uses consumes it in its step, and
+    // the front end then leaves that press alone (#1759): KESTREL's HUD closing a panel on Esc
+    // keeps the pause menu shut. The consumption is the script's, through the Lua binding.
+    class ScriptConsumeKeyPressTest : public ScriptInputTickTest
+    {
+      protected:
+        void BuildScene() override
+        {
+            auto consumer = GetScene().CreateEntity("Esc consumer");
+            EnableLua();
+            const auto path = Tests::TempFile("consume_escape.lua");
+            std::ofstream script(path);
+            script << R"(
+                ConsumeProbe = { consume = false, seen = 0 }
+                return { OnUpdate = function()
+                    if Input.IsKeyJustPressed(KeyCode.Escape) then
+                        ConsumeProbe.seen = ConsumeProbe.seen + 1
+                        if ConsumeProbe.consume then Input.ConsumeKeyPress(KeyCode.Escape) end
+                    end
+                end }
+            )";
+            script.close();
+            ASSERT_TRUE(script.good());
+            RegisterLuaScript(consumer, path);
+
+            SyntheticInput::Reset();
+            Input::Update();
+            Input::EndScriptTick();
+            Input::DiscardPendingKeyPresses();
+        }
+
+        void TearDown() override
+        {
+            if (auto* lua = Scripting::GetState())
+                (*lua)["ConsumeProbe"] = sol::nil;
+            Input::DiscardPendingKeyPresses();
+            ScriptInputTickTest::TearDown();
+        }
+
+        // One Esc tap through one simulation step; whether the front end may take it after.
+        [[nodiscard]] bool TapReachesTheFrontEnd(const bool scriptConsumes)
+        {
+            auto* lua = Scripting::GetState();
+            EXPECT_NE(lua, nullptr);
+            sol::table probe = (*lua)["ConsumeProbe"];
+            probe["consume"] = scriptConsumes;
+            const int seen = probe.get_or("seen", 0);
+            Input::OnKeyAction(Key::Escape, true);
+            Input::OnKeyAction(Key::Escape, false);
+            Input::Update();
+            RunFrames(1);
+            EXPECT_EQ(probe.get_or("seen", 0), seen + 1) << "the script's step must have seen the tap";
+            return Input::TakeUnconsumedTickPress(Key::Escape);
+        }
+    };
+
+    TEST_F(ScriptConsumeKeyPressTest, ALuaScriptThatConsumesEscapeKeepsItFromTheFrontEnd)
+    {
+        EXPECT_TRUE(TapReachesTheFrontEnd(/*scriptConsumes=*/false));
+        EXPECT_FALSE(TapReachesTheFrontEnd(/*scriptConsumes=*/true));
+        EXPECT_TRUE(TapReachesTheFrontEnd(/*scriptConsumes=*/false)) << "a consumption ends with its step";
+    }
 } // namespace OloEngine::Functional
