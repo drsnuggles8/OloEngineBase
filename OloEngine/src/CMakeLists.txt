@@ -1,4 +1,19 @@
-﻿set(SOURCES
+﻿# Instrument is a fixed monoline sprite sheet. Keep its absolute path data in
+# the executable, including when a project ships only cooked asset packs.
+set(icon_sheet "${CMAKE_CURRENT_SOURCE_DIR}/OloEngine/UI/Instrument.svg")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${icon_sheet}")
+file(STRINGS "${icon_sheet}" icon_rows REGEX "<path ")
+set(icon_paths "")
+foreach(row IN LISTS icon_rows)
+    if(NOT row MATCHES [=[<path id="([a-z]+)" .* d="(M[0-9]+ [0-9]+( [ML][0-9]+ [0-9]+)+)"/>]=])
+        message(FATAL_ERROR "Unsupported Instrument stroke: ${row}")
+    endif()
+    string(APPEND icon_paths "    { \"${CMAKE_MATCH_1}\", \"${CMAKE_MATCH_2}\" },\n")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/InstrumentPaths.inl" CONTENT "@icon_paths@" @ONLY)
+set_source_files_properties("OloEngine/UI/UIIconAtlas.cpp" PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+
+set(SOURCES
 		"OloEngine.h"
 		"OloEnginePCH.cpp"
 		"OloEnginePCH.h"
@@ -1888,6 +1903,12 @@
 		"OloEngine/UI/UI.h"
 		"OloEngine/UI/UILayoutSystem.h"
 		"OloEngine/UI/UILayoutSystem.cpp"
+		"OloEngine/UI/UIShapeStyle.h"
+		"OloEngine/UI/UIShapeStyle.cpp"
+		"OloEngine/UI/UIShapes.h"
+		"OloEngine/UI/UIShapes.cpp"
+		"OloEngine/UI/UIIconAtlas.h"
+		"OloEngine/UI/UIIconAtlas.cpp"
 		"OloEngine/UI/UIRenderer.h"
 		"OloEngine/UI/UIRenderer.cpp"
 		"OloEngine/UI/UIInputSystem.h"

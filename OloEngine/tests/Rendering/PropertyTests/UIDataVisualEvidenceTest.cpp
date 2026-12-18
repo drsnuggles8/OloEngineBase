@@ -133,6 +133,27 @@ namespace OloEngine::Tests
             rt.m_SizeDelta = glm::vec2(0);
             auto hud = AddWidget(canvas, { 40, 40 }, { 250, 60 });
             hud.AddComponent<UITextComponent>().m_FontSize = 36;
+            const auto theme = UITheme::Parse(R"(Styles:
+  Surface: {Background: [0, 0, 0, 1], Border: [1, 0, 1, 1], BorderWidth: 12}
+  Meter: {Accent: [1, 0, 1, 1], Segments: 2, SegmentGap: 24}
+)");
+            ASSERT_TRUE(theme);
+            const auto handle = AssetManager::AddMemoryOnlyAsset(theme);
+            const auto styled = [&](f32 x, const char* style)
+            {
+                auto item = AddWidget(canvas, { x, 40 }, { 80, 48 });
+                auto& binding = item.GetComponent<UIDataComponent>();
+                binding.m_Source.clear();
+                binding.m_Theme = handle;
+                binding.m_Style = style;
+                return item;
+            };
+            auto panel = styled(330, "Surface");
+            panel.AddComponent<UIPanelComponent>();
+            auto button = styled(430, "Surface");
+            button.AddComponent<UIButtonComponent>();
+            auto meter = styled(530, "Meter");
+            meter.AddComponent<UIProgressBarComponent>().m_Value = 1.0f;
             auto table = AddWidget(canvas, { 40, 160 }, { 540, 437 });
             auto& data = table.GetComponent<UIDataComponent>();
             data.m_Columns = "EntityId,Total";
@@ -187,6 +208,24 @@ namespace OloEngine::Tests
             ASSERT_EQ(h, height);
             ASSERT_EQ(off.size(), on.size());
             ASSERT_EQ(on.size(), static_cast<sizet>(w) * h * 4);
+            // Sample nine canvas units inside each border and into the gap.
+            // At double scale an unscaled border or gap misses these pixels.
+            const auto magenta = [&](u32 x)
+            {
+                const auto row = h - 1 - static_cast<u32>(64 * scale);
+                const auto i = (static_cast<sizet>(row) * w + static_cast<u32>(x * scale)) * 4;
+                return on[i] > 170 && on[i + 1] < 100 && on[i + 2] > 170;
+            };
+            EXPECT_TRUE(magenta(339));
+            EXPECT_FALSE(magenta(370));
+            EXPECT_TRUE(magenta(439));
+            EXPECT_FALSE(magenta(470));
+            EXPECT_TRUE(magenta(544));
+            EXPECT_FALSE(magenta(561));
+            EXPECT_TRUE(magenta(596));
+            EXPECT_FLOAT_EQ(panel.GetComponent<UIPanelComponent>().m_BorderWidth, 0.0f);
+            EXPECT_FLOAT_EQ(button.GetComponent<UIButtonComponent>().m_BorderWidth, 0.0f);
+            EXPECT_EQ(meter.GetComponent<UIProgressBarComponent>().m_Segments, 1);
             const auto* state = GetScene().GetUIData().Find(table);
             ASSERT_NE(state, nullptr);
             EXPECT_EQ(state->Window.First, 4u);

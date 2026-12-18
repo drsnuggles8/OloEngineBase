@@ -10278,10 +10278,11 @@ namespace OloEngine
                 {
                     auto widget = original;
                     widget.m_BackgroundColor = style->Background;
-                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, widget, eid);
+                    style->Shape.Apply(widget);
+                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
                 }
                 else
-                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, original, eid);
+                    UIRenderer::DrawPanel(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIButtonComponent>(entity))
@@ -10293,10 +10294,11 @@ namespace OloEngine
                     widget.m_NormalColor = style->Background;
                     widget.m_HoveredColor = style->Accent;
                     widget.m_PressedColor = style->Foreground;
-                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, widget, eid);
+                    style->Shape.Apply(widget);
+                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
                 }
                 else
-                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, original, eid);
+                    UIRenderer::DrawButton(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIImageComponent>(entity))
@@ -10366,10 +10368,11 @@ namespace OloEngine
                     auto widget = original;
                     widget.m_BackgroundColor = style->Background;
                     widget.m_FillColor = style->Accent;
-                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, widget, eid);
+                    style->Shape.Apply(widget);
+                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, widget, eid, resolved.m_Scale);
                 }
                 else
-                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, original, eid);
+                    UIRenderer::DrawProgressBar(resolved.m_Position, resolved.m_Size, original, eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIInputFieldComponent>(entity))

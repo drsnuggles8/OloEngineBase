@@ -569,6 +569,36 @@ TEST_F(LuaBindingTest, UIRectTransformComponent_PropertyRoundTrip)
     EXPECT_FLOAT_EQ(rect.m_Scale.y, 2.0f);
 }
 
+TEST_F(LuaBindingTest, UIShapeProperties)
+{
+    UIPanelComponent panel;
+    UIButtonComponent button;
+    UIImageComponent icon;
+    UIProgressBarComponent bar;
+    lua["panel"] = &panel;
+    lua["button"] = &button;
+    lua["icon"] = &icon;
+    lua["bar"] = &bar;
+    lua.script(R"(
+        panel.cornerRadii = vec4.new(10, 8, 6, 4)
+        panel.shadowBlur = 12
+        panel.shadowBlur = 0/0
+        button.selected = true
+        button.pill = true
+        button.borderWidth = 2
+        icon.iconName = "lift"
+        bar.segments = 18
+        bar.segments = 9999
+        bar.segmentGap = 2
+        assert(panel.cornerRadii.z == 6 and button.pill and icon.iconName == "lift")
+    )");
+    EXPECT_FLOAT_EQ(panel.m_ShadowBlur, 12.0f);
+    EXPECT_TRUE(button.m_Selected);
+    EXPECT_FLOAT_EQ(button.m_BorderWidth, 2.0f);
+    EXPECT_EQ(bar.m_Segments, 18);
+    EXPECT_FLOAT_EQ(bar.m_SegmentGap, 2.0f);
+}
+
 TEST_F(LuaBindingTest, UIImageComponent_PropertyRoundTrip)
 {
     UIImageComponent img;

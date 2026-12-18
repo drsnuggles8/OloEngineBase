@@ -118,7 +118,7 @@ namespace OloEngine::Tests::ProjectIsolation
             return handles;
         }
         const Ref<AssetManagerBase> manager = Project::GetAssetManager();
-        for (u16 type = 1; type <= std::to_underlying(AssetType::ContentDefinitions); ++type)
+        for (u16 type = 1; type <= std::to_underlying(AssetType::UITheme); ++type)
         {
             for (const AssetHandle handle : manager->GetAllAssetsWithType(static_cast<AssetType>(type)))
             {

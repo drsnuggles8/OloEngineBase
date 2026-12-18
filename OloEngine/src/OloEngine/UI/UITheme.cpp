@@ -50,6 +50,10 @@ namespace OloEngine
                 if (key.empty() || !node.IsMap() || !ReadColor(node["Background"], style.Background) ||
                     !ReadColor(node["Foreground"], style.Foreground) || !ReadColor(node["Accent"], style.Accent))
                     return nullptr;
+                const auto shape = UIShapeStyle::Parse(node);
+                if (!shape)
+                    return nullptr;
+                style.Shape = *shape;
                 if (node["FontSize"])
                     style.FontSize = node["FontSize"].as<f32>();
                 if (node["Font"])

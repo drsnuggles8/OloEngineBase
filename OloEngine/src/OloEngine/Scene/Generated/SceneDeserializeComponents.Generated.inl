@@ -1393,6 +1393,22 @@ if (auto node = entity["UIButtonComponent"]; node)
     comp.m_PressedColor = node["PressedColor"].as<glm::vec4>(comp.m_PressedColor);
     comp.m_DisabledColor = node["DisabledColor"].as<glm::vec4>(comp.m_DisabledColor);
     comp.m_Interactable = node["Interactable"].as<bool>(comp.m_Interactable);
+    comp.m_CornerRadii = node["CornerRadii"].as<glm::vec4>(comp.m_CornerRadii);
+    comp.m_CornerRadii = glm::clamp(comp.m_CornerRadii, glm::vec4(0), glm::vec4(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["BorderWidth"], v))
+        comp.m_BorderWidth = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    comp.m_BorderColor = node["BorderColor"].as<glm::vec4>(comp.m_BorderColor);
+    comp.m_DashedBorder = node["DashedBorder"].as<bool>(comp.m_DashedBorder);
+    comp.m_Gradient = node["Gradient"].as<bool>(comp.m_Gradient);
+    comp.m_GradientEnd = node["GradientEnd"].as<glm::vec4>(comp.m_GradientEnd);
+    comp.m_ShadowOffset = node["ShadowOffset"].as<glm::vec2>(comp.m_ShadowOffset);
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["ShadowBlur"], v))
+        comp.m_ShadowBlur = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    comp.m_ShadowColor = node["ShadowColor"].as<glm::vec4>(comp.m_ShadowColor);
+    comp.m_Pill = node["Pill"].as<bool>(comp.m_Pill);
+    comp.m_Selected = node["Selected"].as<bool>(comp.m_Selected);
+    comp.m_SelectedColor = node["SelectedColor"].as<glm::vec4>(comp.m_SelectedColor);
+    comp.m_DisabledDashed = node["DisabledDashed"].as<bool>(comp.m_DisabledDashed);
 }
 
 if (auto node = entity["UICanvasComponent"]; node)
@@ -1476,6 +1492,7 @@ if (auto node = entity["UIImageComponent"]; node)
         RestoreSceneAssetReference(comp.m_Texture, h0.as<u64>(0), true);
     comp.m_Color = node["Color"].as<glm::vec4>(comp.m_Color);
     comp.m_BorderInsets = node["BorderInsets"].as<glm::vec4>(comp.m_BorderInsets);
+    comp.m_IconName = node["IconName"].as<std::string>(comp.m_IconName);
 }
 
 if (auto node = entity["UIInputFieldComponent"]; node)
@@ -1500,6 +1517,19 @@ if (auto node = entity["UIPanelComponent"]; node)
     comp.m_BackgroundColor = node["BackgroundColor"].as<glm::vec4>(comp.m_BackgroundColor);
     if (auto h0 = node["BackgroundTextureHandle"]; h0)
         RestoreSceneAssetReference(comp.m_BackgroundTexture, h0.as<u64>(0), true);
+    comp.m_CornerRadii = node["CornerRadii"].as<glm::vec4>(comp.m_CornerRadii);
+    comp.m_CornerRadii = glm::clamp(comp.m_CornerRadii, glm::vec4(0), glm::vec4(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["BorderWidth"], v))
+        comp.m_BorderWidth = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    comp.m_BorderColor = node["BorderColor"].as<glm::vec4>(comp.m_BorderColor);
+    comp.m_DashedBorder = node["DashedBorder"].as<bool>(comp.m_DashedBorder);
+    comp.m_Gradient = node["Gradient"].as<bool>(comp.m_Gradient);
+    comp.m_GradientEnd = node["GradientEnd"].as<glm::vec4>(comp.m_GradientEnd);
+    comp.m_ShadowOffset = node["ShadowOffset"].as<glm::vec2>(comp.m_ShadowOffset);
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["ShadowBlur"], v))
+        comp.m_ShadowBlur = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    comp.m_ShadowColor = node["ShadowColor"].as<glm::vec4>(comp.m_ShadowColor);
+    comp.m_Pill = node["Pill"].as<bool>(comp.m_Pill);
 }
 
 if (auto node = entity["UIProgressBarComponent"]; node)
@@ -1511,9 +1541,15 @@ if (auto node = entity["UIProgressBarComponent"]; node)
         comp.m_MinValue = v;
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["MaxValue"], v))
         comp.m_MaxValue = v;
-    comp.m_FillMethod = static_cast<decltype(comp.m_FillMethod)>(node["FillMethod"].as<int>(static_cast<int>(comp.m_FillMethod)));
+    if (const int v = node["FillMethod"].as<int>(static_cast<int>(comp.m_FillMethod)); v >= static_cast<int>(0) && v <= static_cast<int>(1))
+        comp.m_FillMethod = static_cast<decltype(comp.m_FillMethod)>(v);
     comp.m_BackgroundColor = node["BackgroundColor"].as<glm::vec4>(comp.m_BackgroundColor);
     comp.m_FillColor = node["FillColor"].as<glm::vec4>(comp.m_FillColor);
+    comp.m_Segments = std::clamp(node["Segments"].as<i32>(comp.m_Segments), static_cast<i32>(1), static_cast<i32>(256));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["SegmentGap"], v))
+        comp.m_SegmentGap = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["CornerRadius"], v))
+        comp.m_CornerRadius = std::clamp(v, static_cast<f32>(0), static_cast<f32>(4096));
 }
 
 if (auto node = entity["UIRectTransformComponent"]; node)
