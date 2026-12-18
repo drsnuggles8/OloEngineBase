@@ -548,9 +548,9 @@ namespace Kestrel
         m_Monitor = glfwGetWindowMonitor(window);
         if (m_Monitor)
         {
+            // A full-screen window's size is its mode; the rate needs the monitor's answer.
+            glfwGetWindowSize(window, &m_ModeWidth, &m_ModeHeight);
             const GLFWvidmode* mode = glfwGetVideoMode(m_Monitor);
-            m_ModeWidth = mode ? mode->width : Stress::Width;
-            m_ModeHeight = mode ? mode->height : Stress::Height;
             m_ModeRefresh = mode ? mode->refreshRate : GLFW_DONT_CARE;
             int monitorX = 0;
             int monitorY = 0;
@@ -589,8 +589,15 @@ namespace Kestrel
         glfwSetWindowSize(window, m_Width, m_Height);
         if (m_Maximized)
             glfwMaximizeWindow(window);
-        if (m_Monitor)
+        if (!m_Monitor)
+            return;
+        // A monitor unplugged during the benchmark is gone, and so is its handle.
+        int count = 0;
+        GLFWmonitor** monitors = glfwGetMonitors(&count);
+        if (std::find(monitors, monitors + count, m_Monitor) != monitors + count)
             glfwSetWindowMonitor(window, m_Monitor, 0, 0, m_ModeWidth, m_ModeHeight, m_ModeRefresh);
+        else
+            OLO_CORE_WARN("[Playtest] The benchmark's full-screen monitor is gone; the window stays windowed");
     }
 
     // ── The module's app shell (GameAppShell.h, issue #1983) ───────────────
@@ -738,8 +745,8 @@ namespace Kestrel
             using Choice = PlaytestShell::Choice;
             using Result = PlaytestShell::BenchmarkResult;
             auto choice = std::exchange(session.LastChoice, Choice::None);
-            // While a scene opens or the benchmark runs, PlaytestKeyPressed takes every key, so
-            // no Esc waits here for the pause menu.
+            // An Esc pressed while a scene opens is dropped by MenuFlow::SceneStarted, so it never
+            // pauses the scene that opens.
             if (session.Opening)
                 return {};
             if (choice == Choice::Benchmark)

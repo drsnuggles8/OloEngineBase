@@ -301,10 +301,12 @@ if ($Backend -ne 'Headless') {
         # A -Settings run launches twice before this check, each writing its session report.
         $expectedReports = if (($Settings -or $SaveLoad) -and $mode -eq 'session') { 2 } else { 1 }
         if ($files.Count -ne $expectedReports) { throw "Expected $expectedReports $mode report(s), found $($files.Count)." }
-        $report = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
-        if (-not $logText.Contains("[Playtest] Wrote $($files[0].FullName)")) {
+        # The checked launch's own report: the one its log names by absolute path.
+        $written = @($files | Where-Object { $logText.Contains("[Playtest] Wrote $($_.FullName)") })
+        if ($written.Count -ne 1) {
             throw "Missing absolute path for the $mode report."
         }
+        $report = Get-Content -LiteralPath $written[0].FullName -Raw | ConvertFrom-Json
         $fields = @(
             'schemaVersion', 'mode', 'buildId', 'commit', 'contentFingerprint', 'gpu', 'driver',
             'backend', 'preset', 'renderingPath', 'resolution', 'peakProcessLifetimeRamBytes'
