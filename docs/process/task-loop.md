@@ -497,7 +497,10 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   after at most 45 min, capped by the time left on the claim. Holding, you keep gating every other
   build: release, or `gpu extend` and wait again.
   Without `--wait`, `gpu status` shows the same wait on the holder's line (`WAITING for N builds`).
-  Run it in the background if you have other work: its exit is the start signal.
+  Run it in the background if you have other work: its exit is the start signal. For a timing
+  claim, run `fleet.py gpu ready` on the same binaries once it returns and before measuring: the
+  claim checked them when it was queued, and a commit made while it waited can leave them stale.
+  Exit 1 means release at once, build and verify, then queue the claim again with `--ready`.
 - **Give the max and the estimate.** `--minutes` (alias `--max`) is the most the run may take:
   `gpu-overdue` and the 08:00 rule use it. `--estimate` is what you expect, and the queue's start
   times use it. `--pid <test process>` ends the claim by itself when that process exits.

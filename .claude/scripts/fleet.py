@@ -2367,7 +2367,11 @@ def binary_problem(binary: str) -> str | None:
     passes too: committing changes no file, and a rebuild that has nothing to do would never make
     the binary newer than the commit. A commit in the build's own second counts as newer (commit
     times are whole seconds), and a binary older than the newest READY_LOG_COMMITS commits is
-    refused rather than checked against only those."""
+    refused rather than checked against only those. Renames are read as a deletion and an add, so a
+    source renamed away counts as deleted. Git keeps no deletion time, so a deleted build input counts
+    as built without when the folder it left (or its nearest remaining parent) is no newer than the
+    binary: removing an entry updates the folder's mtime (NTFS and POSIX). That also refuses a
+    deletion when anything else entered or left the folder after the build."""
     path = Path(binary).resolve()
     if not path.is_file():
         return f"{path}: no such file"
@@ -2376,8 +2380,8 @@ def binary_problem(binary: str) -> str | None:
     if not top:
         return f"{path} is not inside a git worktree, so it cannot be checked against HEAD"
     changed: set[str] = set()
-    log = ws.run(["git", "-C", top, "-c", "core.quotePath=false", "log", "--first-parent", "-m", "--name-only",
-                  "--format=%x01%ct", "-n", str(READY_LOG_COMMITS), "HEAD"], check=False).stdout
+    log = ws.run(["git", "-C", top, "-c", "core.quotePath=false", "log", "--first-parent", "-m", "--no-renames",
+                  "--name-only", "--format=%x01%ct", "-n", str(READY_LOG_COMMITS), "HEAD"], check=False).stdout
     after = False
     commits = 0
     for line in log.splitlines():
@@ -2390,21 +2394,21 @@ def binary_problem(binary: str) -> str | None:
     if after and commits >= READY_LOG_COMMITS:  # the oldest commit read is still not older than the build
         return (f"{path} is older than the newest {READY_LOG_COMMITS} commits, so the commits since its build "
                 "cannot all be checked: rebuild it before claiming, never inside a grant")
-    status = ws.run(["git", "-C", top, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=no"],
-                    check=False).stdout  # no index refresh: the worktree's own session may be running git
-    entries = iter(status.split("\0"))
-    for entry in entries:
-        if len(entry) > 3:
-            changed.add(entry[3:])
-            if "R" in entry[:2] or "C" in entry[:2]:
-                next(entries, None)  # the rename's source path
+    # No index refresh: the worktree's own session may be running git. No rename pairs: both paths count.
+    status = ws.run(["git", "-C", top, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames",
+                     "--untracked-files=no"], check=False).stdout
+    changed.update(entry[3:] for entry in status.split("\0") if len(entry) > 3)
     newer = []
     for rel in sorted(changed):
         if not BUILD_INPUT.search(rel):
             continue
         file = Path(top, rel)
         if not file.exists():
-            newer.append(f"{rel} (deleted)")
+            folder = file.parent
+            while not folder.exists() and folder != Path(top):
+                folder = folder.parent
+            if folder.stat().st_mtime > built:  # the delete may have come after the build
+                newer.append(f"{rel} (deleted)")
         elif file.stat().st_mtime > built:
             newer.append(rel)
     if newer:

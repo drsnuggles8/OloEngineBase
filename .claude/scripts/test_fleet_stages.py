@@ -188,6 +188,8 @@ class GoalTest(unittest.TestCase):
         loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
         self.assertIn("**A timing grant is for measuring, never for building.**", loop)
         self.assertIn(f"Start measuring within {st.TIMING_START_MINUTES} minutes of the grant", loop)
+        # CodeRabbit on #2084: a whole-loop `--wait` grant rechecks the binaries, as a stage D round does.
+        self.assertIn("run `fleet.py gpu ready` on the same binaries once it returns and before measuring", loop)
         # The owner's 2026-12-17 addition beside it: no visible window on the owner's PC (#2059's CMD pop-ups).
         self.assertIn("**Open no visible window on the owner's PC.**", loop)
         agents = (REPO / "AGENTS.md").read_text(encoding="utf-8")

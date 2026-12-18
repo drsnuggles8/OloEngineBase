@@ -1271,6 +1271,32 @@ class TimingReadyTest(unittest.TestCase):
             self.git(root, "commit", "-q", "-m", "rm")
             self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
 
+    def test_a_source_renamed_away_after_the_build_makes_it_stale(self):
+        # CodeRabbit on #2084: git reports a rename by its destination, and other.txt is no build input, so
+        # other.cpp leaving the build went unseen, staged (porcelain) and committed (log) alike.
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, now = self.worktree(tmp)
+            self.commit_at(root, int(now) - 150, "--amend", "--no-edit")  # c1 before the build: it names other.cpp
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            self.git(root, "mv", "other.cpp", "other.txt")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+            self.git(root, "commit", "-q", "-m", "mv")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+
+    def test_a_deletion_the_build_already_saw_is_ready(self):
+        # CodeRabbit on #2084: delete, build, commit was refused forever, since a rebuild with nothing to do
+        # never makes the binary newer. The folder's mtime dates the delete.
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, now = self.worktree(tmp)
+            self.git(root, "rm", "-q", "other.cpp")
+            os.utime(root, (now - 150, now - 150))  # deleted before the build at now - 100
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            self.git(root, "commit", "-q", "-m", "rm")
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            # Anything entering or leaving that folder after the build dates the delete too late to tell.
+            (root / "later.md").write_text("x", encoding="utf-8")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+
     def commit_at(self, root: Path, seconds: int, *args: str) -> None:
         env = {**os.environ, "GIT_COMMITTER_DATE": f"@{seconds} +0000"}
         subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", *args],
