@@ -2407,8 +2407,8 @@ def path_under(path: str, root: str) -> bool:
 class GpuLiveness:
     """Who would use a GPU grant now (#2100). Promotion goes only to a claim whose worktree has a
     live session (a stage run still running, or any other session that owns the tree), to the claim
-    of the worktree this command runs in (`me`), or to one the dispatcher can start a GPU round for
-    at once (`launchable`). The session list, the worktree list and the process list are read
+    of the worktree this command runs in (`me`), or to a claim the dispatcher starts a GPU round for
+    in this pass (`launchable`: claim slugs, gpu_round_starts' simulation). The session list, the worktree list and the process list are read
     lazily, once, and only when a promotion or a reclaim needs them. What cannot be read is said in
     `errors` and decides nothing: an unknown session list promotes nobody but `me` and the
     launchable, and reclaims nothing."""
@@ -2452,7 +2452,7 @@ class GpuLiveness:
 
     def usable(self, entry: dict) -> bool:
         slug = owner(entry)
-        if slug == self.me or slug in self.launchable:
+        if slug == self.me or entry["slug"] in self.launchable:
             return True
         live = self.live_owner(slug)
         if live is None:
@@ -3564,12 +3564,12 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             # After the reclaim: the places it freed are the ones a launchable claim can take.
             launchable, blocked = gpu_round_starts(fdir, cur, ledger, gpu, meters, by_name, exes, b_provider,
                                                    load_now, repo, now, in_use=liveness.usable)
-            liveness.launchable = launchable
+            liveness.launchable = launchable  # the claims whose round starts in this pass
             held_before = set(holder_slugs(gpu))
             skipped: list[str] = []
             promote(gpu, now, liveness.usable, skipped)
             promoted_now = {owner(h) for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before}
-            log += [f"gpu-promoted {owner(h)}: " + ("its GPU round starts in this pass" if owner(h) in launchable
+            log += [f"gpu-promoted {owner(h)}: " + ("its GPU round starts in this pass" if h["slug"] in launchable
                                                      else "its live session holds it")
                     for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before]
             for slug in skipped:
@@ -3613,35 +3613,38 @@ GRANT_PROBE = "<a grant this pass would give>"  # gpu_round_starts asks decide()
 
 
 def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: list[st.Meter], by_name: dict, exes: dict,
-                     b_provider: str | None, load_now: float, repo: str,
-                     now: datetime | None = None, in_use=None) -> tuple[set[str], dict[str, str]]:
-    """The worktrees with a queued GPU claim and no session for which this pass could start the
-    grant's stage D round at once (#2100): on the staged loop, `holds:` a GPU claim, not held, no
-    interrupted launch, `decide()` would launch the grant's D round (not a blocked, working or
-    interrupted stage), and D's provider has room (quota line, Claude capacity). Returns those, and
-    for every other such worktree why not. The promotion goes only to these or to a live session:
-    #1759's 180-min grant went to a worktree whose D was deferred for Claude capacity.
+                     b_provider: str | None, load_now: float, repo: str, now: datetime,
+                     in_use=None) -> tuple[set[str], dict[str, str]]:
+    """The queued GPU claims of worktrees with no session that this pass may promote, because the
+    grant's stage D round starts at once (#2100), and for every other such worktree why not. A
+    worktree's round can start when it is on the staged loop, `holds:` a GPU claim, is not held and
+    has no interrupted launch, `decide()` would launch the grant's D round (not for a blocked,
+    working or interrupted stage, nor for a PR the fleet view and STATE.md disagree on), and D's
+    provider is installed, under its quota line, with a model the roster allows. The promotion goes
+    only to these claims or to a live session: #1759's 180-min grant went to a worktree whose D was
+    deferred for Claude capacity.
 
-    Claims are taken in the order promote() picks them (a claim requeued for an unacknowledged
-    grant after the others, at night timing claims first, else queue order), and the places they
-    would take at `now` are simulated: a claim `in_use(claim)` already counts as usable (a live
-    session, a hand claim under the old rule) fills its place with no Claude weight; a sessionless
-    worktree's claim takes a place only when its D round's weight still fits under CAPACITY_CAP,
-    counted once per worktree, and only the worktrees one of whose claims took a place are
-    returned. So promote(), which gives places only to these, never grants more sessionless rounds
-    than there are free worker slots (two shareable claims both granted for the last slot left one
-    grant idle). Without `now` every worktree whose round could start is checked against `load_now`."""
-    window = active_window(gpu, now) if now else None
-    night = now is not None and timing_window_end(now, window) is not None
+    The places promote() fills at `now` are simulated, claim by claim in the order it picks them (a
+    claim requeued for an unacknowledged grant after the others, at night timing claims first, else
+    queue order). A claim `in_use(claim)` already counts as usable (a live session, a hand claim
+    under the old rule) fills its place with no Claude weight. A sessionless worktree's claim takes
+    a place only when it is of the kind `holds:` names, its worktree holds no other place (a D round
+    answers one grant), and its D round's Claude weight still fits under CAPACITY_CAP. Only the
+    claims that took a place are returned, so promote(), which gives places only to them or to live
+    sessions, never grants a round that does not start (two shareable claims both granted for the
+    last free slot left one grant idle)."""
+    window = active_window(gpu, now)
+    night = timing_window_end(now, window) is not None
     first, second = gpu.get("holder"), gpu.get("co_holder")
     if not first:
         first, second = second, None
-    ok, blocked = set(), {}
-    rounds: dict[str, float] = {}  # worktree -> its D round's Claude weight, once its round could start
+    placed, blocked = set(), {}
+    rounds: dict[str, tuple[float, str | None]] = {}  # worktree -> (its D round's Claude weight, the kind `holds:` names)
+    holding = {owner(h) for h in (first, second) if h}  # a worktree holding a place gets no second one
     load = load_now
 
     def free_place(entry: dict) -> str | None:
-        if now is None or not claim_allowed(entry, now, window):
+        if not claim_allowed(entry, now, window):
             return None
         if not first:
             return "first"
@@ -3653,6 +3656,7 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
             first = entry
         else:
             second = entry
+        holding.add(owner(entry))
 
     for entry in sorted(gpu.get("queue", []), key=lambda e: (bool(e.get("requeued_at")),
                                                              not (night and e["kind"] == "timing"))):
@@ -3662,32 +3666,29 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
                 take(entry, where)  # its own session uses the grant: no round to launch, but the place is taken
             continue
         if slug not in rounds and slug not in blocked:
-            why, weight = gpu_round_problem(fdir, cur, ledger, slug, entry, meters, by_name, exes, b_provider, repo)
+            why, weight, kind = gpu_round_problem(fdir, cur, ledger, slug, entry, meters, by_name, exes, b_provider, repo)
             if why:
                 blocked[slug] = why
             else:
-                rounds[slug] = weight
-        if slug in blocked:
+                rounds[slug] = (weight, kind)
+        if slug in blocked or slug in holding:
             continue
-        if now is None:
-            if rounds[slug] and load_now + rounds[slug] > CAPACITY_CAP:
-                blocked[slug] = capacity_full(load_now, rounds[slug])
-            else:
-                ok.add(slug)
-            continue
+        weight, kind = rounds[slug]
+        if kind and entry["kind"] != kind:
+            continue  # the round dispatch_one starts is for the kind `holds:` names: this grant would sit idle
         where = free_place(entry)
         if not where:
             continue
-        weight = 0.0 if slug in ok else rounds[slug]
         if weight and load + weight > CAPACITY_CAP:  # a Codex or agy round takes no Claude slot
             blocked[slug] = capacity_full(load, weight)
             continue
         take(entry, where)
         load += weight
-        ok.add(slug)
-    for slug in rounds.keys() - ok - blocked.keys():
-        blocked[slug] = "the free GPU places go to claims ahead of it in this pass"
-    return ok, blocked
+        placed.add(entry["slug"])
+    for slug in rounds.keys() - {owner(e) for e in gpu.get("queue", []) if e["slug"] in placed} - blocked.keys():
+        blocked[slug] = ("no claim of it of the kind STATE.md holds for, allowed now, reaches a free GPU place in "
+                         "this pass")
+    return placed, blocked
 
 
 def capacity_full(load: float, weight: float) -> str:
@@ -3695,36 +3696,41 @@ def capacity_full(load: float, weight: float) -> str:
 
 
 def gpu_round_problem(fdir: Path, cur: dict, ledger: dict, slug: str, entry: dict, meters: list[st.Meter], by_name: dict,
-                      exes: dict, b_provider: str | None, repo: str) -> tuple[str | None, float]:
+                      exes: dict, b_provider: str | None, repo: str) -> tuple[str | None, float, str | None]:
     """(why the grant of `entry` would start no stage D round for the worktree `slug`, or None; that
-    round's Claude weight). Everything but Claude capacity, which gpu_round_starts counts."""
+    round's Claude weight; the claim kind `holds:` names). Everything but Claude capacity, which
+    gpu_round_starts counts."""
     rec = cur["worktrees"].get(slug)
     if not rec or rec.get("kind") != "feature":
-        return "it is no feature worktree of the fleet", 0.0
+        return "it is no feature worktree of the fleet", 0.0, None
     try:
         state, state_mtime, stamp = state_snapshot(rec["path"])
     except (RuntimeError, OSError) as err:
-        return f"STATE.md unreadable: {err}", 0.0
+        return f"STATE.md unreadable: {err}", 0.0, None
     if not state or not st.holds_gpu_claim(state):
-        return "it is not on the staged loop holding for a GPU claim, so no round starts by itself", 0.0
+        return "it is not on the staged loop holding for a GPU claim, so no round starts by itself", 0.0, None
     if problem := launch_problem(fdir, slug):
-        return problem, 0.0
+        return problem, 0.0, None
     if on_hold(ledger, slug, repo):
-        return "it is held", 0.0
+        return "it is held", 0.0, None
     runs = ledger.get("stages", {}).get(slug, [])
     pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
     if (rec.get("open_pr") and pr is None) or (state.get("pr") and str(state["pr"]) != str(rec.get("open_pr") or "")):
         # dispatch_one reports such a worktree instead of deciding it: a grant would start nothing.
-        return "the fleet view and STATE.md disagree about its PR, so no round starts until a person checks", 0.0
+        return "the fleet view and STATE.md disagree about its PR, so no round starts until a person checks", 0.0, None
     probe = st.decide(slug, state, held=False, live=any(not r.get("ended") for r in runs), pr=pr,
                       newest_review=None, gpu_grant=GRANT_PROBE, handled={k for r in runs for k in r.get("events", [])},
                       interrupted=st.interrupted_run(runs, state, state_mtime, stamp), gpu_claim=entry["slug"],
                       gpu_kind=entry.get("kind"))
     if probe.action != "launch" or probe.stage != "D":
-        return f"a grant would start no round: {probe.text or probe.action}", 0.0
+        return f"a grant would start no round: {probe.text or probe.action}", 0.0, None
     # Capacity at load 0: only the quota line can refuse here; gpu_round_starts counts the Claude slots.
-    _, _, weight, why = stage_capacity("D", runs, rec["path"], state, meters, by_name, exes, b_provider, 0.0)
-    return why, weight
+    provider, chosen, weight, why = stage_capacity("D", runs, rec["path"], state, meters, by_name, exes, b_provider, 0.0)
+    if not why and provider not in exes:
+        why = f"stage D's provider {provider} is not installed"
+    if not why and not (chosen or planned_model("D", provider, runs, rec["path"])):
+        why = f"no model the roster allows for stage D on {provider} (launch_model refuses it)"
+    return why, weight, st.held_gpu_kind(state)
 
 
 def stage_capacity(stage: str, runs: list[dict], path: str, state: dict, meters: list[st.Meter], by_name: dict,

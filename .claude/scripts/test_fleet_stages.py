@@ -1439,7 +1439,8 @@ class DispatchPassTest(unittest.TestCase):
                   SimpleNamespace(branch=f"feature/{slug}", path=rec["path"]) for slug, rec in (trees or {}).items()]),
               mock.patch.object(fleet, "gather_usage", lambda fdir: []),
               mock.patch.object(fleet, "capacity", lambda cur: {"load": load}),
-              mock.patch.object(fleet, "stage_exes", lambda: exes or {}),
+              mock.patch.object(fleet, "stage_exes", lambda: exes or {"claude": "claude"}),
+              mock.patch.object(fleet, "handover_worker", lambda path: ("claude", "claude-opus-5-5", "high")),
               mock.patch.object(fleet, "local_now", lambda: datetime.fromisoformat(now))):
             return fleet.dispatch_pass("base", "o/r", apply, None, None)
 
@@ -1652,6 +1653,50 @@ class DispatchPassTest(unittest.TestCase):
                 _, log = self.run_pass(fdir, True, trees=trees, load=fleet.CAPACITY_CAP + 1,
                                        now="2026-12-14T13:00:00+01:00", exes={"codex": "codex"})
             self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "solo-b", log)
+
+    def test_only_a_claim_whose_round_dispatch_starts_is_promoted(self):
+        # Neon's final pass over gpu_round_starts: a claim of another kind than `holds:` names, a
+        # worktree's second claim, and a D that cannot launch (CLI missing, model refused) were promoted
+        # and then sat idle, because dispatch_one starts no round for them.
+        import tempfile
+        from unittest import mock
+        done = "stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: gpu pc correctness\n"
+        claim = {"kind": "correctness", "minutes": 60, "queued_at": "2026-12-14T13:00:00+01:00"}
+        noon = "2026-12-14T13:00:00+01:00"
+        with (tempfile.TemporaryDirectory() as fdir_tmp, tempfile.TemporaryDirectory() as tw,
+              tempfile.TemporaryDirectory() as to):
+            fdir, ledger = Path(fdir_tmp), Path(fdir_tmp) / "ledger.json"
+            trees = {"wt": dict(kind="feature", path=tw), "other": dict(kind="feature", path=to)}
+            (Path(tw) / st.STATE_FILE).write_text(done.replace("correctness", "timing"), encoding="utf-8")
+            (Path(to) / st.STATE_FILE).write_text(done, encoding="utf-8")
+
+            def run(queue, **kw) -> tuple[dict, list[str]]:
+                ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": queue}}),
+                                  encoding="utf-8")
+                with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                    _, log = self.run_pass(fdir, True, trees=trees, now=noon, **kw)
+                return json.loads(ledger.read_text(encoding="utf-8"))["gpu"], log
+
+            gpu, log = run([dict(claim, slug="wt"), dict(claim, slug="other")])
+            self.assertEqual(gpu["holder"]["slug"], "other", "wt's STATE.md holds for a timing run, not this claim")
+            self.assertTrue(any(line.startswith("gpu-not-promoted wt:") and "of the kind STATE.md holds for" in line
+                                for line in log), log)
+
+            (Path(tw) / st.STATE_FILE).write_text(done, encoding="utf-8")
+            share = dict(claim, shareable=True)
+            gpu, log = run([dict(share, slug="wt"), dict(share, slug="wt-check", **{"for": "wt"}),
+                            dict(share, slug="other")])
+            self.assertEqual((gpu["holder"]["slug"], gpu["co_holder"]["slug"]), ("wt", "other"),
+                             "one D round answers one grant: wt's second claim waits")
+
+            gpu, log = run([dict(claim, slug="wt")], exes={"codex": "codex"})
+            self.assertIsNone(gpu["holder"])
+            self.assertIn("gpu-not-promoted wt: no live session in its worktree, and its GPU round cannot start now: "
+                          "stage D's provider claude is not installed", log)
+            with mock.patch.object(fleet, "planned_model", lambda *a: None):
+                gpu, log = run([dict(claim, slug="wt")])
+            self.assertIsNone(gpu["holder"])
+            self.assertTrue(any("no model the roster allows for stage D on claude" in line for line in log), log)
 
     def test_a_preview_leaves_the_ledger_file_alone(self):
         import tempfile

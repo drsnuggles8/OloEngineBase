@@ -526,9 +526,10 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   `gpu-unacked` row for the orchestrator.
 - **A grant goes only to a worktree that will use it** (#2100). The ledger promotes a queued
   claim only when its worktree has a live session, or when the dispatcher can start the grant's
-  stage D round in the same pass (`holds:` a GPU claim, a stage that handed over `done` and is not
-  blocked or interrupted, not held, D's provider under its quota line, Claude capacity free, counted
-  once per claim, so two sessionless sharers never get grants for one free worker slot); a claim
+  stage D round in the same pass (`holds:` a GPU claim of this claim's kind, a stage that handed
+  over `done` and is not blocked or interrupted, not held, D's provider installed, under its quota
+  line and with a model the roster allows, one grant per worktree, Claude capacity free, counted per
+  round, so two sessionless sharers never get grants for one free worker slot); a claim
   passed over keeps its place, and the watcher logs `gpu-not-promoted <slug>` with the reason. The
   watcher also frees a grant nobody uses: a promotion unacknowledged for 15 min, with no GPU process
   of its worktree running, goes back to the head of the queue behind every claim ready to run, for
