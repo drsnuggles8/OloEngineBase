@@ -19,11 +19,20 @@ card.ShadowColor = new Vector4(0, 0, 0, 0.45f);
 ```
 
 ```lua
-local bar = entity:GetComponent("UIProgressBarComponent")
-bar.segments = 18
-bar.segmentGap = 1
-bar.cornerRadius = 2
-bar.value = 0.64
+local script = {}
+
+function script.OnCreate(entityID)
+    local bar = entity_utils.get_component(entityID, "UIProgressBarComponent")
+    if not bar then
+        return
+    end
+    bar.segments = 18
+    bar.segmentGap = 1
+    bar.cornerRadius = 2
+    bar.value = 0.64
+end
+
+return script
 ```
 
 Corner radii run clockwise from the top left. All lengths are in canvas units.

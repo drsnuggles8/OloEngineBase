@@ -62,25 +62,33 @@ namespace OloEngine
 
     void UIShapeBatch::Append(glm::vec2 position, glm::vec2 size, const UIShape& shape, int entityID)
     {
-        if (Full() || !(size.x > 0 && size.y > 0))
+        if (Full() || !std::isfinite(size.x) || !std::isfinite(size.y))
             return;
 
-        const f32 limit = 0.5f * std::min(size.x, size.y);
+        const glm::vec2 extent = glm::abs(size);
+        if (!(extent.x > 0.0f && extent.y > 0.0f))
+            return;
+
+        const glm::vec2 sign{ size.x < 0.0f ? -1.0f : 1.0f, size.y < 0.0f ? -1.0f : 1.0f };
+        const f32 limit = 0.5f * std::min(extent.x, extent.y);
         glm::vec4 radii = shape.Radii;
         for (int i = 0; i < 4; ++i)
             radii[i] = shape.Pill ? limit : std::min(Metric(radii[i]), limit);
 
-        // Only the shadow expands the footprint. The local coordinate stays
-        // relative to the original centre, even for an asymmetric offset.
+        // Only the shadow expands the footprint. Negative sizes keep positive
+        // screen-space quad winding while mirroring local coordinates around
+        // the centre so radii, gradient, shadow offset and icons mirror too.
         const bool shadow = shape.Shadow.a > 0.0f;
         const auto padding = glm::vec2(1.0f);
-        const auto half = size * 0.5f;
-        const auto lo = -half - padding + (shadow ? glm::min(shape.Offset - shape.Blur, glm::vec2(0)) : glm::vec2(0));
-        const auto hi = half + padding + (shadow ? glm::max(shape.Offset + shape.Blur, glm::vec2(0)) : glm::vec2(0));
-        for (const auto local : { lo, glm::vec2(hi.x, lo.y), hi, glm::vec2(lo.x, hi.y) })
+        const auto half = extent * 0.5f;
+        const auto center = position + size * 0.5f;
+        const auto screenOffset = shape.Offset * sign;
+        const auto lo = -half - padding + (shadow ? glm::min(screenOffset - shape.Blur, glm::vec2(0)) : glm::vec2(0));
+        const auto hi = half + padding + (shadow ? glm::max(screenOffset + shape.Blur, glm::vec2(0)) : glm::vec2(0));
+        for (const auto screenLocal : { lo, glm::vec2(hi.x, lo.y), hi, glm::vec2(lo.x, hi.y) })
         {
             m_Vertices.Add(UIShapeVertex{
-                { position + half + local, local },
+                { center + screenLocal, screenLocal * sign },
                 { half, std::min(shape.Width, limit), shape.Dash },
                 radii,
                 shape.Fill,

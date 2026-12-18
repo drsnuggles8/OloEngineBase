@@ -62,6 +62,61 @@ namespace OloEngine::Tests
         EXPECT_EQ(batch.Data(), nullptr);
     }
 
+    TEST(UIShapesTest, BatchMirrorsNegativeSizesWithoutDroppingShape)
+    {
+        UIPanelComponent panel;
+        panel.m_CornerRadii = { 2, 4, 6, 8 };
+        panel.m_ShadowColor.a = 0.5f;
+        panel.m_ShadowOffset = { 3, -4 };
+        panel.m_ShadowBlur = 2;
+        panel.m_BorderWidth = 1;
+        panel.m_Gradient = true;
+        panel.m_GradientEnd = { 0.2f, 0.4f, 0.6f, 1.0f };
+        const auto shape = UIShapes::Resolve(panel, 2);
+
+        UIShapeBatch batch;
+        // Mirrored X: position (90, 20), size (-80, 16) -> spans X [10, 90], Y [20, 36], centre (50, 28).
+        // Shadow offset (6, -8) mirrors in X to (-6, -8) with blur 4 -> X expands by (-10, 0), Y by (-12, 0).
+        batch.Append({ 90, 20 }, { -80, 16 }, shape, 41);
+        ASSERT_EQ(batch.Count(), 1u);
+        const auto* v = batch.Data();
+        // Screen-space quad keeps positive winding (lo -> hi) and includes mirrored shadow.
+        EXPECT_FLOAT_EQ(v[0].PositionLocal.x, -1.0f);
+        EXPECT_FLOAT_EQ(v[0].PositionLocal.y, 7.0f);
+        EXPECT_FLOAT_EQ(v[2].PositionLocal.x, 91.0f);
+        EXPECT_FLOAT_EQ(v[2].PositionLocal.y, 37.0f);
+        // Local X is negated while local Y is preserved, so radii/shadow/icon mirror in X.
+        EXPECT_FLOAT_EQ(v[0].PositionLocal.z, 51.0f);
+        EXPECT_FLOAT_EQ(v[0].PositionLocal.w, -21.0f);
+        EXPECT_FLOAT_EQ(v[2].PositionLocal.z, -41.0f);
+        EXPECT_FLOAT_EQ(v[2].PositionLocal.w, 9.0f);
+        EXPECT_FLOAT_EQ(v[0].SizeWidthDash.x, 40.0f);
+        EXPECT_FLOAT_EQ(v[0].SizeWidthDash.y, 8.0f);
+        EXPECT_FLOAT_EQ(v[0].SizeWidthDash.z, 2.0f);
+        EXPECT_EQ(v[0].EntityID, 41);
+
+        // Mirrored Y: flips local Y so vertical gradient and top/bottom radii invert.
+        batch.Clear();
+        batch.Append({ 10, 36 }, { 80, -16 }, shape, 42);
+        ASSERT_EQ(batch.Count(), 1u);
+        v = batch.Data();
+        EXPECT_LT(v[0].PositionLocal.x, v[2].PositionLocal.x);
+        EXPECT_LT(v[0].PositionLocal.y, v[2].PositionLocal.y);
+        EXPECT_FLOAT_EQ(v[0].PositionLocal.x, 9.0f);
+        EXPECT_FLOAT_EQ(v[2].PositionLocal.x, 101.0f);
+        EXPECT_FLOAT_EQ(v[0].PositionLocal.y, 19.0f);
+        EXPECT_FLOAT_EQ(v[2].PositionLocal.y, 49.0f);
+        EXPECT_FLOAT_EQ(v[0].PositionLocal.w, 9.0f);
+        EXPECT_FLOAT_EQ(v[2].PositionLocal.w, -21.0f);
+
+        // Zero and non-finite sizes remain rejected.
+        batch.Clear();
+        batch.Append({ 0, 0 }, { -10, 0 }, shape, 1);
+        batch.Append({ 0, 0 }, { std::numeric_limits<f32>::quiet_NaN(), 10 }, shape, 1);
+        batch.Append({ 0, 0 }, { -std::numeric_limits<f32>::infinity(), 10 }, shape, 1);
+        EXPECT_EQ(batch.Count(), 0u);
+    }
+
     TEST(UIShapesTest, SegmentsPreserveFractionAndTotalWidth)
     {
         UIProgressBarComponent bar;
