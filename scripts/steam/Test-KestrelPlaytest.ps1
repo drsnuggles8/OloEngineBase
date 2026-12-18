@@ -353,7 +353,7 @@ if ($Backend -ne 'Headless') {
         if ($SoftwareOpenGLDirectory -and $report.gpu -notmatch '^llvmpipe\b') {
             throw "The $mode report did not identify Mesa's llvmpipe software renderer."
         }
-        Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $evidence "$mode.json")
+        Copy-Item -LiteralPath $written[0].FullName -Destination (Join-Path $evidence "$mode.json")
     }
 }
 

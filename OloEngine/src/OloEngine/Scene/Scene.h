@@ -528,9 +528,15 @@ namespace OloEngine
             return m_IsPaused;
         }
 
-        void SetPaused(bool paused)
+        // Scripts track a button's click as its state from one step to the next, and no step
+        // runs while paused: a press before the pause and a release during it would read as a
+        // click on the first step after it. So a resume sets every interactable button Normal,
+        // and the UI input holds them there until a step has run (issue #1759).
+        void SetPaused(bool paused);
+        // True from a resume until the next simulation step has run (see SetPaused).
+        [[nodiscard]] bool HoldsUIButtonsUntilStep() const
         {
-            m_IsPaused = paused;
+            return m_HoldUIButtonsUntilStep;
         }
 
         [[nodiscard("Store this!")]] bool GetPendingReload() const
@@ -1873,6 +1879,7 @@ namespace OloEngine
         f32 m_AnimationClock = 0.0f;
         f32 m_AnimationClockWall = -1.0f;                       // last wall-clock sample, -1 = unseeded
         bool m_PreviousMouseButtonDown = false;                 // Track mouse state for UI input
+        bool m_HoldUIButtonsUntilStep = false;                  // see SetPaused
         bool m_UILayoutResolvedThisFrame = false;               // Guard against double ResolveLayout per frame
         glm::vec2 m_RuntimeCameraLastMouse{ 0.0f, 0.0f };       // FPS fly-camera mouse tracking
         SkeletonVisualizationSettings m_SkeletonVisualization;  // Editor skeleton visualization

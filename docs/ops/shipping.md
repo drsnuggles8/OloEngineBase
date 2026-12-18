@@ -162,9 +162,11 @@ desktop's mode when none is saved. It applies the quality preset, master volume 
 edits the settings and saves them; a change applies at the top of the next frame.
 
 - No file is the first launch: the defaults, and the project's own quality tier.
-- A file that cannot be read is logged as an error, copied to `Settings.yaml.unreadable` and
-  replaced by the defaults. One bad value is reported and replaced by its default; the rest of
-  the file is kept.
+- A file that cannot be read (or not even looked up) is logged as an error, copied to
+  `Settings.yaml.unreadable` (`.unreadable.2` and on when an earlier copy is there, never over
+  it) and replaced by the defaults. While no copy can be made, saving is refused, so the only
+  copy is never replaced. One bad value is reported and replaced by its default; the rest of the
+  file is kept.
 - `--windowed`, `--borderless` and `--fullscreen` (exclusive) choose the window mode for one
   session. The file changes only if the player then applies settings in the game's menu, which
   saves the mode in use.
@@ -344,13 +346,16 @@ windowed or exclusive fullscreen, the window size or video mode, and vertical sy
 #2075 fills). **Apply** takes effect at once and saves the choice per user in
 `%LOCALAPPDATA%\KESTREL\Settings.yaml` ([UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)).
 A settings file that cannot be read is logged, kept as `Settings.yaml.unreadable`, and replaced by
-the defaults, and the Settings screen says so. `--windowed`, `--borderless` and `--fullscreen`
+the defaults, and the Settings screen says so; it also says when the window refused a display
+mode (the choice stays saved for the next launch) and keeps **Apply** available after a failed
+save. `--windowed`, `--borderless` and `--fullscreen`
 choose the window mode for one session.
 
 **Esc** in the game closes the open panel or cancels the tool first. With nothing open it pauses the
 game, simulation and clock included, on a menu with **Resume**, **Settings**, **Return to main
 menu** and **Quit to desktop**. Returning to the main menu releases the game's scene, so the next
-mode starts from its file without a restart. **Credits** displays every entry of
+mode starts from its file without a restart; if the main menu cannot be opened, the game stays
+paused behind the menu with the error on it. **Credits** displays every entry of
 `Assets/Credits/Credits.yaml` word for word: the Copernicus GLO-30 terrain notice and
 disclaimer, and the GeoSphere Austria climate notices, each with its source and licence URL.
 The main menu's footer shows the build ID, the commit and the content fingerprint of the

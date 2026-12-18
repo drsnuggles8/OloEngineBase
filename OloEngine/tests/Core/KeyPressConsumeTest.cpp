@@ -7,6 +7,8 @@
 // per rendered frame.
 
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/ScopedGameplayInputCapture.h"
+#include "OloEngine/Core/SyntheticInput.h"
 
 #include <gtest/gtest.h>
 
@@ -29,6 +31,8 @@ namespace OloEngine::Tests
 
             static void Clean()
             {
+                SyntheticInput::Reset();
+                Input::Update();
                 Input::EndScriptTick();
                 Input::DiscardPendingKeyPresses();
             }
@@ -96,5 +100,55 @@ namespace OloEngine::Tests
         TapThenTick(Key::Escape, /*consumedByAScript=*/false);
         Input::DiscardPendingKeyPresses();
         EXPECT_FALSE(Input::TakeUnconsumedTickPress(Key::Escape));
+    }
+
+    TEST_F(KeyPressConsumeTest, DiscardAlsoForgetsAPressNoTickHasSeenYet)
+    {
+        // A front end resuming its scene: the Esc that closed its menu is latched for the next
+        // tick, which must neither see it nor hand it back to the front end.
+        Input::OnKeyAction(Key::Escape, true);
+        Input::OnKeyAction(Key::Escape, false);
+        Input::DiscardPendingKeyPresses();
+        EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Escape));
+        Input::EndScriptTick();
+        EXPECT_FALSE(Input::TakeUnconsumedTickPress(Key::Escape));
+    }
+
+    TEST_F(KeyPressConsumeTest, AnOverlayTakingTheKeysDiscardsThePendingPresses)
+    {
+        Input::OnKeyAction(Key::Escape, true);
+        Input::OnKeyAction(Key::Escape, false);
+        {
+            const ScopedGameplayInputCapture overlay;
+        }
+        Input::EndScriptTick();
+        EXPECT_FALSE(Input::TakeUnconsumedTickPress(Key::Escape)) << "the capture published the press it took over";
+    }
+
+    TEST_F(KeyPressConsumeTest, APolledPressUnderAnOverlayNeverReachesTheFrontEnd)
+    {
+        // The frame snapshot latches raw edges also while an overlay holds the keys; scripts
+        // cannot see those presses, so a tick that ends under the capture publishes none.
+        {
+            const ScopedGameplayInputCapture overlay;
+            SyntheticInput::SetKey(Key::Escape, true);
+            Input::Update();
+            Input::EndScriptTick();
+            // Asked while the overlay still holds the keys: its own drain on leaving must not be
+            // what hides the press.
+            EXPECT_FALSE(Input::TakeUnconsumedTickPress(Key::Escape));
+            SyntheticInput::SetKey(Key::Escape, false);
+            Input::Update();
+            Input::EndScriptTick();
+        }
+        EXPECT_FALSE(Input::TakeUnconsumedTickPress(Key::Escape));
+
+        // Control: the same polled press with no overlay is the front end's.
+        SyntheticInput::SetKey(Key::Escape, true);
+        Input::Update();
+        Input::EndScriptTick();
+        SyntheticInput::SetKey(Key::Escape, false);
+        Input::Update();
+        EXPECT_TRUE(Input::TakeUnconsumedTickPress(Key::Escape));
     }
 } // namespace OloEngine::Tests

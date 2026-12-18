@@ -347,8 +347,8 @@ namespace OloEngine
         if (!GLFWDisplay::Apply(m_Window, m_Mode, m_Display, request))
             return false;
         m_Mode = request.Mode;
-        // The resize callback has updated Width/Height if the size changed; a mode change at the
-        // same size (borderless to exclusive at the desktop mode) leaves them as they are.
+        // X11 reports the new size with ConfigureNotify, which the next glfwPollEvents turns into
+        // the resize callback: Width/Height keep the old size until then (Window.h).
         return true;
     }
 

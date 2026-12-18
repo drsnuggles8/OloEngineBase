@@ -120,6 +120,9 @@ namespace Kestrel
     {
         UserSettings::Set(m_Edit);
         const bool saved = UserSettings::Save();
+        // Set() made these the live settings, so the edit no longer differs from them; a failed
+        // save keeps Apply available to try the write again.
+        m_Unsaved = !saved;
         if (saved)
         {
             m_Status = "Applied and saved.";
@@ -154,6 +157,8 @@ namespace Kestrel
         {
             Menu::Heading("Settings");
             DrawLoadReport();
+            if (UserSettings::DisplaySwitchFailed())
+                Menu::Warning("The window could not switch to the chosen display mode and keeps its current one (see OloEngine.log).");
 
             constexpr std::array<std::pair<Tab, const char*>, 5> tabs{ { { Tab::Graphics, "Graphics" },
                                                                          { Tab::Display, "Display" },
@@ -202,7 +207,7 @@ namespace Kestrel
             ImGui::Separator();
             const bool changed = !Equivalent(m_Edit, UserSettings::Get());
             const ImVec2 button{ 150.0f * scale, 0.0f };
-            ImGui::BeginDisabled(!changed);
+            ImGui::BeginDisabled(!changed && !m_Unsaved);
             if (ImGui::Button("Apply", button))
                 (void)Apply();
             ImGui::EndDisabled();
@@ -316,17 +321,20 @@ namespace Kestrel
                 if (ImGui::BeginCombo("Resolution", label.c_str()))
                     ImGui::EndCombo();
                 ImGui::EndDisabled();
-                Menu::Note("Borderless fullscreen covers the screen at the desktop's resolution. Other windows and Alt+Tab keep working. "
-                           "To render at a lower resolution, use the graphics preset.");
+                Menu::Note("Borderless fullscreen covers the screen at the desktop's resolution. Other windows and Alt+Tab keep working.");
                 break;
             }
             case WindowMode::Windowed:
             {
-                const std::string current = display.Width == 0 ? std::string("1280 x 720 (default)")
-                                                               : SizeLabel({ display.Width, display.Height, 0 }, false);
+                // A size of 0 keeps the window's own size (1280 x 720 at a first start), so a
+                // window the player resized is not snapped back by an unrelated Apply.
+                constexpr const char* kKeepSize = "Keep the window's size";
+                const auto sizeLabel = [](const VideoMode& size)
+                { return SizeLabel(size, false) + (size.Width == 1280 && size.Height == 720 ? " (default)" : ""); };
+                const std::string current = display.Width == 0 ? std::string(kKeepSize) : sizeLabel({ display.Width, display.Height, 0 });
                 if (ImGui::BeginCombo("Window size", current.c_str()))
                 {
-                    if (ImGui::Selectable("1280 x 720 (default)", display.Width == 0))
+                    if (ImGui::Selectable(kKeepSize, display.Width == 0))
                     {
                         display.Width = 0;
                         display.Height = 0;
@@ -334,9 +342,9 @@ namespace Kestrel
                     for (const auto& size : kWindowSizes)
                     {
                         // A window as large as the desktop would hide its own title bar.
-                        if (size.Width >= m_Desktop.Width || size.Height >= m_Desktop.Height || size.Width == 1280)
+                        if (size.Width >= m_Desktop.Width || size.Height >= m_Desktop.Height)
                             continue;
-                        const std::string label = SizeLabel(size, false);
+                        const std::string label = sizeLabel(size);
                         if (ImGui::Selectable(label.c_str(), display.Width == size.Width && display.Height == size.Height))
                         {
                             display.Width = size.Width;

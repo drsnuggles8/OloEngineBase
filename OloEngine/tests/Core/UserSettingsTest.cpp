@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -115,6 +116,52 @@ namespace OloEngine::Tests
         // The only copy of the player's file survives the next save.
         ASSERT_FALSE(loaded.PreservedCopy.empty());
         EXPECT_EQ(ReadAll(loaded.PreservedCopy), corrupt);
+    }
+
+    TEST(UserSettingsTest, ALaterUnreadableFileNeverOverwritesAnEarlierCopy)
+    {
+        const auto path = TempFile("Settings.yaml");
+        const std::string first = "UserSettings: [first\n";
+        const std::string second = "UserSettings: [second\n";
+        Write(path, first);
+        const auto a = UserSettings::LoadFromFile(path);
+        Write(path, second);
+        const auto b = UserSettings::LoadFromFile(path);
+        ASSERT_FALSE(a.PreservedCopy.empty());
+        ASSERT_FALSE(b.PreservedCopy.empty());
+        EXPECT_NE(a.PreservedCopy, b.PreservedCopy);
+        EXPECT_EQ(ReadAll(a.PreservedCopy), first);
+        EXPECT_EQ(ReadAll(b.PreservedCopy), second);
+    }
+
+    TEST_F(UserSettingsLiveTest, AnUnreadableFileThatCouldNotBeKeptAsideIsNeverSavedOver)
+    {
+        const auto path = TempFile("Settings.yaml");
+        const std::string corrupt = "UserSettings: [SchemaVersion: 1\n";
+        Write(path, corrupt);
+        // Every name a copy could take is a directory, so copying aside fails.
+        std::filesystem::path lastBlocker;
+        for (u32 n = 1; n <= UserSettings::MaxPreservedCopies; ++n)
+        {
+            lastBlocker = path;
+            lastBlocker += n == 1 ? std::string(".unreadable") : std::format(".unreadable.{}", n);
+            ASSERT_TRUE(std::filesystem::create_directory(lastBlocker));
+        }
+        auto loaded = UserSettings::LoadFromFile(path);
+        ASSERT_EQ(loaded.Source, UserSettingsSource::DefaultsAfterError);
+        ASSERT_TRUE(loaded.PreservedCopy.empty());
+
+        UserSettings::Install(path, std::move(loaded));
+        UserSettings::Set(NonDefault());
+        EXPECT_FALSE(UserSettings::Save());
+        EXPECT_EQ(ReadAll(path), corrupt) << "the only copy of the player's file was replaced";
+
+        // Once a copy can be made, Save makes it first and then writes.
+        std::filesystem::remove(lastBlocker);
+        ASSERT_TRUE(UserSettings::Save());
+        EXPECT_EQ(UserSettings::GetLoadResult().PreservedCopy, lastBlocker);
+        EXPECT_EQ(ReadAll(lastBlocker), corrupt);
+        EXPECT_TRUE(Equivalent(UserSettings::LoadFromFile(path).Settings, NonDefault()));
     }
 
     TEST(UserSettingsTest, AFileWithoutTheSectionOrItsVersionIsUnreadable)

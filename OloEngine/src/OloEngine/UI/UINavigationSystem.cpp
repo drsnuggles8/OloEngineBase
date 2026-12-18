@@ -202,6 +202,9 @@ namespace OloEngine
     // the mouse hasn't already put it into Pressed/Disabled.
     void UINavigationSystem::ReflectFocusOnButtons(Scene& scene, UINavigation& nav)
     {
+        // Buttons are held Normal from a resume until a step has run (Scene::SetPaused).
+        if (scene.HoldsUIButtonsUntilStep())
+            return;
         const auto focused = static_cast<u64>(nav.GetFocus());
         for (const auto view = scene.GetAllEntitiesWith<UIButtonComponent>(); const auto e : view)
         {

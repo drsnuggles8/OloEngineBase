@@ -23,6 +23,7 @@
 #include "OloEngine/Scripting/VisualScript/VisualScriptGraph.h"
 #include "OloEngine/Scripting/VisualScript/VisualScriptNodeRegistry.h"
 #include "OloEngine/Scripting/VisualScript/VisualScriptSystem.h"
+#include "OloEngine/UI/UIInputSystem.h"
 
 #include <sol/sol.hpp>
 
@@ -147,6 +148,36 @@ namespace OloEngine::Functional
         RunFrames(1); // paused: no simulation step runs
         EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Space)) << "a key typed while paused must not replay on resume";
         GetScene().SetPaused(false);
+    }
+
+    TEST_F(ScriptInputTickTest, AButtonReleasedDuringAPauseIsNoClickAfterTheResume)
+    {
+        // Scripts read a click as Pressed on one step and Hovered on the next (KESTREL's
+        // ButtonClick). No step runs while paused, so the UI input must not show the release
+        // made during the pause as Hovered before a step has seen another state.
+        Entity entity = GetScene().CreateEntity("Button");
+        auto& button = entity.AddComponent<UIButtonComponent>();
+        auto& rect = entity.AddComponent<UIResolvedRectComponent>();
+        rect.m_Position = { 10.0f, 10.0f };
+        rect.m_Size = { 100.0f, 40.0f };
+        const glm::vec2 over{ 50.0f, 30.0f };
+
+        UIInputSystem::ProcessInput(GetScene(), over, /*mouseDown=*/true, /*mousePressed=*/true);
+        ASSERT_EQ(button.m_State, UIButtonState::Pressed);
+        GetScene().SetPaused(true);
+        UIInputSystem::ProcessInput(GetScene(), over, false, false);
+        EXPECT_EQ(button.m_State, UIButtonState::Hovered) << "the UI stays live while the scene is paused";
+        GetScene().SetPaused(false);
+        // The first resumed frame may step before its UI input runs: the state is Normal at once.
+        EXPECT_EQ(button.m_State, UIButtonState::Normal) << "a script's first step after the resume would read Pressed -> Hovered as a click";
+        ASSERT_TRUE(GetScene().HoldsUIButtonsUntilStep());
+        UIInputSystem::ProcessInput(GetScene(), over, false, false);
+        EXPECT_EQ(button.m_State, UIButtonState::Normal) << "the UI input re-hovered the button before a step saw Normal";
+
+        RunFrames(1); // one step: the scripts have seen the Normal state
+        EXPECT_FALSE(GetScene().HoldsUIButtonsUntilStep());
+        UIInputSystem::ProcessInput(GetScene(), over, false, false);
+        EXPECT_EQ(entity.GetComponent<UIButtonComponent>().m_State, UIButtonState::Hovered);
     }
 
     // Both readers run inside the same scene step. Reading an edge in one

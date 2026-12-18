@@ -67,10 +67,12 @@ namespace OloEngine
         [[nodiscard]] virtual const std::string& GetTitle() const = 0;
 
         // --- Display mode (issue #1759) ---
-        // Switch how the window occupies its monitor. Synchronous: GLFW delivers the resize
-        // callbacks before it returns, so call it between frames (never while a backend is
-        // recording the frame). Returns false, with the reason logged, when the mode could not
-        // be applied; the window then keeps its previous mode.
+        // Switch how the window occupies its monitor. Call it between frames (never while a
+        // backend is recording the frame). On Windows GLFW delivers the resize callbacks before
+        // it returns, so GetWidth/GetHeight hold the new size at once; on X11 the server reports
+        // the new size with the next event poll, so they hold it from the next frame. Returns
+        // false, with the reason logged, when the mode could not be applied; the window then
+        // keeps its previous mode.
         virtual bool SetDisplayMode(const DisplayModeRequest& request) = 0;
         [[nodiscard]] virtual WindowMode GetWindowMode() const = 0;
         // The video modes of the monitor the window is on, largest first, duplicates removed.

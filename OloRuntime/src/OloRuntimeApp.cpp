@@ -87,7 +87,7 @@ namespace OloEngine
         // recording, which a window resize must not happen inside).
         void ApplyChangedUserSettings(const UserSettingsData& settings)
         {
-            ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display);
+            UserSettings::ReportDisplayApplied(ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display));
             ApplyUserAudioSettings(settings.Audio);
             if (auto project = Project::GetActive())
             {
@@ -426,7 +426,7 @@ namespace OloEngine
                 return;
 
             const auto& settings = UserSettings::Get();
-            ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display);
+            UserSettings::ReportDisplayApplied(ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display));
             ApplyUserAudioSettings(settings.Audio);
             OLO_CORE_INFO("[Settings] {} {}x{}, vsync {}, graphics {}, master volume {:.2f}", ToString(settings.Display.Mode),
                           Application::Get().GetWindow().GetWidth(), Application::Get().GetWindow().GetHeight(),
@@ -546,10 +546,9 @@ namespace OloEngine
             // no scene is active (e.g. during a load transition).
             AssetManager::SyncWithAssetThread();
 
-            // Settings a menu changed this frame apply at the top of the next one.
-            if (auto changed = UserSettings::ConsumePendingApply())
-                Tasks::EnqueueGameThreadTask([settings = std::move(*changed)]()
-                                             { ApplyChangedUserSettings(settings); }, "ApplyUserSettings");
+            // Changes are taken at the end of OnImGuiRender; this catches one made after it on a
+            // frame whose ImGui pass did not run.
+            QueueChangedUserSettings();
 
             // A Renderer3D::Init that ran at a 0x0 framebuffer leaves the frame
             // graph unbuilt until a non-zero resize. With no running scene yet
@@ -682,10 +681,23 @@ namespace OloEngine
             }
         }
 
+        // Settings changed this frame apply at the top of the next one, as a game-thread task:
+        // Application::Run drains those before the next frame records, and a window resize
+        // must not happen inside a Vulkan frame's recording.
+        static void QueueChangedUserSettings()
+        {
+            if (auto changed = UserSettings::ConsumePendingApply())
+                Tasks::EnqueueGameThreadTask([settings = std::move(*changed)]()
+                                             { ApplyChangedUserSettings(settings); }, "ApplyUserSettings");
+        }
+
         void OnImGuiRender() override
         {
             if (const auto* shell = GetAppShell(); shell && shell->Draw && m_ActiveScene && !m_PendingScene)
                 shell->Draw();
+            // The menu's Apply ran in the Draw above; queued here, not in the next OnUpdate,
+            // which runs after that frame's tasks were drained and would cost a frame.
+            QueueChangedUserSettings();
             // The loading screen of a scene held by the pipeline gate (#1886)
             // with no previous scene to keep on screen: a plain full-window
             // panel, so the player sees the game is loading rather than a

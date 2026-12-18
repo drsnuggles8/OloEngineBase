@@ -59,7 +59,10 @@ panel or cancels a tool on such a press calls `Input.ConsumeKeyPress(KeyCode.Esc
 the front end asks `Input::TakeUnconsumedTickPress(key)`: true once when a step saw the press
 and no script consumed it. A press is answered only after a step has seen it, so a frame
 without a step never decides before the scripts could. A front end that paused the scene calls
-`Input::DiscardPendingKeyPresses()` when it resumes.
+`Input::DiscardPendingKeyPresses()` when it resumes: it drops the presses latched for the next step
+and those nobody took, without publishing them. Presses made while an overlay holds the keys
+(`ScopedGameplayInputCapture`) are never published either, and taking or returning the keys
+discards what is pending.
 
 ## Persistence (`Config/InputActions.yaml`)
 

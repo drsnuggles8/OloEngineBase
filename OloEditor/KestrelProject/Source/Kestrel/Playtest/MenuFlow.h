@@ -53,6 +53,10 @@ namespace Kestrel
         [[nodiscard]] Step Frame(OloEngine::Scene& running, bool onShell, bool onGame, SettingsScreen& settings);
         // Draws the pause menu (or the settings opened from it). True when it drew.
         bool Draw(bool onGame, SettingsScreen& settings);
+        // The shell refused to open the main menu this flow asked for. A player's return keeps
+        // the paused game, with the error on the pause menu, and answers true; a scripted check's
+        // answers false, so the shell's failure policy ends it.
+        [[nodiscard]] bool ReturnRefused();
         // Esc and the other keys while paused. True when the key was the menu's.
         bool KeyPressed(OloEngine::KeyCode key, OloEngine::Scene& running, bool onGame, SettingsScreen& settings);
 
@@ -85,6 +89,9 @@ namespace Kestrel
         bool m_Paused = false;
         u64 m_PausedAt = 0;
         u32 m_PausedFrames = 0;
+        // A return to the main menu is waiting for the shell; the error if it was refused.
+        bool m_Returning = false;
+        std::string m_ReturnError;
 
         // --playtest-menu-roundtrip: New sandbox, First Descent, New sandbox, First Descent, each
         // entered from the main menu and left through the pause menu.

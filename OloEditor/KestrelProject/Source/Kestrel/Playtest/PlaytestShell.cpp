@@ -718,6 +718,10 @@ namespace Kestrel
                     }
                     return;
                 }
+                // A player's return from the pause menu keeps the paused game; only the
+                // benchmark's and the scripted checks' returns end the client.
+                if (IsScene(scene, PlaytestShell::ShellScene) && s_Session->Menu.ReturnRefused())
+                    return;
                 if (IsScene(scene, PlaytestShell::ShellScene))
                 {
                     s_Session->LauncherFailed = true;

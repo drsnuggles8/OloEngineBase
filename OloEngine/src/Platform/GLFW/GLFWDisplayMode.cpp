@@ -218,15 +218,18 @@ namespace OloEngine::GLFWDisplay
                 const bool atDesktop = request.Width == 0 || request.Height == 0;
                 VideoMode target = atDesktop ? VideoMode{ desktop.Width, desktop.Height, request.RefreshRate > 0 ? request.RefreshRate : desktop.RefreshRate }
                                              : VideoMode{ request.Width, request.Height, request.RefreshRate };
+                const VideoMode wanted = target;
                 const bool offered = VideoModes(monitor).ContainsByPredicate(
                     [&](const VideoMode& mode)
-                    { return mode.Width == target.Width && mode.Height == target.Height &&
-                             (target.RefreshRate == 0 || mode.RefreshRate == target.RefreshRate); });
+                    { return mode.Width == wanted.Width && mode.Height == wanted.Height &&
+                             (wanted.RefreshRate == 0 || mode.RefreshRate == wanted.RefreshRate); });
                 if (!offered)
                 {
-                    OLO_CORE_WARN("[Window] {}x{}@{} is not a video mode of {}; using its desktop mode {}x{}@{}", target.Width, target.Height,
-                                  target.RefreshRate, MonitorName(monitor), desktop.Width, desktop.Height, desktop.RefreshRate);
-                    target = desktop;
+                    // Refused, not replaced by another mode: the caller reports a switch that did
+                    // not happen, and the window keeps the mode it has.
+                    OLO_CORE_ERROR("[Window] {}x{}@{} is not a video mode of {}; the window keeps its mode", wanted.Width, wanted.Height,
+                                   wanted.RefreshRate, MonitorName(monitor));
+                    return false;
                 }
                 if (!glfwGetWindowMonitor(window))
                     state.Desktop = desktop;

@@ -55,13 +55,12 @@ namespace OloEngine
             const auto k = static_cast<sizet>(key);
             return k < s_UnconsumedTickPress.size() && std::exchange(s_UnconsumedTickPress[k], false);
         }
-        // Forget presses nobody took: a front end that paused the scene calls it on resume, so
-        // the keys used in its menu do not reach the first tick after it.
-        static void DiscardPendingKeyPresses()
-        {
-            s_UnconsumedTickPress.fill(false);
-            s_ConsumedThisTick.fill(false);
-        }
+        // Forget every press no tick has finished with, without publishing it: the edges latched
+        // for the next script tick, its typed text, and the presses nobody took. A front end that
+        // paused the scene calls it on resume, so the keys used in its menu reach neither the
+        // first tick after it nor TakeUnconsumedTickPress; ScopedGameplayInputCapture calls it
+        // when an overlay takes and returns the keys.
+        static void DiscardPendingKeyPresses();
         // A key went down or up, from the window's key callback. Latches the script
         // edges at once, so a tap that starts and ends between two frame polls (which
         // the per-frame snapshot cannot see) still reaches the next simulation step.
@@ -115,12 +114,27 @@ namespace OloEngine
         static void Update();
 
       private:
-        // EndScriptTick's half of the above, with the presses the finished tick saw.
-        static void RecordTickPresses(std::span<const bool> pressed)
+        // EndScriptTick's half of the above, with the presses the finished tick saw. A tick that
+        // ends while an overlay captures the keys publishes nothing: the scripts could not see
+        // those presses, so they could not consume them either.
+        static void RecordTickPresses(std::span<const bool> pressed, const bool captured)
         {
+            if (captured)
+            {
+                s_ConsumedThisTick.fill(false);
+                return;
+            }
             for (sizet k = 0; k < pressed.size() && k < s_UnconsumedTickPress.size(); ++k)
                 s_UnconsumedTickPress[k] = s_UnconsumedTickPress[k] || (pressed[k] && !s_ConsumedThisTick[k]);
             s_ConsumedThisTick.fill(false);
+        }
+
+        // DiscardPendingKeyPresses' platform-independent half.
+        static void ForgetTickPresses()
+        {
+            s_UnconsumedTickPress.fill(false);
+            s_ConsumedThisTick.fill(false);
+            s_ScriptTextLength = 0;
         }
 
         static void AppendScriptText(u32 codepoint)

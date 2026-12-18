@@ -25,9 +25,11 @@
 //
 // A missing file is the first launch and gives the defaults. A file that cannot be read gives
 // the defaults LOUDLY: the reason is logged as an error, kept in the load result for the front
-// end to show, and the unreadable file is copied aside (Settings.yaml.unreadable) so the next
-// Save cannot destroy the only copy. A readable file with one bad value keeps every good value
-// and reports the bad one.
+// end to show, and the unreadable file is copied aside (Settings.yaml.unreadable, or
+// .unreadable.2 and on when an earlier copy is there) so the next Save cannot destroy the only
+// copy. While no copy could be made, Save tries again and refuses to write. A file that cannot
+// even be looked up is unreadable, not missing. A readable file with one bad value keeps every
+// good value and reports the bad one.
 namespace OloEngine
 {
     struct UserDisplaySettings
@@ -35,7 +37,8 @@ namespace OloEngine
         // Borderless fullscreen is the default: the owner's CP1 decision on #1759.
         WindowMode Mode = WindowMode::BorderlessFullscreen;
         // The windowed size, and the video mode exclusive fullscreen asks for. 0 means the
-        // default: 1280x720 windowed, the monitor's desktop mode for exclusive fullscreen.
+        // default: windowed, the window keeps its size (1280x720 at startup), so an Apply never
+        // undoes a resize by hand; exclusive fullscreen, the monitor's desktop mode.
         // Borderless fullscreen always covers the monitor at its desktop mode.
         u32 Width = 0;
         u32 Height = 0;
@@ -124,6 +127,8 @@ namespace OloEngine
     {
       public:
         static constexpr u32 SchemaVersion = 1;
+        // How many copies of unreadable files are kept side by side (<path>.unreadable, .2, ...).
+        static constexpr u32 MaxPreservedCopies = 10;
 
         // %LOCALAPPDATA%\<game>\Settings.yaml, or $XDG_CONFIG_HOME/<game>/Settings.yaml, or
         // ~/.config/<game>/Settings.yaml. Empty when the platform names no per-user directory or
@@ -134,8 +139,9 @@ namespace OloEngine
         [[nodiscard]] static std::string Serialize(const UserSettingsData& settings);
         // Source is File or DefaultsAfterError; never throws.
         [[nodiscard]] static UserSettingsLoadResult Parse(std::string_view yaml);
-        // Parse the file. Missing gives Defaults; unreadable gives DefaultsAfterError, logs the
-        // reason as an error and copies the file to <path>.unreadable.
+        // Parse the file. Missing gives Defaults; unreadable (or not even looked up) gives
+        // DefaultsAfterError, logs the reason as an error and copies the file aside without
+        // overwriting an earlier copy.
         [[nodiscard]] static UserSettingsLoadResult LoadFromFile(const std::filesystem::path& path);
         // Atomic: a failed write leaves the previous file intact. Logs and returns false on failure.
         [[nodiscard]] static bool SaveToFile(const std::filesystem::path& path, const UserSettingsData& settings);
@@ -149,10 +155,16 @@ namespace OloEngine
         [[nodiscard]] static const std::filesystem::path& GetPath();
         // Make `settings` the live settings; the runtime applies them at the top of the next frame.
         static void Set(const UserSettingsData& settings);
-        // Write the live settings to GetPath(). False (logged) without a path or on a failed write.
+        // Write the live settings to GetPath(). False (logged) without a path, on a failed write,
+        // or while the file there is an unreadable one that still cannot be copied aside.
         [[nodiscard]] static bool Save();
         // The runtime's half of Set(): the settings to apply, once.
         [[nodiscard]] static std::optional<UserSettingsData> ConsumePendingApply();
+        // The runtime reports whether the window took the display settings it applied, so a
+        // front end can say so: a saved choice the window refused is not a completed switch.
+        // Set() clears the report until the runtime makes the next one.
+        static void ReportDisplayApplied(bool applied);
+        [[nodiscard]] static bool DisplaySwitchFailed();
     };
 
     // The window as ApplyUserDisplaySettings finds it.
@@ -174,7 +186,8 @@ namespace OloEngine
     // The engine-side effects of each section. The runtime calls them; tests call the pure parts.
     // Display: switches the window's mode (between frames only, see Window::SetDisplayMode) and
     // its vsync.
-    void ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display);
+    // False (logged by the window) when the window could not switch; it keeps its mode then.
+    [[nodiscard]] bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display);
     // Audio: the engine's master volume.
     void ApplyUserAudioSettings(const UserAudioSettings& audio);
 } // namespace OloEngine

@@ -30,6 +30,10 @@ namespace OloEngine
             UserSettingsLoadResult Loaded;
             UserSettingsData Current;
             std::optional<UserSettingsData> PendingApply;
+            // False while the file on disk is an unreadable one that was not copied aside: Save
+            // must not replace the only copy of it.
+            bool OriginalKept = true;
+            bool DisplaySwitchFailed = false;
         };
 
         LiveState& Live()
@@ -105,6 +109,27 @@ namespace OloEngine
             result.Source = UserSettingsSource::DefaultsAfterError;
             result.Problems.Add(FString(reason));
             return result;
+        }
+
+        // Copy an unreadable settings file aside, to the first of <path>.unreadable,
+        // <path>.unreadable.2, ... that does not exist yet, so a later recovery never overwrites an
+        // earlier one. Empty, with `error` set, when no copy was made.
+        [[nodiscard]] std::filesystem::path PreserveUnreadable(const std::filesystem::path& path, std::error_code& error)
+        {
+            error.clear();
+            for (u32 n = 1; n <= UserSettings::MaxPreservedCopies; ++n)
+            {
+                auto candidate = path;
+                candidate += n == 1 ? std::string(".unreadable") : std::format(".unreadable.{}", n);
+                std::error_code lookup;
+                if (std::filesystem::exists(candidate, lookup) || lookup)
+                    continue;
+                if (std::filesystem::copy_file(path, candidate, std::filesystem::copy_options::none, error))
+                    return candidate;
+                return {};
+            }
+            error = std::make_error_code(std::errc::file_exists);
+            return {};
         }
     } // namespace
 
@@ -301,7 +326,15 @@ namespace OloEngine
     UserSettingsLoadResult UserSettings::LoadFromFile(const std::filesystem::path& path)
     {
         std::error_code ec;
-        if (path.empty() || !std::filesystem::exists(path, ec))
+        const bool exists = !path.empty() && std::filesystem::exists(path, ec);
+        if (ec)
+        {
+            // Not "missing": the file may be there, so it is reported and never saved over.
+            auto result = Unreadable(std::format("The settings file {} could not be looked up ({})", path.string(), ec.message()));
+            OLO_CORE_ERROR("[Settings] {}. Using the defaults", result.Problems[0].ToView());
+            return result;
+        }
+        if (!exists)
         {
             OLO_CORE_INFO("[Settings] No settings file at {}; using the defaults", path.empty() ? std::string("(no per-user directory)") : path.string());
             return {};
@@ -322,14 +355,10 @@ namespace OloEngine
 
         if (result.Source == UserSettingsSource::DefaultsAfterError)
         {
-            auto preserved = path;
-            preserved += ".unreadable";
-            std::filesystem::copy_file(path, preserved, std::filesystem::copy_options::overwrite_existing, ec);
-            if (!ec)
-                result.PreservedCopy = preserved;
+            result.PreservedCopy = PreserveUnreadable(path, ec);
             OLO_CORE_ERROR("[Settings] {} could not be read: {}. Using the defaults{}", path.string(), result.Problems[0].ToView(),
-                           ec ? std::format(" (the file could not be copied aside: {})", ec.message())
-                              : std::format("; the file was copied to {}", preserved.string()));
+                           ec ? std::format(" (the file could not be copied aside: {}; it will not be saved over)", ec.message())
+                              : std::format("; the file was copied to {}", result.PreservedCopy.string()));
             return result;
         }
         for (const auto& problem : result.Problems)
@@ -365,6 +394,7 @@ namespace OloEngine
         live.Current = loaded.Settings;
         live.Loaded = std::move(loaded);
         live.PendingApply.reset();
+        live.OriginalKept = live.Loaded.Source != UserSettingsSource::DefaultsAfterError || !live.Loaded.PreservedCopy.empty();
     }
 
     void UserSettings::Uninstall()
@@ -402,15 +432,46 @@ namespace OloEngine
         }
         live.Current = settings;
         live.PendingApply = settings;
+        live.DisplaySwitchFailed = false;
+    }
+
+    void UserSettings::ReportDisplayApplied(const bool applied)
+    {
+        Live().DisplaySwitchFailed = !applied;
+    }
+
+    bool UserSettings::DisplaySwitchFailed()
+    {
+        return Live().DisplaySwitchFailed;
     }
 
     bool UserSettings::Save()
     {
-        const auto& live = Live();
+        auto& live = Live();
         if (!live.Installed)
         {
             OLO_CORE_ERROR("[Settings] Cannot save: no settings are installed");
             return false;
+        }
+        if (!live.OriginalKept && !live.Path.empty())
+        {
+            // The unreadable file was not copied aside at startup: try again, and refuse to
+            // replace the only copy of the player's settings while that fails.
+            std::error_code ec;
+            const bool exists = std::filesystem::exists(live.Path, ec);
+            if (!ec && exists)
+            {
+                live.Loaded.PreservedCopy = PreserveUnreadable(live.Path, ec);
+                if (!ec)
+                    OLO_CORE_INFO("[Settings] The unreadable {} was copied to {}", live.Path.string(), live.Loaded.PreservedCopy.string());
+            }
+            if (ec)
+            {
+                OLO_CORE_ERROR("[Settings] Not saving over {}: it could not be read at startup and cannot be copied aside ({})",
+                               live.Path.string(), ec.message());
+                return false;
+            }
+            live.OriginalKept = true;
         }
         return SaveToFile(live.Path, live.Current);
     }
@@ -448,14 +509,16 @@ namespace OloEngine
         return true;
     }
 
-    void ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display)
+    bool ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display)
     {
         const DisplayModeState state{ window.GetWindowMode(), window.GetWidth(), window.GetHeight(), window.GetCurrentVideoMode(),
                                       window.GetDesktopMode() };
+        bool applied = true;
         if (DisplaySettingsNeedModeSwitch(display, state))
-            (void)window.SetDisplayMode({ display.Mode, display.Width, display.Height, display.RefreshRate });
+            applied = window.SetDisplayMode({ display.Mode, display.Width, display.Height, display.RefreshRate });
         if (window.IsVSync() != display.VSync)
             window.SetVSync(display.VSync);
+        return applied;
     }
 
     void ApplyUserAudioSettings(const UserAudioSettings& audio)

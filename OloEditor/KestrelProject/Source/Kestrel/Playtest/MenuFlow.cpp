@@ -90,6 +90,8 @@ namespace Kestrel
         m_Paused = false;
         m_Requested = PauseAction::None;
         m_PausedFrames = 0;
+        m_Returning = false;
+        m_ReturnError.clear();
         Input::DiscardPendingKeyPresses();
         if (m_HoldPause || m_SaveLoad || m_SaveLoadCheck)
             m_Frames = 0;
@@ -168,6 +170,8 @@ namespace Kestrel
             case PauseAction::MainMenu:
                 settings.Close();
                 OLO_CORE_INFO("[Menu] Returning to the main menu");
+                m_Returning = true;
+                m_ReturnError.clear();
                 step.Request = GameAppShellRequest::Open(PlaytestShell::ShellScene);
                 break;
             case PauseAction::Quit:
@@ -187,10 +191,22 @@ namespace Kestrel
         OLO_CORE_INFO("[Menu] Paused at simulated second {}", m_PausedAt);
     }
 
+    bool MenuFlow::ReturnRefused()
+    {
+        if (!std::exchange(m_Returning, false) || IsScripted())
+            return false;
+        // The runtime refuses before it stops the running scene, so the game is still there,
+        // paused behind this menu: the player can resume it or quick-save.
+        m_ReturnError = "The main menu could not be opened (see OloEngine.log). Your game is still running.";
+        OLO_CORE_ERROR("[Menu] The main menu could not be opened; the paused game stays");
+        return true;
+    }
+
     void MenuFlow::Resume(Scene& running)
     {
         running.SetPaused(false);
         m_Paused = false;
+        m_ReturnError.clear();
         // The keys used in the menu were latched for the next simulation tick; drop them, so
         // the Esc that closed the menu does not also reach the HUD.
         Input::EndScriptTick();
@@ -224,6 +240,8 @@ namespace Kestrel
         {
             Menu::Heading("Paused");
             Menu::Note("The mountain waits while this menu is open.");
+            if (!m_ReturnError.empty())
+                Menu::Warning(m_ReturnError.c_str());
             ImGui::Spacing();
             const ImVec2 button{ -1.0f, 0.0f };
             if (ImGui::Button("Resume", button))

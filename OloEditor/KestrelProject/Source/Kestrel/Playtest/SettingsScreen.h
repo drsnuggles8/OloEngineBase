@@ -70,5 +70,7 @@ namespace Kestrel
         std::optional<Tab> m_SelectTab;
         bool m_Open = false;
         bool m_StatusIsError = false;
+        // The live settings were applied but not written; Apply stays available to retry.
+        bool m_Unsaved = false;
     };
 } // namespace Kestrel

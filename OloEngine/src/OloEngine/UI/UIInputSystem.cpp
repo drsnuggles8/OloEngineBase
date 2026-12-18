@@ -274,7 +274,10 @@ namespace OloEngine
                     continue;
                 }
 
-                const bool hovered = !consumed && HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity));
+                // Held Normal from a resume until a step has run (Scene::SetPaused), so a press
+                // before a pause and a release during it never read as a click.
+                const bool hovered = !consumed && !scene.HoldsUIButtonsUntilStep() &&
+                                     HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity));
 
                 if (hovered && mouseDown)
                 {
