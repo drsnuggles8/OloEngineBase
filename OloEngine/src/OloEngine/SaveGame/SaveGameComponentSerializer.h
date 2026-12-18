@@ -81,6 +81,7 @@ namespace OloEngine
     struct UICheckboxComponent;
     struct UIProgressBarComponent;
     struct UIInputFieldComponent;
+    struct UIDataComponent;
     struct UIScrollViewComponent;
     struct UIDropdownComponent;
     struct UIGridLayoutComponent;
@@ -239,6 +240,7 @@ namespace OloEngine
         static void Serialize(FArchive& ar, UICheckboxComponent& c);
         static void Serialize(FArchive& ar, UIProgressBarComponent& c);
         static void Serialize(FArchive& ar, UIInputFieldComponent& c);
+        static void Serialize(FArchive& ar, UIDataComponent& c);
         static void Serialize(FArchive& ar, UIScrollViewComponent& c);
         static void Serialize(FArchive& ar, UIDropdownComponent& c);
         static void Serialize(FArchive& ar, UIGridLayoutComponent& c);

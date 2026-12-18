@@ -120,7 +120,7 @@ Accessibility, localization readiness, configurable controls, scaling and color-
 
 **Disposition:** Accepted for now (owner decision, 2026-12-11); judged at the CP1 playtest.
 
-The build layout merges as built by #1754: a dock on the left edge (Build, Slope, Runs), the build menu beside it, the overlay legend bottom right, and the slope overlay banded by piste grade. The owner judges placement and colours at the CP1 playtest; until then the human-validation question on the layout stays owed. Provenance: [owner decisions of 2026-12-11 on #2009](https://github.com/drsnuggles8/OloEngineBase/pull/2009#issuecomment-7619020063), item 1.
+After the 2026-12-17 [owner CP1 playtest, #2068](https://github.com/drsnuggles8/OloEngineBase/issues/2068), group construction under Build and keep overlays separate. The original provisional layout from #1754 was a dock on the left edge (Build, Slope, Runs), the build menu beside it, the overlay legend bottom right, and the slope overlay banded by piste grade. The owner judges placement and colours at the CP1 playtest; until then the human-validation question on the layout stays owed. Provenance: [owner decisions of 2026-12-11 on #2009](https://github.com/drsnuggles8/OloEngineBase/pull/2009#issuecomment-7619020063), item 1.
 
 <a id="d-17"></a>
 

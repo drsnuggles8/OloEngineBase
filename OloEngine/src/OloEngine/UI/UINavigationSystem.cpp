@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UINavigationSystem.h"
+#include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Containers/Array.h"
 
 #include "OloEngine/Core/GamepadCodes.h"
@@ -28,10 +29,12 @@ namespace OloEngine
             glm::vec2 Center{ 0.0f, 0.0f };
         };
 
-        // Interactable == the widget currently accepts input. Mirrors the
-        // per-type m_Interactable gate UIInputSystem uses.
-        [[nodiscard]] bool IsNavigable(Entity entity)
+        // Match pointer input: fully clipped widgets cannot take or retain
+        // focus, even when their own m_Interactable flag is set.
+        [[nodiscard]] bool IsNavigable(Scene& scene, Entity entity)
         {
+            if (const auto* state = scene.GetUIData().Find(entity); state && state->Clipped && !state->Visible())
+                return false;
             if (entity.HasComponent<UIButtonComponent>())
                 return entity.GetComponent<UIButtonComponent>().m_Interactable;
             if (entity.HasComponent<UISliderComponent>())
@@ -44,7 +47,8 @@ namespace OloEngine
                 return entity.GetComponent<UIDropdownComponent>().m_Interactable;
             if (entity.HasComponent<UIInputFieldComponent>())
                 return entity.GetComponent<UIInputFieldComponent>().m_Interactable;
-            return false;
+            return entity.HasComponent<UIDataComponent>() &&
+                   (entity.HasComponent<UIScrollViewComponent>() || !entity.GetComponent<UIDataComponent>().m_Tooltip.empty());
         }
 
         // Gather every navigable widget with a resolved rect into `out`.
@@ -53,7 +57,7 @@ namespace OloEngine
             for (const auto view = scene.GetAllEntitiesWith<UIResolvedRectComponent>(); const auto e : view)
             {
                 Entity entity{ e, &scene };
-                if (!IsNavigable(entity))
+                if (!IsNavigable(scene, entity))
                     continue;
 
                 const auto& resolved = view.get<UIResolvedRectComponent>(e);
@@ -333,7 +337,7 @@ namespace OloEngine
         if (nav.HasFocus())
         {
             auto current = scene.TryGetEntityWithUUID(nav.GetFocus());
-            if (!current || !IsNavigable(*current))
+            if (!current || !IsNavigable(scene, *current))
                 nav.ClearFocus();
         }
 
@@ -349,6 +353,8 @@ namespace OloEngine
         {
             // Left/Right adjusts a focused slider instead of moving focus.
             const bool sliderConsumed = AdjustFocusedSlider(scene, nav, navInput);
+            const bool rowMoved = (navInput.NavUp || navInput.NavDown) &&
+                                  scene.GetUIData().MoveSelection(scene.GetEntityByUUID(nav.GetFocus()), navInput.NavUp ? -1 : 1);
 
             glm::vec2 fromCenter{ 0.0f, 0.0f };
             bool focusInItems = false;
@@ -367,7 +373,7 @@ namespace OloEngine
             // (spawned pre-layout) is absent from `items`; navigating from a
             // {0,0} origin would jump to whatever sits nearest the screen corner.
             UUID target{ 0 };
-            if (focusInItems)
+            if (focusInItems && !rowMoved)
             {
                 if (navInput.NavUp)
                     target = BestInDirection(items, fromCenter, { 0.0f, -1.0f });
@@ -387,7 +393,10 @@ namespace OloEngine
         }
 
         if (navInput.Cancel)
+        {
             nav.ClearFocus();
+            scene.GetUIData().Dismiss();
+        }
 
         // 2. Dispatch value/click delegates for changes from any source. Runs
         //    BEFORE focus reflection so the mouse-click detector reads the honest

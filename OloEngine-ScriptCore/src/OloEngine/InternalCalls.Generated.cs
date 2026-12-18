@@ -2195,6 +2195,57 @@ namespace OloEngine
 		internal static extern void UICheckboxComponent_SetInteractable(ulong entityID, bool value);
 		#endregion
 
+		#region UIDataComponent
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIDataComponent_GetSource(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetSource(ulong entityID, string value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIDataComponent_GetColumns(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetColumns(ulong entityID, string value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIDataComponent_GetKeyColumn(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetKeyColumn(ulong entityID, string value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIDataComponent_GetProperty(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetProperty(ulong entityID, string value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIDataComponent_GetFormatKey(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetFormatKey(ulong entityID, string value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIDataComponent_GetTooltip(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetTooltip(ulong entityID, string value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string UIDataComponent_GetStyle(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetStyle(ulong entityID, string value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong UIDataComponent_GetTheme(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetTheme(ulong entityID, ulong value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UIDataComponent_GetRowHeight(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetRowHeight(ulong entityID, int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UIDataComponent_GetSortColumn(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetSortColumn(ulong entityID, int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIDataComponent_GetDescending(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetDescending(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UIDataComponent_GetChartType(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIDataComponent_SetChartType(ulong entityID, int value);
+		#endregion
+
 		#region UIDropdownComponent
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern int UIDropdownComponent_GetSelectedIndex(ulong entityID);
@@ -2314,9 +2365,21 @@ namespace OloEngine
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIScrollViewComponent_SetContentSize(ulong entityID, ref Vector2 value);
 		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UIScrollViewComponent_GetScrollDirection(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIScrollViewComponent_SetScrollDirection(ulong entityID, int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern float UIScrollViewComponent_GetScrollSpeed(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UIScrollViewComponent_SetScrollSpeed(ulong entityID, float value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIScrollViewComponent_GetShowHorizontalScrollbar(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIScrollViewComponent_SetShowHorizontalScrollbar(ulong entityID, bool value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern bool UIScrollViewComponent_GetShowVerticalScrollbar(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UIScrollViewComponent_SetShowVerticalScrollbar(ulong entityID, bool value);
 		#endregion
 
 		#region UISliderComponent
@@ -2351,6 +2414,10 @@ namespace OloEngine
 		internal static extern void UITextComponent_GetColor(ulong entityID, out Vector4 value);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void UITextComponent_SetColor(ulong entityID, ref Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int UITextComponent_GetAlignment(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern void UITextComponent_SetAlignment(ulong entityID, int value);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern float UITextComponent_GetKerning(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]

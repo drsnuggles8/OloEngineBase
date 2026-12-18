@@ -37,6 +37,10 @@ every few minutes, and that starts the next session when its event happens.
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
 | **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
+A Gemini model (agy) runs at effort medium at most, review fallback included: a `-high` or
+`-xhigh` from `HANDOVER.md` or `--model`, and an `--effort` above medium, are lowered to medium at
+launch, with a printed note (owner, 2026-12-18).
+
 Which rules each stage runs:
 
 | phase below | stage |
@@ -423,8 +427,22 @@ separately, with `--on pc`.
 claim is ledger state every worktree, the orchestrator and the `olo-fleet` status line read:
 
     python .claude/scripts/fleet.py gpu claim <slug> --on pc --kind timing|correctness --minutes MAX [--estimate N] --wait
+                                                           # timing also needs --ready <binary>...
     python .claude/scripts/fleet.py gpu release <slug>     # the moment the run ends (exit 1: you had no claim)
     python .claude/scripts/fleet.py gpu status             # who holds it, the queue, your start
+    python .claude/scripts/fleet.py gpu ready <binary>...  # exit 0: each binary is current with its worktree
+
+- **A timing grant is for measuring, never for building.** Build and verify every binary the run
+  measures before you claim, and name them: `gpu claim --kind timing --ready <binary>...` refuses
+  (exit 1) without `--ready`, and refuses a binary that is missing, outside a git worktree, or older
+  than a compiled source (C/C++, CMake, vcpkg, C#) its worktree changed after it was built, by a
+  commit made after the build or an uncommitted edit. A source deleted or renamed away counts when
+  its folder changed after the build. Build then commit passes; shaders and assets
+  load at run time and do not count. Start measuring within 2 minutes of the grant (of its ack in a stage D
+  round) and compile or link nothing while it holds. If a binary turns out to need a build, release
+  at once, build and verify after the release, and queue the claim again with `--ready`. On
+  2026-12-17 #2059's worker spent 25+ minutes of a 120-minute timing grant linking the editor, at
+  night, while every other worktree's build waited on it.
 
 - **On the PC, timing and benchmark runs go only between 23:00 and 08:00 local time, start to
   finish** (server runs: above). A
@@ -433,10 +451,16 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   own use, and its numbers get thrown away. Only an owner-opened window
   (`gpu window --open-until HH:MM`, one night) starts it earlier; book a timing run as timing even
   then, because the build lock holds other worktrees' builds off only for a timing claim.
+- **Open no visible window on the owner's PC.** Tests, helper scripts and launches run hidden: a
+  child process gets `CREATE_NO_WINDOW` (Python: `creationflags=subprocess.CREATE_NO_WINDOW`), a
+  PowerShell `Start-Process` gets `-WindowStyle Hidden`. The owner works and games on this machine,
+  and a console or app window takes their focus. The one exception is a live or visual check the
+  owner asked for, which includes the 2b live-editor cells a task's matrix names. On 2026-12-17
+  #2059's launcher tests opened CMD windows running `ping 127.0.0.1` on the owner's desktop.
 - **Correctness runs may claim at any time.** Exit 0 means the box is yours. Exit 3 means you're
   queued: run `gpu status` later. You become the holder when the claim ahead of you releases. At
   night a timing claim goes ahead of queued correctness claims.
-- **In a stage session, queue the claim without `--wait`** (with `--not-before` for a timing run),
+- **In a stage session, queue the claim without `--wait`** (with `--not-before` and `--ready` for a timing run),
   write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
   a stage D session with the grant as its event; that session runs the cells and releases. Before
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
@@ -474,7 +498,10 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   after at most 45 min, capped by the time left on the claim. Holding, you keep gating every other
   build: release, or `gpu extend` and wait again.
   Without `--wait`, `gpu status` shows the same wait on the holder's line (`WAITING for N builds`).
-  Run it in the background if you have other work: its exit is the start signal.
+  Run it in the background if you have other work: its exit is the start signal. For a timing
+  claim, run `fleet.py gpu ready` on the same binaries once it returns and before measuring: the
+  claim checked them when it was queued, and a commit made while it waited can leave them stale.
+  Exit 1 means release at once, build and verify, then queue the claim again with `--ready`.
 - **Give the max and the estimate.** `--minutes` (alias `--max`) is the most the run may take:
   `gpu-overdue` and the 08:00 rule use it. `--estimate` is what you expect, and the queue's start
   times use it. `--pid <test process>` ends the claim by itself when that process exits.
@@ -559,8 +586,10 @@ If the `Stop` hook reformats anything, re-stage and commit again.
 
 ```bash
 git push -u origin feature/<slug>
-gh pr create --title "<type>(<scope>): <summary>" --body-file <file>
+gh pr create --draft --title "<type>(<scope>): <summary>" --body-file <file>
 ```
+
+The PR opens as a draft (`--draft`), stage C's included.
 
 The body states what changed and why, the verification (named evidence: test names, screenshot
 paths), and `Closes #N` only when the PR completes the issue. For one item of an umbrella tracker,
@@ -653,7 +682,7 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
 2. Then one read-only review of that diff by **another model family** than the one that wrote the
    fix, with the diff and the findings it answers as the prompt. An Opus fix (Claude Code, or agy's
    Opus pool, which agy fix stages use) goes to `codex exec -s read-only` or
-   `agy --mode plan --model gemini-4-neon-high`; a Codex or Gemini fix goes to Claude in plan mode.
+   `agy --mode plan --model gemini-4-neon-medium`; a Codex or Gemini fix goes to Claude in plan mode.
 
 Fix what is valid, re-run the tests the fixes touch, then push. A round that commits nothing (a
 rebuttal-only review round, a re-run, the closing gate) has no fix diff and skips this. Record the result in `STATE.md`

@@ -157,6 +157,7 @@ namespace OloEngine
     MACRO(UICheckboxComponent, "UICheckboxComponent")                         \
     MACRO(UIProgressBarComponent, "UIProgressBarComponent")                   \
     MACRO(UIInputFieldComponent, "UIInputFieldComponent")                     \
+    MACRO(UIDataComponent, "UIDataComponent")                                 \
     MACRO(UIScrollViewComponent, "UIScrollViewComponent")                     \
     MACRO(UIDropdownComponent, "UIDropdownComponent")                         \
     MACRO(UIGridLayoutComponent, "UIGridLayoutComponent")                     \

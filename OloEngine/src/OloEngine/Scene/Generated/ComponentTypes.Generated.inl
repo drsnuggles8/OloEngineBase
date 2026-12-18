@@ -143,6 +143,7 @@ void VisitComponentTypes(Visitor&& visitor)
     visitor.template operator()<UIButtonComponent, true>("UIButtonComponent");
     visitor.template operator()<UICanvasComponent, true>("UICanvasComponent");
     visitor.template operator()<UICheckboxComponent, true>("UICheckboxComponent");
+    visitor.template operator()<UIDataComponent, true>("UIDataComponent");
     visitor.template operator()<UIDropdownComponent, true>("UIDropdownComponent");
     visitor.template operator()<UIGridLayoutComponent, true>("UIGridLayoutComponent");
     visitor.template operator()<UIImageComponent, true>("UIImageComponent");

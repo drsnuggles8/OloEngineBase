@@ -20,9 +20,12 @@ Subcommands:
                                      orchestrator's saving call reads new job logs or the history
   gpu claim <slug> --on pc|server --kind timing|correctness --minutes MAX [--estimate N] [--pid P]
             [--not-before HH:MM] [--shareable] [--for WORKTREE_SLUG] [--wait [--poll S]]
+            [--ready BINARY...]
                                      --on pc: take the owner's PC (the GPU box), or join its
                                      queue. Exit 0 granted, 3 queued, 4 refused (a timing claim
-                                     outside 23:00-08:00). --on server: a run on the olo-ci
+                                     outside 23:00-08:00), 1 refused (a timing claim without
+                                     --ready binaries current with their worktree, see `gpu
+                                     ready`). --on server: a run on the olo-ci
                                      runners; records nothing, prints the server's rules, exit 0.
                                      --for: a side claim's worktree (inferred for <my-slug>-x).
                                      --wait: block until it holds the box and, for timing, no
@@ -34,6 +37,10 @@ Subcommands:
                                      claim: nothing was released. --hold-for keeps the box
                                      reserved, idle, for the next run of a chain (max 30)
   gpu extend <slug> --minutes N      the holder keeps the box N more minutes from now
+  gpu ready BINARY...                exit 0 when each binary is a file in a git worktree whose
+                                     compiled sources (C/C++, CMake, vcpkg, C#) no commit or
+                                     uncommitted edit changed after it was built; else exit 1
+                                     naming the files
   gpu ack <slug> [--grant G]         acknowledge a promotion, optionally for this grant alone
   gpu window --open-until HH:MM --reason TEXT | --close
                                      the owner's one-night override of the timing window
@@ -2336,8 +2343,84 @@ def holder_slugs(gpu: dict) -> list[tuple[str, str]]:
     return [(h["slug"], grant_of(h)) for h in holders(gpu)]
 
 
+# What a build compiles (#2082): only a change to one of these after the build makes a binary stale.
+# Shaders, assets, scripts and docs are read at run time or not at all, and a rebuild after one of
+# them changed has nothing to do, so it would never make the binary newer: counting them would
+# refuse a shader-tuning timing run forever.
+BUILD_INPUT = re.compile(r"\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|ipp|ixx|cs|csproj|props|targets|rc|def|cmake)$"
+                         r"|(^|/)(CMakeLists\.txt|CMakePresets\.json|vcpkg\.json)$|(^|/)cmake/", re.IGNORECASE)
+READY_RULE = ("a timing claim names the prebuilt binaries it will measure (`--ready <path>...`), built and "
+              "verified before the claim: the grant is for measuring, started within 2 minutes, never for "
+              "building (task-loop 2c)")
+
+
+# How many commits back `binary_problem` reads; a binary older than all of them is refused, not half-checked.
+READY_LOG_COMMITS = 200
+
+
+def binary_problem(binary: str) -> str | None:
+    """Why `binary` is not ready for a timing run, or None (#2082). It must be a file inside a git
+    worktree, and no build input (BUILD_INPUT) that worktree tracks may have changed after it was
+    built: no such file that a commit newer than the binary (by commit time) changed, and no
+    uncommitted edit, may be newer than the binary or deleted. So a binary newer than HEAD's commit
+    time is ready unless an uncommitted edit came after it, and the usual build -> commit order
+    passes too: committing changes no file, and a rebuild that has nothing to do would never make
+    the binary newer than the commit. A commit in the build's own second counts as newer (commit
+    times are whole seconds), and a binary older than the newest READY_LOG_COMMITS commits is
+    refused rather than checked against only those. Renames are read as a deletion and an add, so a
+    source renamed away counts as deleted. Git keeps no deletion time, so a deleted build input counts
+    as built without when the folder it left (or its nearest remaining parent) is no newer than the
+    binary: removing an entry updates the folder's mtime (NTFS and POSIX). That also refuses a
+    deletion when anything else entered or left the folder after the build."""
+    path = Path(binary).resolve()
+    if not path.is_file():
+        return f"{path}: no such file"
+    built = path.stat().st_mtime
+    top = ws.run(["git", "-C", str(path.parent), "rev-parse", "--show-toplevel"], check=False).stdout.strip()
+    if not top:
+        return f"{path} is not inside a git worktree, so it cannot be checked against HEAD"
+    changed: set[str] = set()
+    log = ws.run(["git", "-C", top, "-c", "core.quotePath=false", "log", "--first-parent", "-m", "--no-renames",
+                  "--name-only", "--format=%x01%ct", "-n", str(READY_LOG_COMMITS), "HEAD"], check=False).stdout
+    after = False
+    commits = 0
+    for line in log.splitlines():
+        if line.startswith("\x01"):
+            commits += 1
+            # %ct is whole seconds and st_mtime is not: a commit in the build's own second may come after it.
+            after = int(line[1:] or 0) >= int(built)
+        elif line and after:
+            changed.add(line)
+    if after and commits >= READY_LOG_COMMITS:  # the oldest commit read is still not older than the build
+        return (f"{path} is older than the newest {READY_LOG_COMMITS} commits, so the commits since its build "
+                "cannot all be checked: rebuild it before claiming, never inside a grant")
+    # No index refresh: the worktree's own session may be running git. No rename pairs: both paths count.
+    status = ws.run(["git", "-C", top, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames",
+                     "--untracked-files=no"], check=False).stdout
+    changed.update(entry[3:] for entry in status.split("\0") if len(entry) > 3)
+    newer = []
+    for rel in sorted(changed):
+        if not BUILD_INPUT.search(rel):
+            continue
+        file = Path(top, rel)
+        if not file.exists():
+            folder = file.parent
+            while not folder.exists() and folder != Path(top):
+                folder = folder.parent
+            if folder.stat().st_mtime > built:  # the delete may have come after the build
+                newer.append(f"{rel} (deleted)")
+        elif file.stat().st_mtime > built:
+            newer.append(rel)
+    if newer:
+        shown = ", ".join(newer[:5]) + (f" and {len(newer) - 5} more" if len(newer) > 5 else "")
+        return (f"{path} is older than files changed after it was built ({shown}): rebuild it before claiming, "
+                "never inside a grant")
+    return None
+
+
 def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str] | None = None) -> dict:
-    """`gpu claim`'s optional flags -> gpu_claim keywords. Raises ValueError on a bad one. A claim
+    """`gpu claim`'s optional flags -> gpu_claim keywords. Raises ValueError on a bad one, and on a
+    timing claim without `--ready` binaries that pass `binary_problem` (#2082). A claim
     named `<this worktree's slug>-<suffix>` (a side check) is for this worktree unless --for names
     another (#1920 item 5): its builds, status line and session are this worktree's. `worktrees`
     (the fleet's slugs; None = unknown) stops the inference for a claim that is itself a worktree's
@@ -2345,6 +2428,13 @@ def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str
     kw: dict = {"estimate": args.estimate, "shareable": args.shareable}
     if args.estimate is not None and args.estimate > args.minutes:
         raise ValueError("--estimate must not exceed --minutes/--max")
+    if args.kind == "timing" and not args.ready:
+        raise ValueError(READY_RULE)
+    if args.ready:
+        problems = [p for p in (binary_problem(b) for b in args.ready) if p]
+        if problems:
+            raise ValueError("; ".join(problems))
+        kw["ready"] = [str(Path(b).resolve()) for b in args.ready]
     if args.not_before:
         kw["not_before_at"] = next_clock_time(args.not_before, now)
     if args.pid is not None:
@@ -2539,6 +2629,11 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     if args.gpu_cmd == "claim" and args.on == "server":
         print(server_run_message(args.kind))
         return 0
+    if args.gpu_cmd == "ready":  # reads no ledger: the check a timing claim runs on --ready (#2082)
+        problems = [p for p in (binary_problem(b) for b in args.binaries) if p]
+        for line in problems or [f"ready: {Path(b).resolve()}" for b in args.binaries]:
+            print(line, file=sys.stderr if problems else sys.stdout)
+        return 1 if problems else 0
     if args.gpu_cmd == "claim":
         try:
             worktrees = {slug_of({"branch": t.branch, "path": t.path}) for t in ws.list_worktrees(base)}
@@ -2849,14 +2944,25 @@ def a_stage_provider(runs: list[dict], worktree: str = "") -> str:
 def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
                    worktree: str = "", b_provider: str | None = None, *, state_provider: str | None = None,
                    notes: list[str] | None = None) -> str | None:
-    """The provider a stage runs on: the caller's choice, except A's own provider for B; for B
-    another provider than A's (by quota and installed CLI); for D the provider STATE.md's
+    """The provider of `stage_choice`, without the model."""
+    return stage_choice(stage, runs, meters, exes, wanted, worktree, b_provider, state_provider=state_provider,
+                        notes=notes)[0]
+
+
+def stage_choice(stage: str, runs: list[dict], meters: list[st.Meter], exes: dict[str, str], wanted: str | None,
+                 worktree: str = "", b_provider: str | None = None, *, state_provider: str | None = None,
+                 notes: list[str] | None = None) -> tuple[str | None, str | None]:
+    """(provider, model) a stage runs on. The provider: the caller's choice, except A's own
+    provider for B; for B another provider than A's (`st.review_choice`: by quota and installed
+    CLI, agy on whichever of its pools is under its line); for D the provider STATE.md's
     `provider:` names, else the newest hand launch's `--provider` (`pinned_provider`), while that
     one is installed and under its quota line; otherwise A's provider: the recorded A run's, else
-    HANDOVER.md's line, else Claude. A named D provider passed over is said in `notes`."""
+    HANDOVER.md's line, else Claude. The model is the agy review model whose pool B's choice
+    checked, else None (`st.stage_model` decides). A named D provider passed over, and each review
+    candidate B skipped, is said in `notes`."""
     a_provider = a_stage_provider(runs, worktree)
     if wanted:
-        return None if stage == "B" and wanted == a_provider else wanted
+        return (None if stage == "B" and wanted == a_provider else wanted), None
     if stage == "D":
         pinned = next((r["provider"] for r in reversed(runs) if r.get("pinned_provider") and r.get("stage") != "B"), None)
         if state_provider and state_provider not in st.PROVIDERS and notes is not None:
@@ -2867,18 +2973,21 @@ def stage_provider(stage: str, runs: list[dict], meters: list[st.Meter], exes: d
             meter = {m.name: m for m in meters if not m.error}.get(stage_meter(stage, named, runs, worktree))
             why = "not installed" if named not in exes else "over its quota line" if meter and meter.over() else None
             if not why:
-                return named
+                return named, None
             if notes is not None:
                 notes.append(f"{source} names {named}, which is {why}: stage D falls back to A's provider {a_provider}")
-        return a_provider
+        return a_provider, None
     if stage != "B":
-        return a_provider
-    agy_model = None
-    if worktree:
-        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
-        agy_model = st.AGY_ENGINE_REVIEW_MODEL if st.engine_work(changed) else st.AGY_REVIEW_MODEL
-    usable = st.review_usable({m.name: m for m in meters if not m.error}, set(exes), agy_model)
-    return st.review_provider(a_provider, usable, b_provider)
+        return a_provider, None
+    changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"],
+                     check=False).stdout.split() if worktree else []
+    choice = st.review_choice(a_provider, {m.name: m for m in meters if not m.error}, set(exes),
+                              st.engine_work(changed), b_provider)
+    if notes is not None and choice.skipped:
+        taken = f"stage B runs on {choice.provider}{f' {choice.model}' if choice.model else ''}" if choice.provider \
+            else "stage B has no provider"
+        notes.append(f"{taken}; skipped: {'; '.join(choice.skipped)}")
+    return choice.provider, choice.model
 
 
 STALE_HANDOFF = 3  # launch_stage's exit when STATE.md changed after the dispatch pass read it
@@ -2928,6 +3037,9 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
         changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
         model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
                                        engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
+        model, effort, capped = st.cap_gemini(model, effort)
+        for note in capped:
+            print(f"note: {note}")
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
             raise ValueError(f"stage {stage} needs an event for the selected head")
@@ -3114,12 +3226,13 @@ def launch_locked(args, base: str, repo: str) -> int:
             return 1
     notes: list[str] = []
     state_now = state_snapshot(tree.path)[0] or {}
-    provider = stage_provider(args.stage, runs, meters, stage_exes(), args.provider, tree.path,
-                              state_provider=state_now.get("provider"), notes=notes)
+    provider, chosen_model = stage_choice(args.stage, runs, meters, stage_exes(), args.provider, tree.path,
+                                          state_provider=state_now.get("provider"), notes=notes)
     for note in notes:
         print(note)
     if not provider:
-        print("refused: no provider other than stage A's is installed and under its quota line", file=sys.stderr)
+        print("refused: no provider other than stage A's is installed and under its quota line (the skips are "
+              "named above)", file=sys.stderr)
         return 1
     state_head = state_now.get("head")
     if args.stage == "C" and not (state_head and findings_ready(runs, state_head)):
@@ -3131,8 +3244,8 @@ def launch_locked(args, base: str, repo: str) -> int:
         return 1
     head = state_head if args.stage == "C" else tree.head  # C is keyed on the head its findings reviewed
     key = {"A": ["stage:A"], "D": [f"manual:{now_iso()}"]}.get(args.stage, [f"stage:{args.stage}:{head[:12]}"])
-    code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model, args.effort, key,
-                        args.event, meters, args.dry_run, head, pinned=bool(args.provider))
+    code = launch_stage(base, fdir, args.slug, tree.path, args.stage, provider, args.model or chosen_model, args.effort,
+                        key, args.event, meters, args.dry_run, head, pinned=bool(args.provider))
     if code == 0 and args.stage == "A" and not args.dry_run:
         with ledger_lock(fdir):
             ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
@@ -3424,13 +3537,17 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if decision.action != "launch":
         return decision, 0.0
     notes: list[str] = []
-    provider = stage_provider(decision.stage, runs, meters, exes, None, rec["path"], b_provider,
-                              state_provider=state.get("provider"), notes=notes)
+    provider, chosen_model = stage_choice(decision.stage, runs, meters, exes, None, rec["path"], b_provider,
+                                          state_provider=state.get("provider"), notes=notes)
     log.extend(f"{slug}: {note}" for note in notes)
-    meter = by_name.get(stage_meter(decision.stage, provider, runs, rec["path"])) if provider else None
-    if not provider or (meter and meter.over()):
+    if not provider:  # only B has no provider: the note above names each one skipped and why
+        why = "; ".join(notes) or "no provider other than stage A's may review"
+        return st.Decision(slug, "wait", decision.stage, decision.events, f"deferred: {why}"), 0.0
+    meter = by_name.get(st.meter_for(provider, chosen_model) if chosen_model
+                        else stage_meter(decision.stage, provider, runs, rec["path"]))
+    if meter and meter.over():
         return st.Decision(slug, "wait", decision.stage, decision.events,
-                           f"deferred: {provider or 'no other provider'} is over its quota line or not installed"), 0.0
+                           f"deferred: {provider} ({meter.name}) is over its quota line"), 0.0
     weight = 0.0
     if provider == "claude":
         a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
@@ -3451,12 +3568,13 @@ def dispatch_one(base: str, repo: str, fdir: Path, slug: str, rec: dict, ledger:
     if not apply:
         return decision, 0.0
     grant = gpu.get("gpu_grant")
-    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(base, fdir, slug, gpu.get("gpu_claim"), grant,
-                                                                             st.held_gpu_kind(state)):
+    # The kind the round's goal was written for: `holds:`'s, else the held claim's (a bare `holds: gpu pc`).
+    if grant and f"gpu:{grant}" in decision.events and not gpu_grant_current(
+            base, fdir, slug, gpu.get("gpu_claim"), grant, st.held_gpu_kind(state) or gpu.get("gpu_kind")):
         # Not launched, so the event stays unhandled: the next pass decides on the ledger as it is then.
         return st.Decision(slug, "wait", decision.stage, decision.events,
                            "deferred: the GPU claim changed after this pass read the ledger (a release or promotion)"), 0.0
-    code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, None, None, decision.events,
+    code = launch_stage(base, fdir, slug, rec["path"], decision.stage, provider, chosen_model, None, decision.events,
                         decision.text if decision.stage == "D" else None, meters, dry_run=False, head=state["head"],
                         expect_stamp=stamp)
     if code == STALE_HANDOFF:  # not launched, so the event stays unhandled: the next pass decides afresh
@@ -3494,13 +3612,14 @@ def gpu_claim_view(base: str, gpu: dict, slug: str, handled: set[str], now: date
     makes, since the build lock holds off only new builds. A queued or reserved claim is pending.
     A grant whose round already ran (its key handled) is passed through: decide() skips it. `kind`
     is the kind STATE.md holds for: a held claim of another kind (a correctness claim someone queued
-    for a timing hold) is no grant for those cells, and is reported."""
+    for a timing hold) is no grant for those cells, and is reported. `gpu_kind` is the held claim's
+    own kind, which decide() uses when `holds:` names none."""
     holder = next((h for h in holders(gpu) if fleet_gpu_owner(h) == slug), None)
     if holder is None:
         queued = next((e for e in gpu.get("queue", []) if fleet_gpu_owner(e) == slug), None)
         return {"gpu_grant": None, "gpu_claim": queued["slug"] if queued else None,
                 "gpu_pending": "queued" if queued else None}
-    view = {"gpu_grant": None, "gpu_claim": holder["slug"]}
+    view = {"gpu_grant": None, "gpu_claim": holder["slug"], "gpu_kind": holder.get("kind")}
     grant = grant_of(holder)
     if kind and holder.get("kind") != kind and not is_reserved(holder):
         # Before the handled pass-through: a renewal as another kind keeps a handled grant's ID,
@@ -3746,7 +3865,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("slug", nargs="?")
     p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
     p.add_argument("--fix-review", metavar="TEXT", help="record the pre-push review of a fix diff at the "
-                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, gemini-4-neon-high: 2, fixed: 3\"")
+                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, gemini-4-neon-medium: 2, fixed: 3\"")
     p = sub.add_parser("state", help="print and check a worktree's STATE.md header; --set k=v updates it (head=HEAD resolves)")
     p.add_argument("slug")
     p.add_argument("--set", nargs="+", metavar="KEY=VALUE")
@@ -3808,6 +3927,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--minutes", "--max", dest="minutes", type=int, required=True,
                    help="the most the run may take: gpu-overdue and the 08:00 rule use it")
     g.add_argument("--estimate", type=int, help="what the run is expected to take: the queue estimates use it")
+    g.add_argument("--ready", nargs="+", metavar="BINARY",
+                   help="required for --kind timing: the prebuilt binaries the run measures. Each must be a file in a git "
+                        "worktree whose compiled sources (C/C++, CMake, vcpkg, C#) did not change after it was built, "
+                        "by a commit or an uncommitted edit: build and verify before claiming, never inside a grant")
     g.add_argument("--not-before", metavar="HH:MM", help="queue now, eligible from the next HH:MM")
     g.add_argument("--pid", type=int, help="the claim ends by itself when this process exits")
     g.add_argument("--shareable", action="store_true",
@@ -3822,6 +3945,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--after-grant", metavar="GRANT",
                    help="a requeue by the round that held GRANT (`grant <GRANT>` in `gpu status`): never renews a holder "
                         "of this slug; exit 1 and nothing changed if it holds the box")
+    g = gsub.add_parser("ready", help="check prebuilt binaries the way `claim --kind timing --ready` does; exit 1 names "
+                                      "each one that is missing or older than a file changed after it was built")
+    g.add_argument("binaries", nargs="+", metavar="BINARY")
     g = gsub.add_parser("release")
     g.add_argument("slug")
     g.add_argument("--grant", metavar="GRANT", help="only the holder under GRANT; a replacement grant is left untouched (exit 1)")

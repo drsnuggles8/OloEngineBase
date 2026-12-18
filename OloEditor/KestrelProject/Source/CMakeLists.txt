@@ -62,6 +62,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelPisteState.cpp
         Kestrel/Network/KestrelTrailTool.h
         Kestrel/Network/KestrelTrailTool.cpp
+        Kestrel/Playtest/KestrelStress.cpp
+        Kestrel/Playtest/KestrelStress.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/LiftVisuals.cpp
@@ -107,6 +109,7 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeather.h
         Kestrel/Weather/KestrelWeatherComponent.h
     TEST_SOURCES
+        Tests/KestrelStressTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
         Tests/LiftVisualBenchmark.cpp
@@ -156,3 +159,14 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
 )
+
+# A dedicated process selects just the requested evidence cell. Ordinary engine
+# tests never register a game module, even in a KESTREL build.
+if(TARGET OloEngine-Tests)
+    target_sources(OloEngine-Tests PRIVATE
+        "${CMAKE_SOURCE_DIR}/OloEngine/tests/Rendering/PropertyTests/KestrelStressEvidenceTest.cpp")
+    target_link_libraries(OloEngine-Tests "$<LINK_ONLY:Kestrel-GameModule>")
+    set_source_files_properties(
+        "${CMAKE_SOURCE_DIR}/OloEngine/tests/Rendering/PropertyTests/KestrelStressEvidenceTest.cpp"
+        TARGET_DIRECTORY OloEngine-Tests PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()

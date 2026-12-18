@@ -506,7 +506,7 @@ namespace Kestrel::Tests
             const u64 tow = site->Records[0].Id;
             const u64 tBar = site->Records[1].Id;
             const u64 trail = site->Records[2].Id;
-            for (const u64 object : { tow, tBar, trail, hut })
+            for (const u64 object : { tow, tBar, hut })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             node(1, 0, 0, NodeKind::Access);
             node(10, 20'000, 10'000, NodeKind::LiftStation);
@@ -1360,8 +1360,8 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(scene, *built)));
             ASSERT_EQ(site->Records.Num(), 2);
             const std::array objects{ built->Record, site->Records[1].Id };
-            for (const u64 id : objects)
             {
+                const u64 id = built->Record;
                 ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ id }));
                 // This refusal occurs at submission, before the journal's command point.
                 const auto early = scene.GetGameState().Commands.Submit(scene, Construction::kOpen, Construction::ObjectCommand{ id });
@@ -1924,9 +1924,10 @@ namespace Kestrel::Tests
         // v8 saves named trails and join ownership in construction 7 (#1742).
         // v9 added economy 1 (#1751).
         // v10 saves the operator limit and payroll in lifts 2 (#1750).
+        // v11 excludes yellow pistes in construction 8 (#2068).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 7 },
+            { "KestrelConstructionComponent", 8 },
             { "KestrelEconomyComponent", 1 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
@@ -1939,7 +1940,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 2 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 10u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 11u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

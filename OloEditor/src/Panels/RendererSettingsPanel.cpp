@@ -788,7 +788,7 @@ namespace OloEngine
                 "Forward+",
                 "Deferred"
             };
-            if (int currentPath = static_cast<int>(std::to_underlying(settings.Path)); ImGui::Combo("Active Path", &currentPath, pathItems, IM_ARRAYSIZE(pathItems)))
+            if (int currentPath = static_cast<int>(std::to_underlying(settings.Path)); ImGui::Combo("Selected Path", &currentPath, pathItems, IM_ARRAYSIZE(pathItems)))
             {
                 ChangeRenderingPath(m_CommandHistory, static_cast<RenderingPath>(currentPath));
             }
@@ -841,9 +841,8 @@ namespace OloEngine
             }
             else if (settings.Path == RenderingPath::ForwardPlus)
             {
-                ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.4f, 1.0f),
-                                   "Forward+ pipeline active.");
-                ImGui::TextDisabled("2D tiled light culling for many lights.");
+                // A directional sun alone leaves the active path below on Forward.
+                ImGui::TextDisabled("Forward+ culls point, spot and sphere lights.");
 
                 // Velocity debug overlay (parity with Deferred DebugChannel=5).
                 if (ImGui::Checkbox("Debug: Velocity Overlay", &settings.DebugVelocityOverlayForward))

@@ -173,6 +173,28 @@ class GoalTest(unittest.TestCase):
         self.assertIn("**Review the fix diff before the push.**", loop)
         self.assertIn("--fix-review", loop)
 
+    def test_c_opens_the_pr_as_a_draft(self):
+        # Owed from 2026-12-16 (#2082): stage C's goal and the Phase 4 snippet it follows open a draft.
+        self.assertIn("the PR opened as a draft (`gh pr create --draft`) with its full body", self.goals["C"])
+        loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
+        self.assertIn("gh pr create --draft --title", loop)
+        self.assertNotIn("gh pr create --title", loop)
+
+    def test_the_timing_rule_is_in_the_goals_and_the_loop(self):
+        # #2082: build and verify before a timing claim, measure within 2 minutes, never build in a grant.
+        self.assertIn("`fleet.py gpu claim --kind timing --ready <binaries>` (task-loop 2c)", self.goals["A"])
+        self.assertIn("a timing grant used only to measure: started within 2 minutes of its ack with the claim's "
+                      "`--ready` binaries, nothing compiled or linked while it holds", self.goals["D"])
+        loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
+        self.assertIn("**A timing grant is for measuring, never for building.**", loop)
+        self.assertIn(f"Start measuring within {st.TIMING_START_MINUTES} minutes of the grant", loop)
+        # CodeRabbit on #2084: a whole-loop `--wait` grant rechecks the binaries, as a stage D round does.
+        self.assertIn("run `fleet.py gpu ready` on the same binaries once it returns and before measuring", loop)
+        # The owner's 2026-12-17 addition beside it: no visible window on the owner's PC (#2059's CMD pop-ups).
+        self.assertIn("**Open no visible window on the owner's PC.**", loop)
+        agents = (REPO / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("On the owner's PC, open no visible window (console or app)", agents)
+
     def test_a_gpu_round_that_returns_to_b_or_c_is_not_contradicted_by_the_d_goal(self):
         # The event says `next: B` (and, before the PR, not to push); the D goal's own exit
         # condition must leave room for both, or the session follows the goal and skips B.
@@ -235,15 +257,71 @@ class GoalTest(unittest.TestCase):
 
 
 class ProviderTest(unittest.TestCase):
+    ALL = {"claude", "codex", "agy"}
+
     def test_review_runs_on_another_provider(self):
-        self.assertEqual(st.review_provider("claude", {}), "codex")
-        self.assertEqual(st.review_provider("claude", {"codex": False}), "agy")
-        self.assertEqual(st.review_provider("codex", {}), "claude")
-        self.assertEqual(st.review_provider("agy", {"claude": False}), "codex")
-        self.assertIsNone(st.review_provider("claude", {"codex": False, "agy": False}))
-        self.assertEqual(st.review_provider("codex", {}, preferred="agy"), "agy")
-        self.assertEqual(st.review_provider("codex", {}, preferred="codex"), "claude")  # never A's own
-        self.assertEqual(st.review_provider("codex", {"agy": False}, preferred="agy"), "claude")
+        def pick(a, installed=None, preferred=None):
+            return st.review_choice(a, {}, self.ALL if installed is None else installed, preferred=preferred).provider
+        self.assertEqual(pick("claude"), "codex")
+        self.assertEqual(pick("claude", {"claude", "agy"}), "agy")
+        self.assertEqual(pick("codex"), "claude")
+        self.assertEqual(pick("agy", {"agy", "codex"}), "codex")
+        self.assertIsNone(pick("claude", {"claude"}))
+        self.assertEqual(pick("codex", preferred="agy"), "agy")
+        self.assertEqual(pick("codex", preferred="codex"), "claude")  # never A's own
+        self.assertEqual(pick("codex", {"codex", "claude"}, preferred="agy"), "claude")
+
+    def test_agy_reviews_on_whichever_pool_is_under_its_line(self):
+        # #2082: A on Codex, Claude over its line and agy's Claude pool at 100 %: the dispatcher deferred
+        # with "no other provider" for hours while Neon, in agy's Gemini pool, was free.
+        meters = {"claude": st.Meter("claude", 40, None, 96, None), "codex": st.Meter("codex", 10, None, 10, None),
+                  "agy-claude": st.Meter("agy-claude", 100, None, 100, None),
+                  "agy-gemini": st.Meter("agy-gemini", 5, None, 30, None)}
+        choice = st.review_choice("codex", meters, self.ALL, engine=True)
+        self.assertEqual((choice.provider, choice.model), ("agy", st.AGY_REVIEW_MODEL))
+        self.assertEqual(choice.skipped, [
+            "claude: claude is over its quota line (5h 40 %, week 96 %)",
+            f"agy {st.AGY_ENGINE_REVIEW_MODEL}: agy-claude is over its quota line (5h 100 %, week 100 %)"])
+        # Work outside the engine tries Neon first, so only Claude is skipped.
+        choice = st.review_choice("codex", meters, self.ALL, engine=False)
+        self.assertEqual((choice.provider, choice.model, len(choice.skipped)), ("agy", st.AGY_REVIEW_MODEL, 1))
+        # Engine work with both agy pools free keeps Opus in agy's Claude pool.
+        meters["agy-claude"] = st.Meter("agy-claude", 5, None, 5, None)
+        self.assertEqual(st.review_choice("codex", meters, self.ALL, engine=True).model, st.AGY_ENGINE_REVIEW_MODEL)
+        # A full Gemini pool on non-engine work falls back to agy's Claude pool.
+        meters["agy-gemini"] = st.Meter("agy-gemini", 95, None, 30, None)
+        self.assertEqual(st.review_choice("codex", meters, self.ALL).model, st.AGY_ENGINE_REVIEW_MODEL)
+
+    def test_a_deferral_names_every_provider_it_skipped(self):
+        meters = {"claude": st.Meter("claude", 5, None, 75, None),
+                  "agy-claude": st.Meter("agy-claude", 100, None, 100, None),
+                  "agy-gemini": st.Meter("agy-gemini", 20, None, 97, None)}
+        choice = st.review_choice("codex", meters, self.ALL, engine=True)
+        self.assertEqual((choice.provider, choice.model), (None, None))
+        self.assertEqual(choice.skipped, [
+            "claude: claude's weekly use 75 % is at or over the review line 70 %",
+            f"agy {st.AGY_ENGINE_REVIEW_MODEL}: agy-claude is over its quota line (5h 100 %, week 100 %)",
+            f"agy {st.AGY_REVIEW_MODEL}: agy-gemini is over its quota line (5h 20 %, week 97 %)"])
+        self.assertEqual(st.review_choice("codex", {}, {"codex"}).skipped,
+                         ["claude is not installed", "agy is not installed"])
+
+    def test_the_dispatcher_launches_b_on_the_free_agy_pool_and_logs_the_skips(self):
+        a_on_codex = [{"stage": "A", "provider": "codex"}]
+        meters = [st.Meter("claude", 92, None, 50, None), st.Meter("agy-claude", 100, None, 100, None),
+                  st.Meter("agy-gemini", 5, None, 30, None), st.Meter("codex", error="unread")]
+        exes = {"claude": "claude", "codex": "codex", "agy": "agy"}
+        notes: list[str] = []
+        self.assertEqual(fleet.stage_choice("B", a_on_codex, meters, exes, None, notes=notes),
+                         ("agy", st.AGY_REVIEW_MODEL))
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].startswith(f"stage B runs on agy {st.AGY_REVIEW_MODEL}; skipped: claude: "), notes[0])
+        notes = []
+        self.assertEqual(fleet.stage_choice("B", a_on_codex, meters, {"codex": "codex"}, None, notes=notes),
+                         (None, None))
+        self.assertEqual(notes, ["stage B has no provider; skipped: claude is not installed; agy is not installed"])
+        notes = []
+        self.assertEqual(fleet.stage_choice("B", a_on_codex, [], exes, None, notes=notes), ("claude", None))
+        self.assertEqual(notes, [])  # nothing skipped, nothing logged
 
     def test_a_named_provider_for_b_is_never_a_s_own(self):
         a_on_claude = [{"stage": "A", "provider": "claude"}]
@@ -290,11 +368,9 @@ class ProviderTest(unittest.TestCase):
 
     def test_claude_reviews_only_under_its_weekly_line(self):
         meters = {"claude": st.Meter("claude", 5, None, 81, None)}
-        self.assertEqual(st.review_usable(meters, {"claude", "agy"}), {"claude": False, "codex": False, "agy": True})
+        self.assertEqual(st.review_choice("codex", meters, {"claude", "agy"}).provider, "agy")
         meters["claude"].weekly = 60
-        self.assertTrue(st.review_usable(meters, {"claude"})["claude"])
-        self.assertEqual(st.review_provider("codex", st.review_usable({"claude": st.Meter("claude", 5, None, 81, None)},
-                                                                      {"claude", "codex", "agy"})), "agy")
+        self.assertEqual(st.review_choice("codex", meters, {"claude"}).provider, "claude")
 
     def test_engine_work_is_engine_or_shader_paths(self):
         self.assertTrue(st.engine_work(["notes/x.md", "OloEngine/src/OloEngine/Renderer/A.cpp"]))
@@ -315,7 +391,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.stage_model("C", "claude", opus), ("claude-opus-5-5", "high"))
         self.assertEqual(st.stage_model("D", "claude", opus, effort="medium"), ("claude-opus-5-5", "medium"))
         self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-6.3-astra", "high"))
-        self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-high", None))
+        self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-medium", None))
         self.assertEqual(st.stage_model("B", "agy", opus, engine=True), ("claude-opus-5-5-high", None))
         self.assertEqual(st.stage_model("C", "agy", opus), (st.AGY_FIX_MODEL, None))
         self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
@@ -557,6 +633,27 @@ class DispatchTest(unittest.TestCase):
                        handled={f"gpu:{grant}"})
         self.assertEqual(later.action, "launch")  # a second grant at the same head
 
+    def test_a_timing_grant_is_for_measuring_only(self):
+        # #2082: #2059's worker spent 25+ min of its 120-min timing grant linking the editor.
+        grant = "2026-12-14T23:05:00+01:00"
+        rel = f"`fleet.py gpu release x --grant {grant}`"
+        timing = decide({**self.c_done, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=grant).text
+        self.assertIn("This is a timing grant, for measuring only: compile and link nothing while it holds", timing)
+        self.assertIn("`fleet.py gpu ready` on the binaries the claim's status line names after `measures` must exit 0", timing)
+        self.assertIn(f"the first measurement must start within {st.TIMING_START_MINUTES} minutes of the ack", timing)
+        self.assertIn(f"run no cell, {rel} at once, build and verify the binaries after the release, then queue the "
+                      "claim again as the round's last step with `--ready` naming them", timing)
+        # Every requeue names the binaries.
+        self.assertIn(f"--minutes <N> --ready <the binaries its status line names> --after-grant {grant}`", timing)
+        self.assertEqual(timing.count("fleet.py gpu claim"), timing.count("--ready <the binaries"))
+        # A grant before the PR carries the same rule.
+        early = decide({"stage": "A", "status": "done", "next": "B", "head": "a" * 40, "holds": "gpu pc timing"},
+                       pr=None, gpu_grant=grant).text
+        self.assertLess(early.index("This is a timing grant, for measuring only"), early.index("No PR exists yet"))
+        correctness = decide({**self.c_done, "holds": "gpu pc correctness"}, pr=pr(), gpu_grant=grant).text
+        self.assertNotIn("timing grant", correctness)
+        self.assertNotIn("--ready", correctness)
+
     def test_the_grant_names_the_claim_that_gpu_release_takes(self):
         grant = "2026-12-14T23:05:00+01:00"
         holding = {**self.c_done, "holds": "gpu pc correctness"}
@@ -630,7 +727,7 @@ class DispatchTest(unittest.TestCase):
         # claim keeps its worktree (`--for x`), or dispatch would no longer see it as this worktree's.
         # `--after-grant` (CodeRabbit on #2050): the requeue never renews a holder of the slug.
         self.assertIn("Queuing the claim again is the round's last step", tail)
-        self.assertIn(f"`fleet.py gpu claim x-check --for x --on pc --kind <the kind `holds:` names> --minutes <N> "
+        self.assertIn(f"`fleet.py gpu claim x-check --for x --on pc --kind correctness --minutes <N> "
                       f"--after-grant {grant}` without `--wait`", tail)
         self.assertEqual(text.count("fleet.py gpu claim"), text.count(f"--after-grant {grant}`"))
         # A timing run that no longer fits before 08:00 is refused without --not-before (exit 4).
@@ -839,12 +936,13 @@ class UsageTest(unittest.TestCase):
 
     def test_agy_review_reads_the_pool_of_its_model(self):
         meters = {"agy-claude": st.Meter("agy-claude", 97, None, 40, None), "agy-gemini": st.Meter("agy-gemini", 10, None, 20, None)}
-        self.assertFalse(st.review_usable(meters, {"agy"}, "claude-opus-5-5-high")["agy"])
-        self.assertTrue(st.review_usable(meters, {"agy"}, "gemini-4-neon-high")["agy"])
+        self.assertIn("agy-claude is over its quota line", st.review_block("agy", meters["agy-claude"]))
+        self.assertIsNone(st.review_block("agy", meters["agy-gemini"]))
+        self.assertIsNone(st.review_block("agy", None))  # an unread meter does not block
 
     def test_meter_for_agy_follows_the_model_pool(self):
         self.assertEqual(st.meter_for("agy", "claude-opus-5-5-medium"), "agy-claude")
-        self.assertEqual(st.meter_for("agy", "gemini-4-neon-high"), "agy-gemini")
+        self.assertEqual(st.meter_for("agy", "gemini-4-neon-medium"), "agy-gemini")
         self.assertEqual(st.meter_for("codex", None), "codex")
 
     def test_table_has_one_row_per_meter(self):
@@ -1443,7 +1541,7 @@ class DispatchOneTest(unittest.TestCase):
                 with (mock.patch.object(fleet, "run_json", return_value={**ok, **change}),
                       mock.patch.object(fleet, "unresolved_threads", return_value=threads),
                       mock.patch.object(fleet, "newest_coderabbit_review", return_value=None),
-                      mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                      mock.patch.object(fleet, "stage_choice", return_value=("codex", None)),
                       mock.patch.object(fleet, "stage_meter", return_value="codex")):
                     decision, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, {}, [], {}, EXES,
                                                      False, None, 0.0, [], cached)
@@ -1454,7 +1552,7 @@ class DispatchOneTest(unittest.TestCase):
             with (mock.patch.object(fleet, "run_json", return_value=ok),
                   mock.patch.object(fleet, "unresolved_threads", return_value=0),
                   mock.patch.object(fleet, "newest_coderabbit_review", return_value=None),
-                  mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "stage_choice", return_value=("codex", None)),
                   mock.patch.object(fleet, "stage_meter", return_value="codex")):
                 d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, {"stages": {"x": [prev]}},
                                           [], {}, EXES, False, None, 0.0, [], cached)
@@ -1474,7 +1572,7 @@ class DispatchOneTest(unittest.TestCase):
                        events=["stage:B:" + self.HEAD[:12]], ended="t")
             Path(st.run_findings(old["log"])).write_text("partial")
             runs = [old]
-            with (mock.patch.object(fleet, "stage_provider", return_value="codex"),
+            with (mock.patch.object(fleet, "stage_choice", return_value=("codex", None)),
                   mock.patch.object(fleet, "stage_meter", return_value="codex")):
                 def route():
                     return fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, {"stages": {"x": runs}},
@@ -1495,7 +1593,7 @@ class DispatchOneTest(unittest.TestCase):
             ledger = {"holds": {"x": {"after_prs": [7]}}}
             for ready, status, expected in ((["x"], "OPEN", "wait"), ([], "MERGED", "launch")):
                 with (mock.patch.object(fleet, "pr_state", return_value=status),
-                      mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                      mock.patch.object(fleet, "stage_choice", return_value=("codex", None)),
                       mock.patch.object(fleet, "stage_meter", return_value="codex")):
                     d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", rec, ledger, [], {}, EXES,
                                               False, None, 0.0, [], {"prs": {}, "ready_to_launch": ready})
@@ -1870,7 +1968,7 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
                   mock.patch.object(fleet, "sessions", return_value=[]),
                   mock.patch.object(fleet, "gather_usage", return_value=[]) as usage,
-                  mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "stage_choice", return_value=("codex", None)),
                   mock.patch.object(fleet, "launch_stage", return_value=0)):
                 for stage in "BCD":
                     args = argparse.Namespace(slug="x", stage=stage, provider=None, model=None, effort=None,
@@ -1934,6 +2032,32 @@ class DispatchOneTest(unittest.TestCase):
                 self.assertEqual((root / st.FINDINGS_FILE).exists(), result == 0)
                 fleet.save(root / "ledger.json", ledger)
 
+    def test_a_gemini_launch_runs_at_effort_medium_at_most(self):
+        # Owner, 2026-12-18: Neon at effort medium, "definitely not higher than that". A `--model`
+        # or HANDOVER.md `-high`/`-xhigh` and an `--effort` above medium are lowered, with a note.
+        import io
+        import tempfile
+        from unittest import mock
+        self.assertEqual(st.AGY_REVIEW_MODEL, "gemini-4-neon-medium")
+        self.assertEqual(st.cap_gemini("gemini-4-neon-medium", None), ("gemini-4-neon-medium", None, []))
+        self.assertEqual(st.cap_gemini("gemini-4-carbon-low", "low"), ("gemini-4-carbon-low", "low", []))
+        self.assertEqual(st.cap_gemini("claude-opus-5-5-high", "xhigh"), ("claude-opus-5-5-high", "xhigh", []))
+        model, effort, notes = st.cap_gemini("gemini-4-carbon-xhigh", "high")
+        self.assertEqual((model, effort), ("gemini-4-carbon-medium", "medium"))
+        self.assertEqual(notes, ["gemini-4-carbon-xhigh lowered to gemini-4-carbon-medium: Gemini models run at effort "
+                                 "medium at most", "effort high lowered to medium: Gemini models run at effort medium at most"])
+        with tempfile.TemporaryDirectory() as tmp:
+            out = io.StringIO()
+            with (mock.patch.object(fleet, "stage_exes", return_value={"agy": "agy"}),
+                  mock.patch("sys.stdout", out)):
+                self.assertEqual(fleet.launch_stage("base", Path(tmp), "x", tmp, "B", "agy", "gemini-4-neon-high", "xhigh",
+                                                   ["stage:B:" + self.HEAD[:12]], None, [], True, self.HEAD), 0)
+            shown = out.getvalue()
+            self.assertIn("note: gemini-4-neon-high lowered to gemini-4-neon-medium", shown)
+            self.assertIn("note: effort xhigh lowered to medium", shown)
+            self.assertIn("--model gemini-4-neon-medium --effort medium", shown)
+            self.assertNotIn("neon-high", shown.split("note:")[-1].split("\n", 1)[1])
+
     def test_c_preview_sees_an_exited_successful_b_before_the_watcher_closes_it(self):
         import argparse
         import tempfile
@@ -1954,7 +2078,7 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "fleet_dir", return_value=root),
                   mock.patch.object(fleet, "sessions", return_value=[]),
                   mock.patch.object(fleet, "gather_usage", return_value=[]),
-                  mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "stage_choice", return_value=("codex", None)),
                   mock.patch.object(fleet, "launch_stage", return_value=0) as launch):
                 self.assertEqual(fleet.cmd_launch(args, "base", "o/r"), 1)
                 Path(run["review_ok"]).touch()
@@ -1982,7 +2106,7 @@ class DispatchOneTest(unittest.TestCase):
                       mock.patch.object(fleet, "fleet_dir", lambda base: Path(tmp)),
                       mock.patch.object(fleet, "sessions", lambda: []),
                       mock.patch.object(fleet, "gather_usage", lambda fdir: []),
-                      mock.patch.object(fleet, "stage_provider", lambda *a, **k: "claude"),
+                      mock.patch.object(fleet, "stage_choice", lambda *a, **k: ("claude", None)),
                       mock.patch.object(fleet, "findings_ready", lambda runs, head: reviewed and head == "a" * 40),
                       mock.patch.object(fleet, "launch_stage", lambda *a, **k: calls.append(a) or 0),
                       mock.patch("sys.stderr", io.StringIO()) as err):
@@ -2017,7 +2141,7 @@ class DispatchOneTest(unittest.TestCase):
                   mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
                   mock.patch.object(fleet, "sessions", return_value=idle),
                   mock.patch.object(fleet, "gather_usage", return_value=[]),
-                  mock.patch.object(fleet, "stage_provider", return_value="codex"),
+                  mock.patch.object(fleet, "stage_choice", return_value=("codex", None)),
                   mock.patch.object(fleet, "stop_finished_session", return_value=[]) as stop,
                   mock.patch.object(fleet, "launch_stage", side_effect=launch) as spawn):
                 path.write_text("stage: D\nstatus: done\nhandoff: wrong\n", encoding="utf-8")
@@ -2051,8 +2175,8 @@ class DispatchOneTest(unittest.TestCase):
                       mock.patch.object(fleet, "sessions", lambda: []),
                       mock.patch.object(fleet, "gather_usage", lambda fdir: []),
                       mock.patch.object(fleet, "stage_exes", lambda: {"claude": "c", "codex": "x", "agy": "a"}),
-                      mock.patch.object(fleet, "stage_provider",
-                                        lambda *a, **k: seen.append(k.get("state_provider")) or (a[4] or "codex")),
+                      mock.patch.object(fleet, "stage_choice",
+                                        lambda *a, **k: seen.append(k.get("state_provider")) or (a[4] or "codex", None)),
                       mock.patch.object(fleet, "launch_stage", lambda *a, **k: launched.append((a[5], k)) or 0),
                       mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
                     self.assertEqual(fleet.launch_locked(args, "base", "o/r"), 0)
@@ -2489,7 +2613,7 @@ class DispatchOneTest(unittest.TestCase):
                      "started": "2026-12-15T12:00:00"}]
             ledger = {"stages": {"x": runs}}
             with (mock.patch.object(fleet, "findings_ready", lambda r, h: True),
-                  mock.patch.object(fleet, "stage_provider", lambda *a, **k: None)):  # every provider over its line
+                  mock.patch.object(fleet, "stage_choice", lambda *a, **k: (None, None))):  # every provider over its line
                 for _ in range(2):  # the applied pass that advances, then the pass after the deferred C
                     d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger,
                                               [], {}, {}, True, None, 0.0, [], {"prs": {}})
@@ -2502,7 +2626,7 @@ class DispatchOneTest(unittest.TestCase):
             path = Path(tmp) / st.STATE_FILE
             path.write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: none\n", encoding="utf-8")
             with (mock.patch.object(fleet, "findings_ready", lambda r, h: True),
-                  mock.patch.object(fleet, "stage_provider", lambda *a, **k: None)):
+                  mock.patch.object(fleet, "stage_choice", lambda *a, **k: (None, None))):
                 fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
                                    {"stages": {"x": runs[:2]}}, [], {}, {}, True, None, 0.0, [], {"prs": {}})
             self.assertEqual(st.parse_state(path.read_text(encoding="utf-8"))["stage"], "B")
@@ -2512,6 +2636,54 @@ class DispatchOneTest(unittest.TestCase):
         d = self.decision("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: gpu pc correctness\n",
                           {"holder": holder, "queue": []})
         self.assertEqual((d.stage, d.events), ("D", [f"gpu:{holder['since']}"]))
+
+    def test_the_last_check_before_a_gpu_launch_uses_the_kind_the_goal_was_written_for(self):
+        # Gemini on #2082's fix: with a bare `holds: gpu pc` the goal follows the held claim's kind, so the
+        # recheck must too; given None it would let a renewal as another kind through under the same grant.
+        import tempfile
+        from unittest import mock
+        holder = {"slug": "x", "kind": "correctness", "minutes": 600, "since": fleet.local_now().isoformat()}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                   "holds: gpu pc\n", encoding="utf-8")
+            ledger = {"stages": {"x": [{"stage": "A", "provider": "claude", "events": ["stage:A"], "ended": "t"}]},
+                      "gpu": {"holder": holder, "queue": []}}
+            kinds, launched = [], []
+            with (mock.patch.object(fleet, "gpu_grant_current", lambda *a: kinds.append(a[5]) or False),
+                  mock.patch.object(fleet, "launch_stage", lambda *a, **k: launched.append(a) or 0)):
+                d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp}, ledger, [], {},
+                                          {"claude": "c"}, True, None, 0.0, [], {"prs": {}})
+        self.assertEqual(kinds, ["correctness"])
+        self.assertEqual((d.action, launched), ("wait", []))
+        self.assertIn("the GPU claim changed after this pass read the ledger", d.text)
+
+    def test_b_after_a_codex_a_launches_on_neon_and_a_deferral_names_the_skips(self):
+        # #2082: #2068 waited 3 h and #2078 ~1 h on "deferred: no other provider is over its quota line".
+        import tempfile
+        from unittest import mock
+        head = "0123456789abcdef"
+        runs = [{"stage": "A", "provider": "codex", "events": ["stage:A"], "ended": "t", "started": "2026-12-17T10:00:00"}]
+        claude_over, agy_claude_full = st.Meter("claude", 95, None, 80, None), st.Meter("agy-claude", 100, None, 100, None)
+        for gemini, expected in ((st.Meter("agy-gemini", 5, None, 30, None), "launch"),
+                                 (st.Meter("agy-gemini", 5, None, 99, None), "wait")):
+            meters = [claude_over, agy_claude_full, gemini]
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / st.STATE_FILE).write_text(f"stage: A\nstatus: done\nnext: B\nhead: {head}\nholds: none\n",
+                                                       encoding="utf-8")
+                launched, log = [], []
+                with (mock.patch.object(fleet, "worktree_head", lambda path: head + "0" * 24),
+                      mock.patch.object(fleet, "launch_stage", lambda *a, **k: launched.append(a[5:7]) or 0)):
+                    d, _ = fleet.dispatch_one("base", "o/r", Path(tmp), "x", {"kind": "feature", "path": tmp},
+                                              {"stages": {"x": runs}}, meters, {m.name: m for m in meters},
+                                              {"claude": "c", "codex": "x", "agy": "a"}, True, None, 0.0, log, {"prs": {}})
+            self.assertEqual(d.action, expected, d.text)
+            self.assertIn("skipped: claude: claude is over its quota line", log[0])
+            if expected == "launch":
+                self.assertEqual(launched, [("agy", st.AGY_REVIEW_MODEL)])  # the pool that was checked
+            else:
+                self.assertEqual(launched, [])
+                self.assertIn(f"agy {st.AGY_REVIEW_MODEL}: agy-gemini is over its quota line", d.text)
+                self.assertIn(f"agy {st.AGY_ENGINE_REVIEW_MODEL}: agy-claude is over its quota line", d.text)
 
 
 class GpuClaimViewTest(unittest.TestCase):
@@ -2575,6 +2747,22 @@ class GpuClaimViewTest(unittest.TestCase):
         self.assertEqual([st.held_gpu_kind({"holds": h}) for h in ("gpu pc timing", "gpu pc correctness (x-check)",
                                                                    "gpu", "none")],
                          ["timing", "correctness", None, None])
+
+    def test_a_hold_without_a_kind_follows_the_held_claims_kind(self):
+        # Stage B on #2082: `holds: gpu pc` is valid, and the ledger's timing claim is granted as timing,
+        # but the grant's goal took its kind from `holds:` alone and lost the timing-only rules and `--ready`.
+        state = st.parse_state(STATE.replace("holds: none", "holds: gpu pc"))
+        v = self.view({"holder": self.holder(), "queue": []})
+        self.assertEqual(v["gpu_kind"], "timing")
+        text = decide(state, pr=pr(), **v).text
+        self.assertIn("This is a timing grant, for measuring only", text)
+        self.assertIn("--kind timing --minutes <N> --ready <the binaries its status line names> --after-grant", text)
+        correctness = decide(state, pr=pr(), **self.view({"holder": self.holder(kind="correctness"), "queue": []})).text
+        self.assertNotIn("timing grant", correctness)
+        self.assertIn("--kind correctness --minutes <N> --after-grant", correctness)
+        # `holds:` naming the kind still decides it (a mismatch is gpu_claim_view's report, above).
+        self.assertIn("This is a timing grant", decide({**state, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=v["gpu_grant"],
+                                                       gpu_claim="x-check").text)
 
     def holder(self, **kw):
         return {"slug": "x-check", "for": "x", "kind": "timing", "minutes": 60, "since": "2026-12-14T23:00:00+01:00", **kw}

@@ -277,6 +277,7 @@ namespace OloEngine
             SnapshotComponentIfExists<UICheckboxComponent>(entity);
             SnapshotComponentIfExists<UIProgressBarComponent>(entity);
             SnapshotComponentIfExists<UIInputFieldComponent>(entity);
+            SnapshotComponentIfExists<UIDataComponent>(entity);
             SnapshotComponentIfExists<UIScrollViewComponent>(entity);
             SnapshotComponentIfExists<UIDropdownComponent>(entity);
             SnapshotComponentIfExists<UIGridLayoutComponent>(entity);

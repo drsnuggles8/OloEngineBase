@@ -1,6 +1,7 @@
 // OLO_TEST_LAYER: unit
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
+#include "OloEngine/Renderer/Benchmark/ResolvedFrameTrace.h"
 
 #include <gtest/gtest.h>
 
@@ -24,6 +25,44 @@ namespace
             OloEngine::RendererProfiler::GetInstance().Reset();
         }
     };
+
+    TEST_F(RendererProfilerTimingTest, CrowdUploadsAccumulatePerPartAndResetAtTheNextFrame)
+    {
+        auto& profiler = OloEngine::RendererProfiler::GetInstance();
+        profiler.BeginFrame();
+        profiler.RecordCrowdInputBytes(120);
+        profiler.RecordCrowdInputBytes(240);
+        profiler.EndFrame();
+        profiler.BeginFrame();
+        EXPECT_EQ(profiler.GetLastCompletedFrameData().m_CrowdInputBytes, 360u);
+        EXPECT_EQ(profiler.GetCurrentFrameData().m_CrowdInputBytes, 0u);
+        profiler.EndFrame();
+        profiler.BeginFrame();
+        EXPECT_EQ(profiler.GetLastCompletedFrameData().m_CrowdInputBytes, 0u);
+        profiler.EndFrame();
+    }
+
+    TEST_F(RendererProfilerTimingTest, ResolutionTraceIsScopedAndReceivesEveryPublication)
+    {
+        using Trace = OloEngine::Benchmark::ResolvedFrameTrace;
+        const auto& pool = OloEngine::GPUPassTimerPool::GetInstance();
+        u32 outer = 0, inner = 0;
+        {
+            Trace capture([&](const auto&)
+                          { ++outer; });
+            Trace::Publish(pool);
+            Trace::Publish(pool);
+            {
+                Trace nested([&](const auto&)
+                             { ++inner; });
+                Trace::Publish(pool);
+            }
+            Trace::Publish(pool);
+        }
+        Trace::Publish(pool);
+        EXPECT_EQ(outer, 3u);
+        EXPECT_EQ(inner, 1u);
+    }
 
     TEST_F(RendererProfilerTimingTest, CompletedFrameIdentityWaitsForFinalization)
     {

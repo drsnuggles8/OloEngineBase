@@ -111,9 +111,9 @@ depot under Steam's own Proton compatibility layer, which needs no second depot 
 
 *"The piece whose absence hurts most after launch and costs least to add before it."*
 
-`OloEngine/src/OloEngine/Core/BuildInfo.{h,cpp}` exposes the version + git identity baked in at
-CMake configure time (root `CMakeLists.txt`, computed once and passed to `OloEngine`'s compile
-definitions):
+`OloEngine/src/OloEngine/Core/BuildInfo.{h,cpp}` exposes the configured version and timestamp.
+Every engine build runs `cmake/BuildIdentity.cmake` to refresh Git state before compiling
+`BuildInfo.cpp`. Keep the checkout unchanged throughout the build.
 
 - `BuildInfo::GetEngineVersion()` — the static semver (`CMAKE_PROJECT_VERSION`, currently
   `"0.0.1"`).
@@ -124,14 +124,10 @@ definitions):
   display-only — see `IsWorkingTreeDirty()` below for why nothing parses its `-dirty` suffix.
 - `BuildInfo::GetBuildTimestamp()` — the UTC configure-time timestamp, ISO 8601.
 - `BuildInfo::IsWorkingTreeDirty()` — whether the working tree had uncommitted changes to tracked
-  files at configure time, computed independently via `git diff-index --quiet HEAD --` (the same
-  check `git describe --dirty` uses internally) rather than by string-matching a `-dirty` suffix on
-  `GetGitDescribe()`'s text. That distinction matters: a real, permitted git tag literally named
-  `release-dirty` would make a perfectly clean checkout's `describe` output end in `-dirty` too, so
-  parsing the string can't tell "dirty tree" from "tag that happens to end that way" apart.
-  Only `diff-index`'s exit 1 counts as dirty; when git cannot answer (no checkout, a source
-  archive, or exit 128 for a repository owned by another user, as in a container build) the flag
-  is `false`.
+  files at build time. `git diff --no-ext-diff --quiet HEAD --` checks content even if the
+  index has stale timestamps. A tag named `release-dirty` can give a clean checkout a
+  `-dirty` suffix in `GetGitDescribe()`, so only exit 1 from the diff counts as dirty.
+  When Git cannot answer, the flag is `false` and the hash is `unknown`.
 - `BuildInfo::GetBuildId()` — `"<version>+<git hash>"`, with a `-dirty` suffix appended when
   `IsWorkingTreeDirty()` is true — the one string every bug report should be able to quote. Falls
   back to just the version when the hash is `"unknown"` (no dangling `+unknown` suffix).
@@ -315,19 +311,36 @@ Choose **Feedback (F8)** in the launcher or press **F8** in the sandbox. The
 [playtest feedback guide](../guides/playtest-feedback.md) covers attachment review, local queueing
 and synthetic verification with the private HTTPS fixture.
 
-**Benchmark** runs for about two minutes on the shell scene until #1757 supplies
-the stress scene and camera path. For a scripted run, add `-Benchmark` to
-the graphical check. Follow the [shared GPU timing window](../process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)
+**Benchmark** checks Vulkan capabilities, measures the sandbox start view in
+KestrelStart, then runs the busiest-view tour in KestrelStress. Run
+`scripts/steam/Build-KestrelBenchmark.ps1 -OutputRoot <fresh-folder>` on the build PC.
+The ZIP beside the staged KESTREL directory contains a README and one command,
+`.\RunBenchmark.cmd`. Extract it to a writable folder first. The command uses
+OpenGL for the optional Windows comparison, runs both views, prints the
+report path and exits. Both entry points use a borderless 1920×1080 window for
+both views and reject a framebuffer size change. The menu restores the launcher
+window afterward and shows the absolute report path. Choose **Open folder**
+to select the report in Explorer. The path also appears in OloEngine.log.
+No upload is involved.
+Give the ZIP as `-Archive` to `scripts/steam/Test-KestrelBenchmark.ps1` with
+`-EvidenceDirectory <fresh-folder>` and `-Backend OpenGL` to check the actual command
+in an isolated profile. Use `-Backend Headless` for the package-only check.
+Run the [same tour and settings](../analysis/kestrel-performance-budget.md)
+on the Radeon before comparing. Follow the [shared GPU timing window](../process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)
 for measurements on the development machine (the owner's PC); a benchmark dispatched to the
 olo-ci server follows the server's rules in the same section instead.
 
 On normal exit, the launcher writes one session report under
 `%LOCALAPPDATA%/KESTREL/PlaytestReports`. A completed benchmark writes its own
-report in the same format. Frame times are wall-clock render-frame intervals.
+schema 3 report with the device probe and separate `startView` and `busiestView`
+sections. Each has 12 warm-up frames, 300 measured frames, its own frame-time
+percentiles and a separate VRAM peak. Only the busiest view runs the stress fixture.
+The scripted benchmark writes just that file. Frame times are wall-clock render-frame intervals.
 The report records the last observed framebuffer resolution and preset, the
 renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
 `peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
-The benchmark uses a dedicated VRAM measurement window. Unavailable readings are
+Unavailable readings are
 JSON `null`. `contentFingerprint` is the running world's content fingerprint and
-`simulationSpeed` the clock's speed; `population` stays `null` until the guest
-simulation supplies it. Reports stay on the PC.
+`simulationSpeed` the clock's speed. For the tour, `population` is the minimum
+active census over 300 frames after 12 warm-up frames. Session reports keep
+population unavailable. Reports stay on the PC.

@@ -12,10 +12,31 @@
 
 namespace OloEngine
 {
-    void LocalizationPanel::SetDirectory(const std::filesystem::path& dir)
+    void LocalizationPanel::LoadProjectLocales(const std::filesystem::path& dir)
     {
-        m_PendingScanDir = dir;
-        m_NeedsScan = true;
+        m_SourceLocale.clear();
+        m_EditBuffers.clear();
+        m_HasUnsavedEdits = false;
+        m_StatusTimer = 0.0f;
+        LocalizationManager::ClearMissingKeys();
+
+        // Initialize replaces the previous project's tables and advances the
+        // generation, including when switching to a project without translations.
+        if (std::error_code ec; !std::filesystem::is_directory(dir, ec) && LocalizationManager::GetAvailableLocales().empty())
+            return;
+        LocalizationManager::Initialize(dir);
+        if (LocalizationManager::GetCurrentLocale().empty())
+            return;
+
+        if (!LocalizationManager::LoadActiveLocaleFromFile("userprefs/locale.yaml"))
+        {
+            const auto negotiated = LocalizationManager::NegotiateLocale();
+            if (!negotiated.empty())
+                (void)LocalizationManager::SetCurrentLocale(negotiated);
+        }
+
+        m_StatusMessage = std::string("Loaded ") + std::to_string(LocalizationManager::GetAvailableLocales().size()) + " locale(s) from " + dir.string();
+        m_StatusTimer = 4.0f;
     }
 
     void LocalizationPanel::RefreshKeyList()
@@ -45,14 +66,6 @@ namespace OloEngine
 
     void LocalizationPanel::OnImGuiRender(bool* p_open)
     {
-        if (m_NeedsScan && !m_PendingScanDir.empty())
-        {
-            LocalizationManager::Initialize(m_PendingScanDir);
-            m_NeedsScan = false;
-            m_StatusMessage = std::string("Loaded ") + std::to_string(LocalizationManager::GetAvailableLocales().size()) + " locale(s) from " + m_PendingScanDir.string();
-            m_StatusTimer = 4.0f;
-        }
-
         if (m_StatusTimer > 0.0f)
             m_StatusTimer -= ImGui::GetIO().DeltaTime;
 

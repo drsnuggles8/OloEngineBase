@@ -83,13 +83,14 @@ namespace OloEngine
         // types and the like, validated and fingerprinted together by
         // ContentDatabase. See OloEngine/src/OloEngine/Content/ContentDefinitionsAsset.h.
         ContentDefinitions = 46,
+        UITheme = 47,
     };
 
-    // If AssetType grows past ContentDefinitions, bump kMaxKnownValue in
+    // If AssetType grows past UITheme, bump kMaxKnownValue in
     // OloEngine/tests/AssetExtensionsCoverageTest.cpp or that test will
     // silently skip the new entries.
-    static_assert(std::to_underlying(AssetType::ContentDefinitions) == 46,
-                  "AssetType::ContentDefinitions moved; update kMaxKnownValue in "
+    static_assert(std::to_underlying(AssetType::UITheme) == 47,
+                  "AssetType::UITheme moved; update kMaxKnownValue in "
                   "AssetExtensionsCoverageTest.cpp to match the new max value.");
 
     enum class AssetFlag : u16
@@ -249,6 +250,8 @@ namespace OloEngine
                     return "GroomBinding";
                 case AssetType::ContentDefinitions:
                     return "ContentDefinitions";
+                case AssetType::UITheme:
+                    return "UITheme";
             }
             OLO_CORE_ASSERT(false, "Unknown Asset Type");
             return "None";
@@ -356,6 +359,8 @@ namespace OloEngine
                 return AssetType::GroomBinding;
             if (assetType == "ContentDefinitions")
                 return AssetType::ContentDefinitions;
+            if (assetType == "UITheme")
+                return AssetType::UITheme;
 
             return AssetType::None;
         }
