@@ -7,6 +7,7 @@
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 
 #include <glm/glm.hpp>
+#include <optional>
 #include <span>
 #include <unordered_map>
 
@@ -99,6 +100,13 @@ namespace OloEngine
         {
             return layerIndex >= 0 && layerIndex < m_ResolvedTextureMeans.Num() &&
                    layerIndex < m_ResolvedTextureValid.Num() && m_ResolvedTextureValid[layerIndex] != 0u;
+        }
+        // The texture mean Prepare published for this layer, if it holds one.
+        [[nodiscard]] std::optional<glm::vec4> GetCachedTextureMean(i32 layerIndex) const noexcept
+        {
+            if (!HasCachedTextureMean(layerIndex))
+                return std::nullopt;
+            return m_ResolvedTextureMeans[layerIndex];
         }
         [[nodiscard]] bool HasSameVisibleSurface(const ForestCanopy& other) const;
         [[nodiscard]] glm::vec4 Parameters(bool horizon) const

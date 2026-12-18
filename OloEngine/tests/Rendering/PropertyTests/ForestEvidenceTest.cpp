@@ -2152,6 +2152,13 @@ namespace OloEngine::Tests
             << "mtllib FailBake.mtl\nusemtl CanopyLeaf\n"
             << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
 
+        // 4. Untextured impostor-only mesh: the atlas bakes the card albedo.
+        const auto untexturedCardPng = dir / "UntexturedCard.png";
+        writeSolidRgbaPng(untexturedCardPng, 20, 210, 30);
+        const auto untexturedObj = dir / "Untextured.obj";
+        std::ofstream(untexturedObj)
+            << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+
         RunInFrame([&]()
                    {
                        // Case 1: Eager bark-first mesh -> AlphaCutoff edit -> card AlbedoPath edit.
@@ -2250,6 +2257,15 @@ namespace OloEngine::Tests
                            const glm::dvec3 impRetainedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
                            EXPECT_GT(impRetainedMean.g, impRetainedMean.b + 30.0)
                                << "impostor-only layer must retain its baked green revision across interior clearing";
+
+                           // ClearInstances drops the canopy's cached means but keeps the baked atlas,
+                           // which still draws green: the rebuilt canopy must not read the blue PNG.
+                           renderer->ClearInstances();
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 impClearedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(impClearedMean.g, impClearedMean.b + 30.0)
+                               << "after ClearInstances an impostor-only layer must publish its retained atlas's mean";
                        }
 
                        // Case 4: Streaming unadmitted -> promoted (converges to admitted revision) ->
@@ -2444,6 +2460,61 @@ namespace OloEngine::Tests
                            const glm::dvec3 bakedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
                            EXPECT_GT(bakedMean.g, bakedMean.r + 30.0)
                                << "after a successful retry the impostor draws the green mesh, so the canopy must be green";
+                       }
+
+                       // Case 6: an untextured impostor-only mesh bakes its card. The card PNG turns
+                       // blue on disk at the same path, so the resident card stays green; a cutoff
+                       // edit re-bakes from that resident card after the canopy source was chosen.
+                       // The canopy must end on the atlas's green, not the blue file.
+                       {
+                           auto renderer = Ref<FoliageRenderer>::Create();
+                           renderer->SetStreamingEnabled(false);
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = glm::vec3(1.0f);
+                           layer.UseAuthoredMesh = false;
+                           layer.UseImpostor = true;
+                           layer.ImpostorFramesPerAxis = 4;
+                           layer.ImpostorAtlasResolution = 128;
+                           layer.MeshPath = untexturedObj.string();
+                           layer.AlbedoPath = untexturedCardPng.string();
+                           layers.Add(layer);
+
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           if (renderer->NeedsCanopyResync())
+                               (void)renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                  dimensions.y, dimensions.z, nullptr);
+                           const glm::dvec3 untexturedInitMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(untexturedInitMean.g, untexturedInitMean.b + 30.0);
+
+                           const auto oldMtime = std::filesystem::last_write_time(untexturedCardPng);
+                           writeSolidRgbaPng(untexturedCardPng, 20, 30, 220);
+                           std::filesystem::last_write_time(untexturedCardPng, oldMtime + std::chrono::seconds(2));
+
+                           layers[0].AlphaCutoff = 0.45f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           // A failed re-bake would draw the card and resync through the card
+                           // fallback instead: the case is about a re-bake that succeeded.
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr) << "the cutoff re-bake did not succeed";
+                           EXPECT_TRUE(renderer->NeedsCanopyResync())
+                               << "a re-bake that drew the resident card must correct a canopy read from disk";
+                           ASSERT_TRUE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                    dimensions.y, dimensions.z, nullptr));
+                           EXPECT_FALSE(renderer->NeedsCanopyResync());
+                           const glm::dvec3 untexturedRebakedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(untexturedRebakedMean.g, untexturedRebakedMean.b + 30.0)
+                               << "the re-baked atlas draws the resident green card, so the canopy must be green";
+
+                           // The resynced canopy publishes the recorded mean: no further resync.
+                           const std::array cut5{ ForestCorridor{ { 48.0f, 48.0f }, { 80.0f, 80.0f }, 4.0f } };
+                           ASSERT_TRUE(centre->SetForestClearings(cut5));
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr);
+                           EXPECT_FALSE(renderer->NeedsCanopyResync())
+                               << "a canopy on the recorded atlas mean must not resync again";
                        } });
     }
 

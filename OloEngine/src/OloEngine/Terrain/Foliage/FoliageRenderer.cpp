@@ -2460,6 +2460,35 @@ namespace OloEngine
                live.ImpostorAttemptedMeshPath == layer.MeshPath;
     }
 
+    namespace
+    {
+        // The layer's atlas was baked from exactly its current inputs.
+        bool IsImpostorUpToDate(const FoliageLayerRenderData& live, const FoliageLayer& layer)
+        {
+            return layer.UseImpostor && !layer.MeshPath.IsEmpty() && live.Impostor.IsValid() &&
+                   live.ImpostorBakedMeshPath == layer.MeshPath &&
+                   live.ImpostorBakedFrames == layer.ImpostorFramesPerAxis &&
+                   live.ImpostorBakedResolution == layer.ImpostorAtlasResolution &&
+                   live.ImpostorBakedHemi == layer.ImpostorHemiOctahedral &&
+                   live.ImpostorBakedAlbedoPath == layer.AlbedoPath &&
+                   Math::BitwiseEqual(live.ImpostorBakedBaseColor, layer.BaseColor) &&
+                   Math::BitwiseEqual(live.ImpostorBakedAlphaCutoff, layer.AlphaCutoff);
+        }
+
+        // The canopy mean of a layer's up-to-date baked atlas: the mean its bake
+        // recorded from the textures it drew. Only a streamed upload whose parts fell
+        // back to the card albedo records none, and that atlas carries the card's colour.
+        glm::vec4 BakedAtlasCanopyMean(const FoliageLayerRenderData& live, const FoliageLayer& layer)
+        {
+            if (live.HasImpostorCanopyMean)
+                return live.ImpostorCanopyMean;
+            if (live.LoadedAlbedoPath != layer.AlbedoPath)
+                return ForestCanopy::ResolveCardAlbedoMean(layer);
+            return live.AlbedoTexture ? ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff)
+                                      : glm::vec4(1.0f);
+        }
+    } // namespace
+
     std::optional<glm::vec4> FoliageRenderer::ResidentMeshPartsCanopyMean(const TArray<FoliageLayerDrawPart>& parts,
                                                                           f32 alphaCutoff)
     {
@@ -2502,17 +2531,7 @@ namespace OloEngine
         //  - A failed mesh load or impostor bake publishes the card mean, and a cached
         //    mean is retained only when it already is that card mean (the first bake
         //    runs after this choice; PublishRebuild requests the correcting resync).
-        auto isImpostorUpToDate = [](const LayerRenderData& live, const FoliageLayer& layer) -> bool
-        {
-            return layer.UseImpostor && !layer.MeshPath.IsEmpty() && live.Impostor.IsValid() &&
-                   live.ImpostorBakedMeshPath == layer.MeshPath &&
-                   live.ImpostorBakedFrames == layer.ImpostorFramesPerAxis &&
-                   live.ImpostorBakedResolution == layer.ImpostorAtlasResolution &&
-                   live.ImpostorBakedHemi == layer.ImpostorHemiOctahedral &&
-                   live.ImpostorBakedAlbedoPath == layer.AlbedoPath &&
-                   Math::BitwiseEqual(live.ImpostorBakedBaseColor, layer.BaseColor) &&
-                   Math::BitwiseEqual(live.ImpostorBakedAlphaCutoff, layer.AlphaCutoff);
-        };
+        const auto isImpostorUpToDate = IsImpostorUpToDate;
         // PrepareLayerRenderData's sanitisation: a finite MeshViewDistance <= 0
         // gives a loaded mesh no band to draw in.
         auto meshBandHidden = [](const FoliageLayer& layer) -> bool
@@ -2566,11 +2585,21 @@ namespace OloEngine
             }
         };
 
+        // The layer draws only an up-to-date baked atlas: publish that atlas's mean,
+        // never a cached one (a card mean from a bake that had failed, or a mesh mean
+        // from before an edit) nor the PNG on disk.
+        // RequestCanopyResyncForDrawnRepresentations compares against the same mean.
+        auto useBakedImpostor = [](const LayerRenderData& live, const FoliageLayer& layer, CanopyLayerTextureSource& source)
+        {
+            source.Mode = CanopyTextureSourceMode::UseOverride;
+            source.OverrideMean = BakedAtlasCanopyMean(live, layer);
+        };
+
         // RetainCached without a cached mean (after ClearInstances, or a layer the
         // canopy never prepared) would make Prepare decode the layer from disk while
         // the trees keep their resident textures. Derive the mean from what the
         // layer draws instead; std::nullopt leaves the disk read for a representation
-        // with nothing resident to read (an impostor-only layer drops its model).
+        // that has nothing resident to read.
         auto retainedRepresentationMean = [&](const LayerRenderData& live, const FoliageLayer& layer,
                                               const CanopyLayerSync& sync) -> std::optional<glm::vec4>
         {
@@ -2579,7 +2608,7 @@ namespace OloEngine
             const bool card = sync.CardFallback || layer.MeshPath.IsEmpty() ||
                               (!layer.UseAuthoredMesh && !layer.UseImpostor);
             if (!card && layer.UseAuthoredMesh && live.MeshRequested && live.MeshGeometryPath == layer.MeshPath &&
-                !live.MeshParts.IsEmpty())
+                !live.MeshParts.IsEmpty() && !meshBandHidden(layer))
             {
                 const bool allPartsTextured = std::ranges::all_of(live.MeshParts, [](const auto& part)
                                                                   { return static_cast<bool>(part.Albedo); });
@@ -2599,6 +2628,10 @@ namespace OloEngine
                     return live.ImpostorCanopyMean;
                 return sameAlbedo ? resolveResidentCard(live, layer) : ForestCanopy::ResolveCardAlbedoMean(layer);
             }
+            // An impostor-only layer, or an eager layer whose mesh failed or has no
+            // band, draws an atlas that outlives its model.
+            if (!card && isImpostorUpToDate(live, layer))
+                return BakedAtlasCanopyMean(live, layer);
             if (card)
                 return sameAlbedo ? resolveResidentCard(live, layer) : ForestCanopy::ResolveCardAlbedoMean(layer);
             return std::nullopt;
@@ -2736,16 +2769,19 @@ namespace OloEngine
                     const bool sameAlbedo = (live.LoadedAlbedoPath == layer.AlbedoPath);
                     const bool sameCutoff = Math::BitwiseEqual(live.AlphaCutoff, layer.AlphaCutoff);
                     const bool impostorUpToDate = isImpostorUpToDate(live, layer);
-                    if (!live.MeshParts.IsEmpty() && (!meshBandHidden(layer) || impostorUpToDate))
+                    if (!live.MeshParts.IsEmpty() && !meshBandHidden(layer))
                     {
                         const bool allPartsTextured = std::ranges::all_of(live.MeshParts, [](const auto& part)
                                                                           { return static_cast<bool>(part.Albedo); });
+                        // A cached mean is the mesh's only if the published layer drew its
+                        // mesh: with no band it published its atlas's or card's mean.
+                        const bool cachedIsMesh = !live.CanopyUsesCardFallback && live.MeshViewDistance > 0.0f;
                         if (!active)
                         {
-                            if ((sameAlbedo || allPartsTextured) && !live.CanopyUsesCardFallback)
+                            if ((sameAlbedo || allPartsTextured) && cachedIsMesh)
                                 source.Mode = CanopyTextureSourceMode::RetainCached;
                         }
-                        else if (sameCutoff && (sameAlbedo || allPartsTextured) && !live.CanopyUsesCardFallback)
+                        else if (sameCutoff && (sameAlbedo || allPartsTextured) && cachedIsMesh)
                         {
                             source.Mode = CanopyTextureSourceMode::RetainCached;
                         }
@@ -2761,8 +2797,7 @@ namespace OloEngine
                         // has no band to draw in. The layer draws its baked impostor, or else its card.
                         if (impostorUpToDate)
                         {
-                            if (!live.CanopyUsesCardFallback)
-                                source.Mode = CanopyTextureSourceMode::RetainCached;
+                            useBakedImpostor(live, layer, source);
                         }
                         else
                         {
@@ -2773,17 +2808,16 @@ namespace OloEngine
             }
             else if (impostorOnly)
             {
-                if (hasLive && m_Layers[i].QuadVBO && !m_Layers[i].MeshRequested)
+                // A layer that drew its mesh keeps its atlas when it turns impostor-only.
+                if (hasLive && m_Layers[i].QuadVBO)
                 {
                     const auto& live = m_Layers[i];
                     if (isImpostorUpToDate(live, layer))
                     {
-                        // A mean cached while the bake had failed is the card's: a bake
-                        // that has since succeeded resolves the baked MeshPath instead.
-                        if (!live.CanopyUsesCardFallback)
-                            source.Mode = CanopyTextureSourceMode::RetainCached;
+                        useBakedImpostor(live, layer, source);
                     }
-                    else if (!live.Impostor.IsValid() && live.ImpostorAttemptedMeshPath == layer.MeshPath)
+                    else if (!live.MeshRequested && !live.Impostor.IsValid() &&
+                             live.ImpostorAttemptedMeshPath == layer.MeshPath)
                     {
                         // Impostor bake previously failed or was refused for this exact MeshPath;
                         // the layer draws its card rather than the mesh.
@@ -3302,14 +3336,45 @@ namespace OloEngine
         // a retried bake that succeeded draws the mesh under the card's colour:
         // resync those layers from what is drawn now. Streamed mesh layers follow
         // their own residency revisions instead.
+        // A layer that draws only its atlas (impostor-only, or an eager mesh that
+        // failed or has no band) chose its canopy source before staging (re)baked
+        // that atlas, e.g. reading the card PNG from disk while the bake drew the
+        // resident card: resync when the published mean is not the one the bake
+        // recorded. BuildCanopyLayerTextureSources then publishes the recorded mean.
+        auto drawsOnlyAtlas = [](const LayerRenderData& live, const FoliageLayer& layer) -> bool
+        {
+            if (!live.QuadVBO || !IsImpostorUpToDate(live, layer))
+                return false;
+            if (layer.UseAuthoredMesh)
+                return live.MeshRequested && live.MeshGeometryPath == layer.MeshPath &&
+                       (live.MeshParts.IsEmpty() || live.MeshViewDistance <= 0.0f);
+            return !live.MeshRequested;
+        };
+        auto publishedOtherMean = [this](i32 index, const LayerRenderData& live, const FoliageLayer& layer) -> bool
+        {
+            const auto published = m_Canopy.GetCachedTextureMean(index);
+            if (!published)
+                return false;
+            // Within one 8-bit step is rounding between a disk decode and a resident
+            // readback of the same image. A larger gap costs one resync: the source
+            // then publishes this same mean itself, so the check cannot repeat.
+            constexpr f32 tolerance = 1.0f / 255.0f;
+            const glm::vec4 atlasMean = BakedAtlasCanopyMean(live, layer);
+            const glm::vec4 delta = glm::abs(*published - atlasMean);
+            return (published->a >= 0.5f) != (atlasMean.a >= 0.5f) ||
+                   glm::any(glm::greaterThan(glm::vec3(delta), glm::vec3(tolerance)));
+        };
         if (m_Canopy.IsEmpty())
             return;
         for (i32 index = 0; index < layers.Num() && index < m_Layers.Num(); ++index)
         {
             const auto& layer = layers[index];
+            const auto& live = m_Layers[index];
             const bool streamedMesh = m_StreamingEnabled && layer.UseAuthoredMesh && !layer.MeshPath.IsEmpty();
-            if (!streamedMesh && layer.Enabled && layer.Density > 0.0f &&
-                DrawsCardFallback(m_Layers[index], layer) != m_Layers[index].CanopyUsesCardFallback)
+            if (streamedMesh || !layer.Enabled || !(layer.Density > 0.0f))
+                continue;
+            if (DrawsCardFallback(live, layer) != live.CanopyUsesCardFallback ||
+                (drawsOnlyAtlas(live, layer) && publishedOtherMean(index, live, layer)))
             {
                 m_CanopyNeedsResync = true;
                 return;
@@ -4448,6 +4513,8 @@ namespace OloEngine
             return;
 
         data.ImpostorAttemptedMeshPath = layer.MeshPath;
+        // Every path below either bakes and records a new mean or frees the atlas.
+        data.HasImpostorCanopyMean = false;
 
         // Reuse the copy the authored-mesh path already imported for this exact
         // path (issue #1233) rather than parsing the file a second time — the
@@ -4576,13 +4643,16 @@ namespace OloEngine
         for (const auto& part : plant.Parts)
             data.ImpostorPartCoverage.Add(part.SampledAlphaCoverage);
 
-        // The mean must describe this atlas, which outlives the streamed mesh it was
-        // baked from. UploadStreamingMesh assigns it from the pixels it decoded; any
-        // other streaming rebake measures the same resident textures the bake drew.
+        // The mean must describe this atlas, which outlives the model it was baked
+        // from: a streamed mesh is evicted, and an impostor-only layer releases its
+        // model when this returns, while ClearInstances drops the canopy's cached
+        // means but keeps the atlas. UploadStreamingMesh assigns it from the pixels
+        // it decoded; every other bake measures the textures it just drew, while
+        // they are still resident, so a later rebuild never re-reads the PNG on disk.
         data.HasImpostorCanopyMean = false;
-        if (streamingGeometry && !callerAssignsCanopyMean)
+        if (!callerAssignsCanopyMean)
         {
-            const auto meshMean = ResidentMeshPartsCanopyMean(data.MeshParts, layer.AlphaCutoff);
+            const auto meshMean = ResidentMeshPartsCanopyMean(plant.Parts, layer.AlphaCutoff);
             data.ImpostorCanopyMean = meshMean ? *meshMean
                                       : data.AlbedoTexture
                                           ? ForestCanopy::ComputeTextureMeanFromResident(*data.AlbedoTexture, layer.AlphaCutoff)

@@ -1085,7 +1085,7 @@ namespace OloEngine
         // Bakes (or re-bakes) the layer's octahedral impostor atlas if UseImpostor
         // and the mesh/grid/layout differs from what was last baked. No-op otherwise.
         // callerAssignsCanopyMean: UploadStreamingMesh sets ImpostorCanopyMean from the
-        // pixels it decoded; every other streaming rebake measures the resident parts.
+        // pixels it decoded; every other bake measures the parts it drew.
         void UpdateImpostorAtlas(LayerRenderData& data, const FoliageLayer& layer, bool callerAssignsCanopyMean = false);
         // Canopy mean of resident mesh parts at alphaCutoff: non-bark parts first, then
         // bark. std::nullopt when the card albedo supplies the colour (an untextured
