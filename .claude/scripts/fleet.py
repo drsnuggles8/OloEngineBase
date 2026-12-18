@@ -3563,7 +3563,7 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
                            lambda claim: gpu_run_waits(base, gpu, claim), liveness.gone)
             # After the reclaim: the places it freed are the ones a launchable claim can take.
             launchable, blocked = gpu_round_starts(fdir, cur, ledger, gpu, meters, by_name, exes, b_provider,
-                                                   load_now, repo, now)
+                                                   load_now, repo, now, in_use=liveness.usable)
             liveness.launchable = launchable
             held_before = set(holder_slugs(gpu))
             skipped: list[str] = []
@@ -3614,7 +3614,7 @@ GRANT_PROBE = "<a grant this pass would give>"  # gpu_round_starts asks decide()
 
 def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: list[st.Meter], by_name: dict, exes: dict,
                      b_provider: str | None, load_now: float, repo: str,
-                     now: datetime | None = None) -> tuple[set[str], dict[str, str]]:
+                     now: datetime | None = None, in_use=None) -> tuple[set[str], dict[str, str]]:
     """The worktrees with a queued GPU claim and no session for which this pass could start the
     grant's stage D round at once (#2100): on the staged loop, `holds:` a GPU claim, not held, no
     interrupted launch, `decide()` would launch the grant's D round (not a blocked, working or
@@ -3626,8 +3626,10 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
     grant after the others, at night timing claims first, else queue order), and each one that
     could take a free place at `now` (allowed now, and the box or a shareable holder's second place
     is free) adds its D's Claude weight to the load the next one is checked against: two sessionless
-    shareable claims never both get a grant for the one worker slot left. Without `now` every claim
-    is checked against `load_now`."""
+    shareable claims never both get a grant for the one worker slot left. A claim `in_use(claim)`
+    already counts as usable (a live session, a hand claim under the old rule; promote() takes it
+    too) fills its place in that count without adding weight. Without `now` every claim is checked
+    against `load_now`."""
     window = active_window(gpu, now) if now else None
     night = now is not None and timing_window_end(now, window) is not None
     first, second = gpu.get("holder"), gpu.get("co_holder")
@@ -3635,12 +3637,28 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
         first, second = second, None
     ok, blocked, seen = set(), {}, set()
     load = load_now
+
+    def take(entry: dict, weight: float) -> None:
+        """`entry` takes a free place now, if it could, adding its launch's Claude weight."""
+        nonlocal first, second, load
+        if now is None or not claim_allowed(entry, now, window):
+            return
+        if not first:
+            first = entry
+            load += weight
+        elif not second and not is_reserved(first) and can_share(first, entry):
+            second = entry
+            load += weight
+
     for entry in sorted(gpu.get("queue", []), key=lambda e: (bool(e.get("requeued_at")),
                                                              not (night and e["kind"] == "timing"))):
         slug = owner(entry)
         if slug in seen:
             continue
         seen.add(slug)
+        if in_use is not None and in_use(entry):
+            take(entry, 0.0)  # its own session uses the grant: no round to launch, but the place is taken
+            continue
         rec = cur["worktrees"].get(slug)
         if not rec or rec.get("kind") != "feature":
             continue
@@ -3676,13 +3694,7 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
             blocked[slug] = why
             continue
         ok.add(slug)
-        if now is not None and claim_allowed(entry, now, window):
-            if not first:
-                first = entry
-                load += weight
-            elif not second and not is_reserved(first) and can_share(first, entry):
-                second = entry
-                load += weight
+        take(entry, weight)
     return ok, blocked
 
 

@@ -1585,6 +1585,30 @@ class DispatchPassTest(unittest.TestCase):
                           "the fleet view and STATE.md disagree about its PR, so no round starts until a person checks",
                           log)
 
+    def test_a_claim_its_live_session_uses_takes_its_place_in_the_slot_count(self):
+        # Neon's review of the fix diff: a live session's claim was left out of the count, so a
+        # non-shareable claim was counted into the box it never got and the sharer was denied the slot.
+        import tempfile
+        from unittest import mock
+        done = "stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: gpu pc correctness\n"
+        claim = {"kind": "correctness", "minutes": 60, "queued_at": "2026-12-14T13:00:00+01:00"}
+        with (tempfile.TemporaryDirectory() as fdir_tmp, tempfile.TemporaryDirectory() as ta,
+              tempfile.TemporaryDirectory() as tb, tempfile.TemporaryDirectory() as tc):
+            fdir, ledger = Path(fdir_tmp), Path(fdir_tmp) / "ledger.json"
+            trees = {"live-a": dict(kind="feature", path=ta), "solo-b": dict(kind="feature", path=tb),
+                     "sharer-c": dict(kind="feature", path=tc)}
+            for tree in (tb, tc):
+                (Path(tree) / st.STATE_FILE).write_text(done, encoding="utf-8")
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(claim, slug="live-a", shareable=True), dict(claim, slug="solo-b"),
+                dict(claim, slug="sharer-c", shareable=True)]}}), encoding="utf-8")
+            with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                _, log = self.run_pass(fdir, True, live=[{"id": "s", "status": "busy", "cwd": ta}], trees=trees,
+                                       load=fleet.CAPACITY_CAP - 1)
+            gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
+            self.assertEqual((gpu["holder"]["slug"], gpu["co_holder"]["slug"]), ("live-a", "sharer-c"), log)
+            self.assertEqual([e["slug"] for e in gpu["queue"]], ["solo-b"])
+
     def test_a_preview_leaves_the_ledger_file_alone(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
