@@ -440,7 +440,10 @@ namespace OloEngine
                                     std::span<const InstanceData> placements,
                                     const CrowdDrawState& materials, bool castShadows)
     {
-        const u8 shadowCascadeMask = static_cast<u8>(settings.m_ShadowCascadeMask & 0xFu);
+        // Clamped, not masked: the generated C# setter stores any value, and
+        // YAML, save-games, Lua and the MCP field range all clamp to 0..15, so
+        // 16 means every cascade there; masking would read it as 0, no shadow.
+        const u8 shadowCascadeMask = static_cast<u8>(std::min(settings.m_ShadowCascadeMask, 0xFu));
         const bool effectiveCastShadows = castShadows && shadowCascadeMask != 0u;
         // Morph evaluation rewrites the active mesh's rest vertex stream. The
         // immutable tier meshes, caster proxies and clip bounds cannot follow it.

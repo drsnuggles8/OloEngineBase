@@ -855,7 +855,17 @@ namespace OloEngine::Tests
         camera.SetPose({ 0.0f, 12.0f, 12.0f }, 0.0f, 0.34f);
 
         auto& profiler = RendererProfiler::GetInstance();
-        const bool wasRecording = profiler.IsRecordingInstancedDraws();
+        // Restored on every exit: an ASSERT below returns early, and recording
+        // left on adds profiler work to every later test in the process.
+        struct RecordingRestore
+        {
+            RendererProfiler& Profiler;
+            bool WasRecording;
+            ~RecordingRestore()
+            {
+                Profiler.SetRecordInstancedDraws(WasRecording);
+            }
+        } const recordingRestore{ profiler, profiler.IsRecordingInstancedDraws() };
         profiler.SetRecordInstancedDraws(true);
 
         const auto countCascadeInstances = [&profiler](u32 cascade) -> u32
@@ -888,6 +898,16 @@ namespace OloEngine::Tests
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameAll));
             const u32 farAll = countCascadeInstances(2) + countCascadeInstances(3);
             const u32 nearAll = countCascadeInstances(0) + countCascadeInstances(1);
+            const std::array<u32, 4> perCascadeAll{ countCascadeInstances(0), countCascadeInstances(1),
+                                                    countCascadeInstances(2), countCascadeInstances(3) };
+
+            // Out of range, as a C# script can store it: the renderer clamps
+            // it to 0xF like YAML, save-games and Lua do, so every cascade.
+            Frame frameOutOfRange;
+            crowdSettings.m_ShadowCascadeMask = 0x10u;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frameOutOfRange));
+            for (u32 cascade = 0; cascade < 4; ++cascade)
+                EXPECT_EQ(countCascadeInstances(cascade), perCascadeAll[cascade]) << label << " cascade " << cascade;
 
             crowdSettings.m_ShadowCascadeMask = 0x3u;
             ASSERT_NO_FATAL_FAILURE(Capture(camera, frameNear));
@@ -940,7 +960,6 @@ namespace OloEngine::Tests
         std::cout << "[ CROWD_CSM_MASK ] Deferred_VSM diffNearVsOff=" << vsmDiff << '\n';
         EXPECT_GT(vsmDiff, 20u);
 
-        profiler.SetRecordInstancedDraws(wasRecording);
         Renderer3D::GetShadowMap().SetSettings(savedShadowSettings);
     }
 } // namespace OloEngine::Tests
