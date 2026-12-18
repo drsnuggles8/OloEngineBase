@@ -253,6 +253,7 @@ if (entity.HasComponent<CrowdAnimationComponent>())
     SceneBinIO::Write(out, comp.m_NearPixels);
     SceneBinIO::Write(out, comp.m_FarPixels);
     SceneBinIO::Write(out, comp.m_Hysteresis);
+    SceneBinIO::Write(out, comp.m_ShadowCascadeMask);
 }
 
 if (entity.HasComponent<DebrisComponent>())

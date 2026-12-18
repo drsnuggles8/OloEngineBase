@@ -296,6 +296,7 @@ static void BuildRegistryChunk4(std::vector<ComponentFieldEntry>& registry)
 registry.push_back(OLO_VSF_FIELD_RANGE(CrowdAnimationComponent, "NearPixels", m_NearPixels, Float, OLO_VSF_BOUND(1.0f), OLO_VSF_BOUND(4096.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(CrowdAnimationComponent, "FarPixels", m_FarPixels, Float, OLO_VSF_BOUND(1.0f), OLO_VSF_BOUND(4096.0f)));
 registry.push_back(OLO_VSF_FIELD_RANGE(CrowdAnimationComponent, "Hysteresis", m_Hysteresis, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(0.45f)));
+registry.push_back(OLO_VSF_FIELD_RANGE(CrowdAnimationComponent, "ShadowCascadeMask", m_ShadowCascadeMask, Int, OLO_VSF_BOUND(0u), OLO_VSF_BOUND(15u)));
 
 // DebrisComponent
 registry.push_back(OLO_VSF_FIELD(DebrisComponent, "RemainingLifetime", m_RemainingLifetime, Float));

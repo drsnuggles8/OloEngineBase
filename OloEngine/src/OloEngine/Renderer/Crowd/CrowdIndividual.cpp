@@ -58,10 +58,10 @@ namespace OloEngine
         // after routing it directly to the overlay. The shadow camera still
         // needs the member's pose in both cases.
         void SubmitShadow(const Ref<Mesh>& mesh, const glm::mat4& transform, std::span<const glm::mat4> bones,
-                          const CommandPacket* packet)
+                          const CommandPacket* packet, u8 shadowCascadeMask)
         {
             const auto vao = mesh->GetVertexArray();
-            if (!vao || bones.empty())
+            if (!vao || bones.empty() || shadowCascadeMask == 0u)
                 return;
             const auto* cmd = packet ? packet->GetCommandData<DrawMeshCommand>() : nullptr;
             const u32 count = cmd ? cmd->boneCount : static_cast<u32>(bones.size());
@@ -77,7 +77,8 @@ namespace OloEngine
                 arena.WriteBoneMatrices(offset, bones.data(), count);
             }
             Renderer3D::AddSkinnedShadowCaster(vao->GetRHIHandle(), mesh->GetIndexCount(), mesh->GetBaseIndex(),
-                                               transform, offset, count, mesh->GetTransformedBoundingBox(transform));
+                                               transform, offset, count, mesh->GetTransformedBoundingBox(transform),
+                                               shadowCascadeMask);
         }
     } // namespace
 
@@ -122,7 +123,8 @@ namespace OloEngine
 
     void CrowdIndividual::SubmitPart(u64 owner, i32 pickingID, const Ref<Mesh>& mesh, const Ref<Skeleton>& rig,
                                      const AnimationStateComponent& animation, const InstanceData& member, const Material& material,
-                                     bool shadows, const GPUSceneMaterialKey& key, u32 visibilityMask, u64 morphStateHash)
+                                     bool shadows, const GPUSceneMaterialKey& key, u32 visibilityMask, u64 morphStateHash,
+                                     u8 shadowCascadeMask)
     {
         if (!mesh || !rig || rig->m_FinalBoneMatrices.empty())
             return;
@@ -148,8 +150,8 @@ namespace OloEngine
                                                     member.EntityID >= 0 ? member.EntityID : pickingID, link, &instance);
         if (packet)
             Renderer3D::SubmitPacket(packet);
-        if (shadows && MaterialCastsShadows(material))
-            SubmitShadow(mesh, sample.Transform, pose.m_FinalBoneMatrices, packet);
+        if (shadows && shadowCascadeMask != 0u && MaterialCastsShadows(material))
+            SubmitShadow(mesh, sample.Transform, pose.m_FinalBoneMatrices, packet, shadowCascadeMask);
     }
 
     void CrowdIndividual::Remove(u64 owner)

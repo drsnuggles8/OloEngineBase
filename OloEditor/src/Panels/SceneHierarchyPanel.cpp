@@ -10074,7 +10074,24 @@ namespace OloEngine
             ImGui::TextWrapped("Uses the actor's clip and Instanced Mesh placements. Each placement's Custom value offsets its animation in cycles.");
             ImGui::DragFloat("Near diameter (px)", &component.m_NearPixels, 0.25f, 1.0f, 4096.0f, "%.1f");
             ImGui::DragFloat("Far diameter (px)", &component.m_FarPixels, 0.25f, 1.0f, component.m_NearPixels, "%.1f");
-            ImGui::SliderFloat("LOD hysteresis", &component.m_Hysteresis, 0.0f, 0.45f); });
+            ImGui::SliderFloat("LOD hysteresis", &component.m_Hysteresis, 0.0f, 0.45f);
+            ImGui::TextUnformatted("Shadow cascades (CSM)");
+            for (u32 c = 0; c < 4; ++c)
+            {
+                if (c > 0)
+                    ImGui::SameLine();
+                const u32 bit = 1u << c;
+                bool enabled = (component.m_ShadowCascadeMask & bit) != 0u;
+                char label[16];
+                std::snprintf(label, sizeof(label), "C%u##CrowdShadow", c);
+                if (ImGui::Checkbox(label, &enabled))
+                {
+                    if (enabled)
+                        component.m_ShadowCascadeMask |= bit;
+                    else
+                        component.m_ShadowCascadeMask &= ~bit;
+                }
+            } });
 
         DrawComponent<AnimalBudgetComponent>("Animal Budget", entity, [entity](auto& component)
                                              {

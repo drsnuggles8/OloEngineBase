@@ -985,6 +985,12 @@ namespace OloEngine
 			get => InternalCalls.CrowdAnimationComponent_GetHysteresis(Entity.ID);
 			set => InternalCalls.CrowdAnimationComponent_SetHysteresis(Entity.ID, value);
 		}
+
+		public uint ShadowCascadeMask
+		{
+			get => InternalCalls.CrowdAnimationComponent_GetShadowCascadeMask(Entity.ID);
+			set => InternalCalls.CrowdAnimationComponent_SetShadowCascadeMask(Entity.ID, value);
+		}
 	}
 
 	public partial class DestructibleComponent : Component

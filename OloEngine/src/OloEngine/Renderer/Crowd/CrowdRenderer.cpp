@@ -73,7 +73,7 @@ namespace OloEngine
         // must never make a whole population disappear.
         void SubmitIndividual(CrowdIndividual& individual, u64 owner, i32 pickingID, const Ref<MeshSource>& source, const Ref<Skeleton>& rig,
                               const AnimationStateComponent& animation, std::span<const InstanceData> members,
-                              const CrowdDrawState& materials, bool shadows)
+                              const CrowdDrawState& materials, bool shadows, u8 shadowCascadeMask)
         {
             for (u32 part = 0; part < static_cast<u32>(source->GetSubmeshes().Num()); ++part)
             {
@@ -89,7 +89,7 @@ namespace OloEngine
                 {
                     const auto& member = members[row];
                     individual.SubmitPart(owner, pickingID, mesh, rig, animation, member, expressive ? *expressive : material, shadows, key, visibilityMask,
-                                          materials.MorphStateHash.value_or(0));
+                                          materials.MorphStateHash.value_or(0), shadowCascadeMask);
                 }
             }
         }
@@ -438,11 +438,13 @@ namespace OloEngine
                                     std::span<const InstanceData> placements,
                                     const CrowdDrawState& materials, bool castShadows)
     {
+        const u8 shadowCascadeMask = static_cast<u8>(settings.m_ShadowCascadeMask & 0xFu);
+        const bool effectiveCastShadows = castShadows && shadowCascadeMask != 0u;
         // Morph evaluation rewrites the active mesh's rest vertex stream. The
         // immutable tier meshes, caster proxies and clip bounds cannot follow it.
         if (source->HasMorphTargets() || materials.MorphStateHash.has_value() || !animation.m_CurrentClip || animation.m_Blending || animation.m_RootMotion)
         {
-            SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, castShadows);
+            SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, effectiveCastShadows, shadowCascadeMask);
             return true;
         }
         auto& cache = m_Batches[{ owner, clipIndex }];
@@ -451,7 +453,7 @@ namespace OloEngine
             auto candidate = std::make_unique<Batch>();
             if (!candidate->Init(source, rig, animation.m_CurrentClip))
             {
-                SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, castShadows);
+                SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, effectiveCastShadows, shadowCascadeMask);
                 return true;
             }
             s_BatchBuilds.fetch_add(1, std::memory_order_relaxed);
@@ -493,7 +495,8 @@ namespace OloEngine
             if (!batched)
             {
                 for (const auto& member : members)
-                    m_Individual.SubmitPart(owner, pickingID, meshes[0], rig, animation, member, material, castShadows, key, visibilityMask);
+                    m_Individual.SubmitPart(owner, pickingID, meshes[0], rig, animation, member, material, effectiveCastShadows, key, visibilityMask,
+                                            0, shadowCascadeMask);
                 continue;
             }
             packets += 3u;
@@ -508,11 +511,11 @@ namespace OloEngine
                 const auto& mesh = proxy.Meshes[part];
                 (void)Renderer3D::ExtractGPUSceneMesh(owner, member.StableID, proxy.Source, part, member.Transform, key,
                                                       GPUSceneDrawLinkRequest::None, {}, InstanceTint(member.Color), visibilityMask);
-                if (castShadows && material.GetAlphaMode() == AlphaMode::Opaque && !material.GetFlag(MaterialFlag::DisableShadowCasting))
+                if (effectiveCastShadows && material.GetAlphaMode() == AlphaMode::Opaque && !material.GetFlag(MaterialFlag::DisableShadowCasting))
                 {
                     Renderer3D::AddMeshShadowCaster(mesh->GetVertexArray()->GetRHIHandle(), mesh->GetIndexCount(),
                                                     mesh->GetBaseIndex(), member.Transform, {}, mesh->GetTransformedBoundingBox(member.Transform),
-                                                    material.GetFlag(MaterialFlag::TwoSided));
+                                                    material.GetFlag(MaterialFlag::TwoSided), shadowCascadeMask);
                 }
             }
         }

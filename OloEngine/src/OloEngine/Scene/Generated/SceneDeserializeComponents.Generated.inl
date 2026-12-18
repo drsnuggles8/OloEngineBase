@@ -366,6 +366,7 @@ if (auto node = entity["CrowdAnimationComponent"]; node)
         comp.m_FarPixels = std::clamp(v, static_cast<f32>(1.0f), static_cast<f32>(4096.0f));
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["Hysteresis"], v))
         comp.m_Hysteresis = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(0.45f));
+    comp.m_ShadowCascadeMask = std::clamp(node["ShadowCascadeMask"].as<u32>(comp.m_ShadowCascadeMask), static_cast<u32>(0u), static_cast<u32>(15u));
 }
 
 if (auto node = entity["DebrisComponent"]; node)

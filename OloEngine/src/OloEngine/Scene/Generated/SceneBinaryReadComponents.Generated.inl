@@ -348,6 +348,8 @@ case 3669621371u: // CrowdAnimationComponent
     comp.m_FarPixels = std::clamp(comp.m_FarPixels, static_cast<f32>(1.0f), static_cast<f32>(4096.0f));
     if (!SceneBinIO::Read(reader, comp.m_Hysteresis)) return false;
     comp.m_Hysteresis = std::clamp(comp.m_Hysteresis, static_cast<f32>(0.0f), static_cast<f32>(0.45f));
+    if (!SceneBinIO::Read(reader, comp.m_ShadowCascadeMask)) return false;
+    comp.m_ShadowCascadeMask = std::clamp(comp.m_ShadowCascadeMask, static_cast<u32>(0u), static_cast<u32>(15u));
     break;
 }
 case 2359936345u: // DebrisComponent

@@ -810,4 +810,137 @@ namespace OloEngine::Tests
             EXPECT_TRUE(seen[0] && seen[1]) << "camera sweep missed a LOD crossing";
         }
     }
+
+    TEST_F(CrowdVisualEvidence, ShadowCascadeMaskRestrictsFarCascades)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        // Tighten the CSM range so near members (z = -2) sit in cascades 0..1 and
+        // far members (z = -58) sit well inside cascades 2..3 while both are visible.
+        auto shadowSettings = Renderer3D::GetShadowMap().GetSettings();
+        const auto savedShadowSettings = shadowSettings;
+        shadowSettings.MaxShadowDistance = 120.0f;
+        shadowSettings.CascadeSplitLambda = 0.5f;
+        shadowSettings.VSM.Enabled = false;
+        Renderer3D::GetShadowMap().SetSettings(shadowSettings);
+
+        Owner.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        auto& crowdSettings = Owner.GetComponent<CrowdAnimationComponent>();
+        auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+        instances.CastShadows = true;
+        instances.Instances.Reset();
+
+        // Near row (distance ~14m from camera -> cascades 0..1) and far row (distance ~70m -> cascades 2..3).
+        u32 nextId = 1;
+        for (i32 col = -2; col <= 2; ++col)
+        {
+            InstanceData nearMember;
+            nearMember.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(static_cast<f32>(col) * 3.0f, 0.0f, -2.0f));
+            nearMember.Transform = glm::scale(nearMember.Transform, glm::vec3(0.05f));
+            nearMember.StableID = nextId++;
+            nearMember.Custom = 0.25f;
+            instances.Instances.Add(nearMember);
+
+            InstanceData farMember;
+            farMember.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(static_cast<f32>(col) * 6.0f, 0.0f, -58.0f));
+            farMember.Transform = glm::scale(farMember.Transform, glm::vec3(0.08f));
+            farMember.StableID = nextId++;
+            farMember.Custom = 0.25f;
+            instances.Instances.Add(farMember);
+        }
+        instances.InvalidateMergedCache();
+
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.1f, 300.0f);
+        camera.SetViewportSize(640.0f, 360.0f);
+        camera.SetPose({ 0.0f, 12.0f, 12.0f }, 0.0f, 0.34f);
+
+        auto& profiler = RendererProfiler::GetInstance();
+        const bool wasRecording = profiler.IsRecordingInstancedDraws();
+        profiler.SetRecordInstancedDraws(true);
+
+        const auto countCascadeInstances = [&profiler](u32 cascade) -> u32
+        {
+            const std::string target = "Shadow CSM " + std::to_string(cascade);
+            u32 total = 0;
+            for (const auto& rec : profiler.GetInstancedDrawRecords())
+            {
+                if (rec.m_Source == target)
+                    total += rec.m_InstanceCount;
+            }
+            return total;
+        };
+
+        const std::array<std::pair<RenderingPath, const char*>, 3> paths{ {
+            { RenderingPath::Forward, "Forward" },
+            { RenderingPath::ForwardPlus, "ForwardPlus" },
+            { RenderingPath::Deferred, "Deferred" },
+        } };
+
+        for (const auto& [path, label] : paths)
+        {
+            auto& renderer = Renderer3D::GetRendererSettings();
+            renderer.Path = path;
+            Renderer3D::ApplyRendererSettings();
+            ResizeRenderTarget(640, 360);
+
+            Frame frameAll, frameNear, frameOff;
+            crowdSettings.m_ShadowCascadeMask = 0xFu;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frameAll));
+            const u32 farAll = countCascadeInstances(2) + countCascadeInstances(3);
+            const u32 nearAll = countCascadeInstances(0) + countCascadeInstances(1);
+
+            crowdSettings.m_ShadowCascadeMask = 0x3u;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frameNear));
+            const u32 farNear = countCascadeInstances(2) + countCascadeInstances(3);
+            const u32 nearNear = countCascadeInstances(0) + countCascadeInstances(1);
+
+            crowdSettings.m_ShadowCascadeMask = 0x0u;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frameOff));
+            const u32 farOff = countCascadeInstances(2) + countCascadeInstances(3);
+            const u32 nearOff = countCascadeInstances(0) + countCascadeInstances(1);
+
+            WriteCrowdFrame(frameAll, "CrowdCascadeMask", std::string(label) + "_All");
+            WriteCrowdFrame(frameNear, "CrowdCascadeMask", std::string(label) + "_Near");
+            WriteCrowdFrame(frameOff, "CrowdCascadeMask", std::string(label) + "_Off");
+
+            const u32 diffAllVsNear = ChangedPixels(frameAll, frameNear);
+            const u32 diffNearVsOff = ChangedPixels(frameNear, frameOff);
+            std::cout << "[ CROWD_CSM_MASK ] " << label
+                      << " nearInst=" << nearAll << "/" << nearNear << "/" << nearOff
+                      << " farInst=" << farAll << "/" << farNear << "/" << farOff
+                      << " diffAllVsNear=" << diffAllVsNear
+                      << " diffNearVsOff=" << diffNearVsOff << '\n';
+
+            // Far cascades (2, 3) skip the crowd casters on CPU when mask = 0x3;
+            // ground plane alone stays at most 1 instance per cascade.
+            EXPECT_GT(farAll, farNear);
+            EXPECT_EQ(farNear, farOff);
+            EXPECT_EQ(nearAll, nearNear);
+            EXPECT_GT(nearNear, nearOff);
+            EXPECT_GT(diffAllVsNear, 20u);
+            EXPECT_GT(diffNearVsOff, 20u);
+        }
+
+        // VSM consistency: mask 0 suppresses crowd shadows in VSM too; non-zero still casts.
+        shadowSettings.VSM.Enabled = true;
+        Renderer3D::GetShadowMap().SetSettings(shadowSettings);
+        auto& renderer = Renderer3D::GetRendererSettings();
+        renderer.Path = RenderingPath::Deferred;
+        Renderer3D::ApplyRendererSettings();
+        ResizeRenderTarget(640, 360);
+
+        Frame vsmNear, vsmOff;
+        crowdSettings.m_ShadowCascadeMask = 0x3u;
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, vsmNear));
+        crowdSettings.m_ShadowCascadeMask = 0x0u;
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, vsmOff));
+        WriteCrowdFrame(vsmNear, "CrowdCascadeMask", "Deferred_VSM_Near");
+        WriteCrowdFrame(vsmOff, "CrowdCascadeMask", "Deferred_VSM_Off");
+        const u32 vsmDiff = ChangedPixels(vsmNear, vsmOff);
+        std::cout << "[ CROWD_CSM_MASK ] Deferred_VSM diffNearVsOff=" << vsmDiff << '\n';
+        EXPECT_GT(vsmDiff, 20u);
+
+        profiler.SetRecordInstancedDraws(wasRecording);
+        Renderer3D::GetShadowMap().SetSettings(savedShadowSettings);
+    }
 } // namespace OloEngine::Tests
