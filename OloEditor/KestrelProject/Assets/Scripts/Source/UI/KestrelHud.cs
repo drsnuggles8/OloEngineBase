@@ -379,11 +379,11 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_AdvanceDialog, false);
         }
 
-        internal static bool PauseClicksEnabled(ref bool waitRelease, bool mouseDown)
+        internal static bool PauseClicksEnabled(ref bool waitRelease, bool mouseDown, bool buttonPressed)
         {
             if (!waitRelease)
                 return true;
-            if (!mouseDown)
+            if (!mouseDown && !buttonPressed)
                 waitRelease = false;
             return false;
         }
@@ -408,7 +408,8 @@ namespace Kestrel.UI
             if (PausedByMenu)
             {
                 ConsumePausedClicks();
-                bool clicksEnabled = PauseClicksEnabled(ref m_PauseWaitRelease, Input.IsMouseButtonDown(0));
+                bool buttonPressed = m_Quit?.IsPressed == true || m_Resume?.IsPressed == true;
+                bool clicksEnabled = PauseClicksEnabled(ref m_PauseWaitRelease, Input.IsMouseButtonDown(0), buttonPressed);
                 if (m_Quit?.Poll(clicksEnabled) == true)
                     GameApplication.Quit();
                 if (m_Resume?.Poll(clicksEnabled) == true || escape)
