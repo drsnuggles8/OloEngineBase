@@ -227,6 +227,8 @@ class RadeonReservation:
                 while self.samples[-1][0] - self.samples[0][0] < WINDOW_SECONDS:
                     time.sleep(POLL_SECONDS)
                     self.check()
+                    if time.monotonic() > give_up:
+                        raise HostContention(f"no quiet {WINDOW_SECONDS:.0f} s window within {SETTLE_SECONDS:.0f} s")
                 return
             except HostContention:
                 time.sleep(POLL_SECONDS)

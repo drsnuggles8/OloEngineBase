@@ -125,6 +125,21 @@ class CampaignTest(unittest.TestCase):
                         self.assertGreaterEqual(clock[0] - settled, 115.0)
                         self.assertLess(clock[0] - settled, 120.0)
                     burst[0] = 0
+                    # A quiet window must also finish by SETTLE_SECONDS. With a
+                    # 6 s bound and checks that stall for 1.1 s, the window
+                    # spans 5 s only at 6.5 s, after the bound.
+                    check = host.check
+
+                    def stalled_check():
+                        clock[0] += 1.1
+                        check()
+
+                    settled = clock[0]
+                    with patch.dict(cls.check.__globals__, SETTLE_SECONDS=6.0), \
+                            patch.object(host, "check", side_effect=stalled_check):
+                        with self.assertRaisesRegex(RuntimeError, "no quiet 5 s window within 6 s"):
+                            host.settle()
+                    self.assertGreater(clock[0] - settled, 6.0)
                 # A build or second benchmark trips on its first poll, even
                 # before a window has passed.
                 start()
