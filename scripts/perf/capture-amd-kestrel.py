@@ -195,6 +195,8 @@ def main():
     parser.add_argument("--arm", choices=sorted(set(ARMS).union(PROBES)))
     parser.add_argument("--probe", choices=PROBES,
                         help="apply one #2081 probe to every visual or tour cell; run --probe Full for the other side")
+    parser.add_argument("--path", choices=("Forward", "ForwardPlus", "Deferred"), help="keep one render path")
+    parser.add_argument("--mode", choices=("native", "scale67", "spatial", "temporal", "msaa4"), help="keep one mode")
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
     if args.frames is None:
@@ -212,6 +214,8 @@ def main():
         parser.error("--probe applies to --campaign visual or tour, without --arm")
     schedule = list(schedule_cells(args.campaign, args.backend, args.pairs, args.frames, args.pose, args.arm,
                                    args.probe))
+    schedule = [cell for cell in schedule if (not args.path or cell["path"] == args.path) and
+                (not args.mode or cell["mode"] == args.mode)]
     if not schedule:
         parser.error("no matching cells")
     if any(cell["pose"] == "tour" and cell["frames"] < 5 for cell in schedule):

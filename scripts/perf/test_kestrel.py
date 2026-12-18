@@ -110,6 +110,9 @@ class CampaignTest(unittest.TestCase):
         self.assertEqual([(cell["arm"], cell["probe"]) for cell in removed], [("NoCrowd", "NoCrowd")])
         for argv, valid in ((["--campaign", "tour", "--probe", "AllGuestShadowCascades"], True),
                             (["--campaign", "visual", "--pose", "station", "--probe", "Full"], True),
+                            (["--campaign", "visual", "--pose", "station", "--path", "Deferred", "--mode", "msaa4",
+                              "--probe", "Full"], True),
+                            (["--campaign", "visual", "--path", "Forward", "--mode", "msaa4"], False),
                             (["--campaign", "probes", "--probe", "Full"], False),
                             (["--campaign", "visual", "--arm", "NoUI", "--probe", "Full"], False),
                             (["--campaign", "visual", "--frames", "513", "--probe", "Full"], False)):
