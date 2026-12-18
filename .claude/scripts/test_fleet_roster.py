@@ -250,6 +250,24 @@ class RoutingTest(unittest.TestCase):
             self.assertEqual(roster.pick("agy", "B", "review")[:2], ("gemini-4-neon-medium", None))
             self.assertEqual(roster.pick("claude", "B")[:2], ("claude-haiku-5-5", "low"))
 
+    def test_a_stage_with_enough_runs_compares_only_that_stages_rates(self):
+        # Opus high has 22 stage-D runs: a candidate measured only elsewhere is not compared at D,
+        # however cheap its overall rate (a review hour is not a fix hour).
+        data = copy.deepcopy(REAL)
+        medium = self.row(0.5)
+        self.entry(data, "claude", "claude-opus-5-5")["usage"]["by_effort"]["medium"] = medium
+        with with_roster(data) as roster:
+            self.assertEqual(roster.pick("claude", "D")[:2], ("claude-opus-5-5", "high"))
+            self.assertEqual(roster.pick("claude", "A")[:2], ("claude-opus-5-5", "medium"), "1 A run: all runs")
+        medium["stages"] = {"D": {"runs": 3, "pct_per_run": 0.5, "wall_h_per_run": 1.0}}
+        with with_roster(data) as roster:
+            model_id, effort, note = roster.pick("claude", "D")
+            self.assertEqual((model_id, effort), ("claude-opus-5-5", "medium"))
+            self.assertIn("over stage D's runs", note)
+        medium["stages"]["D"]["pct_per_run"] = 2.0  # dearer than Opus high's 1.06 on D, though cheaper overall
+        with with_roster(data) as roster:
+            self.assertEqual(roster.pick("claude", "D")[:2], ("claude-opus-5-5", "high"))
+
     def test_a_cheaper_agy_effort_on_the_same_pool_is_its_review_model(self):
         data = copy.deepcopy(REAL)
         self.entry(data, "agy", "gemini-4-neon")["usage"]["by_effort"]["low"] = self.row(0.3)

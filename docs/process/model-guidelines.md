@@ -5,7 +5,8 @@ enough.** Among the models allowed for a stage, the fleet picks the one with the
 quota per worker-hour (`%wk/h`, below) whose quality record is acceptable. `Roster.pick` applies it
 to every roster fallback: the declared default stands until an approved model listed for the stage
 and its kind of work, on the same quota pool and at an effort up to the cap, has a lower measured
-rate over at least 3 runs. The owner marks an effort that does not do good enough in the entry's
+rate over at least 3 runs: of that stage when the default has 3 of them (a review hour costs more
+than a fix hour: Astra `high` 11.9 %wk/h on B, 2.3 on D), else of all stages. The owner marks an effort that does not do good enough in the entry's
 `not_good_enough` (`{"<effort>": "<date>: <why>"}`), and routing never picks it. Rates of different
 pools are not compared: a percent of one plan is not a percent of another. A trial model is judged
 on the same ratio (trial procedure, step 5).

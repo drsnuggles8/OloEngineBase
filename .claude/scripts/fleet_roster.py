@@ -116,11 +116,22 @@ class Roster:
             return d[role or "fix"], None
         return d["model"], d["effort"]
 
-    def rate(self, m: Model, effort: str | None) -> float | None:
-        """Measured quota per worker-hour (`pct_per_hour`, the ceiling every row has) of `m` at
-        `effort`, or None below MIN_RATE_SAMPLES runs. Rates compare only within one pool."""
+    def rate(self, m: Model, effort: str | None, stage: str | None = None) -> float | None:
+        """Measured quota per worker-hour of `m` at `effort` (the ceiling every row has): over the
+        runs of `stage` when given (`pct_per_run / wall_h_per_run` of its stage row), else over all
+        its runs (`pct_per_hour`). None below MIN_RATE_SAMPLES runs. Rates compare only within one
+        pool, and a stage's rate only with the same stage's: a review hour is not an implement hour."""
         row = ((m.usage or {}).get("by_effort") or {}).get(effort or "")
-        if not isinstance(row, dict) or (row.get("samples") or 0) < MIN_RATE_SAMPLES:
+        if not isinstance(row, dict):
+            return None
+        if stage is not None:
+            part = (row.get("stages") or {}).get(stage)
+            if not isinstance(part, dict) or (part.get("runs") or 0) < MIN_RATE_SAMPLES:
+                return None
+            pct, hours = part.get("pct_per_run"), part.get("wall_h_per_run")
+            ok = isinstance(pct, (int, float)) and isinstance(hours, (int, float)) and hours > 0
+            return float(pct) / float(hours) if ok else None
+        if (row.get("samples") or 0) < MIN_RATE_SAMPLES:
             return None
         value = row.get("pct_per_hour")
         return float(value) if isinstance(value, (int, float)) else None
@@ -129,13 +140,16 @@ class Roster:
         """(model id, effort, note) the routing principle gives `stage` on `provider` (agy by
         role): the declared default, unless an approved model listed for the stage and its work
         (STAGE_WORK), on the default's pool, at an effort up to its cap and not marked
-        `not_good_enough`, has a lower measured rate than the default's own. With no measured rate
-        for the default there is nothing to compare: the default stands. `note` names a change."""
+        `not_good_enough`, has a lower measured rate than the default's own: on the stage's own runs
+        when the default has enough of them (then a candidate without them is not compared), else
+        over all runs. With no measured rate for the default there is nothing to compare: the
+        default stands. `note` names a change."""
         model_id, effort = self.default(provider, role)
         base, in_id = self.find(provider, model_id)
         if base is None:
             return model_id, effort, None
-        best = self.rate(base, in_id or effort)
+        basis = stage if self.rate(base, in_id or effort, stage) is not None else None
+        best = self.rate(base, in_id or effort, basis)
         if best is None:
             return model_id, effort, None
         chosen, rate0 = (model_id, effort), best
@@ -147,15 +161,16 @@ class Roster:
             for e in m.efforts:
                 if effort_rank(e) > limit or e in m.not_good_enough:
                     continue
-                r = self.rate(m, e)
+                r = self.rate(m, e, basis)
                 if r is not None and r < best:
                     best, chosen = r, ((f"{m.id}-{e}", None) if m.effort_in_id else (m.id, e))
         if chosen == (model_id, effort):
             return model_id, effort, None
         shown = f"{chosen[0]}{f' at {chosen[1]}' if chosen[1] else ''}"
-        return chosen[0], chosen[1], (f"routing: {shown} ({best:g} %wk/h) for stage {stage} instead of the default "
-                                      f"{model_id}{f' at {effort}' if effort else ''} ({rate0:g} %wk/h): the cheapest "
-                                      f"measured model that is not marked not_good_enough ({self.path})")
+        over = f"stage {stage}'s runs" if basis else "all runs"
+        return chosen[0], chosen[1], (f"routing: {shown} ({best:.2g} %wk/h) for stage {stage} instead of the default "
+                                      f"{model_id}{f' at {effort}' if effort else ''} ({rate0:.2g} %wk/h), over {over}: "
+                                      f"the cheapest measured model that is not marked not_good_enough ({self.path})")
 
     def cap(self, provider: str, model_id: str, effort: str | None) -> tuple[str, str | None, list[str]]:
         """`model_id` and `effort` lowered to the entry's effort cap, with a note for each change. An

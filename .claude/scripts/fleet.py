@@ -3099,7 +3099,9 @@ def claude_review_pack(worktree: str, head: str, run_base: str, write: bool) -> 
     handover = Path(worktree) / "HANDOVER.md"
     issues = st.handover_issues(handover.read_text(encoding="utf-8", errors="replace")) if handover.is_file() else []
     error = None
-    if write:
+    if write:  # an earlier launch refused at this run index may have left a pack: none of it is this one's
+        shutil.rmtree(paths["files"], ignore_errors=True)
+        Path(paths["issues"]).unlink(missing_ok=True)
         diff = ws.run(["git", "-C", worktree, "diff", f"origin/master...{head}"], check=False)
         if diff.returncode != 0:
             raise ValueError(f"the review pack's `git diff origin/master...{head}` failed: {diff.stderr.strip()}")
