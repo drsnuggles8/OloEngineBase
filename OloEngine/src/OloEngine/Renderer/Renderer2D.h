@@ -144,6 +144,8 @@ namespace OloEngine
             u32 CircleIndexCount = 0;
             u32 LineVertexCount = 0;
             u32 TextIndexCount = 0;
+            // Run OrderQuadAfterPendingText() instead of Flush(): the decision a UI quad makes.
+            bool OrderQuadAfterText = false;
         };
 
         // CPU-only contract test seam: installs synthetic batch counts and caller-controlled
@@ -151,7 +153,13 @@ namespace OloEngine
         // with an observer instead of GPU draw calls, and restores all Renderer2D state on return.
         static void FlushForTesting(const FlushTestConfig& config, std::vector<FlushBatchKind>& outOrder);
 
+        // A flush draws each primitive kind as one batch, quads before text. A UI quad that must
+        // cover a label queued before it calls this first: queued text starts a new batch, so
+        // submission order holds across text and quads (the UI's painter's order).
+        static void OrderQuadAfterPendingText();
+
       private:
+        static bool QuadMustFollowPendingText();
         static void StartBatch();
         static void NextBatch();
 

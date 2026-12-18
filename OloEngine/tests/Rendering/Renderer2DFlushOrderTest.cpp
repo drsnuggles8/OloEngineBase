@@ -194,3 +194,43 @@ TEST(Renderer2DFlushOrder, EmptyFlushEmitsNoBatches)
     Renderer2D::FlushForTesting(config, order);
     EXPECT_TRUE(order.empty());
 }
+
+// A UI quad drawn after a label must cover it, but one flush draws quads before text.
+// OrderQuadAfterPendingText (called by UIRenderer before each quad) flushes the queued
+// text first, so the quad lands in the next batch (Codex review of #2075).
+TEST(Renderer2DFlushOrder, UiQuadAfterQueuedTextStartsANewBatch)
+{
+    const auto shaders = MakeAddressSortedShaders();
+
+    Renderer2D::FlushTestConfig config;
+    config.QuadShader = shaders[0];
+    config.TextShader = shaders[4];
+    config.QuadIndexCount = 6;
+    config.TextIndexCount = 6;
+    config.OrderQuadAfterText = true;
+
+    std::vector<Renderer2D::FlushBatchKind> order;
+    Renderer2D::FlushForTesting(config, order);
+
+    const std::vector<Renderer2D::FlushBatchKind> expected = {
+        Renderer2D::FlushBatchKind::Quad,
+        Renderer2D::FlushBatchKind::Text,
+    };
+    EXPECT_EQ(order, expected) << "the queued text must be flushed before the next quad is batched";
+}
+
+TEST(Renderer2DFlushOrder, UiQuadWithNoQueuedTextKeepsTheBatch)
+{
+    const auto shaders = MakeAddressSortedShaders();
+
+    Renderer2D::FlushTestConfig config;
+    config.QuadShader = shaders[0];
+    config.TextShader = shaders[4];
+    config.QuadIndexCount = 6;
+    config.OrderQuadAfterText = true;
+
+    std::vector<Renderer2D::FlushBatchKind> order;
+    Renderer2D::FlushForTesting(config, order);
+
+    EXPECT_TRUE(order.empty()) << "quads keep batching together while no text is queued";
+}

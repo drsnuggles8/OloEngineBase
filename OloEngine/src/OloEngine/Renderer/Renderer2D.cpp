@@ -565,7 +565,25 @@ namespace OloEngine
         };
         s_FlushObserverUserData = &outOrder;
 
-        Flush();
+        // The quad-after-text decision flushes without StartBatch: RestoreState puts the counts
+        // back, and the vertex pointers and shape batch are never touched.
+        if (!config.OrderQuadAfterText || QuadMustFollowPendingText())
+        {
+            Flush();
+        }
+    }
+
+    bool Renderer2D::QuadMustFollowPendingText()
+    {
+        return s_Data.TextIndexCount > 0;
+    }
+
+    void Renderer2D::OrderQuadAfterPendingText()
+    {
+        if (QuadMustFollowPendingText())
+        {
+            NextBatch();
+        }
     }
 
     void Renderer2D::Flush()
