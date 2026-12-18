@@ -6,15 +6,18 @@ import math
 
 PROBES = ("Full", "NoCrowd", "NoGuestShadows", "NoForest", "NoLifts", "NoShadows",
           "HalfResolution", "HoldClock")
+SPEED5_FRAMES = 24
 
 
 def profile_cells(cell, campaign, pairs, frames):
     if campaign == "profile":
         for speed in (1, 5):
             for pose in ("close", "mountain", "tour"):
-                # Keep the offline tour's complete path. At max speed the
-                # simulation may leave the busy window during a long run.
-                count = 60 if speed == 5 else 300 if pose == "tour" else frames
+                # Keep the offline tour's complete path at speed 1. At speed 5
+                # each frame spends the clock's wall budget, so a faster host
+                # covers more of the day: 4090 OpenGL fell below 20,000 active
+                # after about 33 frames while Vulkan held 60. Stop well before.
+                count = SPEED5_FRAMES if speed == 5 else 300 if pose == "tour" else frames
                 yield cell(pose, frames=count, speed=speed, probe="Full")
         return
 

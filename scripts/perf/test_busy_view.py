@@ -29,7 +29,7 @@ class ProfileTest(unittest.TestCase):
             full = list(schedule("profile", backend, 2, 120, None, None))
             self.assertEqual([(r["pose"], r["speed"], r["frames"]) for r in full],
                              [("close", 1, 120), ("mountain", 1, 120), ("tour", 1, 300),
-                              ("close", 5, 60), ("mountain", 5, 60), ("tour", 5, 60)])
+                              ("close", 5, 24), ("mountain", 5, 24), ("tour", 5, 24)])
             for probe in PROBES:
                 group = list(schedule("probes", backend, 2, 60, "close", probe))
                 self.assertEqual([c["probe"] for c in group], ["Full", probe, probe, "Full"])
