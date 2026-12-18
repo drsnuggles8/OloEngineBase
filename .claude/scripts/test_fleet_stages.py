@@ -1561,6 +1561,30 @@ class DispatchPassTest(unittest.TestCase):
             gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
             self.assertEqual((gpu["holder"]["slug"], gpu["co_holder"]["slug"]), ("x", "y"), "two slots feed both")
 
+    def test_the_last_worker_slot_goes_to_the_claim_promotion_picks(self):
+        # A claim requeued for a missed ack sits at the head of the queue but is promoted last: the
+        # capacity count must follow promotion's order, or the slot is counted for a claim that never gets it.
+        import tempfile
+        from unittest import mock
+        done = "stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: gpu pc correctness\n"
+        claim = {"kind": "correctness", "minutes": 60, "queued_at": "2026-12-14T13:00:00+01:00"}
+        with (tempfile.TemporaryDirectory() as fdir_tmp, tempfile.TemporaryDirectory() as tx,
+              tempfile.TemporaryDirectory() as ty, tempfile.TemporaryDirectory() as tz):
+            fdir, ledger = Path(fdir_tmp), Path(fdir_tmp) / "ledger.json"
+            trees = {"x": dict(kind="feature", path=tx), "y": dict(kind="feature", path=ty),
+                     "z": dict(kind="feature", path=tz, open_pr=7)}
+            for tree in (tx, ty, tz):
+                (Path(tree) / st.STATE_FILE).write_text(done, encoding="utf-8")
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(claim, slug="z"), dict(claim, slug="x", requeued_at="2026-12-14T22:50:00+01:00"),
+                dict(claim, slug="y")]}}), encoding="utf-8")
+            with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                _, log = self.run_pass(fdir, True, trees=trees, load=fleet.CAPACITY_CAP - 1)
+            self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "y", log)
+            self.assertIn("gpu-not-promoted z: no live session in its worktree, and its GPU round cannot start now: "
+                          "the fleet view and STATE.md disagree about its PR, so no round starts until a person checks",
+                          log)
+
     def test_a_preview_leaves_the_ledger_file_alone(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

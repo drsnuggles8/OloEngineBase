@@ -578,6 +578,7 @@ from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     TIMING_START_HOUR, active_window, builds_ahead, can_share, claim_allowed, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
     next_timing_start, open_window, owner, parse_time, promote, reclaim, server_run_message, timing_allowed,
+    timing_window_end,
 )
 
 
@@ -3621,17 +3622,21 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
     for every other such worktree why not. The promotion goes only to these or to a live session:
     #1759's 180-min grant went to a worktree whose D was deferred for Claude capacity.
 
-    Claims are taken in queue order, and each one that could take a free place at `now` (allowed
-    now, and the box or a shareable holder's second place is free) adds its D's Claude weight to
-    the load the next one is checked against: two sessionless shareable claims never both get a
-    grant for the one worker slot left. Without `now` every claim is checked against `load_now`."""
+    Claims are taken in the order promote() picks them (a claim requeued for an unacknowledged
+    grant after the others, at night timing claims first, else queue order), and each one that
+    could take a free place at `now` (allowed now, and the box or a shareable holder's second place
+    is free) adds its D's Claude weight to the load the next one is checked against: two sessionless
+    shareable claims never both get a grant for the one worker slot left. Without `now` every claim
+    is checked against `load_now`."""
     window = active_window(gpu, now) if now else None
+    night = now is not None and timing_window_end(now, window) is not None
     first, second = gpu.get("holder"), gpu.get("co_holder")
     if not first:
         first, second = second, None
     ok, blocked, seen = set(), {}, set()
     load = load_now
-    for entry in gpu.get("queue", []):
+    for entry in sorted(gpu.get("queue", []), key=lambda e: (bool(e.get("requeued_at")),
+                                                             not (night and e["kind"] == "timing"))):
         slug = owner(entry)
         if slug in seen:
             continue
@@ -3655,6 +3660,10 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
             continue
         runs = ledger.get("stages", {}).get(slug, [])
         pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
+        if (rec.get("open_pr") and pr is None) or (state.get("pr") and str(state["pr"]) != str(rec.get("open_pr") or "")):
+            # dispatch_one reports such a worktree instead of deciding it: a grant would start nothing.
+            blocked[slug] = "the fleet view and STATE.md disagree about its PR, so no round starts until a person checks"
+            continue
         probe = st.decide(slug, state, held=False, live=any(not r.get("ended") for r in runs), pr=pr,
                           newest_review=None, gpu_grant=GRANT_PROBE, handled={k for r in runs for k in r.get("events", [])},
                           interrupted=st.interrupted_run(runs, state, state_mtime, stamp), gpu_claim=entry["slug"],
