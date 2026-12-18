@@ -189,7 +189,56 @@ class StoppedAndUnknownModelsTest(unittest.TestCase):
         carbon_a = {"stage": "A", "provider": "agy", "model": "gemini-4-carbon-high"}
         model_id, _, notes = st.launch_model("D", "agy", None, a_run=carbon_a)
         self.assertEqual(model_id, st.agy_model("fix"))
-        self.assertTrue(notes[0].startswith("stage A's model is no longer allowed (model gemini-4-carbon-high"), notes)
+        self.assertTrue(notes[0].startswith("stage A's model is not inherited (model gemini-4-carbon-high"), notes)
+
+    def test_a_trial_model_of_a_is_not_inherited_by_an_automatic_stage(self):
+        # Stage B's finding: a hand-launched Helium trial A made every automatic C and D run Helium too.
+        helium_a = {"stage": "A", "provider": "agy", "model": "gemini-helium-medium"}
+        opus = ("claude", "claude-opus-5-5", "high")
+        for stage in ("C", "D"):
+            model_id, _, notes = st.launch_model(stage, "agy", opus, a_run=helium_a)
+            self.assertEqual(model_id, st.agy_model("fix"), stage)
+            self.assertIn("gemini-helium-medium is a trial model, which runs only when named by hand", notes[0])
+        named = st.launch_model("C", "agy", ("agy", "gemini-helium-medium", None), a_run=helium_a)
+        self.assertEqual(named[0], "gemini-helium-medium", "HANDOVER.md naming it is naming it by hand")
+        self.assertEqual(st.launch_model("D", "agy", opus, model="gemini-helium-medium")[0], "gemini-helium-medium")
+
+    def test_a_model_of_a_not_listed_for_the_stage_is_not_inherited(self):
+        data = copy.deepcopy(REAL)
+        neon = next(m for m in data["models"] if m["provider"] == "agy" and m["id"] == "gemini-4-neon")
+        neon["stages"] = ["A", "B"]
+        with with_roster(data):
+            model_id, _, notes = st.launch_model("D", "agy", None, a_run={"stage": "A", "provider": "agy",
+                                                                          "model": "gemini-4-neon-medium"})
+        self.assertEqual(model_id, st.agy_model("fix"))
+        self.assertIn("lists gemini-4-neon-medium for stage A, B only", notes[0])
+
+    def test_claude_and_codex_always_launch_with_an_effort(self):
+        # Stage B's finding: `--model gpt-6.3-astra` without --effort left Codex at its profile's effort.
+        for kw in ({"model": "gpt-6.3-astra"}, {"a_run": {"stage": "A", "provider": "codex", "model": "gpt-6.3-astra"}}):
+            model_id, effort, _ = st.launch_model("B" if "model" in kw else "C", "codex", None, **kw)
+            self.assertEqual((model_id, effort), ("gpt-6.3-astra", "high"), kw)
+            argv = st.launch_command("codex", "B", "x", "w", model_id, effort, "goal", "r", {"codex": "codex"}).argv
+            self.assertIn("model_reasoning_effort=high", argv)
+        self.assertEqual(st.launch_model("D", "claude", None, model="claude-opus-5-5")[1], "high")
+        self.assertIsNone(st.launch_model("D", "agy", None, model="gemini-4-neon-medium")[1], "agy's is in the id")
+
+    def test_the_quota_pool_checked_is_the_one_the_launch_draws_on(self):
+        # Stage B's finding: a Carbon stage A made the dispatcher check agy's Gemini pool for a D that
+        # then launched on agy's Opus (the fix default) against a full Claude pool.
+        carbon_a = {"stage": "A", "provider": "agy", "model": "gemini-4-carbon-high", "ended": "t"}
+        meters = [st.Meter("agy-gemini", 0, None, 0, None), st.Meter("agy-claude", 100, None, 100, None)]
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "HANDOVER.md").write_text("## Recommended model + effort\n\n**Opus 5.5, effort high**\n",
+                                                encoding="utf-8")
+            self.assertEqual(fleet.stage_meter("D", "agy", [carbon_a], tmp), "agy-claude")
+            why = fleet.stage_capacity("D", [carbon_a], tmp, {}, meters, {m.name: m for m in meters},
+                                       {"agy": "agy"}, None, 0.0)[3]
+            self.assertEqual(why, "agy (agy-claude) is over its quota line")
+            meters.reverse()
+            meters[0], meters[1] = st.Meter("agy-claude", 0, None, 0, None), st.Meter("agy-gemini", 100, None, 100, None)
+            self.assertIsNone(fleet.stage_capacity("D", [carbon_a], tmp, {}, meters, {m.name: m for m in meters},
+                                                   {"agy": "agy"}, None, 0.0)[3], "a full Gemini pool defers nothing")
 
     def test_no_default_or_fallback_is_stopped(self):
         roster = fr.load_roster()

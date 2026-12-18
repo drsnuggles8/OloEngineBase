@@ -368,19 +368,28 @@ def launch_model(stage: str, provider: str, handover: tuple[str, str, str | None
                  state_effort: str | None = None) -> tuple[str, str | None, list[str]]:
     """(model, effort, notes) a stage launches with, checked against the roster (#2099): an id
     the roster does not list, or a stopped model, named by `--model` or HANDOVER.md is refused
-    (RosterError, a ValueError naming the roster). A stopped model inherited from A's recorded run
-    gives way to HANDOVER.md's line or the roster's default, with a note. The effort is then
-    lowered to the model's cap (Gemini medium, Codex high), with a note per change."""
+    (RosterError, a ValueError naming the roster). A model inherited from A's recorded run gives way
+    to HANDOVER.md's line or the roster's default, with a note, when it is stopped, a trial model
+    (it runs only when named by hand: `--model` or HANDOVER.md) or not listed for this stage. Claude
+    and Codex always get an effort: none chosen is the roster's default for the provider (an empty
+    one would leave Codex at its profile's, above the cap). The effort is then lowered to the
+    model's cap (Gemini medium, Codex high), with a note per change."""
     picked, chosen, source = stage_pick(stage, provider, handover, model, effort, a_run, engine, state_effort=state_effort)
     notes: list[str] = []
     try:
-        roster().check(provider, picked)
+        entry = roster().check(provider, picked)
+        if source == "a_run" and entry.status != "approved":
+            raise fleet_roster.RosterError(f"{picked} is a {entry.status} model, which runs only when named by hand")
+        if source == "a_run" and stage not in entry.stages:
+            raise fleet_roster.RosterError(f"the roster lists {picked} for stage {', '.join(entry.stages)} only")
     except fleet_roster.RosterError as err:
         if source != "a_run":
             raise
-        notes.append(f"stage A's model is no longer allowed ({err}): falling back")
+        notes.append(f"stage A's model is not inherited ({err}): falling back")
         picked, chosen, source = stage_pick(stage, provider, handover, None, effort, None, engine, state_effort=state_effort)
         roster().check(provider, picked)
+    if chosen is None and provider != "agy":
+        chosen = roster().default(provider)[1]
     picked, chosen, capped = roster().cap(provider, picked, chosen)
     return picked, chosen, notes + capped
 

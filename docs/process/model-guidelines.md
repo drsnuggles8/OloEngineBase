@@ -6,8 +6,12 @@ The fleet picks every model from the roster, [`.claude/fleet/models.json`](../..
 rules below that apply to it, and its measured usage. `fleet_roster.py` validates it, and
 `fleet_stages.py` reads the stage defaults, the stage-B review order and the effort caps from it.
 A model id the roster does not list, or a stopped one, is refused at launch with a message naming
-the roster. A stopped model inherited from stage A's run gives way to the HANDOVER line or the
-default. The owner approves every status change.
+the roster. A model inherited from stage A's run gives way to the HANDOVER line or the default
+when it is stopped, a trial model (a trial runs only where it is named by hand: `--model` or the
+HANDOVER line) or not listed for the stage. A Claude or Codex launch with no effort chosen gets the
+roster's default effort for the provider, then the cap. The dispatcher checks the quota pool and
+Claude capacity of the model the launch will run, after those fallbacks. The owner approves every
+status change.
 
     python .claude/scripts/fleet.py models               # the roster
     python .claude/scripts/fleet.py models --check       # diff it against what agy, Codex and Anthropic list today

@@ -3498,17 +3498,25 @@ def dispatch(base: str, repo: str, apply: bool, max_age: int | None,
         return dispatch_pass(base, repo, True, max_age, b_provider)
 
 
+def planned_model(stage: str, provider: str, runs: list[dict], worktree: str) -> str | None:
+    """The model a dispatched launch of `stage` on `provider` would run: launch_stage's own choice
+    (st.launch_model, with the roster's fallback for a stopped, trial or other-stage model of A),
+    so the quota pool and the capacity weight checked are the launch's. None: the launch is refused."""
+    a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
+    try:
+        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"],
+                         check=False).stdout.split() if provider == "agy" else []
+        return st.launch_model(stage, provider, handover_worker(worktree), None, None, a_run,
+                               engine=st.engine_work(changed))[0]
+    except ValueError:
+        return None
+
+
 def stage_meter(stage: str, provider: str, runs: list[dict], worktree: str) -> str:
     """The meter a stage draws on: agy's pool follows the model the stage would run."""
     if provider != "agy":
         return provider
-    a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
-    try:
-        changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
-        model, _ = st.stage_model(stage, provider, handover_worker(worktree), None, None, a_run, engine=st.engine_work(changed))
-    except ValueError:
-        model = None
-    return st.meter_for(provider, model)
+    return st.meter_for(provider, planned_model(stage, provider, runs, worktree))
 
 
 def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
@@ -3672,12 +3680,7 @@ def stage_capacity(stage: str, runs: list[dict], path: str, state: dict, meters:
         return provider, chosen_model, 0.0, f"{provider} ({meter.name}) is over its quota line"
     weight = 0.0
     if provider == "claude":
-        a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
-        try:
-            model, _ = st.stage_model(stage, provider, handover_worker(path), None, None, a_run)
-        except ValueError:
-            model = None
-        weight = MODEL_WEIGHTS.get(model_family(model) or "", 1.0)
+        weight = MODEL_WEIGHTS.get(model_family(planned_model(stage, provider, runs, path)) or "", 1.0)
         if load_now + weight > CAPACITY_CAP:
             return provider, chosen_model, weight, f"Claude capacity is full (load {load_now:g} + {weight:g} > {CAPACITY_CAP:g})"
     return provider, chosen_model, weight, None

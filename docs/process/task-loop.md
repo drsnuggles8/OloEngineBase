@@ -42,8 +42,9 @@ Every model comes from the roster, `.claude/fleet/models.json`
 B's provider order and each model's effort cap. A Gemini model (agy) runs at effort medium at
 most and Codex at high, review fallback included: a higher effort in the model id or from
 `HANDOVER.md`, `--model`, `--effort` or `STATE.md` is lowered to the cap at launch, with a printed
-note (owner, 2026-12-18). A model the roster does not list, or a stopped one, is refused; a trial
-model runs only when named by hand.
+note (owner, 2026-12-18); a Claude or Codex launch with no effort gets the roster's default. A
+model the roster does not list, or a stopped one, is refused; a trial model runs only when named
+by hand, so an automatic stage does not inherit one from A.
 
 Which rules each stage runs:
 
