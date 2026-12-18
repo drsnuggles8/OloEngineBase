@@ -2391,8 +2391,18 @@ namespace OloEngine::Tests
                                << "the first impostor bake did not run";
                            EXPECT_TRUE(renderer->NeedsCanopyResync())
                                << "a failed first bake must request a canopy resync from the drawn card";
-                           ASSERT_TRUE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
-                                                                    dimensions.y, dimensions.z, nullptr));
+                           // A refused resync stays pending and is retried after a bounded delay,
+                           // not regenerated and re-baked on every frame.
+                           renderer->RefuseNextCanopyUploadForTesting();
+                           EXPECT_FALSE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                     dimensions.y, dimensions.z, nullptr));
+                           EXPECT_TRUE(renderer->NeedsCanopyResync()) << "a refused resync must stay pending";
+                           u32 deferredFrames = 0;
+                           while (deferredFrames < 120u &&
+                                  !renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr))
+                               ++deferredFrames;
+                           EXPECT_EQ(deferredFrames, 60u) << "a failed resync must wait 60 frames before retrying";
                            EXPECT_FALSE(renderer->NeedsCanopyResync());
                            const glm::dvec3 failedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
                            EXPECT_GT(failedMean.r, failedMean.g + 30.0)

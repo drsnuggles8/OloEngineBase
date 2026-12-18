@@ -199,6 +199,21 @@ namespace OloEngine
         {
             if (!pixels || pixelCount == 0u || channels < 1u || channels > 4u)
                 return { glm::vec3(1.0f), true };
+            // One- and two-channel images upload as linear R8 / RG8 with no swizzle
+            // (OpenGLTexture2D / VulkanTexture2D), so the card samples (r, 0, 0, 1)
+            // and (r, g, 0, 1): no sRGB decode and no alpha to test against.
+            if (channels <= 2u)
+            {
+                glm::dvec3 linear(0.0);
+                for (u64 i = 0; i < pixelCount; ++i)
+                {
+                    const u8* p = pixels + i * static_cast<u64>(channels);
+                    linear.r += p[0] / 255.0;
+                    if (channels == 2u)
+                        linear.g += p[1] / 255.0;
+                }
+                return { glm::vec3(linear / static_cast<f64>(pixelCount)), true };
+            }
             const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
             glm::dvec3 sum(0.0);
             u64 count = 0;
@@ -216,20 +231,11 @@ namespace OloEngine
                     b = p[2];
                     a = p[3];
                 }
-                else if (channels == 3u)
+                else
                 {
                     r = p[0];
                     g = p[1];
                     b = p[2];
-                }
-                else if (channels == 2u)
-                {
-                    r = g = b = p[0];
-                    a = p[1];
-                }
-                else
-                {
-                    r = g = b = p[0];
                 }
                 // Match GPU unorm8 alpha test (tex.a < cutoff) without integer truncation.
                 if (static_cast<f32>(a) / 255.0f < cutoff)
@@ -328,12 +334,17 @@ namespace OloEngine
             }
 
             int width = 0, height = 0, channels = 0;
-            stbi_uc* pixels = stbi_load(imagePath.string().c_str(), &width, &height, &channels, 4);
-            if (!pixels || width <= 0 || height <= 0)
+            // Native channels, as Texture2D uploads them: a grey or grey-alpha PNG is
+            // R8 / RG8 on the GPU, not the RGBA that stbi would expand it to.
+            stbi_uc* pixels = stbi_load(imagePath.string().c_str(), &width, &height, &channels, 0);
+            if (!pixels || width <= 0 || height <= 0 || channels < 1 || channels > 4)
+            {
+                stbi_image_free(pixels);
                 return { glm::vec3(1.0f), true };
+            }
 
-            const ResolvedCrownColor resolved =
-                ComputeMeanFromUnorm8Pixels(pixels, static_cast<u64>(width) * static_cast<u64>(height), 4u, cutoff);
+            const ResolvedCrownColor resolved = ComputeMeanFromUnorm8Pixels(
+                pixels, static_cast<u64>(width) * static_cast<u64>(height), static_cast<u32>(channels), cutoff);
             stbi_image_free(pixels);
             {
                 std::scoped_lock lock(s_CacheMutex);
@@ -656,17 +667,21 @@ namespace OloEngine
                 return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 3u, alphaCutoff));
             return glm::vec4(1.0f);
         }
-        if (format == ImageFormat::RG8)
+        if (format == ImageFormat::RG8 || format == ImageFormat::R8)
         {
-            if (byteCount < pixelCount * 2u)
+            // Sampled as (r, g, 0, 1) / (r, 0, 0, 1). Accept a native-width
+            // readback or one widened to four bytes per texel.
+            const u32 channels = format == ImageFormat::RG8 ? 2u : 1u;
+            if (byteCount == pixelCount * channels)
+                return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, channels, alphaCutoff));
+            if (byteCount != pixelCount * 4u)
                 return glm::vec4(1.0f);
-            return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 2u, alphaCutoff));
-        }
-        if (format == ImageFormat::R8)
-        {
-            if (byteCount < pixelCount)
-                return glm::vec4(1.0f);
-            return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 1u, alphaCutoff));
+            TArray64<u8> packed;
+            packed.SetNumUninitialized(static_cast<i64>(pixelCount * channels));
+            for (u64 i = 0; i < pixelCount; ++i)
+                for (u32 c = 0; c < channels; ++c)
+                    packed[static_cast<i64>(i * channels + c)] = pixels[static_cast<i64>(i * 4u + c)];
+            return PackTextureMean(ComputeMeanFromUnorm8Pixels(packed.GetData(), pixelCount, channels, alphaCutoff));
         }
         if (format == ImageFormat::RGBA32F || format == ImageFormat::RGB32F || format == ImageFormat::RGBA16F)
         {

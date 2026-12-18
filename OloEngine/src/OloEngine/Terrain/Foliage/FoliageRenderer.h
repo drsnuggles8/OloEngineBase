@@ -1084,7 +1084,14 @@ namespace OloEngine
 
         // Bakes (or re-bakes) the layer's octahedral impostor atlas if UseImpostor
         // and the mesh/grid/layout differs from what was last baked. No-op otherwise.
-        void UpdateImpostorAtlas(LayerRenderData& data, const FoliageLayer& layer);
+        // callerAssignsCanopyMean: UploadStreamingMesh sets ImpostorCanopyMean from the
+        // pixels it decoded; every other streaming rebake measures the resident parts.
+        void UpdateImpostorAtlas(LayerRenderData& data, const FoliageLayer& layer, bool callerAssignsCanopyMean = false);
+        // Canopy mean of resident mesh parts at alphaCutoff: non-bark parts first, then
+        // bark. std::nullopt when the card albedo supplies the colour (an untextured
+        // part, or no textured part); zero alpha when every texel is cut away.
+        [[nodiscard]] static std::optional<glm::vec4> ResidentMeshPartsCanopyMean(const TArray<FoliageLayerDrawPart>& parts,
+                                                                                  f32 alphaCutoff);
 
         // Re-measures the layer's alpha coverage when an input moved, then
         // judges every entry at the layer's CURRENT cutoff and warns once per
@@ -1204,6 +1211,10 @@ namespace OloEngine
         bool m_ThrowCanopyUpload = false;
         i32 m_RefuseForestLayer = -1;
         u32 m_CanopyRetryFrames = 0;
+        // Frames SyncCanopyIfNeeded waits after a failed resync before it
+        // regenerates placements and re-bakes the canopy again; the resync
+        // stays pending.
+        u32 m_CanopyResyncRetryFrames = 0;
         f32 m_CasterDistance = 0.0f;
         void RecordTerrainSources(const TerrainData& terrainData, const TerrainMaterial* material,
                                   f32 worldSizeX, f32 worldSizeZ, f32 heightScale);

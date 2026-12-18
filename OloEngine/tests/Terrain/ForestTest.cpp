@@ -849,4 +849,43 @@ namespace OloEngine::Tests
             zeroDensityAlpha += zeroDensityImg.Pixels[i];
         EXPECT_EQ(zeroDensityAlpha, 0u);
     }
+
+    // A grey or grey-alpha card PNG uploads as linear R8 / RG8 with no swizzle, so the
+    // card samples (r, 0, 0, 1) and (r, g, 0, 1). The canopy mean must match that rather
+    // than an sRGB grey with an alpha test.
+    TEST(Forest, CanopyCardMeanSamplesGreyAndGreyAlphaPngsAsTheCardDraws)
+    {
+        const auto dir = TempDir("canopy-card-r8-rg8");
+        std::array<u8, 4 * 4> grey{};
+        grey.fill(128u);
+        const auto greyPng = dir / "Grey.png";
+        ASSERT_NE(stbi_write_png(greyPng.string().c_str(), 4, 4, 1, grey.data(), 4), 0);
+        std::array<u8, 4 * 4 * 2> greyAlpha{};
+        for (sizet i = 0; i < 16; ++i)
+        {
+            greyAlpha[i * 2 + 0] = 128u;
+            greyAlpha[i * 2 + 1] = 64u;
+        }
+        const auto greyAlphaPng = dir / "GreyAlpha.png";
+        ASSERT_NE(stbi_write_png(greyAlphaPng.string().c_str(), 4, 4, 2, greyAlpha.data(), 8), 0);
+
+        auto layer = Species();
+        layer.MeshPath = {};
+        layer.AlphaCutoff = 0.5f;
+        constexpr f32 kTolerance = 1.0e-4f;
+
+        layer.AlbedoPath = greyPng.string();
+        const glm::vec4 r8 = ForestCanopy::ResolveCardAlbedoMean(layer);
+        EXPECT_NEAR(r8.r, 128.0f / 255.0f, kTolerance) << "R8 is linear: no sRGB decode";
+        EXPECT_NEAR(r8.g, 0.0f, kTolerance) << "R8 samples (r, 0, 0, 1)";
+        EXPECT_NEAR(r8.b, 0.0f, kTolerance);
+        EXPECT_NEAR(r8.a, 1.0f, kTolerance);
+
+        layer.AlbedoPath = greyAlphaPng.string();
+        const glm::vec4 rg8 = ForestCanopy::ResolveCardAlbedoMean(layer);
+        EXPECT_NEAR(rg8.r, 128.0f / 255.0f, kTolerance);
+        EXPECT_NEAR(rg8.g, 64.0f / 255.0f, kTolerance) << "RG8 samples its second channel as green, not alpha";
+        EXPECT_NEAR(rg8.b, 0.0f, kTolerance);
+        EXPECT_NEAR(rg8.a, 1.0f, kTolerance) << "RG8 samples alpha 1, so the cutoff discards nothing";
+    }
 } // namespace OloEngine::Tests
