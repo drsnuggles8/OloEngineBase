@@ -14,6 +14,7 @@
 #include "OloEngine/Renderer/Debug/RenderGraphPassSnapshot.h"
 #include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Terrain/TerrainTile.h"
@@ -2266,6 +2267,48 @@ namespace OloEngine::Tests
                            const glm::dvec3 impClearedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
                            EXPECT_GT(impClearedMean.g, impClearedMean.b + 30.0)
                                << "after ClearInstances an impostor-only layer must publish its retained atlas's mean";
+
+                           // A re-bake whose readback of the texture it drew fails records no mean.
+                           // The re-bake re-imports the model, so it draws the blue PNG now on disk.
+                           // Two failures: the bake's and the measurement at publication, which
+                           // keeps the resync pending; the resync measures the retained texture.
+                           struct ReadbackGuard
+                           {
+                               ~ReadbackGuard() { ForestCanopy::FailResidentReadbacksForTesting({}, 0u); }
+                           } readbackGuard;
+                           ForestCanopy::FailResidentReadbacksForTesting(impostorTex.filename().string(), 2u);
+                           layers[0].AlphaCutoff = 0.45f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr) << "the cutoff re-bake did not succeed";
+                           EXPECT_EQ(ForestCanopy::GetPendingFailedResidentReadbacksForTesting(), 0u)
+                               << "the re-bake and its publication did not read back the texture it drew";
+                           EXPECT_TRUE(renderer->NeedsCanopyResync())
+                               << "an atlas mean whose measurement failed must keep a canopy resync pending";
+                           (void)renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                              dimensions.y, dimensions.z, nullptr);
+                           EXPECT_FALSE(renderer->NeedsCanopyResync()) << "the resync did not measure the retained texture";
+                           const glm::dvec3 impReadbackMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(impReadbackMean.b, impReadbackMean.g + 30.0)
+                               << "the canopy must carry the re-baked blue atlas's measured mean, not a failed readback's "
+                                  "white or the card (rgb "
+                               << impReadbackMean.r << ", " << impReadbackMean.g << ", " << impReadbackMean.b << ")";
+                           EXPECT_GT(impReadbackMean.b, impReadbackMean.r + 30.0);
+
+                           // The resync recorded the measured mean on the atlas: after the PNG
+                           // changes again and ClearInstances drops the canopy's cached means,
+                           // the rebuilt canopy still carries the retained atlas's blue.
+                           const auto blueMtime = std::filesystem::last_write_time(impostorTex);
+                           writeSolidRgbaPng(impostorTex, 220, 210, 30);
+                           std::filesystem::last_write_time(impostorTex, blueMtime + std::chrono::seconds(2));
+                           renderer->ClearInstances();
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 impRecordedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(impRecordedMean.b, impRecordedMean.g + 30.0)
+                               << "the atlas must keep the mean measured after its failed readback (rgb "
+                               << impRecordedMean.r << ", " << impRecordedMean.g << ", " << impRecordedMean.b << ")";
+                           EXPECT_GT(impRecordedMean.b, impRecordedMean.r + 30.0);
                        }
 
                        // Case 4: Streaming unadmitted -> promoted (converges to admitted revision) ->
@@ -2315,8 +2358,26 @@ namespace OloEngine::Tests
                            ASSERT_TRUE(promoted) << "streaming did not admit optional mesh within 10s";
                            EXPECT_TRUE(renderer->NeedsCanopyResync());
 
-                           ASSERT_TRUE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
-                                                                    dimensions.y, dimensions.z, nullptr));
+                           // A clearing whose rebuild is refused keeps the published trees, so the
+                           // pending texture resync must not publish a canopy cut by that clearing.
+                           renderer->RefuseNextCanopyUploadForTesting();
+                           const std::array refusedCut{ ForestCorridor{ { 48.0f, 48.0f }, { 80.0f, 80.0f }, 16.0f } };
+                           ASSERT_TRUE(centre->SetForestClearings(refusedCut));
+                           EXPECT_FALSE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                 dimensions.y, dimensions.z, nullptr, true));
+                           EXPECT_FALSE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                     dimensions.y, dimensions.z, nullptr))
+                               << "a resync must not regenerate the canopy from a clearing whose rebuild was refused";
+                           EXPECT_TRUE(renderer->NeedsCanopyResync());
+                           // The retried rebuild publishes the clearing with its trees and canopy.
+                           bool refusedCutPublished = false;
+                           for (u32 attempt = 0; attempt <= 60u && !refusedCutPublished; ++attempt)
+                               refusedCutPublished = renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                              dimensions.y, dimensions.z, nullptr, true);
+                           ASSERT_TRUE(refusedCutPublished) << "the refused clearing was not retried after its backoff";
+                           if (renderer->NeedsCanopyResync())
+                               (void)renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                  dimensions.y, dimensions.z, nullptr);
                            EXPECT_FALSE(renderer->NeedsCanopyResync());
                            const glm::dvec3 promotedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
                            EXPECT_GT(promotedMean.b, promotedMean.g + 30.0)
@@ -2515,6 +2576,92 @@ namespace OloEngine::Tests
                            ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr);
                            EXPECT_FALSE(renderer->NeedsCanopyResync())
                                << "a canopy on the recorded atlas mean must not resync again";
+                       }
+
+                       // Case 7: a streamed untextured mesh bakes its atlas from the green card and
+                       // records no atlas mean. The mesh file then gains a blue texture at the same
+                       // path: the re-admitted mesh publishes blue while the unchanged bake key keeps
+                       // the green atlas. Evicting it again must return the canopy to the atlas's green.
+                       {
+                           const auto lateCardPng = dir / "LateCard.png";
+                           writeSolidRgbaPng(lateCardPng, 20, 210, 30);
+                           const auto lateTex = dir / "LateBlue.png";
+                           writeSolidRgbaPng(lateTex, 20, 30, 220);
+                           const auto lateObj = dir / "LateTextured.obj";
+                           std::ofstream(lateObj)
+                               << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+
+                           auto renderer = Ref<FoliageRenderer>::Create();
+                           renderer->SetStreamingEnabled(true);
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = glm::vec3(1.0f);
+                           layer.UseAuthoredMesh = true;
+                           layer.MeshViewDistance = 200.0f;
+                           layer.UseImpostor = true;
+                           layer.ImpostorFramesPerAxis = 4;
+                           layer.ImpostorAtlasResolution = 128;
+                           layer.MeshPath = lateObj.string();
+                           layer.AlbedoPath = lateCardPng.string();
+                           layers.Add(layer);
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+
+                           const glm::vec3 nearCam(64.0f, 750.0f, 64.0f);
+                           const glm::vec3 farCam(5000.0f, 750.0f, 5000.0f);
+                           auto admit = [&]() -> bool
+                           {
+                               const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                               while (std::chrono::steady_clock::now() < deadline)
+                               {
+                                   if (renderer->UpdateStreamingResidency(layers, nearCam))
+                                       renderer->RefreshStreamingRepresentations(layers);
+                                   if (renderer->GetStreamingStats().ResidentLayers > 0u)
+                                       return true;
+                                   std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                               }
+                               return false;
+                           };
+                           auto evict = [&]()
+                           {
+                               ASSERT_TRUE(renderer->UpdateStreamingResidency(layers, farCam));
+                               renderer->RefreshStreamingRepresentations(layers);
+                               ASSERT_EQ(renderer->GetStreamingStats().ResidentLayers, 0u);
+                           };
+                           // SyncCanopyIfNeeded reports a changed surface, not success.
+                           auto sync = [&]()
+                           {
+                               if (renderer->NeedsCanopyResync())
+                                   (void)renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                      dimensions.y, dimensions.z, nullptr);
+                               ASSERT_FALSE(renderer->NeedsCanopyResync()) << "the canopy resync did not run";
+                           };
+
+                           ASSERT_TRUE(admit()) << "streaming did not admit the untextured mesh within 10s";
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr) << "the upload did not bake the atlas";
+                           sync();
+                           const glm::dvec3 cardMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(cardMean.g, cardMean.b + 30.0) << "an untextured mesh draws the green card";
+                           evict();
+                           sync();
+
+                           std::ofstream(dir / "LateTextured.mtl") << "newmtl CanopyLeaf\nmap_Kd LateBlue.png\n";
+                           std::ofstream(lateObj)
+                               << "mtllib LateTextured.mtl\nusemtl CanopyLeaf\n"
+                               << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+                           ASSERT_TRUE(admit()) << "streaming did not re-admit the textured mesh within 10s";
+                           EXPECT_TRUE(renderer->NeedsCanopyResync());
+                           sync();
+                           const glm::dvec3 texturedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(texturedMean.b, texturedMean.g + 30.0) << "the re-admitted mesh draws its blue texture";
+
+                           evict();
+                           EXPECT_TRUE(renderer->NeedsCanopyResync())
+                               << "evicting a mesh whose mean the card-baked atlas does not carry must resync";
+                           sync();
+                           const glm::dvec3 atlasMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(atlasMean.g, atlasMean.b + 30.0)
+                               << "after eviction the canopy must follow the green card-baked atlas, not the evicted blue mesh";
                        } });
     }
 

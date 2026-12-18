@@ -642,14 +642,64 @@ namespace OloEngine
         return PackTextureMean(ComputeMeanFromUnorm8Pixels(rgbaPixels, pixelCount, 4u, alphaCutoff));
     }
 
-    glm::vec4 ForestCanopy::ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
+    namespace
     {
+        struct FailedResidentReadbacks
+        {
+            std::mutex Mutex;
+            std::filesystem::path FileName;
+            u32 Remaining = 0;
+        };
+
+        FailedResidentReadbacks& GetFailedResidentReadbacks()
+        {
+            static FailedResidentReadbacks s_Failures;
+            return s_Failures;
+        }
+
+        bool ConsumeFailedResidentReadback(const Texture2D& texture)
+        {
+            auto& failures = GetFailedResidentReadbacks();
+            std::scoped_lock lock(failures.Mutex);
+            if (failures.Remaining == 0u || std::filesystem::path(texture.GetPath()).filename() != failures.FileName)
+                return false;
+            --failures.Remaining;
+            return true;
+        }
+    } // namespace
+
+    void ForestCanopy::FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count)
+    {
+        auto& failures = GetFailedResidentReadbacks();
+        std::scoped_lock lock(failures.Mutex);
+        failures.FileName = std::filesystem::path(textureFileName);
+        failures.Remaining = count;
+    }
+
+    u32 ForestCanopy::GetPendingFailedResidentReadbacksForTesting()
+    {
+        auto& failures = GetFailedResidentReadbacks();
+        std::scoped_lock lock(failures.Mutex);
+        return failures.Remaining;
+    }
+
+    std::optional<glm::vec4> ForestCanopy::TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
+    {
+        // Only the readback itself can fail and succeed later. A texture whose
+        // format or size this cannot measure is measured as opaque white, as before.
+        if (ConsumeFailedResidentReadback(texture))
+            return std::nullopt;
+        // A texture that failed to load has nothing to read back, now or later.
+        if (!texture.IsLoaded())
+            return glm::vec4(1.0f);
         TArray64<u8> pixels;
         if (!texture.GetData(pixels, 0))
-            return glm::vec4(1.0f);
+            return std::nullopt;
         const u64 pixelCount = static_cast<u64>(texture.GetWidth()) * static_cast<u64>(texture.GetHeight());
         const u64 byteCount = static_cast<u64>(pixels.Num());
-        if (pixelCount == 0u || byteCount == 0u)
+        if (byteCount == 0u && pixelCount != 0u)
+            return std::nullopt;
+        if (pixelCount == 0u)
             return glm::vec4(1.0f);
         const ImageFormat format = texture.GetSpecification().Format;
         if (IsCompressedFormat(format) || format == ImageFormat::RGBA8)
@@ -701,6 +751,15 @@ namespace OloEngine
                     reinterpret_cast<const u16*>(pixels.GetData()), pixelCount, alphaCutoff));
             }
         }
+        return glm::vec4(1.0f);
+    }
+
+    glm::vec4 ForestCanopy::ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
+    {
+        if (auto mean = TryComputeTextureMeanFromResident(texture, alphaCutoff))
+            return *mean;
+        OLO_CORE_WARN("ForestCanopy: readback of resident texture '{}' ({}x{}) failed; this canopy mean uses white",
+                      texture.GetPath(), texture.GetWidth(), texture.GetHeight());
         return glm::vec4(1.0f);
     }
 

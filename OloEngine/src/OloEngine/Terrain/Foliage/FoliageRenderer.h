@@ -353,6 +353,13 @@ namespace OloEngine
         u64 CanopySyncedRevision = 0;
         bool HasResidentCanopyMean = false;
         bool HasImpostorCanopyMean = false;
+        // A bake whose texture readback failed records no mean. It keeps the
+        // textures it drew here (its parts, and the card for untextured parts) so
+        // the mean is measured again from those, never from the files on disk.
+        // Pending while ImpostorCanopyMeanRetriesLeft > 0.
+        TArray<FoliageLayerDrawPart> PendingImpostorMeanParts;
+        Ref<Texture2D> PendingImpostorMeanCard;
+        u32 ImpostorCanopyMeanRetriesLeft = 0;
         // The published canopy mean for this layer is its card albedo because the
         // authored mesh failed to load or the impostor bake failed. Canopy sources
         // are chosen before staging runs the bake, so publication compares this
@@ -465,6 +472,9 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CanopySyncedRevision)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::HasResidentCanopyMean)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::HasImpostorCanopyMean)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::PendingImpostorMeanParts)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::PendingImpostorMeanCard)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ImpostorCanopyMeanRetriesLeft)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CanopyUsesCardFallback)>::Value;
     };
 
@@ -1090,8 +1100,28 @@ namespace OloEngine
         // Canopy mean of resident mesh parts at alphaCutoff: non-bark parts first, then
         // bark. std::nullopt when the card albedo supplies the colour (an untextured
         // part, or no textured part); zero alpha when every texel is cut away.
+        // A failed texture readback also returns std::nullopt and sets
+        // *outReadbackFailed, so a caller that records the mean can tell the two apart.
         [[nodiscard]] static std::optional<glm::vec4> ResidentMeshPartsCanopyMean(const TArray<FoliageLayerDrawPart>& parts,
-                                                                                  f32 alphaCutoff);
+                                                                                  f32 alphaCutoff,
+                                                                                  bool* outReadbackFailed = nullptr);
+        // The mean of an atlas baked from these parts and this card: std::nullopt
+        // while a texture readback fails.
+        [[nodiscard]] static std::optional<glm::vec4> MeasureAtlasCanopyMean(const TArray<FoliageLayerDrawPart>& parts,
+                                                                             const Texture2D* card, f32 alphaCutoff);
+        // Measures each atlas mean a failed readback left pending, from the textures
+        // its bake retained, and requests a resync for each it records. Returns false
+        // while one still fails. Only consumeRetry attempts (SyncCanopyIfNeeded's and
+        // RequestRebuild's, each behind its 60-frame backoff) count: a mean that fails all of them is dropped with an
+        // error and the atlas keeps no mean.
+        bool MeasurePendingImpostorCanopyMeans(bool consumeRetry);
+        // Counts a canopy refused for a failed readback; true once the refusals are
+        // used up, when the caller publishes anyway.
+        [[nodiscard]] bool AcceptCanopyReadbackFailure();
+        static void ResetImpostorCanopyMean(LayerRenderData& data);
+        // Measures a pending atlas mean one last time before its retained textures
+        // go (eviction, ClearInstances), recording it or dropping it with an error.
+        void SettleImpostorCanopyMean(LayerRenderData& data);
 
         // Re-measures the layer's alpha coverage when an input moved, then
         // judges every entry at the layer's CURRENT cutoff and warns once per
@@ -1215,6 +1245,10 @@ namespace OloEngine
         // regenerates placements and re-bakes the canopy again; the resync
         // stays pending.
         u32 m_CanopyResyncRetryFrames = 0;
+        // Consecutive rebuilds and resyncs refused because a canopy texture readback
+        // failed. After kCanopyReadbackRefusals the next one publishes white for the
+        // unreadable texture (with an error) rather than holding the forest forever.
+        u32 m_CanopyReadbackRefusals = 0;
         f32 m_CasterDistance = 0.0f;
         void RecordTerrainSources(const TerrainData& terrainData, const TerrainMaterial* material,
                                   f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
@@ -1249,9 +1283,11 @@ namespace OloEngine
             u64 Revision = 0;
             bool CardFallback = false;
         };
-        void BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
-                                            TArray<CanopyLayerTextureSource>& outSources,
-                                            TArray<CanopyLayerSync>& outSyncs) const;
+        // Returns false when a resident texture readback failed: a failed readback is
+        // not a colour, so the caller publishes nothing and retries after its backoff.
+        [[nodiscard]] bool BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
+                                                          TArray<CanopyLayerTextureSource>& outSources,
+                                                          TArray<CanopyLayerSync>& outSyncs) const;
         // A non-streaming mesh or impostor layer that draws its card because the
         // mesh failed to load or the impostor bake failed for its current MeshPath.
         [[nodiscard]] static bool DrawsCardFallback(const LayerRenderData& live, const FoliageLayer& layer);

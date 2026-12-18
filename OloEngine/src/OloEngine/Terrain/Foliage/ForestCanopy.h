@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 
 namespace OloEngine
@@ -75,7 +76,15 @@ namespace OloEngine
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
         // from a resident GPU Texture2D's mip 0 at `alphaCutoff`, converting native
         // readback formats (RGB8, RG8, R8, RGBA8, float, decoded compressed) cleanly.
+        // A failed or unusable readback logs a warning and yields opaque white.
         [[nodiscard]] static glm::vec4 ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        // As ComputeTextureMeanFromResident, but std::nullopt when the readback fails,
+        // so a caller that records the mean never records a failure as white.
+        [[nodiscard]] static std::optional<glm::vec4> TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        // Test hook: the next `count` resident readbacks of a texture whose file name
+        // is `textureFileName` fail as a GPU readback can. Count 0 disarms it.
+        static void FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count);
+        [[nodiscard]] static u32 GetPendingFailedResidentReadbacksForTesting();
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
         // directly from tightly packed RGBA8 sRGB texels at `alphaCutoff`.
         [[nodiscard]] static glm::vec4 ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff);

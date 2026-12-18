@@ -1200,6 +1200,9 @@ namespace OloEngine
         // aligned with the exact texture revision baked into that atlas (which
         // may differ from a later re-admitted mesh revision). When no impostor
         // survives, the layer falls back to its pinned card.
+        // The evicted mesh's textures are released now: a pending atlas mean is
+        // measured from them one last time, or dropped.
+        SettleImpostorCanopyMean(data);
         if (data.Impostor.IsValid())
         {
             if (data.HasImpostorCanopyMean)
@@ -1215,9 +1218,19 @@ namespace OloEngine
                         m_CanopyNeedsResync = true;
                 }
             }
-            else if (hadMeshParts || data.HasResidentCanopyMean)
+            else if (data.HasResidentCanopyMean)
             {
+                // An atlas with no recorded mean was baked from the card albedo
+                // (an untextured part), while the evicted mesh published its own
+                // mean, possibly of textures the atlas never drew. Resync, so the
+                // canopy publishes the atlas's card colour, not the evicted mesh's.
                 data.HasResidentCanopyMean = false;
+                if (notifyCanopy)
+                {
+                    data.ResidentTextureRevision = NextFoliageTextureRevision();
+                    if (!m_Canopy.IsEmpty())
+                        m_CanopyNeedsResync = true;
+                }
             }
         }
         else if (hadMeshParts || data.HasResidentCanopyMean)
@@ -2462,6 +2475,14 @@ namespace OloEngine
 
     namespace
     {
+        // SyncCanopyIfNeeded and RequestRebuild attempts (each behind its 60-frame
+        // backoff) to measure an atlas's canopy mean after its bake's readback
+        // failed, before it is dropped.
+        constexpr u32 kImpostorCanopyMeanRetries = 5;
+        // Rebuilds or resyncs refused (each with its 60-frame backoff) because a
+        // canopy texture readback failed, before one publishes white instead.
+        constexpr u32 kCanopyReadbackRefusals = 5;
+
         // The layer's atlas was baked from exactly its current inputs.
         bool IsImpostorUpToDate(const FoliageLayerRenderData& live, const FoliageLayer& layer)
         {
@@ -2478,20 +2499,34 @@ namespace OloEngine
         // The canopy mean of a layer's up-to-date baked atlas: the mean its bake
         // recorded from the textures it drew. Only a streamed upload whose parts fell
         // back to the card albedo records none, and that atlas carries the card's colour.
-        glm::vec4 BakedAtlasCanopyMean(const FoliageLayerRenderData& live, const FoliageLayer& layer)
+        // With outReadbackFailed, a failed card readback sets it instead of yielding white.
+        // An atlas whose mean is still pending was not baked from the card: that
+        // counts as a failed readback too.
+        glm::vec4 BakedAtlasCanopyMean(const FoliageLayerRenderData& live, const FoliageLayer& layer,
+                                       bool* outReadbackFailed = nullptr)
         {
             if (live.HasImpostorCanopyMean)
                 return live.ImpostorCanopyMean;
+            if (outReadbackFailed && live.ImpostorCanopyMeanRetriesLeft > 0)
+                *outReadbackFailed = true;
             if (live.LoadedAlbedoPath != layer.AlbedoPath)
                 return ForestCanopy::ResolveCardAlbedoMean(layer);
-            return live.AlbedoTexture ? ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff)
-                                      : glm::vec4(1.0f);
+            if (!live.AlbedoTexture)
+                return glm::vec4(1.0f);
+            if (!outReadbackFailed)
+                return ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff);
+            if (const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff))
+                return *mean;
+            *outReadbackFailed = true;
+            return glm::vec4(1.0f);
         }
     } // namespace
 
     std::optional<glm::vec4> FoliageRenderer::ResidentMeshPartsCanopyMean(const TArray<FoliageLayerDrawPart>& parts,
-                                                                          f32 alphaCutoff)
+                                                                          f32 alphaCutoff, bool* outReadbackFailed)
     {
+        if (outReadbackFailed)
+            *outReadbackFailed = false;
         bool hasUntexturedPart = false;
         bool hasAnyTexturedPart = false;
         for (const bool checkBark : { false, true })
@@ -2506,9 +2541,21 @@ namespace OloEngine
                 hasAnyTexturedPart = true;
                 if (part.IsBark != checkBark)
                     continue;
-                const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, alphaCutoff);
-                if (mean.a >= 0.5f)
-                    return mean;
+                if (!outReadbackFailed)
+                {
+                    const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, alphaCutoff);
+                    if (mean.a >= 0.5f)
+                        return mean;
+                    continue;
+                }
+                const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(*part.Albedo, alphaCutoff);
+                if (!mean)
+                {
+                    *outReadbackFailed = true;
+                    return std::nullopt;
+                }
+                if (mean->a >= 0.5f)
+                    return *mean;
             }
         }
         if (!hasAnyTexturedPart || hasUntexturedPart)
@@ -2516,10 +2563,109 @@ namespace OloEngine
         return glm::vec4(0.0f);
     }
 
-    void FoliageRenderer::BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
+    std::optional<glm::vec4> FoliageRenderer::MeasureAtlasCanopyMean(const TArray<FoliageLayerDrawPart>& parts,
+                                                                     const Texture2D* card, f32 alphaCutoff)
+    {
+        bool readbackFailed = false;
+        if (const auto meshMean = ResidentMeshPartsCanopyMean(parts, alphaCutoff, &readbackFailed))
+            return *meshMean;
+        if (readbackFailed)
+            return std::nullopt;
+        if (!card)
+            return glm::vec4(1.0f);
+        return ForestCanopy::TryComputeTextureMeanFromResident(*card, alphaCutoff);
+    }
+
+    void FoliageRenderer::ResetImpostorCanopyMean(LayerRenderData& data)
+    {
+        data.HasImpostorCanopyMean = false;
+        data.ImpostorCanopyMeanRetriesLeft = 0;
+        data.PendingImpostorMeanParts.Reset();
+        data.PendingImpostorMeanCard.Reset();
+    }
+
+    void FoliageRenderer::SettleImpostorCanopyMean(LayerRenderData& data)
+    {
+        if (data.ImpostorCanopyMeanRetriesLeft == 0)
+            return;
+        if (data.Impostor.IsValid())
+        {
+            if (const auto mean = MeasureAtlasCanopyMean(data.PendingImpostorMeanParts, data.PendingImpostorMeanCard.Raw(),
+                                                         data.ImpostorBakedAlphaCutoff))
+            {
+                ResetImpostorCanopyMean(data);
+                data.ImpostorCanopyMean = *mean;
+                data.HasImpostorCanopyMean = true;
+                data.ResidentTextureRevision = NextFoliageTextureRevision();
+                if (!m_Canopy.IsEmpty())
+                    m_CanopyNeedsResync = true;
+                return;
+            }
+            OLO_CORE_ERROR("FoliageRenderer: the texture readback for an impostor atlas's canopy mean (mesh '{}') "
+                           "failed before its textures were released; the canopy uses the card colour for that atlas",
+                           data.ImpostorBakedMeshPath.ToView());
+        }
+        ResetImpostorCanopyMean(data);
+    }
+
+    bool FoliageRenderer::MeasurePendingImpostorCanopyMeans(bool consumeRetry)
+    {
+        bool measuredAll = true;
+        for (auto& data : m_Layers)
+        {
+            if (data.ImpostorCanopyMeanRetriesLeft == 0)
+                continue;
+            if (!data.Impostor.IsValid())
+            {
+                ResetImpostorCanopyMean(data);
+                continue;
+            }
+            if (const auto mean = MeasureAtlasCanopyMean(data.PendingImpostorMeanParts, data.PendingImpostorMeanCard.Raw(),
+                                                         data.ImpostorBakedAlphaCutoff))
+            {
+                ResetImpostorCanopyMean(data);
+                data.ImpostorCanopyMean = *mean;
+                data.HasImpostorCanopyMean = true;
+                // Whatever the canopy published meanwhile was not this mean. A new
+                // revision makes a streamed layer re-choose its source (an evicted
+                // mesh then publishes the atlas); other layers resync from what they draw.
+                data.ResidentTextureRevision = NextFoliageTextureRevision();
+                if (!m_Canopy.IsEmpty())
+                    m_CanopyNeedsResync = true;
+                continue;
+            }
+            if (!consumeRetry)
+            {
+                measuredAll = false;
+                continue;
+            }
+            if (--data.ImpostorCanopyMeanRetriesLeft == 0)
+            {
+                OLO_CORE_ERROR("FoliageRenderer: the texture readback for an impostor atlas's canopy mean (mesh '{}') "
+                               "failed on every retry; the canopy uses the card colour for that atlas",
+                               data.ImpostorBakedMeshPath.ToView());
+                ResetImpostorCanopyMean(data);
+                continue;
+            }
+            measuredAll = false;
+        }
+        return measuredAll;
+    }
+
+    bool FoliageRenderer::BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
                                                          TArray<CanopyLayerTextureSource>& outSources,
                                                          TArray<CanopyLayerSync>& outSyncs) const
     {
+        // Every resident readback below reports failure here rather than yielding
+        // white, which the canopy would cache and keep as the layer's colour.
+        bool readbackFailed = false;
+        auto residentTextureMean = [&readbackFailed](const Texture2D& texture, f32 alphaCutoff) -> glm::vec4
+        {
+            if (const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(texture, alphaCutoff))
+                return *mean;
+            readbackFailed = true;
+            return glm::vec4(1.0f);
+        };
         // Keep canopy and resident GPU draw textures on the exact same published
         // representation and texture revision:
         //  - Resident mesh parts (eager or streamed) never re-read the mesh OBJ/PNG
@@ -2538,16 +2684,22 @@ namespace OloEngine
         {
             return std::isfinite(layer.MeshViewDistance) && layer.MeshViewDistance <= 0.0f;
         };
-        auto resolveResidentCard = [](const LayerRenderData& live, const FoliageLayer& layer) -> glm::vec4
+        auto resolveResidentCard = [&](const LayerRenderData& live, const FoliageLayer& layer) -> glm::vec4
         {
             if (live.AlbedoTexture)
-                return ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff);
+                return residentTextureMean(*live.AlbedoTexture, layer.AlphaCutoff);
             return glm::vec4(1.0f);
         };
         auto resolveFromResidentMesh = [&](const LayerRenderData& live, const FoliageLayer& layer, bool sameAlbedo) -> glm::vec4
         {
-            if (const auto mean = ResidentMeshPartsCanopyMean(live.MeshParts, layer.AlphaCutoff))
+            bool partFailed = false;
+            if (const auto mean = ResidentMeshPartsCanopyMean(live.MeshParts, layer.AlphaCutoff, &partFailed))
                 return *mean;
+            if (partFailed)
+            {
+                readbackFailed = true;
+                return glm::vec4(1.0f);
+            }
             return sameAlbedo ? resolveResidentCard(live, layer) : ForestCanopy::ResolveCardAlbedoMean(layer);
         };
         // The layer draws its card in place of a failed mesh or impostor.
@@ -2589,10 +2741,10 @@ namespace OloEngine
         // never a cached one (a card mean from a bake that had failed, or a mesh mean
         // from before an edit) nor the PNG on disk.
         // RequestCanopyResyncForDrawnRepresentations compares against the same mean.
-        auto useBakedImpostor = [](const LayerRenderData& live, const FoliageLayer& layer, CanopyLayerTextureSource& source)
+        auto useBakedImpostor = [&](const LayerRenderData& live, const FoliageLayer& layer, CanopyLayerTextureSource& source)
         {
             source.Mode = CanopyTextureSourceMode::UseOverride;
-            source.OverrideMean = BakedAtlasCanopyMean(live, layer);
+            source.OverrideMean = BakedAtlasCanopyMean(live, layer, &readbackFailed);
         };
 
         // RetainCached without a cached mean (after ClearInstances, or a layer the
@@ -2631,7 +2783,7 @@ namespace OloEngine
             // An impostor-only layer, or an eager layer whose mesh failed or has no
             // band, draws an atlas that outlives its model.
             if (!card && isImpostorUpToDate(live, layer))
-                return BakedAtlasCanopyMean(live, layer);
+                return BakedAtlasCanopyMean(live, layer, &readbackFailed);
             if (card)
                 return sameAlbedo ? resolveResidentCard(live, layer) : ForestCanopy::ResolveCardAlbedoMean(layer);
             return std::nullopt;
@@ -2699,21 +2851,20 @@ namespace OloEngine
                     {
                         source.Mode = CanopyTextureSourceMode::RetainCached;
                     }
+                    else if (!active)
+                    {
+                        targetSyncedRevision = live.CanopySyncedRevision;
+                    }
                     else if (live.HasResidentCanopyMean)
                     {
-                        if (active)
-                        {
-                            source.Mode = CanopyTextureSourceMode::UseOverride;
-                            source.OverrideMean = live.ResidentCanopyMean;
-                        }
-                        else
-                        {
-                            targetSyncedRevision = live.CanopySyncedRevision;
-                        }
+                        source.Mode = CanopyTextureSourceMode::UseOverride;
+                        source.OverrideMean = live.ResidentCanopyMean;
                     }
                     else
                     {
-                        source.Mode = CanopyTextureSourceMode::RetainCached;
+                        // A new revision with no resident mean: the atlas was baked
+                        // from the card, and the cached mean may be an evicted mesh's.
+                        useBakedImpostor(live, layer, source);
                     }
                 }
                 else
@@ -2856,6 +3007,20 @@ namespace OloEngine
             outSyncs.Add(sync);
             outSources.Add(source);
         }
+        if (readbackFailed)
+            OLO_CORE_WARN("FoliageRenderer: a resident texture readback for the forest canopy failed; "
+                          "the canopy is not updated and retries after its backoff");
+        return !readbackFailed;
+    }
+
+    bool FoliageRenderer::AcceptCanopyReadbackFailure()
+    {
+        if (++m_CanopyReadbackRefusals <= kCanopyReadbackRefusals)
+            return false;
+        OLO_CORE_ERROR("FoliageRenderer: a canopy texture readback failed {} times in a row; the canopy publishes "
+                       "white for that texture",
+                       kCanopyReadbackRefusals);
+        return true;
     }
 
     bool FoliageRenderer::SyncCanopyIfNeeded(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
@@ -2873,6 +3038,21 @@ namespace OloEngine
         }
 
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
+        // The resync regenerates placements from these inputs: it must be the
+        // published trees' own. While RequestRebuild has refused (or not yet
+        // published) newer layers, terrain, clearings or exclusion, the resync
+        // waits; that rebuild publishes a canopy from its own inputs.
+        if (m_PublishedLayers != layers ||
+            m_RequestedSource != TerrainSource(terrainData, material, dimensions, m_ExclusionRevision))
+            return false;
+        // An atlas mean whose readback failed is measured before anything is
+        // published, so the canopy never takes a failed readback for a colour.
+        constexpr u32 kResyncRetryFrames = 60;
+        if (!MeasurePendingImpostorCanopyMeans(/*consumeRetry=*/true))
+        {
+            m_CanopyResyncRetryFrames = kResyncRetryFrames;
+            return false;
+        }
         const auto& heights = terrainData.GetHeightData();
         auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
         FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
@@ -2896,10 +3076,14 @@ namespace OloEngine
 
         TArray<CanopyLayerTextureSource> layerTextureSources;
         TArray<CanopyLayerSync> layerSyncs;
-        BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
+        if (!BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs) && !AcceptCanopyReadbackFailure())
+        {
+            m_CanopyResyncRetryFrames = kResyncRetryFrames;
+            return false;
+        }
+        m_CanopyReadbackRefusals = 0;
         // A failed upload keeps the resync pending; retry after a delay instead
         // of regenerating placements and baking the canopy every frame.
-        constexpr u32 kResyncRetryFrames = 60;
         try
         {
             const bool refused = std::exchange(m_RefuseCanopyUpload, false);
@@ -2971,7 +3155,18 @@ namespace OloEngine
             if (streamer)
                 streamer->GetReadyTiles(tiles);
             TArray<CanopyLayerTextureSource> layerTextureSources;
-            BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs);
+            // A pending atlas mean is measured first; one still pending counts as a
+            // failed readback. A failed readback refuses the rebuild like a failed
+            // canopy upload: the published trees and canopy stay, and it retries.
+            (void)MeasurePendingImpostorCanopyMeans(/*consumeRetry=*/true);
+            if (!BuildCanopyLayerTextureSources(layers, layerTextureSources, layerSyncs) && !AcceptCanopyReadbackFailure())
+            {
+                m_RetryLayers = layers;
+                m_CanopyRetryFrames = 60;
+                m_RequestedSource = {};
+                return false;
+            }
+            m_CanopyReadbackRefusals = 0;
             try
             {
                 const bool refused = std::exchange(m_RefuseCanopyUpload, false);
@@ -3364,8 +3559,16 @@ namespace OloEngine
             return (published->a >= 0.5f) != (atlasMean.a >= 0.5f) ||
                    glm::any(glm::greaterThan(glm::vec3(delta), glm::vec3(tolerance)));
         };
+        // An atlas whose mean is still pending keeps the resync pending, and
+        // SyncCanopyIfNeeded measures it again before it publishes anything.
+        const bool measuredAll = MeasurePendingImpostorCanopyMeans(/*consumeRetry=*/false);
         if (m_Canopy.IsEmpty())
             return;
+        if (!measuredAll)
+        {
+            m_CanopyNeedsResync = true;
+            return;
+        }
         for (i32 index = 0; index < layers.Num() && index < m_Layers.Num(); ++index)
         {
             const auto& layer = layers[index];
@@ -3660,6 +3863,11 @@ namespace OloEngine
         m_CasterDistance = 0.0f;
         m_CanopyRetryFrames = 0;
         m_RetryLayers.Reset();
+        m_CanopyReadbackRefusals = 0;
+        // Nothing retries a pending atlas mean until the next rebuild: measure it
+        // now, or drop it with the textures it holds.
+        for (auto& layer : m_Layers)
+            SettleImpostorCanopyMean(layer);
         if (hadVisibleFoliage)
             Renderer3D::InvalidateWorldTemporalHistories();
         CancelRebuild();
@@ -4455,7 +4663,7 @@ namespace OloEngine
             // its VRAM budget claim (issue #718) before discarding it.
             ImpostorBaker::Free(data.Impostor);
             data.Impostor = ImpostorAtlas{};
-            data.HasImpostorCanopyMean = false;
+            ResetImpostorCanopyMean(data);
             data.ImpostorAttemptedMeshPath.Empty();
             if (data.MeshParts.IsEmpty())
                 data.HasResidentCanopyMean = false;
@@ -4488,7 +4696,7 @@ namespace OloEngine
                 {
                     ImpostorBaker::Free(data.Impostor);
                     data.Impostor = {};
-                    data.HasImpostorCanopyMean = false;
+                    ResetImpostorCanopyMean(data);
                     data.ImpostorAttemptedMeshPath.Empty();
                     data.HasResidentCanopyMean = false;
                     data.ImpostorBakedMeshPath.Empty();
@@ -4514,7 +4722,7 @@ namespace OloEngine
 
         data.ImpostorAttemptedMeshPath = layer.MeshPath;
         // Every path below either bakes and records a new mean or frees the atlas.
-        data.HasImpostorCanopyMean = false;
+        ResetImpostorCanopyMean(data);
 
         // Reuse the copy the authored-mesh path already imported for this exact
         // path (issue #1233) rather than parsing the file a second time — the
@@ -4649,15 +4857,25 @@ namespace OloEngine
         // means but keeps the atlas. UploadStreamingMesh assigns it from the pixels
         // it decoded; every other bake measures the textures it just drew, while
         // they are still resident, so a later rebuild never re-reads the PNG on disk.
-        data.HasImpostorCanopyMean = false;
+        // A readback that fails records no mean: the bake keeps the textures it
+        // drew, and MeasurePendingImpostorCanopyMeans measures them again.
+        ResetImpostorCanopyMean(data);
         if (!callerAssignsCanopyMean)
         {
-            const auto meshMean = ResidentMeshPartsCanopyMean(plant.Parts, layer.AlphaCutoff);
-            data.ImpostorCanopyMean = meshMean ? *meshMean
-                                      : data.AlbedoTexture
-                                          ? ForestCanopy::ComputeTextureMeanFromResident(*data.AlbedoTexture, layer.AlphaCutoff)
-                                          : glm::vec4(1.0f);
-            data.HasImpostorCanopyMean = true;
+            if (const auto mean = MeasureAtlasCanopyMean(plant.Parts, data.AlbedoTexture.Raw(), layer.AlphaCutoff))
+            {
+                data.ImpostorCanopyMean = *mean;
+                data.HasImpostorCanopyMean = true;
+            }
+            else
+            {
+                OLO_CORE_WARN("FoliageRenderer: impostor layer '{}': a texture readback for the atlas's canopy mean "
+                              "failed; retrying from the baked textures",
+                              layer.Name.ToView());
+                data.PendingImpostorMeanParts = plant.Parts;
+                data.PendingImpostorMeanCard = data.AlbedoTexture;
+                data.ImpostorCanopyMeanRetriesLeft = kImpostorCanopyMeanRetries;
+            }
         }
         data.ImpostorBakedMeshPath = layer.MeshPath;
         data.ImpostorBakedAlbedoPath = layer.AlbedoPath;
