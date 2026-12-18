@@ -4217,19 +4217,25 @@ REVIEW_CHECKED = ("HEAD, and the content of every modified, untracked and ignore
 def worktree_mark(worktree: str, own: set[str]) -> tuple[str, dict[str, str]]:
     """What a read-only review must leave as it was (REVIEW_CHECKED): HEAD, and each path
     `git status --porcelain --untracked-files=all --ignored=matching` lists with its status and, for
-    a file, a hash of its content, so a second write to an already dirty or ignored file shows. The
-    review's own output files (`own`, absolute) are left out."""
+    a file, a hash of its content, so a second write to an already dirty or ignored file shows. `-z`
+    keeps a path git would quote (non-ASCII, `"`, `\\`) as it is on disk. The review's own output
+    files (`own`, absolute) are left out."""
     import hashlib
-    status = ws.run(["git", "-C", worktree, "status", "--porcelain", "--untracked-files=all", "--ignored=matching"],
-                    check=False).stdout
+    status = ws.run(["git", "-C", worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                     "--ignored=matching"], check=False).stdout
     marks: dict[str, str] = {}
-    for line in status.splitlines():
-        path = line[3:].split(" -> ")[-1].strip('"')
+    fields = iter(status.split("\0"))
+    for entry in fields:
+        if len(entry) < 4:
+            continue
+        code, path = entry[:2], entry[3:]
+        if code[0] in "RC":
+            next(fields, None)  # a rename's or copy's old path follows as its own field
         full = os.path.join(worktree, path)
         if norm(full) in own:
             continue
         digest = hashlib.sha256(Path(full).read_bytes()).hexdigest() if os.path.isfile(full) else "-"
-        marks[path] = f"{line[:2]} {digest}"
+        marks[path] = f"{code} {digest}"
     return ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout, marks
 
 

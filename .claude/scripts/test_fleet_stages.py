@@ -699,6 +699,10 @@ class FixReviewChoiceTest(unittest.TestCase):
             Path(tmp, "STATE.md").write_text("stage: D\n", encoding="utf-8")
             self.assertIn("was not read-only", review("open('written.txt', 'a').write('y'); print('None.')")[1])
             self.assertIn("was not read-only", review("open('STATE.md', 'a').write('z'); print('None.')")[1])
+            Path(tmp, "Überblick.md").write_text("a\n", encoding="utf-8")  # git quotes it without -z
+            self.assertIn("was not read-only", review(
+                "open('\\u00dcberblick.md', 'a', encoding='utf-8').write('b'); print('None.')")[1])
+            Path(tmp, "Überblick.md").unlink()
             Path(tmp, "written.txt").unlink()
             # A prompt in the worktree itself: the review's own findings and error log are not a write.
             prompt = Path(tmp, "fr.goal.txt")
