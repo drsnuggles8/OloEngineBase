@@ -2054,13 +2054,16 @@ namespace OloEngine::Tests
         {
             RendererSettings Settings = Renderer3D::GetRendererSettings();
             PostProcessSettings Post = Renderer3D::GetPostProcessSettings();
+            u32 PrevWidth = 64u;
+            u32 PrevHeight = 64u;
             ~RestoreRenderer()
             {
                 Renderer3D::GetPostProcessSettings() = Post;
                 Renderer3D::GetRendererSettings() = Settings;
                 Renderer3D::ApplyRendererSettings();
+                Renderer3D::OnWindowResize(PrevWidth, PrevHeight);
             }
-        } rendererRestore;
+        } rendererRestore{ Renderer3D::GetRendererSettings(), Renderer3D::GetPostProcessSettings(), RenderWidth(), RenderHeight() };
 
         auto& rs = Renderer3D::GetRendererSettings();
         rs.Path = RenderingPath::Deferred;
@@ -2075,14 +2078,16 @@ namespace OloEngine::Tests
         constexpr f32 kExtent = 64.0f;
         const auto dir = TempDir("canopy-relief-gpu-probe");
 
-        // Flat recipe terrain with a sharp +U coverage step at x = 32 m (left half cleared,
-        // right half densely forested). Because the terrain is flat and has no splatmap or
-        // snow, any normal tilt away from +Y in GBufferNormal comes solely from
-        // oloTerrainApplyMacroMap in Terrain_GBuffer.glsl / include/TerrainLayerSampling.glsl.
+        // Flat recipe terrain with a sharp +U coverage step near x = 32 m (left half cleared,
+        // right half densely forested). A 1 m slant over 64 m (~0.9 deg, |n.z| < 0.01) sweeps
+        // the edge across ~3.5 screen pixels of fractional phase so it never lands wholly on
+        // the sub-pixel boundary between adjacent viewport columns. Because the terrain is flat
+        // and has no splatmap or snow, any normal tilt away from +Y in GBufferNormal comes
+        // solely from oloTerrainApplyMacroMap in Terrain_GBuffer.glsl / TerrainLayerSampling.glsl.
         auto terrainData = MakeContractRecipeTerrain(dir);
         ASSERT_TRUE(terrainData && terrainData->GetRecipe() && terrainData->GetRecipe()->Forest);
         ASSERT_TRUE(terrainData->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 0.0f }));
-        const std::array leftClear{ ForestCorridor{ { 0.0f, 0.0f }, { 0.0f, kExtent }, kExtent } };
+        const std::array leftClear{ ForestCorridor{ { 0.0f, 0.0f }, { 1.0f, kExtent }, kExtent } };
         ASSERT_TRUE(terrainData->SetForestClearings(leftClear));
 
         Ref<Scene> scene = Scene::Create();
@@ -2137,6 +2142,20 @@ namespace OloEngine::Tests
         EditorCamera camera(45.0f, 1.0f, 0.25f, 500.0f);
         camera.SetViewportSize(static_cast<f32>(kProbeSize), static_cast<f32>(kProbeSize));
 
+        auto waitForCanopyReady = [&]() -> bool
+        {
+            for (u32 tick = 0u; tick < 240u; ++tick)
+            {
+                RunEditorFramesOn(*scene, camera, 1u);
+                if (foliageComp.m_Renderer && !foliageComp.m_Renderer->IsRebuilding() &&
+                    foliageComp.m_Renderer->GetCanopy().Find(terrainData.get()) != nullptr)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
         auto captureMeanTiltedNormal = [&](const glm::vec3& eulerRad, const glm::vec3& scale,
                                            const glm::vec3& camEye, u32& outTiltedCount) -> glm::vec3
         {
@@ -2145,7 +2164,8 @@ namespace OloEngine::Tests
             tx.SetRotationEuler(eulerRad);
             tx.Scale = scale;
             camera.SetPose(camEye, 0.0f, glm::radians(89.0f));
-            RunEditorFramesOn(*scene, camera, 8u);
+            EXPECT_TRUE(waitForCanopyReady()) << "canopy texture was not uploaded within 240 frames";
+            RunEditorFramesOn(*scene, camera, 2u);
 
             RenderGraph* graph = const_cast<RenderGraph*>(RenderGraphDebugRuntime::GetActiveGraph().Raw());
             EXPECT_NE(graph, nullptr);

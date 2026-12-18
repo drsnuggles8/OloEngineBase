@@ -280,32 +280,44 @@ namespace OloEngine::Tests
         EXPECT_NEAR(pool.Occupancy(), 0.0f, 1e-6f);
     }
 
-#if OLO_WITH_VULKAN
-    TEST_F(ImpostorBakeEvidenceTest, VulkanFailedMipSubmitRejectsPartialAtlasAndReleasesBudget)
+    TEST_F(ImpostorBakeEvidenceTest, FailedMipGenerationRejectsPartialAtlasAndReleasesBudget)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        if (!TestRenderBackend::IsVulkanProcess())
-            GTEST_SKIP() << "Vulkan one-shot mip submit failure is Vulkan-specific";
 
         Ref<Mesh> cone = MeshPrimitives::CreateCone(1.0f, 2.0f, 24);
         ASSERT_TRUE(cone);
 
-        // Ensure the one-shot failure injection is always cleared on scope exit.
         struct FailGuard
         {
             ~FailGuard()
             {
-                VulkanOneShot::SetFailNextSubmitsForTesting(0u);
+                ImpostorBakerTestHooks::SetFailNextMipGeneration(0u);
+#if OLO_WITH_VULKAN
+                if (TestRenderBackend::IsVulkanProcess())
+                    VulkanOneShot::SetFailNextSubmitsForTesting(0u);
+#endif
             }
         } failGuard;
 
+        const auto runBake = [&](ImpostorAtlas& out)
+        {
+            const auto bake = [&]()
+            {
+                out = ImpostorBaker::Bake(cone, /*albedoTexture=*/nullptr, glm::vec3(0.25f, 0.55f, 0.15f),
+                                          8u, 512u, /*hemi=*/true, /*alphaCutoff=*/0.5f);
+            };
+            if (TestRenderBackend::IsVulkanProcess())
+                RunInFrame(bake);
+            else
+                bake();
+        };
+
         const f32 occupancyBefore = ImpostorBaker::GetBudgetOccupancy();
 
-        // Positive control: the same bake without submit failure succeeds, populates
-        // multi-level mip chains, raises shared budget occupancy, and fails a single
-        // injected RegenerateMips() submit cleanly.
-        ImpostorAtlas control = ImpostorBaker::Bake(cone, /*albedoTexture=*/nullptr, glm::vec3(0.25f, 0.55f, 0.15f),
-                                                    8u, 512u, /*hemi=*/true, /*alphaCutoff=*/0.5f);
+        // Positive control: the same bake without failure succeeds inside a valid frame,
+        // populates multi-level mip chains, and raises shared budget occupancy.
+        ImpostorAtlas control;
+        runBake(control);
         struct ControlGuard
         {
             ImpostorAtlas& Atlas;
@@ -319,26 +331,31 @@ namespace OloEngine::Tests
         EXPECT_GT(control.Albedo->GetMipLevelCount(), 1u);
         EXPECT_GT(control.NormalDepth->GetMipLevelCount(), 1u);
         EXPECT_GT(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore);
-        VulkanOneShot::SetFailNextSubmitsForTesting(1u);
-        EXPECT_FALSE(control.NormalDepth->RegenerateMips());
-        EXPECT_EQ(VulkanOneShot::GetPendingFailNextSubmitsForTesting(), 0u);
+
+#if OLO_WITH_VULKAN
+        // On Vulkan, verify the real outside-frame VulkanOneShot::Submit failure path on
+        // Texture2D::RegenerateMips() returns false cleanly without dropping frame calls.
+        if (TestRenderBackend::IsVulkanProcess())
+        {
+            VulkanOneShot::SetFailNextSubmitsForTesting(1u);
+            EXPECT_FALSE(control.NormalDepth->RegenerateMips());
+            EXPECT_EQ(VulkanOneShot::GetPendingFailNextSubmitsForTesting(), 0u);
+        }
+#endif
+
         ImpostorBaker::Free(control);
         ASSERT_NEAR(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore, 1e-6f);
 
-        constexpr u32 kFailBudget = 64u;
-        VulkanOneShot::SetFailNextSubmitsForTesting(kFailBudget);
-        // Outside a frame bracket on Vulkan, CopyImageSubDataFull (x2) and RegenerateMips()
-        // submit via VulkanOneShot::Submit. Under injection, Bake must reach RegenerateMips(),
-        // reject the partial atlas, and release its shared budget reservation.
-        ImpostorAtlas atlas = ImpostorBaker::Bake(cone, /*albedoTexture=*/nullptr, glm::vec3(0.25f, 0.55f, 0.15f),
-                                                  8u, 512u, /*hemi=*/true, /*alphaCutoff=*/0.5f);
-        const u32 consumedSubmits = kFailBudget - VulkanOneShot::GetPendingFailNextSubmitsForTesting();
-        EXPECT_GE(consumedSubmits, 3u) << "Bake should reach RegenerateMips() after the two CopyImageSubDataFull calls";
+        // Negative control: when mip generation fails inside Bake(), the partial atlas is
+        // rejected and its shared VRAM budget reservation is rolled back cleanly.
+        ImpostorBakerTestHooks::SetFailNextMipGeneration(1u);
+        ImpostorAtlas atlas;
+        runBake(atlas);
+        EXPECT_EQ(ImpostorBakerTestHooks::GetPendingFailNextMipGeneration(), 0u);
         EXPECT_FALSE(atlas.IsValid());
         EXPECT_EQ(atlas.BudgetNode, AtlasAllocator::kInvalidNode);
         EXPECT_NEAR(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore, 1e-6f);
     }
-#endif
 
     // The bake draws with culling off and hands its caller back the cull state it
     // was called under. It used to end with culling ON whatever it had found,

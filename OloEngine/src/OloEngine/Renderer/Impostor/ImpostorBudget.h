@@ -135,4 +135,13 @@ namespace OloEngine
         AtlasAllocator m_Allocator;
         std::unordered_map<u32, TArray<u32>> m_MipNodes;
     };
+
+    namespace ImpostorBakerTestHooks
+    {
+        // Causes the next `count` mip-regeneration attempts inside ImpostorBaker::Bake()
+        // to fail so tests can exercise partial-atlas rejection and VRAM budget rollback
+        // inside a normal OpenGL/Vulkan frame bracket.
+        void SetFailNextMipGeneration(u32 count);
+        [[nodiscard]] u32 GetPendingFailNextMipGeneration();
+    } // namespace ImpostorBakerTestHooks
 } // namespace OloEngine

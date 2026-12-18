@@ -23,6 +23,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 
@@ -41,6 +42,21 @@ namespace OloEngine
         static_assert(sizeof(ImpostorBakeUBO) == 112, "ImpostorBakeUBO must match GLSL std140 (112 bytes)");
 
         Ref<Texture2D> s_WhiteFallback;
+        std::atomic<u32> s_FailNextMipRegenForTesting{ 0u };
+
+        bool ConsumeMipRegenFailureForTesting()
+        {
+            u32 remaining = s_FailNextMipRegenForTesting.load(std::memory_order_relaxed);
+            while (remaining > 0u)
+            {
+                if (s_FailNextMipRegenForTesting.compare_exchange_weak(
+                        remaining, remaining - 1u, std::memory_order_acq_rel, std::memory_order_relaxed))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         Ref<Texture2D> GetWhiteFallback()
         {
@@ -101,6 +117,7 @@ namespace OloEngine
 
     void ImpostorBaker::Shutdown()
     {
+        s_FailNextMipRegenForTesting.store(0u, std::memory_order_relaxed);
         s_WhiteFallback.Reset();
 
         // Deliberately NOT GetBudgetAllocator().Reset(): unlike s_WhiteFallback
@@ -135,6 +152,19 @@ namespace OloEngine
     {
         return GetBudgetPool().Occupancy();
     }
+
+    namespace ImpostorBakerTestHooks
+    {
+        void SetFailNextMipGeneration(u32 count)
+        {
+            s_FailNextMipRegenForTesting.store(count, std::memory_order_relaxed);
+        }
+
+        u32 GetPendingFailNextMipGeneration()
+        {
+            return s_FailNextMipRegenForTesting.load(std::memory_order_relaxed);
+        }
+    } // namespace ImpostorBakerTestHooks
 
     void ImpostorBaker::Free(ImpostorAtlas& atlas)
     {
@@ -368,8 +398,9 @@ namespace OloEngine
         RenderCommand::SetTextureWrap(atlas.NormalDepth->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
         if (mipLevels > 1u)
         {
-            const bool albedoMipsOk = atlas.Albedo->RegenerateMips();
-            const bool normalDepthMipsOk = albedoMipsOk && atlas.NormalDepth->RegenerateMips();
+            const bool albedoMipsOk = !ConsumeMipRegenFailureForTesting() && atlas.Albedo->RegenerateMips();
+            const bool normalDepthMipsOk =
+                albedoMipsOk && !ConsumeMipRegenFailureForTesting() && atlas.NormalDepth->RegenerateMips();
             if (!normalDepthMipsOk)
             {
                 OLO_CORE_ERROR("ImpostorBaker::Bake: mip chain generation failed for {}x{} atlas ({} mips) — "
