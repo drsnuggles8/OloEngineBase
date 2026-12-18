@@ -635,7 +635,9 @@ namespace OloEngine::Tests
         kestrelAssets.AssetDirectory = "Assets";
         ASSERT_TRUE(Project::NewInMemory(std::filesystem::absolute("KestrelProject"), kestrelAssets));
         project.Assets = Ref<EditorAssetManager>::Create();
-        project.Assets->Initialize(false);
+        // Read-only: a mounted project must not rewrite its committed
+        // AssetRegistry.oar, which Initialize() rescans and saves.
+        project.Assets->InitializeReadOnly();
         Project::SetAssetManager(project.Assets);
         auto skiers = Scene::Create();
         ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
