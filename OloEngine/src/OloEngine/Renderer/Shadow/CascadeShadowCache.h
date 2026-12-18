@@ -218,8 +218,8 @@ namespace OloEngine
 
         struct DecisionInputs
         {
-            bool Invalid = false;      // matrix, resources, a static change, a forced rebuild
-            bool LiveDirty = false;    // last frame drew moving casters over the static copy
+            bool Invalid = false;       // matrix, resources, a static change, a forced rebuild
+            bool LiveDirty = false;     // last frame drew moving casters over the static copy
             bool HoldThisFrame = false; // rate limit: not this cascade's frame
         };
         [[nodiscard]] Action Decide(const DecisionInputs& inputs);

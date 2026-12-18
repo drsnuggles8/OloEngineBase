@@ -311,14 +311,16 @@ TEST(CascadeShadowCacheTest, ACasterBecomesStaticAfterNFramesAndReportsEnteringO
         const bool isStatic = tracker.Observe(42u, box, 4u, entered);
         EXPECT_EQ(isStatic, frame >= 4u) << "frame " << frame;
         entries += entered ? 1u : 0u;
-        tracker.EndFrame(4u, [&](const BoundingBox& b) { left.push_back(b); });
+        tracker.EndFrame(4u, [&](const BoundingBox& b)
+                         { left.push_back(b); });
     }
     EXPECT_EQ(entries, 1u);
     EXPECT_TRUE(left.empty());
 
     // It stops being submitted: it leaves the static set, with its bounds.
     tracker.BeginFrame();
-    tracker.EndFrame(4u, [&](const BoundingBox& b) { left.push_back(b); });
+    tracker.EndFrame(4u, [&](const BoundingBox& b)
+                     { left.push_back(b); });
     ASSERT_EQ(left.size(), 1u);
     EXPECT_TRUE(Math::BitwiseEqual(left[0].Max, box.Max));
     EXPECT_TRUE(tracker.IsEmpty());
@@ -336,7 +338,8 @@ TEST(CascadeShadowCacheTest, AMovingCasterNeverBecomesStaticAndLeavesNoStaticCha
         const u64 identity = CSC::MeshCasterIdentity(7u, 36u, 0u, false, transform);
         EXPECT_FALSE(tracker.Observe(identity, BoundingBox(glm::vec3(0.0f), glm::vec3(1.0f)), 4u, entered));
         EXPECT_FALSE(entered);
-        tracker.EndFrame(4u, [&](const BoundingBox& b) { left.push_back(b); });
+        tracker.EndFrame(4u, [&](const BoundingBox& b)
+                         { left.push_back(b); });
     }
     // Each frame's identity was dynamic when it left: no static-set change.
     EXPECT_TRUE(left.empty());
