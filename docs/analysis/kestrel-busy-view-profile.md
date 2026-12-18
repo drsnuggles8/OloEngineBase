@@ -27,7 +27,7 @@ itself costs about 0.1 ms per frame at speed 1. It falls short of the asked rate
 frame is so long: the clock lets each frame advance a limited number of steps.
 
 Paired AB/BA probes at Close, speed 1, two pairs per arm, give the median change in p50 when the
-work is removed. Identical arms (Full against Full) moved −40 ms on Vulkan and −22 ms on OpenGL,
+work is removed. Identical arms (Full against Full) differed by 40 ms on Vulkan and 22 ms on OpenGL,
 so only changes well beyond that count.
 
 | Removed | Vulkan | OpenGL | Frame left, Vulkan / GL p50 |
@@ -38,7 +38,7 @@ so only changes well beyond that count.
 | Simulation held (HoldClock) | −176 | −73 | 831 / 503 |
 | Lifts | −24 | −35 | |
 | Forest | −15 | −10 | |
-| Half shadow resolution | −2 | −1 | (no effect) |
+| Half shadow resolution | +2 | +1 | (no effect) |
 
 Guest shadow casters are the whole shadow cost: removing only them saves as much as removing all
 shadow maps. Shadow-map resolution does not matter, so the cost is per caster, not fill. HoldClock
@@ -61,7 +61,7 @@ the frame wall not covered by any engine zone (see the note on the capture below
 | (unscoped harness) | 31 | 5 | stress step outside the guest and lift ticks |
 | Crowd::CullDispatch | 26 | 14 | crowd culling dispatch |
 | RayTracing::Walk | 21 | n/a | Vulkan TLAS instance walk |
-| GPUScene::UploadInstances | 21 | 9 | instance buffer upload |
+| GPUScene::UploadInstances | 21 | 3 | instance buffer upload |
 
 At Mountain no guest casts into a cascade, and the GPU Scene rows lead: ExtractAndRegisterCasters
 145, CommitInstances 111 and RemoveUnstaged 58 ms on Vulkan. The other CPU zones and the speed-5
@@ -69,16 +69,17 @@ and tour tables are in each campaign's `report.json`.
 
 ### Why the shadow pass is so expensive
 
-The final Close pose has these casters per cascade, all with a 4096² map:
+The final Close pose of the first NoGuestShadows pair's Full arm has these casters per cascade, all
+with a 4096² map. The guest column is that pair's difference, at the same simulated second:
 
 | Cascade | Mesh draws | Mesh instances | of which guests | Terrain draws |
 |---|---:|---:|---:|---:|
-| 0 | 2,005 | 34,237 | 33,985 | 9 |
-| 1 | 3,708 | 58,602 | 58,385 | 12 |
-| 2 | 4,208 | 126,849 | 126,010 | 28 |
-| 3 | 4,269 | 217,260 | 213,130 | 140 |
+| 0 | 2,016 | 34,147 | 33,985 | 9 |
+| 1 | 3,763 | 58,787 | 58,385 | 12 |
+| 2 | 4,228 | 127,386 | 126,010 | 28 |
+| 3 | 4,249 | 217,260 | 213,130 | 140 |
 
-Guests are 99 % of the 436,948 mesh caster instances (431,510), each guest about ten body-part
+Guests are 99 % of the 437,580 mesh caster instances (431,510), each guest about ten body-part
 submissions per cascade it touches. Trees add 130 cards and 23 meshes per cascade, and lifts 87
 draws and 5,263 instances. Every guest part goes through the CPU caster list, so each cascade culls
 and batches about 100,000 instances on the CPU before the GPU draws them. On OpenGL that CPU work
@@ -108,8 +109,8 @@ changes what the screen shows or the crowd's engine architecture, so none landed
 
 - The harness opened Stress::Step and Stress::Render with a macro that is empty in the test
   binary, so the frames lack their two roots and the committed report rejects them. The tables
-  above wrap each frame in one root spanning its work wall. The capture now records both roots and
-  fails if they are missing; the remeasure needs no change to the numbers above.
+  above wrap each frame in one root spanning its work wall, so only the unscoped row depends on
+  that wrapper. The capture now records both roots and fails if either is missing.
 - OpenGL at speed 5 left the busy window after about 33 of 60 frames. Speed 5 now runs 24 frames on
   every backend. The OpenGL speed-5 cells ran at 24 frames, the Vulkan ones at 60.
 - Two pairs per arm give no confidence interval. The crowd and shadow effects are 13 to 25 times
