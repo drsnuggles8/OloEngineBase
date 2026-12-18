@@ -152,8 +152,8 @@ namespace Kestrel::World
             using namespace PisteNetwork;
             const auto open = [&](ElementKind kind, Id id)
             { return !availability || availability(kind, id).State == Availability::Open; };
-            if (!open(ElementKind::Node, line.To))
-                return false;
+            // The selected lift closes its stations during testing. The panel
+            // answers whether the return itself is ready, independently of it.
             using Visit = std::pair<Id, bool>;
             TArray<Visit> pending;
             pending.Emplace(line.To, requiredTrail == 0);
@@ -172,7 +172,7 @@ namespace Kestrel::World
                 for (Id id : graph.Nodes.at(node).Outgoing)
                 {
                     const auto& edge = graph.Segments.at(id);
-                    if (edge.Kind == SegmentKind::Ski && open(ElementKind::Segment, id) && open(ElementKind::Node, edge.To))
+                    if (edge.Kind == SegmentKind::Ski && open(ElementKind::Segment, id) && (edge.To == line.From || open(ElementKind::Node, edge.To)))
                         pending.Emplace(edge.To, included || edge.ConstructionObject == requiredTrail);
                 }
             }
@@ -244,6 +244,70 @@ namespace Kestrel::World
                     best = candidate;
             }
             return best;
+        }
+
+        // Follow only downhill edges on a complete return path. On a
+        // multi-piste descent the next click opens the next closed section.
+        u64 ClosedReturn(u64 object)
+        {
+            using namespace PisteNetwork;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto* network = scene ? Find(*scene) : nullptr;
+            if (!network)
+                return 0;
+            const auto& graph = network->GetGraph();
+            const auto available = MakeAvailabilitySnapshot(*scene, *network);
+            for (const auto& [key, line] : graph.Segments)
+            {
+                if (line.Kind != SegmentKind::Lift || line.ConstructionObject != object)
+                    continue;
+                if (HasReturn(graph, line, 0, available))
+                    return 0;
+                // A junction can belong to a third piste. Opening that owner
+                // makes the node usable even if neither branch runs along it.
+                const auto canOpen = [&](u64 owner)
+                {
+                    const auto state = Construction::QueryAvailability(*scene, owner);
+                    return state && state->Kind == Construction::Kind::Trail && !state->Closures &&
+                           state->Status == Construction::Lifecycle::Red;
+                };
+                using Step = std::pair<Id, u64>;
+                TArray<Step> pending;
+                pending.Emplace(line.To, 0);
+                std::set<Id> visited;
+                for (i32 i = 0; i < pending.Num(); ++i)
+                {
+                    const auto [node, first] = pending[i];
+                    if (!visited.insert(node).second)
+                        continue;
+                    if (node == line.From)
+                        return first;
+                    for (const Id id : graph.Nodes.at(node).Outgoing)
+                    {
+                        const auto& edge = graph.Segments.at(id);
+                        if (edge.Kind != SegmentKind::Ski)
+                            continue;
+                        u64 next = first;
+                        if (available(ElementKind::Segment, id).State != Availability::Open)
+                        {
+                            if (!canOpen(edge.ConstructionObject))
+                                continue;
+                            if (!next)
+                                next = edge.ConstructionObject;
+                        }
+                        if (edge.To != line.From && available(ElementKind::Node, edge.To).State != Availability::Open)
+                        {
+                            const auto owner = network->GetNodes().at(edge.To).ConstructionObject;
+                            if (owner != edge.ConstructionObject && !canOpen(owner))
+                                continue;
+                            if (!next)
+                                next = owner;
+                        }
+                        pending.Emplace(edge.To, next);
+                    }
+                }
+            }
+            return 0;
         }
 
         // One read for the selected construction. Test readiness and access
@@ -360,6 +424,7 @@ namespace Kestrel::World
     {
         registry.SetNewWorld(&NewWorld);
 #if OLO_ENABLE_CSHARP_SCRIPTING
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetClosedReturn", reinterpret_cast<const void*>(&ClosedReturn));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
 #endif

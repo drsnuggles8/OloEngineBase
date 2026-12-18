@@ -28,13 +28,17 @@ namespace Kestrel::PisteNetwork
         std::array<u32, Construction::kMaxShapePoints> WidthsCm{};
         std::array<char, kPisteNameStorage> Name{};
         u32 Reserved = 0;
+        u64 Edit = 0; // closed construction to replace atomically, zero for a new piste
     };
-    static_assert(sizeof(TrailCommand) == 384);
+    static_assert(sizeof(TrailCommand) == 392);
 
     struct TrailQuote
     {
         OloEngine::GameCommandVerdict Verdict;
         Ledger::Money Cost = 0;
+        Ledger::Money Credit = 0;
+        i32 SteepestSection = 0;
+        i32 BadPoint = -1; // Zero-based sketch index, or no point to highlight.
         Construction::SiteUse Required;
         std::string Assessed;
         f64 Gradient = 0.0;
@@ -53,7 +57,8 @@ namespace Kestrel::PisteNetwork
         Network State;
         [[nodiscard]] OloEngine::GameCommandVerdict Add(const OloEngine::Scene& scene, Construction::Record& record,
                                                         TrailQuote& quote, Mode mode);
-        [[nodiscard]] OloEngine::GameCommandVerdict Remove(const OloEngine::Scene& scene, const Construction::Record& record);
+        [[nodiscard]] OloEngine::GameCommandVerdict Remove(const OloEngine::Scene& scene, const Construction::Record& record,
+                                                           bool checkJunctions = true);
 
       private:
         [[nodiscard]] OloEngine::GameCommandVerdict LayOut(const OloEngine::Scene& scene, Construction::Record& record, TrailQuote& quote,
@@ -65,8 +70,8 @@ namespace Kestrel::PisteNetwork
                                                                 const Network* network = nullptr,
                                                                 const Construction::Record* builtLift = nullptr);
 
-    // Returns the nearest station or junction ID and updates the hit to match.
-    [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit);
+    // An edited piste can join only unowned nodes and older constructions.
+    [[nodiscard]] Id SnapTrailPoint(const OloEngine::Scene& scene, glm::vec3& hit, u64 edit = 0);
 
     void RegisterTrailBindings(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::PisteNetwork

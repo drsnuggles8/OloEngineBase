@@ -8178,6 +8178,7 @@ namespace OloEngine
             // The editor camera's view-projection, for the UI's world anchors
             // (nameplates); OnUpdateEditor caches the same one.
             m_CameraViewProjection = camera.GetViewProjection();
+            m_UILayoutResolvedThisFrame = false;
 
             if (m_Is3DModeEnabled)
             {
@@ -8419,6 +8420,7 @@ namespace OloEngine
         {
             // Cache editor camera VP for UI world-anchor projection (nameplates etc.)
             m_CameraViewProjection = camera.GetViewProjection();
+            m_UILayoutResolvedThisFrame = false;
 
             if (m_Is3DModeEnabled)
             {

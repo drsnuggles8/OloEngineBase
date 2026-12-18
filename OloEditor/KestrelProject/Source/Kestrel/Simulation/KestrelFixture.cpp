@@ -499,8 +499,7 @@ namespace Kestrel
                 throw std::runtime_error("The First Descent tow has no stations.");
             ApplyNetworkEdit(scene, PisteNetwork::kBuildTrail, FirstDescent::Run(scene, *built));
             const std::array objects{ built->Record, site->Records.Last().Id };
-            for (const u64 object : objects)
-                ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ object });
+            ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ built->Record });
             AdvanceLab(scene, Clock::Now(scene) + site->TestDurationSeconds);
             for (const u64 object : objects)
                 ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ object });

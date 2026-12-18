@@ -25,6 +25,7 @@
 #include "RenderPropertyTest.h"
 
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 
@@ -60,6 +61,11 @@ namespace OloEngine::Tests
     class EditorOverlayInSimulateTest : public RendererAttachedTest
     {
       protected:
+        bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
         void BuildScene() override
         {
             Scene& scene = GetScene();
@@ -109,6 +115,27 @@ namespace OloEngine::Tests
             return PanelPixels(rgba);
         }
     };
+
+    TEST_F(EditorOverlayInSimulateTest, OverlayFollowsTheRenderViewportAndResets)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const EditorCamera camera = MakeCamera();
+        RunEditorFrames(camera, 3);
+        const u32 native = PanelPixelsOnScreen();
+        const f32 original = Renderer3D::GetRenderScale();
+        Renderer3D::SetRenderScale(0.5f);
+        RunEditorFrames(camera, 3);
+        const u32 scaled = PanelPixelsOnScreen();
+        Renderer3D::SetRenderScale(original);
+        RunEditorFrames(camera, 3);
+        const u32 restored = PanelPixelsOnScreen();
+
+        // The attachment is still 256 square. At half scale the same panel
+        // should occupy 64 x 64 pixels, not the original 128 x 128.
+        EXPECT_NEAR(native, 128 * 128, 256);
+        EXPECT_NEAR(scaled, 64 * 64, 128);
+        EXPECT_EQ(restored, native);
+    }
 
     TEST_F(EditorOverlayInSimulateTest, SimulateDrawsTheUIThatEditDraws)
     {

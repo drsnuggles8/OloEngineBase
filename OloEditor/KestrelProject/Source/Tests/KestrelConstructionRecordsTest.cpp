@@ -303,8 +303,7 @@ namespace Kestrel::Tests
         const auto* network = PisteNetwork::Find(*m_Scene);
         ASSERT_NE(network, nullptr);
         EXPECT_EQ(MakeAvailabilitySnapshot(*m_Scene, *network)(ElementKind::Segment, 10).State, Availability::Closed) << "red";
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ trailId });
-        EXPECT_EQ(MakeAvailabilitySnapshot(*m_Scene, *network)(ElementKind::Segment, 10).State, Availability::TestRun) << "yellow";
+        ExpectRefusal(*m_Scene, C::kTest, trailId, "Pistes need no test");
         AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ trailId });
         EXPECT_EQ(MakeAvailabilitySnapshot(*m_Scene, *network)(ElementKind::Segment, 10).State, Availability::Open) << "green";
@@ -645,7 +644,7 @@ namespace Kestrel::Tests
             hut.Points[0].y = 60.0f;
             hut.Uses = C::QuotePlacement(*scene, hut).Required;
             Apply(*scene, C::kPlace, hut); // 5
-            for (u64 id = 1; id <= 5; ++id)
+            for (u64 id : { 1u, 2u, 4u, 5u })
                 Apply(*scene, C::kTest, C::ObjectCommand{ id });
             if (speed == 0)
                 AdvanceTo(*scene, 60);

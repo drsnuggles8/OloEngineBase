@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -216,6 +217,7 @@ namespace OloEngine
         if (!RenderCommand::TryUploadBufferSubData(m_Input->GetRHIHandle(), 0, instances.size_bytes(),
                                                    remap ? remapped.GetData() : instances.data()))
             return false;
+        RendererProfiler::GetInstance().RecordCrowdInputBytes(instances.size_bytes());
         for (sizet tier = 0; tier < ranges.size(); ++tier)
         {
             const DrawArgs seed{ ranges[tier].Count, 0u, ranges[tier].FirstIndex, 0u, 0u };

@@ -143,6 +143,11 @@ namespace Kestrel::Construction::Shape
         }
     } // namespace
 
+    bool TooClose(glm::vec2 a, glm::vec2 b)
+    {
+        return glm::length(glm::dvec2(a) - glm::dvec2(b)) < kMinimumSegment;
+    }
+
     std::string_view Normalize(Footprint& footprint)
     {
         const i32 count = footprint.Points.Num();
@@ -161,7 +166,7 @@ namespace Kestrel::Construction::Shape
                 return "A corridor needs at least two points.";
             for (i32 i = 1; i < count; ++i)
             {
-                if (glm::length(At(footprint, i) - At(footprint, i - 1)) < kMinimumSegment)
+                if (TooClose(footprint.Points[i], footprint.Points[i - 1]))
                     return "A corridor's consecutive points must be distinct.";
             }
             return {};

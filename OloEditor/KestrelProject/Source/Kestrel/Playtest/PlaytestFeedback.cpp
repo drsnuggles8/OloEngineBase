@@ -188,7 +188,10 @@ namespace Kestrel
             }
             else
             {
-                if (const auto schema = document.find("schemaVersion"); schema == document.end() || *schema != 1)
+                const auto schema = document.find("schemaVersion");
+                const auto mode = document.find("mode");
+                if (schema == document.end() || !schema->is_number_integer() || mode == document.end() ||
+                    !((*schema == 1 && (*mode == "session" || *mode == "benchmark")) || (*schema == 3 && *mode == "benchmark")))
                     return Unavailable("The latest performance report uses an unknown schema.");
                 preview.Text = FString(Text(bytes->Data));
             }

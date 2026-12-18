@@ -132,6 +132,37 @@ namespace Kestrel::Tests
         }
     };
 
+    TEST_F(KestrelOverlays, NarrowRunKeepsItsBlueInteriorAndTransparentEdges)
+    {
+        auto strip = TerrainOverlayField::Empty(4096, 1);
+        strip.Classes[32] = 0;
+        auto settings = DefaultTerrainOverlayBakeSettings(strip);
+        std::ranges::fill(strip.Classes, 0);
+        EXPECT_EQ(DefaultTerrainOverlayBakeSettings(strip).OutlineWidth, TerrainOverlayBakeSettings{}.OutlineWidth);
+        EXPECT_GE(12.0 * settings.Resolution / 10000.0, 4.0);
+        // Crop a five-texel-wide run without allocating a mountain-sized bake.
+        settings.Resolution = 32;
+        auto field = TerrainOverlayField::Empty(32, 32);
+        for (u32 z = 0; z < 32; ++z)
+            for (u32 x = 14; x < 19; ++x)
+                field.Classes[static_cast<i32>(32 * z + x)] = 0;
+        TerrainOverlayLegend legend;
+        legend.Classes.Add({ "Blue", glm::vec3(0.05f, 0.2f, 1.0f), TerrainOverlayPattern::Solid });
+        const auto image = BakeTerrainOverlay(field, legend, settings);
+        ASSERT_EQ(image.Width, 32u);
+        for (i32 x = 13; x <= 19; ++x)
+        {
+            const i32 pixel = (16 * 32 + x) * 4;
+            if (x == 13 || x == 19)
+                EXPECT_EQ(image.Rgba[pixel + 3], 0);
+            else
+            {
+                EXPECT_GT(image.Rgba[pixel + 2], 240);
+                EXPECT_GT(image.Rgba[pixel + 3], 220);
+            }
+        }
+    }
+
     TEST_F(KestrelOverlays, RunDifficultyShowsEachRunsGradeAndWhyItIsNotAsAdvertised)
     {
         ASSERT_NO_FATAL_FAILURE(BuildRuns());
@@ -166,7 +197,7 @@ namespace Kestrel::Tests
             << "the rules carry no minimum width: said once, naming the runs it applies to";
         EXPECT_FALSE(AnyNoteContains(description, "Gentle", "Invalid"));
 
-        // The corridors in the field: the parcel is 256 m across 1024 cells.
+        // The corridors in the field: the parcel is 256 m across the run field.
         TerrainOverlayField field;
         u64 terrain = 0;
         ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, field, terrain, reason)) << reason;

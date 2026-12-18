@@ -20,13 +20,15 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 
 ## Trail construction
 
-Choose **Build → Draw a piste** or press **T**. Use **Slope** to plan a descent. Click the mountain from start to finish. The two rails mark the corridor edges and the yellow post marks the selected point. Use **X** to cycle through points, **Shift-click** to move one, **[** and **]** to adjust its width and **Delete** to remove it. New points inherit the selected width.
+Choose **Build → Pistes → Draw a piste** or press **T**. Use **Slope** to plan a descent. Click the mountain from start to finish. The two rails mark the corridor edges and the yellow post marks the selected point. Use **X** to cycle through points, **Shift-click** to move one, **[** and **]** to adjust its width and **Delete** to remove it. New points inherit the selected width.
 
 Press **F2**, type a name and press **Enter** to keep it. Text follows the active keyboard layout. Hold Backspace to delete repeatedly. A rejected purchase keeps its reason visible until the next edit or retry. **R** cycles the loaded rating choices. Check the advertised and assessed ratings, steepest gradient, cost and any refusal on the status line. Press **Enter** to build when the line is valid. **Esc** cancels the sketch. Editing a sketch is free.
 
 Open **Runs** to inspect the named piste. To branch, press **T** again and move close to an existing control point or station. **Snap** shows the node number. Start there and snap the other end to a downstream point to rejoin. Two trails need a junction where they cross. Passing under an aerial lift requires enough clearance above the skiers across the full overlap. The preview explains a refusal. **Ctrl+Z** refunds an eligible placement, **Ctrl+Y** rebuilds it. Undo a dependent branch first.
 
-To test, open or close a trail, select its name under **Build → Built** and use **Ctrl+T**, **Ctrl+G** or **Ctrl+L**. The first opening ends the refund period. **Ctrl+Delete** pays for demolition after opening.
+Select a piste on the ground or in **Build → Built**. Choose **Open** (Ctrl+G) without a test or **Close** (Ctrl+L). On a closed piste, **Edit piste** restores its sketch. X selects a point, click inserts after it, Shift-click moves it and Delete removes it. Enter buys the replacement. Esc discards the sketch. Before first opening use **Undo build**. After opening, **Demolish** (Ctrl+Delete) is paid and closing never restores the refund.
+
+On a lift, choose **Test**, watch the simulated time remaining, then choose **Open return piste** for each closed section and **Open** for the lift. The test costs money. Ctrl+T, Ctrl+G and Ctrl+L remain shortcuts. Esc cancels the tool or closes the active panel. With neither active it pauses the clock and offers Resume or Quit to desktop.
 
 On a forested test parcel, give the tree layers `ExclusionSplatmapChannel: 7` and supply a CPU splatmap. The trail mask is combined with the painted weights in the scene's foliage snapshot. Undo regenerates the trees from the remaining designs. The full mountain forest and earthworks are separate tasks (#1734, #1855).
 

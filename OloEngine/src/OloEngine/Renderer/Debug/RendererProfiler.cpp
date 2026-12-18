@@ -192,6 +192,7 @@ namespace OloEngine
         m_CurrentFrame.m_DrawCalls = 0;
         m_CurrentFrame.m_AnimatedSubmeshPackets = 0;
         m_CurrentFrame.m_CrowdMembersSubmitted = 0;
+        m_CurrentFrame.m_CrowdInputBytes = 0;
         m_CurrentFrame.m_SkinnedBatchedCommands = 0;
         m_CurrentFrame.m_AnimatedSubmissionMs = 0.0;
         m_CurrentFrame.m_StateChanges = 0;
@@ -1279,6 +1280,7 @@ namespace OloEngine
         m_DrawCalls = 0;
         m_AnimatedSubmeshPackets = 0;
         m_CrowdMembersSubmitted = 0;
+        m_CrowdInputBytes = 0;
         m_SkinnedBatchedCommands = 0;
         m_AnimatedSubmissionMs = 0.0;
         m_StateChanges = 0;

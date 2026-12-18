@@ -103,6 +103,45 @@ namespace OloEngine::Tests
         EXPECT_LT(glm::length(support[2] + path.Grip(path.Length() * 0.5 + 13.0)[2]), kPositionError);
     }
 
+    TEST(RopePlacement, RaisedReturnTurnsLieOnTheTiltedBullwheelCircle)
+    {
+        constexpr f64 gauge = 1.8;
+        constexpr f64 rise = 1.25;
+        const std::array<glm::dvec3, 2> run{ glm::dvec3(10, 2, 20), glm::dvec3(10, 2, 120) };
+        const auto path = RopePath::Build(run, gauge, rise);
+        ASSERT_GT(path.Length(), 200.0);
+        const f64 halfGauge = 0.5 * gauge;
+        const f64 halfRise = 0.5 * rise;
+        const f64 wheelRadius = std::hypot(halfGauge, halfRise);
+        // Forward is +Z, right is +X; bullwheel normal tilts toward +X as -X rises.
+        const glm::dvec3 wheelUp = glm::normalize(glm::dvec3(halfRise, halfGauge, 0.0));
+        const glm::dvec3 topHub = run.back() + glm::dvec3(0.0, halfRise, 0.0);
+        const glm::dvec3 botHub = run.front() + glm::dvec3(0.0, halfRise, 0.0);
+        i32 upperPoints = 0;
+        i32 lowerPoints = 0;
+        for (const auto& pt : path.Points())
+        {
+            if (pt.Position.z > run.back().z + 1e-6)
+            {
+                const glm::dvec3 rel = pt.Position - topHub;
+                EXPECT_NEAR(glm::dot(rel, wheelUp), 0.0, 1e-11);
+                EXPECT_NEAR(glm::length(rel), wheelRadius, 1e-11);
+                ++upperPoints;
+            }
+            else if (pt.Position.z < run.front().z - 1e-6)
+            {
+                const glm::dvec3 rel = pt.Position - botHub;
+                EXPECT_NEAR(glm::dot(rel, wheelUp), 0.0, 1e-11);
+                EXPECT_NEAR(glm::length(rel), wheelRadius, 1e-11);
+                ++lowerPoints;
+            }
+        }
+        EXPECT_EQ(upperPoints, 23);
+        EXPECT_EQ(lowerPoints, 23);
+        // Symmetric turns preserve the exact halfway split between outgoing and return runs.
+        EXPECT_NEAR(path.Length(), 200.0 + 2.0 * 24.0 * 2.0 * wheelRadius * std::sin(std::numbers::pi / 48.0), 1e-9);
+    }
+
     TEST(RopePlacement, ChordsJoinAtBothEndsAndFollowStationRadii)
     {
         const auto path = RopePath::Build(kLevel, 4.0);
