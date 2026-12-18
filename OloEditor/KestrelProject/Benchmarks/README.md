@@ -102,7 +102,12 @@ process sits in the root cgroup, where no cgroup counter would see it. Reject ab
 the interval from the newest poll at least 5 s old to now, or above 500 ms before 5 s have passed.
 Counters exist only at polls, so that interval is 5 s plus up to one 0.25 s poll, or the whole gap
 after a delayed poll, and the budget scales with its length. A single quarter second is too short:
-the host's metrics daemon alone bursts past 10% of a core in one.
+the host's metrics daemon alone bursts past 10% of a core in one. A trip inside a cell discards
+that cell's process, lists it in `contention.tsv`, waits up to 2 min for a quiet 5 s window and repeats the cell,
+up to three attempts: the host's own timers (`pmlogger_check` every 30 min, `dnf-makecache` hourly)
+each take about a core-second, more than a 100-minute campaign could avoid. Contention that outlasts
+three attempts or 2 min, a lost peer slot, a shared render node or a userspace process in the root
+cgroup stops the campaign.
 Keep the matching
 `reserved.json` completion record. The visual sweep needs only one slot.
 For local trends use the PC timing claim. Run from the repository root.

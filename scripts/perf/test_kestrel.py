@@ -8,7 +8,7 @@ import runpy
 import subprocess
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from pathlib import Path
 
 report = runpy.run_path(str(Path(__file__).with_name("report-kestrel.py")))
@@ -39,7 +39,7 @@ class CampaignTest(unittest.TestCase):
             clock = [0.0]
             usage = dict(job=0, user=0, system=0, kernel=0)
 
-            def advance(seconds, **more):
+            def write(seconds, **more):
                 clock[0] += seconds
                 for key, value in more.items():
                     usage[key] += value
@@ -48,6 +48,9 @@ class CampaignTest(unittest.TestCase):
                 (host.host / "user.slice" / "cpu.stat").write_text(f"usage_usec {usage['job'] + usage['user']}")
                 (host.host / "system.slice" / "cpu.stat").write_text(f"usage_usec {usage['system']}")
                 (host.host / "cpu.stat").write_text(f"usage_usec {sum(usage.values())}")
+
+            def advance(seconds, **more):
+                write(seconds, **more)
                 host.check()
 
             def reset():
@@ -93,6 +96,35 @@ class CampaignTest(unittest.TestCase):
                 advance(20, user=1_500_000)
                 with self.assertRaisesRegex(RuntimeError, r"2500000 us in 20\.000 s"):
                     advance(20, user=2_500_000)
+                # After a trip, settle() restarts the window once a whole
+                # window has been quiet, waits out a burst that ends, and
+                # raises only when the load outlasts SETTLE_SECONDS.
+                burst = [0]
+
+                def sleep(seconds):
+                    write(seconds, system=200_000 if burst[0] > 0 else 0)
+                    burst[0] -= 1
+
+                with patch("time.sleep", side_effect=sleep):
+                    start()
+                    with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                        advance(0.25, system=1_000_000)
+                    settled = clock[0]
+                    host.settle()
+                    self.assertGreaterEqual(clock[0] - settled, 5.0)
+                    advance(0.25, system=400_000)
+                    settled, burst[0] = clock[0], 40
+                    host.settle()
+                    self.assertGreaterEqual(clock[0] - settled, 10.0 + 5.0)
+                    # A burst that leaves no room for a quiet window by
+                    # SETTLE_SECONDS raises, even if it ends just before.
+                    for seconds in (118, 10**6):
+                        settled, burst[0] = clock[0], int(seconds / 0.25)
+                        with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                            host.settle()
+                        self.assertGreaterEqual(clock[0] - settled, 115.0)
+                        self.assertLess(clock[0] - settled, 120.0)
+                    burst[0] = 0
                 # A build or second benchmark trips on its first poll, even
                 # before a window has passed.
                 start()
@@ -179,6 +211,110 @@ class CampaignTest(unittest.TestCase):
                     advance(0.25)
             with self.assertRaisesRegex(RuntimeError, "lost second"):
                 host.check()
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux Radeon host only")
+    def test_contention_never_repeats_a_shared_gpu_capture(self):
+        capture_cell = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))["capture_cell"]
+        names = capture_cell.__globals__
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp) / "0001-close-Full-20000-s1"
+            directory.mkdir()
+            gpu = Path(temp) / "gpu"
+            gpu.mkdir()
+            (gpu / "gpu_busy_percent").write_text("50")
+            proc = MagicMock(pid=4242)
+            proc.__enter__.return_value = proc
+            proc.poll.return_value = None
+            reservation = Mock()
+            # Another process opens the render node in the same poll that
+            # trips on CPU, before any render-node read.
+            reservation.check_during.side_effect = [
+                names["HostContention"]("CPU contention outside the benchmark (600000 us in 5.000 s)")]
+            fuser = Mock(return_value=Mock(stdout="4242 999", returncode=0))
+            with patch.object(names["subprocess"], "Popen", Mock(return_value=proc)), \
+                    patch.object(names["subprocess"], "run", fuser), patch.dict(names, GPU=gpu), patch("time.sleep"):
+                with self.assertRaisesRegex(RuntimeError, "non-exclusive"):
+                    capture_cell(Path("exe"), directory, dict(path="Forward", backend="opengl"), None, True,
+                                 reservation)
+            reservation.settle.assert_not_called()
+            self.assertFalse((Path(temp) / "contention.tsv").exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux Radeon host only")
+    def test_contention_never_hides_a_failed_evidence_check(self):
+        capture_cell = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))["capture_cell"]
+        names = capture_cell.__globals__
+        with tempfile.TemporaryDirectory() as temp:
+            editor = Path(temp) / "editor"
+            (editor / "assets/tests/visual").mkdir(parents=True)
+            image = editor / "assets/tests/visual/close.png"
+            image.write_bytes(b"old")
+            os.utime(image, (1, 1))
+            directory = Path(temp) / "0001-close-Full-20000-s1"
+            directory.mkdir()
+            output = directory / "frames.jsonl"
+            proc = MagicMock(pid=4242, returncode=0)
+            proc.__enter__.return_value = proc
+
+            def poll():
+                # The process passes and writes its frames, but no new image.
+                if not output.exists():
+                    (directory / "process.log").write_text("[ RUN      ]\n[  PASSED  ] 1 test.\n")
+                    output.write_text(json.dumps({"image": "close.png"}) + "\n")
+                    return None
+                return 0
+
+            proc.poll.side_effect = poll
+            reservation = Mock()
+            reservation.check.side_effect = names["HostContention"](
+                "CPU contention outside the benchmark (600000 us in 5.000 s)")
+            fuser = Mock(return_value=Mock(stdout="4242", returncode=0))
+            with patch.object(names["subprocess"], "Popen", Mock(return_value=proc)), \
+                    patch.object(names["subprocess"], "run", fuser), \
+                    patch.dict(names, GPU=Path(temp), EDITOR=editor), patch("time.sleep"):
+                with self.assertRaisesRegex(RuntimeError, "stale evidence"):
+                    capture_cell(Path("exe"), directory, dict(path="Forward", backend="opengl", output=str(output)),
+                                 None, True, reservation)
+            reservation.settle.assert_not_called()
+
+    def test_contention_discards_and_repeats_only_the_cell(self):
+        capture_cell = runpy.run_path(str(Path(__file__).with_name("capture-amd-kestrel.py")))["capture_cell"]
+        names = capture_cell.__globals__
+        contention = names["HostContention"]("CPU contention outside the benchmark (600000 us in 5.000 s)")
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp) / "0003-close-NoCrowd-20000-s1"
+            directory.mkdir()
+            reservation = Mock()
+            seen, failures = [], []
+
+            def capture(exe, cell, request, hardware, timing, reserved):
+                seen.append(sorted(p.name for p in cell.iterdir()))
+                (cell / "frames.jsonl").write_text("partial")
+                if failures:
+                    raise failures.pop(0)
+
+            with patch.dict(names, capture=capture):
+                # Two trips: each attempt starts empty after a quiet window.
+                failures[:] = [contention, contention]
+                capture_cell(None, directory, {}, None, True, reservation)
+                self.assertEqual(seen, [[], [], []])
+                self.assertEqual(reservation.settle.call_count, 2)
+                logged = (Path(temp) / "contention.tsv").read_text().splitlines()
+                self.assertEqual([line.split("\t")[1:3] for line in logged],
+                                 [[directory.name, "1"], [directory.name, "2"]])
+                # Contention on every attempt stops the campaign.
+                failures[:] = [contention] * names["CONTENTION_ATTEMPTS"]
+                with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                    capture_cell(None, directory, {}, None, True, reservation)
+                # Any other failure is never repeated, and without a
+                # reservation (the Windows host) nothing is repeated either.
+                seen.clear()
+                failures[:] = [RuntimeError("capture failed")]
+                with self.assertRaisesRegex(RuntimeError, "capture failed"):
+                    capture_cell(None, directory, {}, None, True, reservation)
+                failures[:] = [contention]
+                with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                    capture_cell(None, directory, {}, None, True, None)
+                self.assertEqual(len(seen), 2)
 
     def test_validate_only_scheduled_tour_lengths_before_printing(self):
         script = Path(__file__).with_name("capture-amd-kestrel.py")

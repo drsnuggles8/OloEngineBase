@@ -30,6 +30,13 @@ POLL_SECONDS = 0.25
 WINDOW_SECONDS = 5.0
 OUTSIDE_SHARE = 0.1
 PF_KTHREAD = 0x00200000
+# A cell whose process overlapped outside CPU use is discarded and repeated in a
+# fresh process, up to this many attempts. The host's own timers (pmlogger_check
+# every 30 min, dnf-makecache hourly) each burst for about a core-second.
+CONTENTION_ATTEMPTS = 3
+# How long to wait for a quiet window after a discarded attempt before treating
+# the contention as sustained.
+SETTLE_SECONDS = 120.0
 
 
 def cells(campaign, backend, pairs, frames):
@@ -141,6 +148,10 @@ def root_user_processes(host, kernel):
     return found
 
 
+class HostContention(RuntimeError):
+    """Outside CPU use exceeded the window budget during a check."""
+
+
 class RadeonReservation:
     """Keep both olo-ci slots and detect CPU work by other accounts on this host."""
 
@@ -200,7 +211,27 @@ class RadeonReservation:
         with self.trace.open("a") as log:
             print(time.time(), lower, delta, elapsed, upper, sep="\t", file=log)
         if delta > OUTSIDE_SHARE * 1_000_000 * max(WINDOW_SECONDS, elapsed):
-            raise RuntimeError(f"CPU contention outside the benchmark ({delta} us in {elapsed:.3f} s)")
+            raise HostContention(f"CPU contention outside the benchmark ({delta} us in {elapsed:.3f} s)")
+
+    def settle(self):
+        """Wait until a fresh window stays quiet for a whole window.
+
+        Quiet is judged by the samples' own times. Contention that leaves no
+        room for a whole quiet window within SETTLE_SECONDS is sustained and
+        raises."""
+        give_up = time.monotonic() + SETTLE_SECONDS
+        while True:
+            self.samples.clear()
+            try:
+                self.check()
+                while self.samples[-1][0] - self.samples[0][0] < WINDOW_SECONDS:
+                    time.sleep(POLL_SECONDS)
+                    self.check()
+                return
+            except HostContention:
+                time.sleep(POLL_SECONDS)
+                if time.monotonic() + WINDOW_SECONDS > give_up:
+                    raise
 
     def check_during(self, proc):
         try:
@@ -208,6 +239,37 @@ class RadeonReservation:
         except Exception:
             proc.kill()
             raise
+
+
+def render_node_clients(proc):
+    """Process IDs holding the render node, and whether any is not `proc`."""
+    clients = subprocess.run(["fuser", str(NODE)], capture_output=True, text=True)
+    ids = set(clients.stdout.split())
+    return ids, bool(ids - {str(proc.pid)}) or clients.returncode not in (0, 1)
+
+
+def render_node_shared(proc):
+    return render_node_clients(proc)[1]
+
+
+def capture_cell(exe, directory, request, hardware, timing, reservation):
+    """Capture one cell, repeating it when outside CPU use overlapped an attempt.
+
+    A discarded attempt is listed in contention.tsv beside the cell directories.
+    Contention that outlasts CONTENTION_ATTEMPTS attempts stops the campaign."""
+    for attempt in range(1, CONTENTION_ATTEMPTS + 1):
+        try:
+            capture(exe, directory, request, hardware, timing, reservation)
+            return
+        except HostContention as error:
+            if reservation is None or attempt == CONTENTION_ATTEMPTS:
+                raise
+            with (directory.parent / "contention.tsv").open("a") as log:
+                print(time.time(), directory.name, attempt, error, sep="\t", file=log)
+            shutil.rmtree(directory)
+            directory.mkdir()
+            # Raises, stopping the campaign, if the host never quiets.
+            reservation.settle()
 
 
 def capture(exe, directory, request, hardware, timing, reservation):
@@ -227,12 +289,18 @@ def capture(exe, directory, request, hardware, timing, reservation):
         with subprocess.Popen(args, cwd=EDITOR, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
             while proc.poll() is None:
                 if reservation:
-                    reservation.check_during(proc)
+                    try:
+                        reservation.check_during(proc)
+                    except HostContention as error:
+                        # A shared GPU is never repeated away, including a
+                        # client that appeared since the last poll.
+                        if shared or (os.name != "nt" and render_node_shared(proc)):
+                            raise RuntimeError(f"non-exclusive Radeon capture in {directory}") from error
+                        raise
                 if os.name != "nt":
-                    clients = subprocess.run(["fuser", str(NODE)], capture_output=True, text=True)
-                    ids = set(clients.stdout.split())
+                    ids, foreign = render_node_clients(proc)
                     observed |= str(proc.pid) in ids
-                    shared |= bool(ids - {str(proc.pid)}) or clients.returncode not in (0, 1)
+                    shared |= foreign
                     try:
                         busy = (GPU / "gpu_busy_percent").read_text().strip()
                     except OSError:
@@ -244,8 +312,6 @@ def capture(exe, directory, request, hardware, timing, reservation):
         raise RuntimeError(f"capture failed in {directory}\n{log[-2000:]}")
     if os.name != "nt" and (not observed or shared):
         raise RuntimeError(f"non-exclusive Radeon capture in {directory}")
-    if reservation:
-        reservation.check()
     if timing and os.name == "nt" and hardware()["busyProcesses"]:
         raise RuntimeError("host busy after capture")
     with Path(request["output"]).open() as stream:
@@ -254,6 +320,9 @@ def capture(exe, directory, request, hardware, timing, reservation):
     if image.stat().st_mtime_ns < filename.stat().st_mtime_ns:
         raise RuntimeError(f"stale evidence image for {directory}")
     shutil.copyfile(image, directory / image.name)
+    # Last, so a repeated attempt never hides a failure of the evidence itself.
+    if reservation:
+        reservation.check()
 
 
 def main():
@@ -347,12 +416,12 @@ def main():
         if variant not in warmed:
             warm = root / ("prime-" + "-".join(variant))
             warm.mkdir()
-            capture(exe, warm, dict(cell, frames=5, output=str(warm / "frames.jsonl")),
-                    controls["host_state"], timing, reservation)
+            capture_cell(exe, warm, dict(cell, frames=5, output=str(warm / "frames.jsonl")),
+                         controls["host_state"], timing, reservation)
             warmed.add(variant)
         directory = root / cell["id"]
         directory.mkdir()
-        capture(exe, directory, cell, controls["host_state"], timing, reservation)
+        capture_cell(exe, directory, cell, controls["host_state"], timing, reservation)
     if reservation:
         reservation.check()
         (root / "reserved.json").write_text(json.dumps({"sha": head, "lease": plan["lease"]}))
