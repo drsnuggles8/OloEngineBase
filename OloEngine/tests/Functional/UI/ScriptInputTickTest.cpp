@@ -9,7 +9,9 @@
 // that call them) see key edges latched since the previous simulation step.
 // The step ends after every system has run, and a paused frame that runs no
 // step drops the latches, so keys typed while paused are not replayed on
-// resume (#1753).
+// resume (#1753). A resume holds the UI buttons until a step has run and the
+// mouse is up, so neither scripts nor click delegates take a press from
+// across the pause for a click (#1759).
 // =============================================================================
 
 #include "Functional/FunctionalTest.h"
@@ -24,6 +26,7 @@
 #include "OloEngine/Scripting/VisualScript/VisualScriptNodeRegistry.h"
 #include "OloEngine/Scripting/VisualScript/VisualScriptSystem.h"
 #include "OloEngine/UI/UIInputSystem.h"
+#include "OloEngine/UI/UINavigationSystem.h"
 
 #include <sol/sol.hpp>
 
@@ -170,14 +173,86 @@ namespace OloEngine::Functional
         GetScene().SetPaused(false);
         // The first resumed frame may step before its UI input runs: the state is Normal at once.
         EXPECT_EQ(button.m_State, UIButtonState::Normal) << "a script's first step after the resume would read Pressed -> Hovered as a click";
-        ASSERT_TRUE(GetScene().HoldsUIButtonsUntilStep());
+        ASSERT_TRUE(GetScene().HoldsUIButtons());
         UIInputSystem::ProcessInput(GetScene(), over, false, false);
         EXPECT_EQ(button.m_State, UIButtonState::Normal) << "the UI input re-hovered the button before a step saw Normal";
 
         RunFrames(1); // one step: the scripts have seen the Normal state
-        EXPECT_FALSE(GetScene().HoldsUIButtonsUntilStep());
         UIInputSystem::ProcessInput(GetScene(), over, false, false);
+        EXPECT_FALSE(GetScene().HoldsUIButtons()) << "the step has run and the mouse is up";
         EXPECT_EQ(entity.GetComponent<UIButtonComponent>().m_State, UIButtonState::Hovered);
+    }
+
+    namespace
+    {
+        // A 100x40 button at (10, 10) whose OnClick delegate counts into `clicks`.
+        Entity CountedButton(Scene& scene, int& clicks)
+        {
+            Entity entity = scene.CreateEntity("Button");
+            entity.AddComponent<UIButtonComponent>();
+            auto& rect = entity.AddComponent<UIResolvedRectComponent>();
+            rect.m_Position = { 10.0f, 10.0f };
+            rect.m_Size = { 100.0f, 40.0f };
+            scene.GetUINavigation().OnClick(entity.GetUUID(), [&clicks]
+                                            { ++clicks; });
+            return entity;
+        }
+
+        // One frame of the runtime UI: mouse input, then the click dispatch (RenderRuntime's order).
+        void UIFrame(Scene& scene, const glm::vec2 mouse, const bool down, const bool pressed)
+        {
+            UIInputSystem::ProcessInput(scene, mouse, down, pressed);
+            UINavigationSystem::Update(scene, UINavInput{});
+        }
+    } // namespace
+
+    TEST_F(ScriptInputTickTest, APressShownWhenThePauseBeganIsNoDelegateClickAfterTheResume)
+    {
+        // The click delegates compare each button with its state at the last UI frame. A release
+        // and a resume can both come before another paused UI frame, so that snapshot still says
+        // Pressed when the first resumed frame steps and the hold ends.
+        int clicks = 0;
+        const Entity entity = CountedButton(GetScene(), clicks);
+        const glm::vec2 over{ 50.0f, 30.0f };
+
+        UIFrame(GetScene(), over, /*down=*/true, /*pressed=*/true);
+        ASSERT_EQ(entity.GetComponent<UIButtonComponent>().m_State, UIButtonState::Pressed);
+        GetScene().SetPaused(true);
+        GetScene().SetPaused(false); // released and resumed with no paused UI frame between
+        RunFrames(1);                // the resumed frame steps before its UI input runs
+        UIFrame(GetScene(), over, false, false);
+        EXPECT_EQ(entity.GetComponent<UIButtonComponent>().m_State, UIButtonState::Hovered);
+        EXPECT_EQ(clicks, 0) << "the snapshot's Pressed from before the pause read the first Hovered as a click";
+
+        UIFrame(GetScene(), over, true, true);
+        UIFrame(GetScene(), over, false, false);
+        EXPECT_EQ(clicks, 1) << "a fresh press and release after the resume clicks";
+    }
+
+    TEST_F(ScriptInputTickTest, AMouseButtonHeldThroughTheResumeNeedsAFreshPressToClick)
+    {
+        // A press made over a game button during the pause and held while Esc resumes: the
+        // first step ends the step hold, but the button must not turn Pressed from the held
+        // mouse, or its release would click it.
+        int clicks = 0;
+        const Entity entity = CountedButton(GetScene(), clicks);
+        const glm::vec2 over{ 50.0f, 30.0f };
+
+        GetScene().SetPaused(true);
+        UIFrame(GetScene(), over, /*down=*/true, /*pressed=*/true);
+        GetScene().SetPaused(false);
+        RunFrames(1);
+        UIFrame(GetScene(), over, true, false); // still held after the step
+        EXPECT_TRUE(GetScene().HoldsUIButtons()) << "the hold lasts until the mouse is up";
+        EXPECT_EQ(entity.GetComponent<UIButtonComponent>().m_State, UIButtonState::Normal);
+        UIFrame(GetScene(), over, false, false);
+        EXPECT_FALSE(GetScene().HoldsUIButtons());
+        EXPECT_EQ(entity.GetComponent<UIButtonComponent>().m_State, UIButtonState::Hovered);
+        EXPECT_EQ(clicks, 0) << "the press held through the resume clicked on its release";
+
+        UIFrame(GetScene(), over, true, true);
+        UIFrame(GetScene(), over, false, false);
+        EXPECT_EQ(clicks, 1) << "a fresh press and release after the resume clicks";
     }
 
     // Both readers run inside the same scene step. Reading an edge in one

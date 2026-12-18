@@ -4274,12 +4274,15 @@ namespace OloEngine
         {
             // The first resumed frame may step before RenderRuntime runs the UI input, so the
             // states the paused frames left are reset here, not only held from the next input.
+            // The click detection's last-frame snapshot is reset with them: a Pressed left there
+            // would read the first Hovered after the hold as a click.
             for (const auto view = GetAllEntitiesWith<UIButtonComponent>(); const auto entity : view)
             {
                 if (auto& button = view.get<UIButtonComponent>(entity); button.m_Interactable)
                     button.m_State = UIButtonState::Normal;
             }
-            m_HoldUIButtonsUntilStep = true;
+            m_UINavigation->ForgetButtonPresses();
+            m_UIButtonHold = UIButtonHold::UntilStep;
         }
         m_IsPaused = paused;
     }
@@ -6068,8 +6071,10 @@ namespace OloEngine
         // by RenderRuntime, frozen while paused (issue #452).
         GetGameplayScheduler().Execute(*this, ts);
         EndScriptInputTick();
-        // The scripts have seen this step's button states (see SetPaused).
-        m_HoldUIButtonsUntilStep = false;
+        // The scripts have seen this step's button states; a mouse button held through the
+        // resume still keeps them held until it is up (see SetPaused).
+        if (m_UIButtonHold == UIButtonHold::UntilStep)
+            m_UIButtonHold = UIButtonHold::UntilMouseUp;
 
         // The end of a step is where a trace recorder takes its checkpoints
         // (issue #1849, GameTrace.h): every system of the step has run.

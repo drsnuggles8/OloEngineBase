@@ -262,6 +262,9 @@ namespace OloEngine
 
         // Buttons (hover state always updates; press consumption is gated)
         {
+            // A resume holds the buttons until a step has run and the mouse is up (Scene::SetPaused).
+            if (!mouseDown)
+                scene.ReleaseUIButtonHoldOnMouseUp();
             auto view = scene.GetAllEntitiesWith<UIButtonComponent, UIResolvedRectComponent>();
             for (const auto entity : view)
             {
@@ -274,9 +277,10 @@ namespace OloEngine
                     continue;
                 }
 
-                // Held Normal from a resume until a step has run (Scene::SetPaused), so a press
-                // before a pause and a release during it never read as a click.
-                const bool hovered = !consumed && !scene.HoldsUIButtonsUntilStep() &&
+                // Held Normal from a resume until a step has run and the mouse is up
+                // (Scene::SetPaused), so a press before a pause and a release during it never
+                // read as a click, nor does a press held through the resume.
+                const bool hovered = !consumed && !scene.HoldsUIButtons() &&
                                      HitsWidget(mousePos, resolved, scene.GetUIData().Find(entity));
 
                 if (hovered && mouseDown)

@@ -207,7 +207,9 @@ namespace Kestrel
             ImGui::Separator();
             const bool changed = !Equivalent(m_Edit, UserSettings::Get());
             const ImVec2 button{ 150.0f * scale, 0.0f };
-            ImGui::BeginDisabled(!changed && !m_Unsaved);
+            // Apply stays available to retry a failed save, or a display switch the window
+            // refused (the monitor may offer the mode again).
+            ImGui::BeginDisabled(!changed && !m_Unsaved && !UserSettings::DisplaySwitchFailed());
             if (ImGui::Button("Apply", button))
                 (void)Apply();
             ImGui::EndDisabled();

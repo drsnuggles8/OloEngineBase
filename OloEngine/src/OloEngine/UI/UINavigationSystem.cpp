@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <limits>
+#include <ranges>
 #include <unordered_set>
 #include <vector>
 #include "OloEngine/Core/PerformanceProfiler.h"
@@ -197,13 +198,23 @@ namespace OloEngine
         return true;
     }
 
+    void UINavigation::ForgetButtonPresses()
+    {
+        for (auto& state : m_PrevButtonState | std::views::values)
+        {
+            if (state == static_cast<u8>(UIButtonState::Pressed))
+                state = static_cast<u8>(UIButtonState::Normal);
+        }
+    }
+
     // After navigation, mirror keyboard/pad focus onto the button hover state so
     // the existing renderer shows the focused button highlighted — but only when
     // the mouse hasn't already put it into Pressed/Disabled.
     void UINavigationSystem::ReflectFocusOnButtons(Scene& scene, UINavigation& nav)
     {
-        // Buttons are held Normal from a resume until a step has run (Scene::SetPaused).
-        if (scene.HoldsUIButtonsUntilStep())
+        // Buttons are held Normal from a resume until a step has run and the mouse is up
+        // (Scene::SetPaused).
+        if (scene.HoldsUIButtons())
             return;
         const auto focused = static_cast<u64>(nav.GetFocus());
         for (const auto view = scene.GetAllEntitiesWith<UIButtonComponent>(); const auto e : view)

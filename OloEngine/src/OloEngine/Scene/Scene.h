@@ -531,12 +531,20 @@ namespace OloEngine
         // Scripts track a button's click as its state from one step to the next, and no step
         // runs while paused: a press before the pause and a release during it would read as a
         // click on the first step after it. So a resume sets every interactable button Normal,
-        // and the UI input holds them there until a step has run (issue #1759).
+        // and the UI input holds them there until a step has run and the mouse button is up:
+        // a button held through the resume needs a fresh press to click (issue #1759).
         void SetPaused(bool paused);
-        // True from a resume until the next simulation step has run (see SetPaused).
-        [[nodiscard]] bool HoldsUIButtonsUntilStep() const
+        // True from a resume until a simulation step has run and the UI input has then seen
+        // the mouse button up (see SetPaused).
+        [[nodiscard]] bool HoldsUIButtons() const
         {
-            return m_HoldUIButtonsUntilStep;
+            return m_UIButtonHold != UIButtonHold::None;
+        }
+        // The UI input reports the mouse button up: ends a hold whose step has run.
+        void ReleaseUIButtonHoldOnMouseUp()
+        {
+            if (m_UIButtonHold == UIButtonHold::UntilMouseUp)
+                m_UIButtonHold = UIButtonHold::None;
         }
 
         [[nodiscard("Store this!")]] bool GetPendingReload() const
@@ -1879,7 +1887,14 @@ namespace OloEngine
         f32 m_AnimationClock = 0.0f;
         f32 m_AnimationClockWall = -1.0f;                       // last wall-clock sample, -1 = unseeded
         bool m_PreviousMouseButtonDown = false;                 // Track mouse state for UI input
-        bool m_HoldUIButtonsUntilStep = false;                  // see SetPaused
+        // See SetPaused: a resume holds the buttons until a step has run, then until the mouse is up.
+        enum class UIButtonHold : u8
+        {
+            None,
+            UntilStep,
+            UntilMouseUp
+        };
+        UIButtonHold m_UIButtonHold = UIButtonHold::None;
         bool m_UILayoutResolvedThisFrame = false;               // Guard against double ResolveLayout per frame
         glm::vec2 m_RuntimeCameraLastMouse{ 0.0f, 0.0f };       // FPS fly-camera mouse tracking
         SkeletonVisualizationSettings m_SkeletonVisualization;  // Editor skeleton visualization
