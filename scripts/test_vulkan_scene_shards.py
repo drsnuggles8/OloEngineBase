@@ -1,12 +1,13 @@
 """The scene shards cover every case of the full filter exactly once (#1905)."""
 import io
 import json
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from vulkan_scene_shards import main, parse_listing, partition, shard_filter
+from vulkan_scene_shards import check_overhead, check_weights, main, parse_listing, partition, shard_filter
 
 # What OloEngine-Tests.exe --gtest_list_tests prints, engine log lines included.
 LISTING = """[19:20:47] OloEngine: [Levers] active: OLO_RENDERGRAPH_DIAGNOSTICS=on (set at runtime)
@@ -146,6 +147,107 @@ class ShardFilesTest(unittest.TestCase):
         code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
         self.assertEqual(code, 1)
         self.assertIn('::error::an empty together group', err)
+
+    def test_shard_overhead_shifts_scene_work_away_from_heavier_job(self):
+        # Without overhead: shard 1 takes [400, 1] = 401, shard 2 takes [300, 250] = 550.
+        # With 200 s overhead on shard 1: 400 -> shard 2 (0 < 200), 300 -> shard 1 (200 < 400),
+        # 250 -> shard 2 (400 < 500), 1 -> shard 1 (500 < 650).
+        members, loads = partition(parse_listing(LISTING), WEIGHTS, 2, overhead={1: 200})
+        self.assertEqual(members, [['FoliageStableOrder', 'EmptyScene'], ['MultiViewFoliage', 'AllPaths/HullFoamEvidenceTest']])
+        self.assertEqual(loads, [501, 650])
+
+        doc = {'secondsPerSuite': WEIGHTS, 'shardOverheadSeconds': {'1': 200}}
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, out, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 0)
+        self.assertIn('~8.3 min (301 s scene, 200 s overhead)', err)
+        self.assertNotIn('::', out)
+        (self.root / 'shard.txt').write_text(self.shard_listing(members[0]), encoding='utf-8')
+        code, out, _ = self.run_main('--shard', '1', '--check', str(self.root / 'shard.txt'))
+        self.assertEqual(code, 0, out)
+
+        # Zero overhead is valid and uses the plain format.
+        doc = {'secondsPerSuite': WEIGHTS, 'shardOverheadSeconds': {'1': 0}}
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 0)
+        self.assertNotIn('overhead', err)
+
+    def test_malformed_shard_overhead_and_weights_fail_closed(self):
+        bad_cases = [
+            ([100], 'must be an object'),
+            ({'0': 10}, 'not in 1..2'),
+            ({'3': 10}, 'not in 1..2'),
+            ({'01': 10}, 'canonical 1-based shard number'),
+            ({'one': 10}, 'canonical 1-based shard number'),
+            ({'1': -5}, 'non-negative finite number'),
+            ({'1': True}, 'non-negative finite number'),
+            ({'1': '10'}, 'non-negative finite number'),
+            ({'1': float('inf')}, 'non-negative finite number'),
+            ({'1': float('nan')}, 'non-negative finite number'),
+        ]
+        for bad, expected in bad_cases:
+            doc = {'secondsPerSuite': WEIGHTS, 'shardOverheadSeconds': bad}
+            (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+            code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+            self.assertEqual(code, 1, f'expected failure for {bad!r}')
+            self.assertIn(expected, err)
+
+        for bad_overhead in ({0: 10}, {3: 10}, {True: 10}, {1: -1}, {1: True}, {1: float('nan')}):
+            with self.assertRaises(ValueError):
+                partition(parse_listing(LISTING), WEIGHTS, 2, overhead=bad_overhead)
+
+        bad_weights = [
+            ([400], 'must be an object'),
+            ({'': 10}, 'non-empty suite name'),
+            ({'MultiViewFoliage': -1}, 'non-negative finite number'),
+            ({'MultiViewFoliage': True}, 'non-negative finite number'),
+            ({'MultiViewFoliage': '400'}, 'non-negative finite number'),
+            ({'MultiViewFoliage': float('inf')}, 'non-negative finite number'),
+            ({'MultiViewFoliage': float('nan')}, 'non-negative finite number'),
+        ]
+        for bad, expected in bad_weights:
+            doc = {'secondsPerSuite': bad}
+            (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+            code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+            self.assertEqual(code, 1, f'expected failure for {bad!r}')
+            self.assertIn(expected, err)
+
+        doc = {'secondsPerSuite': WEIGHTS, 'together': 'MultiViewFoliage'}
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+        self.assertEqual(code, 1)
+        self.assertIn('together must be a list of suite-name lists', err)
+
+    def test_repo_weights_overhead_matches_workflow_shard_gating(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        weights_doc = json.loads((repo_root / 'OloEngine/tests/vulkan_scene_weights.json').read_text(encoding='utf-8'))
+        workflow = (repo_root / '.github/workflows/vulkan-software.yml').read_text(encoding='utf-8')
+
+        shards_match = re.search(r"OLO_SCENE_SHARDS:\s*'(\d+)'", workflow)
+        self.assertIsNotNone(shards_match, 'OLO_SCENE_SHARDS not found in vulkan-software.yml')
+        shards = int(shards_match.group(1))
+
+        _, weight_problems = check_weights(weights_doc.get('secondsPerSuite'))
+        self.assertEqual(weight_problems, [])
+        overhead, overhead_problems = check_overhead(weights_doc.get('shardOverheadSeconds'), shards)
+        self.assertEqual(overhead_problems, [])
+
+        # Every non-scene test step gated to a specific matrix.shard in vulkan-software.yml
+        # must match the shard carrying shardOverheadSeconds in vulkan_scene_weights.json.
+        gated_shards = set()
+        for step_name in (
+            'Run the Vulkan suites under lavapipe',
+            "Verify the reference tracer's raster fallback without ray queries",
+        ):
+            match = re.search(
+                rf'- name: {re.escape(step_name)}\r?\n\s+if:[^\n]*matrix\.shard == (\d+)',
+                workflow,
+            )
+            self.assertIsNotNone(match, f'could not find matrix.shard gate for {step_name!r}')
+            gated_shards.add(int(match.group(1)))
+
+        self.assertEqual(set(overhead), gated_shards)
 
 
 if __name__ == '__main__':

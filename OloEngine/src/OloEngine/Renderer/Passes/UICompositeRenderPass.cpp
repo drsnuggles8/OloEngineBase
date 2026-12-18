@@ -209,7 +209,17 @@ namespace OloEngine
             context.SetDepthMask(false);
             context.SetCulling(false);
 
+            // The blit maps equal-sized textures, including their unused margins.
+            // The overlay maps the entire canvas into the active scene rectangle.
+            // At a reduced render scale a full-size viewport cuts off the HUD.
+            const u32 renderWidth = outputFramebuffer->GetRenderViewportWidth();
+            const u32 renderHeight = outputFramebuffer->GetRenderViewportHeight();
+            const bool scaled = renderWidth != 0 && renderHeight != 0;
+            if (scaled)
+                context.SetViewport(0, 0, renderWidth, renderHeight);
             m_RenderCallback();
+            if (scaled)
+                context.SetViewport(0, 0, outputSpec.Width, outputSpec.Height);
 
             // Restore GL state so later passes don't inherit altered state
             context.SetBlendState(false);
