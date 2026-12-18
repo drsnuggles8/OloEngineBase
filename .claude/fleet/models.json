@@ -98,12 +98,17 @@
         "source": "fleet.py usage --models (the ledger's stage runs)",
         "by_effort": {
           "high": {
-            "samples": 26,
-            "wall_h": 56.19,
-            "pct_per_hour": 1.0,
+            "samples": 29,
+            "wall_h": 59.23,
+            "pct_per_hour": 1.01,
             "solo_samples": 10,
             "solo_pct_per_hour": 0.9,
             "stages": {
+              "A": {
+                "runs": 1,
+                "pct_per_run": 2.0,
+                "wall_h_per_run": 0.84
+              },
               "B": {
                 "runs": 2,
                 "pct_per_run": 0.5,
@@ -115,9 +120,9 @@
                 "wall_h_per_run": 4.9
               },
               "D": {
-                "runs": 20,
-                "pct_per_run": 1.95,
-                "wall_h_per_run": 1.82
+                "runs": 22,
+                "pct_per_run": 1.86,
+                "wall_h_per_run": 1.75
               }
             }
           }
@@ -326,11 +331,11 @@
         "source": "fleet.py usage --models (the ledger's stage runs)",
         "by_effort": {
           "high": {
-            "samples": 76,
-            "wall_h": 47.33,
+            "samples": 77,
+            "wall_h": 47.48,
             "pct_per_hour": 2.32,
-            "solo_samples": 22,
-            "solo_pct_per_hour": 2.36,
+            "solo_samples": 23,
+            "solo_pct_per_hour": 2.31,
             "stages": {
               "A": {
                 "runs": 6,
@@ -338,8 +343,8 @@
                 "wall_h_per_run": 1.47
               },
               "B": {
-                "runs": 5,
-                "pct_per_run": 2.0,
+                "runs": 6,
+                "pct_per_run": 1.67,
                 "wall_h_per_run": 0.14
               },
               "C": {
@@ -358,8 +363,8 @@
             "samples": 18,
             "wall_h": 22.96,
             "pct_per_hour": 5.01,
-            "solo_samples": 3,
-            "solo_pct_per_hour": 3.9,
+            "solo_samples": 2,
+            "solo_pct_per_hour": 2.37,
             "stages": {
               "A": {
                 "runs": 4,
@@ -791,6 +796,13 @@
       "work": [
         "review",
         "fix"
+      ],
+      "guidelines": [
+        {
+          "rule": "Sonnet 5.5 suits well-scoped fixes; most workloads start on Opus 5.5.",
+          "source": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "read": "2026-12-18"
+        }
       ]
     }
   ]

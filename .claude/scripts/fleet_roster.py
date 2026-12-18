@@ -177,6 +177,8 @@ def _problems_for_model(i: int, raw: object) -> tuple[list[str], Model | None]:
         elif not values and status != "stopped":
             problems.append(f"{where}: a model that may run needs its `{key}`")
     guidelines = raw.get("guidelines") or []
+    if not guidelines and status != "stopped":  # #2099: the provider's rules for every model that may run
+        problems.append(f"{where}: a model that may run needs its `guidelines` (the provider's rules, with links)")
     for j, g in enumerate(guidelines if isinstance(guidelines, list) else [None]):
         if not (isinstance(g, dict) and isinstance(g.get("rule"), str) and g["rule"].strip()
                 and str(g.get("source", "")).startswith("https://") and DATE.match(str(g.get("read", "")))):
@@ -317,8 +319,9 @@ def usage_rows(stages: dict[str, list[dict]], roster: Roster | None = None) -> t
     percentage, over its wall hours. `stages` is the ledger's `stages` map. A run is a sample when
     both readings exist and the meter did not fall (a fall is a weekly reset inside the run). The
     meter also moves for every other session on it, so `pct_per_hour` is a ceiling; `solo_*` counts
-    only runs no other fleet stage run overlapped on the same meter (the orchestrator and whole-loop
-    sessions are still not visible). Returns (rows, counts of the runs left out and why)."""
+    only runs no other finished fleet stage run overlapped on the same meter, a run left out as a
+    sample included (it moved the meter all the same; the orchestrator and whole-loop sessions are
+    still not visible). Returns (rows, counts of the runs left out and why)."""
     runs = [r for slug_runs in stages.values() for r in slug_runs if r.get("ended")]
     left_out = {"no meter readings": 0, "weekly reset inside the run": 0, "no wall time": 0}
     samples = []
@@ -336,10 +339,11 @@ def usage_rows(stages: dict[str, list[dict]], roster: Roster | None = None) -> t
             left_out["no wall time"] += 1
             continue
         samples.append((run, meter, after - before, hours, _interval(run)))
+    spans = [(r, r.get("meter"), s) for r in runs if r.get("meter") and (s := _interval(r))]
     rows: dict[tuple[str, str, str], dict] = {}
     for run, meter, delta, hours, span in samples:
-        solo = not any(other is not run and m == meter and s and span and s[0] < span[1] and span[0] < s[1]
-                       for other, m, _, _, s in samples)
+        solo = not any(other is not run and m == meter and span and s[0] < span[1] and span[0] < s[1]
+                       for other, m, s in spans)
         key = (run.get("provider", "?"), run.get("model") or "?", run_effort(run, roster))
         row = rows.setdefault(key, {"provider": key[0], "model": key[1], "effort": key[2], "meter": meter,
                                     "samples": 0, "wall_h": 0.0, "pct": 0.0, "solo_samples": 0, "solo_wall_h": 0.0,
@@ -393,20 +397,52 @@ def usage_text(rows: list[dict], left_out: dict) -> str:
     return "\n".join(lines)
 
 
+def _merge_rows(a: dict, b: dict) -> dict:
+    """Two usage rows of one roster entry and effort (`gemini-4-neon-low --effort medium` and
+    `gemini-4-neon-medium` both run at medium) as one, weighted by their wall hours and runs."""
+    def total(row: dict, rate: str, hours: str) -> float:
+        return (row[rate] or 0.0) * row[hours]
+
+    out = {"samples": a["samples"] + b["samples"], "wall_h": round(a["wall_h"] + b["wall_h"], 2),
+           "solo_samples": a["solo_samples"] + b["solo_samples"],
+           "solo_wall_h": round(a["solo_wall_h"] + b["solo_wall_h"], 2)}
+    pct = total(a, "pct_per_hour", "wall_h") + total(b, "pct_per_hour", "wall_h")
+    solo = total(a, "solo_pct_per_hour", "solo_wall_h") + total(b, "solo_pct_per_hour", "solo_wall_h")
+    out["pct_per_hour"] = round(pct / (a["wall_h"] + b["wall_h"]), 2) if a["wall_h"] + b["wall_h"] else 0.0
+    out["solo_pct_per_hour"] = round(solo / (a["solo_wall_h"] + b["solo_wall_h"]), 2) \
+        if a["solo_wall_h"] + b["solo_wall_h"] else None
+    stages: dict[str, dict] = {}
+    for row in (a, b):
+        for name, s in row["stages"].items():
+            acc = stages.setdefault(name, {"runs": 0, "pct": 0.0, "wall_h": 0.0})
+            acc["runs"] += s["runs"]
+            acc["pct"] += s["pct_per_run"] * s["runs"]
+            acc["wall_h"] += s["wall_h_per_run"] * s["runs"]
+    out["stages"] = {name: {"runs": s["runs"], "pct_per_run": round(s["pct"] / s["runs"], 2),
+                            "wall_h_per_run": round(s["wall_h"] / s["runs"], 2)} for name, s in sorted(stages.items())}
+    return out
+
+
 def apply_usage(data: dict, rows: list[dict], measured: str) -> list[str]:
-    """Write `rows` into the roster's `usage` blocks: per entry, by effort, with the date. A row
+    """Write `rows` into the roster's `usage` blocks: per entry, by effort, with the date. Rows of
+    one entry that ran at the same effort under different ids are merged, never overwritten. A row
     whose model the roster does not list is returned (the caller reports it). Each block's `seed`
     (a number known before the ledger had samples) is kept."""
     roster = parse_roster(data)
     unmatched = []
-    fresh: dict[tuple[str, str], dict] = {}
+    merged: dict[tuple[str, str], dict[str, dict]] = {}
     for row in rows:
         m, _ = roster.find(row["provider"], row["model"])
         if m is None:
             unmatched.append(f"{row['provider']} {row['model']}")
             continue
-        fresh.setdefault((m.provider, m.id), {})[row["effort"]] = {
-            k: row[k] for k in ("samples", "wall_h", "pct_per_hour", "solo_samples", "solo_pct_per_hour", "stages")}
+        by_effort = merged.setdefault((m.provider, m.id), {})
+        seen = by_effort.get(row["effort"])
+        by_effort[row["effort"]] = _merge_rows(seen, row) if seen else row
+    fresh = {key: {effort: {k: row[k] for k in ("samples", "wall_h", "pct_per_hour", "solo_samples",
+                                                  "solo_pct_per_hour", "stages")}
+                   for effort, row in by_effort.items()}
+             for key, by_effort in merged.items()}
     for raw in data["models"]:
         by_effort = fresh.get((raw["provider"], raw["id"]))
         usage = raw.get("usage") or {}
@@ -421,7 +457,9 @@ def apply_usage(data: dict, rows: list[dict], measured: str) -> list[str]:
 # --- the new-model check (#2099) -----------------------------------------------------------------
 
 CHECK_EVERY_DAYS = 7  # the watcher runs `models --check` this often
-CLAUDE_ID = re.compile(r"\bclaude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?\b(?!-\d)")
+# Any family name, so a new family (`claude-nova-6`) is reported without a code edit; the words the
+# docs pages put before a version that are not models are left out.
+CLAUDE_ID = re.compile(r"\bclaude-(?!(?:code|agent|sdk|api|cli|desktop|app)-)([a-z]+)-(\d+)(?:-(\d{1,2}))?\b(?!-\d)")
 
 
 def parse_agy_models(text: str) -> list[str]:
@@ -443,7 +481,7 @@ def parse_claude_ids(text: str, min_major: int) -> list[str]:
     older generations and dated snapshot ids are not the fleet's business."""
     found = []
     for match in CLAUDE_ID.finditer(text):
-        if int(match.group(2)) >= min_major and match.group(0) not in found:
+        if int(match.group(2)) >= min_major and match.group(0) not in found:  # group 1 is the family
             found.append(match.group(0))
     return found
 

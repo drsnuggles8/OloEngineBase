@@ -29,7 +29,7 @@ REAL = json.loads(fr.ROSTER_FILE.read_text(encoding="utf-8"))
 def model(**kw) -> dict:
     base = {"id": "m", "provider": "codex", "name": "M", "meter": "codex", "efforts": ["low", "medium", "high"],
             "effort_cap": "high", "status": "approved", "since": "2026-12-18", "reason": "", "stages": ["A"],
-            "work": ["implement"]}
+            "work": ["implement"], "guidelines": [{"rule": "r", "source": "https://example.com", "read": "2026-12-18"}]}
     return {**base, **kw}
 
 
@@ -98,12 +98,16 @@ class RosterValidationTest(unittest.TestCase):
         data["models"].append(model(id="y", status="stopped"))
         data["models"].append(model(id="z", effort_cap="xhigh"))
         data["models"].append(model(id="w", status="trial", reason="t", guidelines=[{"rule": "r", "source": "http://x", "read": "today"}]))
+        data["models"].append(model(id="v", guidelines=[]))
+        data["models"].append(model(id="u", status="stopped", reason="r", efforts=[], effort_cap=None, stages=[], work=[], guidelines=[]))
         text = self.parse_problems(data)
         for expected in ("version must be 1", "provider must be one of", "meter agy-gemini is not one of codex's pools",
                          "a stopped model needs a `reason`", "effort_cap xhigh is not one of its efforts",
-                         "guidelines[0] needs `rule`, an https `source` and a `read` date"):
+                         "guidelines[0] needs `rule`, an https `source` and a `read` date",
+                         "(codex v): a model that may run needs its `guidelines`"):
             self.assertIn(expected, text)
         self.assertTrue(text.startswith("test-roster.json is invalid:"), text)
+        self.assertNotIn("(codex u)", text, "a stopped model needs no guidelines")
 
     def test_a_default_must_be_an_approved_model_within_its_cap(self):
         data = copy.deepcopy(REAL)
@@ -309,6 +313,34 @@ class UsagePerModelTest(unittest.TestCase):
         text = fr.usage_text(rows, left_out)
         self.assertIn("left out: 1 no meter readings, 1 weekly reset inside the run", text)
 
+    def test_a_run_left_out_as_a_sample_still_overlaps(self):
+        # Stage B's finding: the real ledger's Astra xhigh run of 2026-12-14 23:17-23:22 UTC counted as
+        # solo, though a Codex run from 22:12 to 23:32 that crossed a weekly reset shared the meter.
+        crossing = dict(run("A", "codex", "gpt-6.3-astra", "high", "22:12", "23:32", "codex", 96, 2), slug="y")
+        inside = run("C", "codex", "gpt-6.3-astra", "xhigh", "23:17", "23:22", "codex", 2, 3)
+        alone = run("D", "codex", "gpt-6.3-astra", "xhigh", "08:00", "09:00", "codex", 3, 5)
+        rows, left_out = fr.usage_rows({"x": [crossing, inside, alone]})
+        self.assertEqual(left_out["weekly reset inside the run"], 1)
+        xhigh = next(r for r in rows if r["effort"] == "xhigh")
+        self.assertEqual((xhigh["samples"], xhigh["solo_samples"], xhigh["solo_pct_per_hour"]), (2, 1, 2.0))
+
+    def test_two_ids_at_one_effort_are_merged_not_overwritten(self):
+        # Stage B's finding: `gemini-4-neon-low --effort medium` and `gemini-4-neon-medium` both landed on
+        # by_effort.medium, and the second row erased the first.
+        data = copy.deepcopy(REAL)
+        rows, _ = fr.usage_rows({"a": [run("B", "agy", "gemini-4-neon-low", "medium", "10:00", "11:00", "agy-gemini", 1, 3)],
+                                 "b": [run("C", "agy", "gemini-4-neon-medium", None, "12:00", "14:00", "agy-gemini", 3, 5)]},
+                                fr.load_roster())
+        self.assertEqual(len(rows), 2)
+        fr.apply_usage(data, rows, "2026-12-19")
+        neon = next(m for m in data["models"] if m["provider"] == "agy" and m["id"] == "gemini-4-neon")
+        medium = neon["usage"]["by_effort"]["medium"]
+        self.assertEqual((medium["samples"], medium["wall_h"], medium["pct_per_hour"]), (2, 3.0, 1.33))
+        self.assertEqual((medium["solo_samples"], medium["solo_pct_per_hour"]), (2, 1.33))
+        self.assertEqual(medium["stages"], {"B": {"runs": 1, "pct_per_run": 2.0, "wall_h_per_run": 1.0},
+                                            "C": {"runs": 1, "pct_per_run": 2.0, "wall_h_per_run": 2.0}})
+        fr.parse_roster(data)
+
     def test_write_records_the_numbers_dated_and_keeps_the_seed(self):
         data = copy.deepcopy(REAL)
         rows, _ = fr.usage_rows({"a": [run("A", "codex", "gpt-6.3-astra", "high", "10:00", "11:00", "codex", 1, 3)],
@@ -341,6 +373,11 @@ class ModelsCheckTest(unittest.TestCase):
         self.assertEqual(fr.parse_codex_models(catalog), ["gpt-6.3-astra"])
         page = "claude-opus-5-5 and claude-opus-5-20260101, claude-sonnet-4-5, claude-haiku-5-5-20261201, claude-opus-5"
         self.assertEqual(fr.parse_claude_ids(page, 5), ["claude-opus-5-5", "claude-opus-5"])
+        # Stage B's finding: a new family was invisible to the weekly check until the code named it.
+        listing = " ".join(i for m in fr.load_roster().models if m.provider == "claude" for i in m.ids())
+        found = fr.parse_claude_ids(listing + " claude-nova-6 claude-code-6 claude-agent-sdk", 5)
+        new, _ = fr.diff_listing(fr.load_roster(), "claude", found)
+        self.assertEqual(new, ["claude-nova-6"])
 
     def test_a_new_family_is_reported_once_and_a_vanished_runnable_id_too(self):
         roster = fr.load_roster()

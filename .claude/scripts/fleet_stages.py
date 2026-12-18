@@ -307,11 +307,12 @@ def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[st
 def handover_worker(text: str) -> tuple[str, str, str | None] | None:
     """HANDOVER.md's model line -> (provider, model, effort): `**Opus 5.5, effort high**` is
     Claude; `Astra 6.3, effort xhigh` Codex (gpt-6.3-astra); `**Gemini 4 Carbon, high**` agy
-    (gemini-4-carbon-high, the effort is part of agy's model name). The bold is optional: a
+    (gemini-4-carbon-high, the effort is part of agy's model name), and a Gemini family with no
+    version number too (`Gemini Helium, medium`: gemini-helium-medium). The bold is optional: a
     non-Claude HANDOVER leaves it off so the whole-loop `launch` does not read it as Claude's.
     The line under *Recommended model + effort* wins over a model named anywhere else."""
     section = re.search(r"^##\s*Recommended model.*?$(.*?)(?=^##\s|\Z)", text, re.IGNORECASE | re.MULTILINE | re.DOTALL)
-    match = re.search(r"(?:^|\*\*|\n)\s*(Opus|Sonnet|Haiku|Fable|Astra|Sol|Gemini\s+\d+(?:\.\d+)?\s+\w+)\s*(\d+(?:\.\d+)?)?\s*,"
+    match = re.search(r"(?:^|\*\*|\n)\s*(Opus|Sonnet|Haiku|Fable|Astra|Sol|Gemini(?:\s+\d+(?:\.\d+)?)?\s+[A-Za-z]\w*)\s*(\d+(?:\.\d+)?)?\s*,"
                       r"\s*(?:effort\s+)?(low|medium|high|xhigh|max)\b", section.group(1) if section else text, re.IGNORECASE)
     if not match:
         return None

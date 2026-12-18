@@ -96,18 +96,19 @@ All pages were read on 2026-12-18; every quote was checked against the page's ow
 `fleet.py usage --models` reads the ledger's finished stage runs: how far each run moved its
 meter's weekly percentage, over its wall hours, per (provider, model, effort), and per stage. Every
 other session on the same meter moves it too, so `%wk/h` is a ceiling; `solo` counts only runs no
-other fleet stage run overlapped on that meter (the orchestrator and whole-loop sessions stay
-invisible). A run whose meter fell (a weekly reset) or has no readings is left out and counted.
-`--write` records the numbers in the roster's `usage` blocks with the date; the seeds known before
-the ledger had samples stay beside them.
+other finished fleet stage run overlapped on that meter, a run left out of the samples included
+(the orchestrator and whole-loop sessions stay invisible). A run whose meter fell (a weekly reset)
+or has no readings is left out and counted. `--write` records the numbers in the roster's `usage`
+blocks with the date, merging two ids of one entry that ran at the same effort; the seeds known
+before the ledger had samples stay beside them.
 
 From the ledger on 2026-12-18 (2026-12-14 on; 5 runs left out for a weekly reset):
 
 | model | effort | runs | wall h | %wk/h | solo runs | solo %wk/h |
 |---|---|---|---|---|---|---|
-| claude-opus-5-5 (Claude plan) | high | 26 | 56.2 | 1.0 | 10 | 0.9 |
-| gpt-6.3-astra (Codex) | high | 76 | 47.3 | 2.3 | 22 | 2.4 |
-| gpt-6.3-astra (Codex) | xhigh | 18 | 23.0 | 5.0 | 3 | 3.9 |
+| claude-opus-5-5 (Claude plan) | high | 29 | 59.2 | 1.0 | 10 | 0.9 |
+| gpt-6.3-astra (Codex) | high | 77 | 47.5 | 2.3 | 23 | 2.3 |
+| gpt-6.3-astra (Codex) | xhigh | 18 | 23.0 | 5.0 | 2 | 2.4 |
 | gemini-4-neon (agy Gemini pool) | high | 31 | 22.9 | 2.1 | 11 | 1.7 |
 | gemini-4-neon (agy Gemini pool) | medium | 9 | 13.7 | 0.8 | 0 | — |
 | claude-opus-5-5 (agy Claude pool) | high | 5 | 0.6 | 23.5 | 3 | 32.9 |
@@ -122,16 +123,17 @@ percents over runs of a few minutes, so its figure is not yet a rate.
 `fleet.py models --check` lists `agy models`, `codex debug models` (the ids it shows users) and the
 Claude models (the API's `/v1/models` when `ANTHROPIC_API_KEY` is set, otherwise Anthropic's
 [models overview](https://platform.claude.com/docs/en/about-claude/models/overview), generation 5
-on), diffs them against the roster and prints, per provider, `new: <family>-*: trial?`,
-`vanished: <ids>` (runnable roster ids the provider no longer lists) or `matches the roster`. Exit
-0 matches, 3 something changed, 1 a listing failed. The watcher runs it every 7 days and prints its
+on, any family name, so a new family shows without a code change), diffs them against the roster
+and prints, per provider, `new: <family>-*: trial?`, `vanished: <ids>` (runnable roster ids the
+provider no longer lists) or `matches the roster`. Exit 0 matches, 3 something changed, 1 a listing failed. The watcher runs it every 7 days and prints its
 lines as `models-check ...` in its log, which the orchestrator reads; a manual run records nothing.
 
 ## Trial procedure for a new model
 
 1. **List it.** Add the model to the roster with `status: trial`, its pool, efforts, the owner's
-   cap and the provider's rules for it. A trial model runs only when named by hand; no default or
-   fallback picks it.
+   cap and the provider's rules for it (`guidelines`: the roster refuses a runnable entry without
+   them). A trial model runs only when named by hand; no default or fallback picks it, and an
+   automatic stage does not inherit it from A.
 2. **One review with known answers.** Run it as stage B on a PR whose findings are known (a merged
    PR's CodeRabbit threads and the B review it had):
    `fleet.py launch <slug> --stage B --provider <p> --model <id>`. Compare its findings with the

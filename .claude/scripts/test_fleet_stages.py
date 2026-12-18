@@ -382,6 +382,11 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.handover_worker("**Opus 5.5, effort high**"), ("claude", "claude-opus-5-5", "high"))
         self.assertEqual(st.handover_worker("**Astra 6.3, effort xhigh**"), ("codex", "gpt-6.3-astra", "xhigh"))
         self.assertEqual(st.handover_worker("**Gemini 4 Carbon, high** (`agy`)"), ("agy", "gemini-4-carbon-high", None))
+        # Stage B's finding: a Gemini family without a version (Helium, the first trial candidate) parsed as nothing.
+        self.assertEqual(st.handover_worker("## Recommended model + effort\n\nGemini Helium, medium\n"),
+                         ("agy", "gemini-helium-medium", None))
+        self.assertEqual(st.launch_model("A", "agy", st.handover_worker("Gemini Helium, medium"))[0],
+                         "gemini-helium-medium", "named in HANDOVER.md, the trial model runs")
         self.assertIsNone(st.handover_worker("Opus, high"))
         pilot = ("# HANDOVER\n\nModels: Opus 5.5, effort high reviewed it.\n\n## Recommended model + effort\n\n"
                  "Astra 6.3, effort xhigh (Codex, `gpt-6.3-astra`).\n\n## Plan\n")
