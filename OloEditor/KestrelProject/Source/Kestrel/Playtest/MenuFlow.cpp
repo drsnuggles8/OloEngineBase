@@ -453,14 +453,14 @@ namespace Kestrel
             return step;
         const auto& loaded = UserSettings::GetLoadResult();
         const auto& s = UserSettings::Get();
-        const bool readBack = loaded.Source == UserSettingsSource::File && loaded.Problems.empty() && s.Display.Mode == WindowMode::Windowed &&
+        const bool readBack = loaded.Source == UserSettingsSource::File && loaded.Problems.IsEmpty() && s.Display.Mode == WindowMode::Windowed &&
                               s.Display.Width == kCheckWidth && s.Display.Height == kCheckHeight && s.Display.VSync &&
                               s.Graphics.Preset == QualityPreset::Medium && std::abs(s.Audio.MasterVolume - kCheckVolume) < 1e-4f;
         if (!readBack || !WindowedAtCheckSize(window) || !window.IsVSync())
         {
             step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
                 "[Menu] Settings were not kept: read {} with {} problem(s), window {} {}x{} vsync {}",
-                loaded.Source == UserSettingsSource::File ? "the file" : "no file", loaded.Problems.size(), ToString(window.GetWindowMode()),
+                loaded.Source == UserSettingsSource::File ? "the file" : "no file", loaded.Problems.Num(), ToString(window.GetWindowMode()),
                 window.GetWidth(), window.GetHeight(), window.IsVSync()))));
             return step;
         }

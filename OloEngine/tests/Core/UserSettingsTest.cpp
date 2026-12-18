@@ -3,7 +3,8 @@
 // Guards Core/UserSettings.{h,cpp}, a player's per-user game settings (issue #1759): the file
 // round-trips, a missing file is the first launch, an unreadable file falls back loudly to the
 // defaults and is kept aside, one bad value keeps every good one, and the live state hands a
-// change to the runtime exactly once. Arbitrary bytes are FuzzUserSettingsYaml's. The window and
+// change to the runtime exactly once, and the window switches only when the settings ask for
+// another mode, size or refresh rate. Arbitrary bytes are FuzzUserSettingsYaml's. The window and
 // audio effects need a real window and are covered by the packaged checks
 // (scripts/steam/Test-KestrelPlaytest.ps1 -Settings).
 
@@ -83,7 +84,7 @@ namespace OloEngine::Tests
 
         const auto loaded = UserSettings::LoadFromFile(path);
         EXPECT_EQ(loaded.Source, UserSettingsSource::File);
-        EXPECT_TRUE(loaded.Problems.empty()) << (loaded.Problems.empty() ? "" : loaded.Problems.front());
+        EXPECT_TRUE(loaded.Problems.IsEmpty()) << (loaded.Problems.IsEmpty() ? std::string_view() : loaded.Problems[0].ToView());
         EXPECT_TRUE(Equivalent(loaded.Settings, original));
         EXPECT_EQ(loaded.Settings.Display, original.Display);
         EXPECT_EQ(loaded.Settings.Graphics, original.Graphics);
@@ -95,7 +96,7 @@ namespace OloEngine::Tests
     {
         const auto loaded = UserSettings::LoadFromFile(TempDir() / "never-written" / "Settings.yaml");
         EXPECT_EQ(loaded.Source, UserSettingsSource::Defaults);
-        EXPECT_TRUE(loaded.Problems.empty());
+        EXPECT_TRUE(loaded.Problems.IsEmpty());
         EXPECT_TRUE(loaded.PreservedCopy.empty());
         EXPECT_TRUE(Equivalent(loaded.Settings, UserSettingsData{}));
     }
@@ -108,8 +109,8 @@ namespace OloEngine::Tests
 
         const auto loaded = UserSettings::LoadFromFile(path);
         EXPECT_EQ(loaded.Source, UserSettingsSource::DefaultsAfterError);
-        ASSERT_EQ(loaded.Problems.size(), 1u);
-        EXPECT_NE(loaded.Problems.front().find("not valid YAML"), std::string::npos) << loaded.Problems.front();
+        ASSERT_EQ(loaded.Problems.Num(), 1);
+        EXPECT_TRUE(loaded.Problems[0].Contains("not valid YAML")) << loaded.Problems[0].ToView();
         EXPECT_TRUE(Equivalent(loaded.Settings, UserSettingsData{}));
         // The only copy of the player's file survives the next save.
         ASSERT_FALSE(loaded.PreservedCopy.empty());
@@ -128,8 +129,8 @@ namespace OloEngine::Tests
         const auto loaded = UserSettings::Parse("UserSettings:\n  SchemaVersion: 99\n  Display:\n    Mode: Windowed\n");
         EXPECT_EQ(loaded.Source, UserSettingsSource::DefaultsAfterError);
         EXPECT_EQ(loaded.Settings.Display.Mode, WindowMode::BorderlessFullscreen);
-        ASSERT_EQ(loaded.Problems.size(), 1u);
-        EXPECT_NE(loaded.Problems.front().find("newer version"), std::string::npos);
+        ASSERT_EQ(loaded.Problems.Num(), 1);
+        EXPECT_TRUE(loaded.Problems[0].Contains("newer version")) << loaded.Problems[0].ToView();
     }
 
     TEST(UserSettingsTest, OneBadValueKeepsEveryGoodOneAndIsReported)
@@ -147,7 +148,7 @@ namespace OloEngine::Tests
                                                 "    MasterVolume: .nan\n");
         EXPECT_EQ(loaded.Source, UserSettingsSource::File);
         // Mode, Width (whose Height then has no partner) and the volume.
-        EXPECT_EQ(loaded.Problems.size(), 4u);
+        EXPECT_EQ(loaded.Problems.Num(), 4);
         EXPECT_EQ(loaded.Settings.Display.Mode, WindowMode::BorderlessFullscreen);
         EXPECT_EQ(loaded.Settings.Display.Width, 0u);
         EXPECT_EQ(loaded.Settings.Display.Height, 0u);
@@ -199,6 +200,47 @@ namespace OloEngine::Tests
         WindowMode untouched = WindowMode::ExclusiveFullscreen;
         EXPECT_FALSE(TryParseWindowMode("Fullscreen", untouched));
         EXPECT_EQ(untouched, WindowMode::ExclusiveFullscreen);
+    }
+
+    TEST(UserSettingsTest, AnExclusiveModeSwitchComparesTheRefreshRate)
+    {
+        // The window holds 1920x1080@60 exclusively on a 3840x2160@60 desktop.
+        const DisplayModeState window{ WindowMode::ExclusiveFullscreen, 1920, 1080, { 1920, 1080, 60 }, { 3840, 2160, 60 } };
+        UserDisplaySettings display;
+        display.Mode = WindowMode::ExclusiveFullscreen;
+        display.Width = 1920;
+        display.Height = 1080;
+        display.RefreshRate = 144;
+        EXPECT_TRUE(DisplaySettingsNeedModeSwitch(display, window)) << "the same size at another rate is another mode";
+        display.RefreshRate = 60;
+        EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, window));
+        display.RefreshRate = 0;
+        EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, window)) << "a zero rate takes any rate";
+    }
+
+    TEST(UserSettingsTest, TheDesktopExclusiveModeIsTheDesktopsNotTheWindowsSize)
+    {
+        UserDisplaySettings display;
+        display.Mode = WindowMode::ExclusiveFullscreen; // Width and Height 0: the desktop's mode.
+        // Started exclusive at 1280x720: the desktop (3840x2160) is still owed.
+        const DisplayModeState small{ WindowMode::ExclusiveFullscreen, 1280, 720, { 1280, 720, 60 }, { 3840, 2160, 60 } };
+        EXPECT_TRUE(DisplaySettingsNeedModeSwitch(display, small));
+        const DisplayModeState atDesktop{ WindowMode::ExclusiveFullscreen, 3840, 2160, { 3840, 2160, 60 }, { 3840, 2160, 60 } };
+        EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, atDesktop));
+    }
+
+    TEST(UserSettingsTest, BorderlessAndAKeptWindowSizeNeedNoSwitch)
+    {
+        const VideoMode desktop{ 3840, 2160, 60 };
+        UserDisplaySettings display; // Borderless, desktop size.
+        EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, { WindowMode::BorderlessFullscreen, 3840, 2160, desktop, desktop }));
+        EXPECT_TRUE(DisplaySettingsNeedModeSwitch(display, { WindowMode::Windowed, 1280, 720, desktop, desktop }));
+        display.Mode = WindowMode::Windowed;
+        EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, { WindowMode::Windowed, 1000, 700, desktop, desktop })) << "0 keeps the size";
+        display.Width = 1600;
+        display.Height = 900;
+        EXPECT_TRUE(DisplaySettingsNeedModeSwitch(display, { WindowMode::Windowed, 1280, 720, desktop, desktop }));
+        EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, { WindowMode::Windowed, 1600, 900, desktop, desktop }));
     }
 
     TEST(UserSettingsTest, ThePathIsOneDirectoryPerGame)

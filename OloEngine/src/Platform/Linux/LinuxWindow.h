@@ -62,8 +62,9 @@ namespace OloEngine
         {
             return m_Mode;
         }
-        [[nodiscard]] std::vector<VideoMode> GetVideoModes() const override;
+        [[nodiscard]] TArray<VideoMode> GetVideoModes() const override;
         [[nodiscard]] VideoMode GetDesktopMode() const override;
+        [[nodiscard]] VideoMode GetCurrentVideoMode() const override;
 
       private:
         virtual void Init(const WindowProps& props);
@@ -85,7 +86,7 @@ namespace OloEngine
 
         WindowData m_Data;
         WindowMode m_Mode = WindowMode::Windowed;
-        GLFWDisplay::WindowedRect m_Windowed;
+        GLFWDisplay::DisplayState m_Display;
     };
 
 } // namespace OloEngine

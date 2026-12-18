@@ -1,13 +1,13 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Containers/Array.h"
 #include "OloEngine/Events/Event.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
 
 #include <sstream>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace OloEngine
 {
@@ -54,13 +54,15 @@ namespace OloEngine
         std::string Title;
         u32 Width;
         u32 Height;
-        // The mode the window is created in. Width/Height are the windowed size either way,
-        // and the size an ExclusiveFullscreen window asks the monitor for.
+        // The mode the window is created in. Width/Height are the windowed size either way.
         WindowMode Mode = WindowMode::Windowed;
+        // The video mode an ExclusiveFullscreen window asks the monitor for; a zero size is the
+        // desktop's mode, a zero RefreshRate the monitor's choice.
+        VideoMode FullscreenMode{};
 
         explicit WindowProps(std::string title = "OloEngine", const u32 width = 1280, const u32 height = 720,
-                             const WindowMode mode = WindowMode::Windowed)
-            : Title(std::move(title)), Width(width), Height(height), Mode(mode)
+                             const WindowMode mode = WindowMode::Windowed, const VideoMode fullscreenMode = {})
+            : Title(std::move(title)), Width(width), Height(height), Mode(mode), FullscreenMode(fullscreenMode)
         {
         }
     };
@@ -109,9 +111,12 @@ namespace OloEngine
         virtual bool SetDisplayMode(const DisplayModeRequest& request) = 0;
         [[nodiscard]] virtual WindowMode GetWindowMode() const = 0;
         // The video modes of the monitor the window is on, largest first, duplicates removed.
-        [[nodiscard]] virtual std::vector<VideoMode> GetVideoModes() const = 0;
-        // That monitor's current (desktop) mode.
+        [[nodiscard]] virtual TArray<VideoMode> GetVideoModes() const = 0;
+        // That monitor's desktop mode, also while the window holds it in an exclusive mode.
         [[nodiscard]] virtual VideoMode GetDesktopMode() const = 0;
+        // That monitor's mode right now: the exclusive mode while the window holds one, else the
+        // desktop's.
+        [[nodiscard]] virtual VideoMode GetCurrentVideoMode() const = 0;
 
         static Scope<Window> Create(const WindowProps& props = WindowProps());
 

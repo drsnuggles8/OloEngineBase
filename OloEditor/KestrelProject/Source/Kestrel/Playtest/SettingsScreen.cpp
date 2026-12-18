@@ -103,7 +103,7 @@ namespace Kestrel
         m_Status.clear();
         m_StatusIsError = false;
         m_Open = true;
-        OLO_CORE_INFO("[Menu] Settings opened ({} video modes, desktop {}x{})", m_Modes.size(), m_Desktop.Width, m_Desktop.Height);
+        OLO_CORE_INFO("[Menu] Settings opened ({} video modes, desktop {}x{})", m_Modes.Num(), m_Desktop.Width, m_Desktop.Height);
     }
 
     void SettingsScreen::Close()
@@ -239,13 +239,13 @@ namespace Kestrel
             const std::string kept = loaded.PreservedCopy.empty() ? std::string("could not be copied aside")
                                                                   : "was kept as " + loaded.PreservedCopy.filename().string();
             Menu::Warning(std::format("Your saved settings could not be read ({}), so the defaults are in use. The old file {}.",
-                                      loaded.Problems.empty() ? std::string("unknown reason") : loaded.Problems.front(), kept)
+                                      loaded.Problems.IsEmpty() ? std::string_view("unknown reason") : loaded.Problems[0].ToView(), kept)
                               .c_str());
         }
-        else if (!loaded.Problems.empty())
+        else if (!loaded.Problems.IsEmpty())
         {
-            Menu::Warning(std::format("{} saved setting(s) could not be read and use their defaults: {}", loaded.Problems.size(),
-                                      loaded.Problems.front())
+            Menu::Warning(std::format("{} saved setting(s) could not be read and use their defaults: {}", loaded.Problems.Num(),
+                                      loaded.Problems[0].ToView())
                               .c_str());
         }
     }

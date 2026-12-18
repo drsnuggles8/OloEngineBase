@@ -63,7 +63,7 @@ namespace Kestrel
         void DrawLoadReport() const;
 
         OloEngine::UserSettingsData m_Edit;
-        std::vector<OloEngine::VideoMode> m_Modes;
+        OloEngine::TArray<OloEngine::VideoMode> m_Modes;
         OloEngine::VideoMode m_Desktop;
         std::string m_Status;
         Tab m_Tab = Tab::Graphics;

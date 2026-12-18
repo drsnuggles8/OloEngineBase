@@ -161,7 +161,8 @@ install directory: `%LOCALAPPDATA%\<Game.Name>\Settings.yaml` on Windows,
 `$XDG_CONFIG_HOME/<Game.Name>/Settings.yaml` (or `~/.config/...`) elsewhere, where `<Game.Name>`
 is the manifest's game name. [UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)
 defines the file. `OloRuntime` reads it before the window exists, so the window opens in the
-player's mode. It applies the quality preset, master volume and vertical sync. A game's front end
+player's mode; an exclusive mode opens at the saved video mode, refresh rate included, or at the
+desktop's mode when none is saved. It applies the quality preset, master volume and vertical sync. A game's front end
 edits the settings and saves them; a change applies at the top of the next frame.
 
 - No file is the first launch: the defaults, and the project's own quality tier.

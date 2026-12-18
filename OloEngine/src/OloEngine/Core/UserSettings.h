@@ -1,6 +1,8 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Window.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 
@@ -8,7 +10,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 // Per-user game settings (issue #1759): how a shipped game's window, graphics, audio and
 // interface are set up for the person playing it. One YAML file per game and user, outside the
@@ -113,7 +114,7 @@ namespace OloEngine
         UserSettingsData Settings;
         UserSettingsSource Source = UserSettingsSource::Defaults;
         // What was wrong, one line each, in words a player can read.
-        std::vector<std::string> Problems;
+        TArray<FString> Problems;
         // Where an unreadable file was copied before the defaults replaced it; empty otherwise.
         std::filesystem::path PreservedCopy;
     };
@@ -152,6 +153,22 @@ namespace OloEngine
         // The runtime's half of Set(): the settings to apply, once.
         [[nodiscard]] static std::optional<UserSettingsData> ConsumePendingApply();
     };
+
+    // The window as ApplyUserDisplaySettings finds it.
+    struct DisplayModeState
+    {
+        WindowMode Mode = WindowMode::Windowed;
+        u32 Width = 0;
+        u32 Height = 0;
+        // The monitor's mode right now and its desktop mode (Window::GetCurrentVideoMode and
+        // GetDesktopMode); they differ only while the window holds an exclusive mode.
+        VideoMode MonitorMode;
+        VideoMode DesktopMode;
+    };
+
+    // Whether `display` asks for another mode, size or refresh rate than the window has. The pure
+    // half of ApplyUserDisplaySettings.
+    [[nodiscard]] bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window);
 
     // The engine-side effects of each section. The runtime calls them; tests call the pure parts.
     // Display: switches the window's mode (between frames only, see Window::SetDisplayMode) and

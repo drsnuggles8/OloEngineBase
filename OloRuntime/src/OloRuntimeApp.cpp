@@ -1454,6 +1454,11 @@ namespace OloEngine
                 spec.InitialWindowWidth = display.Width;
                 spec.InitialWindowHeight = display.Height;
             }
+            // A saved exclusive mode starts in that mode, rate included; none (zero) starts at
+            // the desktop's mode, never at the windowed size.
+            spec.InitialFullscreenMode = display.Mode == WindowMode::ExclusiveFullscreen
+                                             ? VideoMode{ display.Width, display.Height, display.RefreshRate }
+                                             : VideoMode{};
         }
 
         return new OloGameRuntime(spec);

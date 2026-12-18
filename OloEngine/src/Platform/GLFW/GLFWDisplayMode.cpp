@@ -108,34 +108,39 @@ namespace OloEngine::GLFWDisplay
         return best ? best : glfwGetPrimaryMonitor();
     }
 
-    std::vector<VideoMode> VideoModes(GLFWmonitor* monitor)
+    TArray<VideoMode> VideoModes(GLFWmonitor* monitor)
     {
-        std::vector<VideoMode> modes;
+        TArray<VideoMode> modes;
         if (!monitor)
             return modes;
         int count = 0;
         const GLFWvidmode* list = glfwGetVideoModes(monitor, &count);
+        modes.Reserve(std::max(count, 0));
         for (int i = 0; i < count; ++i)
         {
             if (list[i].width <= 0 || list[i].height <= 0)
                 continue;
-            modes.push_back({ static_cast<u32>(list[i].width), static_cast<u32>(list[i].height),
-                              static_cast<u32>(std::max(list[i].refreshRate, 0)) });
+            modes.Add({ static_cast<u32>(list[i].width), static_cast<u32>(list[i].height), static_cast<u32>(std::max(list[i].refreshRate, 0)) });
         }
         // Largest first; the same size and rate reported at several bit depths is one mode.
-        std::ranges::sort(modes, [](const VideoMode& a, const VideoMode& b)
-                          {
-                              if (a.Width != b.Width)
-                                  return a.Width > b.Width;
-                              if (a.Height != b.Height)
-                                  return a.Height > b.Height;
-                              return a.RefreshRate > b.RefreshRate; });
-        const auto [first, last] = std::ranges::unique(modes);
-        modes.erase(first, last);
-        return modes;
+        modes.Sort([](const VideoMode& a, const VideoMode& b)
+                   {
+                       if (a.Width != b.Width)
+                           return a.Width > b.Width;
+                       if (a.Height != b.Height)
+                           return a.Height > b.Height;
+                       return a.RefreshRate > b.RefreshRate; });
+        TArray<VideoMode> unique;
+        unique.Reserve(modes.Num());
+        for (const VideoMode& mode : modes)
+        {
+            if (unique.IsEmpty() || !(unique.Last() == mode))
+                unique.Add(mode);
+        }
+        return unique;
     }
 
-    VideoMode DesktopMode(GLFWmonitor* monitor)
+    VideoMode CurrentMode(GLFWmonitor* monitor)
     {
         if (!monitor)
             return {};
@@ -145,7 +150,14 @@ namespace OloEngine::GLFWDisplay
         return { static_cast<u32>(mode->width), static_cast<u32>(mode->height), static_cast<u32>(std::max(mode->refreshRate, 0)) };
     }
 
-    bool Apply(GLFWwindow* window, const WindowMode current, WindowedRect& windowed, const DisplayModeRequest& request)
+    VideoMode DesktopMode(GLFWwindow* window, const DisplayState& state)
+    {
+        if (glfwGetWindowMonitor(window) && state.Desktop.Width > 0 && state.Desktop.Height > 0)
+            return state.Desktop;
+        return CurrentMode(MonitorOf(window));
+    }
+
+    bool Apply(GLFWwindow* window, const WindowMode current, DisplayState& state, const DisplayModeRequest& request)
     {
         GLFWmonitor* monitor = MonitorOf(window);
         if (!monitor)
@@ -155,6 +167,7 @@ namespace OloEngine::GLFWDisplay
         }
 
         // Remember the windowed rect before leaving windowed mode.
+        WindowedRect& windowed = state.Windowed;
         if (current == WindowMode::Windowed && request.Mode != WindowMode::Windowed)
         {
             glfwGetWindowPos(window, &windowed.X, &windowed.Y);
@@ -162,7 +175,13 @@ namespace OloEngine::GLFWDisplay
             windowed.HasPosition = true;
         }
 
-        const VideoMode desktop = DesktopMode(monitor);
+        // While the window holds the monitor in an exclusive mode GLFW reports that mode as the
+        // monitor's own, so the desktop mode is the one read before the window took it.
+        const VideoMode desktop = DesktopMode(window, state);
+        // Leave an exclusive mode before any other: that restores the monitor's desktop mode,
+        // whose size and work area the windowed and borderless placements below read.
+        if (glfwGetWindowMonitor(window) && request.Mode != WindowMode::ExclusiveFullscreen)
+            glfwSetWindowMonitor(window, nullptr, 0, 0, static_cast<int>(desktop.Width), static_cast<int>(desktop.Height), GLFW_DONT_CARE);
         switch (request.Mode)
         {
             case WindowMode::Windowed:
@@ -185,10 +204,6 @@ namespace OloEngine::GLFWDisplay
             }
             case WindowMode::BorderlessFullscreen:
             {
-                // Leave an exclusive mode first: that restores the monitor's desktop mode, whose
-                // size the borderless window then covers.
-                if (glfwGetWindowMonitor(window))
-                    glfwSetWindowMonitor(window, nullptr, 0, 0, static_cast<int>(desktop.Width), static_cast<int>(desktop.Height), GLFW_DONT_CARE);
                 const Rect bounds = MonitorRect(monitor);
                 glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_FALSE);
                 glfwSetWindowAttrib(window, GLFW_FLOATING, GLFW_FALSE);
@@ -200,16 +215,18 @@ namespace OloEngine::GLFWDisplay
             {
                 VideoMode target{ request.Width > 0 ? request.Width : desktop.Width, request.Height > 0 ? request.Height : desktop.Height,
                                   request.RefreshRate };
-                const auto modes = VideoModes(monitor);
-                const bool offered = std::ranges::any_of(modes, [&](const VideoMode& mode)
-                                                         { return mode.Width == target.Width && mode.Height == target.Height &&
-                                                                  (target.RefreshRate == 0 || mode.RefreshRate == target.RefreshRate); });
+                const bool offered = VideoModes(monitor).ContainsByPredicate(
+                    [&](const VideoMode& mode)
+                    { return mode.Width == target.Width && mode.Height == target.Height &&
+                             (target.RefreshRate == 0 || mode.RefreshRate == target.RefreshRate); });
                 if (!offered)
                 {
                     OLO_CORE_WARN("[Window] {}x{}@{} is not a video mode of {}; using its desktop mode {}x{}@{}", target.Width, target.Height,
                                   target.RefreshRate, MonitorName(monitor), desktop.Width, desktop.Height, desktop.RefreshRate);
                     target = desktop;
                 }
+                if (!glfwGetWindowMonitor(window))
+                    state.Desktop = desktop;
                 glfwSetWindowMonitor(window, monitor, 0, 0, static_cast<int>(target.Width), static_cast<int>(target.Height),
                                      target.RefreshRate > 0 ? static_cast<int>(target.RefreshRate) : GLFW_DONT_CARE);
                 OLO_CORE_INFO("[Window] Exclusive fullscreen {}x{}@{} on {}", target.Width, target.Height, target.RefreshRate,

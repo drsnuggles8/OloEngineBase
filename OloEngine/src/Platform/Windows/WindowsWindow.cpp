@@ -124,12 +124,15 @@ namespace OloEngine
             }
         }
 
-        m_Windowed.Width = static_cast<int>(m_Data.Width);
-        m_Windowed.Height = static_cast<int>(m_Data.Height);
+        m_Display.Windowed.Width = static_cast<int>(m_Data.Width);
+        m_Display.Windowed.Height = static_cast<int>(m_Data.Height);
         if (props.Mode != WindowMode::Windowed)
         {
-            // Exclusive fullscreen asks the monitor for the props size; borderless covers it.
-            if (GLFWDisplay::Apply(m_Window, WindowMode::Windowed, m_Windowed, { props.Mode, props.Width, props.Height, 0 }))
+            // Exclusive fullscreen asks the monitor for the props' fullscreen mode (zero: the
+            // desktop's); borderless covers the monitor.
+            const DisplayModeRequest request{ props.Mode, props.FullscreenMode.Width, props.FullscreenMode.Height,
+                                              props.FullscreenMode.RefreshRate };
+            if (GLFWDisplay::Apply(m_Window, WindowMode::Windowed, m_Display, request))
                 m_Mode = props.Mode;
             int width = 0;
             int height = 0;
@@ -392,7 +395,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        if (!GLFWDisplay::Apply(m_Window, m_Mode, m_Windowed, request))
+        if (!GLFWDisplay::Apply(m_Window, m_Mode, m_Display, request))
             return false;
         m_Mode = request.Mode;
         // The resize callback has updated Width/Height if the size changed; a mode change at the
@@ -400,14 +403,19 @@ namespace OloEngine
         return true;
     }
 
-    std::vector<VideoMode> WindowsWindow::GetVideoModes() const
+    TArray<VideoMode> WindowsWindow::GetVideoModes() const
     {
         return GLFWDisplay::VideoModes(GLFWDisplay::MonitorOf(m_Window));
     }
 
     VideoMode WindowsWindow::GetDesktopMode() const
     {
-        return GLFWDisplay::DesktopMode(GLFWDisplay::MonitorOf(m_Window));
+        return GLFWDisplay::DesktopMode(m_Window, m_Display);
+    }
+
+    VideoMode WindowsWindow::GetCurrentVideoMode() const
+    {
+        return GLFWDisplay::CurrentMode(GLFWDisplay::MonitorOf(m_Window));
     }
 
 } // namespace OloEngine

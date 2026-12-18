@@ -43,7 +43,7 @@ namespace OloEngine
         class SectionReader
         {
           public:
-            SectionReader(const YAML::Node& root, const char* section, std::vector<std::string>& problems)
+            SectionReader(const YAML::Node& root, const char* section, TArray<FString>& problems)
                 : m_Section(section), m_Problems(problems)
             {
                 if (const auto node = root[section])
@@ -51,7 +51,7 @@ namespace OloEngine
                     if (node.IsMap())
                         m_Node = node;
                     else
-                        m_Problems.push_back(std::format("{} is not a section; its defaults are used", section));
+                        m_Problems.Add(FString(std::format("{} is not a section; its defaults are used", section)));
                 }
             }
 
@@ -80,7 +80,7 @@ namespace OloEngine
 
             void Report(const char* key, const char* expected)
             {
-                m_Problems.push_back(std::format("{}.{} is not {}; the default is used", m_Section, key, expected));
+                m_Problems.Add(FString(std::format("{}.{} is not {}; the default is used", m_Section, key, expected)));
             }
 
             [[nodiscard]] YAML::Node Node(const char* key) const
@@ -90,7 +90,7 @@ namespace OloEngine
 
           private:
             const char* m_Section;
-            std::vector<std::string>& m_Problems;
+            TArray<FString>& m_Problems;
             YAML::Node m_Node;
         };
 
@@ -103,7 +103,7 @@ namespace OloEngine
         {
             UserSettingsLoadResult result;
             result.Source = UserSettingsSource::DefaultsAfterError;
-            result.Problems.push_back(std::move(reason));
+            result.Problems.Add(FString(reason));
             return result;
         }
     } // namespace
@@ -259,7 +259,7 @@ namespace OloEngine
                      { return true; }, "true or false");
         if ((settings.Display.Width == 0) != (settings.Display.Height == 0))
         {
-            problems.push_back("Display.Width and Display.Height must both be set or both be 0; the default size is used");
+            problems.Add(FString("Display.Width and Display.Height must both be set or both be 0; the default size is used"));
             settings.Display.Width = 0;
             settings.Display.Height = 0;
         }
@@ -327,13 +327,13 @@ namespace OloEngine
             std::filesystem::copy_file(path, preserved, std::filesystem::copy_options::overwrite_existing, ec);
             if (!ec)
                 result.PreservedCopy = preserved;
-            OLO_CORE_ERROR("[Settings] {} could not be read: {}. Using the defaults{}", path.string(), result.Problems.front(),
+            OLO_CORE_ERROR("[Settings] {} could not be read: {}. Using the defaults{}", path.string(), result.Problems[0].ToView(),
                            ec ? std::format(" (the file could not be copied aside: {})", ec.message())
                               : std::format("; the file was copied to {}", preserved.string()));
             return result;
         }
         for (const auto& problem : result.Problems)
-            OLO_CORE_WARN("[Settings] {}: {}", path.string(), problem);
+            OLO_CORE_WARN("[Settings] {}: {}", path.string(), problem.ToView());
         OLO_CORE_INFO("[Settings] Loaded {}", path.string());
         return result;
     }
@@ -420,16 +420,38 @@ namespace OloEngine
         return std::exchange(Live().PendingApply, std::nullopt);
     }
 
+    bool DisplaySettingsNeedModeSwitch(const UserDisplaySettings& display, const DisplayModeState& window)
+    {
+        if (window.Mode != display.Mode)
+            return true;
+        switch (display.Mode)
+        {
+            case WindowMode::BorderlessFullscreen:
+                // Borderless always covers the monitor at its desktop mode.
+                return false;
+            case WindowMode::Windowed:
+                // A windowed size of 0 keeps the current one.
+                return display.Width != 0 && (display.Width != window.Width || display.Height != window.Height);
+            case WindowMode::ExclusiveFullscreen:
+            {
+                // A zero size is the desktop's mode, a zero rate any rate. The monitor's own mode
+                // is compared, not the window's size: the rate lives only there.
+                const bool desktop = display.Width == 0 || display.Height == 0;
+                const u32 width = desktop ? window.DesktopMode.Width : display.Width;
+                const u32 height = desktop ? window.DesktopMode.Height : display.Height;
+                return window.MonitorMode.Width != width || window.MonitorMode.Height != height ||
+                       (display.RefreshRate != 0 && window.MonitorMode.RefreshRate != display.RefreshRate);
+            }
+        }
+        return true;
+    }
+
     void ApplyUserDisplaySettings(Window& window, const UserDisplaySettings& display)
     {
-        const DisplayModeRequest request{ display.Mode, display.Width, display.Height, display.RefreshRate };
-        const bool sameMode = window.GetWindowMode() == display.Mode;
-        // Borderless always covers the monitor; a windowed size of 0 keeps the current one.
-        const bool sameSize = display.Mode == WindowMode::BorderlessFullscreen ||
-                              (display.Width == 0 && display.Mode == WindowMode::Windowed) ||
-                              (display.Width == window.GetWidth() && display.Height == window.GetHeight());
-        if (!sameMode || !sameSize)
-            (void)window.SetDisplayMode(request);
+        const DisplayModeState state{ window.GetWindowMode(), window.GetWidth(), window.GetHeight(), window.GetCurrentVideoMode(),
+                                      window.GetDesktopMode() };
+        if (DisplaySettingsNeedModeSwitch(display, state))
+            (void)window.SetDisplayMode({ display.Mode, display.Width, display.Height, display.RefreshRate });
         if (window.IsVSync() != display.VSync)
             window.SetVSync(display.VSync);
     }

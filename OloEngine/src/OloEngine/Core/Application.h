@@ -77,6 +77,9 @@ namespace OloEngine
         WindowMode InitialWindowMode = WindowMode::Windowed;
         u32 InitialWindowWidth = 1280;
         u32 InitialWindowHeight = 720;
+        // The video mode an ExclusiveFullscreen start asks for (WindowProps::FullscreenMode):
+        // a zero size is the desktop's mode.
+        VideoMode InitialFullscreenMode{};
         u32 HeadlessTickRate = 60; // Hz — only used when IsHeadless == true
 
         // When > 0, the app runs in launch-smoke-test mode: it performs full
