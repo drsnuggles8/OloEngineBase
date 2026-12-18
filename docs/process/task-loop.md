@@ -461,7 +461,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   queued: run `gpu status` later. You become the holder when the claim ahead of you releases. At
   night a timing claim goes ahead of queued correctness claims.
 - **In a stage session, queue the claim without `--wait`** (with `--not-before` and `--ready` for a timing run),
-  write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. The dispatcher starts
+  write `holds: gpu pc <kind>` and the cells to run into `STATE.md`, and stop. A stage session
+  never waits for a grant, however close it looks: the grant starts its own round. The dispatcher starts
   a stage D session with the grant as its event; that session runs the cells and releases. Before
   the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
   `gpu ack <claim> --grant <grant>` followed by `gpu status --no-ack`. Each acquisition gets a
@@ -514,6 +515,22 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   acknowledges it (or `gpu ack <slug>`), except for `status --no-ack` and grant-scoped commands. Only
   a successful scoped ack or extension acknowledges its own grant. A promotion unacknowledged for 10 min becomes a
   `gpu-unacked` row for the orchestrator.
+- **A grant goes only to a worktree that will use it** (#2100). The ledger promotes a queued
+  claim only when its worktree has a live session, or when the dispatcher can start the grant's
+  stage D round in the same pass (`holds:` a GPU claim, not held, D's provider under its quota line,
+  Claude capacity free); a claim passed over keeps its place, and the watcher logs
+  `gpu-not-promoted <slug>` with the reason. The watcher also frees a grant nobody uses: a promotion
+  unacknowledged for 15 min, with no GPU process of its worktree running, goes back to the head of
+  the queue behind every claim ready to run (`gpu-requeued`), and a holder 10 min past its max whose
+  worktree has no live session or runs no GPU process is released (`gpu-reclaimed`). On 2026-12-18
+  the box sat idle under a grant three times: #1759's 180-min grant went to a worktree whose D was
+  deferred for Claude capacity, #2086's session went idle holding a 45-min grant that ran 46 min
+  over, and #2070 and #2075 planned to wait for hours in a session for a queued grant.
+- **Run GPU tests only under your own grant, and stop them when it is released.** **Stop only the
+  processes your own commands started, by their PID**, never by image name (`taskkill /IM`,
+  `Stop-Process -Name`, `pkill`): other worktrees run the same binaries. On 2026-12-18 #2085 killed
+  every `OloEngine-Tests.exe` on the box and ended #2091's sweep, which was itself running after
+  its own grant had been released.
 - **One holder at a time** (two only when both claims are `--shareable`). Release as soon as you
   finish. To run longer, `gpu extend <slug> --minutes N` (or claim again): the new minutes count
   from now. A claim held past its minutes becomes a `gpu-overdue` row for the orchestrator.

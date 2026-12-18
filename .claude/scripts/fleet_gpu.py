@@ -32,6 +32,13 @@ belongs to: its builds, its status line and its session are that worktree's), an
 (the holder released with `--hold-for`: the box stays its own, idle, until `since + minutes`, so a
 chained run leaves no gap another worktree builds in). An older fleet.py reads a reservation as an
 ordinary holder, and an older build-lock.ps1 still holds builds off behind it.
+
+Added by #2100: `requeued_at` on a queued claim (its grant went unacknowledged for
+ACK_TIMEOUT_MINUTES and it went back to the head of the queue: other ready claims go first). The
+promotion itself takes a `usable(claim)` predicate from fleet.py: a claim is promoted only when its
+worktree has a live session or the dispatcher can start one for the grant at once, and `reclaim`
+frees a grant nobody uses. On 2026-12-18 the box sat idle under a grant three times (#1759 promoted
+with no session, #2086's session idle while holding, #2070/#2075 planning to wait for hours).
 """
 
 from __future__ import annotations
@@ -68,6 +75,8 @@ def server_run_message(kind: str) -> str:
             "If your task ALSO renders, measures or runs GPU tests on this PC, claim that part separately "
             "with `--on pc`.")
 UNACKED_PROMOTION_MINUTES = 10  # a promoted worker silent this long becomes a standing row
+ACK_TIMEOUT_MINUTES = 15  # a promotion unacknowledged this long goes back to the queue (#2100)
+OVERDUE_GRACE_MINUTES = 10  # past its max by this much, an unused grant is reclaimed (#2100)
 HOLD_FOR_MAX_MINUTES = 30  # `release --hold-for`: a reservation between chained runs, not a parking spot
 
 
@@ -201,14 +210,21 @@ def earliest_allowed(entry: dict, t: datetime, gpu: dict) -> datetime:
     return t
 
 
-def pick_next(queue: list[dict], now: datetime, window: dict | None = None) -> int | None:
+def pick_next(queue: list[dict], now: datetime, window: dict | None = None, usable=None) -> int | None:
     """The queue index promote() takes at `now`. In the daytime, the first allowed claim in queue
     order. At night a timing claim that fits goes before queued correctness claims, which can run
     in the daytime while it cannot (#1890 item 2: a 150-min correctness claim queued ahead of three
-    timing runs would have pushed them to ~06:45)."""
-    allowed = [i for i, entry in enumerate(queue) if claim_allowed(entry, now, window)]
+    timing runs would have pushed them to ~06:45).
+
+    `usable(claim)` (#2100): False passes a claim over, keeping its place, because nobody would use
+    the grant (no live session in its worktree and none the dispatcher can start now). None: every
+    claim counts, as for the queue's estimated starts. A claim requeued for an unacknowledged grant
+    goes after every other usable one."""
+    allowed = [i for i, entry in enumerate(queue)
+               if claim_allowed(entry, now, window) and (usable is None or usable(entry))]
     if not allowed:
         return None
+    allowed = [i for i in allowed if not queue[i].get("requeued_at")] or allowed
     if timing_window_end(now, window) is not None:
         timing = [i for i in allowed if queue[i]["kind"] == "timing"]
         if timing:
@@ -234,7 +250,7 @@ def can_share(holder: dict | None, entry: dict) -> bool:
 
 
 def _as_holder(entry: dict, now: datetime, promoted: bool) -> dict:
-    holder = {k: v for k, v in entry.items() if k != "queued_at"}
+    holder = {k: v for k, v in entry.items() if k not in ("queued_at", "requeued_at")}
     holder["since"] = now.isoformat()
     holder["grant_id"] = uuid4().hex  # release and reacquisition can fall in the same second
     if promoted:
@@ -243,25 +259,31 @@ def _as_holder(entry: dict, now: datetime, promoted: bool) -> dict:
     return holder
 
 
-def promote(gpu: dict, now: datetime) -> dict | None:
+def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = None) -> dict | None:
     """Fill the free places: with the box free, the claim pick_next() chooses becomes the holder;
     beside a shareable holder, the first shareable correctness claim allowed now becomes the
     co-holder. A timing claim that no longer fits before 08:00 stays queued for the next night,
-    and the correctness claims behind it go first. Returns the first claim promoted, or None."""
+    and the correctness claims behind it go first. Returns the first claim promoted, or None.
+
+    `usable` (#2100, see pick_next): a claim it refuses keeps its place and is not promoted; each
+    such claim that would otherwise have been eligible for a free place is named in `skipped`."""
     queue = gpu.setdefault("queue", [])
     window = active_window(gpu, now)
     first = None
     if not gpu.get("holder") and gpu.get("co_holder"):
         gpu["holder"], gpu["co_holder"] = gpu["co_holder"], None
     if not gpu.get("holder"):
-        i = pick_next(queue, now, window)
+        if skipped is not None and usable is not None:
+            skipped.extend(e["slug"] for e in queue if claim_allowed(e, now, window) and not usable(e))
+        i = pick_next(queue, now, window, usable)
         if i is not None:
             gpu["holder"] = first = _as_holder(queue.pop(i), now, promoted=True)
     holder = gpu.get("holder")
     # A reservation (`release --hold-for`) keeps the box for its holder's next run: nobody joins it,
     # shareable or not. can_share() itself stays as it is: an active co-holder's renewal uses it.
     if holder and not gpu.get("co_holder") and not is_reserved(holder):
-        i = next((i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)), None)
+        i = next((i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)
+                  and (usable is None or usable(e))), None)
         if i is not None:
             gpu["co_holder"] = _as_holder(queue.pop(i), now, promoted=True)
             first = first or gpu["co_holder"]
@@ -306,6 +328,59 @@ def expire(gpu: dict, now: datetime, alive) -> list[str]:
     return notes
 
 
+def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None) -> list[str]:
+    """Free a grant nobody uses (#2100). Returns one line per change; the caller promotes after.
+
+    - Overdue: a holder past its max by OVERDUE_GRACE_MINUTES whose worktree has no live session
+      (`live_owner(slug)` is False) or runs no GPU process (`gpu_process(claim)` is False) is
+      released. #2086 on 2026-12-18 ran 46 min over with its session idle and no test process.
+    - Ack timeout: a promotion unacknowledged for ACK_TIMEOUT_MINUTES, with no GPU process of its
+      worktree running, goes back to the head of the queue, marked `requeued_at` so that every other
+      usable claim goes first; its worktree re-claiming clears the mark. #1759 sat on a 180-min grant
+      with no session for 25 min before anyone noticed.
+
+    `run_waits(claim)`: a timing holder's run still waits for builds that started before its
+    promotion, so its round cannot have started: True, or None (unknown), keeps it out of the ack
+    timeout.
+
+    Every callback answers None when it cannot tell: an unknown never reclaims. A reservation
+    (`release --hold-for`) is left to expire(). The released grant is recorded in `released`, so a
+    round that starts late under it can still queue its work again (`--after-grant`)."""
+    notes = []
+    for key in ("holder", "co_holder"):
+        h = gpu.get(key)
+        if not h or is_reserved(h):
+            continue
+        slug, grant = h["slug"], grant_of(h)
+        over = int((now - claim_end(h)).total_seconds() // 60)
+        if over >= OVERDUE_GRACE_MINUTES:
+            live, running = live_owner(owner(h)), gpu_process(h)
+            why = ("its worktree has no live session" if live is False else
+                   "no GPU process of its worktree runs" if running is False else None)
+            if why:
+                notes.append(f"gpu-reclaimed {slug}: its {h['kind']} claim of {h['minutes']} min is {over} min over "
+                             f"and {why}; grant {grant} released")
+                gpu.setdefault("released", {})[slug] = grant
+                gpu[key] = None
+                continue
+        if h.get("promoted_at") and not h.get("acked_at"):
+            silent = int((now - parse_time(h["promoted_at"])).total_seconds() // 60)
+            if silent >= ACK_TIMEOUT_MINUTES and gpu_process(h) is False and \
+                    (run_waits is None or run_waits(h) is False):
+                entry = {k: v for k, v in h.items()
+                         if k not in ("since", "grant_id", "promoted_at", "acked_at", "reserved_at")}
+                entry["queued_at"] = h.get("queued_at") or h.get("since")
+                entry["requeued_at"] = now.isoformat()
+                gpu.setdefault("queue", []).insert(0, entry)
+                gpu.setdefault("released", {})[slug] = grant
+                gpu[key] = None
+                notes.append(f"gpu-requeued {slug}: grant {grant} went unacknowledged for {silent} min; back at the "
+                             "head of the queue, behind every claim ready to run")
+    if gpu.get("co_holder") is None:
+        gpu.pop("co_holder", None)
+    return notes
+
+
 # --- commands -----------------------------------------------------------------------------
 
 def _refusal(kind_minutes: int, start_at: datetime, window: dict | None, label: str) -> str:
@@ -320,7 +395,7 @@ def _refusal(kind_minutes: int, start_at: datetime, window: dict | None, label: 
 def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, estimate: int | None = None,
               not_before_at: datetime | None = None, pid: int | None = None, pid_start: str | None = None,
               shareable: bool = False, for_slug: str | None = None, inferred_for: str | None = None,
-              after_grant: str | None = None, ready: list[str] | None = None) -> tuple[int, str]:
+              after_grant: str | None = None, ready: list[str] | None = None, usable=None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). `minutes` is the max; `estimate` (<= max) is what
     the queue estimates use. A holder's re-claim sets its time left from now, keeping its start, and
     ends a `release --hold-for` reservation: the next run of a chain. `for_slug` names the worktree
@@ -334,7 +409,9 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     someone else queued after the round released it.
 
     `ready`: the prebuilt binaries a timing run measures (`gpu claim --ready`, checked by the CLI,
-    #2082), kept on the claim so `gpu status` and the grant's round name them."""
+    #2082), kept on the claim so `gpu status` and the grant's round name them.
+
+    `usable`: promote()'s predicate (#2100); the caller counts its own claim as usable."""
     if kind not in GPU_KINDS:
         raise ValueError(f"kind must be one of {GPU_KINDS}")
     if minutes <= 0:
@@ -380,7 +457,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     fields = {"kind": kind, "minutes": minutes}
     extras = {"estimate": estimate, "not_before": not_before_at.isoformat() if not_before_at else None,
               "pid": pid, "pid_start": pid_start if pid else None, "shareable": shareable or None,
-              "reserved_at": None, "ready": list(ready) if ready else None}
+              "reserved_at": None, "requeued_at": None, "ready": list(ready) if ready else None}
 
     def apply(entry: dict, elapsed: int = 0) -> None:
         entry.update(fields)
@@ -422,7 +499,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
         entry = {"slug": slug, "queued_at": now.isoformat()}
         queue.append(entry)
     apply(entry)
-    promote(gpu, now)
+    promote(gpu, now, usable)
     for key, role in (("holder", "holds"), ("co_holder", "shares")):
         h = gpu.get(key)
         if h and h["slug"] == slug:
@@ -489,7 +566,7 @@ def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime, grant: str | N
 
 
 def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None,
-                grant: str | None = None) -> tuple[int, str]:
+                grant: str | None = None, usable=None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). The holder releasing hands the box to the next
     allowed claim. A slug with no claim is an error (GPU_NO_CLAIM): a typo would otherwise leave the
     real claim held while its worker believes it let the box go (#1890).
@@ -500,7 +577,8 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
     extend`) takes the box straight back; with neither, expire() releases it at the end.
 
     `grant`: only the holder under that grant, and not reserved; a replacement grant of the same
-    slug, its queued claim, or a reservation is left untouched (GPU_NO_CLAIM)."""
+    slug, its queued claim, or a reservation is left untouched (GPU_NO_CLAIM). `usable`: promote()'s
+    predicate for the claim that takes the box next (#2100)."""
     if grant is not None:
         why = _other_grant(slug, next((h for h in holders(gpu) if h["slug"] == slug), None), grant)
         if why:
@@ -533,7 +611,7 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
             if grant is not None:
                 gpu.setdefault("released", {})[slug] = grant
             gpu[key] = None
-            promoted = promote(gpu, now)
+            promoted = promote(gpu, now, usable)
             if "co_holder" in gpu and not gpu["co_holder"]:
                 gpu.pop("co_holder")
             rest = [f"{x['slug']} now holds it ({x['kind']})" for x in holders(gpu) if x is promoted]

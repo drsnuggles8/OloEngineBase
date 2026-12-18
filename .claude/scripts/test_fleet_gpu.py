@@ -1378,5 +1378,222 @@ class TimingReadyTest(unittest.TestCase):
             self.assertFalse((Path(tmp) / "ledger.json").exists())
 
 
+# --- #2100: a grant only for a worktree that will use it; reclaim one nobody uses -------------
+
+IDLE_FIXTURE = Path(__file__).resolve().parent / "testdata" / "gpu_idle_grants_2026-12-18.json"
+
+
+def t(iso: str) -> datetime:
+    return datetime.fromisoformat(iso)
+
+
+def by_slug(table: dict, default=None):
+    return lambda claim_or_slug: table.get(claim_or_slug if isinstance(claim_or_slug, str)
+                                           else fleet.owner(claim_or_slug), default)
+
+
+class PromoteOnlyToAUserTest(unittest.TestCase):
+    def queue(self, *slugs: str) -> dict:
+        return {"holder": None, "queue": [{"slug": s, "kind": "correctness", "minutes": 30,
+                                           "queued_at": at(10).isoformat()} for s in slugs]}
+
+    def test_a_claim_nobody_would_use_keeps_its_place_and_the_next_goes(self):
+        gpu, skipped = self.queue("dead", "live"), []
+        promoted = fleet.promote(gpu, at(11), lambda e: e["slug"] == "live", skipped)
+        self.assertEqual(promoted["slug"], "live")
+        self.assertEqual([e["slug"] for e in gpu["queue"]], ["dead"])
+        self.assertEqual(skipped, ["dead"])
+
+    def test_nothing_usable_leaves_the_box_free(self):
+        gpu = self.queue("dead")
+        self.assertIsNone(fleet.promote(gpu, at(11), lambda e: False))
+        self.assertIsNone(gpu["holder"])
+
+    def test_without_a_predicate_the_old_rule_holds(self):
+        gpu = self.queue("dead")
+        self.assertEqual(fleet.promote(gpu, at(11))["slug"], "dead")
+
+    def test_a_release_promotes_through_the_predicate(self):
+        gpu = self.queue("dead", "live")
+        fleet.gpu_claim(gpu, "holder", "correctness", 30, at(10, 30))  # queued: the box has no holder yet...
+        gpu["queue"] = [e for e in gpu["queue"] if e["slug"] != "holder"]
+        gpu["holder"] = {"slug": "holder", "kind": "correctness", "minutes": 30, "since": at(10, 30).isoformat(),
+                         "grant_id": "g"}
+        code, message = fleet.gpu_release(gpu, "holder", at(10, 45), usable=lambda e: e["slug"] == "live")
+        self.assertEqual(code, 0, message)
+        self.assertEqual(gpu["holder"]["slug"], "live")
+        self.assertIn("live now holds it", message)
+
+    def test_the_claimant_itself_is_granted_at_once(self):
+        gpu = fleet.empty_gpu()
+        code, _ = fleet.gpu_claim(gpu, "me", "correctness", 30, at(11), usable=lambda e: e["slug"] == "me")
+        self.assertEqual(code, fleet.GPU_GRANTED)
+
+
+class ReclaimTest(unittest.TestCase):
+    def holder(self, **kw) -> dict:
+        return {"holder": {"slug": "w", "kind": "correctness", "minutes": 30, "since": at(10).isoformat(),
+                           "grant_id": "g1", **kw}, "queue": []}
+
+    def test_overdue_past_the_grace_with_no_live_session_is_released(self):
+        gpu = self.holder()
+        notes = fleet.reclaim(gpu, at(10, 30 + fleet.OVERDUE_GRACE_MINUTES), lambda s: False, lambda c: True)
+        self.assertIsNone(gpu["holder"])
+        self.assertEqual(gpu["released"], {"w": "g1"}, "a late round can still requeue under its grant")
+        self.assertTrue(notes[0].startswith("gpu-reclaimed w:"), notes)
+        self.assertIn("no live session", notes[0])
+
+    def test_overdue_with_a_live_session_but_no_gpu_process_is_released(self):
+        gpu = self.holder()
+        notes = fleet.reclaim(gpu, at(10, 45), lambda s: True, lambda c: False)
+        self.assertIsNone(gpu["holder"])
+        self.assertIn("no GPU process", notes[0])
+
+    def test_inside_the_grace_or_in_use_or_unknown_is_kept(self):
+        for now, live, proc in ((at(10, 39), False, False), (at(11), True, True), (at(11), None, None),
+                                (at(11), True, None)):
+            gpu = self.holder()
+            self.assertEqual(fleet.reclaim(gpu, now, lambda s: live, lambda c: proc), [], (now, live, proc))
+            self.assertIsNotNone(gpu["holder"])
+
+    def test_a_reservation_is_left_to_expire(self):
+        gpu = self.holder(reserved_at=at(10, 20).isoformat())
+        self.assertEqual(fleet.reclaim(gpu, at(12), lambda s: False, lambda c: False), [])
+
+    def test_an_unacknowledged_promotion_goes_back_to_the_head_of_the_queue(self):
+        gpu = self.holder(promoted_at=at(10).isoformat(), queued_at=at(9).isoformat(), minutes=120)
+        gpu["queue"] = [{"slug": "next", "kind": "correctness", "minutes": 30, "queued_at": at(9, 30).isoformat()}]
+        notes = fleet.reclaim(gpu, at(10, fleet.ACK_TIMEOUT_MINUTES), lambda s: True, lambda c: False)
+        self.assertTrue(notes[0].startswith("gpu-requeued w:"), notes)
+        self.assertIsNone(gpu["holder"])
+        head = gpu["queue"][0]
+        self.assertEqual((head["slug"], head["queued_at"], head["requeued_at"]), ("w", at(9).isoformat(), at(10, 15).isoformat()))
+        self.assertNotIn("grant_id", head)
+        fleet.promote(gpu, at(10, 15), lambda e: True)
+        self.assertEqual(gpu["holder"]["slug"], "next", "a requeued claim goes after every other usable one")
+        fleet.gpu_release(gpu, "next", at(10, 20), usable=lambda e: True)
+        self.assertEqual(gpu["holder"]["slug"], "w", "and gets the box once it is the only one")
+        self.assertNotIn("requeued_at", gpu["holder"])
+
+    def test_the_ack_timeout_spares_a_running_test_and_a_timing_run_still_waiting_for_builds(self):
+        cases = ((lambda c: True, None), (lambda c: None, None),
+                 (lambda c: False, lambda c: True), (lambda c: False, lambda c: None))
+        for proc, waits in cases:
+            gpu = self.holder(promoted_at=at(10).isoformat())
+            self.assertEqual(fleet.reclaim(gpu, at(10, 35), lambda s: True, proc, waits), [])  # inside the grace
+        gpu = self.holder(promoted_at=at(10).isoformat(), acked_at=at(10, 1).isoformat())
+        self.assertEqual(fleet.reclaim(gpu, at(10, 29), lambda s: False, lambda c: False), [], "acked, inside its max")
+
+    def test_a_re_claim_clears_the_requeue_mark(self):
+        gpu = {"holder": {"slug": "other", "kind": "correctness", "minutes": 60, "since": at(10).isoformat()},
+               "queue": [{"slug": "w", "kind": "correctness", "minutes": 30, "queued_at": at(9).isoformat(),
+                          "requeued_at": at(10).isoformat()}]}
+        fleet.gpu_claim(gpu, "w", "correctness", 30, at(10, 5))
+        self.assertNotIn("requeued_at", gpu["queue"][0])
+
+
+class IdleGrantIncidentsTest(unittest.TestCase):
+    """The three 2026-12-18 incidents (testdata/gpu_idle_grants_2026-12-18.json), replayed."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = json.loads(IDLE_FIXTURE.read_text(encoding="utf-8"))
+
+    def test_1759_no_grant_to_a_worktree_whose_round_cannot_start(self):
+        case = self.cases["case_1759"]
+        gpu = json.loads(json.dumps(case["gpu"]))
+        slug = "kestrel-main-menu-settings-1759"
+        usable = by_slug(case["live"], True)
+        holder = gpu["holder"]["slug"]
+        code, message = fleet.gpu_release(gpu, holder, t(case["release_at"]), usable=usable)
+        self.assertEqual(code, 0, message)
+        self.assertIsNone(gpu["holder"], "the 180-min grant went to a worktree nobody ran")
+        self.assertEqual(gpu["queue"][0]["slug"], slug, "it keeps its place")
+        # The next dispatch pass can start its D round: then, and only then, it is promoted.
+        fleet.promote(gpu, t(case["found_at"]), lambda e: fleet.owner(e) == slug)
+        self.assertEqual(gpu["holder"]["slug"], slug)
+
+    def test_1759_the_dispatcher_promotes_only_what_it_can_start(self):
+        case = self.cases["case_1759"]
+        liveness = fleet.GpuLiveness("base", {}, live=[], launchable=set())
+        with mock.patch.object(fleet.ws, "list_worktrees", lambda base: [
+                mock.Mock(branch="feature/kestrel-main-menu-settings-1759", path="C:/repos/w1759")]):
+            entry = case["gpu"]["queue"][0]
+            self.assertFalse(liveness.usable(entry), "no session, and its D deferred for capacity")
+            self.assertTrue(fleet.GpuLiveness("base", {}, live=[], launchable={entry["slug"]}).usable(entry))
+
+    def test_2086_an_overdue_grant_with_an_idle_session_is_reclaimed_for_the_next(self):
+        case = self.cases["case_2086"]
+        gpu = json.loads(json.dumps(case["gpu"]))
+        now = t(case["now"])
+        notes = fleet.reclaim(gpu, now, by_slug(case["live"]), by_slug(case["gpu_process"], True))
+        self.assertTrue(notes and notes[0].startswith("gpu-reclaimed crowd-near-cascade-shadows-2086"), notes)
+        fleet.promote(gpu, now, by_slug(case["live"], True))
+        self.assertEqual(gpu["holder"]["slug"], "cached-shadow-cascades-2091",
+                         "promoted at 20:54, not at 21:30 when someone noticed")
+        self.assertEqual(gpu["released"]["crowd-near-cascade-shadows-2086"], "491538006f2b4b97be424d31f29d5c91")
+
+    def test_2070_2075_every_stage_that_claims_ends_with_the_claim_queued(self):
+        import fleet_stages as st
+        case = self.cases["case_2070_2075"]
+        goals = st.stage_goals((Path(__file__).resolve().parents[2] / st.GOALS_FILE).read_text(encoding="utf-8"))
+        for stage in case["stages"]:
+            self.assertIn(case["goal_rule"], goals[stage], stage)
+        self.assertIn("never by image name", goals["D"], "the round that runs GPU cells stops only its own PIDs")
+
+
+class GpuLivenessTest(unittest.TestCase):
+    TREES = [mock.Mock(branch="feature/a", path="C:/repos/a"), mock.Mock(branch="feature/b", path="C:/repos/b")]
+
+    def liveness(self, live, ledger=None, **kw):
+        stack = mock.patch.object(fleet.ws, "list_worktrees", lambda base: self.TREES)
+        stack.start()
+        self.addCleanup(stack.stop)
+        return fleet.GpuLiveness("base", ledger or {}, live=live, **kw)
+
+    def test_a_working_session_in_the_tree_counts_and_an_idle_finished_stage_does_not(self):
+        ledger = {"stages": {"a": [{"stage": "A", "provider": "claude", "background": True, "session_id": "s1"}]}}
+        busy = self.liveness([{"id": "s1", "status": "busy", "cwd": "C:/repos/a"}], ledger)
+        self.assertTrue(busy.usable({"slug": "a"}))
+        self.assertFalse(busy.usable({"slug": "b"}))
+        handed = {"stages": {"a": [dict(ledger["stages"]["a"][0], ended="2026-12-18T10:00:00+00:00")]}}
+        idle = self.liveness([{"id": "s1", "status": "idle", "cwd": "C:/repos/a"}], handed)
+        self.assertFalse(idle.usable({"slug": "a"}), "a staged session idle after its handoff uses nothing")
+
+    def test_a_side_claim_counts_for_its_worktree_and_me_always_counts(self):
+        live = self.liveness([{"id": "x", "status": "busy", "cwd": "C:/repos/a"}], me="b")
+        self.assertTrue(live.usable({"slug": "a-check", "for": "a"}))
+        self.assertTrue(live.usable({"slug": "b"}))
+
+    def test_a_claim_of_no_worktree_keeps_the_old_rule(self):
+        self.assertTrue(self.liveness([]).usable({"slug": "hand-check"}))
+
+    def test_an_unreadable_session_list_promotes_only_me_and_says_so(self):
+        with mock.patch.object(fleet, "sessions", side_effect=RuntimeError("claude agents failed")):
+            live = self.liveness(None, me="b")
+            self.assertFalse(live.usable({"slug": "a"}))
+            self.assertFalse(live.usable({"slug": "hand-check"}))
+            self.assertTrue(live.usable({"slug": "b"}))
+            self.assertIsNone(live.live_owner("a"), "unknown, so reclaim does nothing")
+        self.assertEqual(live.notes(), ["gpu: live unknown: claude agents failed: no promotion beyond this "
+                                        "worktree's own claim, no reclaim"])
+
+    def test_a_gpu_process_counts_by_its_worktree_or_a_ready_binary(self):
+        procs = [(11, "C:\\repos\\a\\build-cached\\OloEngine\\tests\\Debug\\OloEngine-Tests.exe"),
+                 (12, "D:/copies/OloEditor.exe")]
+        with mock.patch.object(fleet, "gpu_processes", lambda: procs):
+            live = self.liveness([])
+            self.assertTrue(live.gpu_process({"slug": "a"}))
+            self.assertFalse(live.gpu_process({"slug": "b"}))
+            self.assertTrue(live.gpu_process({"slug": "b", "ready": ["D:\\copies\\OloEditor.exe"]}))
+            self.assertIsNone(live.gpu_process({"slug": "nobody"}))
+        with mock.patch.object(fleet, "gpu_processes", side_effect=RuntimeError("no pwsh")):
+            self.assertIsNone(self.liveness([]).gpu_process({"slug": "a"}))
+
+    def test_a_tree_named_like_another_is_not_inside_it(self):
+        self.assertFalse(fleet.path_under("C:/repos/ab/x.exe", "C:/repos/a"))
+        self.assertTrue(fleet.path_under("C:\\repos\\a\\x.exe", "C:/repos/a/"))
+
+
 if __name__ == "__main__":
     unittest.main()

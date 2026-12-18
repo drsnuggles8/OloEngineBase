@@ -482,6 +482,8 @@ def offline_status_patches(fdir: Path, gather):
             mock.patch.object(fleet, "gather_remote", gather),
             mock.patch.object(fleet, "gather_usage", lambda fdir: []),
             mock.patch.object(fleet, "sessions", lambda: []),
+            mock.patch.object(fleet, "current_slug", lambda cwd=None: None),
+            mock.patch.object(fleet.ws, "list_worktrees", lambda base: []),  # a claim of no worktree: the old rule
             mock.patch.object(fleet, "common_dir", Path),
             mock.patch.object(fleet, "builds_running", lambda cdir: 0),
             mock.patch.object(fleet, "lock_status", lambda cdir: ({"slots": [], "queue": []}, None)))

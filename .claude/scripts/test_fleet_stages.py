@@ -11,6 +11,7 @@ import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fleet  # noqa: E402
@@ -1370,14 +1371,16 @@ class RunLifecycleTest(unittest.TestCase):
 class DispatchPassTest(unittest.TestCase):
     """An applied dispatch pass promotes a due `--not-before` GPU claim, so its grant can start D."""
 
-    def run_pass(self, fdir: Path, apply: bool, live=None, trees=None):
+    def run_pass(self, fdir: Path, apply: bool, live=None, trees=None, load: float = 0.0):
         from unittest import mock
         with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
               mock.patch.object(fleet, "gather_view", lambda *a, **k: {}),
               mock.patch.object(fleet, "sessions", lambda: live or []),
               mock.patch.object(fleet, "attach_local", lambda *a: {"worktrees": trees or {}, "prs": {}}),
+              mock.patch.object(fleet.ws, "list_worktrees", lambda base: [
+                  SimpleNamespace(branch=f"feature/{slug}", path=rec["path"]) for slug, rec in (trees or {}).items()]),
               mock.patch.object(fleet, "gather_usage", lambda fdir: []),
-              mock.patch.object(fleet, "capacity", lambda cur: {"load": 0.0}),
+              mock.patch.object(fleet, "capacity", lambda cur: {"load": load}),
               mock.patch.object(fleet, "stage_exes", lambda: {}),
               mock.patch.object(fleet, "local_now", lambda: datetime.fromisoformat("2026-12-14T23:01:00+01:00"))):
             return fleet.dispatch_pass("base", "o/r", apply, None, None)
@@ -1428,6 +1431,31 @@ class DispatchPassTest(unittest.TestCase):
             self.assertIsNone(json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))["gpu"]["holder"])
             self.run_pass(fdir, apply=True)
             self.assertEqual(json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")
+
+    def test_a_grant_goes_to_a_sessionless_worktree_only_when_its_round_can_start(self):
+        # #2100, #1759's case: a 180-min grant went to a worktree whose D the pass then deferred.
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as fdir_tmp, tempfile.TemporaryDirectory() as tree:
+            fdir = Path(fdir_tmp)
+            (Path(tree) / st.STATE_FILE).write_text("stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\n"
+                                                    "holds: gpu pc correctness\n", encoding="utf-8")
+            queued = {"slug": "x", "kind": "correctness", "minutes": 180, "queued_at": "2026-12-14T13:00:00+01:00"}
+            ledger = fdir / "ledger.json"
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
+                              encoding="utf-8")
+            trees = {"a": dict(kind="feature", path=fdir_tmp), "x": dict(kind="feature", path=tree)}
+            order = []
+            with mock.patch.object(fleet, "dispatch_one", lambda base, repo, fdir, slug, *a, **k: (order.append(slug), (None, 0.0))[1]):
+                _, log = self.run_pass(fdir, True, trees=trees, load=fleet.CAPACITY_CAP)
+                self.assertIsNone(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"])
+                self.assertIn("gpu-not-promoted x: no live session in its worktree, and its GPU round cannot start "
+                              "now: Claude capacity is full (load 6 + 1 > 6)", log)
+                order.clear()
+                _, log = self.run_pass(fdir, True, trees=trees, load=0.0)
+            self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")
+            self.assertIn("gpu-promoted x: its GPU round starts in this pass", log)
+            self.assertEqual(order, ["x", "a"], "the promoted worktree is dispatched first, on the capacity it was promoted on")
 
     def test_a_preview_leaves_the_ledger_file_alone(self):
         import tempfile

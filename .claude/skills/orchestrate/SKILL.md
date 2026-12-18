@@ -117,9 +117,10 @@ the exclusions are partial).
 | `new-issue` | Read it. Does it carry an `olo-score` block? Did a worker file it (`Not fixed in #…`)? Is it a decision? List it in the notification, with the decisions first. Picking work stays the user's. |
 | `builds-running: … -> 0` | Nothing for the GPU: workers claim the box with `fleet.py gpu` (§3). Zero held build slots is necessary for a quiet box, not sufficient: a GPU test sweep holds no slot. |
 | `gpu-claimed` / `gpu-promoted` | The named worker holds the box. Its own status line says `GPU: YOURS`; message it anyway (`note` it), since it may not poll `gpu status`. |
-| `gpu-unacked` row | A promoted worker has not acknowledged in 10 min. Message it again; if the next tick still shows the row and the worktree is untouched, notify the user (the message may not have arrived). |
+| `gpu-unacked` row | A promoted worker has not acknowledged in 10 min. Message it again. At 15 min the watcher puts the claim back at the head of the queue (`gpu-requeued`) unless a GPU process of its worktree runs. |
+| `gpu-not-promoted` / `gpu-requeued` / `gpu-reclaimed` (watcher log) | Nothing: the watcher passed over a claim with no live session, or freed a grant nobody used (#2100). Report a worktree that stays `gpu-not-promoted` for an hour: its round never starts. |
 | `gpu-released` / `gpu-queued` / `gpu-left-queue` / `gpu-window-*` / `gpu-reserved` / `gpu-reservation-ended` | Nothing. The ledger holds the order. |
-| `gpu-overdue` row | Ask the holder whether its run is still going (a claim `for <slug>` is that worktree's). If its worktree shows no session, `fleet.py gpu release <slug>` (§0). |
+| `gpu-overdue` row | Ask the holder whether its run is still going (a claim `for <slug>` is that worktree's). 10 min over, the watcher releases it by itself when its worktree has no live session or runs no GPU process (`gpu-reclaimed`); release by hand (§0) only when the watcher is not running. |
 | `gpu-process-gone` row | Its `--pid` exited: your next `status` releases it. Nothing to do. |
 | `gpu-timing-slips` row | The queue pushes a timing run past 08:00. Ask the claims ahead whether they can shorten, or tell the timing worker it moves to tomorrow night. |
 | `cleanup` / `baseline-cleanup` row | §0 cleanup, unless a session still lives in it. A baseline is `git worktree lock`ed: unlock it first. |
@@ -183,6 +184,8 @@ the exclusions are partial).
   - One holder at a time; two only when both are `--shareable` correctness claims (never beside a
     timing claim). A second claim joins the queue, and the next allowed claim becomes the holder on
     release. A saving `status` also promotes, and releases a `--pid` claim whose process exited.
+    Every promotion goes only to a worktree with a live session or one whose GPU round the
+    watcher can start at once (#2100).
   - **On the PC, timing and benchmark runs go only between 23:00 and 08:00 local time** (the owner's rule,
     2026-11-29), start to finish, and at night they go ahead of queued correctness claims. A timing
     claim that starts in the daytime or would run past 08:00 is refused. On the owner's word only,
