@@ -654,11 +654,13 @@ class FixReviewChoiceTest(unittest.TestCase):
 
     def test_the_cli_prints_the_read_only_command_or_refuses(self):
         import io
+        import tempfile
         from unittest import mock
+        prompt = os.path.join(tempfile.gettempdir(), "fr.goal.txt")
         for weekly, code in ((dict(codex=97, agy_gemini=95, agy_claude=100), 0), (dict(claude=96, codex=97, agy_gemini=95,
                                                                                      agy_claude=100), 1)):
             meters = list(self.meters(**weekly).values())
-            args = SimpleNamespace(author="claude", model=None, prompt="C:/t/fr.goal.txt", dry_run=True)
+            args = SimpleNamespace(author="claude", model=None, prompt=prompt, dry_run=True)
             with (mock.patch.object(fleet, "gather_usage", return_value=meters),
                   mock.patch.object(fleet, "stage_exes", return_value=EXES),
                   mock.patch.object(fleet, "fleet_dir", return_value=Path("C:/f")),
@@ -666,8 +668,9 @@ class FixReviewChoiceTest(unittest.TestCase):
                   mock.patch("sys.stderr", new_callable=io.StringIO) as err):
                 self.assertEqual(fleet.cmd_fix_reviewer(args, "base", "o/r"), code)
             if code == 0:
-                self.assertIn("--tools Read,Grep,Glob --permission-mode dontAsk --add-dir C:\\t", out.getvalue())
-                self.assertIn("< C:/t/fr.goal.txt > C:/t/fr.findings.md", out.getvalue())
+                self.assertIn(f"--tools Read,Grep,Glob --permission-mode dontAsk --add-dir {tempfile.gettempdir()} ",
+                              out.getvalue())  # the prompt's directory: the prompt carries the diff
+                self.assertIn(f"< {prompt} > {prompt[:-len('.goal.txt')]}.findings.md", out.getvalue())
                 self.assertIn("fresh claude session reviews", out.getvalue())
             else:
                 self.assertIn("refused: no provider under its quota line", err.getvalue())
