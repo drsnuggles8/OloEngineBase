@@ -131,6 +131,19 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(layout.FillLength(5), 20);
         EXPECT_FLOAT_EQ(layout.FillLength(6), 10);
         EXPECT_FLOAT_EQ(layout.FillLength(7), 0);
+        EXPECT_FLOAT_EQ(layout.Direction, 1);
+
+        // A mirrored bar (negative length) keeps the positive layout and only
+        // reports its direction, so gaps stay 4 units and the fills stay visible.
+        const auto mirrored = UIShapes::LayoutBar(bar, -236, 2);
+        EXPECT_FLOAT_EQ(mirrored.Direction, -1);
+        EXPECT_FLOAT_EQ(mirrored.Length, 20);
+        EXPECT_FLOAT_EQ(mirrored.Step, 24);
+        EXPECT_FLOAT_EQ(mirrored.FillLength(5), 20);
+        EXPECT_FLOAT_EQ(mirrored.FillLength(6), 10);
+        EXPECT_FLOAT_EQ(mirrored.FillLength(7), 0);
+        EXPECT_FLOAT_EQ(UIShapes::LayoutBar(bar, -18, 1).Direction, -1);
+
         bar.m_Value = std::numeric_limits<f32>::quiet_NaN();
         EXPECT_FLOAT_EQ(UIShapes::LayoutBar(bar, 18, 1).Fraction, 0);
         bar.m_MaxValue = 0;

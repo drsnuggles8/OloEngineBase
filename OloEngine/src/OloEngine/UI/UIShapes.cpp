@@ -105,15 +105,19 @@ namespace OloEngine
         return Length * std::clamp(Fraction * static_cast<f32>(Segments) - static_cast<f32>(index), 0.0f, 1.0f);
     }
 
-    UIShapes::Bar UIShapes::LayoutBar(const UIProgressBarComponent& bar, f32 length, f32 scale)
+    UIShapes::Bar UIShapes::LayoutBar(const UIProgressBarComponent& bar, f32 signedLength, f32 scale)
     {
+        // A mirrored bar lays out on its magnitude; a signed length would turn
+        // the gap clamp, the segment extent and every fill length negative.
+        const f32 direction = signedLength < 0.0f ? -1.0f : 1.0f;
+        const f32 length = std::abs(signedLength);
         const i32 count = std::clamp(bar.m_Segments, 1, 256);
         const auto n = static_cast<f32>(count);
         const f32 gap = count > 1 ? std::min(Metric(bar.m_SegmentGap) * scale, length / n) : 0.0f;
         const f32 extent = (length - (n - 1) * gap) / n;
         const f32 range = bar.m_MaxValue - bar.m_MinValue;
         const f32 fraction = range > 0 ? (bar.m_Value - bar.m_MinValue) / range : 0;
-        return { count, extent + gap, extent, std::isfinite(fraction) ? std::clamp(fraction, 0.0f, 1.0f) : 0.0f };
+        return { count, extent + gap, extent, std::isfinite(fraction) ? std::clamp(fraction, 0.0f, 1.0f) : 0.0f, direction };
     }
 
     void UIShapes::DrawBar(glm::vec2 position, glm::vec2 size, const UIProgressBarComponent& bar, int entityID, f32 scale)
@@ -125,12 +129,13 @@ namespace OloEngine
         for (i32 i = 0; i < layout.Segments; ++i)
         {
             auto start = position;
-            start[axis] += static_cast<f32>(i) * layout.Step;
-            size[axis] = layout.Length;
+            start[axis] += layout.Direction * static_cast<f32>(i) * layout.Step;
+            size[axis] = layout.Direction * layout.Length;
             shape.Fill = shape.End = bar.m_BackgroundColor;
             Renderer2D::DrawUIShape(start, size, shape, entityID);
-            size[axis] = layout.FillLength(i);
-            if (size[axis] > 0)
+            const f32 fill = layout.FillLength(i);
+            size[axis] = layout.Direction * fill;
+            if (fill > 0)
             {
                 shape.Fill = shape.End = bar.m_FillColor;
                 Renderer2D::DrawUIShape(start, size, shape, entityID);

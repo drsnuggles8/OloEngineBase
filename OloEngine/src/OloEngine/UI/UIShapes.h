@@ -81,9 +81,12 @@ namespace OloEngine
             f32 Step;
             f32 Length;
             f32 Fraction;
+            // -1 for a mirrored bar (negative length): Step, Length and
+            // FillLength stay unsigned and the caller lays them out backwards.
+            f32 Direction = 1.0f;
             [[nodiscard]] f32 FillLength(i32 index) const;
         };
-        Bar LayoutBar(const UIProgressBarComponent& bar, f32 length, f32 scale);
+        Bar LayoutBar(const UIProgressBarComponent& bar, f32 signedLength, f32 scale);
         void DrawBar(glm::vec2 position, glm::vec2 size, const UIProgressBarComponent& bar, int entityID, f32 scale);
     } // namespace UIShapes
 } // namespace OloEngine
