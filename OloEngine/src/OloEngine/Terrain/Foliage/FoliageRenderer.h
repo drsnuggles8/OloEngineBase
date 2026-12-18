@@ -353,6 +353,11 @@ namespace OloEngine
         u64 CanopySyncedRevision = 0;
         bool HasResidentCanopyMean = false;
         bool HasImpostorCanopyMean = false;
+        // The published canopy mean for this layer is its card albedo because the
+        // authored mesh failed to load or the impostor bake failed. Canopy sources
+        // are chosen before staging runs the bake, so publication compares this
+        // against what the layer draws and requests a resync when they differ.
+        bool CanopyUsesCardFallback = false;
     };
 
     // Owns TArrays, FStrings and intrusive Refs; cull resources and impostor hold external GPU objects. Bounds and remaining state are values.
@@ -459,7 +464,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ResidentTextureRevision)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CanopySyncedRevision)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::HasResidentCanopyMean)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::HasImpostorCanopyMean)>::Value;
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::HasImpostorCanopyMean)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CanopyUsesCardFallback)>::Value;
     };
 
     struct FoliageLayerDraw
@@ -1225,9 +1231,23 @@ namespace OloEngine
             bool WasResident = false;
             bool UploadFailed = false;
         };
+        // What a canopy publication records per layer: the resident texture
+        // revision it reflects and whether its mean is the card fallback.
+        struct CanopyLayerSync
+        {
+            u64 Revision = 0;
+            bool CardFallback = false;
+        };
         void BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
                                             TArray<CanopyLayerTextureSource>& outSources,
-                                            TArray<u64>& outSyncedRevisions) const;
+                                            TArray<CanopyLayerSync>& outSyncs) const;
+        // A non-streaming mesh or impostor layer that draws its card because the
+        // mesh failed to load or the impostor bake failed for its current MeshPath.
+        [[nodiscard]] static bool DrawsCardFallback(const LayerRenderData& live, const FoliageLayer& layer);
+        // Requests a canopy resync when a layer's published canopy mean no longer
+        // matches the representation it draws (a bake or mesh load that failed or
+        // recovered after its canopy source was chosen).
+        void RequestCanopyResyncForDrawnRepresentations(const TArray<FoliageLayer>& layers);
         void EvictStreamingMesh(LayerRenderData& data, bool notifyCanopy = true);
         void DropStreamingLayer(FStreamingLayer& state);
         [[nodiscard]] bool UploadStreamingMesh(LayerRenderData& data, FStreamingLayer& state, const FoliageLayer& layer);

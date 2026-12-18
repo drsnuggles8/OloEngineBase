@@ -22,6 +22,7 @@
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/Impostor/ImpostorBudget.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -2143,6 +2144,14 @@ namespace OloEngine::Tests
             << "mtllib StreamTree.mtl\nusemtl CanopyLeaf\n"
             << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
 
+        const auto failBakeTex = dir / "FailBakeLeaf.png";
+        writeSolidRgbaPng(failBakeTex, 20, 210, 30);
+        std::ofstream(dir / "FailBake.mtl") << "newmtl CanopyLeaf\nmap_Kd FailBakeLeaf.png\n";
+        const auto failBakeObj = dir / "FailBake.obj";
+        std::ofstream(failBakeObj)
+            << "mtllib FailBake.mtl\nusemtl CanopyLeaf\n"
+            << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+
         RunInFrame([&]()
                    {
                        // Case 1: Eager bark-first mesh -> AlphaCutoff edit -> card AlbedoPath edit.
@@ -2351,6 +2360,80 @@ namespace OloEngine::Tests
                            const glm::dvec3 reevictedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
                            EXPECT_GT(reevictedMean.b, reevictedMean.g + 30.0)
                                << "second eviction with retained blue impostor must restore the impostor's blue canopy revision";
+                       }
+
+                       // Case 5: the canopy is prepared before staging bakes the impostor. A first
+                       // bake that fails draws the red card, so the canopy must follow it rather than
+                       // the green mesh; a failed retry keeps the card mean; a successful retry
+                       // returns the canopy to the green mesh.
+                       {
+                           struct FailGuard
+                           {
+                               ~FailGuard() { ImpostorBakerTestHooks::SetFailNextMipGeneration(0u); }
+                           } failGuard;
+                           auto renderer = Ref<FoliageRenderer>::Create();
+                           renderer->SetStreamingEnabled(false);
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = glm::vec3(1.0f);
+                           layer.UseAuthoredMesh = false;
+                           layer.UseImpostor = true;
+                           layer.ImpostorFramesPerAxis = 4;
+                           layer.ImpostorAtlasResolution = 128;
+                           layer.MeshPath = failBakeObj.string();
+                           layer.AlbedoPath = redCardPng.string();
+                           layers.Add(layer);
+
+                           ImpostorBakerTestHooks::SetFailNextMipGeneration(1u);
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_EQ(ImpostorBakerTestHooks::GetPendingFailNextMipGeneration(), 0u)
+                               << "the first impostor bake did not run";
+                           EXPECT_TRUE(renderer->NeedsCanopyResync())
+                               << "a failed first bake must request a canopy resync from the drawn card";
+                           ASSERT_TRUE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                    dimensions.y, dimensions.z, nullptr));
+                           EXPECT_FALSE(renderer->NeedsCanopyResync());
+                           const glm::dvec3 failedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(failedMean.r, failedMean.g + 30.0)
+                               << "a failed first bake draws the red card, so the canopy must be red";
+
+                           ImpostorBakerTestHooks::SetFailNextMipGeneration(1u);
+                           const std::array cut3{ ForestCorridor{ { 48.0f, 48.0f }, { 80.0f, 80.0f }, 6.0f } };
+                           ASSERT_TRUE(centre->SetForestClearings(cut3));
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_EQ(ImpostorBakerTestHooks::GetPendingFailNextMipGeneration(), 0u)
+                               << "the retried impostor bake did not run";
+                           EXPECT_FALSE(renderer->NeedsCanopyResync());
+                           const glm::dvec3 retainedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(retainedMean.r, retainedMean.g + 30.0)
+                               << "a failed retry must retain the card mean, not a mesh mean cached before the bake";
+
+                           // ClearInstances drops the canopy's cached means but keeps the layers: a
+                           // card mean that is no longer cached must be recomputed, not read from the mesh.
+                           renderer->ClearInstances();
+                           ImpostorBakerTestHooks::SetFailNextMipGeneration(1u);
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_EQ(ImpostorBakerTestHooks::GetPendingFailNextMipGeneration(), 0u)
+                               << "the impostor bake after ClearInstances did not run";
+                           EXPECT_FALSE(renderer->NeedsCanopyResync());
+                           const glm::dvec3 clearedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(clearedMean.r, clearedMean.g + 30.0)
+                               << "after ClearInstances a failed bake must still publish the card mean";
+
+                           const std::array cut4{ ForestCorridor{ { 48.0f, 48.0f }, { 80.0f, 80.0f }, 10.0f } };
+                           ASSERT_TRUE(centre->SetForestClearings(cut4));
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           EXPECT_TRUE(renderer->NeedsCanopyResync())
+                               << "a successful retry must request a canopy resync from the baked mesh";
+                           ASSERT_TRUE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                    dimensions.y, dimensions.z, nullptr));
+                           const glm::dvec3 bakedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(bakedMean.g, bakedMean.r + 30.0)
+                               << "after a successful retry the impostor draws the green mesh, so the canopy must be green";
                        } });
     }
 

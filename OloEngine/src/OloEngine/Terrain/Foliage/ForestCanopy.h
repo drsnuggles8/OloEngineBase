@@ -92,6 +92,14 @@ namespace OloEngine
         {
             return m_Maps.size();
         }
+        // Whether Prepare holds a texture mean for this layer that
+        // CanopyTextureSourceMode::RetainCached would keep; without one it
+        // resolves the layer from disk.
+        [[nodiscard]] bool HasCachedTextureMean(i32 layerIndex) const noexcept
+        {
+            return layerIndex >= 0 && layerIndex < m_ResolvedTextureMeans.Num() &&
+                   layerIndex < m_ResolvedTextureValid.Num() && m_ResolvedTextureValid[layerIndex] != 0u;
+        }
         [[nodiscard]] bool HasSameVisibleSurface(const ForestCanopy& other) const;
         [[nodiscard]] glm::vec4 Parameters(bool horizon) const
         {
