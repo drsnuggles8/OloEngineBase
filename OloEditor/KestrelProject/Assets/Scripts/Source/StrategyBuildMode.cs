@@ -302,9 +302,13 @@ namespace Kestrel
         private void ApplyStyle()
         {
             m_StyledVersion = KestrelStyle.Version;
-            KestrelStyle.Panel(m_Readout, KestrelStyle.Surface);
-            KestrelStyle.NumericLabel(m_Status);
-            KestrelStyle.Label(m_Controls, muted: true);
+            // A compact card in the mockups' type scale (#2071): the status over the key help.
+            KestrelChrome.Card(m_Readout);
+            KestrelChrome.Strong(m_Status);
+            KestrelChrome.Small(m_Controls);
+            SetRect(m_Readout?.Entity, new Vector2(12, -12), new Vector2(520, 80));
+            SetRect(m_Status?.Entity, new Vector2(24, -50), new Vector2(496, 28));
+            SetRect(m_Controls?.Entity, new Vector2(24, -18), new Vector2(496, 30));
         }
 
         private void OnUpdate(float dt)
@@ -634,5 +638,14 @@ namespace Kestrel
 
         private bool TryTerrainRay(Vector3 origin, Vector3 direction, float length, out RaycastHit hit) =>
             Physics.Raycast(origin, direction, length, out hit) && hit.EntityID == m_Terrain?.ID;
+
+        private static void SetRect(Entity entity, Vector2 position, Vector2 size)
+        {
+            var rect = entity?.GetComponent<UIRectTransformComponent>();
+            if (rect == null)
+                return;
+            rect.AnchoredPosition = position;
+            rect.SizeDelta = size;
+        }
     }
 }

@@ -66,6 +66,24 @@ namespace Kestrel.UI
                 rect.AnchoredPosition = target;
         }
 
+        /// <summary>Moves and sizes a widget a script lays out at run time. Its new position becomes
+        /// the one SetShown restores; a hidden widget stays parked, offset from it.</summary>
+        public void Place(Entity entity, Vector2 position, Vector2 size)
+        {
+            var rect = entity?.GetComponent<UIRectTransformComponent>();
+            if (rect == null)
+                return;
+            bool shown = IsShown(entity);
+            m_Authored[entity.ID] = position;
+            Vector2 target = shown ? position : new Vector2(position.X + ParkedOffset, position.Y);
+            Vector2 current = rect.AnchoredPosition;
+            if (Math.Abs(current.X - target.X) > Tolerance || Math.Abs(current.Y - target.Y) > Tolerance)
+                rect.AnchoredPosition = target;
+            Vector2 oldSize = rect.SizeDelta;
+            if (Math.Abs(oldSize.X - size.X) > Tolerance || Math.Abs(oldSize.Y - size.Y) > Tolerance)
+                rect.SizeDelta = size;
+        }
+
         public bool IsShown(Entity entity)
         {
             var rect = entity?.GetComponent<UIRectTransformComponent>();

@@ -88,28 +88,50 @@ namespace Kestrel
 
         public void ApplyStyle()
         {
-            KestrelStyle.Panel(m_Panel?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.ToggleButton(m_OpenButton?.GetComponent<UIButtonComponent>(), m_OpenLabel, IsOpen);
-            KestrelStyle.Button(m_CloseEntity?.GetComponent<UIButtonComponent>());
-            KestrelStyle.Button(m_PreviousEntity?.GetComponent<UIButtonComponent>());
-            KestrelStyle.Button(m_NextEntity?.GetComponent<UIButtonComponent>());
-            KestrelStyle.Button(m_ActionButton);
-            KestrelStyle.Heading(m_Title);
-            KestrelStyle.Label(m_CloseLabel);
-            KestrelStyle.Label(m_PreviousLabel);
-            KestrelStyle.Label(m_NextLabel);
-            KestrelStyle.Label(m_ActionLabel);
+            KestrelChrome.Card(m_Panel?.GetComponent<UIPanelComponent>());
+            StyleOpenButton();
+            KestrelChrome.Control(m_CloseEntity?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Control(m_PreviousEntity?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Control(m_NextEntity?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Toggle(m_ActionButton, null, true);
+            KestrelChrome.Title(m_Title);
+            KestrelChrome.Small(m_CloseLabel, muted: false);
+            KestrelChrome.Small(m_PreviousLabel, muted: false);
+            KestrelChrome.Small(m_NextLabel, muted: false);
+            KestrelChrome.Strong(m_ActionLabel);
+            if (m_ActionLabel != null)
+                m_ActionLabel.Color = KestrelStyle.ActiveText;
             // The detail and the result are what the player reads to decide: full contrast.
-            KestrelStyle.Label(m_Subtitle, muted: true);
-            KestrelStyle.Label(m_Detail);
-            KestrelStyle.Label(m_Result);
+            KestrelChrome.Small(m_Subtitle);
+            KestrelChrome.Body(m_Detail);
+            KestrelChrome.Body(m_Result);
             for (int i = 0; i < Rows; ++i)
             {
                 ResearchNode node = IsOpen ? NodeAt(i) : null;
                 bool selected = node != null && node.Id == m_SelectedId;
-                KestrelStyle.ToggleButton(m_RowEntities[i]?.GetComponent<UIButtonComponent>(), m_RowText[i], selected);
+                KestrelChrome.Toggle(m_RowEntities[i]?.GetComponent<UIButtonComponent>(), m_RowText[i], selected);
+                if (m_RowText[i] != null)
+                    m_RowText[i].FontSize = KestrelChrome.BodyType;
             }
             m_PresentedRevision = -1;
+        }
+
+        // The top-bar Research button is a small floating card like the bar beside it.
+        private void StyleOpenButton()
+        {
+            var button = m_OpenButton?.GetComponent<UIButtonComponent>();
+            KestrelChrome.Toggle(button, m_OpenLabel, IsOpen);
+            if (button != null)
+            {
+                if (!IsOpen)
+                    button.NormalColor = KestrelStyle.Surface;
+                button.CornerRadii = new Vector4(KestrelChrome.PanelRadius);
+                button.ShadowBlur = KestrelChrome.Px(18);
+                button.ShadowOffset = new Vector2(0, KestrelChrome.Px(6));
+                button.ShadowColor = KestrelChrome.ShadowColor;
+            }
+            if (m_OpenLabel != null)
+                m_OpenLabel.FontSize = KestrelChrome.BodyType;
         }
 
         public bool IsBound => m_Panel != null && m_Open.IsBound;
@@ -129,13 +151,25 @@ namespace Kestrel
         {
             IsOpen = false;
             m_Visibility.SetShown(m_Panel, false);
-            KestrelStyle.ToggleButton(m_OpenButton?.GetComponent<UIButtonComponent>(), m_OpenLabel, false);
+            StyleOpenButton();
         }
 
         /// <summary>True when the pointer is over the open panel or the button that opens it.</summary>
         public bool Contains(Vector2 cursor, Vector2 viewport) =>
             CanvasRect.Contains(m_OpenButton, cursor, viewport, s_Reference) ||
             (IsOpen && CanvasRect.Contains(m_Panel, cursor, viewport, s_Reference));
+
+        /// <summary>Opens the panel as its button does (for visual evidence stages).</summary>
+        internal void Open()
+        {
+            if (IsOpen)
+                return;
+            IsOpen = true;
+            if (m_Pending == 0)
+                m_ResultText = "";
+            m_Visibility.SetShown(m_Panel, true);
+            StyleOpenButton();
+        }
 
         /// <summary>Once per frame. True on the frame the panel opened, so the HUD can close
         /// its other contextual panels.</summary>
@@ -150,7 +184,7 @@ namespace Kestrel
                 if (opened && m_Pending == 0)
                     m_ResultText = "";
                 m_Visibility.SetShown(m_Panel, IsOpen);
-                KestrelStyle.ToggleButton(m_OpenButton?.GetComponent<UIButtonComponent>(), m_OpenLabel, IsOpen);
+                StyleOpenButton();
             }
             if (m_Close.Poll())
                 Close();
@@ -251,7 +285,7 @@ namespace Kestrel
                 bool isSelected = node != null && node.Id == m_SelectedId;
                 string marker = isSelected ? "> " : "  ";
                 SetText(m_RowText[i], node == null ? "" : marker + ResearchText.Row(node));
-                KestrelStyle.ToggleButton(m_RowEntities[i]?.GetComponent<UIButtonComponent>(), m_RowText[i], isSelected);
+                KestrelChrome.Toggle(m_RowEntities[i]?.GetComponent<UIButtonComponent>(), m_RowText[i], isSelected);
                 m_Visibility.SetShown(m_RowEntities[i], node != null);
             }
             string detail = m_View.Problem != null ? $"No research: {m_View.Problem}."
@@ -261,6 +295,11 @@ namespace Kestrel
             SetText(m_ActionLabel, ResearchText.Action(selected));
             if (m_ActionButton != null)
                 m_ActionButton.Interactable = selected?.Status == ResearchStatus.Available && m_Pending == 0;
+            // The accent fill's light ink would vanish on the disabled fill: read the button's state.
+            if (m_ActionLabel != null)
+                m_ActionLabel.Color = m_ActionButton == null || m_ActionButton.Interactable
+                    ? KestrelStyle.ActiveText
+                    : KestrelChrome.InkOver(KestrelStyle.TextDisabled, KestrelStyle.DisabledFill);
             SetText(m_Result, m_ResultText);
         }
 

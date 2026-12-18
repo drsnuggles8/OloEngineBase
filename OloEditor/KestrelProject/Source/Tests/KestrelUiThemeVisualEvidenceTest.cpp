@@ -2,10 +2,11 @@
 
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
-// Writes PNGs into git-ignored OloEditor/assets/tests/visual/ and asserts that
-// switching between Glacier Instrument, Alpine Enamel, and Timber & Brass produces
-// measurable pixel differences across the live rendered HUD, Build menu, Lift panel,
-// and Theme popover on KestrelStart.olo.
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/: five stages per theme
+// (the mockup view with the Build menu and a testing lift, Research with an overlay
+// legend, the Theme popover, the Advance dialog and the pause menu), so every KESTREL
+// panel is captured in Glacier Instrument, Alpine Enamel and Timber & Brass. Asserts
+// the themes differ measurably and the top bar's polarity on KestrelStart.olo.
 
 #include "OloEnginePCH.h"
 
@@ -202,15 +203,16 @@ namespace Kestrel::Tests
             return metrics;
         }
 
-        // Mean luminance inside the top HUD bar rectangle at 1920x1080 (1.5x of 1280x720:
-        // x=18..1158, y=15..60). Proves Alpine Enamel is genuinely light and Glacier/Timber are dark.
+        // Mean luminance inside the top HUD bar at 1920x1080 (1.5x of the 1280x720 canvas: the bar
+        // starts at x=16, y=14, is 46 px tall and at least 330 px wide). Proves Alpine Enamel is
+        // genuinely light and Glacier/Timber are dark.
         f64 MeanHudBarLuminance(const std::vector<u8>& pixels)
         {
             f64 sum = 0.0;
             u64 count = 0;
             for (u32 y = 20; y < 55; ++y)
             {
-                for (u32 x = 24; x < 1140; ++x)
+                for (u32 x = 24; x < 340; ++x)
                 {
                     const sizet idx = (static_cast<sizet>(y) * kWidth + x) * 4;
                     sum += 0.2126 * pixels[idx] + 0.7152 * pixels[idx + 1] + 0.0722 * pixels[idx + 2];
@@ -220,17 +222,17 @@ namespace Kestrel::Tests
             return count > 0 ? sum / static_cast<f64>(count) : 0.0;
         }
 
-        // Max luminance contrast between glyphs in the Build Status box (1.5x of x=24..260, y=600..636)
-        // and the adjacent Build Readout background (x=1100, y=900). Pins Renderer2D::Flush() drawing
-        // text on top of panels rather than letting a shader-pointer sort paint Build Readout over it.
+        // Max luminance contrast between glyphs in the Build Status lines (canvas x=24..260, y=632..657)
+        // and the Build Readout card behind them (canvas 517, 667: right of the key help). Pins text
+        // drawing on top of its panel rather than a draw order painting Build Readout over it.
         f64 MaxBuildStatusTextContrast(const std::vector<u8>& pixels)
         {
             if (pixels.size() < static_cast<sizet>(kWidth) * kHeight * 4)
                 return 0.0;
-            const sizet bgIdx = (static_cast<sizet>(900) * kWidth + 1100) * 4;
+            const sizet bgIdx = (static_cast<sizet>(1000) * kWidth + 775) * 4;
             const f64 bgLum = 0.2126 * pixels[bgIdx] + 0.7152 * pixels[bgIdx + 1] + 0.0722 * pixels[bgIdx + 2];
             f64 maxDelta = 0.0;
-            for (u32 y = 900; y < 955; ++y)
+            for (u32 y = 948; y < 986; ++y)
             {
                 for (u32 x = 36; x < 390; ++x)
                 {
@@ -328,21 +330,18 @@ namespace Kestrel::Tests
                 { 2, "TimberAndBrass" },
             } };
 
-            // Open the Build menu (Lifts tab) and select the Valley lift once before the
-            // capture loop and settle two runtime frames so KestrelHud records m_MenuWasOpen=true
-            // before ThemePanel opens; otherwise capture 0 would see Build newly opened and
-            // auto-close Theme while captures 1 and 2 leave both open.
+            struct StageCase
             {
-                u64 idArg = liftId;
-                i32 themeArg = kThemes[0].Id;
-                bool popoverArg = false;
-                void* args[3] = { &idArg, &themeArg, &popoverArg };
-                bool threw = false;
-                (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
-                ASSERT_FALSE(threw) << "initial PrepareVisualStage threw";
-                for (int frame = 0; frame < 2; ++frame)
-                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
-            }
+                i32 Id;
+                const char* Name;
+            };
+            constexpr std::array<StageCase, 5> kStages = { {
+                { 0, "BuildAndLift" },
+                { 1, "ResearchAndLegend" },
+                { 2, "ThemePopover" },
+                { 3, "AdvanceDialog" },
+                { 4, "PauseMenu" },
+            } };
 
             std::array<std::vector<u8>, 3> captures;
             std::array<f64, 3> hudLuminance{};
@@ -350,50 +349,57 @@ namespace Kestrel::Tests
 
             for (sizet i = 0; i < kThemes.size(); ++i)
             {
-                u64 idArg = liftId;
-                i32 themeArg = kThemes[i].Id;
-                bool popoverArg = true;
-                void* args[3] = { &idArg, &themeArg, &popoverArg };
-                bool threw = false;
-                (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
-                ASSERT_FALSE(threw) << "PrepareVisualStage threw for " << kThemes[i].Name;
-
-                for (int frame = 0; frame < 3; ++frame)
-                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
-
+                for (const StageCase& stage : kStages)
                 {
-                    bool expectPopover = popoverArg;
-                    void* readyArgs[1] = { &expectPopover };
-                    bool readyThrew = false;
-                    (void)themeChecks.InvokeMethod(nullptr, assertStageReady, readyArgs, &readyThrew);
-                    ASSERT_FALSE(readyThrew) << "panel/popover state diverged for " << kThemes[i].Name;
-                }
+                    u64 idArg = liftId;
+                    i32 themeArg = kThemes[i].Id;
+                    i32 stageArg = stage.Id;
+                    void* args[3] = { &idArg, &themeArg, &stageArg };
+                    bool threw = false;
+                    (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
+                    ASSERT_FALSE(threw) << "PrepareVisualStage threw for " << kThemes[i].Name << " " << stage.Name;
 
-                scene->SetRenderingEnabled(true);
-                for (int warmup = 0; warmup < 2; ++warmup)
-                {
-                    device.Frame([&]()
-                                 { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
-                }
-                scene->SetRenderingEnabled(false);
+                    for (int frame = 0; frame < 3; ++frame)
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
 
-                const std::filesystem::path pngPath = outDir / ("KestrelUiTheme_" + backendName + "_" + kThemes[i].Name + ".png");
-                captures[i] = CaptureUIComposite(pngPath);
-                ASSERT_EQ(captures[i].size(), static_cast<sizet>(kWidth) * kHeight * 4);
-                hudLuminance[i] = MeanHudBarLuminance(captures[i]);
-                buildStatusContrast[i] = MaxBuildStatusTextContrast(captures[i]);
-                std::cout << "[KestrelUiTheme] " << backendName << " " << kThemes[i].Name
-                          << " hud_bar_lum=" << hudLuminance[i]
-                          << " build_status_contrast=" << buildStatusContrast[i]
-                          << " path=" << pngPath.string() << '\n';
+                    {
+                        void* readyArgs[1] = { &stageArg };
+                        bool readyThrew = false;
+                        (void)themeChecks.InvokeMethod(nullptr, assertStageReady, readyArgs, &readyThrew);
+                        ASSERT_FALSE(readyThrew) << "panel state diverged for " << kThemes[i].Name << " " << stage.Name;
+                    }
+
+                    scene->SetRenderingEnabled(true);
+                    for (int warmup = 0; warmup < 2; ++warmup)
+                    {
+                        device.Frame([&]()
+                                     { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
+                    }
+                    scene->SetRenderingEnabled(false);
+
+                    const std::filesystem::path pngPath =
+                        outDir / ("KestrelUiTheme_" + backendName + "_" + kThemes[i].Name + "_" + stage.Name + ".png");
+                    std::vector<u8> pixels = CaptureUIComposite(pngPath);
+                    ASSERT_EQ(pixels.size(), static_cast<sizet>(kWidth) * kHeight * 4);
+                    std::cout << "[KestrelUiTheme] " << backendName << " " << kThemes[i].Name << " " << stage.Name
+                              << " path=" << pngPath.string() << '\n';
+                    if (stage.Id != 0)
+                        continue;
+                    captures[i] = std::move(pixels);
+                    hudLuminance[i] = MeanHudBarLuminance(captures[i]);
+                    buildStatusContrast[i] = MaxBuildStatusTextContrast(captures[i]);
+                    std::cout << "[KestrelUiTheme] " << backendName << " " << kThemes[i].Name
+                              << " hud_bar_lum=" << hudLuminance[i]
+                              << " build_status_contrast=" << buildStatusContrast[i] << '\n';
+                }
             }
 
             // Restore default theme before stopping scene.
             {
                 u64 idArg = liftId;
                 i32 themeArg = 0;
-                bool popoverArg = false;
-                void* args[3] = { &idArg, &themeArg, &popoverArg };
+                i32 stageArg = 2; // Theme popover only: closes the menu, the lift and the pause menu
+                void* args[3] = { &idArg, &themeArg, &stageArg };
                 bool threw = false;
                 (void)themeChecks.InvokeMethod(nullptr, prepareStage, args, &threw);
             }

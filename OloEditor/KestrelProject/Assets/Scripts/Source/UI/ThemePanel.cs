@@ -95,7 +95,24 @@ namespace Kestrel.UI
             if (open)
                 Present();
             else
-                KestrelStyle.ToggleButton(m_OpenButtonComp, m_OpenLabel, false);
+                StyleOpenButton();
+        }
+
+        // The top-bar Theme button is a small floating card like the bar beside it.
+        private void StyleOpenButton()
+        {
+            KestrelChrome.Toggle(m_OpenButtonComp, m_OpenLabel, IsOpen);
+            if (m_OpenButtonComp != null)
+            {
+                if (!IsOpen)
+                    m_OpenButtonComp.NormalColor = KestrelStyle.Surface;
+                m_OpenButtonComp.CornerRadii = new Vector4(KestrelChrome.PanelRadius);
+                m_OpenButtonComp.ShadowBlur = KestrelChrome.Px(18);
+                m_OpenButtonComp.ShadowOffset = new Vector2(0, KestrelChrome.Px(6));
+                m_OpenButtonComp.ShadowColor = KestrelChrome.ShadowColor;
+            }
+            if (m_OpenLabel != null)
+                m_OpenLabel.FontSize = KestrelChrome.BodyType;
         }
 
         public void Close() => SetOpen(false);
@@ -151,10 +168,10 @@ namespace Kestrel.UI
 
         public void ApplyStyle()
         {
-            KestrelStyle.Panel(m_Panel?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.Button(m_CloseButtonComp);
-            KestrelStyle.Heading(m_Title);
-            KestrelStyle.Label(m_CloseLabel);
+            KestrelChrome.Card(m_Panel?.GetComponent<UIPanelComponent>());
+            KestrelChrome.IconButton(m_CloseButtonComp);
+            KestrelChrome.Title(m_Title);
+            KestrelChrome.Body(m_CloseLabel, muted: true);
             ApplyLayout();
             Present();
         }
@@ -204,10 +221,12 @@ namespace Kestrel.UI
         private void Present()
         {
             m_PresentedVersion = KestrelStyle.Version;
-            KestrelStyle.ToggleButton(m_OpenButtonComp, m_OpenLabel, IsOpen);
+            StyleOpenButton();
 
             SetText(m_Subtitle, m_LastSaveFailed ? SaveFailedSubtitle : SavedSubtitle);
             KestrelStyle.MicroLabel(m_Subtitle, muted: true);
+            if (m_Subtitle != null)
+                m_Subtitle.FontSize = KestrelChrome.SmallType;
             if (m_Subtitle != null && m_LastSaveFailed)
                 m_Subtitle.Color = KestrelStyle.ToneText(BadgeTone.Caution);
 
@@ -219,12 +238,13 @@ namespace Kestrel.UI
                 // Shape/text indicator alongside colour so the active preset never depends on colour alone (U-21).
                 SetText(m_OptionLabels[i], (selected ? "> " : "  ") + preset.DisplayName);
                 SetText(m_OptionHints[i], preset.Summary);
-                KestrelStyle.ToggleButton(m_OptionButtons[i], m_OptionLabels[i], selected);
+                KestrelChrome.Toggle(m_OptionButtons[i], m_OptionLabels[i], selected);
                 if (m_OptionLabels[i] != null)
-                    m_OptionLabels[i].FontSize = KestrelStyle.BodySize;
+                    m_OptionLabels[i].FontSize = KestrelChrome.BodyType;
                 if (m_OptionHints[i] != null)
                 {
                     KestrelStyle.MicroLabel(m_OptionHints[i], muted: true);
+                    m_OptionHints[i].FontSize = KestrelChrome.SmallType;
                     if (selected)
                         m_OptionHints[i].Color = KestrelStyle.ActiveText;
                 }

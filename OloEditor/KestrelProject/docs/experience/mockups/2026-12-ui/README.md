@@ -116,6 +116,10 @@ Source: [direction-3-glacier-instrument.html](direction-3-glacier-instrument.htm
 
 ---
 
+## In-game captures
+
+`KestrelUiThemeVisualEvidence` renders `KestrelStart.olo` at 1920×1080 in five stages per theme: the mockup view (Build menu on Lifts and a lift in its test run), Research with the Slope legend, the Theme popover, the Advance dialog and the pause menu. [`ingame/`](ingame/) holds the mockup view per direction (`direction-*.png`) and the other four stages as one contact sheet per direction (`direction-*-panels.png`).
+
 ## Mapping to one central theme (`KestrelTheme` / `KestrelStyle` / `#1929`)
 
 All three directions are implemented as presets (`KestrelThemePresets.GlacierInstrument`, `KestrelThemePresets.AlpineEnamel`, `KestrelThemePresets.TimberAndBrass`) over one central `KestrelTheme` token class read live by `KestrelStyle` (ready to feed `#1929`'s theme asset). **Glacier Instrument** is the default; players switch between all three at runtime via the top-bar `Theme` control with no restart, and the choice persists in player preferences (`config/kestrel-preferences.yaml`, separate from save games).
@@ -126,4 +130,5 @@ All three directions are implemented as presets (`KestrelThemePresets.GlacierIns
   - **Alpine Enamel**: `Roboto-Bold.ttf` (display), `Roboto-Regular.ttf` (body), `Roboto-Medium.ttf` (numeric).
   - **Timber & Brass**: `Caladea-Bold.ttf` (classic transitional serif display, SIL OFL 1.1), `OpenSans-Regular.ttf` (body), `OpenSans-SemiBold.ttf` (numeric).
 - **Metrics tokens**: `PanelRadius`, `ControlRadius`, `PillRadius`, `BorderWidth`, `PanelPadding`, `SectionGap`, `RowGap`, `EdgeMargin`.
+- **Shapes in game (`KestrelChrome`, on the engine's styled UI primitives, `#2078`)**: lengths and type sizes are these mockups' pixels at 1920×1080, converted at 1280/1920 canvas units per pixel. Floating panels are rounded (`PanelRadius`), bordered (`Border`), vertical-gradient cards with a drop shadow; inner cards, tab strips, rows and the Closed/Test/Open tiles use `ControlRadius`; badges, the speed track and the `SELECTED` mark are pills; the rails, build rows, close buttons and state lamps use vector icons from the engine's instrument atlas (`lift`, `piste`, `building`, `slope`, `runs`, `depth`, `quality`, `stop`, `test`, `open`, `clock`, `snow`, `close`); the test run is an 18-segment bar.
 - **Iconography & states**: shared glyph set plus active-marker prefix (`> `) and shape+text status cues so accessibility ([U-21](../../UX.md#u-21)) holds identically across light and dark themes and across historical era themes ([U-13](../../art-direction.md#u-13)).

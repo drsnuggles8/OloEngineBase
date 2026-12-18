@@ -24,6 +24,7 @@ namespace Kestrel.UI
                 EveryPresetDefinesEveryToken();
                 SwapChangesTheLiveStyle();
                 PreferencesRoundTripAndFallbackCleanly();
+                ChromeInkStaysLegible();
             }
             finally
             {
@@ -45,42 +46,38 @@ namespace Kestrel.UI
             public Entity Find(string name) => FindEntityByName(name);
         }
 
-        /// <summary>Helper invoked by visual evidence tests to open the three mockup screens
-        /// (Build menu on Lifts tab, selected lift panel, and Theme popover) without restarting.</summary>
-        public static void PrepareVisualStage(ulong liftConstructionId, int themeId, bool showThemePopover)
+        /// <summary>Helper invoked by the visual evidence test: applies a theme and puts the HUD in one
+        /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Theme, 3 Advance, 4 pause).</summary>
+        public static void PrepareVisualStage(ulong liftConstructionId, int themeId, int stage)
         {
             KestrelStyle.SetTheme((KestrelThemeId)themeId);
             var lookup = new SceneLookup();
-
-            KestrelBuildDock dock = lookup.Find("Build Dock")?.As<KestrelBuildDock>();
-            if (dock != null)
-            {
-                dock.SelectTab(BuildMenuTab.Lifts);
-                dock.SetMenuOpen(true);
-            }
-
             KestrelHud hud = lookup.Find("Kestrel HUD")?.As<KestrelHud>();
-            if (hud != null)
-            {
-                if (liftConstructionId != 0)
-                    hud.SelectConstruction(liftConstructionId);
-                hud.SetThemePanelOpen(showThemePopover);
-            }
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            hud.SetVisualStage(stage, liftConstructionId);
         }
 
-        /// <summary>Helper invoked by visual evidence tests to verify Build menu and Theme
-        /// popover states are identical across every theme capture; throws on divergence.</summary>
-        public static void AssertVisualStageReady(bool expectThemePopover)
+        /// <summary>Helper invoked by the visual evidence test after the stage settled: throws when the
+        /// open panels are not the ones the stage asked for.</summary>
+        public static void AssertVisualStageReady(int stage)
         {
             var lookup = new SceneLookup();
-            KestrelBuildDock dock = lookup.Find("Build Dock")?.As<KestrelBuildDock>();
             KestrelHud hud = lookup.Find("Kestrel HUD")?.As<KestrelHud>();
-            if (dock == null || hud == null || !dock.IsMenuOpen || hud.IsThemePanelOpen != expectThemePopover)
+            KestrelBuildDock dock = lookup.Find("Build Dock")?.As<KestrelBuildDock>();
+            if (hud == null || dock == null)
+                throw new InvalidOperationException($"Visual stage {stage}: hudBound={hud != null}, dockBound={dock != null}");
+            string expected = stage switch
             {
-                throw new InvalidOperationException(
-                    $"Visual stage diverged: dockBound={dock != null}, menuOpen={dock?.IsMenuOpen}, " +
-                    $"hudBound={hud != null}, themeOpen={hud?.IsThemePanelOpen}, expectedThemeOpen={expectThemePopover}");
-            }
+                0 => "menu=True lift=True research=False theme=False advance=False paused=False overlay=None",
+                1 => "menu=False lift=False research=True theme=False advance=False paused=False overlay=Slope",
+                2 => "menu=False lift=False research=False theme=True advance=False paused=False overlay=None",
+                3 => "menu=False lift=False research=False theme=False advance=True paused=False overlay=None",
+                _ => "menu=False lift=False research=False theme=False advance=False paused=True overlay=None"
+            };
+            string actual = hud.OpenPanels();
+            if (actual != expected)
+                throw new InvalidOperationException($"Visual stage {stage} diverged: {actual}, expected {expected}");
         }
 
         /// <summary>Helper invoked by native tests to toggle ThemePanel open/closed through KestrelHud.</summary>
@@ -372,6 +369,45 @@ namespace Kestrel.UI
             Expect(KestrelThemePresets.AlpineEnamel.IsLight, "Alpine Enamel is a light theme");
             Expect(!KestrelThemePresets.GlacierInstrument.IsLight, "Glacier Instrument is a dark theme");
             Expect(!KestrelThemePresets.TimberAndBrass.IsLight, "Timber & Brass is a dark theme");
+        }
+
+        // The mockup chrome (#2071): a state tile's label keeps WCAG 4.5:1 over its rest, hover and
+        // pressed fills, current or not (CodeRabbit on #2075: dark ink must not sit on a dark hover
+        // fill); accent captions and the speed lamp's neighbours read on the composited panel.
+        private static void ChromeInkStaysLegible()
+        {
+            foreach (KestrelTheme preset in KestrelThemePresets.All)
+            {
+                KestrelStyle.SetTheme(preset);
+                string tag = preset.Key;
+                foreach (BadgeTone tone in new[] { BadgeTone.Alert, BadgeTone.Caution, BadgeTone.Good })
+                {
+                    foreach (bool current in new[] { false, true })
+                    {
+                        var fills = KestrelChrome.StateFills(tone, current);
+                        Vector4 ink = KestrelChrome.StateInk(tone, current);
+                        ExpectWcagContrast(ink, fills.Normal, 4.5f, $"{tag} {tone} tile (current={current}) at rest");
+                        ExpectWcagContrast(ink, fills.Hover, 4.5f, $"{tag} {tone} tile (current={current}) hovered");
+                        ExpectWcagContrast(ink, fills.Pressed, 4.5f, $"{tag} {tone} tile (current={current}) pressed");
+                    }
+                    Vector4 disabled = KestrelChrome.StateDisabledFill(tone);
+                    ExpectWcagContrast(KestrelChrome.InkOver(KestrelStyle.TextDisabled, disabled), disabled, 4.5f,
+                                       $"{tag} {tone} tile disabled (Test first, Wait for test)");
+                }
+                Vector4 panel = KestrelStyle.CompositeOver(KestrelStyle.Surface, KestrelChrome.Backdrop);
+                ExpectWcagContrast(KestrelChrome.AccentInk, panel, 4.5f, $"{tag} accent caption on its panel");
+                ExpectWcagContrast(KestrelStyle.TextMuted, panel, 4.5f, $"{tag} muted text on its panel");
+                ExpectWcagContrast(KestrelStyle.TextMuted, KestrelStyle.CompositeOver(KestrelStyle.SurfaceInset, panel), 4.5f,
+                                   $"{tag} muted text on an inset card");
+                ExpectWcagContrast(KestrelStyle.ToneText(BadgeTone.Alert), KestrelStyle.CompositeOver(KestrelStyle.SurfaceInset, panel), 4.5f,
+                                   $"{tag} unaffordable reason on a build row");
+                Vector4 demolish = KestrelStyle.CompositeOver(KestrelStyle.StateClosedSoft, panel);
+                Vector4 demolishInk = KestrelChrome.InkOver(KestrelStyle.StateClosedText, demolish, KestrelStyle.Hover, KestrelStyle.Pressed);
+                foreach (Vector4 fill in new[] { demolish, KestrelStyle.Hover, KestrelStyle.Pressed })
+                    ExpectWcagContrast(demolishInk, KestrelStyle.CompositeOver(fill, panel), 4.5f, $"{tag} Demolish label at rest, hovered and pressed");
+                Vector4 researchInk = KestrelChrome.InkOver(KestrelStyle.TextDisabled, KestrelStyle.DisabledFill);
+                ExpectWcagContrast(researchInk, KestrelStyle.CompositeOver(KestrelStyle.DisabledFill, panel), 4.5f, $"{tag} disabled Research action label");
+            }
         }
 
         private static void SwapChangesTheLiveStyle()

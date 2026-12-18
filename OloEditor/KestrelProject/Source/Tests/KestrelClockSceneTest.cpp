@@ -32,6 +32,7 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/UI/UILayoutSystem.h"
 
 #include <spdlog/details/log_msg.h>
 #include <spdlog/sinks/base_sink.h>
@@ -1273,7 +1274,9 @@ namespace Kestrel::Tests
         ASSERT_TRUE(indicators.GetComponent<UITextComponent>().m_FontAsset);
         EXPECT_NE(indicators.GetComponent<UITextComponent>().m_FontAsset->GetPath().find("Roboto-Medium"), std::string::npos);
         EXPECT_EQ(themeOptionLabel0.GetComponent<UITextComponent>().m_Text, "> Glacier Instrument");
-        EXPECT_NEAR(themeTitle.GetComponent<UITextComponent>().m_FontSize, 17.0f, 1e-3f);
+        // KestrelChrome.Title: the heading token (17 mockup px) plus 2, at 1280/1920 canvas units per px,
+        // times the 1.2 that makes an engine em render as large as the mockup's CSS pixels.
+        EXPECT_NEAR(themeTitle.GetComponent<UITextComponent>().m_FontSize, (17.0f + 2.0f) * 1280.0f / 1920.0f * 1.2f, 1e-3f);
         EXPECT_NEAR(themeSubtitle.GetComponent<UITextComponent>().m_Kerning, 0.04f, 1e-3f);
         const f32 glacierOptionX = themeOption0.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x;
         const f32 glacierPanelH = themePanel.GetComponent<UIRectTransformComponent>().m_SizeDelta.y;
@@ -1566,7 +1569,7 @@ namespace Kestrel::Tests
         }
     }
 
-    TEST(KestrelStartSceneUiOrder, BuildReadoutPrecedesStatusAcrossSaveAndSidecarReload)
+    TEST(KestrelStartSceneUiOrder, PanelsDrawUnderTheirLabelsAcrossSaveAndSidecarReload)
     {
         const std::filesystem::path src = ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo";
         const std::filesystem::path tempDir = FreshTempDir("ui-order");
@@ -1574,20 +1577,43 @@ namespace Kestrel::Tests
         const std::filesystem::path savedPath = tempDir / "KestrelStartSaved.olo";
         std::filesystem::copy_file(src, copyPath, std::filesystem::copy_options::overwrite_existing);
 
+        // What draws under what is the UI draw order (#2077: canvas sort order, then hierarchy),
+        // which must survive the sidecar and an editor save whatever handles and UUIDs come out.
         auto checkOrder = [](Scene& scene, const char* phase)
         {
-            std::optional<Entity> readout = scene.FindEntityByName("Build Readout");
-            std::optional<Entity> status = scene.FindEntityByName("Build Status");
-            std::optional<Entity> controls = scene.FindEntityByName("Build Controls");
-            ASSERT_TRUE(readout.has_value()) << phase;
-            ASSERT_TRUE(status.has_value()) << phase;
-            ASSERT_TRUE(controls.has_value()) << phase;
-            EXPECT_LT(std::to_underlying(static_cast<entt::entity>(*readout)),
-                      std::to_underlying(static_cast<entt::entity>(*status)))
-                << phase << ": Build Readout must precede Build Status";
-            EXPECT_LT(std::to_underlying(static_cast<entt::entity>(*readout)),
-                      std::to_underlying(static_cast<entt::entity>(*controls)))
-                << phase << ": Build Readout must precede Build Controls";
+            UILayoutSystem::ResolveLayout(scene, 1920, 1080);
+            TArray<entt::entity> order;
+            UILayoutSystem::CollectDrawOrder(scene, order);
+            auto position = [&](const char* name) -> i32
+            {
+                std::optional<Entity> entity = scene.FindEntityByName(name);
+                if (!entity)
+                    return -1;
+                for (i32 i = 0; i < order.Num(); ++i)
+                    if (order[i] == static_cast<entt::entity>(*entity))
+                        return i;
+                return -1;
+            };
+            // Each pair: the first draws under the second.
+            const std::pair<const char*, const char*> under[] = {
+                { "Build Readout", "Build Status" },
+                { "Build Readout", "Build Controls" },
+                { "Lift Panel", "Lift Status Card" },
+                { "Lift Status Card", "Lift Summary" },
+                { "Lift Status Card", "Lift Progress" },
+                { "Speed Track", "Speed Button 3" },
+                { "Build Row Tile 0", "Build Row Icon 0" },
+                { "Build Tab Strip", "Build Tab 0" },
+                { "Build Menu", "Pause Menu" },
+                { "Lift Panel", "Theme Panel" },
+            };
+            for (const auto& [below, above] : under)
+            {
+                const i32 b = position(below), a = position(above);
+                ASSERT_GE(b, 0) << phase << ": " << below << " is not drawn";
+                ASSERT_GE(a, 0) << phase << ": " << above << " is not drawn";
+                EXPECT_LT(b, a) << phase << ": " << below << " must draw under " << above;
+            }
         };
 
         // 1. YAML load (writes .scenebin sidecar).

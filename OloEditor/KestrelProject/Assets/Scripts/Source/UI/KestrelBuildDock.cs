@@ -19,7 +19,7 @@ namespace Kestrel.UI
         private const int MenuRows = 6;
         private const int LegendRows = 7;
         // Characters per line of the legend's notes: the text widget does not wrap.
-        private const int NoteColumns = 68;
+        private const int NoteColumns = 62;
         // The notes area holds this many lines; longer notes page, with the More button.
         internal const int NoteLines = 11;
         private static readonly Vector2 s_Reference = KestrelStyle.CanvasSize;
@@ -41,6 +41,15 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_LegendGlyph = new UITextComponent[LegendRows];
         private readonly UITextComponent[] m_LegendLabel = new UITextComponent[LegendRows];
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
+        // The mockup build panel (#2071): icon tiles, a SELECTED pill and the price split from its rates.
+        private readonly UIPanelComponent[] m_RowTile = new UIPanelComponent[MenuRows];
+        private readonly UIImageComponent[] m_RowIcon = new UIImageComponent[MenuRows];
+        private readonly Entity[] m_RowBadge = new Entity[MenuRows];
+        private readonly UITextComponent[] m_RowBadgeLabel = new UITextComponent[MenuRows];
+        private readonly UITextComponent[] m_RowExtra = new UITextComponent[MenuRows];
+        private static readonly string[] s_ToolKeys = { "Build", "Slope", "Runs", "Depth", "Quality" };
+        private ButtonClick m_MenuCloseClick;
+        private UITextComponent m_MenuEyebrow, m_MenuHeading, m_Section, m_SectionNote;
 
         private ButtonClick m_BuildClick, m_SlopeClick, m_RunsClick, m_NotesMoreClick;
         private ButtonClick m_DepthClick, m_QualityClick;
@@ -119,6 +128,15 @@ namespace Kestrel.UI
             m_Menu = FindEntityByName("Build Menu");
             KestrelStyle.DockSizes(this, m_MapTools, m_Menu);
             m_MenuTitle = Text("Build Menu Title");
+            m_MenuEyebrow = Text("Build Menu Eyebrow");
+            m_MenuHeading = Text("Build Menu Heading");
+            m_Section = Text("Build Section");
+            m_SectionNote = Text("Build Section Note");
+            Button("Build Menu Close", out m_MenuCloseClick);
+            SetText(m_MenuEyebrow, "CONSTRUCTION");
+            SetText(m_MenuHeading, "Build");
+            SetText(Text("Build Dock Title"), "TOOLS");
+            SetText(Text("Map Tools Title"), "OVERLAYS");
             m_MenuFooter = Text("Build Menu Footer");
             for (int i = 0; i < m_TabClicks.Length; ++i)
             {
@@ -135,6 +153,14 @@ namespace Kestrel.UI
                 m_RowDetail[i] = Text($"Build Row Detail {i}");
                 m_RowReason[i] = Text($"Build Row Reason {i}");
                 m_RowGlyph[i] = Text($"Build Row Glyph {i}");
+                m_RowTile[i] = FindEntityByName($"Build Row Tile {i}")?.GetComponent<UIPanelComponent>();
+                m_RowIcon[i] = FindEntityByName($"Build Row Icon {i}")?.GetComponent<UIImageComponent>();
+                m_RowBadge[i] = FindEntityByName($"Build Row Badge {i}");
+                m_RowBadgeLabel[i] = Text($"Build Row Badge Label {i}");
+                m_RowExtra[i] = Text($"Build Row Extra {i}");
+                // The icon tile replaces the text glyph where the scene has one.
+                if (m_RowIcon[i] != null)
+                    m_Visibility.SetShown(m_RowGlyph[i]?.Entity, false);
             }
 
             m_Legend = FindEntityByName("Overlay Legend");
@@ -176,6 +202,8 @@ namespace Kestrel.UI
             }
             if (m_BuildClick.Poll())
                 SetMenuOpen(!m_MenuOpen);
+            if (m_MenuCloseClick.Poll() && m_MenuOpen)
+                SetMenuOpen(false);
             if (m_SlopeClick.Poll())
                 m_Overlays.Toggle(MapOverlay.Slope);
             if (m_RunsClick.Poll())
@@ -249,6 +277,7 @@ namespace Kestrel.UI
         private void ConsumeClicks()
         {
             m_BuildClick?.Poll(false);
+            m_MenuCloseClick?.Poll(false);
             m_SlopeClick?.Poll(false);
             m_RunsClick?.Poll(false);
             m_DepthClick?.Poll(false);
@@ -318,18 +347,42 @@ namespace Kestrel.UI
 
         private void PresentDock()
         {
-            StyleToggle(m_BuildButton, m_BuildLabel, m_MenuOpen);
-            StyleToggle(m_SlopeButton, m_SlopeLabel, m_Overlays.Active == MapOverlay.Slope);
-            StyleToggle(m_RunsButton, m_RunsLabel, m_Overlays.Active == MapOverlay.RunDifficulty);
-            StyleToggle(m_DepthButton, m_DepthLabel, m_Overlays.Active == MapOverlay.SnowDepth);
-            StyleToggle(m_QualityButton, m_QualityLabel, m_Overlays.Active == MapOverlay.SnowQuality);
+            StyleTool("Build", m_BuildButton, m_BuildLabel, m_MenuOpen);
+            StyleTool("Slope", m_SlopeButton, m_SlopeLabel, m_Overlays.Active == MapOverlay.Slope);
+            StyleTool("Runs", m_RunsButton, m_RunsLabel, m_Overlays.Active == MapOverlay.RunDifficulty);
+            StyleTool("Depth", m_DepthButton, m_DepthLabel, m_Overlays.Active == MapOverlay.SnowDepth);
+            StyleTool("Quality", m_QualityButton, m_QualityLabel, m_Overlays.Active == MapOverlay.SnowQuality);
+        }
+
+        // A rail tool: an icon over its name; the active one is filled and outlined in the accent.
+        private void StyleTool(string key, UIButtonComponent button, UITextComponent label, bool on)
+        {
+            KestrelChrome.Quiet(button, label, on);
+            if (label != null)
+            {
+                label.FontSize = KestrelChrome.SmallType;
+                if (!on)
+                    label.Color = KestrelStyle.TextMuted;
+            }
+            string icon = key == "Build" ? "building" : key.ToLowerInvariant();
+            KestrelChrome.Icon(FindEntityByName($"Dock {key} Icon")?.GetComponent<UIImageComponent>(), icon,
+                               on ? KestrelStyle.ActiveText : KestrelStyle.TextMuted);
         }
 
         private void PresentMenu()
         {
             m_Shown = CurrentRows();
             for (int i = 0; i < m_TabButtons.Length; ++i)
-                StyleToggle(m_TabButtons[i], m_TabLabels[i], (int)m_Tab == i);
+            {
+                KestrelChrome.Quiet(m_TabButtons[i], m_TabLabels[i], (int)m_Tab == i);
+                if (m_TabLabels[i] != null)
+                {
+                    m_TabLabels[i].FontSize = KestrelChrome.SmallType + 0.5f;
+                    if ((int)m_Tab != i)
+                        m_TabLabels[i].Color = KestrelStyle.TextMuted;
+                }
+            }
+            SetText(m_Section, BuildMenuModel.TabName(m_Tab).ToUpperInvariant());
 
             string empty = m_Tab switch
             {
@@ -344,6 +397,7 @@ namespace Kestrel.UI
 
             int pages = Math.Max(1, (m_Shown.Length + MenuRows - 1) / MenuRows);
             m_Page %= pages;
+            SetText(m_SectionNote, pages > 1 ? $"page {m_Page + 1} of {pages}" : m_Shown.Length == 1 ? "1 entry" : $"{m_Shown.Length} entries");
             for (int i = 0; i < MenuRows; ++i)
             {
                 int index = m_Page * MenuRows + i;
@@ -404,9 +458,114 @@ namespace Kestrel.UI
                 if (m_RowGlyph[i] != null)
                     m_RowGlyph[i].Color = activeHighlight ? KestrelStyle.ActiveText
                         : m_Tab == BuildMenuTab.Built ? KestrelStyle.Tone(row.Tone) : KestrelStyle.TextMuted;
+                PresentRowCard(i, row, interactable, activeHighlight, disabledRow);
             }
+            FitMenuToRows(Math.Min(MenuRows, Math.Max(0, m_Shown.Length - m_Page * MenuRows)));
             string more = pages > 1 ? $"Page {m_Page + 1} of {pages}: press the tab again for more   ·   " : "";
             SetText(m_MenuFooter, more + (m_BuildMode?.LastCommandMessage ?? ""));
+        }
+
+        // The menu ends under its last row: rule, footer, then the card's bottom edge.
+        private void FitMenuToRows(int rows)
+        {
+            const float rowsTop = 98, rowPitch = 37;
+            float y = rowsTop + Math.Max(1, rows) * rowPitch + 2;
+            m_Visibility.Place(FindEntityByName("Build Menu Footer Rule"), new Vector2(0, y), new Vector2(248, 1));
+            m_Visibility.Place(m_MenuFooter?.Entity, new Vector2(10, y + 4), new Vector2(228, 18));
+            var rect = m_Menu?.GetComponent<UIRectTransformComponent>();
+            float height = y + 26;
+            if (rect != null && Math.Abs(rect.SizeDelta.Y - height) > 0.5f)
+                rect.SizeDelta = new Vector2(rect.SizeDelta.X, height);
+        }
+
+        // A row is a card: an icon tile, the name with a SELECTED pill, the price on the right with its
+        // rates under it, and the reason (what it needs) in the alert ink when it cannot be built.
+        private void PresentRowCard(int i, BuildMenuRow row, bool interactable, bool active, bool disabled)
+        {
+            UIButtonComponent button = m_RowButtons[i];
+            if (button != null)
+            {
+                KestrelChrome.Toggle(button, null, active);
+                if (!active)
+                    button.NormalColor = KestrelStyle.SurfaceInset;
+                button.DisabledColor = KestrelStyle.SurfaceInset;
+                button.DisabledDashed = disabled;
+            }
+            if (m_RowTile[i] != null)
+                KestrelChrome.Inset(m_RowTile[i], active ? KestrelStyle.Accent : KestrelStyle.SurfaceRaised, KestrelStyle.BorderSubtle);
+            KestrelChrome.Icon(m_RowIcon[i], RowIcon(row), active ? KestrelStyle.ContrastInkOn(KestrelStyle.Accent)
+                                                          : disabled ? KestrelStyle.TextDisabled : KestrelStyle.TextMuted);
+
+            string detail = row.Detail ?? "";
+            int split = detail.IndexOf(" + ", StringComparison.Ordinal);
+            string price = split > 0 ? detail.Substring(0, split) : detail;
+            string extra = split > 0 ? detail.Substring(split + 1).Replace(" + ", "  ·  +") : "";
+            SetText(m_RowDetail[i], price);
+            SetText(m_RowExtra[i], extra);
+            if (m_RowDetail[i] != null)
+            {
+                m_RowDetail[i].Alignment = 5;
+                m_RowDetail[i].FontSize = KestrelChrome.BodyType;
+            }
+            if (m_RowExtra[i] != null)
+            {
+                KestrelChrome.Small(m_RowExtra[i]);
+                m_RowExtra[i].FontSize = KestrelChrome.MicroType;
+                m_RowExtra[i].Alignment = 5;
+                if (active)
+                    m_RowExtra[i].Color = KestrelStyle.ActiveText;
+            }
+            if (m_RowName[i] != null)
+            {
+                m_RowName[i].FontSize = KestrelChrome.BodyType;
+                if (!active && !disabled)
+                    KestrelStyle.Heading(m_RowName[i], applySize: false);
+            }
+            if (m_RowReason[i] != null)
+            {
+                m_RowReason[i].FontSize = KestrelChrome.SmallType;
+                if (disabled && !string.IsNullOrEmpty(row.Reason))
+                    m_RowReason[i].Color = KestrelStyle.ToneText(BadgeTone.Alert);
+                var reasonRect = m_RowReason[i].Entity.GetComponent<UIRectTransformComponent>();
+                float reasonWidth = string.IsNullOrEmpty(extra) ? 188 : 110;
+                if (reasonRect != null && Math.Abs(reasonRect.SizeDelta.X - reasonWidth) > 0.5f)
+                    reasonRect.SizeDelta = new Vector2(reasonWidth, reasonRect.SizeDelta.Y);
+            }
+
+            bool badge = row.Selected && m_RowBadge[i] != null;
+            m_Visibility.SetShown(m_RowBadge[i], badge);
+            if (badge)
+            {
+                // The name is set in the display face (KestrelChrome.Strong).
+                float nameWidth = KestrelChrome.EstimateWidth(row.Name, KestrelChrome.BodyType) * KestrelChrome.DisplayFaceWidth;
+                m_Visibility.Place(m_RowBadge[i], new Vector2(Math.Min(35 + nameWidth + 5, 150), 5), new Vector2(38, 10));
+                KestrelChrome.Pill(m_RowBadge[i].GetComponent<UIPanelComponent>(), KestrelStyle.Accent, Vector4.Zero);
+                SetText(m_RowBadgeLabel[i], "SELECTED");
+                if (m_RowBadgeLabel[i] != null)
+                {
+                    KestrelStyle.Heading(m_RowBadgeLabel[i], applySize: false);
+                    m_RowBadgeLabel[i].FontSize = KestrelChrome.Px(9);
+                    m_RowBadgeLabel[i].Kerning = 0.05f;
+                    m_RowBadgeLabel[i].Color = KestrelStyle.ContrastInkOn(KestrelStyle.Accent);
+                }
+            }
+        }
+
+        private string RowIcon(BuildMenuRow row)
+        {
+            switch (m_Tab)
+            {
+                case BuildMenuTab.Lifts:
+                    return "lift";
+                case BuildMenuTab.Pistes:
+                    return "piste";
+                case BuildMenuTab.Buildings:
+                    return "building";
+                default:
+                    if (ulong.TryParse(row.Id, out ulong id) && m_BuildMode != null)
+                        return m_BuildMode.Construction.IsLift(id) ? "lift" : m_BuildMode.Construction.IsRouteAsset(id) ? "piste" : "building";
+                    return "building";
+            }
         }
 
         // The legend shows the active overlay, or why the one asked for cannot show.
@@ -432,7 +591,7 @@ namespace Kestrel.UI
                 if (!row)
                     continue;
                 OverlayLegendEntry entry = description.Legend[i];
-                KestrelStyle.Panel(m_LegendSwatch[i], entry.Color);
+                KestrelChrome.Inset(m_LegendSwatch[i], entry.Color, KestrelStyle.BorderSubtle);
                 KestrelStyle.BadgeGlyphColor(m_LegendGlyph[i], entry.Color);
                 SetText(m_LegendGlyph[i], entry.Glyph);
                 SetText(m_LegendLabel[i], $"{entry.Label}   ({entry.Pattern})");
@@ -450,6 +609,22 @@ namespace Kestrel.UI
             m_NoteLines = lines;
             m_NotePage = 0;
             PresentNotes();
+            FitLegend(Math.Min(LegendRows, description.Legend.Length), Math.Min(NoteLines, lines.Count));
+        }
+
+        // The legend card ends under its notes, so a short legend is a short card.
+        private void FitLegend(int rows, int noteLines)
+        {
+            float notesTop = 30 + rows * 18 + 6;
+            float notesHeight = Math.Max(1, noteLines) * KestrelChrome.SmallType * 1.25f;
+            m_Visibility.Place(m_LegendNotes?.Entity, new Vector2(10, notesTop), new Vector2(280, notesHeight));
+            var rect = m_Legend?.GetComponent<UIRectTransformComponent>();
+            if (rect == null)
+                return;
+            float height = notesTop + notesHeight + 10;
+            if (Math.Abs(rect.SizeDelta.Y - height) > 0.5f)
+                rect.SizeDelta = new Vector2(rect.SizeDelta.X, height);
+            LegendInset = new Vector2(rect.SizeDelta.X - rect.AnchoredPosition.X, rect.SizeDelta.Y - rect.AnchoredPosition.Y);
         }
 
         /// <summary>Pages of NoteLines lines; at least one.</summary>
@@ -473,40 +648,53 @@ namespace Kestrel.UI
         private void ApplyStyle()
         {
             m_StyledVersion = KestrelStyle.Version;
-            KestrelStyle.Panel(GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.Panel(m_MapTools?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.Panel(m_Menu?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.Panel(m_Legend?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
-            KestrelStyle.ActionLabel(Text("Map Tools Title"));
-            foreach (UIButtonComponent button in new[] { m_BuildButton, m_SlopeButton, m_RunsButton,
-                                                         m_DepthButton, m_QualityButton,
-                                                         m_NotesMore?.GetComponent<UIButtonComponent>() })
-                KestrelStyle.Button(button);
-            foreach (UITextComponent label in new[] { m_BuildLabel, m_SlopeLabel, m_RunsLabel,
-                                                      m_DepthLabel, m_QualityLabel })
+            KestrelChrome.Card(GetComponent<UIPanelComponent>());
+            KestrelChrome.Card(m_MapTools?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Card(m_Menu?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Card(m_Legend?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Caps(Text("Map Tools Title"), accent: true);
+            KestrelChrome.Caps(Text("Build Dock Title"), accent: true);
+            foreach (string key in s_ToolKeys)
+            {
+                var label = Text($"Dock {key} Label");
                 KestrelStyle.ActionLabel(label);
-            KestrelStyle.Label(m_NotesMoreLabel);
+                if (label != null)
+                    label.FontSize = KestrelChrome.SmallType;
+            }
+            KestrelChrome.Control(m_NotesMore?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Small(m_NotesMoreLabel, muted: false);
             for (int i = 0; i < m_TabButtons.Length; ++i)
             {
-                KestrelStyle.Button(m_TabButtons[i]);
+                KestrelChrome.Control(m_TabButtons[i]);
                 KestrelStyle.ActionLabel(m_TabLabels[i]);
             }
+            KestrelChrome.Inset(FindEntityByName("Build Tab Strip")?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Rule(FindEntityByName("Build Menu Rule")?.GetComponent<UIPanelComponent>());
+            KestrelChrome.Rule(FindEntityByName("Build Menu Footer Rule")?.GetComponent<UIPanelComponent>());
+            KestrelChrome.IconButton(FindEntityByName("Build Menu Close")?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Icon(FindEntityByName("Build Menu Close Icon")?.GetComponent<UIImageComponent>(), "close", KestrelStyle.TextMuted);
             foreach (UIButtonComponent button in m_RowButtons)
-                KestrelStyle.Button(button);
-            KestrelStyle.Label(m_MenuTitle, muted: true);
-            KestrelStyle.Label(m_MenuFooter, muted: true);
-            KestrelStyle.Heading(m_LegendTitle);
-            KestrelStyle.Label(m_LegendNotes, muted: true);
+                KestrelChrome.Control(button);
+            KestrelChrome.Caps(m_MenuEyebrow, accent: true);
+            KestrelChrome.Title(m_MenuHeading);
+            KestrelChrome.Small(m_MenuTitle);
+            KestrelChrome.Caps(m_Section);
+            KestrelChrome.Caps(m_SectionNote);
+            KestrelChrome.Small(m_MenuFooter);
+            KestrelChrome.Title(m_LegendTitle);
+            KestrelChrome.Small(m_LegendNotes);
             for (int i = 0; i < MenuRows; ++i)
             {
-                KestrelStyle.Label(m_RowName[i]);
-                KestrelStyle.NumericLabel(m_RowDetail[i]);
-                KestrelStyle.Label(m_RowReason[i], muted: true);
+                KestrelChrome.Strong(m_RowName[i]);
+                KestrelChrome.Value(m_RowDetail[i]);
+                KestrelChrome.Small(m_RowReason[i]);
             }
             for (int i = 0; i < LegendRows; ++i)
             {
                 KestrelStyle.BadgeGlyph(m_LegendGlyph[i]);
-                KestrelStyle.Label(m_LegendLabel[i]);
+                if (m_LegendGlyph[i] != null)
+                    m_LegendGlyph[i].FontSize = KestrelChrome.MicroType;
+                KestrelChrome.Small(m_LegendLabel[i], muted: false);
             }
         }
 

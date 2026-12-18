@@ -26,14 +26,15 @@ namespace Kestrel.UI
         public static int Version => s_Version;
 
         public static readonly Vector2 CanvasSize = new Vector2(1280, 720);
-        public const float LiftPanelTop = 46;
-        public const float LiftPanelCollapsedHeight = 160;
-        public const float DetailTop = 226;
-        public const float DetailLineHeight = 12.4f;
-        public const float FeedRowHeight = 34;
+        // The 2026-12 mockup grid (#2071), in canvas units (mockup pixels / 1.5).
+        public const float LiftPanelTop = 52;
+        public const float LiftPanelWidth = 255;
+        public const float LiftStateTop = 59;
+        public const float TileGap = 6;
+        public const float TileHeight = 50;
+        public const float DetailLineHeight = 10;
+        public const float FeedRowHeight = 28;
         public const float PanelInset = 12;
-        public const float DetailsY = 124;
-        public const float RouteDetailsY = 190;
         public const float DisabledIntensity = 0.65f;
         public const float PanelGap = 8;
         public const float ActionHeight = 26;
@@ -42,7 +43,8 @@ namespace Kestrel.UI
         public static readonly Vector4 Invalid = new Vector4(0.96f, 0.15f, 0.04f, 1);
         public static readonly Vector4 Selected = new Vector4(1, 0.76f, 0.06f, 1);
 
-        public static float SpeedMarkerX(SimSpeed speed) => 10 + (int)speed * 38;
+        // Under the centre of the running speed's 20-unit segment (segments start at 69, 21 apart).
+        public static float SpeedMarkerX(SimSpeed speed) => 76 + (int)speed * 21;
 
         private const float HoverWidth = 250;
         private const float HoverHeight = 30;
@@ -100,9 +102,9 @@ namespace Kestrel.UI
 
         public static void DockSizes(Entity dock, Entity maps, Entity menu)
         {
-            Size(dock, 76, 38);
-            Size(maps, 76, 166);
-            Size(menu, 392, 270);
+            Size(dock, 56, 64);
+            Size(maps, 56, 186);
+            Size(menu, 248, 354);
         }
 
         // Surface tokens
@@ -160,8 +162,7 @@ namespace Kestrel.UI
         public static float MicroLabelTracking => s_Active.MicroLabelTracking;
 
         // Metrics tokens (PanelPadding, SectionGap, RowGap drive live layout in ThemePanel;
-        // PanelRadius, ControlRadius, PillRadius, BorderWidth, EdgeMargin are defined ready
-        // for #2078 once UIPanelComponent/UIButtonComponent render rounded corners and borders).
+        // PanelRadius, ControlRadius, BorderWidth shape every panel through KestrelChrome).
         public static float PanelRadius => s_Active.PanelRadius;
         public static float ControlRadius => s_Active.ControlRadius;
         public static float PillRadius => s_Active.PillRadius;
