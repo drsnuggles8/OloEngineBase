@@ -89,6 +89,9 @@ namespace Kestrel
         std::vector<std::string> m_StartDigests;
         std::vector<u64> m_StartEntities;
         std::vector<u64> m_ShellEntities;
+        std::string m_RunningDigest;
+        std::string m_PausedDigest;
+        bool m_StateMoved = false;
 
         // --playtest-page=pause: New sandbox, then Esc, and the pause menu stays open (captures).
         bool m_HoldPause = false;

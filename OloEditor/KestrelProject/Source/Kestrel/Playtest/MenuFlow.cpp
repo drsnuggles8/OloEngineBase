@@ -31,8 +31,12 @@ namespace Kestrel
     {
         // Frames the scripted checks let a scene run before acting, so its scripts have ticked.
         constexpr u32 kSettleFrames = 30;
-        // Frames the round trip keeps the pause menu open while checking that the clock holds.
-        constexpr u32 kPausedFrames = 30;
+        // Frames the round trip keeps the pause menu open while checking that the state holds:
+        // about two seconds, many simulation steps if the scene were still running.
+        constexpr u32 kPausedFrames = 120;
+        // Frames between the two running-state samples that prove the state digest moves while
+        // the game runs, so an unchanged digest while paused means something.
+        constexpr u32 kRunningSpan = 20;
         constexpr u32 kRoundTripEntries = 4;
         // What --playtest-settings chooses and --playtest-settings-check expects.
         constexpr u32 kCheckWidth = 1600;
@@ -270,7 +274,7 @@ namespace Kestrel
                 return step;
             }
             OLO_CORE_INFO("[Menu] Round trip passed: {} entries (New sandbox, First Descent lab, twice), each started at {} with {} entities; "
-                          "the main menu had {} entities each time; the clock held while paused",
+                          "the main menu had {} entities each time; the state held while paused, and the sandbox's changed while running",
                           kRoundTripEntries, m_StartDigests.front(), m_StartEntities.front(), m_ShellEntities.front());
             step.Request = GameAppShellRequest::Quit();
             return step;
@@ -282,25 +286,43 @@ namespace Kestrel
         {
             // A player's Esc, through the window's key callback: the HUD sees it in its tick,
             // no panel is open, so nobody consumes it and the pause menu opens.
-            if (m_Frames == kSettleFrames)
+            // The control: a running sandbox's state must change, or a held state while paused
+            // would prove nothing. The lab's clock waits at its morning (its advance stops
+            // there), so its state may hold while running; that is reported, not failed.
+            if (m_Frames == kSettleFrames - kRunningSpan)
+                m_RunningDigest = StateDigest::Compute(running).ToString();
+            else if (m_Frames == kSettleFrames)
+            {
+                m_StateMoved = StateDigest::Compute(running).ToString() != m_RunningDigest;
+                if (!m_StateMoved && m_Entry % 2 == 0)
+                {
+                    step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
+                        "[Menu] The running game's state did not change over {} frames, so a paused state proves nothing", kRunningSpan))));
+                    return step;
+                }
                 Input::OnKeyAction(Key::Escape, true);
+            }
             else if (m_Frames == kSettleFrames + 1)
                 Input::OnKeyAction(Key::Escape, false);
             else if (m_Frames > kSettleFrames + 240)
                 step.Request = GameAppShellRequest::Fail("[Menu] Esc did not open the pause menu");
             return step;
         }
-        if (m_PausedFrames == kPausedFrames)
+        if (m_PausedFrames == 1)
+            m_PausedDigest = StateDigest::Compute(running).ToString();
+        else if (m_PausedFrames == kPausedFrames)
         {
             const auto now = SimulatedSecond(running).value_or(0);
-            if (now != m_PausedAt)
+            const auto digest = StateDigest::Compute(running).ToString();
+            if (now != m_PausedAt || digest != m_PausedDigest)
             {
-                step.Request = GameAppShellRequest::Fail(FString(std::string_view(
-                    std::format("[Menu] The clock moved while paused: second {} became {}", m_PausedAt, now))));
+                step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
+                    "[Menu] The game ran while paused: second {} became {}, state {} became {}", m_PausedAt, now, m_PausedDigest, digest))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip {}: {} held second {} for {} paused frames; returning to the main menu", m_Entry + 1,
-                          EntryName(m_Entry), now, kPausedFrames);
+            OLO_CORE_INFO("[Menu] Round trip {}: {} kept second {} and state {} for {} paused frames ({}); returning to the main menu",
+                          m_Entry + 1, EntryName(m_Entry), now, digest, kPausedFrames,
+                          m_StateMoved ? "it changed while running" : "it was already still while running: the clock waits");
             ++m_Entry;
             m_Requested = PauseAction::MainMenu;
         }
