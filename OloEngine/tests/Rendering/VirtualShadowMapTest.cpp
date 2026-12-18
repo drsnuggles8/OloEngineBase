@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <regex>
+#include <span>
 #include <sstream>
 #include <string>
 
@@ -811,6 +812,76 @@ TEST(VirtualShadowMap, SaturatedInvalidationsStillCoverEveryChangedFootprint)
     EXPECT_FLOAT_EQ(pending[2].y, -2.0f);
     EXPECT_FLOAT_EQ(pending[3].x, 11.0f);
     EXPECT_FLOAT_EQ(pending[3].z, 3.0f);
+}
+
+// A skinned caster that stops casting (a crowd's ShadowCascadeMask set to 0,
+// CastShadows off, deleted) leaves this frame's list; the pages holding its
+// last silhouette must still be invalidated, or a clean page keeps its shadow.
+TEST(VirtualShadowMap, SkinnedCasterInvalidationsCoverEveryLastFrameFootprint)
+{
+    const auto box = [](f32 x)
+    { return SkinnedShadowFootprint{ { x, 0, 0 }, { x + 1, 1, 1 }, true }; };
+    // The footprint struct itself, not std::pair: TArray requires a trivially
+    // relocatable element, and libstdc++'s pair is not trivially copyable.
+    TArray64<SkinnedShadowFootprint> boxes;
+    TArray64<SkinnedShadowFootprint> scratch;
+    const auto collect = [&](std::span<const SkinnedShadowFootprint> previous, std::span<const SkinnedShadowFootprint> current)
+    {
+        boxes.Reset();
+        ForEachSkinnedCasterInvalidation(previous, current, scratch, [&](const glm::vec3& min, const glm::vec3& max)
+                                         { boxes.Add(SkinnedShadowFootprint{ min, max, true }); });
+    };
+    const auto covers = [&](const SkinnedShadowFootprint& footprint)
+    {
+        for (const SkinnedShadowFootprint& emitted : boxes)
+        {
+            if (glm::all(glm::lessThanEqual(emitted.Min, footprint.Min)) && glm::all(glm::greaterThanEqual(emitted.Max, footprint.Max)))
+                return true;
+        }
+        return false;
+    };
+
+    // Departure: both of last frame's casters are gone.
+    const std::array<SkinnedShadowFootprint, 2> previous{ box(0.0f), box(10.0f) };
+    collect(previous, {});
+    ASSERT_EQ(boxes.Num(), 2);
+    EXPECT_TRUE(covers(previous[0]));
+    EXPECT_TRUE(covers(previous[1]));
+
+    // A small move: one union box over the overlapping old and new footprints.
+    const std::array<SkinnedShadowFootprint, 1> moved{ box(0.5f) };
+    collect(std::span(previous).first(1), moved);
+    ASSERT_EQ(boxes.Num(), 1);
+    EXPECT_TRUE(covers(previous[0]));
+    EXPECT_TRUE(covers(moved[0]));
+
+    // The first caster left: index pairing matches the survivor with the
+    // departed one's old box. The disjoint pair stays two boxes, and the
+    // survivor's unchanged old box is not emitted a second time.
+    const std::array<SkinnedShadowFootprint, 1> survivor{ box(10.0f) };
+    collect(previous, survivor);
+    ASSERT_EQ(boxes.Num(), 2);
+    EXPECT_TRUE(covers(previous[0]));
+    EXPECT_TRUE(covers(previous[1]));
+    EXPECT_TRUE(covers(survivor[0]));
+    for (const SkinnedShadowFootprint& emitted : boxes)
+        EXPECT_LE(emitted.Max.x - emitted.Min.x, 1.0f) << "a disjoint pair was merged into one box spanning the gap";
+
+    // A still crowd that lost its first member: every survivor shifts one
+    // index, and the count stays at one box per distinct footprint.
+    TArray64<SkinnedShadowFootprint> before;
+    for (u32 i = 0; i < 600; ++i)
+        before.Add(box(static_cast<f32>(i) * 10.0f));
+    const std::span<const SkinnedShadowFootprint> beforeSpan(before.GetData(), static_cast<sizet>(before.Num()));
+    collect(beforeSpan, beforeSpan.subspan(1));
+    EXPECT_EQ(boxes.Num(), 600);
+    for (const SkinnedShadowFootprint& footprint : before)
+        EXPECT_TRUE(covers(footprint));
+
+    // A caster without bounds invalidates nothing, before or after.
+    const std::array<SkinnedShadowFootprint, 1> unbounded{ SkinnedShadowFootprint{} };
+    collect(unbounded, unbounded);
+    EXPECT_TRUE(boxes.IsEmpty());
 }
 
 TEST(ShadowFamilyCache, UnknownEditedCoverageDoesNotCollapseToTheOldBoundedFootprint)
