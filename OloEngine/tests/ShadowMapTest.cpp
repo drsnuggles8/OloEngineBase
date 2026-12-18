@@ -629,26 +629,39 @@ TEST_F(ShadowMapMatrixTest, CSMDepthBiasIsExactlyTheAuthoredNumberOfTexels)
     const glm::vec3 lightDir = glm::normalize(glm::vec3(0.55f, -0.62f, 0.56f));
     const glm::mat4 view = glm::lookAt(glm::vec3(-16, 11, 16), glm::vec3(2, 1, 1), glm::vec3(0, 1, 0));
     const glm::mat4 proj = glm::perspective(glm::radians(45.0f), 16.0f / 9.0f, 0.1f, 1000.0f);
-    shadowMap.ComputeCSMCascades(lightDir, view, proj, 0.1f, 1000.0f);
 
-    for (u32 i = 0; i < ShadowMap::MAX_CSM_CASCADES; ++i)
+    // With the static cache (#2091) off the cascades are the ones the
+    // replication below builds; with it on, the cached cascades carry the
+    // padded radius CascadeShadowCache::BuildStableCascade gives them, and the
+    // reference is the texel ShadowMap reports for each cascade it built.
+    for (const bool cached : { false, true })
     {
-        const glm::mat4& m = shadowMap.GetCSMMatrix(i);
+        ShadowSettings settings = shadowMap.GetSettings();
+        settings.CascadeCache.Enabled = cached;
+        shadowMap.SetSettings(settings);
+        shadowMap.ComputeCSMCascades(lightDir, view, proj, 0.1f, 1000.0f);
 
-        // The texel size the shader will derive must be the cascade the CPU
-        // actually built — checked against a replication of ComputeCSMCascades
-        // that never looks at the matrix.
-        const f32 expectedTexel =
-            2.0f * ExpectedCascadeRadius(i, view, proj, 0.1f, 1000.0f, 200.0f, 0.5f, kResolution) /
-            static_cast<f32>(kResolution);
-        const f32 texel = TexelWorldSize(m, kResolution);
-        EXPECT_NEAR(texel, expectedTexel, expectedTexel * 1.0e-3f)
-            << "cascade " << i << ": the matrix's texel size does not match the cascade the splits describe";
+        for (u32 i = 0; i < ShadowMap::MAX_CSM_CASCADES; ++i)
+        {
+            SCOPED_TRACE(cached ? "cache on" : "cache off");
+            const glm::mat4& m = shadowMap.GetCSMMatrix(i);
 
-        const f32 biasNDC = CascadeBiasNDC(m, kResolution, kBiasTexels);
-        const f32 biasWorld = biasNDC * CascadeDepthRange(m);
-        EXPECT_NEAR(biasWorld, kBiasTexels * expectedTexel, kBiasTexels * expectedTexel * 1.0e-3f)
-            << "cascade " << i << ": the bias is not " << kBiasTexels << " texels of world depth";
+            // The texel size the shader will derive must be the cascade the CPU
+            // actually built — checked against a replication of ComputeCSMCascades
+            // that never looks at the matrix.
+            const f32 expectedTexel =
+                cached ? shadowMap.GetCascadeTexelWorldSize(i)
+                       : 2.0f * ExpectedCascadeRadius(i, view, proj, 0.1f, 1000.0f, 200.0f, 0.5f, kResolution) /
+                             static_cast<f32>(kResolution);
+            const f32 texel = TexelWorldSize(m, kResolution);
+            EXPECT_NEAR(texel, expectedTexel, expectedTexel * 1.0e-3f)
+                << "cascade " << i << ": the matrix's texel size does not match the cascade the splits describe";
+
+            const f32 biasNDC = CascadeBiasNDC(m, kResolution, kBiasTexels);
+            const f32 biasWorld = biasNDC * CascadeDepthRange(m);
+            EXPECT_NEAR(biasWorld, kBiasTexels * expectedTexel, kBiasTexels * expectedTexel * 1.0e-3f)
+                << "cascade " << i << ": the bias is not " << kBiasTexels << " texels of world depth";
+        }
     }
 }
 
