@@ -13,6 +13,8 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
+#include "OloEngine/Scene/SceneSerializer.h"
 
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
@@ -23,10 +25,13 @@
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/GBuffer.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Passes/SceneRenderPass.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -351,7 +356,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, 680));
             EXPECT_EQ(counts["Lift tower"], std::make_pair(3, 30));
             EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
-            EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 860));
+            EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 880));
             const auto owners = world.SharedOwners;
             ASSERT_FALSE(owners.IsEmpty());
             const auto carrier = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.begin()->second.Moving));
@@ -401,12 +406,19 @@ namespace Kestrel::Tests
             ASSERT_NE(stbi_write_png(file.string().c_str(), kWidth, kHeight, 4, pixels.data(), row), 0);
         }
 
-        // Hide every renderable on the runtime owners, including the text.
+        // Hide every renderable on the runtime owners, including the screen-space labels.
         // On both arms the same scene has the same simulation and camera.
         struct DrawToggle
         {
+            struct LabelToggle
+            {
+                UITextComponent* Text = nullptr;
+                UIPanelComponent* Panel = nullptr;
+                std::string SavedText;
+                f32 SavedAlpha = 0.0f;
+            };
             std::vector<std::pair<InstancedMeshComponent*, TArray<InstanceData>>> Batches;
-            std::vector<std::pair<TextComponent*, std::string>> Labels;
+            std::vector<LabelToggle> Labels;
             void Bind(Scene& scene, const LiftVisuals::World& world, std::string_view part = "all")
             {
                 u64 triangles = 0;
@@ -429,15 +441,17 @@ namespace Kestrel::Tests
                     }
                     else
                     {
-                        ASSERT_TRUE(entity->HasComponent<TextComponent>());
-                        Labels.emplace_back(&entity->GetComponent<TextComponent>(), std::string{});
+                        ASSERT_TRUE(entity->HasComponent<UITextComponent>());
+                        ASSERT_TRUE(entity->HasComponent<UIPanelComponent>());
+                        Labels.push_back(LabelToggle{ &entity->GetComponent<UITextComponent>(),
+                                                      &entity->GetComponent<UIPanelComponent>(), std::string{}, 0.0f });
                     }
                 }
                 ASSERT_FALSE(Batches.empty() && Labels.empty());
                 if (part == "all")
                 {
-                    // Same 680 chairs, 30 towers and 4,360 boxes as before batching.
-                    ASSERT_EQ(triangles, 680u * 808 + 30u * 8044 + 4360u * 12);
+                    // Same 680 chairs, 30 towers and 4,380 boxes (+20 signal masts).
+                    ASSERT_EQ(triangles, 680u * 808 + 30u * 8044 + 4380u * 12);
                     ASSERT_EQ(Labels.size(), 2 * kLines);
                     ASSERT_EQ(Batches.size(), 15u);
                 }
@@ -449,8 +463,11 @@ namespace Kestrel::Tests
                     std::swap(batch->Instances, other);
                     batch->InvalidateMergedCache();
                 }
-                for (auto& [label, other] : Labels)
-                    label->TextString.swap(other);
+                for (auto& label : Labels)
+                {
+                    label.Text->m_Text.swap(label.SavedText);
+                    std::swap(label.Panel->m_BackgroundColor.a, label.SavedAlpha);
+                }
             }
         };
 
@@ -831,6 +848,66 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(shot("Overview"));
                     Camera.Focus({ kLeft + 3, 3.5f, kFront }, 17.0f, 0.5f, 0.31f);
                     ASSERT_NO_FATAL_FAILURE(shot("Station"));
+                    // Verify screen-space station labels stay resolved inside the viewport
+                    // even after Closure() ran OnUpdateRuntime between editor frames,
+                    // and that overlapping distant labels are culled cleanly with zero overlap.
+                    {
+                        const u64 frontRecord = C::Find(View)->Records.Last().Id;
+                        const auto frontLabel = View.TryGetEntityWithUUID(OloEngine::UUID(Sample->Lines.at(frontRecord).Labels[0]));
+                        ASSERT_TRUE(frontLabel);
+                        ASSERT_TRUE(frontLabel->HasComponent<UIResolvedRectComponent>());
+                        EXPECT_FALSE(frontLabel->GetComponent<UITextComponent>().m_Text.empty()) << Name << " " << names[step];
+                        EXPECT_GT(frontLabel->GetComponent<UIPanelComponent>().m_BackgroundColor.a, 0.5f) << Name << " " << names[step];
+                        const auto& resolved = frontLabel->GetComponent<UIResolvedRectComponent>();
+                        EXPECT_GE(resolved.m_Position.x, 0.0f) << Name << " " << names[step];
+                        EXPECT_GE(resolved.m_Position.y, 0.0f) << Name << " " << names[step];
+                        EXPECT_LE(resolved.m_Position.x + resolved.m_Size.x, static_cast<f32>(kWidth)) << Name << " " << names[step];
+                        EXPECT_LE(resolved.m_Position.y + resolved.m_Size.y, static_cast<f32>(kHeight)) << Name << " " << names[step];
+
+                        std::vector<glm::vec4> visibleRects;
+                        u32 inViewportCulled = 0;
+                        const glm::mat4 vp = Camera.GetViewProjection();
+                        for (const auto& [recId, lineRef] : Sample->Lines)
+                        {
+                            for (i32 end = 0; end < 2; ++end)
+                            {
+                                const auto lbl = View.TryGetEntityWithUUID(OloEngine::UUID(lineRef.Labels[end]));
+                                ASSERT_TRUE(lbl);
+                                const auto& txt = lbl->GetComponent<UITextComponent>();
+                                const auto& pnl = lbl->GetComponent<UIPanelComponent>();
+                                if (txt.m_Text.empty() || pnl.m_BackgroundColor.a <= 0.0f)
+                                {
+                                    const auto& anch = lbl->GetComponent<UIWorldAnchorComponent>();
+                                    const glm::vec3 wp = View.ComputeWorldPosition(*lbl) + anch.m_WorldOffset;
+                                    const glm::vec4 clip = vp * glm::vec4(wp, 1.0f);
+                                    if (clip.w > 0.0f)
+                                    {
+                                        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+                                        if (ndc.x >= -1.0f && ndc.x <= 1.0f && ndc.y >= -1.0f && ndc.y <= 1.0f &&
+                                            ndc.z >= -1.0f && ndc.z <= 1.0f)
+                                            ++inViewportCulled;
+                                    }
+                                    continue;
+                                }
+                                ASSERT_TRUE(lbl->HasComponent<UIResolvedRectComponent>());
+                                const auto& r = lbl->GetComponent<UIResolvedRectComponent>();
+                                visibleRects.emplace_back(r.m_Position.x, r.m_Position.y,
+                                                          r.m_Position.x + r.m_Size.x, r.m_Position.y + r.m_Size.y);
+                            }
+                        }
+                        EXPECT_GT(inViewportCulled, 0u) << Name << " " << names[step];
+                        for (sizet a = 0; a < visibleRects.size(); ++a)
+                        {
+                            for (sizet b = a + 1; b < visibleRects.size(); ++b)
+                            {
+                                const bool overlaps = visibleRects[a].x < visibleRects[b].z &&
+                                                      visibleRects[a].z > visibleRects[b].x &&
+                                                      visibleRects[a].y < visibleRects[b].w &&
+                                                      visibleRects[a].w > visibleRects[b].y;
+                                EXPECT_FALSE(overlaps) << Name << " " << names[step] << " label " << a << " vs " << b;
+                            }
+                        }
+                    }
                     Camera.Focus({ kLeft + 65, 6, kFront }, 45.0f, 0.0f, 0.12f);
                     ASSERT_NO_FATAL_FAILURE(shot("Side"));
                     if (step == 0 || step == 3)
@@ -1193,22 +1270,45 @@ namespace Kestrel::Tests
                 {
                     // The Play inspector can remove only the text, leaving
                     // the station entity alive. Repair it at the same instant.
-                    const auto record = run.Sample->Lines.begin()->first;
+                    const u64 record = C::Find(*scene)->Records.Last().Id;
                     const auto& line = run.Sample->Lines.at(record);
                     auto label = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Labels[0]));
                     ASSERT_TRUE(label);
-                    ASSERT_TRUE(label->HasComponent<TextComponent>());
-                    label->RemoveComponent<TextComponent>();
+                    ASSERT_TRUE(label->HasComponent<UITextComponent>());
+                    label->RemoveComponent<UITextComponent>();
                     const auto travel = line.Travel;
                     ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
                     const auto& repaired = run.Sample->Lines.at(record);
                     const auto replacement = scene->TryGetEntityWithUUID(OloEngine::UUID(repaired.Labels[0]));
                     ASSERT_TRUE(replacement);
-                    ASSERT_TRUE(replacement->HasComponent<TextComponent>());
-                    EXPECT_FALSE(replacement->GetComponent<TextComponent>().TextString.empty());
+                    ASSERT_TRUE(replacement->HasComponent<UITextComponent>());
+                    EXPECT_FALSE(replacement->GetComponent<UITextComponent>().m_Text.empty());
                     EXPECT_NEAR(repaired.Travel, travel, 1e-6);
                     ASSERT_NO_FATAL_FAILURE(run.CheckViews());
                     ASSERT_NO_FATAL_FAILURE(run.Sequence());
+                    if (path == RenderingPath::Deferred)
+                    {
+                        // Verify chairlift bullwheel/rim/deck geometry and labels under 4x Deferred MSAA.
+                        auto& settings = Renderer3D::GetRendererSettings();
+                        const u32 settingLimit = Renderer3D::GetMaxMSAASamples();
+                        const u32 framebufferLimit = std::max(1u, RenderCommand::GetMaxFramebufferSamples());
+                        const u32 limit = settingLimit ? std::min(settingLimit, framebufferLimit) : framebufferLimit;
+                        ASSERT_GE(limit, 4u) << "Deferred 4x MSAA required for chairlift station verification";
+                        settings.Deferred.MSAASampleCount = 4u;
+                        Renderer3D::ApplyRendererSettings();
+                        run.Camera.Focus({ kLeft + 3, 3.5f, kFront }, 17.0f, 0.5f, 0.31f);
+                        ASSERT_NO_FATAL_FAILURE(run.Show(4.0));
+                        ASSERT_NO_FATAL_FAILURE(run.Show(4.0));
+                        const auto& res = Renderer3D::GetUpscaleResolution();
+                        ASSERT_TRUE(res.Latched);
+                        ASSERT_EQ(res.SceneSampleCount, 4u);
+                        const auto* geomPass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+                        ASSERT_TRUE(geomPass && geomPass->GetGBuffer());
+                        ASSERT_EQ(geomPass->GetGBuffer()->GetSampleCount(), 4u);
+                        ASSERT_NO_FATAL_FAILURE(Capture(directory / ("Lift_" + run.Name + "_MSAA4x_Station.png")));
+                        settings.Deferred.MSAASampleCount = 1u;
+                        Renderer3D::ApplyRendererSettings();
+                    }
                 }
                 else
                 {
@@ -1216,6 +1316,355 @@ namespace Kestrel::Tests
                     if (Env::IsTruthy("OLO_LIFT_PROFILE"))
                         ASSERT_NO_FATAL_FAILURE(run.Profile());
                 }
+            }
+        }
+
+        TEST(LiftVisualBenchmark, RopeTowTestRunAndStations)
+        {
+            const auto backend = Env::Get("OLO_LIFT_BENCH");
+            if (!backend)
+                GTEST_SKIP() << "Opt in on a reserved GPU with OLO_LIFT_BENCH=gl or vulkan";
+            ASSERT_TRUE(*backend == "gl" || *backend == "vulkan");
+            const auto directory = EvidenceDirectory(Env::Get("OLO_LIFT_OUTPUT"), false);
+            std::filesystem::create_directories(directory);
+
+            Device gpu;
+            ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            // Remove authored C#-driven HUD canvases (C# scripts do not run in this C++ test)
+            // so the scene and runtime-owned station labels (SortOrder < 0) render unobstructed.
+            {
+                TArray<Entity> hudRoots;
+                auto canvases = scene->GetAllEntitiesWith<UICanvasComponent>();
+                for (const auto e : canvases)
+                    hudRoots.Add(Entity{ e, scene.Raw() });
+                for (Entity e : hudRoots)
+                {
+                    if (scene->TryGetEntityWithUUID(e.GetUUID()))
+                        scene->DestroyEntity(e);
+                }
+            }
+            scene->PinGameContent();
+            scene->PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(*scene);
+            clock.Pacing.Speed = 0;
+            clock.DriveTimeOfDay = false;
+            clock.StepBudgetMicroseconds = 0;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
+
+            const auto towCmd = FirstDescent::Tow(*scene);
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, towCmd));
+            const u64 recordId = C::Find(*scene)->Records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ recordId }));
+
+            scene->SetGridVisible(false);
+            scene->SetWorldAxisHelperVisible(false);
+            scene->SetLightGizmosVisible(false);
+            scene->SetIs3DModeEnabled(true);
+            scene->OnViewportResize(kWidth, kHeight);
+            Renderer3D::OnWindowResize(kWidth, kHeight);
+            scene->SetRenderingEnabled(true);
+
+            // Always return top-down RGBA8 pixels matching screen coordinates (y=0 at top)
+            // on both OpenGL and Vulkan so ROI and exclusion rectangles work identically.
+            auto readPixels = [&]() -> std::vector<u8>
+            {
+                const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
+                EXPECT_TRUE(target);
+                constexpr u32 row = kWidth * 4;
+                std::vector<u8> pixels(row * kHeight);
+                if (!target)
+                    return pixels;
+                EXPECT_TRUE(RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data()));
+                if (RHI::RenderTargetRowsAreBottomUp())
+                {
+                    for (u32 y = 0; y < kHeight / 2; ++y)
+                        std::swap_ranges(pixels.data() + row * y, pixels.data() + row * (y + 1), pixels.data() + row * (kHeight - 1 - y));
+                }
+                return pixels;
+            };
+            auto savePixels = [](const std::filesystem::path& file, const std::vector<u8>& pixels)
+            {
+                constexpr u32 row = kWidth * 4;
+                ASSERT_EQ(pixels.size(), static_cast<sizet>(row) * kHeight);
+                ASSERT_NE(stbi_write_png(file.string().c_str(), kWidth, kHeight, 4, pixels.data(), row), 0);
+            };
+            auto projectScreen = [](const EditorCamera& cam, const glm::vec3& pos, glm::vec2& outScreen) -> bool
+            {
+                const glm::vec4 clip = cam.GetViewProjection() * glm::vec4(pos, 1.0f);
+                if (clip.w <= 0.0f)
+                    return false;
+                const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+                if (ndc.z < -1.0f || ndc.z > 1.0f)
+                    return false;
+                outScreen = { (ndc.x * 0.5f + 0.5f) * static_cast<f32>(kWidth),
+                              (1.0f - (ndc.y * 0.5f + 0.5f)) * static_cast<f32>(kHeight) };
+                return true;
+            };
+            auto pixelChanged = [](const std::vector<u8>& a, const std::vector<u8>& b, u32 x, u32 y) -> bool
+            {
+                const sizet i = (static_cast<sizet>(y) * kWidth + x) * 4u;
+                return std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])) > 20 ||
+                       std::abs(static_cast<int>(a[i + 1]) - static_cast<int>(b[i + 1])) > 20 ||
+                       std::abs(static_cast<int>(a[i + 2]) - static_cast<int>(b[i + 2])) > 20;
+            };
+            auto diffOutsideRect = [&](const std::vector<u8>& a, const std::vector<u8>& b, glm::ivec2 exclMin, glm::ivec2 exclMax) -> u32
+            {
+                u32 count = 0;
+                for (u32 y = 0; y < kHeight; ++y)
+                {
+                    const bool inY = static_cast<i32>(y) >= exclMin.y && static_cast<i32>(y) <= exclMax.y;
+                    for (u32 x = 0; x < kWidth; ++x)
+                    {
+                        if (inY && static_cast<i32>(x) >= exclMin.x && static_cast<i32>(x) <= exclMax.x)
+                            continue;
+                        if (pixelChanged(a, b, x, y))
+                            ++count;
+                    }
+                }
+                return count;
+            };
+            auto diffPatch = [&](const std::vector<u8>& a, const std::vector<u8>& b, glm::vec2 center, i32 radius) -> u32
+            {
+                const i32 x0 = std::max(0, static_cast<i32>(std::floor(center.x)) - radius);
+                const i32 x1 = std::min(static_cast<i32>(kWidth) - 1, static_cast<i32>(std::ceil(center.x)) + radius);
+                const i32 y0 = std::max(0, static_cast<i32>(std::floor(center.y)) - radius);
+                const i32 y1 = std::min(static_cast<i32>(kHeight) - 1, static_cast<i32>(std::ceil(center.y)) + radius);
+                u32 count = 0;
+                for (i32 y = y0; y <= y1; ++y)
+                    for (i32 x = x0; x <= x1; ++x)
+                        if (pixelChanged(a, b, static_cast<u32>(x), static_cast<u32>(y)))
+                            ++count;
+                return count;
+            };
+
+            LiftVisuals::World world;
+            const auto presentAt = [&](f64 simTime, EditorCamera& cam)
+            {
+                gpu.Frame([&]()
+                          {
+                    LiftVisuals::Present(*scene, world, simTime, true);
+                    scene->OnUpdateEditor(Timestep{ 1.0f / 60.0f }, cam); });
+            };
+
+            EditorCamera cam(45.0f, static_cast<f32>(kWidth) / kHeight, 0.2f, 5000.0f);
+            cam.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+
+            const f64 t0 = static_cast<f64>(FirstDescent::kMorning);
+            LiftVisuals::Present(*scene, world, t0, true);
+            ASSERT_TRUE(world.Lines.contains(recordId));
+            const auto& line = world.Lines.at(recordId);
+            const auto& bot = line.Layout.Supports[0];
+            const auto& top = line.Layout.Supports.Last();
+            const auto botPt = line.Layout.PointAt(bot.Distance);
+            const auto topPt = line.Layout.PointAt(top.Distance);
+            const glm::vec3 botWorld(static_cast<f32>(botPt.x), static_cast<f32>(bot.Ground + bot.Height), static_cast<f32>(botPt.y));
+            const glm::vec3 topWorld(static_cast<f32>(topPt.x), static_cast<f32>(top.Ground + top.Height), static_cast<f32>(topPt.y));
+            const glm::vec3 botHubWorld = botWorld + glm::vec3(0.0f, 0.625f, 0.0f);
+            const f32 wheelRadius = std::hypot(line.Gauge * 0.5f, 0.625f);
+
+            // Verify tow handles move along the cable strands strictly outside the bottom
+            // bullwheel bounding box so rotating spokes alone cannot pass the check.
+            auto checkCarrierMotion = [&](const std::string& tag, const std::vector<u8>& pxA, const std::vector<u8>& pxB,
+                                          const std::vector<glm::vec3>& gripsA, const std::vector<glm::vec3>& gripsB,
+                                          const EditorCamera& activeCam)
+            {
+                const glm::vec3 hubRebased = scene->AbsoluteToRebased(botHubWorld);
+                const f32 wheelHalfExtent = wheelRadius + 0.15f;
+                glm::vec2 exclMin(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+                glm::vec2 exclMax(0.0f, 0.0f);
+                bool anyCornerProjected = false;
+                for (f32 dx : { -wheelHalfExtent, wheelHalfExtent })
+                    for (f32 dy : { -wheelHalfExtent, wheelHalfExtent })
+                        for (f32 dz : { -wheelHalfExtent, wheelHalfExtent })
+                        {
+                            glm::vec2 pt{};
+                            if (projectScreen(activeCam, hubRebased + glm::vec3(dx, dy, dz), pt))
+                            {
+                                exclMin = glm::min(exclMin, pt);
+                                exclMax = glm::max(exclMax, pt);
+                                anyCornerProjected = true;
+                            }
+                        }
+                ASSERT_TRUE(anyCornerProjected) << tag;
+                constexpr f32 kExclMargin = 16.0f;
+                const glm::ivec2 exMin(std::max(0, static_cast<i32>(std::floor(exclMin.x - kExclMargin))),
+                                       std::max(0, static_cast<i32>(std::floor(exclMin.y - kExclMargin))));
+                const glm::ivec2 exMax(std::min(static_cast<i32>(kWidth) - 1, static_cast<i32>(std::ceil(exclMax.x + kExclMargin))),
+                                       std::min(static_cast<i32>(kHeight) - 1, static_cast<i32>(std::ceil(exclMax.y + kExclMargin))));
+
+                const u32 outsideWheelPx = diffOutsideRect(pxA, pxB, exMin, exMax);
+                u32 inspectedPatches = 0;
+                u32 changedPatches = 0;
+                constexpr i32 kPatchRadius = 28;
+                auto inspectSet = [&](const std::vector<glm::vec3>& grips)
+                {
+                    for (const glm::vec3& absPos : grips)
+                    {
+                        if (glm::distance(absPos, botHubWorld) <= wheelRadius + 1.2f)
+                            continue;
+                        glm::vec2 sc{};
+                        if (!projectScreen(activeCam, scene->AbsoluteToRebased(absPos), sc))
+                            continue;
+                        if (sc.x < 40.0f || sc.x > static_cast<f32>(kWidth) - 40.0f ||
+                            sc.y < 40.0f || sc.y > static_cast<f32>(kHeight) - 40.0f)
+                            continue;
+                        if (sc.x + kPatchRadius >= static_cast<f32>(exMin.x) && sc.x - kPatchRadius <= static_cast<f32>(exMax.x) &&
+                            sc.y + kPatchRadius >= static_cast<f32>(exMin.y) && sc.y - kPatchRadius <= static_cast<f32>(exMax.y))
+                            continue;
+                        ++inspectedPatches;
+                        if (diffPatch(pxA, pxB, sc, kPatchRadius) > 20u)
+                            ++changedPatches;
+                    }
+                };
+                inspectSet(gripsA);
+                inspectSet(gripsB);
+                std::cout << "[TowCarrierMotion] " << tag << " outside_wheel_px=" << outsideWheelPx
+                          << " patches=" << changedPatches << "/" << inspectedPatches << '\n';
+                EXPECT_GT(outsideWheelPx, 150u) << tag;
+                EXPECT_GE(inspectedPatches, 2u) << tag;
+                EXPECT_GE(changedPatches, 2u) << tag;
+            };
+
+            auto snapshotGrips = [&]() -> std::vector<glm::vec3>
+            {
+                std::vector<glm::vec3> pts;
+                const auto& cur = world.Lines.at(recordId).Grips;
+                pts.reserve(static_cast<sizet>(cur.Num()));
+                for (const auto& g : cur)
+                    pts.emplace_back(g[3]);
+                return pts;
+            };
+
+            const auto configure = [&](RenderingPath path, QualityPreset preset, UpscaleMode upscale, u32 requestedSamples) -> u32
+            {
+                const u32 settingLimit = Renderer3D::GetMaxMSAASamples();
+                const u32 framebufferLimit = std::max(1u, RenderCommand::GetMaxFramebufferSamples());
+                const u32 limit = settingLimit ? std::min(settingLimit, framebufferLimit) : framebufferLimit;
+                const u32 effectiveSamples = path == RenderingPath::Deferred ? std::min(requestedSamples, limit) : 1u;
+
+                const auto tier = GetPresetSettings(preset);
+                auto& settings = Renderer3D::GetRendererSettings();
+                auto& post = Renderer3D::GetPostProcessSettings();
+                ShadowSettings shadow = Renderer3D::GetShadowMap().GetSettings();
+                ApplyTieringToSettings(tier, post, shadow);
+                Renderer3D::GetShadowMap().SetSettings(shadow);
+                ApplyTieringToRendererSettings(tier, settings);
+                settings.Path = path;
+                settings.ShowGrid = false;
+                settings.Deferred.MSAASampleCount = effectiveSamples;
+                post.Upscale = upscale;
+                post.Technique = UpscalerTechnique::Spatial;
+                post.AutoExposureEnabled = false;
+                post.Exposure = 1.0f;
+                post.TAAEnabled = false;
+                Renderer3D::ApplyRendererSettings();
+                return effectiveSamples;
+            };
+
+            // 1. High & Low station close-ups (Bottom + Top) on Deferred.
+            for (const QualityPreset preset : { QualityPreset::High, QualityPreset::Low })
+            {
+                const std::string tag = *backend + "_Deferred_" + std::string(QualityPresetToString(preset));
+                configure(RenderingPath::Deferred, preset, UpscaleMode::Off, 1u);
+                cam.Focus(botWorld + glm::vec3(0.0f, 0.7f, 0.0f), 6.5f, 0.55f, 0.35f);
+                presentAt(t0, cam);
+                presentAt(t0, cam);
+                const auto gripsT0 = snapshotGrips();
+                const auto pxT0 = readPixels();
+                ASSERT_NO_FATAL_FAILURE(savePixels(directory / ("Tow_" + tag + "_Bottom_t0.png"), pxT0));
+
+                presentAt(t0 + 2.0, cam);
+                presentAt(t0 + 2.0, cam);
+                const auto gripsT2 = snapshotGrips();
+                const auto pxT2 = readPixels();
+                ASSERT_NO_FATAL_FAILURE(savePixels(directory / ("Tow_" + tag + "_Bottom_t2.png"), pxT2));
+                ASSERT_NO_FATAL_FAILURE(checkCarrierMotion(tag, pxT0, pxT2, gripsT0, gripsT2, cam));
+
+                cam.Focus(topWorld + glm::vec3(0.0f, 0.7f, 0.0f), 6.5f, 2.55f, 0.35f);
+                presentAt(t0 + 2.0, cam);
+                presentAt(t0 + 2.0, cam);
+                ASSERT_NO_FATAL_FAILURE(Capture(directory / ("Tow_" + tag + "_Top_t2.png")));
+            }
+
+            // 2. Test-run carrier motion (matching t0/t2 captures) + StartView labels across
+            // Forward, Forward+, Deferred (1x & 4x MSAA), and Deferred UltraPerformance.
+            struct MatrixCase
+            {
+                RenderingPath Path;
+                UpscaleMode Upscale;
+                u32 MSAASamples;
+                const char* Suffix;
+            };
+            constexpr std::array<MatrixCase, 5> kCases{ {
+                { RenderingPath::Forward, UpscaleMode::Off, 1u, "Forward_Native" },
+                { RenderingPath::ForwardPlus, UpscaleMode::Off, 1u, "ForwardPlus_Native" },
+                { RenderingPath::Deferred, UpscaleMode::Off, 1u, "Deferred_Native" },
+                { RenderingPath::Deferred, UpscaleMode::Off, 4u, "Deferred_MSAA4x" },
+                { RenderingPath::Deferred, UpscaleMode::UltraPerformance, 1u, "Deferred_UltraPerf" },
+            } };
+            for (const auto& mc : kCases)
+            {
+                const std::string tag = *backend + "_" + mc.Suffix;
+                const u32 activeSamples = configure(mc.Path, QualityPreset::High, mc.Upscale, mc.MSAASamples);
+                ASSERT_EQ(activeSamples, mc.MSAASamples) << tag << " (hardware/settings MSAA limit below requested)";
+
+                cam.Focus(botWorld + glm::vec3(0.0f, 0.7f, 0.0f), 6.5f, 0.55f, 0.35f);
+                presentAt(t0, cam);
+                presentAt(t0, cam);
+                const auto& resolution = Renderer3D::GetUpscaleResolution();
+                ASSERT_TRUE(resolution.Latched) << tag;
+                ASSERT_EQ(resolution.SceneSampleCount, activeSamples) << tag;
+                if (mc.Path == RenderingPath::Deferred)
+                {
+                    const auto* geomPass = static_cast<SceneRenderPass*>(Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry));
+                    ASSERT_TRUE(geomPass && geomPass->GetGBuffer()) << tag;
+                    ASSERT_EQ(geomPass->GetGBuffer()->GetSampleCount(), activeSamples) << tag;
+                }
+                const auto gripsA = snapshotGrips();
+                const auto a = readPixels();
+                ASSERT_NO_FATAL_FAILURE(savePixels(directory / ("Tow_" + tag + "_TestRun_t0.png"), a));
+
+                presentAt(t0 + 2.0, cam);
+                presentAt(t0 + 2.0, cam);
+                const auto gripsB = snapshotGrips();
+                const auto b = readPixels();
+                ASSERT_NO_FATAL_FAILURE(savePixels(directory / ("Tow_" + tag + "_TestRun_t2.png"), b));
+                ASSERT_NO_FATAL_FAILURE(checkCarrierMotion(tag, a, b, gripsA, gripsB, cam));
+
+                // StartView: KestrelStart.olo Strategy Camera pose.
+                cam.SetPose(glm::vec3(362.0f, 570.0f, -1666.0f), 0.0f, 1.0f);
+                presentAt(t0 + 2.0, cam);
+                presentAt(t0 + 2.0, cam);
+                ASSERT_NO_FATAL_FAILURE(Capture(directory / ("Tow_" + tag + "_StartView.png")));
+                std::array<glm::vec4, 2> rects{};
+                for (i32 end = 0; end < 2; ++end)
+                {
+                    const auto labelEntity = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.at(recordId).Labels[end]));
+                    ASSERT_TRUE(labelEntity);
+                    ASSERT_TRUE(labelEntity->HasComponent<UIResolvedRectComponent>());
+                    EXPECT_FALSE(labelEntity->GetComponent<UITextComponent>().m_Text.empty()) << tag << " end=" << end;
+                    const auto& resolved = labelEntity->GetComponent<UIResolvedRectComponent>();
+                    EXPECT_GE(resolved.m_Position.x, 0.0f) << tag << " end=" << end;
+                    EXPECT_GE(resolved.m_Position.y, 0.0f) << tag << " end=" << end;
+                    EXPECT_LE(resolved.m_Position.x + resolved.m_Size.x, static_cast<f32>(kWidth)) << tag << " end=" << end;
+                    EXPECT_LE(resolved.m_Position.y + resolved.m_Size.y, static_cast<f32>(kHeight)) << tag << " end=" << end;
+                    EXPECT_GE(resolved.m_Size.y, 24.0f) << tag << " end=" << end;
+                    rects[static_cast<sizet>(end)] = { resolved.m_Position.x, resolved.m_Position.y,
+                                                       resolved.m_Position.x + resolved.m_Size.x,
+                                                       resolved.m_Position.y + resolved.m_Size.y };
+                    std::cout << "[TowLabel] " << tag << " end=" << end
+                              << " pos=" << resolved.m_Position.x << "," << resolved.m_Position.y
+                              << " size=" << resolved.m_Size.x << "x" << resolved.m_Size.y << '\n';
+                }
+                const bool startViewOverlap = rects[0].x < rects[1].z && rects[0].z > rects[1].x &&
+                                              rects[0].y < rects[1].w && rects[0].w > rects[1].y;
+                EXPECT_FALSE(startViewOverlap) << tag;
+                std::cout << "[TowMatrix] " << tag << " msaa=" << activeSamples << "x\n";
             }
         }
     } // namespace
