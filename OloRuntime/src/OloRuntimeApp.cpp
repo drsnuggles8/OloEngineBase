@@ -89,7 +89,7 @@ namespace OloEngine
         {
             ApplyUserDisplaySettings(Application::Get().GetWindow(), settings.Display);
             ApplyUserAudioSettings(settings.Audio);
-            if (const auto project = Project::GetActive())
+            if (auto project = Project::GetActive())
             {
                 auto& tiering = project->GetConfig().QualityTiering;
                 tiering = settings.Graphics.Resolve();
