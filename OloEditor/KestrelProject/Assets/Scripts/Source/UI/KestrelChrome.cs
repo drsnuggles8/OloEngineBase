@@ -373,7 +373,7 @@ namespace Kestrel.UI
                 return authored;
             try
             {
-                float resolved = InternalCalls.Ui_ResolveFontSize(authored);
+                float resolved = InternalCalls.Ui_GetRenderedFontSize(authored);
                 return float.IsNaN(resolved) || float.IsInfinity(resolved) || resolved <= 0 ? authored : resolved;
             }
             catch (MissingMethodException)
