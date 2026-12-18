@@ -339,6 +339,14 @@ namespace OloEngine
         void ResetFrameSequence(u32 sequenceSeed) override
         {
             m_FoliageVsmFrame = static_cast<u64>(sequenceSeed) * kFrameSequenceSeedStride;
+            // ...and the cached cascades start over (#2091): their matrices'
+            // hysteresis and their static layers (which hold their foliage at
+            // the wind time of the frame that drew them) would otherwise make
+            // the frames after a restart depend on what ran before it.
+            if (m_ShadowMap != nullptr)
+                m_ShadowMap->ResetCachedCascadeState();
+            for (CachedCascade& cascade : m_CachedCascades)
+                cascade.Valid = false;
         }
         [[nodiscard]] u64 GetFrameSequenceState() const override
         {

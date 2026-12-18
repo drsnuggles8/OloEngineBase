@@ -389,6 +389,18 @@ namespace OloEngine
         {
             return m_CachedCascadeMask;
         }
+        // Forgets the cached cascades' matrix history -- the latched sun, the
+        // cells and the cover radii (#2091) -- so the next ComputeCSMCascades
+        // builds them from its own inputs alone. A frame-sequence restart calls
+        // it: with the hysteresis kept, the cascades after a restart depended on
+        // the cameras that came before it.
+        void ResetCachedCascadeState()
+        {
+            m_CachedSunLatch.Reset();
+            m_CachedCells = {};
+            m_CachedCoverRadius = {};
+        }
+
         // One texel of cascade c, in world metres, as this frame built it.
         [[nodiscard]] f32 GetCascadeTexelWorldSize(u32 cascade) const
         {

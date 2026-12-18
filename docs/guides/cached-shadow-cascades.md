@@ -65,7 +65,11 @@ A moved mesh caster is a new identity, so it draws with the moving casters until
 
 1. The cascade's matrix changed (above), or the render origin moved.
 2. The cascade or the cache texture was recreated, or the cascade was not drawn cached last frame
-   (the VSM had the sun, shadows were off, the cascade was skipped).
+   (the VSM had the sun, shadows were off, the cascade was skipped), or the frame sequence restarted
+   (`Renderer3D::ResetFrameSequences`). A restart also forgets the matrices' hysteresis (latched
+   sun, cells, cover radii; `ShadowMap::ResetCachedCascadeState`): a static layer holds its foliage
+   at the wind time of the frame that drew it, and a kept cell or radius is chosen by the cameras
+   before the restart, so either would make the frames after it depend on what ran before it.
 3. A static-set change whose box meets the cascade: a mesh caster joining or leaving the static set
    (moved, removed); a terrain, voxel or virtual-geometry revision, bounds, arrival or departure.
    Unknown bounds redraw every cascade.
