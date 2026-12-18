@@ -2,6 +2,7 @@
 #include "UIInputSystem.h"
 #include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
+#include "OloEngine/Core/ScopedGameplayInputCapture.h"
 
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Scene/Scene.h"
@@ -262,8 +263,10 @@ namespace OloEngine
 
         // Buttons (hover state always updates; press consumption is gated)
         {
-            // A resume holds the buttons until a step has run and the mouse has been up (Scene::SetPaused).
-            if (!mouseDown)
+            // A resume holds the buttons until a step has run and the mouse has been up
+            // (Scene::SetPaused). An overlay's capture reads the mouse as up whatever the button
+            // does, so a captured frame is no mouse-up.
+            if (!mouseDown && !ScopedGameplayInputCapture::IsActive())
                 scene.NoteUIMouseUp();
             auto view = scene.GetAllEntitiesWith<UIButtonComponent, UIResolvedRectComponent>();
             for (const auto entity : view)

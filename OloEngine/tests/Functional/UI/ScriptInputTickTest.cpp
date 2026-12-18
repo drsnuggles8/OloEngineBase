@@ -18,6 +18,7 @@
 #include "TestTempDir.h"
 
 #include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/ScopedGameplayInputCapture.h"
 #include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -274,6 +275,25 @@ namespace OloEngine::Functional
         EXPECT_EQ(entity.GetComponent<UIButtonComponent>().m_State, UIButtonState::Pressed);
         UIFrame(GetScene(), over, false, false);
         EXPECT_EQ(clicks, 1) << "a press made after the mouse was up since the resume was swallowed";
+    }
+
+    TEST_F(ScriptInputTickTest, AFrameUnderAnOverlaysInputCaptureIsNoMouseUpForTheResumeHold)
+    {
+        // An overlay's capture reads every mouse button as up, so the button may still be held.
+        int clicks = 0;
+        (void)CountedButton(GetScene(), clicks);
+        const glm::vec2 over{ 50.0f, 30.0f };
+
+        GetScene().SetPaused(true);
+        GetScene().SetPaused(false);
+        {
+            const ScopedGameplayInputCapture capture;
+            UIFrame(GetScene(), over, /*down=*/false, /*pressed=*/false);
+        }
+        RunFrames(1);
+        EXPECT_TRUE(GetScene().HoldsUIButtons()) << "a captured frame ended the hold while the button may be held";
+        UIFrame(GetScene(), over, false, false);
+        EXPECT_FALSE(GetScene().HoldsUIButtons()) << "an uncaptured mouse-up after the step ends it";
     }
 
     // Both readers run inside the same scene step. Reading an edge in one
