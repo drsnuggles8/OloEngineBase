@@ -521,12 +521,16 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   `gpu-unacked` row for the orchestrator.
 - **A grant goes only to a worktree that will use it** (#2100). The ledger promotes a queued
   claim only when its worktree has a live session, or when the dispatcher can start the grant's
-  stage D round in the same pass (`holds:` a GPU claim, not held, D's provider under its quota line,
-  Claude capacity free); a claim passed over keeps its place, and the watcher logs
-  `gpu-not-promoted <slug>` with the reason. The watcher also frees a grant nobody uses: a promotion
-  unacknowledged for 15 min, with no GPU process of its worktree running, goes back to the head of
-  the queue behind every claim ready to run (`gpu-requeued`), and a holder 10 min past its max whose
-  worktree has no live session or runs no GPU process is released (`gpu-reclaimed`). On 2026-12-18
+  stage D round in the same pass (`holds:` a GPU claim, a stage that handed over `done` and is not
+  blocked or interrupted, not held, D's provider under its quota line, Claude capacity free, counted
+  once per claim, so two sessionless sharers never get grants for one free worker slot); a claim
+  passed over keeps its place, and the watcher logs `gpu-not-promoted <slug>` with the reason. The
+  watcher also frees a grant nobody uses: a promotion unacknowledged for 15 min, with no GPU process
+  of its worktree running, goes back to the head of the queue behind every claim ready to run, for
+  the second place of a shared box too (`gpu-requeued`), and a holder 10 min past its max whose
+  worktree has no live session or runs no GPU process, or that has no worktree at all and no
+  `--pid` (a removed worktree, a claim made by hand under another name), is released
+  (`gpu-reclaimed`). On 2026-12-18
   the box sat idle under a grant three times: #1759's 180-min grant went to a worktree whose D was
   deferred for Claude capacity, #2086's session went idle holding a 45-min grant that ran 46 min
   over, and #2070 and #2075 planned to wait for hours in a session for a queued grant.

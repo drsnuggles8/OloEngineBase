@@ -262,7 +262,7 @@ def _as_holder(entry: dict, now: datetime, promoted: bool) -> dict:
 def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = None) -> dict | None:
     """Fill the free places: with the box free, the claim pick_next() chooses becomes the holder;
     beside a shareable holder, the first shareable correctness claim allowed now becomes the
-    co-holder. A timing claim that no longer fits before 08:00 stays queued for the next night,
+    co-holder (one requeued for an unacknowledged grant only when no other one is). A timing claim that no longer fits before 08:00 stays queued for the next night,
     and the correctness claims behind it go first. Returns the first claim promoted, or None.
 
     `usable` (#2100, see pick_next): a claim it refuses keeps its place and is not promoted; each
@@ -282,8 +282,10 @@ def promote(gpu: dict, now: datetime, usable=None, skipped: list[str] | None = N
     # A reservation (`release --hold-for`) keeps the box for its holder's next run: nobody joins it,
     # shareable or not. can_share() itself stays as it is: an active co-holder's renewal uses it.
     if holder and not gpu.get("co_holder") and not is_reserved(holder):
-        i = next((i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)
-                  and (usable is None or usable(e))), None)
+        sharers = [i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)
+                   and (usable is None or usable(e))]
+        # As for the holder: a claim requeued for an unacknowledged grant goes after every other one.
+        i = next((i for i in sharers if not queue[i].get("requeued_at")), sharers[0] if sharers else None)
         if i is not None:
             gpu["co_holder"] = _as_holder(queue.pop(i), now, promoted=True)
             first = first or gpu["co_holder"]
@@ -328,12 +330,15 @@ def expire(gpu: dict, now: datetime, alive) -> list[str]:
     return notes
 
 
-def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None) -> list[str]:
+def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None, gone=None) -> list[str]:
     """Free a grant nobody uses (#2100). Returns one line per change; the caller promotes after.
 
     - Overdue: a holder past its max by OVERDUE_GRACE_MINUTES whose worktree has no live session
       (`live_owner(slug)` is False) or runs no GPU process (`gpu_process(claim)` is False) is
       released. #2086 on 2026-12-18 ran 46 min over with its session idle and no test process.
+      A holder whose worktree is gone (`gone(slug)` is True: a removed worktree, or a claim made
+      by hand under another name) and that names no `--pid` is released too: neither callback can
+      answer for it, so without this it held the box until someone released it by hand.
     - Ack timeout: a promotion unacknowledged for ACK_TIMEOUT_MINUTES, with no GPU process of its
       worktree running, goes back to the head of the queue, marked `requeued_at` so that every other
       usable claim goes first; its worktree re-claiming clears the mark. #1759 sat on a 180-min grant
@@ -356,7 +361,9 @@ def reclaim(gpu: dict, now: datetime, live_owner, gpu_process, run_waits=None) -
         if over >= OVERDUE_GRACE_MINUTES:
             live, running = live_owner(owner(h)), gpu_process(h)
             why = ("its worktree has no live session" if live is False else
-                   "no GPU process of its worktree runs" if running is False else None)
+                   "no GPU process of its worktree runs" if running is False else
+                   "it has no worktree and no --pid, so nothing shows it in use"
+                   if gone is not None and not h.get("pid") and gone(owner(h)) is True else None)
             if why:
                 notes.append(f"gpu-reclaimed {slug}: its {h['kind']} claim of {h['minutes']} min is {over} min over "
                              f"and {why}; grant {grant} released")

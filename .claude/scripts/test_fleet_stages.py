@@ -1464,6 +1464,46 @@ class DispatchPassTest(unittest.TestCase):
             self.assertIn("gpu-promoted a: its live session holds it", log)
             self.assertEqual(order, ["x", "a"], "the promoted worktree is dispatched first, on the capacity it was promoted on")
 
+    def test_no_grant_to_a_blocked_stage_and_one_worker_slot_feeds_one_sharer(self):
+        # Stage B's findings on #2100: a blocked stage got a grant decide() would never start a round
+        # for, and two sessionless shareable claims both got grants for the one worker slot left.
+        import tempfile
+        from unittest import mock
+        done = "stage: A\nstatus: done\nnext: B\nhead: 0123456789abcdef\nholds: gpu pc correctness\n"
+        share = {"kind": "correctness", "minutes": 60, "shareable": True, "queued_at": "2026-12-14T13:00:00+01:00"}
+        with (tempfile.TemporaryDirectory() as fdir_tmp, tempfile.TemporaryDirectory() as tx,
+              tempfile.TemporaryDirectory() as ty):
+            fdir, ledger = Path(fdir_tmp), Path(fdir_tmp) / "ledger.json"
+            trees = {"x": dict(kind="feature", path=tx), "y": dict(kind="feature", path=ty)}
+            (Path(tx) / st.STATE_FILE).write_text(done.replace("status: done", "status: blocked"), encoding="utf-8")
+            (Path(ty) / st.STATE_FILE).write_text(done, encoding="utf-8")
+
+            def run(load: float) -> list[str]:
+                with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                    return self.run_pass(fdir, True, trees=trees, load=load)[1]
+
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(share, slug="x")]}}), encoding="utf-8")
+            log = run(0.0)
+            self.assertIsNone(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"], log)
+            self.assertIn("gpu-not-promoted x: no live session in its worktree, and its GPU round cannot start now: "
+                          "a grant would start no round: stage A is blocked: a person reads STATE.md", log)
+
+            (Path(tx) / st.STATE_FILE).write_text(done, encoding="utf-8")
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(share, slug="x"), dict(share, slug="y")]}}), encoding="utf-8")
+            log = run(fleet.CAPACITY_CAP - 1)
+            gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
+            self.assertEqual(gpu["holder"]["slug"], "x", log)
+            self.assertFalse(gpu.get("co_holder"), "the one free worker slot is x's")
+            self.assertIn("gpu-not-promoted y: no live session in its worktree, and its GPU round cannot start now: "
+                          "Claude capacity is full (load 6 + 1 > 6)", log)
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(share, slug="x"), dict(share, slug="y")]}}), encoding="utf-8")
+            run(fleet.CAPACITY_CAP - 2)
+            gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
+            self.assertEqual((gpu["holder"]["slug"], gpu["co_holder"]["slug"]), ("x", "y"), "two slots feed both")
+
     def test_a_preview_leaves_the_ledger_file_alone(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

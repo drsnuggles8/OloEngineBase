@@ -575,7 +575,7 @@ def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
 from fleet_gpu import (  # noqa: E402  (named for readers and linters)
     GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_PLACES, GPU_QUEUED, GPU_REFUSED, HOLD_FOR_MAX_MINUTES, TIMING_END_HOUR,
-    TIMING_START_HOUR, active_window, builds_ahead, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
+    TIMING_START_HOUR, active_window, builds_ahead, can_share, claim_allowed, claim_end, describe_builds, empty_gpu, expire, gpu_ack, gpu_ack_grant, gpu_claim, grant_of,
     gpu_events, gpu_extend, gpu_lines, gpu_release, gpu_schedule, gpu_standing, holders, is_empty, is_reserved,
     next_timing_start, open_window, owner, parse_time, promote, reclaim, server_run_message, timing_allowed,
 )
@@ -2470,6 +2470,12 @@ class GpuLiveness:
         ready = {norm(b) for b in entry.get("ready") or []}
         return any(path_under(exe, path) or norm(exe) in ready for _, exe in procs)
 
+    def gone(self, slug: str) -> bool | None:
+        """True: the worktree list was read and has no worktree `slug` (removed, or a claim made by
+        hand under another name); None: the list is unknown."""
+        paths = self.paths()
+        return None if paths is None else slug not in paths
+
     def notes(self) -> list[str]:
         return [f"gpu: {e}: no promotion beyond this worktree's own claim, no reclaim" for e in self.errors]
 
@@ -3531,10 +3537,13 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             now = local_now()
             gpu = ledger.setdefault("gpu", empty_gpu())
             log += expire(gpu, now, process_alive)
-            launchable, blocked = gpu_round_starts(fdir, cur, ledger, gpu, meters, by_name, exes, b_provider, load_now, repo)
-            liveness = GpuLiveness(base, ledger, live=live, launchable=launchable)
+            liveness = GpuLiveness(base, ledger, live=live)
             log += reclaim(gpu, now, liveness.live_owner, liveness.gpu_process,
-                           lambda claim: gpu_run_waits(base, gpu, claim))
+                           lambda claim: gpu_run_waits(base, gpu, claim), liveness.gone)
+            # After the reclaim: the places it freed are the ones a launchable claim can take.
+            launchable, blocked = gpu_round_starts(fdir, cur, ledger, gpu, meters, by_name, exes, b_provider,
+                                                   load_now, repo, now)
+            liveness.launchable = launchable
             held_before = set(holder_slugs(gpu))
             skipped: list[str] = []
             promote(gpu, now, liveness.usable, skipped)
@@ -3579,22 +3588,40 @@ def gpu_run_waits(base: str, gpu: dict, claim: dict) -> bool | None:
     return None if error else bool((waits or {}).get(claim["slug"]))
 
 
+GRANT_PROBE = "<a grant this pass would give>"  # gpu_round_starts asks decide() about a grant not yet given
+
+
 def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: list[st.Meter], by_name: dict, exes: dict,
-                     b_provider: str | None, load_now: float, repo: str) -> tuple[set[str], dict[str, str]]:
+                     b_provider: str | None, load_now: float, repo: str,
+                     now: datetime | None = None) -> tuple[set[str], dict[str, str]]:
     """The worktrees with a queued GPU claim and no session for which this pass could start the
     grant's stage D round at once (#2100): on the staged loop, `holds:` a GPU claim, not held, no
-    interrupted launch, and D's provider has room (quota line, Claude capacity). Returns those, and
+    interrupted launch, `decide()` would launch the grant's D round (not a blocked, working or
+    interrupted stage), and D's provider has room (quota line, Claude capacity). Returns those, and
     for every other such worktree why not. The promotion goes only to these or to a live session:
-    #1759's 180-min grant went to a worktree whose D was deferred for Claude capacity."""
-    queued = {owner(e) for e in gpu.get("queue", [])}
-    ok, blocked = set(), {}
-    for slug in sorted(queued):
+    #1759's 180-min grant went to a worktree whose D was deferred for Claude capacity.
+
+    Claims are taken in queue order, and each one that could take a free place at `now` (allowed
+    now, and the box or a shareable holder's second place is free) adds its D's Claude weight to
+    the load the next one is checked against: two sessionless shareable claims never both get a
+    grant for the one worker slot left. Without `now` every claim is checked against `load_now`."""
+    window = active_window(gpu, now) if now else None
+    first, second = gpu.get("holder"), gpu.get("co_holder")
+    if not first:
+        first, second = second, None
+    ok, blocked, seen = set(), {}, set()
+    load = load_now
+    for entry in gpu.get("queue", []):
+        slug = owner(entry)
+        if slug in seen:
+            continue
+        seen.add(slug)
         rec = cur["worktrees"].get(slug)
         if not rec or rec.get("kind") != "feature":
             continue
         try:
-            state = read_state(rec["path"])
-        except OSError as err:
+            state, state_mtime, stamp = state_snapshot(rec["path"])
+        except (RuntimeError, OSError) as err:
             blocked[slug] = f"STATE.md unreadable: {err}"
             continue
         if not state or not st.holds_gpu_claim(state):
@@ -3607,11 +3634,26 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
             blocked[slug] = "it is held"
             continue
         runs = ledger.get("stages", {}).get(slug, [])
-        _, _, _, why = stage_capacity("D", runs, rec["path"], state, meters, by_name, exes, b_provider, load_now)
+        pr = cur["prs"].get(str(rec.get("open_pr"))) if rec.get("open_pr") else None
+        probe = st.decide(slug, state, held=False, live=any(not r.get("ended") for r in runs), pr=pr,
+                          newest_review=None, gpu_grant=GRANT_PROBE, handled={k for r in runs for k in r.get("events", [])},
+                          interrupted=st.interrupted_run(runs, state, state_mtime, stamp), gpu_claim=entry["slug"],
+                          gpu_kind=entry.get("kind"))
+        if probe.action != "launch" or probe.stage != "D":
+            blocked[slug] = f"a grant would start no round: {probe.text or probe.action}"
+            continue
+        _, _, weight, why = stage_capacity("D", runs, rec["path"], state, meters, by_name, exes, b_provider, load)
         if why:
             blocked[slug] = why
-        else:
-            ok.add(slug)
+            continue
+        ok.add(slug)
+        if now is not None and claim_allowed(entry, now, window):
+            if not first:
+                first = entry
+                load += weight
+            elif not second and not is_reserved(first) and can_share(first, entry):
+                second = entry
+                load += weight
     return ok, blocked
 
 

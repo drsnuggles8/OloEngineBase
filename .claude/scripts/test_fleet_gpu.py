@@ -1484,6 +1484,37 @@ class ReclaimTest(unittest.TestCase):
         gpu = self.holder(promoted_at=at(10).isoformat(), acked_at=at(10, 1).isoformat())
         self.assertEqual(fleet.reclaim(gpu, at(10, 29), lambda s: False, lambda c: False), [], "acked, inside its max")
 
+    def test_an_overdue_holder_with_no_worktree_and_no_pid_is_released(self):
+        # Stage B's finding: a removed worktree's 30-min grant was still held two hours after it began,
+        # because neither the session nor the process callback can answer for a tree that is gone.
+        gpu = self.holder()
+        notes = fleet.reclaim(gpu, at(12), lambda s: None, lambda c: None, None, lambda s: True)
+        self.assertIsNone(gpu["holder"])
+        self.assertTrue(notes and "no worktree and no --pid" in notes[0], notes)
+        for now, gone, kw in ((at(12), None, {}), (at(12), False, {}), (at(12), True, {"pid": 4242}),
+                              (at(10, 39), True, {})):  # unknown list, a tree that exists, a --pid claim, in grace
+            gpu = self.holder(**kw)
+            self.assertEqual(fleet.reclaim(gpu, now, lambda s: None, lambda c: None, None, lambda s: gone), [],
+                             (now, gone, kw))
+            self.assertIsNotNone(gpu["holder"])
+
+    def test_a_requeued_sharer_goes_after_another_waiting_sharer(self):
+        # Stage B's finding: the silent co-holder requeued by the ack timeout took its place back at once.
+        share = {"kind": "correctness", "minutes": 120, "shareable": True}
+        gpu = {"holder": {"slug": "busy", **share, "since": at(10).isoformat(), "grant_id": "g1",
+                          "acked_at": at(10, 1).isoformat()},
+               "co_holder": {"slug": "silent", **share, "since": at(10).isoformat(), "grant_id": "g2",
+                             "promoted_at": at(10).isoformat(), "queued_at": at(9).isoformat()},
+               "queue": [{"slug": "waiting", **share, "queued_at": at(9, 30).isoformat()}]}
+        notes = fleet.reclaim(gpu, at(10, fleet.ACK_TIMEOUT_MINUTES), lambda s: True,
+                              lambda c: c["slug"] == "busy")
+        self.assertTrue(notes and notes[0].startswith("gpu-requeued silent:"), notes)
+        fleet.promote(gpu, at(10, fleet.ACK_TIMEOUT_MINUTES), lambda e: True)
+        self.assertEqual(gpu["co_holder"]["slug"], "waiting")
+        self.assertEqual([e["slug"] for e in gpu["queue"]], ["silent"])
+        fleet.gpu_release(gpu, "waiting", at(10, 30), usable=lambda e: True)
+        self.assertEqual(gpu["co_holder"]["slug"], "silent", "and it gets the place once it is the only one")
+
     def test_a_re_claim_clears_the_requeue_mark(self):
         gpu = {"holder": {"slug": "other", "kind": "correctness", "minutes": 60, "since": at(10).isoformat()},
                "queue": [{"slug": "w", "kind": "correctness", "minutes": 30, "queued_at": at(9).isoformat(),
@@ -1567,6 +1598,13 @@ class GpuLivenessTest(unittest.TestCase):
 
     def test_a_claim_of_no_worktree_keeps_the_old_rule(self):
         self.assertTrue(self.liveness([]).usable({"slug": "hand-check"}))
+
+    def test_gone_is_known_only_from_a_read_worktree_list(self):
+        live = self.liveness([])
+        self.assertTrue(live.gone("hand-check"))
+        self.assertFalse(live.gone("a"))
+        with mock.patch.object(fleet.ws, "list_worktrees", side_effect=RuntimeError("git failed")):
+            self.assertIsNone(fleet.GpuLiveness("base", {}, live=[]).gone("hand-check"))
 
     def test_an_unreadable_session_list_promotes_only_me_and_says_so(self):
         with mock.patch.object(fleet, "sessions", side_effect=RuntimeError("claude agents failed")):
