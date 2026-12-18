@@ -19,8 +19,7 @@ namespace Kestrel
     namespace
     {
         // Common window sizes offered for windowed mode, besides the monitor's own modes.
-        constexpr std::array<VideoMode, 6> kWindowSizes{ { { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 },
-                                                           { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
+        constexpr std::array<VideoMode, 6> kWindowSizes{ { { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 }, { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
 
         // The keys KESTREL reads today. Rebinding them waits for input actions (#2083).
         struct KeyRow
@@ -82,10 +81,10 @@ namespace Kestrel
     std::optional<SettingsScreen::Tab> SettingsScreen::TabNamed(const std::string_view name)
     {
         constexpr std::array<std::pair<std::string_view, Tab>, 5> names{ { { "graphics", Tab::Graphics },
-                                                                          { "display", Tab::Display },
-                                                                          { "audio", Tab::Audio },
-                                                                          { "controls", Tab::Controls },
-                                                                          { "interface", Tab::Interface } } };
+                                                                           { "display", Tab::Display },
+                                                                           { "audio", Tab::Audio },
+                                                                           { "controls", Tab::Controls },
+                                                                           { "interface", Tab::Interface } } };
         for (const auto& [key, tab] : names)
         {
             if (key == name)

@@ -257,7 +257,9 @@ namespace Kestrel
         Choice choice = Choice::None;
         if (ImGui::Begin("##KestrelPlaytest", nullptr, flags))
         {
-            Menu::Heading(m_ShowCredits ? "Credits" : m_ShowSaves ? "Load" : "KESTREL", page ? 1.6f : 2.6f);
+            Menu::Heading(m_ShowCredits ? "Credits" : m_ShowSaves ? "Load"
+                                                                  : "KESTREL",
+                          page ? 1.6f : 2.6f);
             if (!page)
                 Menu::Note("Vertical slice playtest");
             ImGui::Spacing();
