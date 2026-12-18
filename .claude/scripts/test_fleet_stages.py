@@ -1428,7 +1428,8 @@ class RunLifecycleTest(unittest.TestCase):
 class DispatchPassTest(unittest.TestCase):
     """An applied dispatch pass promotes a due `--not-before` GPU claim, so its grant can start D."""
 
-    def run_pass(self, fdir: Path, apply: bool, live=None, trees=None, load: float = 0.0):
+    def run_pass(self, fdir: Path, apply: bool, live=None, trees=None, load: float = 0.0,
+                 now: str = "2026-12-14T23:01:00+01:00"):
         from unittest import mock
         with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
               mock.patch.object(fleet, "gather_view", lambda *a, **k: {}),
@@ -1439,7 +1440,7 @@ class DispatchPassTest(unittest.TestCase):
               mock.patch.object(fleet, "gather_usage", lambda fdir: []),
               mock.patch.object(fleet, "capacity", lambda cur: {"load": load}),
               mock.patch.object(fleet, "stage_exes", lambda: {}),
-              mock.patch.object(fleet, "local_now", lambda: datetime.fromisoformat("2026-12-14T23:01:00+01:00"))):
+              mock.patch.object(fleet, "local_now", lambda: datetime.fromisoformat(now))):
             return fleet.dispatch_pass("base", "o/r", apply, None, None)
 
     def test_idle_whole_loop_worker_is_not_hidden_by_a_finished_stage(self):
@@ -1608,6 +1609,29 @@ class DispatchPassTest(unittest.TestCase):
             gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
             self.assertEqual((gpu["holder"]["slug"], gpu["co_holder"]["slug"]), ("live-a", "sharer-c"), log)
             self.assertEqual([e["slug"] for e in gpu["queue"]], ["solo-b"])
+            # Neon's confirming pass: the live worktree's side claim, allowed now behind its own timing claim
+            # that is not, takes the box too; one owner's two claims are two entries to promote().
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(claim, slug="live-a", kind="timing", minutes=60),
+                dict(claim, slug="live-a-check", shareable=True, **{"for": "live-a"}), dict(claim, slug="solo-b"),
+                dict(claim, slug="sharer-c", shareable=True)]}}), encoding="utf-8")
+            with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                _, log = self.run_pass(fdir, True, live=[{"id": "s", "status": "busy", "cwd": ta}], trees=trees,
+                                       load=fleet.CAPACITY_CAP - 1, now="2026-12-14T13:00:00+01:00")
+            gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
+            self.assertEqual((gpu["holder"]["slug"], gpu["co_holder"]["slug"]), ("live-a-check", "sharer-c"), log)
+            # A sessionless worktree's second claim takes a place too, and counts its round's weight: the
+            # last slot is not handed to a second sessionless sharer as well.
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(claim, slug="solo-b", kind="timing", minutes=60),
+                dict(claim, slug="solo-b-check", shareable=True, **{"for": "solo-b"}),
+                dict(claim, slug="sharer-c", shareable=True)]}}), encoding="utf-8")
+            with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                _, log = self.run_pass(fdir, True, trees=trees, load=fleet.CAPACITY_CAP - 1,
+                                       now="2026-12-14T13:00:00+01:00")
+            gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
+            self.assertEqual(gpu["holder"]["slug"], "solo-b-check", log)
+            self.assertFalse(gpu.get("co_holder"), "the one free worker slot is solo-b's round")
 
     def test_a_preview_leaves_the_ledger_file_alone(self):
         import tempfile

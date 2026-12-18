@@ -3638,27 +3638,33 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
     ok, blocked, seen = set(), {}, set()
     load = load_now
 
-    def take(entry: dict, weight: float) -> None:
-        """`entry` takes a free place now, if it could, adding its launch's Claude weight."""
+    weights: dict[str, float] = {}  # a worktree's D round counts once, whichever of its claims takes a place
+
+    def take(entry: dict) -> None:
+        """`entry` takes a free place now, if it could, adding its worktree's Claude weight once."""
         nonlocal first, second, load
         if now is None or not claim_allowed(entry, now, window):
             return
         if not first:
             first = entry
-            load += weight
         elif not second and not is_reserved(first) and can_share(first, entry):
             second = entry
-            load += weight
+        else:
+            return
+        load += weights.pop(owner(entry), 0.0)
+
 
     for entry in sorted(gpu.get("queue", []), key=lambda e: (bool(e.get("requeued_at")),
                                                              not (night and e["kind"] == "timing"))):
         slug = owner(entry)
-        if slug in seen:
+        if in_use is not None and in_use(entry):
+            take(entry)  # its own session uses the grant: no round to launch, but the place is taken
+            continue
+        if slug in seen:  # the worktree's round was decided at its first claim; this one can still take a place
+            if slug in ok:
+                take(entry)
             continue
         seen.add(slug)
-        if in_use is not None and in_use(entry):
-            take(entry, 0.0)  # its own session uses the grant: no round to launch, but the place is taken
-            continue
         rec = cur["worktrees"].get(slug)
         if not rec or rec.get("kind") != "feature":
             continue
@@ -3694,7 +3700,8 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
             blocked[slug] = why
             continue
         ok.add(slug)
-        take(entry, weight)
+        weights[slug] = weight
+        take(entry)
     return ok, blocked
 
 
