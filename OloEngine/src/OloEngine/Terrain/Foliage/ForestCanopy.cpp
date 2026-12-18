@@ -2,6 +2,8 @@
 #include "ForestCanopy.h"
 
 #include "OloEngine/Project/ContentPath.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/ModelTexturePath.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainTile.h"
@@ -19,6 +21,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace OloEngine
 {
@@ -74,16 +77,33 @@ namespace OloEngine
             return std::string(text.substr(begin, end - begin));
         }
 
-        std::filesystem::path FindFoliageAlbedoForMesh(const std::filesystem::path& meshFile)
+        struct MeshAlbedoCandidates
         {
+            std::vector<std::filesystem::path> Preferred;
+            std::vector<std::filesystem::path> Fallback;
+            bool HasUntexturedUsedMaterial = false;
+        };
+
+        void AppendUniquePath(std::vector<std::filesystem::path>& list, const std::filesystem::path& path)
+        {
+            if (std::ranges::find(list, path) == list.end())
+                list.push_back(path);
+        }
+
+        MeshAlbedoCandidates FindFoliageAlbedosForMesh(const std::filesystem::path& meshFile)
+        {
+            MeshAlbedoCandidates candidates;
             if (meshFile.empty() || LowerAscii(meshFile.extension().string()) != ".obj")
-                return {};
+                return candidates;
             std::ifstream obj(meshFile);
             if (!obj)
-                return {};
+                return candidates;
             std::string line;
             std::filesystem::path mtlPath;
             std::unordered_set<std::string> usedMaterials;
+            const std::filesystem::path meshDir = meshFile.parent_path();
+            const std::filesystem::path projectAssets =
+                Project::GetActive() ? std::filesystem::path(Project::GetAssetDirectory()) : std::filesystem::path();
             while (std::getline(obj, line))
             {
                 std::istringstream iss(line);
@@ -96,7 +116,13 @@ namespace OloEngine
                     std::getline(iss, rest);
                     const std::string mtlName = TrimAscii(rest);
                     if (!mtlName.empty())
-                        mtlPath = (meshFile.parent_path() / mtlName).lexically_normal();
+                    {
+                        std::string refusal;
+                        if (const auto resolved = ModelTexturePath::Resolve(meshDir, std::filesystem::path(mtlName), projectAssets, refusal))
+                            mtlPath = *resolved;
+                        else
+                            OLO_CORE_WARN("ForestCanopy: rejecting material library path '{}' from '{}': {}", mtlName, meshFile.string(), refusal);
+                    }
                 }
                 else if (keyword == "usemtl")
                 {
@@ -108,13 +134,12 @@ namespace OloEngine
                 }
             }
             if (mtlPath.empty())
-                return {};
+                return candidates;
             std::ifstream mtl(mtlPath);
             if (!mtl)
-                return {};
+                return candidates;
             std::string currentMat;
-            std::filesystem::path chosen;
-            std::filesystem::path fallback;
+            std::unordered_set<std::string> texturedUsedMaterials;
             while (std::getline(mtl, line))
             {
                 std::istringstream iss(line);
@@ -136,20 +161,63 @@ namespace OloEngine
                     const std::string texName = TrimAscii(rest);
                     if (texName.empty())
                         continue;
-                    const auto texPath = (mtlPath.parent_path() / texName).lexically_normal();
+                    // Resolve relative to meshDir (matching Model::LoadMaterialTextures / AnimatedModel),
+                    // so canopy and rendered mesh parts always enforce identical path roots.
+                    std::string refusal;
+                    const auto resolved = ModelTexturePath::Resolve(meshDir, std::filesystem::path(texName), projectAssets, refusal);
+                    if (!resolved)
+                    {
+                        OLO_CORE_WARN("ForestCanopy: rejecting material texture path '{}' from '{}': {}", texName, mtlPath.string(), refusal);
+                        continue;
+                    }
+                    const std::filesystem::path& texPath = *resolved;
+                    if (!currentMat.empty())
+                        texturedUsedMaterials.insert(currentMat);
                     const std::string lowerMat = LowerAscii(currentMat);
                     const std::string lowerTex = LowerAscii(texName);
                     const bool isBark = lowerMat.find("bark") != std::string::npos ||
                                         lowerMat.find("trunk") != std::string::npos ||
                                         lowerTex.find("bark") != std::string::npos ||
                                         lowerTex.find("trunk") != std::string::npos;
-                    if (!isBark && chosen.empty())
-                        chosen = texPath;
-                    else if (fallback.empty())
-                        fallback = texPath;
+                    if (!isBark)
+                        AppendUniquePath(candidates.Preferred, texPath);
+                    else
+                        AppendUniquePath(candidates.Fallback, texPath);
                 }
             }
-            return !chosen.empty() ? chosen : fallback;
+            if (!usedMaterials.empty())
+            {
+                for (const auto& mat : usedMaterials)
+                {
+                    if (!texturedUsedMaterials.contains(mat))
+                    {
+                        candidates.HasUntexturedUsedMaterial = true;
+                        break;
+                    }
+                }
+            }
+            return candidates;
+        }
+
+        ResolvedCrownColor ComputeMeanFromRgbaPixels(const u8* pixels, u64 pixelCount, f32 alphaCutoff)
+        {
+            const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (u64 i = 0; i < pixelCount; ++i)
+            {
+                const u8* p = pixels + i * 4u;
+                // Match GPU unorm8 alpha test (tex.a < cutoff) without integer truncation.
+                if (static_cast<f32>(p[3]) / 255.0f < cutoff)
+                    continue;
+                sum.r += SrgbByteToLinear(p[0]);
+                sum.g += SrgbByteToLinear(p[1]);
+                sum.b += SrgbByteToLinear(p[2]);
+                ++count;
+            }
+            return count > 0
+                       ? ResolvedCrownColor{ glm::vec3(sum / static_cast<f64>(count)), true }
+                       : ResolvedCrownColor{ glm::vec3(0.0f), false };
         }
 
         ResolvedCrownColor MeanOpaqueLinearAlbedo(const std::filesystem::path& imagePath, f32 alphaCutoff)
@@ -188,25 +256,9 @@ namespace OloEngine
             if (!pixels || width <= 0 || height <= 0)
                 return { glm::vec3(1.0f), true };
 
-            glm::dvec3 sum(0.0);
-            u64 count = 0;
-            const u64 total = static_cast<u64>(width) * static_cast<u64>(height);
-            for (u64 i = 0; i < total; ++i)
-            {
-                const u8* p = pixels + i * 4u;
-                // Match GPU unorm8 alpha test (tex.a < cutoff) without integer truncation.
-                if (static_cast<f32>(p[3]) / 255.0f < cutoff)
-                    continue;
-                sum.r += SrgbByteToLinear(p[0]);
-                sum.g += SrgbByteToLinear(p[1]);
-                sum.b += SrgbByteToLinear(p[2]);
-                ++count;
-            }
+            const ResolvedCrownColor resolved =
+                ComputeMeanFromRgbaPixels(pixels, static_cast<u64>(width) * static_cast<u64>(height), cutoff);
             stbi_image_free(pixels);
-
-            const ResolvedCrownColor resolved = count > 0
-                                                    ? ResolvedCrownColor{ glm::vec3(sum / static_cast<f64>(count)), true }
-                                                    : ResolvedCrownColor{ glm::vec3(0.0f), false };
             {
                 std::scoped_lock lock(s_CacheMutex);
                 s_Cache[key] = CachedMean{ fileSize, writeTime, cutoff, resolved };
@@ -214,31 +266,68 @@ namespace OloEngine
             return resolved;
         }
 
-        // Effective linear crown colour for a species layer: multiplies its
-        // authored BaseColor by the mean opaque albedo of its foliage texture
-        // when the mesh carries a material library (so textured conifers with
-        // neutral BaseColor still project their true evergreen+snow crown hue
-        // onto the distant canopy map, while untextured layers keep BaseColor).
-        // A decoded texture with zero texels surviving AlphaCutoff returns
-        // HasVisibleTexels = false so both rasterizers skip its contribution,
-        // matching the near foliage shader's discard.
-        ResolvedCrownColor ResolveLayerCrownColor(const FoliageLayer& layer)
+        ResolvedCrownColor ResolveCardAlbedoTextureMean(const FoliageLayer& layer)
         {
-            if (layer.MeshPath.IsEmpty())
-                return { layer.BaseColor, true };
-            const auto meshFile = ResolveContentPath(layer.MeshPath.ToView());
-            const auto texPath = FindFoliageAlbedoForMesh(meshFile);
-            if (texPath.empty())
-                return { layer.BaseColor, true };
-            const auto mean = MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
-            if (!mean.HasVisibleTexels)
-                return { glm::vec3(0.0f), false };
-            return { layer.BaseColor * mean.Color, true };
+            if (layer.AlbedoPath.IsEmpty())
+                return { glm::vec3(1.0f), true };
+            const auto albedoFile = ResolveContentPath(layer.AlbedoPath.ToView());
+            if (albedoFile.empty())
+                return { glm::vec3(1.0f), true };
+            return MeanOpaqueLinearAlbedo(albedoFile, layer.AlphaCutoff);
         }
 
-        glm::vec4 PackCrownColor(const ResolvedCrownColor& resolved)
+        // Effective linear texture multiplier for a participating species layer:
+        //  - Inactive layers (disabled or zero density) skip all file I/O.
+        //  - Authored meshes inspect their used OBJ material maps in precedence
+        //    order (non-bark foliage before bark), falling through to other
+        //    visible parts (or untextured parts via card AlbedoPath / white)
+        //    when one map has zero texels surviving AlphaCutoff.
+        //  - Card layers (or meshes without material textures) resolve the
+        //    layer's AlbedoPath before falling back to untextured white.
+        // Returns HasVisibleTexels = false only when every visible material
+        // part's texture is completely discarded by AlphaCutoff.
+        ResolvedCrownColor ResolveLayerTextureMean(const FoliageLayer& layer)
         {
-            return glm::vec4(resolved.Color, resolved.HasVisibleTexels ? 1.0f : 0.0f);
+            if (!layer.Enabled || !(layer.Density > 0.0f))
+                return { glm::vec3(0.0f), false };
+
+            if (layer.UseAuthoredMesh && !layer.MeshPath.IsEmpty())
+            {
+                const auto meshFile = ResolveContentPath(layer.MeshPath.ToView());
+                const auto candidates = FindFoliageAlbedosForMesh(meshFile);
+                if (!candidates.Preferred.empty() || !candidates.Fallback.empty())
+                {
+                    for (const auto& texPath : candidates.Preferred)
+                    {
+                        const auto mean = MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
+                        if (mean.HasVisibleTexels)
+                            return mean;
+                    }
+                    for (const auto& texPath : candidates.Fallback)
+                    {
+                        const auto mean = MeanOpaqueLinearAlbedo(texPath, layer.AlphaCutoff);
+                        if (mean.HasVisibleTexels)
+                            return mean;
+                    }
+                    if (candidates.HasUntexturedUsedMaterial)
+                        return ResolveCardAlbedoTextureMean(layer);
+                    return { glm::vec3(0.0f), false };
+                }
+            }
+
+            return ResolveCardAlbedoTextureMean(layer);
+        }
+
+        glm::vec4 PackTextureMean(const ResolvedCrownColor& mean)
+        {
+            return glm::vec4(mean.Color, mean.HasVisibleTexels ? 1.0f : 0.0f);
+        }
+
+        glm::vec4 ApplyBaseColor(const glm::vec4& packedTextureMean, const glm::vec3& baseColor)
+        {
+            if (packedTextureMean.a < 0.5f)
+                return glm::vec4(0.0f);
+            return glm::vec4(baseColor * glm::vec3(packedTextureMean), 1.0f);
         }
 
         TArray<glm::vec4> ResolveAllCrownColors(const TArray<FoliageLayer>& layers)
@@ -246,7 +335,7 @@ namespace OloEngine
             TArray<glm::vec4> out;
             out.Reserve(layers.Num());
             for (const auto& layer : layers)
-                out.Add(PackCrownColor(ResolveLayerCrownColor(layer)));
+                out.Add(ApplyBaseColor(PackTextureMean(ResolveLayerTextureMean(layer)), layer.BaseColor));
             return out;
         }
 
@@ -442,14 +531,28 @@ namespace OloEngine
         return BakeHabitat(size, tile, origin, dimensions, layers, ResolveAllCrownColors(layers), mask, clearings);
     }
 
+    glm::vec4 ForestCanopy::ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
+    {
+        TArray64<u8> pixels;
+        if (!texture.GetData(pixels, 0))
+            return glm::vec4(1.0f);
+        const u64 expectedBytes = static_cast<u64>(texture.GetWidth()) * static_cast<u64>(texture.GetHeight()) * 4u;
+        if (expectedBytes == 0u || static_cast<u64>(pixels.Num()) < expectedBytes)
+            return glm::vec4(1.0f);
+        return PackTextureMean(ComputeMeanFromRgbaPixels(pixels.GetData(), expectedBytes / 4u, alphaCutoff));
+    }
+
     bool ForestCanopy::Prepare(const TerrainData& terrain, glm::vec3 dimensions,
                                const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
-                               const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload)
+                               const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload,
+                               std::span<const CanopyLayerTextureSource> layerTextureSources)
     {
         const auto& recipe = terrain.GetRecipe();
         if (!recipe || !recipe->Forest || layers.IsEmpty())
         {
             m_Maps.clear();
+            m_ResolvedTextureMeans.Reset();
+            m_ResolvedTextureValid.Reset();
             m_ResolvedCrownColors.Reset();
             m_CentreId = 0;
             m_HeightRevision = 0;
@@ -458,7 +561,49 @@ namespace OloEngine
             m_Start = m_End = 0.0f;
             return true;
         }
-        const auto resolvedColors = ResolveAllCrownColors(layers);
+        TArray<glm::vec4> resolvedTextureMeans;
+        TArray<u8> resolvedTextureValid;
+        TArray<glm::vec4> resolvedColors;
+        resolvedTextureMeans.Reserve(layers.Num());
+        resolvedTextureValid.Reserve(layers.Num());
+        resolvedColors.Reserve(layers.Num());
+        for (i32 i = 0; i < layers.Num(); ++i)
+        {
+            const auto& layer = layers[i];
+            const CanopyLayerTextureSource source =
+                static_cast<sizet>(i) < layerTextureSources.size()
+                    ? layerTextureSources[static_cast<sizet>(i)]
+                    : CanopyLayerTextureSource{};
+            const bool hasCached = i < m_ResolvedTextureMeans.Num() && i < m_ResolvedTextureValid.Num() &&
+                                   m_ResolvedTextureValid[i] != 0u;
+            if (!layer.Enabled || !(layer.Density > 0.0f))
+            {
+                // Preserve cached asset revision across temporary disable/zero-density toggles
+                // when FoliageRenderer kept the layer's resident GPU textures alive.
+                if (source.Mode == CanopyTextureSourceMode::RetainCached && hasCached)
+                {
+                    resolvedTextureMeans.Add(m_ResolvedTextureMeans[i]);
+                    resolvedTextureValid.Add(1u);
+                }
+                else
+                {
+                    resolvedTextureMeans.Add(glm::vec4(0.0f));
+                    resolvedTextureValid.Add(0u);
+                }
+                resolvedColors.Add(glm::vec4(0.0f));
+                continue;
+            }
+            glm::vec4 texMean;
+            if (source.Mode == CanopyTextureSourceMode::UseOverride)
+                texMean = source.OverrideMean;
+            else if (source.Mode == CanopyTextureSourceMode::RetainCached && hasCached)
+                texMean = m_ResolvedTextureMeans[i];
+            else
+                texMean = PackTextureMean(ResolveLayerTextureMean(layer));
+            resolvedTextureMeans.Add(texMean);
+            resolvedTextureValid.Add(1u);
+            resolvedColors.Add(ApplyBaseColor(texMean, layer.BaseColor));
+        }
         const u64 centreId = terrain.GetRuntimeId();
         const auto clearings = terrain.GetForestClearings();
         const bool clearingChanged = m_ClearingRevision != terrain.GetClearingRevision();
@@ -494,7 +639,9 @@ namespace OloEngine
         m_Maps.erase(centreId);
         m_CentreId = centreId;
         m_Layers = layers;
-        m_ResolvedCrownColors = resolvedColors;
+        m_ResolvedTextureMeans = std::move(resolvedTextureMeans);
+        m_ResolvedTextureValid = std::move(resolvedTextureValid);
+        m_ResolvedCrownColors = std::move(resolvedColors);
         m_Mask = *recipe->Forest;
         m_Dimensions = dimensions;
         m_HeightRevision = terrain.GetHeightRevision();
@@ -510,7 +657,7 @@ namespace OloEngine
             }
         }
         m_End = std::max(m_End, m_Start + 1.0f);
-        auto image = BakeTrees(4096, glm::vec2(dimensions), layers, resolvedColors, trees, clearings);
+        auto image = BakeTrees(4096, glm::vec2(dimensions), layers, m_ResolvedCrownColors, trees, clearings);
         if (auto map = refuseUpload ? Ref<Texture2D>{} : Upload(std::move(image)))
             m_Maps.emplace(centreId, std::move(map));
         else
@@ -522,7 +669,7 @@ namespace OloEngine
             {
                 const auto origin = glm::vec2(tile->WorldOrigin.x, tile->WorldOrigin.z);
                 if (auto map = Upload(BakeHabitat(256, *data, origin, dimensions,
-                                                  layers, resolvedColors, *recipe->Forest, clearings)))
+                                                  layers, m_ResolvedCrownColors, *recipe->Forest, clearings)))
                     m_Maps.emplace(data->GetRuntimeId(), std::move(map));
                 else
                     return false;

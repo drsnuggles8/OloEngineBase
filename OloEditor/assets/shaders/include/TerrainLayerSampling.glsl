@@ -258,8 +258,10 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
         // Perturb the shading normal from the canopy coverage gradient so
         // distant conifer clusters catch directional alpine light instead of
         // reading as flat paint on the ground. Ramp smoothly from zero at the
-        // 0.01 cutoff (preserving tap-skipping below it) and transform the
-        // terrain-UV gradient into world space through the terrain normal matrix.
+        // 0.01 cutoff (preserving tap-skipping below it), transform the
+        // terrain-UV gradient through the terrain normal matrix, and divide by
+        // the normal matrix's Y column length so uniform terrain scaling keeps
+        // the base normal and relief on the same scale.
         if (blend > 0.01 && u_TerrainMacroParams.w < 0.5)
         {
             float stepUV = max(1.0 / max(mapSize, 1.0), max(length(c.TopDx), length(c.TopDy)));
@@ -267,7 +269,9 @@ void oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, mat3 n
             float covZ = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(0.0, stepUV), c.TopDx, c.TopDy).a;
             float reliefStrength = smoothstep(0.01, 0.25, blend) * fade;
             vec3 localRelief = vec3(-(covX - forest.a), 0.0, -(covZ - forest.a)) * (1.6 * reliefStrength);
-            normal = normalize(normal + normalMatrix * localRelief);
+            float normalScale = length(normalMatrix[1]);
+            if (normalScale > 1e-8)
+                normal = normalize(normal + (normalMatrix * localRelief) / normalScale);
         }
         albedo = albedo * (1.0 - blend) + crowns * fade;
         roughness = mix(roughness, 0.88, blend);

@@ -242,6 +242,16 @@ namespace OloEngine
             return atlas;
         }
         atlas.BudgetNode = primaryBudgetNode;
+        struct BudgetRollbackGuard
+        {
+            ImpostorAtlas& Atlas;
+            bool Committed = false;
+            ~BudgetRollbackGuard()
+            {
+                if (!Committed)
+                    ImpostorBaker::Free(Atlas);
+            }
+        } budgetGuard{ atlas };
 
         const glm::vec3 center = (bounds.Min + bounds.Max) * 0.5f;
         const f32 radius = std::max(glm::length(bounds.Max - center), 1e-3f);
@@ -337,6 +347,13 @@ namespace OloEngine
         // silhouette edges stay free of dark halos and corrupted normals).
         atlas.Albedo = CreateAtlasTexture(atlasSize, mipLevels);
         atlas.NormalDepth = CreateAtlasTexture(atlasSize, mipLevels);
+        if (!atlas.Albedo || !atlas.NormalDepth ||
+            !atlas.Albedo->GetRHIHandle().IsValid() || !atlas.NormalDepth->GetRHIHandle().IsValid())
+        {
+            OLO_CORE_ERROR("ImpostorBaker::Bake: failed to allocate {}x{} atlas textures ({} mips)",
+                           atlasSize, atlasSize, mipLevels);
+            return {};
+        }
 
         RenderCommand::CopyImageSubDataFull(
             framebuffer->GetColorAttachmentHandle(0), RendererAPI::TextureTargetType::Texture2D, 0, 0,
@@ -351,14 +368,22 @@ namespace OloEngine
         RenderCommand::SetTextureWrap(atlas.NormalDepth->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
         if (mipLevels > 1u)
         {
-            atlas.Albedo->RegenerateMips();
-            atlas.NormalDepth->RegenerateMips();
+            const bool albedoMipsOk = atlas.Albedo->RegenerateMips();
+            const bool normalDepthMipsOk = albedoMipsOk && atlas.NormalDepth->RegenerateMips();
+            if (!normalDepthMipsOk)
+            {
+                OLO_CORE_ERROR("ImpostorBaker::Bake: mip chain generation failed for {}x{} atlas ({} mips) — "
+                               "rejecting partial atlas",
+                               atlasSize, atlasSize, mipLevels);
+                return {};
+            }
         }
 
         atlas.FramesPerAxis = N;
         atlas.Hemi = hemi;
         atlas.Radius = radius;
         atlas.Center = center;
+        budgetGuard.Committed = true;
 
         OLO_CORE_INFO("ImpostorBaker: baked {}x{} octahedral atlas ({} tiles @ {}px, radius {:.2f})",
                       N, N, N * N, tileRes, radius);

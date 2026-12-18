@@ -10,6 +10,9 @@
 #include "StrategyCameraSequence.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Debug/GPUReadbackStats.h"
+#include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
+#include "OloEngine/Renderer/Debug/RenderGraphPassSnapshot.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
@@ -1350,10 +1353,34 @@ namespace OloEngine::Tests
             foliage.m_Enabled = enableFoliage;
             Renderer3D::GetPostProcessSettings().Upscale = mode;
             camera.SetPose(pose.Eye, glm::radians(pose.Yaw), glm::radians(pose.Pitch));
+
+            // Confirm the forest has finished publishing nonzero instances before
+            // starting warmup so a retry window cannot contaminate measured frames.
+            if (enableFoliage)
+            {
+                constexpr u32 kReadyDeadlineFrames = 240u;
+                bool forestReady = false;
+                for (u32 waitFrame = 0; waitFrame < kReadyDeadlineFrames; ++waitFrame)
+                {
+                    RunEditorFramesOn(*scene, camera, 1u);
+                    if (foliage.m_Renderer && !foliage.m_Renderer->IsRebuilding() &&
+                        foliage.m_Renderer->GetTotalInstanceCount() > 0u)
+                    {
+                        forestReady = true;
+                        break;
+                    }
+                }
+                ASSERT_TRUE(forestReady) << pose.Name << " " << modeLabel
+                                         << ": forest did not publish nonzero instances within "
+                                         << kReadyDeadlineFrames << " frames";
+            }
+
             RunEditorFramesOn(*scene, camera, kWarmupFrames);
 
-            // Drain any stale GPU timestamp frame before measuring.
-            u64 lastGpuFrame = GPUPassTimerPool::GetInstance().GetLastFrameTimings().FrameNumber;
+            // Mark the last warmup frame issued (CurrentFrameNumber, not the lagged
+            // FrameNumber) so delayed warmup queries resolving on measured ticks are excluded.
+            const u64 warmupEndFrame = GPUPassTimerPool::GetInstance().GetLastFrameTimings().CurrentFrameNumber;
+            u64 lastAcceptedGpuFrame = warmupEndFrame;
 
             std::vector<f64> gpuFrameSamples;
             std::vector<f64> cpuFrameSamples;
@@ -1366,6 +1393,44 @@ namespace OloEngine::Tests
             csmCastersSamples.reserve(kMeasureFrames);
             sceneColorSamples.reserve(kMeasureFrames);
 
+            const auto recordMeasuredGpuSample = [&](const GPUPassTimerPool::FrameTimings& gpu, u64 maxFrame)
+            {
+                if (gpu.FrameNumber <= lastAcceptedGpuFrame || gpu.FrameNumber <= warmupEndFrame ||
+                    gpu.FrameNumber > maxFrame || gpu.IsStale() || !gpu.Frame.IsValid())
+                    return;
+                lastAcceptedGpuFrame = gpu.FrameNumber;
+                gpuFrameSamples.push_back(gpu.Frame.GpuMs);
+
+                f64 folSum = 0.0;
+                f64 csmSum = 0.0;
+                f64 sceneCol = 0.0;
+                bool hasSceneCol = false;
+                for (const auto& pass : gpu.Passes)
+                {
+                    if (!pass.IsValid())
+                        continue;
+                    const auto name = pass.Name.ToView();
+                    if (name == "FoliageCull" || name == "FoliagePrepassPass" || name == "FoliagePass" ||
+                        name == "ShadowPass/Csm/FoliageCull" || name == "ShadowPass/Csm/FoliageCasters")
+                    {
+                        folSum += pass.Sample.GpuMs;
+                    }
+                    if (name == "ShadowPass/Csm/FoliageCasters")
+                    {
+                        csmSum += pass.Sample.GpuMs;
+                    }
+                    if (name == "ScenePass/Color")
+                    {
+                        sceneCol += pass.Sample.GpuMs;
+                        hasSceneCol = true;
+                    }
+                }
+                foliagePassSamples.push_back(folSum);
+                csmCastersSamples.push_back(csmSum);
+                if (hasSceneCol)
+                    sceneColorSamples.push_back(sceneCol);
+            };
+
             for (u32 i = 0; i < kMeasureFrames; ++i)
             {
                 const auto t0 = std::chrono::steady_clock::now();
@@ -1374,40 +1439,17 @@ namespace OloEngine::Tests
                 cpuFrameSamples.push_back(cpuMs);
 
                 const auto gpu = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
-                if (gpu.FrameNumber > lastGpuFrame && !gpu.IsStale() && gpu.Frame.IsValid())
-                {
-                    lastGpuFrame = gpu.FrameNumber;
-                    gpuFrameSamples.push_back(gpu.Frame.GpuMs);
+                recordMeasuredGpuSample(gpu, gpu.CurrentFrameNumber);
+            }
 
-                    f64 folSum = 0.0;
-                    f64 csmSum = 0.0;
-                    f64 sceneCol = 0.0;
-                    bool hasSceneCol = false;
-                    for (const auto& pass : gpu.Passes)
-                    {
-                        if (!pass.IsValid())
-                            continue;
-                        const auto name = pass.Name.ToView();
-                        if (name == "FoliageCull" || name == "FoliagePrepassPass" || name == "FoliagePass" ||
-                            name == "ShadowPass/Csm/FoliageCull" || name == "ShadowPass/Csm/FoliageCasters")
-                        {
-                            folSum += pass.Sample.GpuMs;
-                        }
-                        if (name == "ShadowPass/Csm/FoliageCasters")
-                        {
-                            csmSum += pass.Sample.GpuMs;
-                        }
-                        if (name == "ScenePass/Color")
-                        {
-                            sceneCol += pass.Sample.GpuMs;
-                            hasSceneCol = true;
-                        }
-                    }
-                    foliagePassSamples.push_back(folSum);
-                    csmCastersSamples.push_back(csmSum);
-                    if (hasSceneCol)
-                        sceneColorSamples.push_back(sceneCol);
-                }
+            // Drain up to one ring of trailing frames to collect delayed queries
+            // that belong strictly to the measured frame range (warmupEndFrame, measureEndFrame].
+            const u64 measureEndFrame = GPUPassTimerPool::GetInstance().GetLastFrameTimings().CurrentFrameNumber;
+            for (u32 drain = 0; drain < GPUPassTimerPool::kSlotCount && lastAcceptedGpuFrame < measureEndFrame; ++drain)
+            {
+                RunEditorFramesOn(*scene, camera, 1u);
+                const auto gpu = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                recordMeasuredGpuSample(gpu, measureEndFrame);
             }
 
             u32 mainSub = 0u;
@@ -1876,6 +1918,369 @@ namespace OloEngine::Tests
                        EXPECT_GT(bluePx[2], bluePx[1] + 30u); });
     }
 
+    TEST_F(ForestContract, InteriorClearingRetainsCoherentTextureRevisionAcrossCanopyAndResidentTrees)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto dir = TempDir("canopy-coherent-revision");
+        auto centre = MakeContractRecipeTerrain(dir);
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        ASSERT_TRUE(centre->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 68.0f }));
+
+        auto writeSolidPng = [&](const std::filesystem::path& path, u8 r, u8 g, u8 b)
+        {
+            std::array<u8, 4 * 4 * 4> px{};
+            for (sizet i = 0; i < 16; ++i)
+            {
+                px[i * 4 + 0] = r;
+                px[i * 4 + 1] = g;
+                px[i * 4 + 2] = b;
+                px[i * 4 + 3] = 255;
+            }
+            ASSERT_NE(stbi_write_png(path.string().c_str(), 4, 4, 4, px.data(), 16), 0);
+        };
+
+        const auto texPath = dir / "SpeciesBough.png";
+        writeSolidPng(texPath, 20, 210, 30);
+        std::ofstream(dir / "Species.mtl") << "newmtl SpeciesFoliage\nmap_Kd SpeciesBough.png\n";
+        const auto objPath = dir / "Species.obj";
+        const auto objV2Path = dir / "SpeciesV2.obj";
+        const char* objBody = "mtllib Species.mtl\nusemtl SpeciesFoliage\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+        std::ofstream(objPath) << objBody;
+        std::ofstream(objV2Path) << objBody;
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        auto layer = MakeContractSpecies(0.02f);
+        layer.BaseColor = glm::vec3(1.0f);
+        layer.UseAuthoredMesh = true;
+        layer.MeshPath = objPath.string();
+        layers.Add(layer);
+
+        auto material = Ref<TerrainMaterial>::Create();
+        auto renderer = Ref<FoliageRenderer>::Create();
+        renderer->SetStreamingEnabled(false);
+
+        auto meanOpaqueRgb = [](const Ref<Texture2D>& texture) -> glm::dvec3
+        {
+            TArray64<u8> pixels;
+            if (!texture || !texture->GetData(pixels))
+                return glm::dvec3(0.0);
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (i64 i = 0; i + 3 < pixels.Num(); i += 4)
+            {
+                if (pixels[i + 3] > 180u)
+                {
+                    sum.r += pixels[i + 0];
+                    sum.g += pixels[i + 1];
+                    sum.b += pixels[i + 2];
+                    ++count;
+                }
+            }
+            return count > 0 ? sum / static_cast<f64>(count) : glm::dvec3(0.0);
+        };
+
+        RunInFrame([&]()
+                   {
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true));
+                       const auto centreGreen = renderer->GetCanopy().Find(centre.get());
+                       ASSERT_TRUE(centreGreen);
+                       const glm::dvec3 greenMean = meanOpaqueRgb(centreGreen);
+                       EXPECT_GT(greenMean.g, greenMean.b + 30.0);
+
+                       // Replace the PNG on disk with blue at the same path and newer mtime,
+                       // then commit an interior clearing. Because FoliageRenderer keeps the
+                       // resident green mesh parts, the canopy must retain the same green
+                       // texture revision instead of switching to blue while trees stay green.
+                       const auto oldMtime = std::filesystem::last_write_time(texPath);
+                       writeSolidPng(texPath, 20, 30, 220);
+                       std::filesystem::last_write_time(texPath, oldMtime + std::chrono::seconds(2));
+
+                       const std::array interiorCut{ ForestCorridor{ { 48.0f, 48.0f }, { 80.0f, 80.0f }, 8.0f } };
+                       ASSERT_TRUE(centre->SetForestClearings(interiorCut));
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true));
+                       const auto centreAfterCut = renderer->GetCanopy().Find(centre.get());
+                       ASSERT_TRUE(centreAfterCut);
+                       const glm::dvec3 cutMean = meanOpaqueRgb(centreAfterCut);
+                       EXPECT_GT(cutMean.g, cutMean.b + 30.0)
+                           << "canopy must stay coherent with retained green mesh textures on interior clearing";
+
+                       // Editing AlphaCutoff on resident textures must recompute from the resident
+                       // GPU texture rather than reading the blue disk replacement.
+                       layers[0].AlphaCutoff = 0.45f;
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true));
+                       const auto centreAfterCutoff = renderer->GetCanopy().Find(centre.get());
+                       ASSERT_TRUE(centreAfterCutoff);
+                       const glm::dvec3 cutoffMean = meanOpaqueRgb(centreAfterCutoff);
+                       EXPECT_GT(cutoffMean.g, cutoffMean.b + 30.0)
+                           << "canopy must stay coherent with resident green textures after an AlphaCutoff edit";
+
+                       // Toggling the layer off and back on while disk holds blue must preserve
+                       // the cached green revision matching the still-resident GPU textures.
+                       layers[0].Enabled = false;
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true));
+                       const auto centreDisabled = renderer->GetCanopy().Find(centre.get());
+                       ASSERT_TRUE(centreDisabled);
+                       EXPECT_NEAR(meanOpaqueRgb(centreDisabled).g, 0.0, 1e-3);
+
+                       layers[0].Enabled = true;
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true));
+                       const auto centreReenabled = renderer->GetCanopy().Find(centre.get());
+                       ASSERT_TRUE(centreReenabled);
+                       const glm::dvec3 reenabledMean = meanOpaqueRgb(centreReenabled);
+                       EXPECT_GT(reenabledMean.g, reenabledMean.b + 30.0)
+                           << "re-enabling a layer with resident textures must retain its cached green revision";
+
+                       // Reloading the mesh via a path change refreshes both draw textures and canopy together.
+                       layers[0].MeshPath = objV2Path.string();
+                       ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                            dimensions.y, dimensions.z, nullptr, true));
+                       const auto centreReloaded = renderer->GetCanopy().Find(centre.get());
+                       ASSERT_TRUE(centreReloaded);
+                       const glm::dvec3 blueMean = meanOpaqueRgb(centreReloaded);
+                       EXPECT_GT(blueMean.b, blueMean.g + 30.0)
+                           << "coherent mesh reload must update the canopy to the new blue texture revision"; });
+    }
+
+    TEST_F(ForestContract, CanopyReliefProductionShaderDirectionAndScaleInvariance)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct RestoreRenderer
+        {
+            RendererSettings Settings = Renderer3D::GetRendererSettings();
+            PostProcessSettings Post = Renderer3D::GetPostProcessSettings();
+            ~RestoreRenderer()
+            {
+                Renderer3D::GetPostProcessSettings() = Post;
+                Renderer3D::GetRendererSettings() = Settings;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } rendererRestore;
+
+        auto& rs = Renderer3D::GetRendererSettings();
+        rs.Path = RenderingPath::Deferred;
+        rs.ShowGrid = false;
+        rs.Deferred.MSAASampleCount = 1;
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.TAAEnabled = false;
+        post.Upscale = UpscaleMode::Off;
+        Renderer3D::ApplyRendererSettings();
+
+        constexpr u32 kProbeSize = 256u;
+        constexpr f32 kExtent = 64.0f;
+        const auto dir = TempDir("canopy-relief-gpu-probe");
+
+        // Flat recipe terrain with a sharp +U coverage step at x = 32 m (left half cleared,
+        // right half densely forested). Because the terrain is flat and has no splatmap or
+        // snow, any normal tilt away from +Y in GBufferNormal comes solely from
+        // oloTerrainApplyMacroMap in Terrain_GBuffer.glsl / include/TerrainLayerSampling.glsl.
+        auto terrainData = MakeContractRecipeTerrain(dir);
+        ASSERT_TRUE(terrainData && terrainData->GetRecipe() && terrainData->GetRecipe()->Forest);
+        ASSERT_TRUE(terrainData->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 0.0f }));
+        const std::array leftClear{ ForestCorridor{ { 0.0f, 0.0f }, { 0.0f, kExtent }, kExtent } };
+        ASSERT_TRUE(terrainData->SetForestClearings(leftClear));
+
+        Ref<Scene> scene = Scene::Create();
+        scene->SetIs3DModeEnabled(true);
+        scene->SetGridVisible(false);
+        scene->SetWorldAxisHelperVisible(false);
+        scene->SetLightGizmosVisible(false);
+        scene->SetCameraFrustumsVisible(false);
+        scene->SetRenderingEnabled(true);
+        scene->OnViewportResize(kProbeSize, kProbeSize);
+        Renderer3D::OnWindowResize(kProbeSize, kProbeSize);
+
+        Entity terrainEntity = scene->CreateEntity("ProbeTerrain");
+        auto& terrainComp = terrainEntity.AddComponent<TerrainComponent>();
+        terrainComp.m_TerrainData = terrainData;
+        terrainComp.m_WorldSizeX = kExtent;
+        terrainComp.m_WorldSizeZ = kExtent;
+        terrainComp.m_HeightScale = 2.0f;
+        terrainComp.m_TessellationEnabled = false;
+        terrainComp.m_CollisionEnabled = false;
+        terrainComp.m_NeedsRebuild = true;
+
+        auto& foliageComp = terrainEntity.AddComponent<FoliageComponent>();
+        foliageComp.m_Enabled = true;
+        auto layer = MakeContractSpecies(0.25f);
+        layer.MinHeight = 14.0f;
+        layer.MaxHeight = 14.0f;
+        layer.MinScale = 1.2f;
+        layer.MaxScale = 1.2f;
+        layer.UseAuthoredMesh = false;
+        layer.MeshPath = {};
+        layer.AlbedoPath = {};
+        // Keep fade = 1.0 at both 90 m (scale 1.0) and 9 m (scale 0.1) while keeping
+        // individual foliage cards culled so only the terrain canopy surface renders.
+        layer.FadeStartDistance = 0.5f;
+        layer.ViewDistance = 1.5f;
+        foliageComp.m_Layers.Add(layer);
+
+        auto octDecodeGB = [](const glm::vec2 enc) -> glm::vec3
+        {
+            glm::vec3 n(enc.x, enc.y, 1.0f - std::abs(enc.x) - std::abs(enc.y));
+            if (n.z < 0.0f)
+            {
+                const f32 nx = n.x;
+                const f32 ny = n.y;
+                n.x = (1.0f - std::abs(ny)) * (nx >= 0.0f ? 1.0f : -1.0f);
+                n.y = (1.0f - std::abs(nx)) * (ny >= 0.0f ? 1.0f : -1.0f);
+            }
+            return glm::normalize(n);
+        };
+
+        EditorCamera camera(45.0f, 1.0f, 0.25f, 500.0f);
+        camera.SetViewportSize(static_cast<f32>(kProbeSize), static_cast<f32>(kProbeSize));
+
+        auto captureMeanTiltedNormal = [&](const glm::vec3& eulerRad, const glm::vec3& scale,
+                                           const glm::vec3& camEye, u32& outTiltedCount) -> glm::vec3
+        {
+            auto& tx = terrainEntity.GetComponent<TransformComponent>();
+            tx.Translation = glm::vec3(0.0f);
+            tx.SetRotationEuler(eulerRad);
+            tx.Scale = scale;
+            camera.SetPose(camEye, 0.0f, glm::radians(89.0f));
+            RunEditorFramesOn(*scene, camera, 8u);
+
+            RenderGraph* graph = const_cast<RenderGraph*>(RenderGraphDebugRuntime::GetActiveGraph().Raw());
+            EXPECT_NE(graph, nullptr);
+            if (!graph)
+                return glm::vec3(0.0f, 1.0f, 0.0f);
+
+            RenderGraphPassSnapshot snapshot;
+            TDoubleLinkedList<RenderGraphPassSnapshot::Request> requests;
+            requests.AddTail(RenderGraphPassSnapshot::Request("GBufferNormal", [graph]()
+                                                              { return graph->ResolveTextureHandle(graph->GetTextureHandle("GBufferNormal")); }));
+            snapshot.Arm(graph, "DeferredLightingPass", std::move(requests));
+            RunEditorFramesOn(*scene, camera, 1u);
+
+            glm::dvec3 sum(0.0);
+            u32 count = 0;
+            if (snapshot.GetResults().Num() == 1 && snapshot.GetResults()[0].Captured)
+            {
+                const auto& res = snapshot.GetResults()[0];
+                std::vector<f32> rgba(static_cast<sizet>(res.Width) * res.Height * 4u, 0.0f);
+                const bool readOk = RenderCommand::ReadTextureImage(res.Handle, 0u, RHI::Format::RGBA32Float,
+                                                                    rgba.size() * sizeof(f32), rgba.data());
+                EXPECT_TRUE(readOk);
+                if (readOk)
+                {
+                    // Sample the central 60% of the viewport so only the +U clearing edge
+                    // inside the terrain contributes (excluding the outer terrain boundary).
+                    const u32 x0 = res.Width / 5u;
+                    const u32 x1 = res.Width - x0;
+                    const u32 y0 = res.Height / 5u;
+                    const u32 y1 = res.Height - y0;
+                    for (u32 y = y0; y < y1; ++y)
+                    {
+                        for (u32 x = x0; x < x1; ++x)
+                        {
+                            const sizet idx = (static_cast<sizet>(y) * res.Width + x) * 4u;
+                            const f32 ex = rgba[idx + 0u];
+                            const f32 ey = rgba[idx + 1u];
+                            if (!std::isfinite(ex) || !std::isfinite(ey))
+                                continue;
+                            const glm::vec3 n = octDecodeGB(glm::vec2(ex, ey));
+                            if (n.y < 0.995f)
+                            {
+                                sum += glm::dvec3(n);
+                                ++count;
+                            }
+                        }
+                    }
+                }
+            }
+            snapshot.Disarm();
+            snapshot.ReleaseScratch();
+            outTiltedCount = count;
+            return count > 0u ? glm::normalize(glm::vec3(sum / static_cast<f64>(count))) : glm::vec3(0.0f, 1.0f, 0.0f);
+        };
+
+        // 1. Identity transform: +U coverage increase tilts production shader normal toward -X.
+        u32 idCount = 0;
+        const glm::vec3 idNormal = captureMeanTiltedNormal(glm::vec3(0.0f), glm::vec3(1.0f),
+                                                           glm::vec3(32.0f, 91.0f, 32.0f), idCount);
+        ASSERT_GT(idCount, 20u);
+        EXPECT_LT(idNormal.x, -0.15f);
+        EXPECT_LT(std::abs(idNormal.z), 0.12f);
+
+        // 2. Uniform 0.1x scale (camera distance scaled equally so UV derivatives match):
+        // normal tilt must match identity instead of blowing up by 10x via inverse scale.
+        u32 scaledCount = 0;
+        const glm::vec3 scaledNormal = captureMeanTiltedNormal(glm::vec3(0.0f), glm::vec3(0.1f),
+                                                               glm::vec3(3.2f, 9.1f, 3.2f), scaledCount);
+        ASSERT_GT(scaledCount, 20u);
+        EXPECT_NEAR(scaledNormal.x, idNormal.x, 0.06f);
+        EXPECT_NEAR(scaledNormal.y, idNormal.y, 0.06f);
+        EXPECT_LT(std::abs(scaledNormal.z), 0.12f);
+
+        // 3. +90-degree yaw around +Y maps local +X to world -Z, so local -X relief tilts toward +Z.
+        u32 yawCount = 0;
+        const glm::vec3 yawNormal = captureMeanTiltedNormal(glm::vec3(0.0f, glm::half_pi<f32>(), 0.0f), glm::vec3(1.0f),
+                                                            glm::vec3(32.0f, 91.0f, -32.0f), yawCount);
+        ASSERT_GT(yawCount, 20u);
+        EXPECT_LT(std::abs(yawNormal.x), 0.12f);
+        EXPECT_GT(yawNormal.z, 0.15f);
+        EXPECT_NEAR(yawNormal.z, -idNormal.x, 0.06f);
+
+        // 4. Forward path (Terrain_PBR.glsl): verify the same +U clearing edge catches more
+        // directional light when lit from -X (rays travelling +X) than from +X (rays travelling -X).
+        Entity sun = scene->CreateEntity("ProbeSun");
+        auto& light = sun.AddComponent<DirectionalLightComponent>();
+        light.m_Intensity = 3.0f;
+        light.m_CastShadows = false;
+
+        rs.Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+        auto& tx = terrainEntity.GetComponent<TransformComponent>();
+        tx.Translation = glm::vec3(0.0f);
+        tx.SetRotationEuler(glm::vec3(0.0f));
+        tx.Scale = glm::vec3(1.0f);
+        camera.SetPose(glm::vec3(32.0f, 91.0f, 32.0f), 0.0f, glm::radians(89.0f));
+
+        auto captureForwardEdgeLuma = [&](const glm::vec3& lightDir) -> f64
+        {
+            light.m_Direction = glm::normalize(lightDir);
+            RunEditorFramesOn(*scene, camera, 6u);
+            std::vector<u8> pixels;
+            u32 w = 0u;
+            u32 h = 0u;
+            const bool readOk = ReadbackComposite(pixels, w, h);
+            EXPECT_TRUE(readOk);
+            if (!readOk || w == 0u || h == 0u)
+                return 0.0;
+            // Integrate luminance across the narrow vertical strip spanning the x = 32 m edge.
+            const u32 x0 = (w * 42u) / 100u;
+            const u32 x1 = (w * 58u) / 100u;
+            const u32 y0 = h / 5u;
+            const u32 y1 = h - y0;
+            f64 sum = 0.0;
+            u64 n = 0;
+            for (u32 y = y0; y < y1; ++y)
+            {
+                for (u32 x = x0; x < x1; ++x)
+                {
+                    const sizet idx = (static_cast<sizet>(y) * w + x) * 4u;
+                    sum += 0.2126 * pixels[idx + 0u] + 0.7152 * pixels[idx + 1u] + 0.0722 * pixels[idx + 2u];
+                    ++n;
+                }
+            }
+            return n > 0 ? sum / static_cast<f64>(n) : 0.0;
+        };
+
+        const f64 lumaFromNegX = captureForwardEdgeLuma(glm::vec3(0.85f, -0.52f, 0.0f));
+        const f64 lumaFromPosX = captureForwardEdgeLuma(glm::vec3(-0.85f, -0.52f, 0.0f));
+        EXPECT_GT(lumaFromNegX, lumaFromPosX + 2.0)
+            << "Terrain_PBR Forward +U canopy edge should face -X and brighten when lit from -X";
+
+        scene.Reset();
+    }
+
     TEST_F(ForestContract, FailedCanopyPrepareAfterCancellingWarmRebuildResetsRequestedSource)
     {
         OLO_ENSURE_GPU_OR_SKIP();
@@ -2113,7 +2518,10 @@ namespace OloEngine::Tests
             {
                 return 1u;
             }
-            void RegenerateMips() override {}
+            bool RegenerateMips() override
+            {
+                return true;
+            }
             void SetAlphaCoverageCutoff(f32) override {}
             f32 GetAlphaCoverageCutoff() const override
             {

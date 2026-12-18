@@ -35,6 +35,33 @@ namespace OloEngine
                                                      std::span<const ForestCorridor> clearings);
     };
 
+    // Per-layer texture revision source passed from FoliageRenderer to
+    // ForestCanopy::Prepare so the canopy and resident draw textures never
+    // drift across asset revisions:
+    //   ResolveFromDisk: parse/decode the layer's asset from disk (default).
+    //   RetainCached:    keep the cached texture mean without reading disk
+    //                    (including across temporary disable/re-enable).
+    //   UseOverride:     use OverrideMean computed from resident GPU textures
+    //                    (e.g. an AlphaCutoff edit without reloading from disk).
+    enum class CanopyTextureSourceMode : u8
+    {
+        ResolveFromDisk = 0,
+        RetainCached = 1,
+        UseOverride = 2,
+    };
+
+    struct CanopyLayerTextureSource
+    {
+        CanopyTextureSourceMode Mode = CanopyTextureSourceMode::ResolveFromDisk;
+        glm::vec4 OverrideMean{ 1.0f, 1.0f, 1.0f, 1.0f };
+    };
+
+    template<>
+    struct TIsTriviallyRelocatable<CanopyLayerTextureSource>
+    {
+        static constexpr bool Value = true;
+    };
+
     class ForestCanopy
     {
       public:
@@ -42,7 +69,11 @@ namespace OloEngine
         // every changed texture and its matching instances are ready.
         [[nodiscard]] bool Prepare(const TerrainData& terrain, glm::vec3 dimensions,
                                    const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
-                                   const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload);
+                                   const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload,
+                                   std::span<const CanopyLayerTextureSource> layerTextureSources = {});
+        // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
+        // from a resident GPU Texture2D's mip 0 at `alphaCutoff`.
+        [[nodiscard]] static glm::vec4 ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
         [[nodiscard]] Ref<Texture2D> Find(const TerrainData* tile) const;
         [[nodiscard]] bool IsEmpty() const noexcept
         {
@@ -61,6 +92,8 @@ namespace OloEngine
       private:
         std::unordered_map<u64, Ref<Texture2D>> m_Maps;
         TArray<FoliageLayer> m_Layers;
+        TArray<glm::vec4> m_ResolvedTextureMeans;
+        TArray<u8> m_ResolvedTextureValid;
         TArray<glm::vec4> m_ResolvedCrownColors;
         ForestMask m_Mask;
         glm::vec3 m_Dimensions{};

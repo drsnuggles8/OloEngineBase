@@ -2344,12 +2344,96 @@ namespace OloEngine
             TArray<Ref<TerrainTile>> tiles;
             if (streamer)
                 streamer->GetReadyTiles(tiles);
+            // Keep canopy and resident GPU draw textures on the same asset revision:
+            //  - When the layer reuses resident GPU textures at the same AlphaCutoff
+            //    (or while temporarily disabled/zero-density), retain the cached revision.
+            //  - When AlphaCutoff changes without reloading textures from disk, recompute
+            //    the mean directly from the resident GPU textures at the new cutoff.
+            //  - When streaming has not yet loaded the authored mesh parts, resolve fresh.
+            auto resolveFromResidentLayer = [](const LayerRenderData& live, const FoliageLayer& layer, bool meshRequested) -> glm::vec4
+            {
+                auto resolveCard = [&]() -> glm::vec4
+                {
+                    if (live.AlbedoTexture)
+                        return ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff);
+                    return glm::vec4(1.0f);
+                };
+                if (meshRequested && !live.MeshParts.IsEmpty())
+                {
+                    auto isBarkPath = [](const FString& path) -> bool
+                    {
+                        std::string lower(path.ToView());
+                        for (char& ch : lower)
+                            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                        return lower.find("bark") != std::string::npos || lower.find("trunk") != std::string::npos;
+                    };
+                    bool hasUntexturedPart = false;
+                    bool hasAnyTexturedPart = false;
+                    // Preferred (non-bark) parts first, then bark fallback parts.
+                    for (const bool checkBark : { false, true })
+                    {
+                        for (const auto& part : live.MeshParts)
+                        {
+                            if (!part.Albedo)
+                            {
+                                hasUntexturedPart = true;
+                                continue;
+                            }
+                            hasAnyTexturedPart = true;
+                            if (isBarkPath(part.AlbedoSourcePath) != checkBark)
+                                continue;
+                            const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, layer.AlphaCutoff);
+                            if (mean.a >= 0.5f)
+                                return mean;
+                        }
+                    }
+                    if (!hasAnyTexturedPart || hasUntexturedPart)
+                        return resolveCard();
+                    return glm::vec4(0.0f);
+                }
+                return resolveCard();
+            };
+
+            TArray<CanopyLayerTextureSource> layerTextureSources;
+            layerTextureSources.Reserve(layers.Num());
+            for (i32 i = 0; i < layers.Num(); ++i)
+            {
+                CanopyLayerTextureSource source{};
+                if (i < m_Layers.Num())
+                {
+                    const auto& live = m_Layers[i];
+                    const bool meshRequested = layers[i].UseAuthoredMesh && !layers[i].MeshPath.IsEmpty();
+                    const bool streamingAwaitingMesh = m_StreamingEnabled && meshRequested && live.MeshParts.IsEmpty();
+                    const bool sameMesh = (meshRequested == live.MeshRequested) &&
+                                          (!meshRequested || live.MeshGeometryPath == layers[i].MeshPath);
+                    const bool sameAlbedo = (live.LoadedAlbedoPath == layers[i].AlbedoPath);
+                    const bool residentTexturesReused =
+                        static_cast<bool>(live.QuadVBO) && !streamingAwaitingMesh && sameMesh && sameAlbedo;
+                    if (residentTexturesReused)
+                    {
+                        const bool active = layers[i].Enabled && layers[i].Density > 0.0f;
+                        const bool sameCutoff = Math::BitwiseEqual(live.AlphaCutoff, layers[i].AlphaCutoff);
+                        if (!active || sameCutoff)
+                        {
+                            source.Mode = CanopyTextureSourceMode::RetainCached;
+                        }
+                        else
+                        {
+                            source.Mode = CanopyTextureSourceMode::UseOverride;
+                            source.OverrideMean = resolveFromResidentLayer(live, layers[i], meshRequested);
+                        }
+                    }
+                }
+                layerTextureSources.Add(source);
+            }
             try
             {
                 const bool refused = std::exchange(m_RefuseCanopyUpload, false);
                 if (std::exchange(m_ThrowCanopyUpload, false))
                     throw std::runtime_error("injected forest canopy upload failure");
-                if (!pending.Prepare(terrainData, dimensions, layers, forestRows, tiles, refused))
+                const std::span<const CanopyLayerTextureSource> sourceSpan(
+                    layerTextureSources.GetData(), static_cast<sizet>(layerTextureSources.Num()));
+                if (!pending.Prepare(terrainData, dimensions, layers, forestRows, tiles, refused, sourceSpan))
                 {
                     m_RetryLayers = layers;
                     m_CanopyRetryFrames = 60;

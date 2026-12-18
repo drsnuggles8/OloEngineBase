@@ -58,22 +58,36 @@ namespace OloEngine
 
         // Reserves all mip-level nodes for an atlas of (atlasSize, mipLevels).
         // Returns the primary (mip 0) node on success, or AtlasAllocator::kInvalidNode
-        // after releasing any partial allocations on failure.
+        // after releasing any partial allocations on failure or exception.
         [[nodiscard]] u32 Reserve(u32 atlasSize, u32 mipLevels)
         {
             TArray<u32> budgetSizes;
             FillBudgetTileSizes(atlasSize, mipLevels, m_Allocator.MinTileSize(), m_Allocator.AtlasSize(), budgetSizes);
+            if (budgetSizes.IsEmpty())
+                return AtlasAllocator::kInvalidNode;
             TArray<u32> allocatedNodes;
             allocatedNodes.Reserve(budgetSizes.Num());
+
+            struct RollbackGuard
+            {
+                AtlasAllocator& Allocator;
+                TArray<u32>& Nodes;
+                bool Committed = false;
+                ~RollbackGuard()
+                {
+                    if (!Committed)
+                    {
+                        for (const u32 node : Nodes)
+                            Allocator.Free(node);
+                    }
+                }
+            } rollback{ m_Allocator, allocatedNodes };
+
             for (const u32 tileSize : budgetSizes)
             {
                 const u32 node = m_Allocator.Allocate(tileSize);
                 if (node == AtlasAllocator::kInvalidNode)
-                {
-                    for (const u32 prior : allocatedNodes)
-                        m_Allocator.Free(prior);
                     return AtlasAllocator::kInvalidNode;
-                }
                 allocatedNodes.Add(node);
             }
             const u32 primaryNode = allocatedNodes[0];
@@ -85,6 +99,7 @@ namespace OloEngine
                     extraNodes.Add(allocatedNodes[i]);
                 m_MipNodes.emplace(primaryNode, std::move(extraNodes));
             }
+            rollback.Committed = true;
             return primaryNode;
         }
 

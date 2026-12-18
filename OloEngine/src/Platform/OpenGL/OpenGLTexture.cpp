@@ -967,20 +967,24 @@ namespace OloEngine
                             SelectMinFilter(IsIntegerFormat(m_Specification.Format), true));
     }
 
-    void OpenGLTexture2D::RegenerateMips()
+    bool OpenGLTexture2D::RegenerateMips()
     {
         OLO_PROFILE_FUNCTION();
 
-        if (m_MipLevels <= 1u || m_RendererID == 0u)
+        if (m_RendererID == 0u)
         {
-            return;
+            return false;
+        }
+        if (m_MipLevels <= 1u)
+        {
+            return true;
         }
         // A cooked texture's chain is the one it is meant to have (#1453: a
         // cutout's is coverage-preserving and capped), and on the no-BPTC
         // fallback a regenerated chain would replace it with the box chain.
         if (IsCompressedFormat(m_Specification.Format))
         {
-            return;
+            return true;
         }
 
         // The alpha-tested chain is derived from level 0 on the CPU, so a writer
@@ -990,13 +994,14 @@ namespace OloEngine
             if (TArray64<u8> level0; GetData(level0, 0))
             {
                 PopulateMipChain(level0.GetData());
-                return;
+                return true;
             }
             OLO_CORE_ERROR("OpenGLTexture2D::RegenerateMips: could not read back level 0 of '{}'; the chain falls "
                            "back to a plain box filter and will thin under its alpha test",
                            m_Path.ToView());
         }
         PopulateMipChain(nullptr);
+        return true;
     }
 
     bool OpenGLTexture2D::TryReplaceAlphaCoveragePixels(const void* data, u32 size, f32 cutoff)

@@ -459,6 +459,8 @@ namespace OloEngine::Tests
         const auto rejectedObj = dir / "AllRejected.obj";
         std::ofstream(rejectedObj) << "mtllib AllRejected.mtl\nusemtl EmptyFoliage\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
         const auto rejectedTreesImg = bakeSingleTree(rejectedObj, 0.5f);
+        ASSERT_EQ(rejectedTreesImg.Size, kSize);
+        ASSERT_EQ(rejectedTreesImg.Pixels.Num(), static_cast<i32>(kSize * kSize * 4u));
         u32 rejectedTreeAlpha = 0;
         for (i32 i = 3; i < rejectedTreesImg.Pixels.Num(); i += 4)
             rejectedTreeAlpha += rejectedTreesImg.Pixels[i];
@@ -475,20 +477,25 @@ namespace OloEngine::Tests
         const auto rejectedHabitat = ForestImage::FromHabitat(32, *flatTile, glm::vec2(0.0f),
                                                               glm::vec3(kExtent, kExtent, 1500.0f),
                                                               rejectedLayers, uniformMask, {});
+        ASSERT_EQ(rejectedHabitat.Size, 32u);
+        ASSERT_EQ(rejectedHabitat.Pixels.Num(), 32 * 32 * 4);
         u32 rejectedHabitatAlpha = 0;
         for (i32 i = 3; i < rejectedHabitat.Pixels.Num(); i += 4)
             rejectedHabitatAlpha += rejectedHabitat.Pixels[i];
         EXPECT_EQ(rejectedHabitatAlpha, 0u);
 
-        // Untextured layer (empty MeshPath) still retains BaseColor fallback in both FromTrees and FromHabitat.
+        // Untextured layer (empty MeshPath and empty AlbedoPath) retains BaseColor fallback in FromHabitat.
         TArray<FoliageLayer> untexturedLayers;
         auto untexturedLayer = Species();
         untexturedLayer.BaseColor = glm::vec3(0.15f, 0.72f, 0.20f);
         untexturedLayer.MeshPath = {};
+        untexturedLayer.AlbedoPath = {};
         untexturedLayers.Add(untexturedLayer);
         const auto untexturedHabitat = ForestImage::FromHabitat(16, *flatTile, glm::vec2(0.0f),
                                                                 glm::vec3(kExtent, kExtent, 1500.0f),
                                                                 untexturedLayers, uniformMask, {});
+        ASSERT_EQ(untexturedHabitat.Size, 16u);
+        ASSERT_EQ(untexturedHabitat.Pixels.Num(), 16 * 16 * 4);
         const i32 centerOff = static_cast<i32>((8u * 16u + 8u) * 4u);
         EXPECT_GT(untexturedHabitat.Pixels[centerOff + 3], 0u);
         EXPECT_GT(untexturedHabitat.Pixels[centerOff + 1], untexturedHabitat.Pixels[centerOff + 0] + 20u);
@@ -550,12 +557,13 @@ namespace OloEngine::Tests
         const std::string pbrSrc = readText(shaderRoot / "Terrain_PBR.glsl");
         const std::string gbufSrc = readText(shaderRoot / "Terrain_GBuffer.glsl");
         EXPECT_EQ(countOccurrences(samplingSrc, "smoothstep(0.01, 0.25, blend) * fade"), 1u);
-        EXPECT_EQ(countOccurrences(samplingSrc, "normal = normalize(normal + normalMatrix * localRelief);"), 1u);
+        EXPECT_EQ(countOccurrences(samplingSrc, "float normalScale = length(normalMatrix[1]);"), 1u);
+        EXPECT_EQ(countOccurrences(samplingSrc, "normal = normalize(normal + (normalMatrix * localRelief) / normalScale);"), 1u);
         EXPECT_EQ(countOccurrences(pbrSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
         EXPECT_EQ(countOccurrences(gbufSrc, "oloTerrainApplyMacroMap(layerCoords, distance(u_CameraPosition, v_WorldPos), terrainNormalMatrix,"), 1u);
 
         // Pin the exact GLSL canopy-relief math on a one-axis +U coverage ramp under
-        // identity and +90-degree yaw terrain normal matrices.
+        // identity, uniform scale (0.1 and 10), and +90-degree yaw terrain normal matrices.
         auto evalCanopyNormal = [](f32 centerCov, f32 covX, f32 covZ, f32 fade, f32 blend,
                                    const glm::mat3& normalMatrix, const glm::vec3& baseNormal)
         {
@@ -565,14 +573,19 @@ namespace OloEngine::Tests
                 const f32 reliefStrength = glm::smoothstep(0.01f, 0.25f, blend) * fade;
                 const glm::vec3 localRelief =
                     glm::vec3(-(covX - centerCov), 0.0f, -(covZ - centerCov)) * (1.6f * reliefStrength);
-                n = glm::normalize(n + normalMatrix * localRelief);
+                const f32 normalScale = glm::length(normalMatrix[1]);
+                if (normalScale > 1e-8f)
+                    n = glm::normalize(n + (normalMatrix * localRelief) / normalScale);
             }
             return n;
         };
 
         const glm::vec3 up(0.0f, 1.0f, 0.0f);
         const glm::mat3 identity(1.0f);
+        const glm::mat3 scale01 = glm::mat3(glm::transpose(glm::inverse(glm::scale(glm::mat4(1.0f), glm::vec3(0.1f)))));
+        const glm::mat3 scale10 = glm::mat3(glm::transpose(glm::inverse(glm::scale(glm::mat4(1.0f), glm::vec3(10.0f)))));
         const glm::mat3 yaw90 = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::half_pi<f32>(), up));
+        const glm::mat3 yaw90Scale01 = scale01 * yaw90;
 
         // 1. Continuous ramp across the 0.01 cutoff (no sudden jump when crossing from 0.01 to 0.015).
         const glm::vec3 atCutoff = evalCanopyNormal(0.01f, 0.51f, 0.01f, 1.0f, 0.01f, identity, up);
@@ -585,10 +598,236 @@ namespace OloEngine::Tests
         EXPECT_LT(tiltedId.x, -0.4f);
         EXPECT_NEAR(tiltedId.z, 0.0f, 1e-5f);
 
-        // 3. +90-degree yaw around +Y maps local +X to world -Z, so local -X relief maps to world +Z.
+        // 3. Uniform terrain scale (0.1x and 10x) preserves the exact world normal direction.
+        const glm::vec3 tiltedScale01 = evalCanopyNormal(0.25f, 0.75f, 0.25f, 1.0f, 0.5f, scale01, up);
+        const glm::vec3 tiltedScale10 = evalCanopyNormal(0.25f, 0.75f, 0.25f, 1.0f, 0.5f, scale10, up);
+        EXPECT_NEAR(glm::distance(tiltedScale01, tiltedId), 0.0f, 1e-5f);
+        EXPECT_NEAR(glm::distance(tiltedScale10, tiltedId), 0.0f, 1e-5f);
+
+        // 4. +90-degree yaw around +Y (with or without uniform scale) maps local -X relief to world +Z.
         const glm::vec3 tiltedYaw = evalCanopyNormal(0.25f, 0.75f, 0.25f, 1.0f, 0.5f, yaw90, up);
+        const glm::vec3 tiltedYawScale = evalCanopyNormal(0.25f, 0.75f, 0.25f, 1.0f, 0.5f, yaw90Scale01, up);
         EXPECT_NEAR(tiltedYaw.x, 0.0f, 1e-5f);
         EXPECT_GT(tiltedYaw.z, 0.4f);
         EXPECT_NEAR(tiltedYaw.z, -tiltedId.x, 1e-5f);
+        EXPECT_NEAR(glm::distance(tiltedYawScale, tiltedYaw), 0.0f, 1e-5f);
+    }
+
+    TEST(Forest, CanopyRejectsMaterialAndTexturePathsOutsideModelFolder)
+    {
+        const auto root = TempDir("canopy-path-containment");
+        const auto modelDir = root / "model";
+        const auto subMtlDir = modelDir / "materials";
+        std::error_code ec;
+        std::filesystem::create_directories(subMtlDir, ec);
+        ASSERT_FALSE(ec);
+
+        auto writeSolidPng = [](const std::filesystem::path& path, u8 r, u8 g, u8 b, u8 a)
+        {
+            std::array<u8, 4 * 4 * 4> px{};
+            for (sizet i = 0; i < 16; ++i)
+            {
+                px[i * 4 + 0] = r;
+                px[i * 4 + 1] = g;
+                px[i * 4 + 2] = b;
+                px[i * 4 + 3] = a;
+            }
+            ASSERT_NE(stbi_write_png(path.string().c_str(), 4, 4, 4, px.data(), 16), 0);
+        };
+
+        // Secret bright red image living OUTSIDE modelDir (in root).
+        const auto outsidePng = root / "OutsideSecret.png";
+        writeSolidPng(outsidePng, 240, 20, 20, 255);
+        // Legitimate green image living INSIDE modelDir.
+        writeSolidPng(modelDir / "InsideGreen.png", 20, 200, 30, 255);
+
+        // Outside MTL referencing the outside PNG.
+        std::ofstream(root / "Outside.mtl") << "newmtl Leaf\nmap_Kd OutsideSecret.png\n";
+        // In-folder MTL attempting relative traversal to the outside PNG.
+        std::ofstream(modelDir / "EscapeRel.mtl") << "newmtl Leaf\nmap_Kd ../OutsideSecret.png\n";
+        // In-folder MTL attempting an absolute path to the outside PNG.
+        std::ofstream(modelDir / "EscapeAbs.mtl") << "newmtl Leaf\nmap_Kd " << outsidePng.generic_string() << "\n";
+        // Subfolder MTL validly referencing a texture relative to modelDir (matching Model::LoadMaterialTextures).
+        std::ofstream(subMtlDir / "ValidSub.mtl") << "newmtl Leaf\nmap_Kd InsideGreen.png\n";
+
+        auto writeObj = [&](const std::string& name, const std::string& mtllibRef)
+        {
+            const auto path = modelDir / name;
+            std::ofstream(path) << "mtllib " << mtllibRef << "\nusemtl Leaf\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+            return path;
+        };
+
+        const auto escapeMtlObj = writeObj("EscapeMtl.obj", "../Outside.mtl");
+        const auto escapeRelObj = writeObj("EscapeRel.obj", "EscapeRel.mtl");
+        const auto escapeAbsObj = writeObj("EscapeAbs.obj", "EscapeAbs.mtl");
+        const auto validSubObj = writeObj("ValidSub.obj", "materials/ValidSub.mtl");
+
+        auto bakeCenterPixel = [&](const std::filesystem::path& meshPath) -> glm::ivec4
+        {
+            TArray<FoliageLayer> layers;
+            auto layer = Species();
+            layer.BaseColor = glm::vec3(0.2f, 0.35f, 0.9f); // Distinct blue BaseColor fallback
+            layer.MeshPath = meshPath.string();
+            layers.Add(layer);
+
+            ForestPlacements trees;
+            TArray<FoliagePlacement::Placement> single;
+            FoliagePlacement::Placement p{};
+            p.m_Row.PositionScale = glm::vec4(kExtent * 0.5f, 0.0f, kExtent * 0.5f, 2.0f);
+            p.m_Row.RotationHeight = glm::vec4(0.0f, 24.0f, 0.0f, 0.0f);
+            p.m_Row.ColorAlpha = glm::vec4(layer.BaseColor, 1.0f);
+            single.Add(p);
+            trees.Add(single);
+
+            const auto img = ForestImage::FromTrees(32, glm::vec2(kExtent), layers, trees, {});
+            EXPECT_EQ(img.Size, 32u);
+            EXPECT_EQ(img.Pixels.Num(), 32 * 32 * 4);
+            const i32 idx = static_cast<i32>((16u * 32u + 16u) * 4u);
+            return glm::ivec4(img.Pixels[idx + 0], img.Pixels[idx + 1], img.Pixels[idx + 2], img.Pixels[idx + 3]);
+        };
+
+        // All three escape attempts must be rejected, preserving the blue BaseColor (B >> R).
+        for (const auto& escaped : { escapeMtlObj, escapeRelObj, escapeAbsObj })
+        {
+            const glm::ivec4 px = bakeCenterPixel(escaped);
+            EXPECT_GT(px.a, 200) << escaped.filename().string();
+            EXPECT_GT(px.b, px.r + 80) << "escaping path must not load OutsideSecret.png: " << escaped.filename().string();
+        }
+
+        // Valid subfolder MTL referencing an image inside modelDir must succeed (green tint dominates red and blue).
+        const glm::ivec4 validPx = bakeCenterPixel(validSubObj);
+        EXPECT_GT(validPx.a, 200);
+        EXPECT_GT(validPx.g, validPx.r + 40);
+        EXPECT_GT(validPx.g, validPx.b + 10);
+    }
+
+    TEST(Forest, CanopyResolvesCardAlbedoMultipartFallbackAndSkipsInactiveLayers)
+    {
+        const auto dir = TempDir("canopy-card-multipart-inactive");
+        auto writeSolidPng = [&](const std::string& name, u8 r, u8 g, u8 b, u8 a)
+        {
+            std::array<u8, 4 * 4 * 4> px{};
+            for (sizet i = 0; i < 16; ++i)
+            {
+                px[i * 4 + 0] = r;
+                px[i * 4 + 1] = g;
+                px[i * 4 + 2] = b;
+                px[i * 4 + 3] = a;
+            }
+            const auto path = dir / name;
+            EXPECT_NE(stbi_write_png(path.string().c_str(), 4, 4, 4, px.data(), 16), 0);
+            return path;
+        };
+
+        const auto greenCardPng = writeSolidPng("CardGreen.png", 25, 195, 35, 255);
+        const auto transparentCardPng = writeSolidPng("CardTransparent.png", 255, 255, 255, 127);
+        const auto barkOpaquePng = writeSolidPng("BarkOpaque.png", 150, 95, 45, 255);
+        const auto meshBluePng = writeSolidPng("MeshBlue.png", 30, 75, 215, 255);
+
+        auto flatTile = Field(0.5f);
+        const ForestMask uniformMask{ .Seed = 7, .PatchMetres = 0.0f };
+
+        auto bakeSinglePlacement = [&](const FoliageLayer& layer) -> ForestImage
+        {
+            TArray<FoliageLayer> layers;
+            layers.Add(layer);
+            ForestPlacements trees;
+            TArray<FoliagePlacement::Placement> single;
+            FoliagePlacement::Placement p{};
+            p.m_Row.PositionScale = glm::vec4(kExtent * 0.5f, 0.0f, kExtent * 0.5f, 2.0f);
+            p.m_Row.RotationHeight = glm::vec4(0.0f, 24.0f, 0.0f, 0.0f);
+            p.m_Row.ColorAlpha = glm::vec4(layer.BaseColor, 1.0f);
+            single.Add(p);
+            trees.Add(single);
+            return ForestImage::FromTrees(32, glm::vec2(kExtent), layers, trees, {});
+        };
+
+        // 1. Card-only layer (empty MeshPath, valid AlbedoPath) uses AlbedoPath for color and cutoff discard.
+        auto cardGreen = Species();
+        cardGreen.BaseColor = glm::vec3(1.0f);
+        cardGreen.MeshPath = {};
+        cardGreen.AlbedoPath = greenCardPng.string();
+        const auto cardGreenTrees = bakeSinglePlacement(cardGreen);
+        ASSERT_EQ(cardGreenTrees.Size, 32u);
+        ASSERT_EQ(cardGreenTrees.Pixels.Num(), 32 * 32 * 4);
+        const i32 c32 = static_cast<i32>((16u * 32u + 16u) * 4u);
+        EXPECT_GT(cardGreenTrees.Pixels[c32 + 3], 200u);
+        EXPECT_GT(cardGreenTrees.Pixels[c32 + 1], cardGreenTrees.Pixels[c32 + 0] + 40u);
+        EXPECT_GT(cardGreenTrees.Pixels[c32 + 1], cardGreenTrees.Pixels[c32 + 2] + 40u);
+
+        auto cardTransparent = cardGreen;
+        cardTransparent.AlphaCutoff = 0.5f;
+        cardTransparent.AlbedoPath = transparentCardPng.string();
+        const auto cardZeroTrees = bakeSinglePlacement(cardTransparent);
+        ASSERT_EQ(cardZeroTrees.Size, 32u);
+        ASSERT_EQ(cardZeroTrees.Pixels.Num(), 32 * 32 * 4);
+        u32 cardZeroTreeAlpha = 0;
+        for (i32 i = 3; i < cardZeroTrees.Pixels.Num(); i += 4)
+            cardZeroTreeAlpha += cardZeroTrees.Pixels[i];
+        EXPECT_EQ(cardZeroTreeAlpha, 0u);
+
+        TArray<FoliageLayer> cardZeroLayers;
+        cardZeroLayers.Add(cardTransparent);
+        const auto cardZeroHabitat = ForestImage::FromHabitat(16, *flatTile, glm::vec2(0.0f),
+                                                              glm::vec3(kExtent, kExtent, 1500.0f),
+                                                              cardZeroLayers, uniformMask, {});
+        ASSERT_EQ(cardZeroHabitat.Size, 16u);
+        ASSERT_EQ(cardZeroHabitat.Pixels.Num(), 16 * 16 * 4);
+        u32 cardZeroHabitatAlpha = 0;
+        for (i32 i = 3; i < cardZeroHabitat.Pixels.Num(); i += 4)
+            cardZeroHabitatAlpha += cardZeroHabitat.Pixels[i];
+        EXPECT_EQ(cardZeroHabitatAlpha, 0u);
+
+        // 2. Authored mesh keeps mesh-part albedo precedence over AlbedoPath.
+        std::ofstream(dir / "Precedence.mtl") << "newmtl Leaf\nmap_Kd MeshBlue.png\n";
+        const auto precedenceObj = dir / "Precedence.obj";
+        std::ofstream(precedenceObj) << "mtllib Precedence.mtl\nusemtl Leaf\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        auto meshWithCard = Species();
+        meshWithCard.BaseColor = glm::vec3(1.0f);
+        meshWithCard.MeshPath = precedenceObj.string();
+        meshWithCard.AlbedoPath = greenCardPng.string();
+        const auto precedenceImg = bakeSinglePlacement(meshWithCard);
+        ASSERT_EQ(precedenceImg.Size, 32u);
+        EXPECT_GT(precedenceImg.Pixels[c32 + 3], 200u);
+        EXPECT_GT(precedenceImg.Pixels[c32 + 2], precedenceImg.Pixels[c32 + 1] + 40u);
+
+        // 3. Multipart OBJ where the preferred foliage map fails AlphaCutoff falls back to
+        // another visible used material (BarkOpaque.png) instead of hiding the entire species.
+        std::ofstream(dir / "Multipart.mtl")
+            << "newmtl Foliage\nmap_Kd CardTransparent.png\n"
+            << "newmtl Bark\nmap_Kd BarkOpaque.png\n";
+        const auto multipartObj = dir / "Multipart.obj";
+        std::ofstream(multipartObj)
+            << "mtllib Multipart.mtl\nusemtl Foliage\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+            << "usemtl Bark\nv 0 1 0\nv 1 1 0\nv 0 2 0\nf 4 5 6\n";
+        auto multipartLayer = Species();
+        multipartLayer.BaseColor = glm::vec3(1.0f);
+        multipartLayer.AlphaCutoff = 0.5f;
+        multipartLayer.MeshPath = multipartObj.string();
+        const auto multipartImg = bakeSinglePlacement(multipartLayer);
+        ASSERT_EQ(multipartImg.Size, 32u);
+        EXPECT_GT(multipartImg.Pixels[c32 + 3], 200u);
+        EXPECT_GT(multipartImg.Pixels[c32 + 0], multipartImg.Pixels[c32 + 2] + 30u);
+
+        // 4. Disabled and zero-density layers contribute zero coverage without opening their assets.
+        auto disabledLayer = cardGreen;
+        disabledLayer.Enabled = false;
+        const auto disabledImg = bakeSinglePlacement(disabledLayer);
+        ASSERT_EQ(disabledImg.Size, 32u);
+        ASSERT_EQ(disabledImg.Pixels.Num(), 32 * 32 * 4);
+        u32 disabledAlpha = 0;
+        for (i32 i = 3; i < disabledImg.Pixels.Num(); i += 4)
+            disabledAlpha += disabledImg.Pixels[i];
+        EXPECT_EQ(disabledAlpha, 0u);
+
+        auto zeroDensityLayer = cardGreen;
+        zeroDensityLayer.Density = 0.0f;
+        const auto zeroDensityImg = bakeSinglePlacement(zeroDensityLayer);
+        ASSERT_EQ(zeroDensityImg.Size, 32u);
+        ASSERT_EQ(zeroDensityImg.Pixels.Num(), 32 * 32 * 4);
+        u32 zeroDensityAlpha = 0;
+        for (i32 i = 3; i < zeroDensityImg.Pixels.Num(); i += 4)
+            zeroDensityAlpha += zeroDensityImg.Pixels[i];
+        EXPECT_EQ(zeroDensityAlpha, 0u);
     }
 } // namespace OloEngine::Tests
