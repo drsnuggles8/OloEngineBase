@@ -250,9 +250,22 @@ def loop_doc_for(goal: str, worktree_doc: str | None, script_doc: str) -> str:
 
 @dataclass
 class ReviewChoice:
-    provider: str | None  # None: no provider other than A's may take the review now
+    provider: str | None  # None: no provider may take the review now, A's own included
     model: str | None     # agy's model, whose pool was checked; None for Claude and Codex (stage_model decides)
     skipped: list[str]    # each candidate passed over, and why, in the order tried
+    same_provider: bool = False  # every other provider was passed over: a fresh session on A's provider
+
+
+SAME_PROVIDER_REVIEW = (
+    "The cross-provider review was replaced (owner, 2026-12-18): no provider other than stage A's ({a}) could "
+    "take it ({skipped}), so this review runs as a fresh {a} session that did not write the code. Begin your "
+    "findings file with the line `Cross-provider review replaced: a fresh {a} session reviewed; passed over: "
+    "{skipped}.` Stage C copies that line into the PR body.")
+
+
+def same_provider_note(a_provider: str, skipped: list[str]) -> str:
+    """The message a same-provider stage B's goal carries, naming what was passed over and why."""
+    return SAME_PROVIDER_REVIEW.format(a=a_provider, skipped="; ".join(skipped) or "none recorded")
 
 
 def review_block(provider: str, meter: "Meter | None") -> str | None:
@@ -284,7 +297,11 @@ def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[st
     tried, the one this work calls for first (engine work: Opus in agy's Claude pool; else Neon in
     its Gemini pool): a full Claude pool leaves Neon (#2082). The order and the models are the
     roster's. Every candidate passed over is named in `skipped`, so a deferral says why each one
-    could not take it."""
+    could not take it.
+
+    When every other provider is passed over, the review runs on A's own provider, as a fresh
+    session (owner, 2026-12-18): installed and under its quota line (the Claude review line does not
+    apply to it), `same_provider` set. It defers only when A's provider cannot take it either."""
     order = list(roster().review_order[a_provider])
     if preferred in order:
         order.remove(preferred)
@@ -301,7 +318,18 @@ def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[st
             if not why:
                 return ReviewChoice(provider, model, skipped)
             skipped.append(f"{provider}{f' {model}' if model else ''}: {why}")
-    return ReviewChoice(None, None, skipped)
+    if a_provider not in installed:
+        return ReviewChoice(None, None, skipped + [f"{a_provider} (stage A's, the fallback) is not installed"])
+    review, engine_review = agy_model("review"), agy_model("engine_review")
+    models = ((engine_review, review) if engine else (review, engine_review)) if a_provider == "agy" else (None,)
+    fallback = []
+    for model in models:
+        meter = meters.get(meter_for(a_provider, model))
+        if not (meter and meter.over()):
+            return ReviewChoice(a_provider, model, skipped, same_provider=True)
+        fallback.append(f"{a_provider}{f' {model}' if model else ''} (stage A's, the fallback): {meter.name} is "
+                        "over its quota line")
+    return ReviewChoice(None, None, skipped + fallback)
 
 
 def handover_worker(text: str) -> tuple[str, str, str | None] | None:

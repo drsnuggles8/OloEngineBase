@@ -33,7 +33,7 @@ every few minutes, and that starts the next session when its event happens.
 | stage | starts from | model | ends when (its goal's exit condition) |
 |---|---|---|---|
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
-| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only | its answer, the findings file, is in `FINDINGS.md` |
+| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so |
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
 | **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
@@ -165,8 +165,12 @@ The B runner writes a unique success marker only on exit zero. A partial file al
 advances C. When a review predates the marker requirement, dispatch requests a fresh B for
 that head. If that attempt fails, inspect the log before relaunching B.
 
-The dispatcher launches B after A (never on A's provider: a hand-run `launch --stage B
---provider` naming it is refused), C once the B run for the current head has written its findings
+The dispatcher launches B after A on another provider (a hand-run `launch --stage B --provider`
+naming A's is refused). When every other provider is over its quota line (Claude also over the
+review line) or not installed, B runs as a fresh session on A's provider instead of deferring,
+while that one is installed and under its quota line (owner, 2026-12-18): its goal names what was
+passed over and why, its findings file opens with `Cross-provider review replaced: ...`, and its
+ledger run carries `review_replaced`. Stage C copies that line into the PR body's review guide. C once the B run for the current head has written its findings
 (copied to `FINDINGS.md`; a `next: C` at a head no review wrote findings for, after a GPU round
 committed, starts B for that head first), and one D per **new** event. A worktree whose `STATE.md`
 names a PR the fleet view does not have open (a view read before the PR opened), or another PR
@@ -645,6 +649,10 @@ End the body with these sections:
 
 **Least confident about** — <what you'd want a second opinion on, or "nothing" and why>
 ```
+
+When `FINDINGS.md` opens with `Cross-provider review replaced: ...` (stage B ran on A's provider
+because every other one was over its line), the review guide repeats that line, so a reader knows
+the branch had no second model family's review before CodeRabbit.
 
 "Least confident" is for uncertainty about work that is done. Unrun work belongs in the matrix with
 a factual reason, or it gets run.

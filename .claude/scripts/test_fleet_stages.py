@@ -267,7 +267,12 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(pick("claude", {"claude", "agy"}), "agy")
         self.assertEqual(pick("codex"), "claude")
         self.assertEqual(pick("agy", {"agy", "codex"}), "codex")
-        self.assertIsNone(pick("claude", {"claude"}))
+        # Owner, 2026-12-18: with no other provider, a fresh session on A's own reviews instead of deferring.
+        only_a = st.review_choice("claude", {}, {"claude"})
+        self.assertEqual((only_a.provider, only_a.same_provider), ("claude", True))
+        self.assertEqual(only_a.skipped, ["codex is not installed", "agy is not installed"])
+        self.assertFalse(st.review_choice("claude", {}, self.ALL).same_provider)
+        self.assertIsNone(pick("claude", set()))
         self.assertEqual(pick("codex", preferred="agy"), "agy")
         self.assertEqual(pick("codex", preferred="codex"), "claude")  # never A's own
         self.assertEqual(pick("codex", {"codex", "claude"}, preferred="agy"), "claude")
@@ -297,14 +302,33 @@ class ProviderTest(unittest.TestCase):
         meters = {"claude": st.Meter("claude", 5, None, 75, None),
                   "agy-claude": st.Meter("agy-claude", 100, None, 100, None),
                   "agy-gemini": st.Meter("agy-gemini", 20, None, 97, None)}
+        meters["codex"] = st.Meter("codex", 95, None, 40, None)  # A's own, the fallback, is over its line too
         choice = st.review_choice("codex", meters, self.ALL, engine=True)
         self.assertEqual((choice.provider, choice.model), (None, None))
         self.assertEqual(choice.skipped, [
             "claude: claude's weekly use 75 % is at or over the review line 70 %",
             f"agy {st.agy_model('engine_review')}: agy-claude is over its quota line (5h 100 %, week 100 %)",
-            f"agy {st.agy_model('review')}: agy-gemini is over its quota line (5h 20 %, week 97 %)"])
-        self.assertEqual(st.review_choice("codex", {}, {"codex"}).skipped,
-                         ["claude is not installed", "agy is not installed"])
+            f"agy {st.agy_model('review')}: agy-gemini is over its quota line (5h 20 %, week 97 %)",
+            "codex (stage A's, the fallback): codex is over its quota line"])
+        self.assertEqual(st.review_choice("codex", {}, set()).skipped,
+                         ["claude is not installed", "agy is not installed",
+                          "codex (stage A's, the fallback) is not installed"])
+
+    def test_with_every_other_pool_over_a_fresh_session_on_a_s_provider_reviews(self):
+        # Owner, 2026-12-18: replace the cross-provider review rather than defer it; say so and why.
+        meters = {"claude": st.Meter("claude", 95, None, 40, None), "agy-claude": st.Meter("agy-claude", 100, None, 100, None),
+                  "agy-gemini": st.Meter("agy-gemini", 20, None, 97, None), "codex": st.Meter("codex", 5, None, 10, None)}
+        choice = st.review_choice("codex", meters, self.ALL)
+        self.assertEqual((choice.provider, choice.model, choice.same_provider), ("codex", None, True))
+        self.assertEqual(len(choice.skipped), 3)
+        # agy's own fallback checks its pools, the work's review model first.
+        meters["claude"] = st.Meter("claude", 5, None, 75, None)
+        choice = st.review_choice("agy", {**meters, "agy-claude": st.Meter("agy-claude", 5, None, 5, None),
+                                          "codex": st.Meter("codex", 95, None, 40, None)}, self.ALL)
+        self.assertEqual((choice.provider, choice.model, choice.same_provider), ("agy", st.agy_model("engine_review"), True))
+        note = st.same_provider_note("codex", ["claude: over", "agy: over"])
+        self.assertIn("Begin your findings file with the line `Cross-provider review replaced: a fresh codex session "
+                      "reviewed; passed over: claude: over; agy: over.`", note)
 
     def test_the_dispatcher_launches_b_on_the_free_agy_pool_and_logs_the_skips(self):
         a_on_codex = [{"stage": "A", "provider": "codex"}]
@@ -318,11 +342,39 @@ class ProviderTest(unittest.TestCase):
         self.assertTrue(notes[0].startswith(f"stage B runs on agy {st.agy_model('review')}; skipped: claude: "), notes[0])
         notes = []
         self.assertEqual(fleet.stage_choice("B", a_on_codex, meters, {"codex": "codex"}, None, notes=notes),
-                         (None, None))
-        self.assertEqual(notes, ["stage B has no provider; skipped: claude is not installed; agy is not installed"])
+                         ("codex", None))
+        self.assertEqual(notes, ["stage B runs on codex as a fresh session on stage A's provider (the cross-provider "
+                                 "review is replaced); skipped: claude is not installed; agy is not installed"])
+        notes = []
+        self.assertEqual(fleet.stage_choice("B", a_on_codex, meters, {}, None, notes=notes), (None, None))
+        self.assertTrue(notes[0].startswith("stage B has no provider; skipped: "), notes)
         notes = []
         self.assertEqual(fleet.stage_choice("B", a_on_codex, [], exes, None, notes=notes), ("claude", None))
         self.assertEqual(notes, [])  # nothing skipped, nothing logged
+
+    def test_a_same_provider_b_says_so_in_its_goal_and_its_ledger_run(self):
+        import io
+        import tempfile
+        from unittest import mock
+        head = "0123456789abcdef" + "0" * 24
+        with tempfile.TemporaryDirectory() as fdir, tempfile.TemporaryDirectory() as tree:
+            runs = [{"stage": "A", "provider": "codex", "events": ["stage:A"], "ended": "t"}]
+            fleet.save(Path(fdir) / "ledger.json", {"stages": {"x": runs}})
+            meters = [st.Meter("claude", 95, None, 40, None), st.Meter("agy-claude", 100, None, 100, None),
+                      st.Meter("agy-gemini", 20, None, 97, None), st.Meter("codex", 5, None, 10, None)]
+            with (mock.patch.object(fleet, "stage_exes", return_value={"claude": "c", "codex": "codex", "agy": "a"}),
+                  mock.patch.object(fleet, "spawn_detached", return_value=4242),
+                  mock.patch.object(fleet, "process_start", return_value="t"),
+                  mock.patch("sys.stdout", new_callable=io.StringIO) as out, mock.patch("sys.stderr", io.StringIO())):
+                code = fleet.launch_stage("base", Path(fdir), "x", tree, "B", "codex", None, None,
+                                          [f"stage:B:{head[:12]}"], None, meters, False, head)
+            self.assertEqual(code, 0, out.getvalue())
+            goal = next(Path(fdir, "runs").glob("x-B-1.goal.txt")).read_text(encoding="utf-8")
+            self.assertIn("Message from the orchestrator: The cross-provider review was replaced", goal)
+            self.assertIn("passed over: claude: claude is over its quota line", goal)
+            run = json.loads((Path(fdir) / "ledger.json").read_text(encoding="utf-8"))["stages"]["x"][-1]
+            self.assertTrue(run["review_replaced"])
+            self.assertEqual((run["provider"], run["effort"]), ("codex", "high"))
 
     def test_a_named_provider_for_b_is_never_a_s_own(self):
         a_on_claude = [{"stage": "A", "provider": "claude"}]
@@ -2746,9 +2798,10 @@ class DispatchOneTest(unittest.TestCase):
         head = "0123456789abcdef"
         runs = [{"stage": "A", "provider": "codex", "events": ["stage:A"], "ended": "t", "started": "2026-12-17T10:00:00"}]
         claude_over, agy_claude_full = st.Meter("claude", 95, None, 80, None), st.Meter("agy-claude", 100, None, 100, None)
+        codex_over = st.Meter("codex", 95, None, 40, None)  # A's own: the fallback, over its line too
         for gemini, expected in ((st.Meter("agy-gemini", 5, None, 30, None), "launch"),
                                  (st.Meter("agy-gemini", 5, None, 99, None), "wait")):
-            meters = [claude_over, agy_claude_full, gemini]
+            meters = [claude_over, agy_claude_full, gemini, codex_over]
             with tempfile.TemporaryDirectory() as tmp:
                 (Path(tmp) / st.STATE_FILE).write_text(f"stage: A\nstatus: done\nnext: B\nhead: {head}\nholds: none\n",
                                                        encoding="utf-8")

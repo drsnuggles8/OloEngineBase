@@ -90,6 +90,7 @@ All pages were read on 2026-12-18; every quote was checked against the page's ow
 | B with `codex exec -s read-only` | confirmed | — |
 | B with `agy --mode plan` | read-only tools confirmed; shell blocking undocumented; `-p` exits 0 when blocked | the dispatcher already requires a success marker and nonempty findings |
 | Codex reviews Claude work first; agy's Opus reviews engine work | not addressed; a fresh reviewer is supported | — |
+| With every other pool over its line, B is a fresh session on A's provider (owner, 2026-12-18) | a fresh reviewer is supported; no source covers a same-family review | the findings file and the PR body say the cross-provider review was replaced |
 
 ## Usage per model and effort
 

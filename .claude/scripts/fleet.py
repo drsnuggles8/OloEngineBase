@@ -3133,6 +3133,8 @@ def stage_choice(stage: str, runs: list[dict], meters: list[st.Meter], exes: dic
     if notes is not None and choice.skipped:
         taken = f"stage B runs on {choice.provider}{f' {choice.model}' if choice.model else ''}" if choice.provider \
             else "stage B has no provider"
+        if choice.same_provider:
+            taken += " as a fresh session on stage A's provider (the cross-provider review is replaced)"
         notes.append(f"{taken}; skipped: {'; '.join(choice.skipped)}")
     return choice.provider, choice.model
 
@@ -3186,6 +3188,14 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
                                                 engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
         for note in picked:
             print(f"note: {note}")
+        replaced = None
+        if stage == "B" and provider == a_stage_provider(runs, worktree):
+            # Only the fallback gets here (a hand launch naming A's provider is refused): its goal says why.
+            choice = st.review_choice(provider, {m.name: m for m in meters if not m.error}, set(exes),
+                                      st.engine_work(changed))
+            replaced = st.same_provider_note(provider, choice.skipped)
+            print(f"note: {replaced}")
+            event_text = f"{event_text}\n\n{replaced}" if event_text else replaced
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
             raise ValueError(f"stage {stage} needs an event for the selected head")
@@ -3218,6 +3228,8 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
            "usage_before": weekly_snapshot(meters), "state_before": stamp}
     if handoff:
         run["handoff"] = handoff
+    if replaced:
+        run["review_replaced"] = True
     if pinned:
         run["pinned_provider"] = True
     if stage == "B":
@@ -3674,7 +3686,7 @@ def stage_capacity(stage: str, runs: list[dict], path: str, state: dict, meters:
     provider, chosen_model = stage_choice(stage, runs, meters, exes, None, path, b_provider,
                                           state_provider=state.get("provider"), notes=notes)
     if not provider:  # only B has no provider: the note names each one skipped and why
-        return None, None, 0.0, "; ".join(notes or []) or "no provider other than stage A's may review"
+        return None, None, 0.0, "; ".join(notes or []) or "no provider may review, stage A's own included"
     meter = by_name.get(st.meter_for(provider, chosen_model) if chosen_model else stage_meter(stage, provider, runs, path))
     if meter and meter.over():
         return provider, chosen_model, 0.0, f"{provider} ({meter.name}) is over its quota line"
