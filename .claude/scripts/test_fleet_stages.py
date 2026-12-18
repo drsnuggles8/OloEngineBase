@@ -591,6 +591,67 @@ class ClaudeReviewPackTest(unittest.TestCase):
             self.assertFalse(Path(base + ".diff").exists())
 
 
+class FixReviewChoiceTest(unittest.TestCase):
+    """task-loop 5c: the second-model review of a fix diff goes to another model family on a pool
+    under its line (owner, 2026-12-19), else a fresh session on the fix's own provider."""
+    ALL = {"claude", "codex", "agy"}
+
+    def meters(self, **weekly):
+        return {name: st.Meter(name, 5, None, weekly.get(name.replace("-", "_"), 10), None)
+                for name in ("claude", "codex", "agy-gemini", "agy-claude")}
+
+    def test_the_c_round_of_2099_would_not_have_run_on_neon(self):
+        # The C round's review ran on Neon with agy's Gemini pool at its 95 % line, Codex at 97 %.
+        choice = st.fix_review_choice("claude", None, self.meters(codex=97, agy_gemini=95, agy_claude=100), self.ALL)
+        self.assertEqual((choice.provider, choice.model, choice.same_provider), ("claude", None, True))
+        self.assertEqual(choice.skipped, [
+            "codex: codex is over its quota line (5h 5 %, week 97 %)",
+            f"agy {st.agy_model('review')}: agy-gemini is over its quota line (5h 5 %, week 95 %)",
+            f"agy {st.agy_model('engine_review')}: the same model family (claude) as the fix"])
+
+    def test_another_family_under_its_line_reviews(self):
+        under = self.meters()
+        self.assertEqual(st.fix_review_choice("claude", None, under, self.ALL).provider, "codex")
+        neon = st.fix_review_choice("claude", None, self.meters(codex=97), self.ALL)
+        self.assertEqual((neon.provider, neon.model), ("agy", st.agy_model("review")))
+        self.assertEqual(st.fix_review_choice("codex", None, under, self.ALL).provider, "claude")
+        # agy's Opus pool wrote it: Claude is the same family, Neon on agy itself is not.
+        opus = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(codex=97), self.ALL)
+        self.assertEqual((opus.provider, opus.model), ("agy", st.agy_model("review")))
+        self.assertIn("claude: the same model family (claude) as the fix", opus.skipped)
+        # Neon wrote it: Claude first, and agy's Opus pool when Claude and Codex cannot.
+        self.assertEqual(st.fix_review_choice("agy", st.agy_model("review"), under, self.ALL).provider, "claude")
+        gem = st.fix_review_choice("agy", st.agy_model("review"), self.meters(claude=96, codex=97), self.ALL)
+        self.assertEqual((gem.provider, gem.model, gem.same_provider), ("agy", st.agy_model("engine_review"), False))
+
+    def test_nothing_under_its_line_refuses(self):
+        over = self.meters(claude=96, codex=97, agy_gemini=95, agy_claude=100)
+        choice = st.fix_review_choice("claude", None, over, self.ALL)
+        self.assertIsNone(choice.provider)
+        self.assertTrue(choice.skipped[-1].startswith("claude (the fix's own provider, the fallback): claude is over"))
+        self.assertIsNone(st.fix_review_choice("claude", None, {}, set()).provider)
+
+    def test_the_cli_prints_the_read_only_command_or_refuses(self):
+        import io
+        from unittest import mock
+        for weekly, code in ((dict(codex=97, agy_gemini=95, agy_claude=100), 0), (dict(claude=96, codex=97, agy_gemini=95,
+                                                                                     agy_claude=100), 1)):
+            meters = list(self.meters(**weekly).values())
+            args = SimpleNamespace(author="claude", model=None, prompt="C:/t/fr.goal.txt")
+            with (mock.patch.object(fleet, "gather_usage", return_value=meters),
+                  mock.patch.object(fleet, "stage_exes", return_value=EXES),
+                  mock.patch.object(fleet, "fleet_dir", return_value=Path("C:/f")),
+                  mock.patch("sys.stdout", new_callable=io.StringIO) as out,
+                  mock.patch("sys.stderr", new_callable=io.StringIO) as err):
+                self.assertEqual(fleet.cmd_fix_reviewer(args, "base", "o/r"), code)
+            if code == 0:
+                self.assertIn("--tools Read,Grep,Glob --permission-mode dontAsk --add-dir C:\\t", out.getvalue())
+                self.assertIn("< C:/t/fr.goal.txt > C:/t/fr.findings.md", out.getvalue())
+                self.assertIn("fresh claude session reviews", out.getvalue())
+            else:
+                self.assertIn("refused: no provider under its quota line", err.getvalue())
+
+
 class DispatchTest(unittest.TestCase):
     a_done = {"stage": "A", "status": "done", "next": "B", "head": "0123456789abcdef"}
     c_done = st.parse_state(STATE)

@@ -80,6 +80,9 @@ The staged loop (#2048, docs/process/task-loop.md; goals in docs/process/stage-g
   ledger [<slug>] [--rate WHO=N ...] per stage: model, effort, wall hours, tokens, quota moved;
          [--fix-review TEXT]         per PR: CodeRabbit rounds, threads per 1k changed lines;
                                      --fix-review records a fix session's pre-push review (5c)
+  fix-reviewer --author P [--model M] --prompt FILE
+                                     who reviews a fix diff (5c): another model family under its
+                                     quota line, and its read-only command; exit 1 when none can
   state <slug> [--set KEY=VALUE ...] print and check STATE.md's header, or update it
 
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
@@ -4172,6 +4175,43 @@ def cmd_models(args, base: str, repo: str) -> int:
     return 0
 
 
+def fix_reviewer_command(choice: st.ReviewChoice, prompt: str, worktree: str, exes: dict[str, str]) -> st.LaunchCommand:
+    """The read-only command that reviews a fix diff on `choice`: stage B's command for that
+    provider (Claude with read tools only, Codex `-s read-only`, agy in plan mode), the model and
+    effort the roster's routing picks for a review, `prompt` on stdin and the findings beside it."""
+    run_base = prompt[:-len(".goal.txt")] if prompt.endswith(".goal.txt") else str(Path(prompt).with_suffix(""))
+    model, effort = (choice.model, None) if choice.provider == "agy" else st.roster().pick(choice.provider, "B")[:2]
+    model, effort, _ = st.roster().cap(choice.provider, model, effort)
+    cmd = st.launch_command(choice.provider, "B", "fix-review", worktree, model, effort, "", run_base, exes)
+    cmd.stdin = prompt
+    if choice.provider == "claude":  # the prompt carries the diff: add its directory, not the runs directory
+        at = cmd.argv.index("--add-dir")
+        cmd.argv[at + 1] = os.path.dirname(os.path.abspath(prompt))
+    return cmd
+
+
+def cmd_fix_reviewer(args, base: str, repo: str) -> int:
+    """`fix-reviewer --author P [--model M] --prompt FILE`: who reviews a fix diff before its push
+    (task-loop 5c), from the live meters, and the read-only command to run. Exit 1 when no pool
+    under its line can take it."""
+    exes = stage_exes()
+    meters = gather_usage(fleet_dir(base))
+    choice = st.fix_review_choice(args.author, args.model, {m.name: m for m in meters if not m.error}, set(exes))
+    for line in choice.skipped:
+        print(f"skipped: {line}")
+    if not choice.provider:
+        print("refused: no provider under its quota line can review this fix now; push nothing until one can, or "
+              "ask the owner", file=sys.stderr)
+        return 1
+    if choice.same_provider:
+        print(f"note: every other model family was passed over: a fresh {choice.provider} session reviews (the "
+              "same-provider rule, owner 2026-12-18); say so in STATE.md and the --fix-review record")
+    cmd = fix_reviewer_command(choice, args.prompt, os.getcwd(), exes)
+    print(f"review on {choice.provider}{f' {choice.model}' if choice.model else ''}, read-only:")
+    print("  " + subprocess.list2cmdline(cmd.argv) + f" < {cmd.stdin} > {cmd.stdout}")
+    return 0
+
+
 def pr_size(repo: str, number: int) -> int:
     data = run_json(["gh", "pr", "view", str(number), "--repo", repo, "--json", "additions,deletions"])
     return (data or {}).get("additions", 0) + (data or {}).get("deletions", 0) if isinstance(data, dict) else 0
@@ -4354,6 +4394,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("models", help="the model roster (.claude/fleet/models.json); --check diffs it against "
                        "what agy, Codex and Anthropic list today (the watcher runs it weekly)")
     p.add_argument("--check", action="store_true")
+    p = sub.add_parser("fix-reviewer", help="who reviews a fix diff before its push (task-loop 5c): another model "
+                       "family on a pool under its quota line, and the read-only command to run")
+    p.add_argument("--author", required=True, choices=st.PROVIDERS, help="the provider that wrote the fix")
+    p.add_argument("--model", help="the fix's model, for agy (its Opus pool is the Claude family)")
+    p.add_argument("--prompt", required=True, help="the file holding the fix diff and the findings it answers")
     p = sub.add_parser("ledger", help="per-PR ledger: each stage's model, effort, hours, tokens and quota; CodeRabbit rounds")
     p.add_argument("slug", nargs="?")
     p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
@@ -4496,7 +4541,7 @@ def main() -> int:
                "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume,
                "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit,
                "dispatch": cmd_dispatch, "watch": cmd_watch, "usage": cmd_usage, "ledger": cmd_ledger, "state": cmd_state,
-               "models": cmd_models}
+               "models": cmd_models, "fix-reviewer": cmd_fix_reviewer}
     return handler[args.cmd](args, base, repo)
 
 

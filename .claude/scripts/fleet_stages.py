@@ -339,6 +339,50 @@ def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[st
     return ReviewChoice(None, None, skipped + fallback)
 
 
+def model_family(provider: str, model: str | None) -> str:
+    """The model family that wrote or reviews something: Claude Code is Claude, Codex is GPT, and an
+    agy model by its id (agy's Opus pool is Claude, its Gemini pool Gemini)."""
+    if provider == "agy":
+        model = model or roster().default("agy", "fix")[0]
+        return "claude" if model.startswith("claude-") else "codex" if model.startswith("gpt-") else "gemini"
+    return provider
+
+
+def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "Meter"],
+                      installed: set[str]) -> ReviewChoice:
+    """Who reviews a fix diff before its push (task-loop 5c): another model family than the one
+    that wrote the fix, on a pool under its quota line (owner, 2026-12-19: a C round's review ran on
+    Neon with agy's Gemini pool at its line). The candidates are the roster's review order from the
+    author's provider, then agy's review and engine-review models on the author's own provider when
+    that is agy; each is refused when its family is the author's or `review_block` blocks it.
+    With every candidate passed over, a fresh session on the author's provider reviews, as for stage
+    B (owner, 2026-12-18), while its pool is under its line: `same_provider` set."""
+    family = model_family(author, author_model)
+    providers = list(roster().review_order[author]) + ([author] if author == "agy" else [])
+    skipped: list[str] = []
+    for provider in providers:
+        if provider not in installed:
+            skipped.append(f"{provider} is not installed")
+            continue
+        for model in (agy_model("review"), agy_model("engine_review")) if provider == "agy" else (None,):
+            label = f"{provider}{f' {model}' if model else ''}"
+            if model_family(provider, model) == family:
+                skipped.append(f"{label}: the same model family ({family}) as the fix")
+                continue
+            why = review_block(provider, meters.get(meter_for(provider, model)))
+            if not why:
+                return ReviewChoice(provider, model, skipped)
+            skipped.append(f"{label}: {why}")
+    if author not in installed:
+        return ReviewChoice(None, None, skipped + [f"{author} (the fix's own provider, the fallback) is not installed"])
+    model = (author_model or roster().default("agy", "fix")[0]) if author == "agy" else None
+    meter = meters.get(meter_for(author, model))
+    if meter and meter.over():
+        return ReviewChoice(None, None, skipped + [f"{author}{f' {model}' if model else ''} (the fix's own provider, "
+                                                   f"the fallback): {meter.name} is over its quota line"])
+    return ReviewChoice(author, model, skipped, same_provider=True)
+
+
 def handover_worker(text: str) -> tuple[str, str, str | None] | None:
     """HANDOVER.md's model line -> (provider, model, effort): `**Opus 5.5, effort high**` is
     Claude; `Astra 6.3, effort xhigh` Codex (gpt-6.3-astra); `**Gemini 4 Carbon, high**` agy

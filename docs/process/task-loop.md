@@ -715,10 +715,13 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
 
 1. Itself, against [REVIEW.md](../../REVIEW.md) and the categories CodeRabbit raised on this PR.
 2. Then one read-only review of that diff by **another model family** than the one that wrote the
-   fix, with the diff and the findings it answers as the prompt. An Opus fix (Claude Code, or agy's
-   Opus pool, which agy fix stages use) goes to `codex exec -s read-only` or
-   `agy --mode plan --model gemini-4-neon-medium` (the roster's agy review model); a Codex or Gemini
-   fix goes to Claude in plan mode.
+   fix, with the diff and the findings it answers as the prompt. Write that prompt to a file and
+   let `fleet.py fix-reviewer --author <provider> [--model <agy model>] --prompt <file>` pick the
+   reviewer and print its read-only command: another family (an Opus fix, Claude Code or agy's
+   Opus pool, goes to Codex or agy's Neon; a Codex or Gemini fix to Claude, which runs with read
+   tools only), never a pool at or over its quota line (owner, 2026-12-19), and with every one
+   over, a fresh session on the fix's own provider, as for stage B. Exit 1: none can, so do not
+   push; say so in `STATE.md`.
 
 Fix what is valid, re-run the tests the fixes touch, then push. A round that commits nothing (a
 rebuttal-only review round, a re-run, the closing gate) has no fix diff and skips this. Record the result in `STATE.md`
