@@ -78,6 +78,7 @@ namespace Kestrel.UI
         private Entity m_PauseMenu, m_Notice, m_Hover;
         private UITextComponent m_NoticeText, m_HoverText;
         private ButtonClick m_Resume, m_Quit;
+        private bool m_PauseWaitRelease;
         private SimSpeed m_ResumeSpeed;
         private float m_NoticeTime;
         private ulong m_Return, m_HoverId;
@@ -378,6 +379,15 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_AdvanceDialog, false);
         }
 
+        internal static bool PauseClicksEnabled(ref bool waitRelease, bool mouseDown)
+        {
+            if (!waitRelease)
+                return true;
+            if (!mouseDown)
+                waitRelease = false;
+            return false;
+        }
+
         private void OnUpdate(float dt)
         {
             if (m_BuildMode == null)
@@ -398,11 +408,13 @@ namespace Kestrel.UI
             if (PausedByMenu)
             {
                 ConsumePausedClicks();
-                if (m_Quit.Poll())
+                bool clicksEnabled = PauseClicksEnabled(ref m_PauseWaitRelease, Input.IsMouseButtonDown(0));
+                if (m_Quit?.Poll(clicksEnabled) == true)
                     GameApplication.Quit();
-                if (m_Resume.Poll() || escape)
+                if (m_Resume?.Poll(clicksEnabled) == true || escape)
                 {
                     PausedByMenu = false;
+                    m_PauseWaitRelease = false;
                     m_Visibility.SetShown(m_PauseMenu, false);
                     if (m_ResumeSpeed != SimSpeed.Paused)
                         m_Commands.RequestSpeed(m_ResumeSpeed);
@@ -425,6 +437,7 @@ namespace Kestrel.UI
                     m_ResumeSpeed = m_View.Speed;
                     m_Commands.RequestSpeed(SimSpeed.Paused);
                     PausedByMenu = true;
+                    m_PauseWaitRelease = Input.IsMouseButtonDown(0);
                     m_Visibility.SetShown(m_PauseMenu, true);
                     m_Visibility.SetShown(m_Hover, false);
                     m_HoverId = 0;

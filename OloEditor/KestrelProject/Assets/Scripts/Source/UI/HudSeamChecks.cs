@@ -127,6 +127,20 @@ namespace Kestrel.UI
             Expect(hover.X >= 0 && hover.X + 250 <= 1280 - 432, "run name clears the legend at the First Descent bend");
             var gutterHover = KestrelStyle.HoverPosition(new Vector2(1275, 500), new Vector2(1280, 720), 1.0f, new Vector2(432, 392));
             Expect(gutterHover.X >= 0 && gutterHover.X + 250 + KestrelStyle.PanelGap <= 1280 - 432, "run name clears the legend from the right gutter");
+            bool waitRelease = true;
+            int quitState = 0, resumeState = 0;
+            bool enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, true);
+            Expect(!enabled && waitRelease && !ButtonClick.Advance(ref quitState, 2, enabled) && !ButtonClick.Advance(ref resumeState, 2, enabled),
+                   "a held mouse press when opening pause does not arm Quit or Resume");
+            enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, false);
+            Expect(!enabled && !waitRelease && !ButtonClick.Advance(ref quitState, 1, enabled) && !ButtonClick.Advance(ref resumeState, 1, enabled),
+                   "releasing the pre-open press cannot fire Quit or Resume");
+            enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, true);
+            Expect(enabled && !ButtonClick.Advance(ref quitState, 2, enabled) && !ButtonClick.Advance(ref resumeState, 2, enabled),
+                   "a fresh press after release arms Quit and Resume");
+            enabled = KestrelHud.PauseClicksEnabled(ref waitRelease, false);
+            Expect(enabled && ButtonClick.Advance(ref quitState, 1, enabled) && ButtonClick.Advance(ref resumeState, 1, enabled),
+                   "releasing the fresh press activates Quit and Resume");
             var resort = new NativeResort();
             resort.Refresh();
             Expect(InternalCalls.Construction_GetBase(out Vector2 center, out float radius) && radius > 0, "playable base");
