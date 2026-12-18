@@ -294,7 +294,7 @@ Entities:
       SizeDelta: [784, 54]
       Pivot: [0, 1]
     UITextComponent:
-      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\nL lift   ·   T piste   ·   1-5 buildings   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuild > Built   ·   Ctrl+T test   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+Del demolish"
+      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\nL lift   ·   T piste   ·   1-5 buildings   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuild > Built   ·   Ctrl+T test lift   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+Del demolish"
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6
@@ -306,6 +306,10 @@ Entities:
     RelationshipComponent:
       ParentHandle: 0
       Children:
+        - 173800000000032
+        - 173800000000030
+        - 173800000000020
+        - 173800000000000
         - 173000000002001
         - 173000000002008
         - 173000000002047
@@ -1918,6 +1922,12 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 173800000000014
+        - 173800000000012
+        - 173800000000010
+        - 173800000000008
+        - 173800000000006
+        - 173800000000004
         - 173000000001038
         - 173000000001039
         - 173000000001041
@@ -2062,7 +2072,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 124]
+      AnchoredPosition: [12, 190]
       SizeDelta: [120, 24]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -2097,7 +2107,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 158]
+      AnchoredPosition: [12, 222]
       SizeDelta: [316, 100]
       Pivot: [0, 0]
     UITextComponent:
@@ -2819,6 +2829,464 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 173800000000000
+    TagComponent:
+      Tag: Map Tools
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173800000000001
+        - 173000000002004
+        - 173000000002006
+        - 173700000000001
+        - 173700000000003
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 412]
+      SizeDelta: [76, 166]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.06, 0.075, 0.92]
+  - Entity: 173800000000001
+    TagComponent:
+      Tag: Map Tools Title
+    RelationshipComponent:
+      ParentHandle: 173800000000000
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 2]
+      SizeDelta: [76, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Overlays"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000002
+    TagComponent:
+      Tag: Build Tab 3
+    RelationshipComponent:
+      ParentHandle: 173000000002008
+      Children:
+        - 173800000000003
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [284, 6]
+      SizeDelta: [96, 26]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000003
+    TagComponent:
+      Tag: Build Tab Label 3
+    RelationshipComponent:
+      ParentHandle: 173800000000002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [96, 26]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Pistes"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000004
+    TagComponent:
+      Tag: Route Close
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173800000000005
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 124]
+      SizeDelta: [100, 26]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000005
+    TagComponent:
+      Tag: Route Close Label
+    RelationshipComponent:
+      ParentHandle: 173800000000004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [100, 26]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Close"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000006
+    TagComponent:
+      Tag: Route Test
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173800000000007
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [120, 124]
+      SizeDelta: [100, 26]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000007
+    TagComponent:
+      Tag: Route Test Label
+    RelationshipComponent:
+      ParentHandle: 173800000000006
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [100, 26]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Test"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000008
+    TagComponent:
+      Tag: Route Open
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173800000000009
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [228, 124]
+      SizeDelta: [100, 26]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000009
+    TagComponent:
+      Tag: Route Open Label
+    RelationshipComponent:
+      ParentHandle: 173800000000008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [100, 26]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Open"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000010
+    TagComponent:
+      Tag: Route Return
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173800000000011
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 156]
+      SizeDelta: [182, 26]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000011
+    TagComponent:
+      Tag: Route Return Label
+    RelationshipComponent:
+      ParentHandle: 173800000000010
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [182, 26]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Return"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000012
+    TagComponent:
+      Tag: Route Remove
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173800000000013
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [202, 156]
+      SizeDelta: [126, 26]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000013
+    TagComponent:
+      Tag: Route Remove Label
+    RelationshipComponent:
+      ParentHandle: 173800000000012
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [126, 26]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Remove"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000014
+    TagComponent:
+      Tag: Route Edit
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173800000000015
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 156]
+      SizeDelta: [182, 26]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000015
+    TagComponent:
+      Tag: Route Edit Label
+    RelationshipComponent:
+      ParentHandle: 173800000000014
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [182, 26]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Edit"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000020
+    TagComponent:
+      Tag: Pause Menu
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173800000000021
+        - 173800000000022
+        - 173800000000024
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [514, 280]
+      SizeDelta: [252, 160]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.06, 0.075, 0.92]
+  - Entity: 173800000000021
+    TagComponent:
+      Tag: Pause Title
+    RelationshipComponent:
+      ParentHandle: 173800000000020
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 10]
+      SizeDelta: [228, 32]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Paused"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000022
+    TagComponent:
+      Tag: Resume
+    RelationshipComponent:
+      ParentHandle: 173800000000020
+      Children:
+        - 173800000000023
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [16, 50]
+      SizeDelta: [220, 38]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000023
+    TagComponent:
+      Tag: Resume Label
+    RelationshipComponent:
+      ParentHandle: 173800000000022
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [220, 38]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Resume"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000024
+    TagComponent:
+      Tag: Quit Game
+    RelationshipComponent:
+      ParentHandle: 173800000000020
+      Children:
+        - 173800000000025
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [16, 102]
+      SizeDelta: [220, 38]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.09, 0.115, 0.135, 0.9]
+      HoveredColor: [0.16, 0.21, 0.24, 0.95]
+      PressedColor: [0.26, 0.33, 0.37, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173800000000025
+    TagComponent:
+      Tag: Quit Game Label
+    RelationshipComponent:
+      ParentHandle: 173800000000024
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [220, 38]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Quit to desktop"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000030
+    TagComponent:
+      Tag: Route Notice
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173800000000031
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [426, 54]
+      SizeDelta: [428, 32]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.06, 0.075, 0.92]
+  - Entity: 173800000000031
+    TagComponent:
+      Tag: Route Notice Text
+    RelationshipComponent:
+      ParentHandle: 173800000000030
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [428, 32]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173800000000032
+    TagComponent:
+      Tag: Run Hover
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173800000000033
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [250, 30]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.06, 0.075, 0.92]
+  - Entity: 173800000000033
+    TagComponent:
+      Tag: Run Hover Text
+    RelationshipComponent:
+      ParentHandle: 173800000000032
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [250, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
   - Entity: 173000000002001
     TagComponent:
       Tag: Build Dock
@@ -2828,15 +3296,11 @@ Entities:
       ParentHandle: 173000000001001
       Children:
         - 173000000002002
-        - 173000000002004
-        - 173000000002006
-        - 173700000000001
-        - 173700000000003
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [12, 300]
-      SizeDelta: [76, 174]
+      AnchoredPosition: [12, 366]
+      SizeDelta: [76, 38]
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.06, 0.075, 0.78]
@@ -2880,13 +3344,13 @@ Entities:
     TagComponent:
       Tag: Dock Slope
     RelationshipComponent:
-      ParentHandle: 173000000002001
+      ParentHandle: 173800000000000
       Children:
         - 173000000002005
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 38]
+      AnchoredPosition: [4, 28]
       SizeDelta: [68, 30]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -2916,13 +3380,13 @@ Entities:
     TagComponent:
       Tag: Dock Runs
     RelationshipComponent:
-      ParentHandle: 173000000002001
+      ParentHandle: 173800000000000
       Children:
         - 173000000002007
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 72]
+      AnchoredPosition: [4, 62]
       SizeDelta: [68, 30]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -2952,13 +3416,13 @@ Entities:
     TagComponent:
       Tag: Dock Depth
     RelationshipComponent:
-      ParentHandle: 173000000002001
+      ParentHandle: 173800000000000
       Children:
         - 173700000000002
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 106]
+      AnchoredPosition: [4, 96]
       SizeDelta: [68, 30]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -2988,13 +3452,13 @@ Entities:
     TagComponent:
       Tag: Dock Quality
     RelationshipComponent:
-      ParentHandle: 173000000002001
+      ParentHandle: 173800000000000
       Children:
         - 173700000000004
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [4, 140]
+      AnchoredPosition: [4, 130]
       SizeDelta: [68, 30]
       Pivot: [0, 0]
     UIButtonComponent:
@@ -3026,6 +3490,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 173800000000002
         - 173000000002009
         - 173000000002011
         - 173000000002013
@@ -3040,7 +3505,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [96, 300]
+      AnchoredPosition: [96, 306]
       SizeDelta: [392, 270]
       Pivot: [0, 0]
     UIPanelComponent:

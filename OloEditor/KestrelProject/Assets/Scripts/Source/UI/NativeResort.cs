@@ -117,6 +117,7 @@ namespace Kestrel.UI
         public string AdvanceRefusal { get; private set; }
         public uint DefaultStopMask { get; private set; }
         public long Revision { get; private set; }
+        internal long ConstructionVersion => m_ConstructionVersion;
 
         public void RequestSpeed(SimSpeed speed)
         {

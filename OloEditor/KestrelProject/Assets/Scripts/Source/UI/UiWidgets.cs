@@ -20,6 +20,7 @@ namespace Kestrel.UI
         }
 
         public bool IsBound => m_Button != null;
+        public bool IsPressed => m_Button != null && m_Button.State == 2;
 
         /// <summary>Call once per frame; true on the frame the click completes.</summary>
         public bool Poll(bool enabled = true) => m_Button != null && Advance(ref m_LastState, m_Button.State, enabled);

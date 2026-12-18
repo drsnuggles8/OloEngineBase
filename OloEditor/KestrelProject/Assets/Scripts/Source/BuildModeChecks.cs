@@ -63,7 +63,7 @@ namespace Kestrel
             Require(TrailTool.Pressed(ref held, true, true) && !TrailTool.Pressed(ref held, true, true) &&
                     !TrailTool.Pressed(ref held, false, false) && TrailTool.Pressed(ref held, false, true),
                     "one letter per held key, and a short tap between ticks still counts");
-            Require(Marshal.SizeOf<TrailTool.Command>() == 384, "native trail payload size");
+            Require(Marshal.SizeOf<TrailTool.Command>() == 392, "native trail payload size");
             var sketch = new TrailTool();
             sketch.Place(new Vector3(1, 0, 3), 9, false);
             Require(!sketch.Confirm(true, true), "one point cannot be built");
@@ -369,6 +369,11 @@ namespace Kestrel
             sketch.Resize(2);
             sketch.RefreshQuote();
             Require(sketch.Refusal == null, "an edited sketch gets its own fresh verdict");
+            sketch.Place(new Vector3(230, 0, 100), 0, false);
+            sketch.Place(new Vector3(230.01f, 0, 100), 0, false);
+            sketch.RefreshQuote();
+            Require(sketch.BadPoint == 3 && sketch.Refusal.Contains("Move point 4 away from point 3"),
+                    "the native footprint identifies the point to mark even when the centimetres differ");
         }
 
         private static TrailTool s_NamingSketch;
@@ -505,9 +510,26 @@ namespace Kestrel
                     "only the named trail uses the Built row for selection");
             var resort = new NativeResort();
             resort.Refresh();
-            var panel = InfoPanel.ForTrail(resort.FindBuilding(view.Records().Last().Id));
+            ulong id = view.Records().Last().Id;
+            var sketch = new TrailTool();
+            Require(sketch.Edit(id), "load the named piste as an editable sketch");
+            sketch.Place(new Vector3(80, 0, 100), 0, false);
+            var edit = sketch.Payload(GameContent.GetReference("kestrel.work.trail"), sketch.Rating);
+            Require(edit.Edit == id && edit.Count == 3 && edit.Points[2] == 8000 && edit.Points[4] == 13000,
+                    "inserting after the first point keeps the endpoint");
+            sketch.Place(new Vector3(81, 0, 100), 0, true);
+            sketch.Delete();
+            edit = sketch.Payload(edit.Work, edit.Advertised);
+            Require(edit.Count == 2 && TrailTool.Quote(ref edit, out _) == null, "removing the moved point restores a valid quote");
+            var request = new BuildRequest(_ => CommandStatus.Refused, _ => "Payment failed");
+            request.Track(new CommandReceipt(7, null), "Edited");
+            sketch.TrackSubmission(request);
+            Require(sketch.SubmittedSubject == id && request.Poll(), "a delayed edit outcome belongs to the edited piste");
+            sketch.Outcome(request);
+            Require(sketch.Refusal == "Payment failed", "the edited piste keeps the execution refusal");
+            var panel = InfoPanel.ForTrail(resort.FindBuilding(id));
             Require(panel.Title == "New piste" && panel.Subtitle == "Piste" && panel.Summary.Contains("Build cost 300") &&
-                    !panel.Summary.Contains("hours") && panel.Detail.Contains("Ctrl+T") && !panel.Detail.Contains("Footprint"),
+                    !panel.Summary.Contains("hours") && panel.Detail.Contains("Ctrl+G") && !panel.Detail.Contains("Ctrl+T") && !panel.Detail.Contains("Footprint"),
                     "the selected piste shows its price and lifecycle without a building footprint");
         }
 
