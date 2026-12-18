@@ -534,16 +534,18 @@ namespace OloEngine
         // and the UI input holds them there until a step has run and the mouse button is up:
         // a button held through the resume needs a fresh press to click (issue #1759).
         void SetPaused(bool paused);
-        // True from a resume until a simulation step has run and the UI input has then seen
-        // the mouse button up (see SetPaused).
+        // True from a resume until a simulation step has run and the UI input has seen the
+        // mouse button up since the resume, in either order (see SetPaused).
         [[nodiscard]] bool HoldsUIButtons() const
         {
             return m_UIButtonHold != UIButtonHold::None;
         }
-        // The UI input reports the mouse button up: ends a hold whose step has run.
-        void ReleaseUIButtonHoldOnMouseUp()
+        // The UI input reports the mouse button up this frame (see SetPaused).
+        void NoteUIMouseUp()
         {
-            if (m_UIButtonHold == UIButtonHold::UntilMouseUp)
+            if (m_UIButtonHold == UIButtonHold::UntilStepAndMouseUp)
+                m_UIButtonHold = UIButtonHold::UntilStep;
+            else if (m_UIButtonHold == UIButtonHold::UntilMouseUp)
                 m_UIButtonHold = UIButtonHold::None;
         }
 
@@ -1885,14 +1887,16 @@ namespace OloEngine
         // Animation clock for water/foliage/wind. NOT the wall clock: it stops
         // while the scene is paused. See ProcessScene3DSharedLogic.
         f32 m_AnimationClock = 0.0f;
-        f32 m_AnimationClockWall = -1.0f;                       // last wall-clock sample, -1 = unseeded
-        bool m_PreviousMouseButtonDown = false;                 // Track mouse state for UI input
-        // See SetPaused: a resume holds the buttons until a step has run, then until the mouse is up.
+        f32 m_AnimationClockWall = -1.0f;       // last wall-clock sample, -1 = unseeded
+        bool m_PreviousMouseButtonDown = false; // Track mouse state for UI input
+        // See SetPaused: a resume holds the buttons until a step has run and the mouse has been
+        // up; the two may come in either order.
         enum class UIButtonHold : u8
         {
             None,
-            UntilStep,
-            UntilMouseUp
+            UntilStepAndMouseUp,
+            UntilStep,   // the mouse has been up since the resume
+            UntilMouseUp // a step has run since the resume
         };
         UIButtonHold m_UIButtonHold = UIButtonHold::None;
         bool m_UILayoutResolvedThisFrame = false;               // Guard against double ResolveLayout per frame

@@ -255,6 +255,27 @@ namespace OloEngine::Functional
         EXPECT_EQ(clicks, 1) << "a fresh press and release after the resume clicks";
     }
 
+    TEST_F(ScriptInputTickTest, AFreshPressAfterAResumedFrameWithNoStepIsNotHeld)
+    {
+        // At a high frame rate the resumed frame may run no step: its UI input sees the mouse up
+        // first, and a fresh press on the next frame, which steps, is a new press, not one held
+        // through the resume.
+        int clicks = 0;
+        const Entity entity = CountedButton(GetScene(), clicks);
+        const glm::vec2 over{ 50.0f, 30.0f };
+
+        GetScene().SetPaused(true);
+        GetScene().SetPaused(false);
+        UIFrame(GetScene(), over, /*down=*/false, /*pressed=*/false); // the resumed frame, no step
+        EXPECT_TRUE(GetScene().HoldsUIButtons()) << "no step has run since the resume";
+        RunFrames(1);
+        EXPECT_FALSE(GetScene().HoldsUIButtons()) << "the step has run and the mouse has been up";
+        UIFrame(GetScene(), over, true, true);
+        EXPECT_EQ(entity.GetComponent<UIButtonComponent>().m_State, UIButtonState::Pressed);
+        UIFrame(GetScene(), over, false, false);
+        EXPECT_EQ(clicks, 1) << "a press made after the mouse was up since the resume was swallowed";
+    }
+
     // Both readers run inside the same scene step. Reading an edge in one
     // script must leave it available to the other until the step ends (#1975).
     class ScriptInputBindingsTest : public ScriptInputTickTest

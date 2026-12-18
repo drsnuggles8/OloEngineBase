@@ -4282,7 +4282,7 @@ namespace OloEngine
                     button.m_State = UIButtonState::Normal;
             }
             m_UINavigation->ForgetButtonPresses();
-            m_UIButtonHold = UIButtonHold::UntilStep;
+            m_UIButtonHold = UIButtonHold::UntilStepAndMouseUp;
         }
         m_IsPaused = paused;
     }
@@ -6073,8 +6073,10 @@ namespace OloEngine
         EndScriptInputTick();
         // The scripts have seen this step's button states; a mouse button held through the
         // resume still keeps them held until it is up (see SetPaused).
-        if (m_UIButtonHold == UIButtonHold::UntilStep)
+        if (m_UIButtonHold == UIButtonHold::UntilStepAndMouseUp)
             m_UIButtonHold = UIButtonHold::UntilMouseUp;
+        else if (m_UIButtonHold == UIButtonHold::UntilStep)
+            m_UIButtonHold = UIButtonHold::None;
 
         // The end of a step is where a trace recorder takes its checkpoints
         // (issue #1849, GameTrace.h): every system of the step has run.

@@ -262,9 +262,9 @@ namespace OloEngine
 
         // Buttons (hover state always updates; press consumption is gated)
         {
-            // A resume holds the buttons until a step has run and the mouse is up (Scene::SetPaused).
+            // A resume holds the buttons until a step has run and the mouse has been up (Scene::SetPaused).
             if (!mouseDown)
-                scene.ReleaseUIButtonHoldOnMouseUp();
+                scene.NoteUIMouseUp();
             auto view = scene.GetAllEntitiesWith<UIButtonComponent, UIResolvedRectComponent>();
             for (const auto entity : view)
             {
