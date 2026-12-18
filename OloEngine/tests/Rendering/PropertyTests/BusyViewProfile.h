@@ -12,8 +12,10 @@
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 
 #include <nlohmann/json.hpp>
+#include <array>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace OloEngine::Tests::BusyView
 {
@@ -42,14 +44,22 @@ namespace OloEngine::Tests::BusyView
         {
             if (frame.DroppedEvents || !frame.EventCount)
                 throw std::runtime_error("missing CPU zones");
+            // The report charges children against these two roots. A scope
+            // macro compiled out of this target once dropped both silently.
+            static constexpr std::array<std::string_view, 2> Roots{ "Stress::Step", "Stress::Render" };
+            sizet roots = 0;
             auto& zones = frames.at(frame.Id - 1)["zones"];
             for (u32 i = 0; i < frame.EventCount; ++i)
             {
                 const auto& event = trace.Events[static_cast<i32>(frame.EventOffset + i)];
                 if (!event.Complete || event.NameTruncated)
                     throw std::runtime_error("incomplete CPU zone");
+                if (event.Depth == 0 && (roots == Roots.size() || Roots[roots++] != event.Name.data()))
+                    throw std::runtime_error("unexpected busy-view root zone");
                 zones.push_back({ event.Name.data(), event.Depth, event.StartMs, event.DurationMs });
             }
+            if (roots != Roots.size())
+                throw std::runtime_error("missing busy-view root zone");
         }
     }
 

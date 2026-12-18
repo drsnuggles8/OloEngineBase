@@ -318,15 +318,17 @@ namespace OloEngine::Tests
             previous = begin;
             if (profile)
                 ring.BeginFrame(CpuScopeRing::NowNs());
+            // OLO_PERF_SCOPE_AUTO is empty in this target: tests get no
+            // OLO_RELEASE. The headless zone records whenever a profile binds.
             {
-                OLO_PERF_SCOPE_AUTO("Stress::Step");
+                const auto step = ScopedHeadlessProfiler::Zone("Stress::Step");
                 if (m_Probe == "HoldClock")
                     m_Run.Prime(GetScene(), pose);
                 else
                     m_Run.Step(GetScene(), pose, Stress::FixedStep);
             }
             {
-                OLO_PERF_SCOPE_AUTO("Stress::Render");
+                const auto render = ScopedHeadlessProfiler::Zone("Stress::Render");
                 RunFramesInFlight(1);
             }
             if (profile)
