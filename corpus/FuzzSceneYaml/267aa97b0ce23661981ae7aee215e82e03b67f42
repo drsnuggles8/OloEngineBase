@@ -1,0 +1,12 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1435
+    MaterialComprŠponent:
+      er3DComponeialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      Restitution:
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿCompyent:
+        - Name:

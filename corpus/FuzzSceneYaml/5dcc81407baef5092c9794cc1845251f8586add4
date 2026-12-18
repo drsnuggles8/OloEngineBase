@@ -1,0 +1,69 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - E  Wintities:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+  - Entity: 1236
+    QComponent:
+      Enabnntit  - Entity: 1236
+    Fo           Wintities:
+  - Entity: 1235
+    TilemapComponent:
+      U    Lay    WindDy: 0oou1236
+
+  - Eomponent:
+       - N- Entity: 1231
+
+  - Entity: 1236
+    GroomColliderComponent:
+      HalfHeight: 1235
+
+  - Entity: 1236
+    GroomColliderComponentig   PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponentd: true
+      Layers:
+        - N    cnhWeight:dLffness: .nan
+          WineafWeighcity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponentd: true
+      Layers:
+        - N    cnhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLffness: .nan
+          WindBranhWeig   PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponentd: true
+      Layers:
+        - N    cnhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi è   WindLffness: .nan
+          WindBranhWeight: -0
+          WindStiffneht: -0
+          WindSin&  leComponent:
+    PlayerRigComponent:
+  - EomponentØ:
+      EnableRetargetingComponentd: true
+      Layers:
+        - N    cnhWeight: -1
+          WindL  WindBranhWeight: -1
+          WindLeateifhWg: 2
+          leComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponentd: true
+      Layers:
+        - N    anhWeight: -1
+          WindLeaf   Winabled: true
+      LayAers:
+        nntity: 1236
+    F}

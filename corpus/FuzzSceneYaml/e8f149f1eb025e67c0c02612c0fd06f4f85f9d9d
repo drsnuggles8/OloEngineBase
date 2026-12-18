@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Aircraftities: 1235
+    AircraftComponent:
+      Ena··········: true
+      RollTotComponent:
+      Ena··············d: true
+      RollTorque

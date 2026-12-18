@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Versntitiescene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComponen?llComponent:
+      Enabled: true
+      L  - N- Entntity: 1²36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      WidthJitter: true
+      L  - N- Entity: 0²36
+
+  - Entity: 1236
+    GroomCoatComponent:
+       r- Een

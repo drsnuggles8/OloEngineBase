@@ -1,0 +1,12 @@
+Scene: Fuzz
+Version: 2
+Entities:
+  - E,,,,ntity: 1236
+  
+  - Entity: 1236
+    FoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+      - - NamegeCompórs:
+      - - Name:eCompóonent:
