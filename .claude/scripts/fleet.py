@@ -3539,8 +3539,9 @@ def dispatch_pass(base: str, repo: str, apply: bool, max_age: int | None,
             skipped: list[str] = []
             promote(gpu, now, liveness.usable, skipped)
             promoted_now = {owner(h) for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before}
-            log += [f"gpu-promoted {owner(h)}: its GPU round starts in this pass" for h in holders(gpu)
-                    if (h["slug"], grant_of(h)) not in held_before]
+            log += [f"gpu-promoted {owner(h)}: " + ("its GPU round starts in this pass" if owner(h) in launchable
+                                                     else "its live session holds it")
+                    for h in holders(gpu) if (h["slug"], grant_of(h)) not in held_before]
             for slug in skipped:
                 why = blocked.get(gpu_owner_of(gpu, slug))
                 log.append(f"gpu-not-promoted {slug}: no live session in its worktree"

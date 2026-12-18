@@ -1455,6 +1455,13 @@ class DispatchPassTest(unittest.TestCase):
                 _, log = self.run_pass(fdir, True, trees=trees, load=0.0)
             self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")
             self.assertIn("gpu-promoted x: its GPU round starts in this pass", log)
+            # A worktree with a live session is promoted for the session, and the log says so.
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(queued, slug="a")]}}), encoding="utf-8")
+            with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                _, log = self.run_pass(fdir, True, live=[{"id": "s", "status": "busy", "cwd": fdir_tmp}], trees=trees,
+                                       load=fleet.CAPACITY_CAP)
+            self.assertIn("gpu-promoted a: its live session holds it", log)
             self.assertEqual(order, ["x", "a"], "the promoted worktree is dispatched first, on the capacity it was promoted on")
 
     def test_a_preview_leaves_the_ledger_file_alone(self):
