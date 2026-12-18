@@ -3401,6 +3401,108 @@ namespace OloEngine
 			get => InternalCalls.UIButtonComponent_GetState(Entity.ID);
 			set => InternalCalls.UIButtonComponent_SetState(Entity.ID, value);
 		}
+
+		public Vector4 CornerRadii
+		{
+			get
+			{
+				InternalCalls.UIButtonComponent_GetCornerRadii(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIButtonComponent_SetCornerRadii(Entity.ID, ref value);
+		}
+
+		public float BorderWidth
+		{
+			get => InternalCalls.UIButtonComponent_GetBorderWidth(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetBorderWidth(Entity.ID, value);
+		}
+
+		public Vector4 BorderColor
+		{
+			get
+			{
+				InternalCalls.UIButtonComponent_GetBorderColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIButtonComponent_SetBorderColor(Entity.ID, ref value);
+		}
+
+		public bool DashedBorder
+		{
+			get => InternalCalls.UIButtonComponent_GetDashedBorder(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetDashedBorder(Entity.ID, value);
+		}
+
+		public bool Gradient
+		{
+			get => InternalCalls.UIButtonComponent_GetGradient(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetGradient(Entity.ID, value);
+		}
+
+		public Vector4 GradientEnd
+		{
+			get
+			{
+				InternalCalls.UIButtonComponent_GetGradientEnd(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIButtonComponent_SetGradientEnd(Entity.ID, ref value);
+		}
+
+		public Vector2 ShadowOffset
+		{
+			get
+			{
+				InternalCalls.UIButtonComponent_GetShadowOffset(Entity.ID, out Vector2 value);
+				return value;
+			}
+			set => InternalCalls.UIButtonComponent_SetShadowOffset(Entity.ID, ref value);
+		}
+
+		public float ShadowBlur
+		{
+			get => InternalCalls.UIButtonComponent_GetShadowBlur(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetShadowBlur(Entity.ID, value);
+		}
+
+		public Vector4 ShadowColor
+		{
+			get
+			{
+				InternalCalls.UIButtonComponent_GetShadowColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIButtonComponent_SetShadowColor(Entity.ID, ref value);
+		}
+
+		public bool Pill
+		{
+			get => InternalCalls.UIButtonComponent_GetPill(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetPill(Entity.ID, value);
+		}
+
+		public bool Selected
+		{
+			get => InternalCalls.UIButtonComponent_GetSelected(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetSelected(Entity.ID, value);
+		}
+
+		public Vector4 SelectedColor
+		{
+			get
+			{
+				InternalCalls.UIButtonComponent_GetSelectedColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIButtonComponent_SetSelectedColor(Entity.ID, ref value);
+		}
+
+		public bool DisabledDashed
+		{
+			get => InternalCalls.UIButtonComponent_GetDisabledDashed(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetDisabledDashed(Entity.ID, value);
+		}
 	}
 
 	public partial class UICanvasComponent : Component
@@ -3557,6 +3659,12 @@ namespace OloEngine
 			}
 			set => InternalCalls.UIImageComponent_SetColor(Entity.ID, ref value);
 		}
+
+		public string IconName
+		{
+			get => InternalCalls.UIImageComponent_GetIconName(Entity.ID);
+			set => InternalCalls.UIImageComponent_SetIconName(Entity.ID, value);
+		}
 	}
 
 	public partial class UIInputFieldComponent : Component
@@ -3607,6 +3715,86 @@ namespace OloEngine
 			}
 			set => InternalCalls.UIPanelComponent_SetBackgroundColor(Entity.ID, ref value);
 		}
+
+		public Vector4 CornerRadii
+		{
+			get
+			{
+				InternalCalls.UIPanelComponent_GetCornerRadii(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIPanelComponent_SetCornerRadii(Entity.ID, ref value);
+		}
+
+		public float BorderWidth
+		{
+			get => InternalCalls.UIPanelComponent_GetBorderWidth(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetBorderWidth(Entity.ID, value);
+		}
+
+		public Vector4 BorderColor
+		{
+			get
+			{
+				InternalCalls.UIPanelComponent_GetBorderColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIPanelComponent_SetBorderColor(Entity.ID, ref value);
+		}
+
+		public bool DashedBorder
+		{
+			get => InternalCalls.UIPanelComponent_GetDashedBorder(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetDashedBorder(Entity.ID, value);
+		}
+
+		public bool Gradient
+		{
+			get => InternalCalls.UIPanelComponent_GetGradient(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetGradient(Entity.ID, value);
+		}
+
+		public Vector4 GradientEnd
+		{
+			get
+			{
+				InternalCalls.UIPanelComponent_GetGradientEnd(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIPanelComponent_SetGradientEnd(Entity.ID, ref value);
+		}
+
+		public Vector2 ShadowOffset
+		{
+			get
+			{
+				InternalCalls.UIPanelComponent_GetShadowOffset(Entity.ID, out Vector2 value);
+				return value;
+			}
+			set => InternalCalls.UIPanelComponent_SetShadowOffset(Entity.ID, ref value);
+		}
+
+		public float ShadowBlur
+		{
+			get => InternalCalls.UIPanelComponent_GetShadowBlur(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetShadowBlur(Entity.ID, value);
+		}
+
+		public Vector4 ShadowColor
+		{
+			get
+			{
+				InternalCalls.UIPanelComponent_GetShadowColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIPanelComponent_SetShadowColor(Entity.ID, ref value);
+		}
+
+		public bool Pill
+		{
+			get => InternalCalls.UIPanelComponent_GetPill(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetPill(Entity.ID, value);
+		}
 	}
 
 	public partial class UIProgressBarComponent : Component
@@ -3627,6 +3815,50 @@ namespace OloEngine
 		{
 			get => InternalCalls.UIProgressBarComponent_GetMaxValue(Entity.ID);
 			set => InternalCalls.UIProgressBarComponent_SetMaxValue(Entity.ID, value);
+		}
+
+		public int FillMethod
+		{
+			get => InternalCalls.UIProgressBarComponent_GetFillMethod(Entity.ID);
+			set => InternalCalls.UIProgressBarComponent_SetFillMethod(Entity.ID, value);
+		}
+
+		public Vector4 BackgroundColor
+		{
+			get
+			{
+				InternalCalls.UIProgressBarComponent_GetBackgroundColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIProgressBarComponent_SetBackgroundColor(Entity.ID, ref value);
+		}
+
+		public Vector4 FillColor
+		{
+			get
+			{
+				InternalCalls.UIProgressBarComponent_GetFillColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIProgressBarComponent_SetFillColor(Entity.ID, ref value);
+		}
+
+		public int Segments
+		{
+			get => InternalCalls.UIProgressBarComponent_GetSegments(Entity.ID);
+			set => InternalCalls.UIProgressBarComponent_SetSegments(Entity.ID, value);
+		}
+
+		public float SegmentGap
+		{
+			get => InternalCalls.UIProgressBarComponent_GetSegmentGap(Entity.ID);
+			set => InternalCalls.UIProgressBarComponent_SetSegmentGap(Entity.ID, value);
+		}
+
+		public float CornerRadius
+		{
+			get => InternalCalls.UIProgressBarComponent_GetCornerRadius(Entity.ID);
+			set => InternalCalls.UIProgressBarComponent_SetCornerRadius(Entity.ID, value);
 		}
 	}
 

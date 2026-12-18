@@ -1483,6 +1483,22 @@ case 2395580062u: // UIButtonComponent
     if (!SceneBinIO::Read(reader, comp.m_PressedColor)) return false;
     if (!SceneBinIO::Read(reader, comp.m_DisabledColor)) return false;
     if (!SceneBinIO::Read(reader, comp.m_Interactable)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_CornerRadii)) return false;
+    comp.m_CornerRadii = glm::clamp(comp.m_CornerRadii, glm::vec4(0), glm::vec4(4096));
+    if (!SceneBinIO::Read(reader, comp.m_BorderWidth)) return false;
+    comp.m_BorderWidth = std::clamp(comp.m_BorderWidth, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_BorderColor)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_DashedBorder)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Gradient)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_GradientEnd)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_ShadowOffset)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_ShadowBlur)) return false;
+    comp.m_ShadowBlur = std::clamp(comp.m_ShadowBlur, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_ShadowColor)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Pill)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Selected)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_SelectedColor)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_DisabledDashed)) return false;
     break;
 }
 case 1128997906u: // UICanvasComponent
@@ -1577,6 +1593,7 @@ case 906139791u: // UIImageComponent
     }
     if (!SceneBinIO::Read(reader, comp.m_Color)) return false;
     if (!SceneBinIO::Read(reader, comp.m_BorderInsets)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_IconName)) return false;
     break;
 }
 case 1151303646u: // UIInputFieldComponent
@@ -1606,6 +1623,19 @@ case 1596836942u: // UIPanelComponent
         if (!SceneBinIO::ReadU64(reader, bh0)) return false;
         if (!RestoreSceneAssetReference(comp.m_BackgroundTexture, bh0, true)) return false;
     }
+    if (!SceneBinIO::Read(reader, comp.m_CornerRadii)) return false;
+    comp.m_CornerRadii = glm::clamp(comp.m_CornerRadii, glm::vec4(0), glm::vec4(4096));
+    if (!SceneBinIO::Read(reader, comp.m_BorderWidth)) return false;
+    comp.m_BorderWidth = std::clamp(comp.m_BorderWidth, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_BorderColor)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_DashedBorder)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Gradient)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_GradientEnd)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_ShadowOffset)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_ShadowBlur)) return false;
+    comp.m_ShadowBlur = std::clamp(comp.m_ShadowBlur, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_ShadowColor)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Pill)) return false;
     break;
 }
 case 3741767100u: // UIProgressBarComponent
@@ -1614,9 +1644,20 @@ case 3741767100u: // UIProgressBarComponent
     if (!SceneBinIO::Read(reader, comp.m_Value)) return false;
     if (!SceneBinIO::Read(reader, comp.m_MinValue)) return false;
     if (!SceneBinIO::Read(reader, comp.m_MaxValue)) return false;
-    if (!SceneBinIO::Read(reader, comp.m_FillMethod)) return false;
+    {
+        i32 v{};
+        if (!SceneBinIO::Read(reader, v)) return false;
+        if (v >= static_cast<i32>(0) && v <= static_cast<i32>(1))
+            comp.m_FillMethod = static_cast<decltype(comp.m_FillMethod)>(v);
+    }
     if (!SceneBinIO::Read(reader, comp.m_BackgroundColor)) return false;
     if (!SceneBinIO::Read(reader, comp.m_FillColor)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_Segments)) return false;
+    comp.m_Segments = std::clamp(comp.m_Segments, static_cast<i32>(1), static_cast<i32>(256));
+    if (!SceneBinIO::Read(reader, comp.m_SegmentGap)) return false;
+    comp.m_SegmentGap = std::clamp(comp.m_SegmentGap, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_CornerRadius)) return false;
+    comp.m_CornerRadius = std::clamp(comp.m_CornerRadius, static_cast<f32>(0), static_cast<f32>(4096));
     break;
 }
 case 409322046u: // UIRectTransformComponent

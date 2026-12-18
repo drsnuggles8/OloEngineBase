@@ -351,7 +351,7 @@ class CodeRabbitPr1900Test(unittest.TestCase):
                 self.assertEqual(fleet.ci_nightly("o/r", cur, True), 1)
 
     def test_pid_zero_is_refused_not_ignored(self):
-        args = mock.Mock(estimate=None, minutes=30, not_before=None, pid=0, shareable=False)
+        args = mock.Mock(estimate=None, minutes=30, not_before=None, pid=0, shareable=False, kind="correctness", ready=None)
         with self.assertRaisesRegex(ValueError, "--pid 0: no such process"):
             fleet.claim_options(args, datetime(2026, 11, 30, 9, tzinfo=LOCAL))
 

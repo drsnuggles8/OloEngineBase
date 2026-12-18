@@ -6021,12 +6021,29 @@ namespace OloEngine
             ImGui::DragFloat("Rotation", &component.m_Rotation, 0.1f);
             ImGui::DragFloat2("Scale", glm::value_ptr(component.m_Scale), 0.01f, 0.01f, 10.0f); });
 
-        DrawComponent<UIPanelComponent>("UI Panel", entity, [](auto& component)
-                                        { ImGui::ColorEdit4("Background Color", glm::value_ptr(component.m_BackgroundColor)); });
+        const auto drawShape = [](auto& component)
+        {
+            ImGui::Checkbox("Pill / Badge", &component.m_Pill);
+            ImGui::DragFloat4("Radii (TL TR BR BL)", glm::value_ptr(component.m_CornerRadii), 0.25f, 0.0f, 4096.0f);
+            ImGui::DragFloat("Border Width", &component.m_BorderWidth, 0.1f, 0.0f, 4096.0f);
+            ImGui::ColorEdit4("Border", glm::value_ptr(component.m_BorderColor));
+            ImGui::Checkbox("Dashed Border", &component.m_DashedBorder);
+            ImGui::Checkbox("Gradient", &component.m_Gradient);
+            ImGui::ColorEdit4("Bottom Color", glm::value_ptr(component.m_GradientEnd));
+            ImGui::DragFloat2("Shadow Offset", glm::value_ptr(component.m_ShadowOffset), 0.25f);
+            ImGui::DragFloat("Shadow Blur", &component.m_ShadowBlur, 0.25f, 0.0f, 4096.0f);
+            ImGui::ColorEdit4("Shadow", glm::value_ptr(component.m_ShadowColor));
+        };
+
+        DrawComponent<UIPanelComponent>("UI Panel", entity, [drawShape](auto& component)
+                                        {
+            drawShape(component);
+            ImGui::ColorEdit4("Background Color", glm::value_ptr(component.m_BackgroundColor)); });
 
         DrawComponent<UIImageComponent>("UI Image", entity, [](auto& component)
                                         {
             ImGui::ColorEdit4("Color", glm::value_ptr(component.m_Color));
+            ImGui::InputText("Icon Name", &component.m_IconName);
             ImGui::DragFloat4("Border Insets (L,R,T,B)", glm::value_ptr(component.m_BorderInsets), 1.0f, 0.0f, 512.0f);
 
             ImGui::Button("Texture", ImVec2(100.0f, 0.0f));
@@ -6071,8 +6088,12 @@ namespace OloEngine
         DrawComponent<DiscoveryReadoutComponent>("Discovery Readout", entity, [](auto& component)
                                                  { ImGui::Checkbox("Enabled", &component.m_Enabled); });
 
-        DrawComponent<UIButtonComponent>("UI Button", entity, [](auto& component)
+        DrawComponent<UIButtonComponent>("UI Button", entity, [drawShape](auto& component)
                                          {
+            drawShape(component);
+            ImGui::Checkbox("Selected", &component.m_Selected);
+            ImGui::ColorEdit4("Selected Color", glm::value_ptr(component.m_SelectedColor));
+            ImGui::Checkbox("Dashed When Disabled", &component.m_DisabledDashed);
             ImGui::ColorEdit4("Normal Color", glm::value_ptr(component.m_NormalColor));
             ImGui::ColorEdit4("Hovered Color", glm::value_ptr(component.m_HoveredColor));
             ImGui::ColorEdit4("Pressed Color", glm::value_ptr(component.m_PressedColor));
@@ -6117,6 +6138,9 @@ namespace OloEngine
             ImGui::DragFloat("Min Value", &component.m_MinValue, 0.1f);
             ImGui::DragFloat("Max Value", &component.m_MaxValue, 0.1f);
 
+            ImGui::DragInt("Segments", &component.m_Segments, 1, 1, 256);
+            ImGui::DragFloat("Segment Gap", &component.m_SegmentGap, 0.25f, 0.0f, 4096.0f);
+            ImGui::DragFloat("Corner Radius", &component.m_CornerRadius, 0.25f, 0.0f, 4096.0f);
             const char* fillMethodStrings[] = { "Horizontal", "Vertical" };
             if (const char* current = fillMethodStrings[static_cast<int>(component.m_FillMethod)]; ImGui::BeginCombo("Fill Method", current))
             {

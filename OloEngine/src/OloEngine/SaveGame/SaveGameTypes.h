@@ -78,8 +78,9 @@ namespace OloEngine
     //     version and the world's content; the payload carries the module's
     //     state digest (#1755).
     // v58 (#1929): authored runtime UI bindings, styles and tooltips.
-    // v59 (#2086): CrowdAnimationComponent::m_ShadowCascadeMask.
-    static constexpr u32 kSaveGameFormatVersion = 59;
+    // v59: UI shapes, vector icons and segmented bars (#2078).
+    // v60 (#2086): CrowdAnimationComponent::m_ShadowCascadeMask.
+    static constexpr u32 kSaveGameFormatVersion = 60;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

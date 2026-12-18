@@ -1277,17 +1277,30 @@ registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "HoveredColor", m_HoveredCol
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "PressedColor", m_PressedColor));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "DisabledColor", m_DisabledColor));
 registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Interactable", m_Interactable));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "CornerRadii", m_CornerRadii, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "BorderWidth", m_BorderWidth, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "BorderColor", m_BorderColor));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "DashedBorder", m_DashedBorder));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Gradient", m_Gradient));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "GradientEnd", m_GradientEnd));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "ShadowOffset", m_ShadowOffset));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIButtonComponent, "ShadowBlur", m_ShadowBlur, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "ShadowColor", m_ShadowColor));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Pill", m_Pill));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "Selected", m_Selected));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "SelectedColor", m_SelectedColor));
+registry.push_back(OLO_GFW_FIELD(UIButtonComponent, "DisabledDashed", m_DisabledDashed));
 
+}
+
+static void BuildRegistryChunk18(std::vector<FieldEntry>& registry)
+{
 // UICanvasComponent
 registry.push_back(OLO_GFW_FIELD(UICanvasComponent, "RenderMode", m_RenderMode));
 registry.push_back(OLO_GFW_FIELD(UICanvasComponent, "ScaleMode", m_ScaleMode));
 registry.push_back(OLO_GFW_FIELD(UICanvasComponent, "SortOrder", m_SortOrder));
 registry.push_back(OLO_GFW_FIELD(UICanvasComponent, "ReferenceResolution", m_ReferenceResolution));
 
-}
-
-static void BuildRegistryChunk18(std::vector<FieldEntry>& registry)
-{
 // UICheckboxComponent
 registry.push_back(OLO_GFW_FIELD(UICheckboxComponent, "IsChecked", m_IsChecked));
 registry.push_back(OLO_GFW_FIELD(UICheckboxComponent, "UncheckedColor", m_UncheckedColor));
@@ -1329,6 +1342,7 @@ registry.push_back(OLO_GFW_FIELD(UIGridLayoutComponent, "ConstraintCount", m_Con
 // UIImageComponent
 registry.push_back(OLO_GFW_FIELD(UIImageComponent, "Color", m_Color));
 registry.push_back(OLO_GFW_FIELD(UIImageComponent, "BorderInsets", m_BorderInsets));
+registry.push_back(OLO_GFW_FIELD(UIImageComponent, "IconName", m_IconName));
 
 // UIInputFieldComponent
 registry.push_back(OLO_GFW_FIELD(UIInputFieldComponent, "Text", m_Text));
@@ -1342,14 +1356,31 @@ registry.push_back(OLO_GFW_FIELD(UIInputFieldComponent, "Interactable", m_Intera
 
 // UIPanelComponent
 registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "BackgroundColor", m_BackgroundColor));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "CornerRadii", m_CornerRadii, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "BorderWidth", m_BorderWidth, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "BorderColor", m_BorderColor));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "DashedBorder", m_DashedBorder));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "Gradient", m_Gradient));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "GradientEnd", m_GradientEnd));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "ShadowOffset", m_ShadowOffset));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIPanelComponent, "ShadowBlur", m_ShadowBlur, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "ShadowColor", m_ShadowColor));
+registry.push_back(OLO_GFW_FIELD(UIPanelComponent, "Pill", m_Pill));
 
+}
+
+static void BuildRegistryChunk19(std::vector<FieldEntry>& registry)
+{
 // UIProgressBarComponent
 registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "Value", m_Value));
 registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "MinValue", m_MinValue));
 registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "MaxValue", m_MaxValue));
-registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "FillMethod", m_FillMethod));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "FillMethod", m_FillMethod, OLO_GFW_BOUND(0), OLO_GFW_BOUND(1)));
 registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "BackgroundColor", m_BackgroundColor));
 registry.push_back(OLO_GFW_FIELD(UIProgressBarComponent, "FillColor", m_FillColor));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "Segments", m_Segments, OLO_GFW_BOUND(1), OLO_GFW_BOUND(256)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "SegmentGap", m_SegmentGap, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
+registry.push_back(OLO_GFW_FIELD_RANGE(UIProgressBarComponent, "CornerRadius", m_CornerRadius, OLO_GFW_BOUND(0), OLO_GFW_BOUND(4096)));
 
 // UIRectTransformComponent
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "AnchorMin", m_AnchorMin));
@@ -1360,10 +1391,6 @@ registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Pivot", m_Pivot));
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Rotation", m_Rotation));
 registry.push_back(OLO_GFW_FIELD(UIRectTransformComponent, "Scale", m_Scale));
 
-}
-
-static void BuildRegistryChunk19(std::vector<FieldEntry>& registry)
-{
 // UIScrollViewComponent
 registry.push_back(OLO_GFW_FIELD(UIScrollViewComponent, "ScrollPosition", m_ScrollPosition));
 registry.push_back(OLO_GFW_FIELD(UIScrollViewComponent, "ContentSize", m_ContentSize));

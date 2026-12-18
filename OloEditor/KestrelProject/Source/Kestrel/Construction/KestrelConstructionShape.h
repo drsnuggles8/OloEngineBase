@@ -18,6 +18,9 @@ namespace Kestrel::Construction::Shape
     // The widest corridor half width a record may have, in metres.
     inline constexpr f32 kMaxHalfWidth = 100.0f;
 
+    // Test the stored metre coordinates, including their f32 rounding.
+    [[nodiscard]] bool TooClose(glm::vec2 a, glm::vec2 b);
+
     // Validates a footprint and puts a polygon into counter-clockwise order.
     // Empty when valid, otherwise the refusal reason.
     [[nodiscard]] std::string_view Normalize(Footprint& footprint);

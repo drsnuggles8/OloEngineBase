@@ -10924,6 +10924,288 @@ static void UIButtonComponent_SetState(UUID entityID, int value)
     comp.m_State = static_cast<UIButtonState>(value);
 }
 
+static void UIButtonComponent_GetCornerRadii(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    *outValue = comp.m_CornerRadii;
+}
+
+static void UIButtonComponent_SetCornerRadii(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_CornerRadii = *value;
+}
+
+static float UIButtonComponent_GetBorderWidth(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    return comp.m_BorderWidth;
+}
+
+static void UIButtonComponent_SetBorderWidth(UUID entityID, float value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!std::isfinite(value))
+        return;
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    comp.m_BorderWidth = value;
+}
+
+static void UIButtonComponent_GetBorderColor(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    *outValue = comp.m_BorderColor;
+}
+
+static void UIButtonComponent_SetBorderColor(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_BorderColor = *value;
+}
+
+static bool UIButtonComponent_GetDashedBorder(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    return comp.m_DashedBorder;
+}
+
+static void UIButtonComponent_SetDashedBorder(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    comp.m_DashedBorder = value;
+}
+
+static bool UIButtonComponent_GetGradient(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    return comp.m_Gradient;
+}
+
+static void UIButtonComponent_SetGradient(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    comp.m_Gradient = value;
+}
+
+static void UIButtonComponent_GetGradientEnd(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    *outValue = comp.m_GradientEnd;
+}
+
+static void UIButtonComponent_SetGradientEnd(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_GradientEnd = *value;
+}
+
+static void UIButtonComponent_GetShadowOffset(UUID entityID, glm::vec2* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    *outValue = comp.m_ShadowOffset;
+}
+
+static void UIButtonComponent_SetShadowOffset(UUID entityID, glm::vec2 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_ShadowOffset = *value;
+}
+
+static float UIButtonComponent_GetShadowBlur(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    return comp.m_ShadowBlur;
+}
+
+static void UIButtonComponent_SetShadowBlur(UUID entityID, float value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!std::isfinite(value))
+        return;
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    comp.m_ShadowBlur = value;
+}
+
+static void UIButtonComponent_GetShadowColor(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    *outValue = comp.m_ShadowColor;
+}
+
+static void UIButtonComponent_SetShadowColor(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_ShadowColor = *value;
+}
+
+static bool UIButtonComponent_GetPill(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    return comp.m_Pill;
+}
+
+static void UIButtonComponent_SetPill(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    comp.m_Pill = value;
+}
+
+static bool UIButtonComponent_GetSelected(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    return comp.m_Selected;
+}
+
+static void UIButtonComponent_SetSelected(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    comp.m_Selected = value;
+}
+
+static void UIButtonComponent_GetSelectedColor(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    *outValue = comp.m_SelectedColor;
+}
+
+static void UIButtonComponent_SetSelectedColor(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_SelectedColor = *value;
+}
+
+static bool UIButtonComponent_GetDisabledDashed(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    return comp.m_DisabledDashed;
+}
+
+static void UIButtonComponent_SetDisabledDashed(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIButtonComponent>();
+    comp.m_DisabledDashed = value;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////
 // UICanvasComponent                                                              //
 ///////////////////////////////////////////////////////////////////////////////////////////
@@ -11391,6 +11673,28 @@ static void UIImageComponent_SetColor(UUID entityID, glm::vec4 const* value)
     comp.m_Color = *value;
 }
 
+static MonoString* UIImageComponent_GetIconName(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIImageComponent>();
+    return ScriptEngine::CreateString(comp.m_IconName.c_str());
+}
+
+static void UIImageComponent_SetIconName(UUID entityID, MonoString* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!value)
+        return;
+    auto& comp = entity.GetComponent<UIImageComponent>();
+    comp.m_IconName = Utils::MonoStringToString(value);
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////
 // UIInputFieldComponent                                                          //
 ///////////////////////////////////////////////////////////////////////////////////////////
@@ -11531,6 +11835,225 @@ static void UIPanelComponent_SetBackgroundColor(UUID entityID, glm::vec4 const* 
     comp.m_BackgroundColor = *value;
 }
 
+static void UIPanelComponent_GetCornerRadii(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    *outValue = comp.m_CornerRadii;
+}
+
+static void UIPanelComponent_SetCornerRadii(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_CornerRadii = *value;
+}
+
+static float UIPanelComponent_GetBorderWidth(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    return comp.m_BorderWidth;
+}
+
+static void UIPanelComponent_SetBorderWidth(UUID entityID, float value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!std::isfinite(value))
+        return;
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    comp.m_BorderWidth = value;
+}
+
+static void UIPanelComponent_GetBorderColor(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    *outValue = comp.m_BorderColor;
+}
+
+static void UIPanelComponent_SetBorderColor(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_BorderColor = *value;
+}
+
+static bool UIPanelComponent_GetDashedBorder(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    return comp.m_DashedBorder;
+}
+
+static void UIPanelComponent_SetDashedBorder(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    comp.m_DashedBorder = value;
+}
+
+static bool UIPanelComponent_GetGradient(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    return comp.m_Gradient;
+}
+
+static void UIPanelComponent_SetGradient(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    comp.m_Gradient = value;
+}
+
+static void UIPanelComponent_GetGradientEnd(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    *outValue = comp.m_GradientEnd;
+}
+
+static void UIPanelComponent_SetGradientEnd(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_GradientEnd = *value;
+}
+
+static void UIPanelComponent_GetShadowOffset(UUID entityID, glm::vec2* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    *outValue = comp.m_ShadowOffset;
+}
+
+static void UIPanelComponent_SetShadowOffset(UUID entityID, glm::vec2 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_ShadowOffset = *value;
+}
+
+static float UIPanelComponent_GetShadowBlur(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    return comp.m_ShadowBlur;
+}
+
+static void UIPanelComponent_SetShadowBlur(UUID entityID, float value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!std::isfinite(value))
+        return;
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    comp.m_ShadowBlur = value;
+}
+
+static void UIPanelComponent_GetShadowColor(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    *outValue = comp.m_ShadowColor;
+}
+
+static void UIPanelComponent_SetShadowColor(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_ShadowColor = *value;
+}
+
+static bool UIPanelComponent_GetPill(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    return comp.m_Pill;
+}
+
+static void UIPanelComponent_SetPill(UUID entityID, bool value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIPanelComponent>();
+    comp.m_Pill = value;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////
 // UIProgressBarComponent                                                         //
 ///////////////////////////////////////////////////////////////////////////////////////////
@@ -11599,6 +12122,136 @@ static void UIProgressBarComponent_SetMaxValue(UUID entityID, float value)
         return;
     auto& comp = entity.GetComponent<UIProgressBarComponent>();
     comp.m_MaxValue = value;
+}
+
+static int UIProgressBarComponent_GetFillMethod(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    return static_cast<int>(comp.m_FillMethod);
+}
+
+static void UIProgressBarComponent_SetFillMethod(UUID entityID, int value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    comp.m_FillMethod = static_cast<UIFillMethod>(value);
+}
+
+static void UIProgressBarComponent_GetBackgroundColor(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    *outValue = comp.m_BackgroundColor;
+}
+
+static void UIProgressBarComponent_SetBackgroundColor(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_BackgroundColor = *value;
+}
+
+static void UIProgressBarComponent_GetFillColor(UUID entityID, glm::vec4* outValue)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    *outValue = comp.m_FillColor;
+}
+
+static void UIProgressBarComponent_SetFillColor(UUID entityID, glm::vec4 const* value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    for (glm::length_t i = 0; i < value->length(); ++i)
+        if (!std::isfinite((*value)[i]))
+            return;
+    comp.m_FillColor = *value;
+}
+
+static int UIProgressBarComponent_GetSegments(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    return comp.m_Segments;
+}
+
+static void UIProgressBarComponent_SetSegments(UUID entityID, int value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    comp.m_Segments = value;
+}
+
+static float UIProgressBarComponent_GetSegmentGap(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    return comp.m_SegmentGap;
+}
+
+static void UIProgressBarComponent_SetSegmentGap(UUID entityID, float value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!std::isfinite(value))
+        return;
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    comp.m_SegmentGap = value;
+}
+
+static float UIProgressBarComponent_GetCornerRadius(UUID entityID)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    return comp.m_CornerRadius;
+}
+
+static void UIProgressBarComponent_SetCornerRadius(UUID entityID, float value)
+{
+    Scene* scene = ScriptEngine::GetSceneContext();
+    OLO_CORE_ASSERT(scene);
+    Entity entity = scene->GetEntityByUUID(entityID);
+    OLO_CORE_ASSERT(entity);
+    if (!std::isfinite(value))
+        return;
+    auto& comp = entity.GetComponent<UIProgressBarComponent>();
+    comp.m_CornerRadius = value;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////

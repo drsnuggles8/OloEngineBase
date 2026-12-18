@@ -79,6 +79,8 @@ The canvas entity must be the **parent** of widget entities via `RelationshipCom
 
 ### Visual Widgets
 
+[Styled widgets and icon names](ui-shapes.md)
+
 **UIPanelComponent** — Solid or textured background rectangle.
 - `m_BackgroundColor`, `m_BackgroundTexture`
 

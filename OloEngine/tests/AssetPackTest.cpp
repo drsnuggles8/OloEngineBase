@@ -10,6 +10,8 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/UI/UITheme.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/Entity.h"
@@ -562,6 +564,63 @@ TEST(AssetPackBuilderTest, EveryAssetLoadsBackFromTheOffsetTheBuilderRecorded)
 
     editorAssets.Reset();
     fs::remove_all(dir, ec);
+}
+
+TEST(AssetPackBuilderTest, InstrumentStylesSurviveReloadAndCook)
+{
+    namespace fs = std::filesystem;
+    const auto dir = OloEngine::Tests::TempDir() / "Instrument";
+    fs::create_directories(dir / "Assets");
+    const auto project = dir / "Instrument.oloproj";
+    std::ofstream(project) << "Project:\n  Name: Instrument\n  StartScene: ''\n  AssetDirectory: Assets\n  ScriptModulePath: ''\n";
+    ASSERT_TRUE(Project::Load(project));
+    auto editor = Ref<EditorAssetManager>::Create();
+    editor->Initialize(false);
+    Project::SetAssetManager(editor);
+    const auto path = dir / "Assets/Instrument.olotheme";
+    std::ofstream(path) << "Styles:\n  Switch: {BorderWidth: 1}\n";
+    const auto handle = editor->ImportAsset(path);
+    ASSERT_NE(static_cast<u64>(handle), 0u);
+    AssetRegistry registry;
+    registry.AddAsset(editor->GetMetadata(handle));
+    ASSERT_TRUE(editor->SerializeAssetRegistry());
+    const auto initial = editor->GetAsset(handle).As<UITheme>();
+    ASSERT_TRUE(initial);
+    ASSERT_FLOAT_EQ(initial->Styles().at("Switch").Shape.BorderWidth.value_or(0), 1.0f);
+    std::ofstream(path) << R"(Styles:
+  Switch:
+    Pill: true
+    BorderWidth: 2
+    Selected: {Background: [1, 0.6, 0, 1]}
+    Disabled: {DashedBorder: true}
+    ShadowOffset: [0, 7]
+)";
+    ASSERT_TRUE(editor->ReloadData(handle));
+    const auto updated = editor->GetAsset(handle).As<UITheme>();
+    ASSERT_TRUE(updated);
+    EXPECT_FLOAT_EQ(updated->Styles().at("Switch").Shape.BorderWidth.value_or(0), 2.0f);
+    AssetPackBuilder::BuildSettings settings;
+    settings.m_CompressAssets = false;
+    settings.m_IncludeScriptModule = false;
+    settings.m_OutputPath = dir / "Instrument.olopack";
+    std::atomic<f32> progress = 0;
+    const auto result = AssetPackBuilder::BuildFromRegistry(registry, settings, progress);
+    ASSERT_TRUE(result.m_Success) << result.m_ErrorMessage;
+    RuntimeAssetManager player(false);
+    ASSERT_TRUE(player.LoadAssetPack(settings.m_OutputPath));
+    const auto asset = player.GetAsset(handle);
+    ASSERT_TRUE(asset);
+    ASSERT_EQ(asset->GetAssetType(), AssetType::UITheme);
+    const auto packed = asset.As<UITheme>();
+    EXPECT_EQ(packed->Source().ToView(), updated->Source().ToView());
+    UIButtonComponent button;
+    packed->Styles().at("Switch").Shape.Apply(button);
+    EXPECT_TRUE(button.m_Pill);
+    EXPECT_FLOAT_EQ(button.m_SelectedColor.g, 0.6f);
+    EXPECT_FLOAT_EQ(button.m_ShadowOffset.y, 7.0f);
+    EXPECT_FLOAT_EQ(button.m_BorderWidth, 2.0f);
+    EXPECT_TRUE(button.m_DisabledDashed);
+    EXPECT_FALSE(UITheme::Parse("Styles: {Invalid: {ShadowBlur: .nan}}"));
 }
 
 TEST(AssetPackBuilderTest, ThemeReloadRestylesReferencesAndRecooksTheSameHandle)
