@@ -160,11 +160,11 @@ namespace Kestrel.UI
                 if (route)
                 {
                     m_Actions.Add(key, (entity, click, button, label));
-                    if (button != null && (key == "Close" || key == "Test" || key == "Open"))
+                    if (button != null && TryRouteActionTone(key, out BadgeTone tone))
                     {
-                        var tone = key == "Close" ? BadgeTone.Alert : key == "Open" ? BadgeTone.Good : BadgeTone.Caution;
                         button.NormalColor = KestrelStyle.Tone(tone);
                         button.DisabledColor = KestrelStyle.Tone(tone) * KestrelStyle.DisabledIntensity;
+                        StyleRouteActionLabel(key, button, label);
                     }
                 }
                 else if (key == "Resume")
@@ -215,6 +215,7 @@ namespace Kestrel.UI
                     "Edit" => closed,
                     _ => true
                 };
+                StyleRouteActionLabel(key, action.Button, action.Label);
                 string label = key switch
                 {
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
@@ -1038,17 +1039,48 @@ namespace Kestrel.UI
             {
                 KestrelStyle.Button(pair.Value.Button);
                 KestrelStyle.ActionLabel(pair.Value.Label);
-                if (pair.Value.Button != null && (pair.Key == "Close" || pair.Key == "Test" || pair.Key == "Open"))
+                if (pair.Value.Button != null && TryRouteActionTone(pair.Key, out BadgeTone tone))
                 {
-                    var tone = pair.Key == "Close" ? BadgeTone.Alert : pair.Key == "Open" ? BadgeTone.Good : BadgeTone.Caution;
                     pair.Value.Button.NormalColor = KestrelStyle.Tone(tone);
                     pair.Value.Button.DisabledColor = KestrelStyle.Tone(tone) * KestrelStyle.DisabledIntensity;
-                    KestrelStyle.BadgeGlyphColor(pair.Value.Label, tone);
+                    StyleRouteActionLabel(pair.Key, pair.Value.Button, pair.Value.Label);
                 }
             }
 
             m_Research?.ApplyStyle();
             m_Theme?.ApplyStyle();
+        }
+
+        private static bool TryRouteActionTone(string key, out BadgeTone tone)
+        {
+            if (key == "Close")
+            {
+                tone = BadgeTone.Alert;
+                return true;
+            }
+            if (key == "Open")
+            {
+                tone = BadgeTone.Good;
+                return true;
+            }
+            if (key == "Test")
+            {
+                tone = BadgeTone.Caution;
+                return true;
+            }
+            tone = BadgeTone.Neutral;
+            return false;
+        }
+
+        private static void StyleRouteActionLabel(string key, UIButtonComponent button, UITextComponent label)
+        {
+            if (label == null || !TryRouteActionTone(key, out BadgeTone tone))
+                return;
+            Vector4 fill = KestrelStyle.Tone(tone);
+            Vector4 effectiveBg = button != null && !button.Interactable
+                ? KestrelStyle.CompositeOver(fill * KestrelStyle.DisabledIntensity, KestrelStyle.Surface)
+                : fill;
+            KestrelStyle.BadgeGlyphColor(label, effectiveBg);
         }
 
         private void ConsumePausedClicks()
@@ -1070,6 +1102,8 @@ namespace Kestrel.UI
                 m_AdvanceDateClicks[i]?.Poll(false);
             foreach (var pair in m_Actions)
                 pair.Value.Click?.Poll(false);
+            m_Research?.ConsumeClicks();
+            m_Theme?.ConsumeClicks();
         }
 
         private UITextComponent Text(string name) => FindEntityByName(name)?.GetComponent<UITextComponent>();

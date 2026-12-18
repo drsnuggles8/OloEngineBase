@@ -141,6 +141,14 @@ namespace Kestrel.UI
             return opened;
         }
 
+        public void ConsumeClicks()
+        {
+            m_OpenClick?.Poll(false);
+            m_CloseClick?.Poll(false);
+            for (int i = 0; i < OptionCount; ++i)
+                m_OptionClicks[i]?.Poll(false);
+        }
+
         public void ApplyStyle()
         {
             KestrelStyle.Panel(m_Panel?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);

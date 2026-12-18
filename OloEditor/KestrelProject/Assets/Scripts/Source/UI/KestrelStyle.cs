@@ -230,6 +230,17 @@ namespace Kestrel.UI
                 : darkInk;
         }
 
+        internal static Vector4 CompositeOver(Vector4 fg, Vector4 bg)
+        {
+            float a = Math.Max(0.0f, Math.Min(1.0f, fg.W));
+            float inv = 1.0f - a;
+            return new Vector4(
+                fg.X * a + bg.X * inv,
+                fg.Y * a + bg.Y * inv,
+                fg.Z * a + bg.Z * inv,
+                1.0f);
+        }
+
         internal static float ContrastRatio(Vector4 a, Vector4 b)
         {
             float l1 = RelativeLuminance(a);
