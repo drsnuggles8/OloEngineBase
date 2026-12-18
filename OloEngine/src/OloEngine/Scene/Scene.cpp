@@ -15706,6 +15706,18 @@ namespace OloEngine
                             // the registry that owns canonical plant IDs.
                             foliage.m_Renderer->RefreshStreamingRepresentations(foliage.m_Layers);
                         }
+                        if (foliage.m_Renderer->NeedsCanopyResync() && terrain.m_TerrainData)
+                        {
+                            if (foliage.m_Renderer->SyncCanopyIfNeeded(
+                                    foliage.m_Layers,
+                                    *terrain.m_TerrainData,
+                                    terrain.m_Material.get(),
+                                    terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                    terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get()))
+                            {
+                                Renderer3D::InvalidateWorldTemporalHistories();
+                            }
+                        }
                     }
 
                     // Publish this system's representation census (issue #1230).

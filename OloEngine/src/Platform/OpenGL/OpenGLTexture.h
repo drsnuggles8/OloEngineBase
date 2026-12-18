@@ -89,7 +89,9 @@ namespace OloEngine
         bool Reload() override;
 
       private:
-        void InvalidateImpl(std::string_view path, u32 width, u32 height, const void* data, u32 channels);
+        [[nodiscard]] bool HasImmutableStorage() const;
+        [[nodiscard]] bool SetDataImpl(void* data, u32 size);
+        [[nodiscard]] bool InvalidateImpl(std::string_view path, u32 width, u32 height, const void* data, u32 channels);
         // CPU-decompress a block-compressed image and upload it as an uncompressed
         // RGBA8 texture (used when the driver lacks BPTC/RGTC support).
         void UploadDecompressedFallback(const CompressedTextureImage& image);
@@ -98,7 +100,9 @@ namespace OloEngine
         // active) and switch the min filter to the chain. With no alpha-coverage
         // cutoff this is glGenerateTextureMipmap; with one it is the CPU chain of
         // AlphaCoverageMips. `level0` may be null only for the GPU generator.
-        void PopulateMipChain(const void* level0);
+        // Returns false without enabling mip filtering if storage is missing or
+        // mip generation / upload raises a GL error.
+        [[nodiscard]] bool PopulateMipChain(const void* level0);
         [[nodiscard]] bool UsesAlphaCoverageChain() const;
         [[nodiscard]] static u32 CalculateFullMipCount(u32 width, u32 height);
 

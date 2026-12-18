@@ -72,8 +72,17 @@ namespace OloEngine
                                    const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload,
                                    std::span<const CanopyLayerTextureSource> layerTextureSources = {});
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
-        // from a resident GPU Texture2D's mip 0 at `alphaCutoff`.
+        // from a resident GPU Texture2D's mip 0 at `alphaCutoff`, converting native
+        // readback formats (RGB8, RG8, R8, RGBA8, float, decoded compressed) cleanly.
         [[nodiscard]] static glm::vec4 ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
+        // directly from tightly packed RGBA8 sRGB texels at `alphaCutoff`.
+        [[nodiscard]] static glm::vec4 ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff);
+        // Shared bark/trunk material classifier used across disk, eager, and streaming paths.
+        [[nodiscard]] static bool IsBarkMaterial(std::string_view materialName, std::string_view texturePath);
+        // Resolves only the layer's card AlbedoPath (or untextured white), without opening
+        // or decoding an authored mesh's textures from disk.
+        [[nodiscard]] static glm::vec4 ResolveCardAlbedoMean(const FoliageLayer& layer);
         [[nodiscard]] Ref<Texture2D> Find(const TerrainData* tile) const;
         [[nodiscard]] bool IsEmpty() const noexcept
         {

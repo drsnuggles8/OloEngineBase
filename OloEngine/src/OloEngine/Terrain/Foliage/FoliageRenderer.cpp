@@ -799,7 +799,8 @@ namespace OloEngine
         };
 
         // nullptr on success, otherwise why the model yields nothing drawable.
-        [[nodiscard]] const char* ExtractPlantGeometry(const Model& model, PlantGeometry& out)
+        [[nodiscard]] const char* ExtractPlantGeometry(const Model& model, PlantGeometry& out,
+                                                       const std::filesystem::path& meshDir = {})
         {
             OLO_PROFILE_FUNCTION();
 
@@ -861,6 +862,25 @@ namespace OloEngine
                         if (const Ref<Material>& material = model.GetMaterial(sub.m_MaterialIndex); material)
                         {
                             part.Albedo = material->GetAlbedoMap();
+                            std::string texHint;
+                            if (part.Albedo && !part.Albedo->GetPath().empty())
+                            {
+                                const std::filesystem::path texPath(part.Albedo->GetPath());
+                                if (!meshDir.empty())
+                                {
+                                    const std::filesystem::path rel = texPath.lexically_relative(meshDir);
+                                    if (!rel.empty() && *rel.begin() != "..")
+                                        texHint = rel.generic_string();
+                                }
+                                if (texHint.empty())
+                                {
+                                    const std::filesystem::path parentName = texPath.parent_path().filename();
+                                    texHint = parentName.empty()
+                                                  ? texPath.filename().string()
+                                                  : (parentName / texPath.filename()).generic_string();
+                                }
+                            }
+                            part.IsBark = ForestCanopy::IsBarkMaterial(material->GetName().ToView(), texHint);
                         }
                     }
                 }
@@ -980,7 +1000,7 @@ namespace OloEngine
         // differ only in a first-index offset and a texture — no base-vertex
         // plumbing through the command packet, and one vertex array.
         PlantGeometry plant;
-        if (const char* failure = ExtractPlantGeometry(*model, plant))
+        if (const char* failure = ExtractPlantGeometry(*model, plant, meshFile.parent_path()))
         {
             OLO_CORE_ERROR("FoliageRenderer: layer '{}' mesh '{}': {}. Drawing the flat card instead.",
                            layer.Name.ToView(), layer.MeshPath.ToView(), failure);
@@ -1000,6 +1020,7 @@ namespace OloEngine
         data.MeshBounds = plant.Box;
         data.MeshModel = model;
         data.MeshGeometryPath = layer.MeshPath;
+        data.HasResidentCanopyMean = false;
         data.CardNormalTilt = MeanFrontFacingNormalElevation(srcVertices, plant.Indices);
         data.CardUsesMeshBake = std::ranges::all_of(data.MeshParts, [](const auto& part)
                                                     { return static_cast<bool>(part.Albedo); });
@@ -1047,6 +1068,12 @@ namespace OloEngine
     namespace
     {
         std::atomic<u64> s_FoliageStreamingKey{ 0xf100000000000001ull };
+        std::atomic<u64> s_FoliageTextureRevision{ 1u };
+
+        [[nodiscard]] u64 NextFoliageTextureRevision() noexcept
+        {
+            return s_FoliageTextureRevision.fetch_add(1u, std::memory_order_relaxed);
+        }
 
         [[nodiscard]] u64 FoliageTextureBytes(const Ref<Texture2D>& texture)
         {
@@ -1146,8 +1173,9 @@ namespace OloEngine
         state.StagingTicket = 0;
     }
 
-    void FoliageRenderer::EvictStreamingMesh(LayerRenderData& data)
+    void FoliageRenderer::EvictStreamingMesh(LayerRenderData& data, bool notifyCanopy)
     {
+        const bool hadMeshParts = !data.MeshParts.IsEmpty();
         // Vertex arrays retain their streams. Drop EVERY view's alias before
         // releasing backing, which the resource classes retire on their queues.
         data.MeshVAO.Reset();
@@ -1168,6 +1196,40 @@ namespace OloEngine
         data.AlphaCoverageDirty = true;
         m_ReflectionSplit.Valid = false;
         m_MainViewCulled = false;
+        // When a pinned impostor survives mesh eviction, keep canopy preparation
+        // aligned with the exact texture revision baked into that atlas (which
+        // may differ from a later re-admitted mesh revision). When no impostor
+        // survives, the layer falls back to its pinned card.
+        if (data.Impostor.IsValid())
+        {
+            if (data.HasImpostorCanopyMean)
+            {
+                const bool changed = !data.HasResidentCanopyMean ||
+                                     !Math::BitwiseEqual(data.ResidentCanopyMean, data.ImpostorCanopyMean);
+                data.ResidentCanopyMean = data.ImpostorCanopyMean;
+                data.HasResidentCanopyMean = true;
+                if (changed && notifyCanopy)
+                {
+                    data.ResidentTextureRevision = NextFoliageTextureRevision();
+                    if (!m_Canopy.IsEmpty())
+                        m_CanopyNeedsResync = true;
+                }
+            }
+            else if (hadMeshParts || data.HasResidentCanopyMean)
+            {
+                data.HasResidentCanopyMean = false;
+            }
+        }
+        else if (hadMeshParts || data.HasResidentCanopyMean)
+        {
+            data.HasResidentCanopyMean = false;
+            if (notifyCanopy)
+            {
+                data.ResidentTextureRevision = NextFoliageTextureRevision();
+                if (!m_Canopy.IsEmpty())
+                    m_CanopyNeedsResync = true;
+            }
+        }
         // GeometryBoundsProfile, CardNormalTilt and CardUsesMeshBake describe the pinned
         // card too and intentionally survive. Identity and instances survive.
     }
@@ -1277,11 +1339,17 @@ namespace OloEngine
         data.MeshParts.Empty();
         data.MeshPartSurfaceUVs.Empty();
         u64 uploadedBytes = static_cast<u64>(payload->Vertices.Num()) * sizeof(Vertex) + static_cast<u64>(payload->Indices.Num()) * sizeof(u32);
+        std::optional<glm::vec4> preferredPartMean;
+        std::optional<glm::vec4> fallbackPartMean;
+        bool hasAnyTexturedPart = false;
+        bool hasUntexturedPart = false;
+        const bool needCanopyMean = layer.UseImpostor || !m_Canopy.IsEmpty();
         for (const auto& source : payload->Parts)
         {
             FoliageLayerDrawPart part;
             part.BaseIndex = source.BaseIndex;
             part.IndexCount = source.IndexCount;
+            part.IsBark = source.IsBark;
             auto surfaceUVs = FoliageAlphaCoverage::SampleSurfaceUVs(
                 { payload->Vertices.GetData(), static_cast<sizet>(payload->Vertices.Num()) },
                 { payload->Indices.GetData() + source.BaseIndex, source.IndexCount });
@@ -1290,7 +1358,7 @@ namespace OloEngine
                 const auto image = DecodeFoliageStreamingAlbedo(source, textureStaging);
                 if (!image)
                 {
-                    EvictStreamingMesh(data);
+                    EvictStreamingMesh(data, /*notifyCanopy=*/false);
                     RepresentationStreaming::Get().Release(state.Key);
                     state.UploadFailed = true;
                     state.Ready.Reset();
@@ -1301,6 +1369,23 @@ namespace OloEngine
                                                                                                     std::chrono::steady_clock::now() - uploadStart)
                                                                                                     .count()));
                     return false;
+                }
+                hasAnyTexturedPart = true;
+                if (needCanopyMean)
+                {
+                    const u64 pixelCount = static_cast<u64>(image->Width) * static_cast<u64>(image->Height);
+                    if (!source.IsBark && !preferredPartMean.has_value())
+                    {
+                        const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromRgba(image->Pixels.GetData(), pixelCount, layer.AlphaCutoff);
+                        if (mean.a >= 0.5f)
+                            preferredPartMean = mean;
+                    }
+                    else if (source.IsBark && !fallbackPartMean.has_value())
+                    {
+                        const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromRgba(image->Pixels.GetData(), pixelCount, layer.AlphaCutoff);
+                        if (mean.a >= 0.5f)
+                            fallbackPartMean = mean;
+                    }
                 }
                 TextureSpecification spec;
                 spec.Width = image->Width;
@@ -1320,9 +1405,25 @@ namespace OloEngine
                 if (AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff) > 0.0f)
                     uploadedBytes += FoliageTextureBytes(part.Albedo); // second base plus CPU-built effective mips
             }
+            else
+            {
+                hasUntexturedPart = true;
+            }
             data.MeshParts.Add(std::move(part));
             data.MeshPartSurfaceUVs.Add(std::move(surfaceUVs));
         }
+        // Compute the decoded mesh canopy mean without any synchronous GPU readback.
+        // Returns std::nullopt when the mesh falls back to the pinned card albedo.
+        auto computePromotedMeshMean = [&]() -> std::optional<glm::vec4>
+        {
+            if (preferredPartMean.has_value())
+                return *preferredPartMean;
+            if (fallbackPartMean.has_value())
+                return *fallbackPartMean;
+            if (!hasAnyTexturedPart || hasUntexturedPart)
+                return std::nullopt;
+            return glm::vec4(0.0f);
+        };
         data.CardUsesMeshBake = std::ranges::all_of(data.MeshParts, [](const auto& part)
                                                     { return part.Albedo && part.Albedo->IsLoaded(); });
         data.CardNormalTilt = MeanFrontFacingNormalElevation(payload->Vertices, payload->Indices);
@@ -1334,10 +1435,25 @@ namespace OloEngine
         data.GeometryBoundsProfile.m_MaxY = std::max(data.GeometryBoundsProfile.m_MaxY, box.Max.y);
         data.AlphaCoverageDirty = true;
         // Bake the pinned atlas from this SAME held preparation and geometry.
+        const Texture2D* oldImpostorAlbedo = data.Impostor.Albedo.Raw();
         if (layer.UseImpostor)
         {
             RendererMemoryOwnerScope floorOwner("Foliage pinned representations", MemoryLifetime::Asset);
             UpdateImpostorAtlas(data, layer);
+        }
+        const bool impostorBakedNow = data.Impostor.IsValid() && data.Impostor.Albedo.Raw() != oldImpostorAlbedo;
+        const std::optional<glm::vec4> promotedMean = needCanopyMean ? computePromotedMeshMean() : std::nullopt;
+        if (impostorBakedNow)
+        {
+            if (promotedMean.has_value())
+            {
+                data.ImpostorCanopyMean = *promotedMean;
+                data.HasImpostorCanopyMean = true;
+            }
+            else
+            {
+                data.HasImpostorCanopyMean = false;
+            }
         }
         RebuildVertexArrays(data);
         const u64 detailAfter = FoliageDetailPhysicalLiveBytes();
@@ -1349,7 +1465,16 @@ namespace OloEngine
         if (!budget.TryAdmit(state.Key, physical))
         {
             state.Descriptor = descriptor; // remember the measured requirement for future admission
-            EvictStreamingMesh(data);
+            if (impostorBakedNow && data.HasImpostorCanopyMean)
+            {
+                // The pinned impostor survived mesh eviction and reflects the decoded pixels.
+                data.ResidentCanopyMean = data.ImpostorCanopyMean;
+                data.HasResidentCanopyMean = true;
+                data.ResidentTextureRevision = NextFoliageTextureRevision();
+                if (!m_Canopy.IsEmpty())
+                    m_CanopyNeedsResync = true;
+            }
+            EvictStreamingMesh(data, /*notifyCanopy=*/false);
             ++m_StreamingStats.Evictions;
             m_StreamingStats.UploadedBytes += uploadedBytes;
             budget.RecordUpload(uploadedBytes, static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
@@ -1357,6 +1482,18 @@ namespace OloEngine
                                                                     .count()));
             return false;
         }
+        if (promotedMean.has_value())
+        {
+            data.ResidentCanopyMean = *promotedMean;
+            data.HasResidentCanopyMean = true;
+        }
+        else
+        {
+            data.HasResidentCanopyMean = false;
+        }
+        data.ResidentTextureRevision = NextFoliageTextureRevision();
+        if (!m_Canopy.IsEmpty())
+            m_CanopyNeedsResync = true;
         if (state.WasResident)
             ++m_StreamingStats.Reloads;
         state.WasResident = true;
@@ -1930,7 +2067,7 @@ namespace OloEngine
                 BuildMeshGeometry(renderData, layer);
             else
             {
-                EvictStreamingMesh(renderData);
+                EvictStreamingMesh(renderData, /*notifyCanopy=*/false);
                 renderData.GeometryBoundsProfile = FoliageBoundsProfile{};
                 renderData.CardUsesMeshBake = false;
                 renderData.CardNormalTilt = 0.0f;
@@ -2307,6 +2444,344 @@ namespace OloEngine
         m_RequestedSource = TerrainSource(terrainData, material, { worldSizeX, worldSizeZ, heightScale }, m_ExclusionRevision);
     }
 
+    void FoliageRenderer::BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
+                                                         TArray<CanopyLayerTextureSource>& outSources,
+                                                         TArray<u64>& outSyncedRevisions) const
+    {
+        // Keep canopy and resident GPU draw textures on the exact same published
+        // representation and texture revision:
+        //  - Resident mesh parts (eager or streamed) never re-read the mesh OBJ/PNG
+        //    from disk on interior clearings, AlphaCutoff edits, or card-albedo edits.
+        //  - Pinned impostors retained across streaming mesh eviction (or on impostor-
+        //    only layers) retain their baked texture revision instead of drifting to disk.
+        //  - Unadmitted streamed meshes use the pinned card albedo rather than decoding
+        //    optional mesh textures before RepresentationStreaming admits them.
+        auto isImpostorUpToDate = [](const LayerRenderData& live, const FoliageLayer& layer) -> bool
+        {
+            return layer.UseImpostor && !layer.MeshPath.IsEmpty() && live.Impostor.IsValid() &&
+                   live.ImpostorBakedMeshPath == layer.MeshPath &&
+                   live.ImpostorBakedFrames == layer.ImpostorFramesPerAxis &&
+                   live.ImpostorBakedResolution == layer.ImpostorAtlasResolution &&
+                   live.ImpostorBakedHemi == layer.ImpostorHemiOctahedral &&
+                   live.ImpostorBakedAlbedoPath == layer.AlbedoPath &&
+                   Math::BitwiseEqual(live.ImpostorBakedBaseColor, layer.BaseColor) &&
+                   Math::BitwiseEqual(live.ImpostorBakedAlphaCutoff, layer.AlphaCutoff);
+        };
+        auto resolveResidentCard = [](const LayerRenderData& live, const FoliageLayer& layer) -> glm::vec4
+        {
+            if (live.AlbedoTexture)
+                return ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff);
+            return glm::vec4(1.0f);
+        };
+        auto resolveFromResidentMesh = [&](const LayerRenderData& live, const FoliageLayer& layer, bool sameAlbedo) -> glm::vec4
+        {
+            bool hasUntexturedPart = false;
+            bool hasAnyTexturedPart = false;
+            // Preferred (non-bark) parts first, then bark fallback parts.
+            for (const bool checkBark : { false, true })
+            {
+                for (const auto& part : live.MeshParts)
+                {
+                    if (!part.Albedo)
+                    {
+                        hasUntexturedPart = true;
+                        continue;
+                    }
+                    hasAnyTexturedPart = true;
+                    if (part.IsBark != checkBark)
+                        continue;
+                    const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, layer.AlphaCutoff);
+                    if (mean.a >= 0.5f)
+                        return mean;
+                }
+            }
+            if (!hasAnyTexturedPart || hasUntexturedPart)
+            {
+                return sameAlbedo ? resolveResidentCard(live, layer)
+                                  : ForestCanopy::ResolveCardAlbedoMean(layer);
+            }
+            return glm::vec4(0.0f);
+        };
+
+        outSources.Empty();
+        outSyncedRevisions.Empty();
+        outSources.Reserve(layers.Num());
+        outSyncedRevisions.Reserve(layers.Num());
+        for (i32 i = 0; i < layers.Num(); ++i)
+        {
+            CanopyLayerTextureSource source{};
+            const auto& layer = layers[i];
+            const bool hasLive = i < m_Layers.Num();
+            const u64 liveRevision = hasLive ? m_Layers[i].ResidentTextureRevision : 0u;
+            u64 targetSyncedRevision = liveRevision;
+
+            const bool active = layer.Enabled && layer.Density > 0.0f;
+            const bool meshRequested = layer.UseAuthoredMesh && !layer.MeshPath.IsEmpty();
+            const bool impostorOnly = !meshRequested && layer.UseImpostor && !layer.MeshPath.IsEmpty();
+
+            if (m_StreamingEnabled && meshRequested)
+            {
+                const bool hasResidentMesh = hasLive && m_Layers[i].QuadVBO && m_Layers[i].MeshRequested &&
+                                             m_Layers[i].MeshGeometryPath == layer.MeshPath &&
+                                             !m_Layers[i].MeshParts.IsEmpty();
+                if (hasResidentMesh)
+                {
+                    const auto& live = m_Layers[i];
+                    const bool sameAlbedo = (live.LoadedAlbedoPath == layer.AlbedoPath);
+                    const bool sameCutoff = Math::BitwiseEqual(live.AlphaCutoff, layer.AlphaCutoff);
+                    const bool allPartsTextured = std::ranges::all_of(live.MeshParts, [](const auto& part)
+                                                                      { return static_cast<bool>(part.Albedo); });
+                    const bool revisionSynced = (live.CanopySyncedRevision == live.ResidentTextureRevision);
+                    if (!active)
+                    {
+                        if (revisionSynced && (sameAlbedo || allPartsTextured))
+                            source.Mode = CanopyTextureSourceMode::RetainCached;
+                        else
+                            targetSyncedRevision = live.CanopySyncedRevision;
+                    }
+                    else if (revisionSynced && sameCutoff && (sameAlbedo || allPartsTextured))
+                    {
+                        source.Mode = CanopyTextureSourceMode::RetainCached;
+                    }
+                    else if (sameCutoff && live.HasResidentCanopyMean && allPartsTextured)
+                    {
+                        // Reuse the CPU-computed mean from the admitted streaming payload
+                        // instead of performing a synchronous GPU readback.
+                        source.Mode = CanopyTextureSourceMode::UseOverride;
+                        source.OverrideMean = live.ResidentCanopyMean;
+                    }
+                    else
+                    {
+                        source.Mode = CanopyTextureSourceMode::UseOverride;
+                        source.OverrideMean = resolveFromResidentMesh(live, layer, sameAlbedo);
+                    }
+                }
+                else if (hasLive && m_Layers[i].QuadVBO && isImpostorUpToDate(m_Layers[i], layer))
+                {
+                    const auto& live = m_Layers[i];
+                    const bool revisionSynced = (live.CanopySyncedRevision == live.ResidentTextureRevision);
+                    if (revisionSynced)
+                    {
+                        source.Mode = CanopyTextureSourceMode::RetainCached;
+                    }
+                    else if (live.HasResidentCanopyMean)
+                    {
+                        if (active)
+                        {
+                            source.Mode = CanopyTextureSourceMode::UseOverride;
+                            source.OverrideMean = live.ResidentCanopyMean;
+                        }
+                        else
+                        {
+                            targetSyncedRevision = live.CanopySyncedRevision;
+                        }
+                    }
+                    else
+                    {
+                        source.Mode = CanopyTextureSourceMode::RetainCached;
+                    }
+                }
+                else
+                {
+                    // Optional mesh detail is not admitted and no pinned impostor is retained:
+                    // the layer publishes its pinned card. Never decode the unadmitted mesh
+                    // texture from disk before RepresentationStreaming admits it.
+                    const bool sameAlbedo = hasLive && m_Layers[i].QuadVBO &&
+                                            (m_Layers[i].LoadedAlbedoPath == layer.AlbedoPath);
+                    const bool sameCutoff = hasLive && Math::BitwiseEqual(m_Layers[i].AlphaCutoff, layer.AlphaCutoff);
+                    const bool revisionSynced = hasLive &&
+                                                (m_Layers[i].CanopySyncedRevision == m_Layers[i].ResidentTextureRevision) &&
+                                                !m_Layers[i].HasResidentCanopyMean && !m_Layers[i].Impostor.IsValid();
+                    if (!active)
+                    {
+                        if (sameAlbedo && revisionSynced)
+                            source.Mode = CanopyTextureSourceMode::RetainCached;
+                        else if (hasLive)
+                            targetSyncedRevision = m_Layers[i].CanopySyncedRevision;
+                    }
+                    else if (sameAlbedo && sameCutoff && revisionSynced)
+                    {
+                        source.Mode = CanopyTextureSourceMode::RetainCached;
+                    }
+                    else if (sameAlbedo)
+                    {
+                        source.Mode = CanopyTextureSourceMode::UseOverride;
+                        source.OverrideMean = resolveResidentCard(m_Layers[i], layer);
+                    }
+                    else
+                    {
+                        source.Mode = CanopyTextureSourceMode::UseOverride;
+                        source.OverrideMean = ForestCanopy::ResolveCardAlbedoMean(layer);
+                    }
+                }
+            }
+            else if (meshRequested)
+            {
+                if (hasLive && m_Layers[i].QuadVBO && m_Layers[i].MeshRequested &&
+                    m_Layers[i].MeshGeometryPath == layer.MeshPath)
+                {
+                    const auto& live = m_Layers[i];
+                    const bool sameAlbedo = (live.LoadedAlbedoPath == layer.AlbedoPath);
+                    const bool sameCutoff = Math::BitwiseEqual(live.AlphaCutoff, layer.AlphaCutoff);
+                    if (!live.MeshParts.IsEmpty())
+                    {
+                        const bool allPartsTextured = std::ranges::all_of(live.MeshParts, [](const auto& part)
+                                                                          { return static_cast<bool>(part.Albedo); });
+                        if (!active)
+                        {
+                            if (sameAlbedo || allPartsTextured)
+                                source.Mode = CanopyTextureSourceMode::RetainCached;
+                        }
+                        else if (sameCutoff && (sameAlbedo || allPartsTextured))
+                        {
+                            source.Mode = CanopyTextureSourceMode::RetainCached;
+                        }
+                        else
+                        {
+                            source.Mode = CanopyTextureSourceMode::UseOverride;
+                            source.OverrideMean = resolveFromResidentMesh(live, layer, sameAlbedo);
+                        }
+                    }
+                    else
+                    {
+                        // Eager mesh load previously failed for this exact MeshPath; layer draws its card.
+                        if (!active)
+                        {
+                            if (sameAlbedo)
+                                source.Mode = CanopyTextureSourceMode::RetainCached;
+                        }
+                        else if (sameAlbedo && sameCutoff)
+                        {
+                            source.Mode = CanopyTextureSourceMode::RetainCached;
+                        }
+                        else if (sameAlbedo)
+                        {
+                            source.Mode = CanopyTextureSourceMode::UseOverride;
+                            source.OverrideMean = resolveResidentCard(live, layer);
+                        }
+                        else
+                        {
+                            source.Mode = CanopyTextureSourceMode::UseOverride;
+                            source.OverrideMean = ForestCanopy::ResolveCardAlbedoMean(layer);
+                        }
+                    }
+                }
+            }
+            else if (impostorOnly)
+            {
+                if (hasLive && m_Layers[i].QuadVBO && !m_Layers[i].MeshRequested)
+                {
+                    const auto& live = m_Layers[i];
+                    if (isImpostorUpToDate(live, layer))
+                    {
+                        source.Mode = CanopyTextureSourceMode::RetainCached;
+                    }
+                    else if (!live.Impostor.IsValid() && live.ImpostorAttemptedMeshPath == layer.MeshPath)
+                    {
+                        // Impostor bake previously failed or was refused for this exact MeshPath;
+                        // the layer draws its card rather than the mesh.
+                        const bool sameAlbedo = (live.LoadedAlbedoPath == layer.AlbedoPath);
+                        const bool sameCutoff = Math::BitwiseEqual(live.AlphaCutoff, layer.AlphaCutoff);
+                        if (!active)
+                        {
+                            if (sameAlbedo)
+                                source.Mode = CanopyTextureSourceMode::RetainCached;
+                        }
+                        else if (sameAlbedo && sameCutoff)
+                        {
+                            source.Mode = CanopyTextureSourceMode::RetainCached;
+                        }
+                        else if (sameAlbedo)
+                        {
+                            source.Mode = CanopyTextureSourceMode::UseOverride;
+                            source.OverrideMean = resolveResidentCard(live, layer);
+                        }
+                        else
+                        {
+                            source.Mode = CanopyTextureSourceMode::UseOverride;
+                            source.OverrideMean = ForestCanopy::ResolveCardAlbedoMean(layer);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                if (hasLive && m_Layers[i].QuadVBO && !m_Layers[i].MeshRequested && !m_Layers[i].UseImpostor &&
+                    m_Layers[i].LoadedAlbedoPath == layer.AlbedoPath)
+                {
+                    const auto& live = m_Layers[i];
+                    const bool sameCutoff = Math::BitwiseEqual(live.AlphaCutoff, layer.AlphaCutoff);
+                    if (!active || sameCutoff)
+                    {
+                        source.Mode = CanopyTextureSourceMode::RetainCached;
+                    }
+                    else
+                    {
+                        source.Mode = CanopyTextureSourceMode::UseOverride;
+                        source.OverrideMean = resolveResidentCard(live, layer);
+                    }
+                }
+            }
+            outSyncedRevisions.Add(targetSyncedRevision);
+            outSources.Add(source);
+        }
+    }
+
+    bool FoliageRenderer::SyncCanopyIfNeeded(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                                             const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                                             const TerrainStreamer* streamer)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        if (!m_CanopyNeedsResync || IsRebuilding() || m_Canopy.IsEmpty())
+            return false;
+
+        const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
+        const auto& heights = terrainData.GetHeightData();
+        auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
+        FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
+        if (!masks.Forest)
+        {
+            m_CanopyNeedsResync = false;
+            return false;
+        }
+
+        RendererMemoryOwnerScope forestMemory("Foliage pinned representations", MemoryLifetime::Asset);
+        ForestCanopy pending = m_Canopy;
+        ForestPlacements forestRows;
+        forestRows.SetNum(layers.Num());
+        for (i32 i = 0, count = layers.Num(); i < count; ++i)
+            FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, terrainData.GetResolution(),
+                                            masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]);
+
+        TArray<Ref<TerrainTile>> tiles;
+        if (streamer)
+            streamer->GetReadyTiles(tiles);
+
+        TArray<CanopyLayerTextureSource> layerTextureSources;
+        TArray<u64> syncedRevisions;
+        BuildCanopyLayerTextureSources(layers, layerTextureSources, syncedRevisions);
+        try
+        {
+            const std::span<const CanopyLayerTextureSource> sourceSpan(
+                layerTextureSources.GetData(), static_cast<sizet>(layerTextureSources.Num()));
+            if (!pending.Prepare(terrainData, dimensions, layers, forestRows, tiles, false, sourceSpan))
+                return false;
+        }
+        catch (const std::exception& error)
+        {
+            OLO_CORE_ERROR("Forest canopy resync failed: {}", error.what());
+            return false;
+        }
+
+        const bool surfaceChanged = !m_Canopy.HasSameVisibleSurface(pending);
+        m_Canopy = std::move(pending);
+        for (i32 index = 0; index < syncedRevisions.Num() && index < m_Layers.Num(); ++index)
+            m_Layers[index].CanopySyncedRevision = syncedRevisions[index];
+        m_CanopyNeedsResync = false;
+        return surfaceChanged;
+    }
+
     bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                          const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                          const TerrainStreamer* streamer, bool synchronous)
@@ -2330,6 +2805,7 @@ namespace OloEngine
         const auto placementStart = std::chrono::steady_clock::now();
         ForestPlacements forestRows;
         ForestCanopy pending;
+        TArray<u64> syncedRevisions;
         if (masks.Forest)
         {
             // Do not touch any published resource until the exact placement
@@ -2344,88 +2820,8 @@ namespace OloEngine
             TArray<Ref<TerrainTile>> tiles;
             if (streamer)
                 streamer->GetReadyTiles(tiles);
-            // Keep canopy and resident GPU draw textures on the same asset revision:
-            //  - When the layer reuses resident GPU textures at the same AlphaCutoff
-            //    (or while temporarily disabled/zero-density), retain the cached revision.
-            //  - When AlphaCutoff changes without reloading textures from disk, recompute
-            //    the mean directly from the resident GPU textures at the new cutoff.
-            //  - When streaming has not yet loaded the authored mesh parts, resolve fresh.
-            auto resolveFromResidentLayer = [](const LayerRenderData& live, const FoliageLayer& layer, bool meshRequested) -> glm::vec4
-            {
-                auto resolveCard = [&]() -> glm::vec4
-                {
-                    if (live.AlbedoTexture)
-                        return ForestCanopy::ComputeTextureMeanFromResident(*live.AlbedoTexture, layer.AlphaCutoff);
-                    return glm::vec4(1.0f);
-                };
-                if (meshRequested && !live.MeshParts.IsEmpty())
-                {
-                    auto isBarkPath = [](const FString& path) -> bool
-                    {
-                        std::string lower(path.ToView());
-                        for (char& ch : lower)
-                            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                        return lower.find("bark") != std::string::npos || lower.find("trunk") != std::string::npos;
-                    };
-                    bool hasUntexturedPart = false;
-                    bool hasAnyTexturedPart = false;
-                    // Preferred (non-bark) parts first, then bark fallback parts.
-                    for (const bool checkBark : { false, true })
-                    {
-                        for (const auto& part : live.MeshParts)
-                        {
-                            if (!part.Albedo)
-                            {
-                                hasUntexturedPart = true;
-                                continue;
-                            }
-                            hasAnyTexturedPart = true;
-                            if (isBarkPath(part.AlbedoSourcePath) != checkBark)
-                                continue;
-                            const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, layer.AlphaCutoff);
-                            if (mean.a >= 0.5f)
-                                return mean;
-                        }
-                    }
-                    if (!hasAnyTexturedPart || hasUntexturedPart)
-                        return resolveCard();
-                    return glm::vec4(0.0f);
-                }
-                return resolveCard();
-            };
-
             TArray<CanopyLayerTextureSource> layerTextureSources;
-            layerTextureSources.Reserve(layers.Num());
-            for (i32 i = 0; i < layers.Num(); ++i)
-            {
-                CanopyLayerTextureSource source{};
-                if (i < m_Layers.Num())
-                {
-                    const auto& live = m_Layers[i];
-                    const bool meshRequested = layers[i].UseAuthoredMesh && !layers[i].MeshPath.IsEmpty();
-                    const bool streamingAwaitingMesh = m_StreamingEnabled && meshRequested && live.MeshParts.IsEmpty();
-                    const bool sameMesh = (meshRequested == live.MeshRequested) &&
-                                          (!meshRequested || live.MeshGeometryPath == layers[i].MeshPath);
-                    const bool sameAlbedo = (live.LoadedAlbedoPath == layers[i].AlbedoPath);
-                    const bool residentTexturesReused =
-                        static_cast<bool>(live.QuadVBO) && !streamingAwaitingMesh && sameMesh && sameAlbedo;
-                    if (residentTexturesReused)
-                    {
-                        const bool active = layers[i].Enabled && layers[i].Density > 0.0f;
-                        const bool sameCutoff = Math::BitwiseEqual(live.AlphaCutoff, layers[i].AlphaCutoff);
-                        if (!active || sameCutoff)
-                        {
-                            source.Mode = CanopyTextureSourceMode::RetainCached;
-                        }
-                        else
-                        {
-                            source.Mode = CanopyTextureSourceMode::UseOverride;
-                            source.OverrideMean = resolveFromResidentLayer(live, layers[i], meshRequested);
-                        }
-                    }
-                }
-                layerTextureSources.Add(source);
-            }
+            BuildCanopyLayerTextureSources(layers, layerTextureSources, syncedRevisions);
             try
             {
                 const bool refused = std::exchange(m_RefuseCanopyUpload, false);
@@ -2528,6 +2924,8 @@ namespace OloEngine
                 view.Active = false;
         }
         next.Staged->m_Layers.SetNum(layers.Num());
+        for (i32 index = 0; index < syncedRevisions.Num() && index < next.Staged->m_Layers.Num(); ++index)
+            next.Staged->m_Layers[index].CanopySyncedRevision = syncedRevisions[index];
         next.Staged->m_RebuildTimings.TerrainSnapshotMs = std::chrono::duration<f64, std::milli>(
                                                               std::chrono::steady_clock::now() - next.Started)
                                                               .count();
@@ -2812,6 +3210,7 @@ namespace OloEngine
             ImpostorBaker::Free(layer.Impostor);
         m_Layers = std::move(next.Staged->m_Layers);
         m_Canopy = std::move(next.Staged->m_Canopy);
+        m_CanopyNeedsResync = false;
         m_CasterDistance = next.Staged->m_CasterDistance;
         // Keep the public registry object stable for callers holding its
         // reference across frames; move only the completed backing containers.
@@ -3023,6 +3422,7 @@ namespace OloEngine
         m_PublishedTerrainSize = glm::vec3(worldSizeX, worldSizeZ, heightScale);
         m_PublishedRebuildSerial = m_NextRebuildSerial++;
         m_Canopy = {};
+        m_CanopyNeedsResync = false;
         m_CasterDistance = nextCasterDistance;
         RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
         if (visibleChanged)
@@ -3041,6 +3441,7 @@ namespace OloEngine
     {
         const bool hadVisibleFoliage = GetTotalInstanceCount() != 0u || !m_Canopy.IsEmpty();
         m_Canopy = {};
+        m_CanopyNeedsResync = false;
         m_CasterDistance = 0.0f;
         m_CanopyRetryFrames = 0;
         m_RetryLayers.Reset();
@@ -3839,6 +4240,10 @@ namespace OloEngine
             // its VRAM budget claim (issue #718) before discarding it.
             ImpostorBaker::Free(data.Impostor);
             data.Impostor = ImpostorAtlas{};
+            data.HasImpostorCanopyMean = false;
+            data.ImpostorAttemptedMeshPath.Empty();
+            if (data.MeshParts.IsEmpty())
+                data.HasResidentCanopyMean = false;
             data.ImpostorBakedMeshPath.Empty();
             data.ImpostorBakedFrames = 0;
             data.ImpostorBakedResolution = 0;
@@ -3868,6 +4273,9 @@ namespace OloEngine
                 {
                     ImpostorBaker::Free(data.Impostor);
                     data.Impostor = {};
+                    data.HasImpostorCanopyMean = false;
+                    data.ImpostorAttemptedMeshPath.Empty();
+                    data.HasResidentCanopyMean = false;
                     data.ImpostorBakedMeshPath.Empty();
                     data.ImpostorPartTextures.Reset();
                     data.ImpostorPartSurfaceUVs.Reset();
@@ -3888,6 +4296,8 @@ namespace OloEngine
         // with the same mesh must still re-bake or the atlas goes stale.
         if (upToDate)
             return;
+
+        data.ImpostorAttemptedMeshPath = layer.MeshPath;
 
         // Reuse the copy the authored-mesh path already imported for this exact
         // path (issue #1233) rather than parsing the file a second time — the
@@ -3934,7 +4344,9 @@ namespace OloEngine
             data.AlphaCoverageDirty = true;
         };
         const Model* model = owned ? owned.Raw() : data.MeshModel.Raw();
-        const char* failure = streamingGeometry ? nullptr : (!model || model->GetMeshCount() == 0 ? "it failed to load" : ExtractPlantGeometry(*model, plant));
+        const std::filesystem::path meshDir =
+            streamingGeometry ? std::filesystem::path{} : ResolveContentPath(layer.MeshPath.ToView()).parent_path();
+        const char* failure = streamingGeometry ? nullptr : (!model || model->GetMeshCount() == 0 ? "it failed to load" : ExtractPlantGeometry(*model, plant, meshDir));
         if (failure)
         {
             OLO_CORE_WARN("FoliageRenderer: impostor layer '{}' mesh '{}': {} — impostor disabled for this layer",

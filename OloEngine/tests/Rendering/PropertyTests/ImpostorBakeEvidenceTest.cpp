@@ -342,6 +342,34 @@ namespace OloEngine::Tests
             EXPECT_EQ(VulkanOneShot::GetPendingFailNextSubmitsForTesting(), 0u);
         }
 #endif
+        if (!TestRenderBackend::IsVulkanProcess())
+        {
+            // On OpenGL, verify RegenerateMips() returns false both when a texture has no
+            // immutable storage (glTextureStorage2D failed at creation) and when
+            // glGenerateTextureMipmap raises a GL error (integer texture format).
+            // Scope both probe textures so their RendererMemoryTracker records are
+            // released before the budget occupancy assertion below.
+            {
+                TextureSpecification noStorageSpec;
+                noStorageSpec.Width = 1u << 20u;
+                noStorageSpec.Height = 1u << 20u;
+                noStorageSpec.Format = ImageFormat::RGBA8;
+                noStorageSpec.GenerateMips = true;
+                auto noStorageTex = Texture2D::Create(noStorageSpec);
+                ASSERT_TRUE(noStorageTex);
+                EXPECT_FALSE(noStorageTex->RegenerateMips());
+            }
+            {
+                TextureSpecification integerSpec;
+                integerSpec.Width = 8u;
+                integerSpec.Height = 8u;
+                integerSpec.Format = ImageFormat::R32UI;
+                integerSpec.GenerateMips = true;
+                auto integerTex = Texture2D::Create(integerSpec);
+                ASSERT_TRUE(integerTex);
+                EXPECT_FALSE(integerTex->RegenerateMips());
+            }
+        }
 
         ImpostorBaker::Free(control);
         ASSERT_NEAR(ImpostorBaker::GetBudgetOccupancy(), occupancyBefore, 1e-6f);

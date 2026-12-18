@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "FoliageStreamingPayload.h"
+#include "ForestCanopy.h"
 #include "OloEngine/Renderer/AlphaCoverageMips.h"
 #include "OloEngine/Renderer/AssimpSmoothNormals.h"
 
@@ -314,6 +315,8 @@ namespace OloEngine
             if (mesh->mMaterialIndex < scene->mNumMaterials)
             {
                 const aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];
+                aiString materialName;
+                (void)material->Get(AI_MATKEY_NAME, materialName);
                 aiString texture;
                 if (material->GetTexture(aiTextureType_DIFFUSE, 0, &texture) != AI_SUCCESS)
                     (void)material->GetTexture(aiTextureType_BASE_COLOR, 0, &texture);
@@ -343,6 +346,7 @@ namespace OloEngine
                             imageBytes > static_cast<u64>(std::numeric_limits<i32>::max()))
                             return {};
                         part.AlbedoPath = texturePath.generic_string();
+                        part.IsBark = ForestCanopy::IsBarkMaterial(materialName.C_Str(), textureName);
                         // RGB may be padded by a backend; RGBA with a full mip
                         // chain plus alignment is a conservative admission size.
                         // Initial full-chain backing and replacement coverage

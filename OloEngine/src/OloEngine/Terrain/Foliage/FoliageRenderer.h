@@ -160,6 +160,7 @@ namespace OloEngine
         // AlbedoTexture, which is what a mesh with no imported texture gets.
         Ref<Texture2D> Albedo;
         FString AlbedoSourcePath; // immutable streaming decode has no texture file constructor
+        bool IsBark = false;
         FoliageAlphaCoverage::Histogram SampledAlphaCoverage;
     };
 
@@ -171,6 +172,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::IndexCount)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::Albedo)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::AlbedoSourcePath)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::IsBark)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::SampledAlphaCoverage)>::Value;
     };
 
@@ -341,6 +343,16 @@ namespace OloEngine
         bool AlphaCoverageDirty = true;
         bool AlphaCoverageMeshDrawn = false;
         bool AlphaCoverageImpostorDrawn = false;
+        // Streamed resident texture revision tracking so ForestCanopy stays on
+        // the exact decoded revision promoted (or pinned in an impostor atlas)
+        // without bypassing RepresentationStreaming.
+        glm::vec4 ResidentCanopyMean{ 1.0f };
+        glm::vec4 ImpostorCanopyMean{ 1.0f };
+        FString ImpostorAttemptedMeshPath;
+        u64 ResidentTextureRevision = 0;
+        u64 CanopySyncedRevision = 0;
+        bool HasResidentCanopyMean = false;
+        bool HasImpostorCanopyMean = false;
     };
 
     // Owns TArrays, FStrings and intrusive Refs; cull resources and impostor hold external GPU objects. Bounds and remaining state are values.
@@ -440,7 +452,14 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::AlphaCoverage)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::AlphaCoverageDirty)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::AlphaCoverageMeshDrawn)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::AlphaCoverageImpostorDrawn)>::Value;
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::AlphaCoverageImpostorDrawn)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ResidentCanopyMean)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ImpostorCanopyMean)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ImpostorAttemptedMeshPath)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ResidentTextureRevision)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CanopySyncedRevision)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::HasResidentCanopyMean)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::HasImpostorCanopyMean)>::Value;
     };
 
     struct FoliageLayerDraw
@@ -617,6 +636,17 @@ namespace OloEngine
         {
             return m_Canopy;
         }
+        [[nodiscard]] bool NeedsCanopyResync() const noexcept
+        {
+            return m_CanopyNeedsResync;
+        }
+        // Lightweight canopy-only resync after streaming promotion/eviction:
+        // updates ForestCanopy to the resident revision without triggering a
+        // full placement/instance rebuild or blocking streaming residency.
+        // Returns true if the visible canopy surface changed.
+        bool SyncCanopyIfNeeded(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                                const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                                const TerrainStreamer* streamer = nullptr);
         [[nodiscard]] u64 GetPublishedRebuildSerial() const
         {
             return m_PublishedRebuildSerial;
@@ -1195,13 +1225,17 @@ namespace OloEngine
             bool WasResident = false;
             bool UploadFailed = false;
         };
-        void EvictStreamingMesh(LayerRenderData& data);
+        void BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
+                                            TArray<CanopyLayerTextureSource>& outSources,
+                                            TArray<u64>& outSyncedRevisions) const;
+        void EvictStreamingMesh(LayerRenderData& data, bool notifyCanopy = true);
         void DropStreamingLayer(FStreamingLayer& state);
         [[nodiscard]] bool UploadStreamingMesh(LayerRenderData& data, FStreamingLayer& state, const FoliageLayer& layer);
         [[nodiscard]] bool UpdateStreamingAlphaCutoffs(LayerRenderData& data, FStreamingLayer& state, const FoliageLayer& layer);
         void RefreshStreamingStats();
         bool m_StreamingEnabled = false;
         bool m_StreamingModeChanged = false;
+        bool m_CanopyNeedsResync = false;
         u64 m_StreamingPinnedKey = 0;
         FRepresentationLoadQueue m_StreamingLoads;
         std::map<u32, FStreamingLayer> m_StreamingLayers;

@@ -791,6 +791,25 @@ namespace OloEngine::Tests
         EXPECT_GT(precedenceImg.Pixels[c32 + 3], 200u);
         EXPECT_GT(precedenceImg.Pixels[c32 + 2], precedenceImg.Pixels[c32 + 1] + 40u);
 
+        // 2b. Impostor-only layer (UseAuthoredMesh=false, UseImpostor=true) also resolves
+        // MeshPath's material albedo rather than falling back to the card albedo.
+        auto impostorOnly = Species();
+        impostorOnly.BaseColor = glm::vec3(1.0f);
+        impostorOnly.UseAuthoredMesh = false;
+        impostorOnly.UseImpostor = true;
+        impostorOnly.MeshPath = precedenceObj.string();
+        impostorOnly.AlbedoPath = greenCardPng.string();
+        const auto impostorOnlyImg = bakeSinglePlacement(impostorOnly);
+        ASSERT_EQ(impostorOnlyImg.Size, 32u);
+        EXPECT_GT(impostorOnlyImg.Pixels[c32 + 3], 200u);
+        EXPECT_GT(impostorOnlyImg.Pixels[c32 + 2], impostorOnlyImg.Pixels[c32 + 1] + 40u);
+
+        // 2c. Shared bark classifier covers both material names and texture filenames.
+        EXPECT_TRUE(ForestCanopy::IsBarkMaterial("Bark", "wood.png"));
+        EXPECT_TRUE(ForestCanopy::IsBarkMaterial("ConiferTrunkMat", "surface.png"));
+        EXPECT_TRUE(ForestCanopy::IsBarkMaterial("TreeMat", "spruce_bark.png"));
+        EXPECT_FALSE(ForestCanopy::IsBarkMaterial("Foliage", "spruce_needles.png"));
+
         // 3. Multipart OBJ where the preferred foliage map fails AlphaCutoff falls back to
         // another visible used material (BarkOpaque.png) instead of hiding the entire species.
         std::ofstream(dir / "Multipart.mtl")

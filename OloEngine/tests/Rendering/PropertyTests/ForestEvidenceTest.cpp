@@ -2047,6 +2047,313 @@ namespace OloEngine::Tests
                            << "coherent mesh reload must update the canopy to the new blue texture revision"; });
     }
 
+    TEST_F(ForestContract, CanopyPreservesFoliagePreferenceRgbReadbackCardEditsImpostorOnlyAndStreamingSync)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto dir = TempDir("canopy-revision-edge-cases");
+        auto centre = MakeContractRecipeTerrain(dir);
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        ASSERT_TRUE(centre->SetForestMask(ForestMask{ .Seed = 7, .PatchMetres = 0.0f, .CasterDistance = 68.0f }));
+
+        auto writeSolidRgbaPng = [&](const std::filesystem::path& path, u8 r, u8 g, u8 b, u8 a = 255u)
+        {
+            std::array<u8, 4 * 4 * 4> px{};
+            for (sizet i = 0; i < 16; ++i)
+            {
+                px[i * 4 + 0] = r;
+                px[i * 4 + 1] = g;
+                px[i * 4 + 2] = b;
+                px[i * 4 + 3] = a;
+            }
+            ASSERT_NE(stbi_write_png(path.string().c_str(), 4, 4, 4, px.data(), 16), 0);
+        };
+        auto writeSolidRgbPng = [&](const std::filesystem::path& path, u8 r, u8 g, u8 b)
+        {
+            std::array<u8, 4 * 4 * 3> px{};
+            for (sizet i = 0; i < 16; ++i)
+            {
+                px[i * 3 + 0] = r;
+                px[i * 3 + 1] = g;
+                px[i * 3 + 2] = b;
+            }
+            ASSERT_NE(stbi_write_png(path.string().c_str(), 4, 4, 3, px.data(), 12), 0);
+        };
+        auto meanOpaqueRgb = [](const Ref<Texture2D>& texture) -> glm::dvec3
+        {
+            TArray64<u8> pixels;
+            if (!texture || !texture->GetData(pixels))
+                return glm::dvec3(0.0);
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (i64 i = 0; i + 3 < pixels.Num(); i += 4)
+            {
+                if (pixels[i + 3] > 180u)
+                {
+                    sum.r += pixels[i + 0];
+                    sum.g += pixels[i + 1];
+                    sum.b += pixels[i + 2];
+                    ++count;
+                }
+            }
+            return count > 0 ? sum / static_cast<f64>(count) : glm::dvec3(0.0);
+        };
+
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        auto material = Ref<TerrainMaterial>::Create();
+
+        // 1. Eager multipart mesh with Bark first (material name "Bark", neutral filename "Wood.png")
+        // and Foliage second ("Needles.png"): editing AlphaCutoff must keep green foliage preference,
+        // and editing card AlbedoPath must NOT re-read the modified mesh PNG from disk.
+        const auto woodPng = dir / "Wood.png";
+        const auto needlesPng = dir / "Needles.png";
+        const auto redCardPng = dir / "RedCard.png";
+        writeSolidRgbaPng(woodPng, 190, 90, 35);
+        writeSolidRgbaPng(needlesPng, 20, 210, 30);
+        writeSolidRgbaPng(redCardPng, 220, 30, 30);
+        std::ofstream(dir / "BarkFirst.mtl")
+            << "newmtl Bark\nmap_Kd Wood.png\n"
+            << "newmtl Foliage\nmap_Kd Needles.png\n";
+        const auto barkFirstObj = dir / "BarkFirst.obj";
+        std::ofstream(barkFirstObj)
+            << "mtllib BarkFirst.mtl\n"
+            << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 1 0\nv 1 1 0\nv 0 2 0\n"
+            << "vt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\n"
+            << "usemtl Bark\nf 1/1/1 2/2/1 3/3/1\n"
+            << "usemtl Foliage\nf 4/1/1 5/2/1 6/3/1\n";
+
+        // 2. 3-channel RGB PNG card albedo: editing AlphaCutoff must keep green on OpenGL (3 bpp)
+        // and Vulkan (widened 4 bpp) instead of falling back to white.
+        const auto rgbGreenCard = dir / "RgbGreenCard.png";
+        writeSolidRgbPng(rgbGreenCard, 20, 210, 30);
+
+        // 3. Impostor-only mesh & streaming mesh files.
+        const auto impostorTex = dir / "ImpostorLeaf.png";
+        writeSolidRgbaPng(impostorTex, 20, 210, 30);
+        std::ofstream(dir / "ImpostorOnly.mtl") << "newmtl CanopyLeaf\nmap_Kd ImpostorLeaf.png\n";
+        const auto impostorObj = dir / "ImpostorOnly.obj";
+        std::ofstream(impostorObj)
+            << "mtllib ImpostorOnly.mtl\nusemtl CanopyLeaf\n"
+            << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+
+        const auto streamTex = dir / "StreamLeaf.png";
+        writeSolidRgbaPng(streamTex, 20, 210, 30);
+        std::ofstream(dir / "StreamTree.mtl") << "newmtl CanopyLeaf\nmap_Kd StreamLeaf.png\n";
+        const auto streamObj = dir / "StreamTree.obj";
+        std::ofstream(streamObj)
+            << "mtllib StreamTree.mtl\nusemtl CanopyLeaf\n"
+            << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+
+        RunInFrame([&]()
+                   {
+                       // Case 1: Eager bark-first mesh -> AlphaCutoff edit -> card AlbedoPath edit.
+                       {
+                           auto renderer = Ref<FoliageRenderer>::Create();
+                           renderer->SetStreamingEnabled(false);
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = glm::vec3(1.0f);
+                           layer.UseAuthoredMesh = true;
+                           layer.MeshPath = barkFirstObj.string();
+                           layers.Add(layer);
+
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 initialMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(initialMean.g, initialMean.r + 30.0);
+
+                           layers[0].AlphaCutoff = 0.45f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 cutoffMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(cutoffMean.g, cutoffMean.r + 30.0)
+                               << "eager bark-first mesh must retain foliage preference across AlphaCutoff edits";
+
+                           const auto oldMtime = std::filesystem::last_write_time(needlesPng);
+                           writeSolidRgbaPng(needlesPng, 20, 30, 220);
+                           std::filesystem::last_write_time(needlesPng, oldMtime + std::chrono::seconds(2));
+
+                           layers[0].AlbedoPath = redCardPng.string();
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 cardEditMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(cardEditMean.g, cardEditMean.b + 30.0)
+                               << "editing card AlbedoPath on a fully textured mesh must not reload mesh texture from disk";
+                           EXPECT_GT(cardEditMean.g, cardEditMean.r + 30.0)
+                               << "editing card AlbedoPath on a fully textured mesh must keep green mesh parts";
+                       }
+
+                       // Case 2: 3-channel RGB PNG card albedo + AlphaCutoff edit.
+                       {
+                           auto renderer = Ref<FoliageRenderer>::Create();
+                           renderer->SetStreamingEnabled(false);
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = glm::vec3(1.0f);
+                           layer.UseAuthoredMesh = false;
+                           layer.UseImpostor = false;
+                           layer.AlbedoPath = rgbGreenCard.string();
+                           layers.Add(layer);
+
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 rgbInitMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(rgbInitMean.g, rgbInitMean.r + 30.0);
+                           EXPECT_GT(rgbInitMean.g, rgbInitMean.b + 30.0);
+
+                           layers[0].AlphaCutoff = 0.45f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 rgbCutoffMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(rgbCutoffMean.g, rgbCutoffMean.r + 30.0)
+                               << "RGB8 card readback must convert 3-byte texels instead of falling back to white";
+                           EXPECT_GT(rgbCutoffMean.g, rgbCutoffMean.b + 30.0);
+                       }
+
+                       // Case 3: Impostor-only layer resolves MeshPath and retains its baked revision on clearing.
+                       {
+                           auto renderer = Ref<FoliageRenderer>::Create();
+                           renderer->SetStreamingEnabled(false);
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = glm::vec3(1.0f);
+                           layer.UseAuthoredMesh = false;
+                           layer.UseImpostor = true;
+                           layer.ImpostorFramesPerAxis = 4;
+                           layer.ImpostorAtlasResolution = 128;
+                           layer.MeshPath = impostorObj.string();
+                           layer.AlbedoPath = redCardPng.string();
+                           layers.Add(layer);
+
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 impInitMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(impInitMean.g, impInitMean.r + 30.0)
+                               << "impostor-only layer must resolve MeshPath albedo instead of card AlbedoPath";
+
+                           const auto oldMtime = std::filesystem::last_write_time(impostorTex);
+                           writeSolidRgbaPng(impostorTex, 20, 30, 220);
+                           std::filesystem::last_write_time(impostorTex, oldMtime + std::chrono::seconds(2));
+
+                           const std::array cut1{ ForestCorridor{ { 48.0f, 48.0f }, { 80.0f, 80.0f }, 8.0f } };
+                           ASSERT_TRUE(centre->SetForestClearings(cut1));
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 impRetainedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(impRetainedMean.g, impRetainedMean.b + 30.0)
+                               << "impostor-only layer must retain its baked green revision across interior clearing";
+                       }
+
+                       // Case 4: Streaming unadmitted -> promoted (converges to admitted revision) ->
+                       // evicted with pinned impostor (retains impostor revision on clearing).
+                       {
+                           auto renderer = Ref<FoliageRenderer>::Create();
+                           renderer->SetStreamingEnabled(true);
+                           TArray<FoliageLayer> layers;
+                           auto layer = MakeContractSpecies(0.02f);
+                           layer.BaseColor = glm::vec3(1.0f);
+                           layer.UseAuthoredMesh = true;
+                           layer.MeshViewDistance = 200.0f;
+                           layer.UseImpostor = true;
+                           layer.ImpostorFramesPerAxis = 4;
+                           layer.ImpostorAtlasResolution = 128;
+                           layer.MeshPath = streamObj.string();
+                           layer.AlbedoPath = redCardPng.string();
+                           layers.Add(layer);
+
+                           // Before streaming admits the optional mesh, the layer publishes its red pinned card
+                           // without decoding the unadmitted green mesh texture from disk.
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 unadmittedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(unadmittedMean.r, unadmittedMean.g + 30.0)
+                               << "unadmitted streamed mesh must use pinned card color rather than decoding optional mesh";
+
+                           // Edit disk PNG from green to blue BEFORE streaming decodes it, then promote streaming.
+                           const auto oldMtime = std::filesystem::last_write_time(streamTex);
+                           writeSolidRgbaPng(streamTex, 20, 30, 220);
+                           std::filesystem::last_write_time(streamTex, oldMtime + std::chrono::seconds(2));
+
+                           const glm::vec3 nearCam(64.0f, 750.0f, 64.0f);
+                           const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                           bool promoted = false;
+                           while (std::chrono::steady_clock::now() < deadline)
+                           {
+                               if (renderer->UpdateStreamingResidency(layers, nearCam))
+                                   renderer->RefreshStreamingRepresentations(layers);
+                               if (renderer->GetStreamingStats().ResidentLayers > 0u)
+                               {
+                                   promoted = true;
+                                   break;
+                               }
+                               std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                           }
+                           ASSERT_TRUE(promoted) << "streaming did not admit optional mesh within 10s";
+                           EXPECT_TRUE(renderer->NeedsCanopyResync());
+
+                           ASSERT_TRUE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                    dimensions.y, dimensions.z, nullptr));
+                           EXPECT_FALSE(renderer->NeedsCanopyResync());
+                           const glm::dvec3 promotedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(promotedMean.b, promotedMean.g + 30.0)
+                               << "canopy must converge to the admitted blue streamed mesh revision";
+                           EXPECT_GT(promotedMean.b, promotedMean.r + 30.0);
+
+                           // Evict mesh detail by moving the camera far away; the pinned blue impostor remains.
+                           const glm::vec3 farCam(5000.0f, 750.0f, 5000.0f);
+                           ASSERT_TRUE(renderer->UpdateStreamingResidency(layers, farCam));
+                           renderer->RefreshStreamingRepresentations(layers);
+                           ASSERT_EQ(renderer->GetStreamingStats().ResidentLayers, 0u);
+
+                           // Replace disk PNG with green and request an interior clearing: canopy must
+                           // retain the blue revision of the pinned impostor rather than reading green from disk.
+                           const auto blueMtime = std::filesystem::last_write_time(streamTex);
+                           writeSolidRgbaPng(streamTex, 20, 210, 30);
+                           std::filesystem::last_write_time(streamTex, blueMtime + std::chrono::seconds(2));
+
+                           const std::array cut2{ ForestCorridor{ { 48.0f, 48.0f }, { 80.0f, 80.0f }, 12.0f } };
+                           ASSERT_TRUE(centre->SetForestClearings(cut2));
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 evictedPinnedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(evictedPinnedMean.b, evictedPinnedMean.g + 30.0)
+                               << "evicted streamed mesh with retained pinned impostor must keep the impostor's blue revision";
+
+                           // Re-admit the green mesh while the pinned impostor stays blue, then evict again:
+                           // while resident the canopy uses green; after second eviction it must return to
+                           // the retained blue impostor's baked revision rather than sticking on green.
+                           const auto deadline2 = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                           bool readmitted = false;
+                           while (std::chrono::steady_clock::now() < deadline2)
+                           {
+                               if (renderer->UpdateStreamingResidency(layers, nearCam))
+                                   renderer->RefreshStreamingRepresentations(layers);
+                               if (renderer->GetStreamingStats().ResidentLayers > 0u)
+                               {
+                                   readmitted = true;
+                                   break;
+                               }
+                               std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                           }
+                           ASSERT_TRUE(readmitted) << "streaming did not re-admit optional mesh within 10s";
+                           EXPECT_TRUE(renderer->NeedsCanopyResync());
+                           ASSERT_TRUE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                    dimensions.y, dimensions.z, nullptr));
+                           const glm::dvec3 readmittedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(readmittedMean.g, readmittedMean.b + 30.0)
+                               << "re-admitted green streamed mesh must update canopy to green";
+
+                           ASSERT_TRUE(renderer->UpdateStreamingResidency(layers, farCam));
+                           renderer->RefreshStreamingRepresentations(layers);
+                           ASSERT_EQ(renderer->GetStreamingStats().ResidentLayers, 0u);
+                           EXPECT_TRUE(renderer->NeedsCanopyResync());
+                           ASSERT_TRUE(renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                    dimensions.y, dimensions.z, nullptr));
+                           const glm::dvec3 reevictedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(reevictedMean.b, reevictedMean.g + 30.0)
+                               << "second eviction with retained blue impostor must restore the impostor's blue canopy revision";
+                       } });
+    }
+
     TEST_F(ForestContract, CanopyReliefProductionShaderDirectionAndScaleInvariance)
     {
         OLO_ENSURE_GPU_OR_SKIP();

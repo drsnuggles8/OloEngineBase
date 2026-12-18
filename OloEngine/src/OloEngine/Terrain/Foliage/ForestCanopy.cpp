@@ -9,6 +9,7 @@
 #include "OloEngine/Terrain/TerrainTile.h"
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/packing.hpp>
 #include <stb_image/stb_image.h>
 
 #include <algorithm>
@@ -173,12 +174,7 @@ namespace OloEngine
                     const std::filesystem::path& texPath = *resolved;
                     if (!currentMat.empty())
                         texturedUsedMaterials.insert(currentMat);
-                    const std::string lowerMat = LowerAscii(currentMat);
-                    const std::string lowerTex = LowerAscii(texName);
-                    const bool isBark = lowerMat.find("bark") != std::string::npos ||
-                                        lowerMat.find("trunk") != std::string::npos ||
-                                        lowerTex.find("bark") != std::string::npos ||
-                                        lowerTex.find("trunk") != std::string::npos;
+                    const bool isBark = ForestCanopy::IsBarkMaterial(currentMat, texName);
                     if (!isBark)
                         AppendUniquePath(candidates.Preferred, texPath);
                     else
@@ -199,20 +195,100 @@ namespace OloEngine
             return candidates;
         }
 
-        ResolvedCrownColor ComputeMeanFromRgbaPixels(const u8* pixels, u64 pixelCount, f32 alphaCutoff)
+        ResolvedCrownColor ComputeMeanFromUnorm8Pixels(const u8* pixels, u64 pixelCount, u32 channels, f32 alphaCutoff)
         {
+            if (!pixels || pixelCount == 0u || channels < 1u || channels > 4u)
+                return { glm::vec3(1.0f), true };
             const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
             glm::dvec3 sum(0.0);
             u64 count = 0;
             for (u64 i = 0; i < pixelCount; ++i)
             {
-                const u8* p = pixels + i * 4u;
+                const u8* p = pixels + i * static_cast<u64>(channels);
+                u8 r = 255u;
+                u8 g = 255u;
+                u8 b = 255u;
+                u8 a = 255u;
+                if (channels == 4u)
+                {
+                    r = p[0];
+                    g = p[1];
+                    b = p[2];
+                    a = p[3];
+                }
+                else if (channels == 3u)
+                {
+                    r = p[0];
+                    g = p[1];
+                    b = p[2];
+                }
+                else if (channels == 2u)
+                {
+                    r = g = b = p[0];
+                    a = p[1];
+                }
+                else
+                {
+                    r = g = b = p[0];
+                }
                 // Match GPU unorm8 alpha test (tex.a < cutoff) without integer truncation.
-                if (static_cast<f32>(p[3]) / 255.0f < cutoff)
+                if (static_cast<f32>(a) / 255.0f < cutoff)
                     continue;
-                sum.r += SrgbByteToLinear(p[0]);
-                sum.g += SrgbByteToLinear(p[1]);
-                sum.b += SrgbByteToLinear(p[2]);
+                sum.r += SrgbByteToLinear(r);
+                sum.g += SrgbByteToLinear(g);
+                sum.b += SrgbByteToLinear(b);
+                ++count;
+            }
+            return count > 0
+                       ? ResolvedCrownColor{ glm::vec3(sum / static_cast<f64>(count)), true }
+                       : ResolvedCrownColor{ glm::vec3(0.0f), false };
+        }
+
+        ResolvedCrownColor ComputeMeanFromFloat32Pixels(const f32* pixels, u64 pixelCount, u32 channels, f32 alphaCutoff)
+        {
+            if (!pixels || pixelCount == 0u || (channels != 3u && channels != 4u))
+                return { glm::vec3(1.0f), true };
+            const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (u64 i = 0; i < pixelCount; ++i)
+            {
+                const f32* p = pixels + i * static_cast<u64>(channels);
+                const f32 a = channels == 4u ? (std::isfinite(p[3]) ? p[3] : 0.0f) : 1.0f;
+                if (a < cutoff)
+                    continue;
+                const f32 r = std::isfinite(p[0]) ? std::clamp(p[0], 0.0f, 1.0f) : 0.0f;
+                const f32 g = std::isfinite(p[1]) ? std::clamp(p[1], 0.0f, 1.0f) : 0.0f;
+                const f32 b = std::isfinite(p[2]) ? std::clamp(p[2], 0.0f, 1.0f) : 0.0f;
+                sum.r += r;
+                sum.g += g;
+                sum.b += b;
+                ++count;
+            }
+            return count > 0
+                       ? ResolvedCrownColor{ glm::vec3(sum / static_cast<f64>(count)), true }
+                       : ResolvedCrownColor{ glm::vec3(0.0f), false };
+        }
+
+        ResolvedCrownColor ComputeMeanFromHalfRgbaPixels(const u16* pixels, u64 pixelCount, f32 alphaCutoff)
+        {
+            if (!pixels || pixelCount == 0u)
+                return { glm::vec3(1.0f), true };
+            const f32 cutoff = std::isfinite(alphaCutoff) ? std::clamp(alphaCutoff, 0.0f, 1.0f) : 0.5f;
+            glm::dvec3 sum(0.0);
+            u64 count = 0;
+            for (u64 i = 0; i < pixelCount; ++i)
+            {
+                const u16* p = pixels + i * 4u;
+                const f32 a = glm::unpackHalf1x16(p[3]);
+                if (!std::isfinite(a) || a < cutoff)
+                    continue;
+                const f32 r = glm::unpackHalf1x16(p[0]);
+                const f32 g = glm::unpackHalf1x16(p[1]);
+                const f32 b = glm::unpackHalf1x16(p[2]);
+                sum.r += std::isfinite(r) ? std::clamp(r, 0.0f, 1.0f) : 0.0f;
+                sum.g += std::isfinite(g) ? std::clamp(g, 0.0f, 1.0f) : 0.0f;
+                sum.b += std::isfinite(b) ? std::clamp(b, 0.0f, 1.0f) : 0.0f;
                 ++count;
             }
             return count > 0
@@ -257,7 +333,7 @@ namespace OloEngine
                 return { glm::vec3(1.0f), true };
 
             const ResolvedCrownColor resolved =
-                ComputeMeanFromRgbaPixels(pixels, static_cast<u64>(width) * static_cast<u64>(height), cutoff);
+                ComputeMeanFromUnorm8Pixels(pixels, static_cast<u64>(width) * static_cast<u64>(height), 4u, cutoff);
             stbi_image_free(pixels);
             {
                 std::scoped_lock lock(s_CacheMutex);
@@ -291,7 +367,7 @@ namespace OloEngine
             if (!layer.Enabled || !(layer.Density > 0.0f))
                 return { glm::vec3(0.0f), false };
 
-            if (layer.UseAuthoredMesh && !layer.MeshPath.IsEmpty())
+            if ((layer.UseAuthoredMesh || layer.UseImpostor) && !layer.MeshPath.IsEmpty())
             {
                 const auto meshFile = ResolveContentPath(layer.MeshPath.ToView());
                 const auto candidates = FindFoliageAlbedosForMesh(meshFile);
@@ -531,15 +607,86 @@ namespace OloEngine
         return BakeHabitat(size, tile, origin, dimensions, layers, ResolveAllCrownColors(layers), mask, clearings);
     }
 
+    bool ForestCanopy::IsBarkMaterial(std::string_view materialName, std::string_view texturePath)
+    {
+        const std::string lowerMat = LowerAscii(materialName);
+        const std::string lowerTex = LowerAscii(texturePath);
+        return lowerMat.find("bark") != std::string::npos ||
+               lowerMat.find("trunk") != std::string::npos ||
+               lowerTex.find("bark") != std::string::npos ||
+               lowerTex.find("trunk") != std::string::npos;
+    }
+
+    glm::vec4 ForestCanopy::ResolveCardAlbedoMean(const FoliageLayer& layer)
+    {
+        if (!layer.Enabled || !(layer.Density > 0.0f))
+            return glm::vec4(0.0f);
+        return PackTextureMean(ResolveCardAlbedoTextureMean(layer));
+    }
+
+    glm::vec4 ForestCanopy::ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff)
+    {
+        if (!rgbaPixels || pixelCount == 0u)
+            return glm::vec4(1.0f);
+        return PackTextureMean(ComputeMeanFromUnorm8Pixels(rgbaPixels, pixelCount, 4u, alphaCutoff));
+    }
+
     glm::vec4 ForestCanopy::ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff)
     {
         TArray64<u8> pixels;
         if (!texture.GetData(pixels, 0))
             return glm::vec4(1.0f);
-        const u64 expectedBytes = static_cast<u64>(texture.GetWidth()) * static_cast<u64>(texture.GetHeight()) * 4u;
-        if (expectedBytes == 0u || static_cast<u64>(pixels.Num()) < expectedBytes)
+        const u64 pixelCount = static_cast<u64>(texture.GetWidth()) * static_cast<u64>(texture.GetHeight());
+        const u64 byteCount = static_cast<u64>(pixels.Num());
+        if (pixelCount == 0u || byteCount == 0u)
             return glm::vec4(1.0f);
-        return PackTextureMean(ComputeMeanFromRgbaPixels(pixels.GetData(), expectedBytes / 4u, alphaCutoff));
+        const ImageFormat format = texture.GetSpecification().Format;
+        if (IsCompressedFormat(format) || format == ImageFormat::RGBA8)
+        {
+            if (byteCount < pixelCount * 4u)
+                return glm::vec4(1.0f);
+            return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 4u, alphaCutoff));
+        }
+        if (format == ImageFormat::RGB8)
+        {
+            // Vulkan widens RGB8 to RGBA8 on readback; OpenGL returns native 3-byte RGB8.
+            if (byteCount == pixelCount * 4u)
+                return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 4u, alphaCutoff));
+            if (byteCount == pixelCount * 3u)
+                return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 3u, alphaCutoff));
+            return glm::vec4(1.0f);
+        }
+        if (format == ImageFormat::RG8)
+        {
+            if (byteCount < pixelCount * 2u)
+                return glm::vec4(1.0f);
+            return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 2u, alphaCutoff));
+        }
+        if (format == ImageFormat::R8)
+        {
+            if (byteCount < pixelCount)
+                return glm::vec4(1.0f);
+            return PackTextureMean(ComputeMeanFromUnorm8Pixels(pixels.GetData(), pixelCount, 1u, alphaCutoff));
+        }
+        if (format == ImageFormat::RGBA32F || format == ImageFormat::RGB32F || format == ImageFormat::RGBA16F)
+        {
+            if (byteCount == pixelCount * 16u)
+            {
+                return PackTextureMean(ComputeMeanFromFloat32Pixels(
+                    reinterpret_cast<const f32*>(pixels.GetData()), pixelCount, 4u, alphaCutoff));
+            }
+            if (byteCount == pixelCount * 12u)
+            {
+                return PackTextureMean(ComputeMeanFromFloat32Pixels(
+                    reinterpret_cast<const f32*>(pixels.GetData()), pixelCount, 3u, alphaCutoff));
+            }
+            if (format == ImageFormat::RGBA16F && byteCount == pixelCount * 8u)
+            {
+                return PackTextureMean(ComputeMeanFromHalfRgbaPixels(
+                    reinterpret_cast<const u16*>(pixels.GetData()), pixelCount, alphaCutoff));
+            }
+        }
+        return glm::vec4(1.0f);
     }
 
     bool ForestCanopy::Prepare(const TerrainData& terrain, glm::vec3 dimensions,
