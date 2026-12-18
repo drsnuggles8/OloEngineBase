@@ -1,0 +1,143 @@
+# Model guidelines — which model the fleet runs, how, and what it costs
+
+The fleet picks every model from the roster, [`.claude/fleet/models.json`](../../.claude/fleet/models.json)
+(#2099): each model's provider, quota pool, allowed efforts and the owner's cap, status
+(`approved` / `trial` / `stopped`, with date and reason), stages and kinds of work, the provider
+rules below that apply to it, and its measured usage. `fleet_roster.py` validates it, and
+`fleet_stages.py` reads the stage defaults, the stage-B review order and the effort caps from it.
+A model id the roster does not list, or a stopped one, is refused at launch with a message naming
+the roster. A stopped model inherited from stage A's run gives way to the HANDOVER line or the
+default. The owner approves every status change.
+
+    python .claude/scripts/fleet.py models               # the roster
+    python .claude/scripts/fleet.py models --check       # diff it against what agy, Codex and Anthropic list today
+    python .claude/scripts/fleet.py usage --models       # quota per worker-hour and per stage, per (model, effort)
+    python .claude/scripts/fleet.py usage --models --write   # record those numbers, dated, in the roster
+
+## Provider rules that change how the fleet uses a model
+
+All pages were read on 2026-12-18; every quote was checked against the page's own text.
+
+**Anthropic.**
+
+- Opus 5.5 is the starting model for agentic coding: "Most workloads start with Claude Opus 5.5."
+  Fable 5.2 is the escalation when Opus at `xhigh` or `max` still falls short
+  ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)).
+- Opus 5.5's default effort is `medium`, and at `medium` it "matched or beat Claude Opus 5 at
+  `high` effort" on repository tasks. "Reserve `xhigh` and `max` for work where you've measured a
+  quality gain" ([prompting Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5),
+  [effort](https://platform.claude.com/docs/en/build-with-claude/effort)).
+- `xhigh` suits "Long-running agentic and coding tasks (over 30 minutes) with token budgets in the
+  millions" ([effort](https://platform.claude.com/docs/en/build-with-claude/effort)).
+- `high` is for "Work where verification matters or edge cases are likely, such as fixing a bug in
+  an existing codebase"; "`max` may show diminishing returns and is prone to overthinking"
+  ([Claude Code model config](https://code.claude.com/docs/en/model-config)).
+- Opus 5.5 reviews well: "more bugs caught than on Claude Opus 5 and fewer false alarms". A fresh
+  reviewer helps "because it hasn't seen your reasoning"
+  ([best practices](https://code.claude.com/docs/en/best-practices)).
+- Plan mode is not a sandbox: "a shell command that runs during planning can change your files"
+  ([permission modes](https://code.claude.com/docs/en/permission-modes)). A reviewer that cannot
+  edit is an agent limited to read tools, "enforced by Claude Code rather than requested in a
+  prompt" ([best practices](https://code.claude.com/docs/en/best-practices)).
+
+**Google (Gemini in Antigravity).**
+
+- "Use Neon for complex software engineering, knowledge work, and science workflows"
+  ([Gemini 4 Neon](https://aistudio.google.com/docs/whats-new-gemini-4-neon)).
+- "Start with `high` for most complex tasks, and reserve `xhigh` for hard, multi-step problems
+  where `high` falls short." `medium` is for "Interactive coding, live UI prototyping, responsive
+  chat, and latency-sensitive tool calls" ([thinking levels](https://aistudio.google.com/docs/thinking)).
+- Carbon is "Built for long-horizon asynchronous work and deep verification"; pick "the lowest
+  `thinking_level` that passes your quality bar" ([choosing a model](https://aistudio.google.com/docs/choosing-a-model)).
+- Helium (new on 2026-12-18) is "built for focused execution, high-frequency coding workflows, and
+  parallel subagent tasks" ([Antigravity models](https://antigravity.google/docs/models)) and
+  "matches Gemini Hydrogen's top intelligence score at its High setting while using over 40% fewer
+  output tokens" ([Helium in Antigravity](https://antigravity.google/blog/gemini-helium-in-google-antigravity/)).
+- Plan mode uses "read-only search and file-viewing tools" ([CLI modes](https://antigravity.google/docs/cli/modes/));
+  `agy -p` "still exits cleanly with `0`" when actions were blocked, "so scripts should check its
+  output" ([unattended runs](https://antigravity.google/docs/learn/permissions-and-unattended-runs/)).
+- Not documented as of 2026-12-18: what Hydrogen is meant for, Helium's recommended thinking level,
+  the `gemini-pro-orchestrator` ids by that name, and any Carbon outage (the docs still list Carbon).
+
+**OpenAI (Codex).**
+
+- GPT-6.3 Astra: "choose it for demanding work across code, apps, or research". "High and Extra
+  High suit difficult work with multiple steps"; "Most tasks do not need Max or Ultra"
+  ([models](https://learn.chatgpt.com/docs/models)).
+- "If GPT-6.2 Sol is available to you, start there for most tasks"; "Extra High for long, agentic,
+  reasoning-heavy tasks" ([best practices](https://learn.chatgpt.com/guides/best-practices)).
+- In the API, `xhigh` is for when "your evals show a clear benefit that justifies the extra latency
+  and cost" ([reasoning](https://developers.openai.com/api/docs/guides/reasoning)).
+- "By default, `codex exec` runs in a read-only sandbox" ([non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)).
+- Not documented: which model or effort suits review rather than implementation.
+
+## The fleet's defaults against those rules
+
+| default (roster) | the sources | for the owner |
+|---|---|---|
+| Opus 5.5 is the workhorse, at effort `high` for A, C and D | Opus 5.5 confirmed; `high` confirmed for fixes (C, D); the docs start at `medium` | measure A at `medium` against `high` with `usage --models` and the review findings |
+| Opus `xhigh` allowed, cap `max` | `xhigh` on measured gain or runs over 30 min; `max` discouraged | **decide**: cap Opus at `xhigh`? |
+| Codex Astra at `high`, never `xhigh` (cap `high`) | **contradicted** for long agentic work, where Extra High is recommended | **decide**: keep the cap (Astra `xhigh` costs 5.0 %wk/h against 2.3 at `high`, below) or allow `xhigh` for stage A |
+| Gemini at `medium` at most (cap `medium`) | **contradicted**: Google starts complex coding at `high`; `medium` is the interactive tier | **decide**: keep the cap (Neon `high` costs 2.1 %wk/h against 0.8 at `medium`) or allow `high` for reviews |
+| Sol 6.2 stopped | **contradicts** OpenAI's "start there for most tasks" | an owner policy; recorded, not changed |
+| Fable stopped | consistent: Fable is the escalation | — |
+| Carbon stopped (404s since 2026-12-15) | not addressed; Carbon is for background verification, not speed | — |
+| B reads with `claude -p --permission-mode plan` | **partly contradicted**: a shell command can still write | **decide**: a read-tools-only agent for stage B on Claude |
+| B with `codex exec -s read-only` | confirmed | — |
+| B with `agy --mode plan` | read-only tools confirmed; shell blocking undocumented; `-p` exits 0 when blocked | the dispatcher already requires a success marker and nonempty findings |
+| Codex reviews Claude work first; agy's Opus reviews engine work | not addressed; a fresh reviewer is supported | — |
+
+## Usage per model and effort
+
+`fleet.py usage --models` reads the ledger's finished stage runs: how far each run moved its
+meter's weekly percentage, over its wall hours, per (provider, model, effort), and per stage. Every
+other session on the same meter moves it too, so `%wk/h` is a ceiling; `solo` counts only runs no
+other fleet stage run overlapped on that meter (the orchestrator and whole-loop sessions stay
+invisible). A run whose meter fell (a weekly reset) or has no readings is left out and counted.
+`--write` records the numbers in the roster's `usage` blocks with the date; the seeds known before
+the ledger had samples stay beside them.
+
+From the ledger on 2026-12-18 (2026-12-14 on; 5 runs left out for a weekly reset):
+
+| model | effort | runs | wall h | %wk/h | solo runs | solo %wk/h |
+|---|---|---|---|---|---|---|
+| claude-opus-5-5 (Claude plan) | high | 26 | 56.2 | 1.0 | 10 | 0.9 |
+| gpt-6.3-astra (Codex) | high | 76 | 47.3 | 2.3 | 22 | 2.4 |
+| gpt-6.3-astra (Codex) | xhigh | 18 | 23.0 | 5.0 | 3 | 3.9 |
+| gemini-4-neon (agy Gemini pool) | high | 31 | 22.9 | 2.1 | 11 | 1.7 |
+| gemini-4-neon (agy Gemini pool) | medium | 9 | 13.7 | 0.8 | 0 | — |
+| claude-opus-5-5 (agy Claude pool) | high | 5 | 0.6 | 23.5 | 3 | 32.9 |
+
+Seeds: Astra ~0.5 % weekly per worker-hour and Carbon at `high` ~3.5–4 % per job-hour (the owner's
+snapshots). The ledger's Astra figure is four times the seed, and its solo runs agree with it, so
+the seed is stale or was taken over a different mix of work. agy's Claude pool moves in whole
+percents over runs of a few minutes, so its figure is not yet a rate.
+
+## The new-model check
+
+`fleet.py models --check` lists `agy models`, `codex debug models` (the ids it shows users) and the
+Claude models (the API's `/v1/models` when `ANTHROPIC_API_KEY` is set, otherwise Anthropic's
+[models overview](https://platform.claude.com/docs/en/about-claude/models/overview), generation 5
+on), diffs them against the roster and prints, per provider, `new: <family>-*: trial?`,
+`vanished: <ids>` (runnable roster ids the provider no longer lists) or `matches the roster`. Exit
+0 matches, 3 something changed, 1 a listing failed. The watcher runs it every 7 days and prints its
+lines as `models-check ...` in its log, which the orchestrator reads; a manual run records nothing.
+
+## Trial procedure for a new model
+
+1. **List it.** Add the model to the roster with `status: trial`, its pool, efforts, the owner's
+   cap and the provider's rules for it. A trial model runs only when named by hand; no default or
+   fallback picks it.
+2. **One review with known answers.** Run it as stage B on a PR whose findings are known (a merged
+   PR's CodeRabbit threads and the B review it had):
+   `fleet.py launch <slug> --stage B --provider <p> --model <id>`. Compare its findings with the
+   known ones: real bugs found, false alarms, misses.
+3. **One small real task.** Give it one effort-3 task as stage A or C and let the loop run.
+4. **Judge from the ledger.** `fleet.py ledger <slug>` and `usage --models` give its cost per hour
+   and per stage; count the findings CodeRabbit raised afterwards and any dead or hung session.
+5. **The owner decides.** Report the three numbers (findings against the known set, CodeRabbit's
+   later findings, %wk/h) beside the incumbent's. Only the owner moves it to `approved` or
+   `stopped`, with the date and reason in the roster.
+
+Candidates on 2026-12-18: Gemini Helium first, then Hydrogen, once the Gemini pool resets on Monday
+2026-12-21 at 11:48.

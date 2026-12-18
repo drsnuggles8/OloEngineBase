@@ -37,9 +37,13 @@ every few minutes, and that starts the next session when its event happens.
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
 | **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names (agy's Opus pool fits), else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
-A Gemini model (agy) runs at effort medium at most, review fallback included: a `-high` or
-`-xhigh` from `HANDOVER.md` or `--model`, and an `--effort` above medium, are lowered to medium at
-launch, with a printed note (owner, 2026-12-18).
+Every model comes from the roster, `.claude/fleet/models.json`
+([model-guidelines.md](model-guidelines.md)): the providers' defaults, agy's fix and review models,
+B's provider order and each model's effort cap. A Gemini model (agy) runs at effort medium at
+most and Codex at high, review fallback included: a higher effort in the model id or from
+`HANDOVER.md`, `--model`, `--effort` or `STATE.md` is lowered to the cap at launch, with a printed
+note (owner, 2026-12-18). A model the roster does not list, or a stopped one, is refused; a trial
+model runs only when named by hand.
 
 Which rules each stage runs:
 
@@ -699,7 +703,8 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
 2. Then one read-only review of that diff by **another model family** than the one that wrote the
    fix, with the diff and the findings it answers as the prompt. An Opus fix (Claude Code, or agy's
    Opus pool, which agy fix stages use) goes to `codex exec -s read-only` or
-   `agy --mode plan --model gemini-4-neon-medium`; a Codex or Gemini fix goes to Claude in plan mode.
+   `agy --mode plan --model gemini-4-neon-medium` (the roster's agy review model); a Codex or Gemini
+   fix goes to Claude in plan mode.
 
 Fix what is valid, re-run the tests the fixes touch, then push. A round that commits nothing (a
 rebuttal-only review round, a re-run, the closing gate) has no fix diff and skips this. Record the result in `STATE.md`

@@ -126,6 +126,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import worktree_status as ws  # noqa: E402  (the shared gate; same directory)
 import fleet_ci as ci  # noqa: E402  (GitHub Actions and CodeRabbit, #1892)
 import fleet_stages as st  # noqa: E402  (the staged task loop, #2048)
+import fleet_roster as fr  # noqa: E402  (the model roster, #2099)
 
 START_WORK_SKILL = Path(".claude/skills/start-work/SKILL.md")
 LAUNCH_SETTLE_SECONDS = 60
@@ -1647,6 +1648,14 @@ def launch_whole_locked(args, base: str, repo: str, tree: ws.Worktree, fdir: Pat
               "*Recommended model + effort*; add it rather than guessing", file=sys.stderr)
         return 1
     model, effort = model_effort
+    try:
+        st.roster().check("claude", model)
+        model, effort, capped = st.cap_effort("claude", model, effort)
+    except ValueError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+    for note in capped:
+        print(f"note: {note}")
     goal = extract_goal((Path(base) / START_WORK_SKILL).read_text(encoding="utf-8"))
     if not goal:
         print(f"refused: could not find exactly one `/goal` line in {START_WORK_SKILL}", file=sys.stderr)
@@ -3167,10 +3176,9 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     try:
         a_run = next((r for r in reversed(runs) if r.get("stage") == "A"), None)
         changed = ws.run(["git", "-C", worktree, "diff", "--name-only", "origin/master...HEAD"], check=False).stdout.split()
-        model, effort = st.stage_model(stage, provider, handover_worker(worktree), model, effort, a_run,
-                                       engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
-        model, effort, capped = st.cap_gemini(model, effort)
-        for note in capped:
+        model, effort, picked = st.launch_model(stage, provider, handover_worker(worktree), model, effort, a_run,
+                                                engine=st.engine_work(changed), state_effort=(state or {}).get("effort"))
+        for note in picked:
             print(f"note: {note}")
         goals = st.stage_goals((SCRIPT_CHECKOUT / st.GOALS_FILE).read_text(encoding="utf-8"))
         if stage in ("B", "C") and (not head or events != [f"stage:{stage}:{head[:12]}"]):
@@ -3882,14 +3890,127 @@ def cmd_watch(args, base: str, repo: str) -> int:
                 print(line, flush=True)
         except Exception as err:  # noqa: BLE001  (one bad pass must not end the watcher)
             print(f"dispatch failed: {type(err).__name__}: {err}", flush=True)
+        try:  # the weekly new-model check (#2099): its report is for the orchestrator, which reads this log
+            if models_check_due(fleet_dir(base), datetime.now(timezone.utc)):
+                for line in models_check(base, record=True)[1]:
+                    print(f"models-check {line}", flush=True)
+        except Exception as err:  # noqa: BLE001
+            print(f"models-check failed: {type(err).__name__}: {err}", flush=True)
         if args.once:
             return 0
         time.sleep(args.interval)
 
 
 def cmd_usage(args, base: str, repo: str) -> int:
+    if args.models:
+        return usage_models(args, base)
     meters = gather_usage(fleet_dir(base), refresh=args.refresh)
     print(json.dumps([vars(m) for m in meters], indent=2) if args.json else st.usage_table(meters))
+    return 0
+
+
+def usage_models(args, base: str) -> int:
+    """`usage --models` (#2099): quota per worker-hour and per stage, per (model, effort), from the
+    ledger's stage runs. `--write` records the numbers, dated, in the roster of this script's
+    checkout (commit it from a worktree; the watcher's base checkout is not edited by hand)."""
+    roster = st.roster()
+    rows, left_out = fr.usage_rows(load_ledger(fleet_dir(base)).get("stages", {}), roster)
+    print(json.dumps({"rows": rows, "left_out": left_out}, indent=2) if args.json else fr.usage_text(rows, left_out))
+    if not args.write:
+        return 0
+    data = json.loads(fr.ROSTER_FILE.read_text(encoding="utf-8"))
+    unmatched = fr.apply_usage(data, rows, local_now().date().isoformat())
+    data["updated"] = local_now().date().isoformat()
+    fr.parse_roster(data)  # never write a roster that would not load
+    fr.ROSTER_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print(f"wrote the usage blocks of {fr.ROSTER_FILE}")
+    for model in unmatched:
+        print(f"warning: {model} ran but is not in the roster: its numbers were not recorded", file=sys.stderr)
+    return 0
+
+
+def list_models(provider: str, exes: dict[str, str], min_claude_major: int) -> list[str]:
+    """The model ids a provider offers today. Raises RuntimeError when they cannot be listed."""
+    if provider in ("agy", "codex"):
+        if provider not in exes:
+            raise RuntimeError(f"the {provider} CLI is not installed")
+        argv = [exes["agy"], "models"] if provider == "agy" else [exes["codex"], "debug", "models"]
+        try:
+            result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired) as err:
+            raise RuntimeError(f"`{' '.join(argv[1:])}` failed: {err}") from err
+        if result.returncode:
+            raise RuntimeError(f"`{provider} {' '.join(argv[1:])}` exited {result.returncode}: {result.stderr.strip()[:200]}")
+        try:
+            ids = fr.parse_agy_models(result.stdout) if provider == "agy" else fr.parse_codex_models(result.stdout)
+        except ValueError as err:
+            raise RuntimeError(f"cannot read `{provider} {' '.join(argv[1:])}`: {err}") from err
+        if not ids:
+            raise RuntimeError(f"`{provider} {' '.join(argv[1:])}` listed no models")
+        return ids
+    import urllib.request
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if key:
+        source = "https://api.anthropic.com/v1/models?limit=1000"
+        request = urllib.request.Request(source, headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+    else:  # the Claude CLI lists no models: Anthropic's own models page is the primary source
+        source = CLAUDE_MODELS_PAGE
+        request = urllib.request.Request(source, headers={"User-Agent": "olo-fleet-models-check"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            text = response.read().decode("utf-8", "replace")
+    except OSError as err:
+        raise RuntimeError(f"{source}: {err}") from err
+    ids = fr.parse_claude_ids(text, min_claude_major)
+    if not ids:
+        raise RuntimeError(f"{source} named no Claude model of generation {min_claude_major} or later")
+    return ids
+
+
+CLAUDE_MODELS_PAGE = "https://platform.claude.com/docs/en/about-claude/models/overview"
+MODELS_CHECK_FILE = "models_check.json"
+
+
+def models_check(base: str, record: bool = False) -> tuple[int, list[str]]:
+    """Diff each provider's listing against the roster; `record` (the watcher's weekly run) saves
+    the result in the fleet dir, which also restarts the week. Exit 0: every listing matches; 3:
+    something is new or vanished; 1: a listing failed."""
+    roster = st.roster()
+    majors = [int(m.group(2)) for x in roster.models if x.provider == "claude" and (m := fr.CLAUDE_ID.match(x.id))]
+    results: dict = {}
+    exes = stage_exes()
+    for provider in st.PROVIDERS:
+        try:
+            results[provider] = fr.diff_listing(roster, provider, list_models(provider, exes, min(majors or [5])))
+        except RuntimeError as err:
+            results[provider] = str(err)
+    lines = fr.check_lines(results)
+    if record:
+        save(fleet_dir(base) / MODELS_CHECK_FILE, {"checked_at": now_iso(), "lines": lines})
+    failed = any(isinstance(r, str) for r in results.values())
+    changed = any(not isinstance(r, str) and (r[0] or r[1]) for r in results.values())
+    return (1 if failed else 3 if changed else 0), lines
+
+
+def models_check_due(fdir: Path, now: datetime) -> bool:
+    last = load(fdir / MODELS_CHECK_FILE, {}).get("checked_at")
+    try:
+        return not last or now - parse_time(last) >= timedelta(days=fr.CHECK_EVERY_DAYS)
+    except (TypeError, ValueError):
+        return True
+
+
+def cmd_models(args, base: str, repo: str) -> int:
+    """`models`: the roster's models; `models --check` diffs them against what each provider lists."""
+    if args.check:
+        code, lines = models_check(base)
+        for line in lines:
+            print(line)
+        return code
+    for m in st.roster().models:
+        cap = f", cap {m.effort_cap}" if m.effort_cap else ""
+        print(f"{m.provider:6} {m.id:30} {m.status:8} {m.meter:11} since {m.since}{cap}: {m.reason}")
     return 0
 
 
@@ -4050,7 +4171,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ignore-hold", action="store_true")
     p.add_argument("--stage", choices=st.STAGES, help="one stage of the staged loop (task-loop.md); without it, the whole loop")
     p.add_argument("--provider", choices=st.PROVIDERS, help="default: A's provider; stage B another one than A's")
-    p.add_argument("--model", help="default: HANDOVER.md's line (Claude), Astra (Codex), Carbon/agy's Opus (agy)")
+    p.add_argument("--model", help="default: A's run, else HANDOVER.md's line, else the roster's default "
+                   "(.claude/fleet/models.json); refused when the roster does not list it or stopped it")
     p.add_argument("--effort")
     p.add_argument("--event", action=SingleValueAction,
                    help="stage D (required): the event the session handles; stages A-C (optional): "
@@ -4062,17 +4184,23 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("watch", help="dispatch --apply every --interval seconds: the script that waits instead of a model")
     p.add_argument("--interval", type=int, default=300, metavar="SECONDS")
     p.add_argument("--b-provider", choices=st.PROVIDERS, help="stage B's provider when usable and not A's "
-                   f"(default: Claude only under {st.REVIEW_CLAUDE_WEEKLY_MAX:g} %% weekly, else Codex/agy)")
+                   "(default: the roster's review order; Claude only under its review.claude_weekly_max weekly)")
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
     p.add_argument("--once", action="store_true")
     p = sub.add_parser("usage", help="the Claude, Codex and Antigravity quota meters in one table")
     p.add_argument("--json", action="store_true")
     p.add_argument("--refresh", action="store_true", help="ignore the 10-minute usage.json cache")
+    p.add_argument("--models", action="store_true", help="quota per worker-hour and per stage, per (model, effort), "
+                   "from the ledger's stage runs (#2099)")
+    p.add_argument("--write", action="store_true", help="with --models: record the numbers in the roster's usage blocks")
+    p = sub.add_parser("models", help="the model roster (.claude/fleet/models.json); --check diffs it against "
+                       "what agy, Codex and Anthropic list today (the watcher runs it weekly)")
+    p.add_argument("--check", action="store_true")
     p = sub.add_parser("ledger", help="per-PR ledger: each stage's model, effort, hours, tokens and quota; CodeRabbit rounds")
     p.add_argument("slug", nargs="?")
     p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
     p.add_argument("--fix-review", metavar="TEXT", help="record the pre-push review of a fix diff at the "
-                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, gemini-4-neon-medium: 2, fixed: 3\"")
+                   "worktree's HEAD (task-loop 5c), e.g. \"self: 1, <other model's id>: 2, fixed: 3\"")
     p = sub.add_parser("state", help="print and check a worktree's STATE.md header; --set k=v updates it (head=HEAD resolves)")
     p.add_argument("slug")
     p.add_argument("--set", nargs="+", metavar="KEY=VALUE")
@@ -4209,7 +4337,8 @@ def main() -> int:
     handler = {"status": cmd_status, "launch": cmd_launch, "hold": cmd_hold, "release": cmd_release, "goal": cmd_goal,
                "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume,
                "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit,
-               "dispatch": cmd_dispatch, "watch": cmd_watch, "usage": cmd_usage, "ledger": cmd_ledger, "state": cmd_state}
+               "dispatch": cmd_dispatch, "watch": cmd_watch, "usage": cmd_usage, "ledger": cmd_ledger, "state": cmd_state,
+               "models": cmd_models}
     return handler[args.cmd](args, base, repo)
 
 

@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+import fleet_roster
+
 STAGES = ("A", "B", "C", "D")
 PROVIDERS = ("claude", "codex", "agy")
 STATE_FILE = "STATE.md"
@@ -35,22 +37,27 @@ STATUSES = ("working", "done", "blocked")
 NEXTS = ("B", "C", "D", "done")
 GOALS_FILE = Path("docs/process/stage-goals.md")
 
-# Each provider's default model when HANDOVER.md's bold model line names another provider (a review
-# by another provider than A's). agy's model names include a default effort.
-PROVIDER_DEFAULTS = {
-    "claude": {"model": "claude-opus-5-5", "effort": "high"},  # when HANDOVER names another provider
-    "codex": {"model": "gpt-6.3-astra", "effort": "high"},
-}
-AGY_FIX_MODEL = "claude-opus-5-5-medium"  # agy's own Claude pool, separate from the owner's plan
-AGY_ENGINE_REVIEW_MODEL = "claude-opus-5-5-high"  # a review of engine or renderer work, agy's Claude pool
-AGY_REVIEW_MODEL = "gemini-4-neon-medium"  # a review of anything else
-# Every Gemini model the fleet launches runs at this effort at most (owner, 2026-12-18: "definitely
-# not higher than that"). agy carries the effort in the model name and also takes `--effort`.
-GEMINI_EFFORT_MAX = "medium"
-GEMINI_OVER_MAX = ("high", "xhigh", "max")
-# A review (stage B) goes to the Claude plan only while its weekly use is under this: the plan also
-# carries the orchestrator and every Claude stage until the weekly reset (owner, 2026-12-14).
-REVIEW_CLAUDE_WEEKLY_MAX = 70.0
+# Every model choice comes from the roster, .claude/fleet/models.json (#2099): each provider's default
+# when HANDOVER.md names another provider, agy's fix / review / engine-review models (agy's names
+# carry the effort), the stage-B review order and Claude's weekly review line, and each model's
+# effort cap (Gemini at medium at most and Codex at high, the owner's rules).
+_ROSTER: fleet_roster.Roster | None = None
+
+
+def roster() -> fleet_roster.Roster:
+    """The roster, read once per process. An invalid roster raises RosterError (a ValueError)
+    naming every problem: a launch is refused with it rather than guessing a model."""
+    global _ROSTER
+    if _ROSTER is None:
+        _ROSTER = fleet_roster.load_roster()
+    return _ROSTER
+
+
+def agy_model(role: str) -> str:
+    """agy's model for `role`: fix (agy's Claude pool), review (anything else) or engine_review."""
+    return roster().default("agy", role)[0]
+
+
 ENGINE_PATH = re.compile(r"^(OloEngine/|OloEditor/assets/shaders/)")
 
 
@@ -241,9 +248,6 @@ def loop_doc_for(goal: str, worktree_doc: str | None, script_doc: str) -> str:
 
 # --- providers ----------------------------------------------------------------------------------
 
-REVIEW_ORDER = {"claude": ("codex", "agy"), "codex": ("claude", "agy"), "agy": ("claude", "codex")}
-
-
 @dataclass
 class ReviewChoice:
     provider: str | None  # None: no provider other than A's may take the review now
@@ -252,15 +256,18 @@ class ReviewChoice:
 
 
 def review_block(provider: str, meter: "Meter | None") -> str | None:
-    """Why `meter`'s provider may not take a review now, or None. An unread meter does not block."""
+    """Why `meter`'s provider may not take a review now, or None. An unread meter does not block.
+    A review goes to the Claude plan only under the roster's `claude_weekly_max`: the plan also
+    carries the orchestrator and every Claude stage until the weekly reset (owner, 2026-12-14)."""
     if not meter:
         return None
     if meter.over():
         return (f"{meter.name} is over its quota line (5h {_pct(meter.used('five_hour'))}, "
                 f"week {_pct(meter.used('weekly'))})")
     weekly = meter.used("weekly") or 0
-    if provider == "claude" and weekly >= REVIEW_CLAUDE_WEEKLY_MAX:
-        return f"claude's weekly use {weekly:g} % is at or over the review line {REVIEW_CLAUDE_WEEKLY_MAX:g} %"
+    line = roster().review_claude_weekly_max
+    if provider == "claude" and weekly >= line:
+        return f"claude's weekly use {weekly:g} % is at or over the review line {line:g} %"
     return None
 
 
@@ -272,12 +279,13 @@ def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[st
                   preferred: str | None = None) -> ReviewChoice:
     """Stage B runs on another provider than stage A: the watcher's `--b-provider` first when it is
     not A's; then Claude work -> Codex, then agy; Codex or agy work -> Claude, then the third one.
-    A candidate is taken when it is installed and under its quota lines (Claude also under
-    REVIEW_CLAUDE_WEEKLY_MAX). agy has one meter per model pool, so each of its review models is
+    A candidate is taken when it is installed and under its quota lines (Claude also under the
+    roster's review line). agy has one meter per model pool, so each of its review models is
     tried, the one this work calls for first (engine work: Opus in agy's Claude pool; else Neon in
-    its Gemini pool): a full Claude pool leaves Neon (#2082). Every candidate passed over is named
-    in `skipped`, so a deferral says why each one could not take it."""
-    order = list(REVIEW_ORDER[a_provider])
+    its Gemini pool): a full Claude pool leaves Neon (#2082). The order and the models are the
+    roster's. Every candidate passed over is named in `skipped`, so a deferral says why each one
+    could not take it."""
+    order = list(roster().review_order[a_provider])
     if preferred in order:
         order.remove(preferred)
         order.insert(0, preferred)
@@ -286,8 +294,8 @@ def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[st
         if provider not in installed:
             skipped.append(f"{provider} is not installed")
             continue
-        models = ((AGY_ENGINE_REVIEW_MODEL, AGY_REVIEW_MODEL) if engine else (AGY_REVIEW_MODEL, AGY_ENGINE_REVIEW_MODEL)) \
-            if provider == "agy" else (None,)
+        review, engine_review = agy_model("review"), agy_model("engine_review")
+        models = ((engine_review, review) if engine else (review, engine_review)) if provider == "agy" else (None,)
         for model in models:
             why = review_block(provider, meters.get(meter_for(provider, model)))
             if not why:
@@ -312,56 +320,74 @@ def handover_worker(text: str) -> tuple[str, str, str | None] | None:
     if lower.startswith("gemini"):
         return "agy", "-".join(lower.split()) + f"-{effort}", None
     if lower in ("astra", "sol"):
-        return "codex", f"gpt-{version or '6.3'}-{lower}", effort
+        if version:
+            return "codex", f"gpt-{version}-{lower}", effort
+        default = roster().default("codex")[0]  # `Astra, effort high`: the roster's Codex default, if it is an Astra
+        return ("codex", default, effort) if default.endswith(f"-{lower}") else None
     if not version:
         return None
     return "claude", f"claude-{lower}-{version.replace('.', '-')}", effort
 
 
-def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None] | None,
-                model: str | None = None, effort: str | None = None,
-                a_run: dict | None = None, engine: bool = False, *, state_effort: str | None = None) -> tuple[str, str | None]:
-    """Explicit arguments win. Outside B, apply STATE.md's effort before considering A's
-    recorded run on this provider. Fall back to the matching HANDOVER.md line or provider
-    defaults. Claude requires a model when the handover has no recommendation."""
+def stage_pick(stage: str, provider: str, handover: tuple[str, str, str | None] | None,
+               model: str | None = None, effort: str | None = None,
+               a_run: dict | None = None, engine: bool = False, *,
+               state_effort: str | None = None) -> tuple[str, str | None, str]:
+    """(model, effort, where the model came from: explicit, a_run, handover or roster).
+    Explicit arguments win. Outside B, apply STATE.md's effort before considering A's recorded run
+    on this provider. Fall back to the matching HANDOVER.md line or the roster's defaults. Claude
+    requires a model when the handover has no recommendation."""
     if problem := effort_problem(state_effort):
         raise ValueError(f"STATE.md: {problem}")
     if stage != "B":
         effort = effort or state_effort or None
     if model:
-        return model, effort
+        return model, effort, "explicit"
     if a_run and stage != "B" and a_run.get("provider") == provider and a_run.get("model"):
-        return a_run["model"], effort or a_run.get("effort")
+        return a_run["model"], effort or a_run.get("effort"), "a_run"
     if handover and handover[0] == provider:
-        return handover[1], effort or handover[2]
-    if provider == "claude":
-        if not handover:  # as `launch` does: never guess a worker's model without the line
-            raise ValueError("no `**<Model> <ver>, effort <level>**` line in HANDOVER.md: pass --model")
-        return PROVIDER_DEFAULTS["claude"]["model"], effort or PROVIDER_DEFAULTS["claude"]["effort"]
+        return handover[1], effort or handover[2], "handover"
+    if provider == "claude" and not handover:  # as `launch` does: never guess a worker's model without the line
+        raise ValueError("no `**<Model> <ver>, effort <level>**` line in HANDOVER.md: pass --model")
     if provider == "agy":
-        if stage == "B":
-            return (AGY_ENGINE_REVIEW_MODEL if engine else AGY_REVIEW_MODEL), effort
-        return AGY_FIX_MODEL, effort
-    return PROVIDER_DEFAULTS["codex"]["model"], effort or PROVIDER_DEFAULTS["codex"]["effort"]
+        return agy_model(("engine_review" if engine else "review") if stage == "B" else "fix"), effort, "roster"
+    default, default_effort = roster().default(provider)
+    return default, effort or default_effort, "roster"
 
 
-def cap_gemini(model: str | None, effort: str | None) -> tuple[str | None, str | None, list[str]]:
-    """A Gemini model and effort lowered to GEMINI_EFFORT_MAX, with a note for each change: a
-    `-high`/`-xhigh`/`-max` model from HANDOVER.md, `--model` or A's run becomes `-medium`, and so
-    does an `--effort` or STATE.md effort above it. Anything else passes unchanged."""
-    if not (model or "").startswith("gemini-"):
-        return model, effort, []
-    notes = []
-    stem, _, level = model.rpartition("-")
-    if level in GEMINI_OVER_MAX:
-        capped = f"{stem}-{GEMINI_EFFORT_MAX}"
-        notes.append(f"{model} lowered to {capped}: Gemini models run at effort {GEMINI_EFFORT_MAX} at most")
-        model = capped
-    if effort in GEMINI_OVER_MAX:
-        notes.append(f"effort {effort} lowered to {GEMINI_EFFORT_MAX}: Gemini models run at effort "
-                     f"{GEMINI_EFFORT_MAX} at most")
-        effort = GEMINI_EFFORT_MAX
-    return model, effort, notes
+def stage_model(stage: str, provider: str, handover: tuple[str, str, str | None] | None,
+                model: str | None = None, effort: str | None = None,
+                a_run: dict | None = None, engine: bool = False, *, state_effort: str | None = None) -> tuple[str, str | None]:
+    """stage_pick's (model, effort), unchecked: what a stage would ask for."""
+    return stage_pick(stage, provider, handover, model, effort, a_run, engine, state_effort=state_effort)[:2]
+
+
+def launch_model(stage: str, provider: str, handover: tuple[str, str, str | None] | None,
+                 model: str | None = None, effort: str | None = None,
+                 a_run: dict | None = None, engine: bool = False, *,
+                 state_effort: str | None = None) -> tuple[str, str | None, list[str]]:
+    """(model, effort, notes) a stage launches with, checked against the roster (#2099): an id
+    the roster does not list, or a stopped model, named by `--model` or HANDOVER.md is refused
+    (RosterError, a ValueError naming the roster). A stopped model inherited from A's recorded run
+    gives way to HANDOVER.md's line or the roster's default, with a note. The effort is then
+    lowered to the model's cap (Gemini medium, Codex high), with a note per change."""
+    picked, chosen, source = stage_pick(stage, provider, handover, model, effort, a_run, engine, state_effort=state_effort)
+    notes: list[str] = []
+    try:
+        roster().check(provider, picked)
+    except fleet_roster.RosterError as err:
+        if source != "a_run":
+            raise
+        notes.append(f"stage A's model is no longer allowed ({err}): falling back")
+        picked, chosen, source = stage_pick(stage, provider, handover, None, effort, None, engine, state_effort=state_effort)
+        roster().check(provider, picked)
+    picked, chosen, capped = roster().cap(provider, picked, chosen)
+    return picked, chosen, notes + capped
+
+
+def cap_effort(provider: str, model: str, effort: str | None) -> tuple[str, str | None, list[str]]:
+    """`model` and `effort` lowered to the roster's cap for that model, with a note per change."""
+    return roster().cap(provider, model, effort)
 
 
 @dataclass
@@ -868,9 +894,8 @@ def agy_meters(text: str) -> list[Meter]:
 
 
 def meter_for(provider: str, model: str | None) -> str:
-    if provider == "agy":
-        return "agy-claude" if (model or "").startswith(("claude-", "gpt-")) else "agy-gemini"
-    return provider
+    """The quota pool a launch draws on: the roster's `meter` for the model."""
+    return roster().meter(provider, model)
 
 
 def usage_table(meters: list[Meter]) -> str:
@@ -951,7 +976,7 @@ def add_fix_review(ledger: dict, slug: str, head: str, text: str, at: str) -> di
     `fix_reviews`, one entry per push: what the session and the other model found and fixed.
     The text is the session's own summary; empty text is refused."""
     if not text.strip():
-        raise ValueError("--fix-review needs the result, e.g. \"self: 1, gemini-4-neon-medium: 2, fixed: 3\"")
+        raise ValueError("--fix-review needs the result, e.g. \"self: 1, <other model's id>: 2, fixed: 3\"")
     entry = {"at": at, "head": head[:12], "text": text.strip()}
     ledger.setdefault("fix_reviews", {}).setdefault(slug, []).append(entry)
     return entry

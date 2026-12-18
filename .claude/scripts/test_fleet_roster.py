@@ -1,0 +1,358 @@
+"""Offline tests for the fleet's model roster (#2099): .claude/fleet/models.json, fleet_roster.py,
+and fleet_stages.py reading every model choice from it.
+
+    python -m unittest discover -s .claude/scripts -p "test_fleet*.py"
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+import io
+import json
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fleet  # noqa: E402
+import fleet_roster as fr  # noqa: E402
+import fleet_stages as st  # noqa: E402
+
+SCRIPTS = Path(__file__).resolve().parent
+REAL = json.loads(fr.ROSTER_FILE.read_text(encoding="utf-8"))
+
+
+def model(**kw) -> dict:
+    base = {"id": "m", "provider": "codex", "name": "M", "meter": "codex", "efforts": ["low", "medium", "high"],
+            "effort_cap": "high", "status": "approved", "since": "2026-12-18", "reason": "", "stages": ["A"],
+            "work": ["implement"]}
+    return {**base, **kw}
+
+
+class with_roster:
+    """Run fleet_stages against another roster (a parsed copy of the real one, edited)."""
+
+    def __init__(self, data: dict):
+        self.roster = fr.parse_roster(data, "test-roster.json")
+
+    def __enter__(self):
+        self.patch = mock.patch.object(st, "_ROSTER", self.roster)
+        self.patch.start()
+        return self.roster
+
+    def __exit__(self, *exc):
+        self.patch.stop()
+
+
+class RosterFileTest(unittest.TestCase):
+    def test_the_checked_in_roster_parses_and_its_defaults_are_approved(self):
+        roster = fr.load_roster()
+        self.assertEqual(roster.default("claude"), ("claude-opus-5-5", "high"))
+        self.assertEqual(roster.default("codex"), ("gpt-6.3-astra", "high"))
+        for role in fr.AGY_ROLES:
+            m, _ = roster.find("agy", roster.default("agy", role)[0])
+            self.assertEqual(m.status, "approved", role)
+
+    def test_the_owner_rules_of_2026_12_18_are_in_it(self):
+        roster = fr.load_roster()
+        for provider, model_id in (("claude", "claude-fable-5-2"), ("codex", "gpt-6.2-sol"), ("agy", "gemini-4-carbon-high")):
+            self.assertEqual(roster.find(provider, model_id)[0].status, "stopped", model_id)
+        self.assertEqual(roster.find("agy", "gemini-4-neon-high")[0].effort_cap, "medium")
+        self.assertEqual(roster.find("codex", "gpt-6.3-astra")[0].effort_cap, "high")
+        self.assertEqual(roster.find("agy", "gemini-helium-low")[0].status, "trial")
+
+    def test_every_agy_and_codex_id_listed_today_is_known(self):
+        # `agy models` and `codex debug models` on 2026-12-18: nothing new for `models --check` to report.
+        roster = fr.load_roster()
+        agy = ["gemini-4-neon-low", "gemini-4-neon-xhigh", "gemini-4-carbon-low", "gemini-helium-xhigh",
+               "gemini-4-hydrogen-medium", "gemini-pro-orchestrator", "gemini-pro-orchestrator-neon",
+               "claude-opus-5-5-high", "claude-sonnet-5-5-low"]
+        codex = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra",
+                 "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna"]
+        for provider, ids in (("agy", agy), ("codex", codex)):
+            for model_id in ids:
+                self.assertIsNotNone(roster.find(provider, model_id)[0], model_id)
+
+    def test_every_guideline_cites_a_page_the_guidelines_doc_lists(self):
+        doc = (SCRIPTS.parents[1] / "docs" / "process" / "model-guidelines.md").read_text(encoding="utf-8")
+        for m in fr.load_roster().models:
+            for g in m.guidelines:
+                self.assertIn(g["source"], doc, f"{m.id}: {g['source']}")
+
+
+class RosterValidationTest(unittest.TestCase):
+    def parse_problems(self, data: dict) -> str:
+        with self.assertRaises(fr.RosterError) as ctx:
+            fr.parse_roster(data, "test-roster.json")
+        return str(ctx.exception)
+
+    def test_every_problem_is_named_at_once(self):
+        data = copy.deepcopy(REAL)
+        data["version"] = 2
+        data["models"].append(model(provider="nope"))
+        data["models"].append(model(id="x", meter="agy-gemini"))
+        data["models"].append(model(id="y", status="stopped"))
+        data["models"].append(model(id="z", effort_cap="xhigh"))
+        data["models"].append(model(id="w", status="trial", reason="t", guidelines=[{"rule": "r", "source": "http://x", "read": "today"}]))
+        text = self.parse_problems(data)
+        for expected in ("version must be 1", "provider must be one of", "meter agy-gemini is not one of codex's pools",
+                         "a stopped model needs a `reason`", "effort_cap xhigh is not one of its efforts",
+                         "guidelines[0] needs `rule`, an https `source` and a `read` date"):
+            self.assertIn(expected, text)
+        self.assertTrue(text.startswith("test-roster.json is invalid:"), text)
+
+    def test_a_default_must_be_an_approved_model_within_its_cap(self):
+        data = copy.deepcopy(REAL)
+        data["defaults"]["codex"] = {"model": "gpt-6.2-sol", "effort": "high"}
+        data["defaults"]["agy"]["review"] = "gemini-4-neon-high"
+        data["defaults"]["claude"]["model"] = "claude-opus-9"
+        text = self.parse_problems(data)
+        self.assertIn("defaults.codex: gpt-6.2-sol is stopped; a default must be approved", text)
+        self.assertIn("defaults.agy.review: effort high is not allowed for gemini-4-neon-high (cap medium)", text)
+        self.assertIn("defaults.claude: claude-opus-9 is not a claude model in the roster", text)
+
+    def test_a_listed_id_twice_and_a_bad_review_order_are_refused(self):
+        data = copy.deepcopy(REAL)
+        data["models"].append(model(id="gpt-6.3-astra"))
+        data["review"]["order"]["codex"] = ["codex", "agy"]
+        data["review"]["claude_weekly_max"] = 170
+        text = self.parse_problems(data)
+        self.assertIn("codex gpt-6.3-astra is listed twice", text)
+        self.assertIn("review.order.codex must list the other two providers", text)
+        self.assertIn("review.claude_weekly_max must be a percentage", text)
+
+    def test_an_unreadable_file_is_a_roster_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "models.json"
+            path.write_text("{", encoding="utf-8")
+            with self.assertRaisesRegex(fr.RosterError, "not valid JSON"):
+                fr.load_roster(path)
+            with self.assertRaisesRegex(fr.RosterError, "cannot read the model roster"):
+                fr.load_roster(Path(tmp) / "missing.json")
+
+
+class StagesReadTheRosterTest(unittest.TestCase):
+    """Stage defaults, the stage-B fallback and the effort caps come from the roster."""
+
+    def edited(self) -> dict:
+        data = copy.deepcopy(REAL)
+        data["models"].append(model(id="gpt-7-nova", name="Nova", efforts=["low", "medium", "high", "xhigh"],
+                                    effort_cap="xhigh", stages=["A", "B", "C", "D"]))
+        data["defaults"]["codex"] = {"model": "gpt-7-nova", "effort": "xhigh"}
+        data["defaults"]["claude"]["effort"] = "medium"
+        data["defaults"]["agy"]["review"] = "gemini-4-neon-low"
+        data["review"]["order"]["claude"] = ["agy", "codex"]
+        data["review"]["claude_weekly_max"] = 40
+        return data
+
+    def test_stage_defaults_follow_the_roster(self):
+        opus = ("claude", "claude-opus-5-5", "high")
+        with with_roster(self.edited()):
+            self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-7-nova", "xhigh"))
+            self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-low", None))
+            self.assertEqual(st.stage_model("B", "claude", ("codex", "gpt-6.3-astra", "high")), ("claude-opus-5-5", "medium"))
+            self.assertEqual(st.handover_worker("## Recommended model + effort\n\nAstra, effort high\n"), None,
+                             "no version and the Codex default is no Astra: not guessed")
+
+    def test_the_stage_b_fallback_follows_the_roster(self):
+        everything = {"claude", "codex", "agy"}
+        with with_roster(self.edited()):
+            self.assertEqual(st.review_choice("claude", {}, everything).provider, "agy")
+            self.assertEqual(st.review_choice("claude", {}, everything).model, "gemini-4-neon-low")
+            block = st.review_block("claude", st.Meter("claude", 10, None, 45, None))
+            self.assertEqual(block, "claude's weekly use 45 % is at or over the review line 40 %")
+
+    def test_effort_caps_follow_the_roster(self):
+        with with_roster(self.edited()):
+            self.assertEqual(st.cap_effort("codex", "gpt-7-nova", "xhigh"), ("gpt-7-nova", "xhigh", []))
+        self.assertEqual(st.cap_effort("codex", "gpt-6.3-astra", "xhigh")[:2], ("gpt-6.3-astra", "high"))
+        model_id, effort, notes = st.launch_model("C", "codex", None, a_run={"stage": "A", "provider": "codex",
+                                                                             "model": "gpt-6.3-astra", "effort": "xhigh"})
+        self.assertEqual((model_id, effort), ("gpt-6.3-astra", "high"))
+        self.assertEqual(notes, ["effort xhigh lowered to high: GPT-6.3 Astra runs at effort high at most "
+                                 "(.claude/fleet/models.json)"])
+
+
+class StoppedAndUnknownModelsTest(unittest.TestCase):
+    def test_a_stopped_model_named_by_hand_or_by_the_handover_is_refused(self):
+        with self.assertRaisesRegex(fr.RosterError, r"gemini-4-carbon-high on agy is stopped in the roster "
+                                                    r"\(\.claude/fleet/models\.json\) since 2026-12-15"):
+            st.launch_model("A", "agy", ("agy", "gemini-4-carbon-high", None))
+        with self.assertRaisesRegex(fr.RosterError, "claude-fable-5-2 on claude is stopped"):
+            st.launch_model("D", "claude", ("claude", "claude-opus-5-5", "high"), model="claude-fable-5-2")
+
+    def test_a_stopped_model_inherited_from_a_is_never_picked(self):
+        carbon_a = {"stage": "A", "provider": "agy", "model": "gemini-4-carbon-high"}
+        model_id, _, notes = st.launch_model("D", "agy", None, a_run=carbon_a)
+        self.assertEqual(model_id, st.agy_model("fix"))
+        self.assertTrue(notes[0].startswith("stage A's model is no longer allowed (model gemini-4-carbon-high"), notes)
+
+    def test_no_default_or_fallback_is_stopped(self):
+        roster = fr.load_roster()
+        meters = {name: st.Meter(name, 0, None, 0, None) for name in ("claude", "codex", "agy-gemini", "agy-claude")}
+        for a_provider in fr.PROVIDERS:
+            for engine in (False, True):
+                choice = st.review_choice(a_provider, meters, set(fr.PROVIDERS), engine)
+                other = (a_provider, "a's model", None)  # HANDOVER.md names A's provider: B takes the roster's default
+                model_id = choice.model or st.stage_model("B", choice.provider, other, engine=engine)[0]
+                self.assertEqual(roster.check(choice.provider, model_id).status, "approved", (a_provider, engine))
+
+    def test_an_unknown_model_is_refused_naming_the_roster(self):
+        with self.assertRaises(fr.RosterError) as ctx:
+            st.launch_model("D", "codex", None, model="gpt-9-mystery")
+        self.assertIn("model gpt-9-mystery on codex is not in the roster (.claude/fleet/models.json): add it with "
+                      "status trial to try it, or pick one it lists (gpt-6.3-astra)", str(ctx.exception))
+
+    def test_the_launcher_refuses_it_before_anything_starts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            err = io.StringIO()
+            with (mock.patch.object(fleet, "stage_exes", return_value={"codex": "codex"}),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err),
+                  mock.patch.object(fleet, "spawn_detached", side_effect=AssertionError("launched")) as spawn):
+                code = fleet.launch_stage("base", Path(tmp), "x", tmp, "D", "codex", "gpt-9-mystery", None,
+                                          ["review:t1"], "event", [], False, "0" * 40)
+            self.assertEqual(code, 1)
+            self.assertIn("refused: model gpt-9-mystery on codex is not in the roster", err.getvalue())
+            spawn.assert_not_called()
+
+    def test_a_trial_model_runs_only_when_named(self):
+        model_id, effort, notes = st.launch_model("B", "agy", None, model="gemini-helium-high")
+        self.assertEqual((model_id, notes[0].split(":")[0]), ("gemini-helium-medium", "gemini-helium-high lowered to gemini-helium-medium"))
+        self.assertNotIn("helium", st.stage_model("B", "agy", None)[0], "a default never picks a trial model")
+
+
+def run(stage, provider, model, effort, start, end, meter, before, after, slug="x") -> dict:
+    return {"stage": stage, "provider": provider, "model": model, "effort": effort, "meter": meter,
+            "started": f"2026-12-18T{start}:00+00:00", "ended": f"2026-12-18T{end}:00+00:00",
+            "usage_before": {meter: before}, "usage_after": {meter: after}}
+
+
+class UsagePerModelTest(unittest.TestCase):
+    def test_quota_per_hour_and_per_stage_by_model_and_effort(self):
+        stages = {"a": [run("A", "codex", "gpt-6.3-astra", "high", "10:00", "12:00", "codex", 10, 14),
+                        run("D", "codex", "gpt-6.3-astra", "high", "13:00", "13:30", "codex", 14, 15)],
+                  "b": [run("B", "agy", "gemini-4-neon-medium", None, "10:30", "11:00", "agy-gemini", 5, 6),
+                        run("D", "codex", "gpt-6.3-astra", "xhigh", "11:00", "12:00", "codex", 12, 15)]}
+        rows, left_out = fr.usage_rows(stages, fr.load_roster())
+        by = {(r["model"], r["effort"]): r for r in rows}
+        high = by[("gpt-6.3-astra", "high")]
+        self.assertEqual((high["samples"], high["wall_h"], high["pct_per_hour"]), (2, 2.5, 2.0))
+        self.assertEqual(high["stages"], {"A": {"runs": 1, "pct_per_run": 4.0, "wall_h_per_run": 2.0},
+                                          "D": {"runs": 1, "pct_per_run": 1.0, "wall_h_per_run": 0.5}})
+        # A (10-12) and the xhigh D (11-12) share the codex meter: only the 13:00 D is solo.
+        self.assertEqual((high["solo_samples"], high["solo_pct_per_hour"]), (1, 2.0))
+        self.assertEqual(by[("gemini-4-neon-medium", "medium")]["effort"], "medium", "agy's effort is in its id")
+        self.assertEqual(by[("gemini-4-neon-medium", "medium")]["solo_samples"], 1, "another meter is no overlap")
+        self.assertEqual(left_out, {"no meter readings": 0, "weekly reset inside the run": 0, "no wall time": 0})
+
+    def test_a_reset_inside_a_run_and_a_run_without_readings_are_left_out_and_counted(self):
+        reset = run("A", "codex", "gpt-6.3-astra", "high", "10:00", "12:00", "codex", 93, 1)
+        unread = dict(run("A", "claude", "claude-opus-5-5", "high", "10:00", "12:00", "claude", 1, 2), usage_after={})
+        running = dict(run("A", "claude", "claude-opus-5-5", "high", "10:00", "12:00", "claude", 1, 2), ended=None)
+        rows, left_out = fr.usage_rows({"x": [reset, unread, running]})
+        self.assertEqual(rows, [])
+        self.assertEqual(left_out["weekly reset inside the run"], 1)
+        self.assertEqual(left_out["no meter readings"], 1)
+        text = fr.usage_text(rows, left_out)
+        self.assertIn("left out: 1 no meter readings, 1 weekly reset inside the run", text)
+
+    def test_write_records_the_numbers_dated_and_keeps_the_seed(self):
+        data = copy.deepcopy(REAL)
+        rows, _ = fr.usage_rows({"a": [run("A", "codex", "gpt-6.3-astra", "high", "10:00", "11:00", "codex", 1, 3)],
+                                 "b": [run("A", "codex", "gpt-9-mystery", "high", "10:00", "11:00", "codex", 1, 3)]})
+        unmatched = fr.apply_usage(data, rows, "2026-12-19")
+        self.assertEqual(unmatched, ["codex gpt-9-mystery"])
+        astra = next(m for m in data["models"] if m["id"] == "gpt-6.3-astra")
+        self.assertEqual(astra["usage"]["measured"], "2026-12-19")
+        self.assertEqual(astra["usage"]["by_effort"]["high"]["pct_per_hour"], 2.0)
+        self.assertIn("0.5 %", astra["usage"]["seed"]["text"])
+        fr.parse_roster(data)
+
+    def test_the_cli_prints_the_table_from_the_ledger(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet.save(Path(tmp) / "ledger.json", {"stages": {"a": [
+                run("A", "codex", "gpt-6.3-astra", "high", "10:00", "11:00", "codex", 1, 3)]}})
+            out = io.StringIO()
+            args = mock.Mock(models=True, json=False, write=False)
+            with mock.patch.object(fleet, "fleet_dir", lambda base: Path(tmp)), mock.patch("sys.stdout", out):
+                self.assertEqual(fleet.cmd_usage(args, "base", "o/r"), 0)
+            self.assertRegex(out.getvalue(), r"codex +gpt-6\.3-astra +high +codex +1 +1 +2 ")
+
+
+class ModelsCheckTest(unittest.TestCase):
+    def test_parsers(self):
+        agy = "Fetching available models...\ngemini-helium-low\tGemini Helium (Low)\nclaude-opus-5-5-high\tClaude\n"
+        self.assertEqual(fr.parse_agy_models(agy), ["gemini-helium-low", "claude-opus-5-5-high"])
+        catalog = json.dumps({"models": [{"slug": "gpt-6.3-astra", "visibility": "list"},
+                                         {"slug": "codex-auto-review", "visibility": "hide"}]})
+        self.assertEqual(fr.parse_codex_models(catalog), ["gpt-6.3-astra"])
+        page = "claude-opus-5-5 and claude-opus-5-20260101, claude-sonnet-4-5, claude-haiku-5-5-20261201, claude-opus-5"
+        self.assertEqual(fr.parse_claude_ids(page, 5), ["claude-opus-5-5", "claude-opus-5"])
+
+    def test_a_new_family_is_reported_once_and_a_vanished_runnable_id_too(self):
+        roster = fr.load_roster()
+        listed = [i for m in roster.models if m.provider == "agy" for i in m.ids()
+                  if not i.startswith("gemini-4-neon")] + ["gemini-lithium-low", "gemini-lithium-high"]
+        new, gone = fr.diff_listing(roster, "agy", listed)
+        self.assertEqual(new, ["gemini-lithium-low", "gemini-lithium-high"])
+        self.assertIn("gemini-4-neon-medium", gone)
+        self.assertNotIn("gemini-4-carbon-low", fr.diff_listing(roster, "agy", [])[1], "a stopped model may vanish")
+        lines = fr.check_lines({"agy": (new, gone), "codex": ([], []), "claude": "no network"})
+        self.assertTrue(lines[0].startswith("agy: new: gemini-lithium-*: trial?"), lines)
+        self.assertTrue(lines[1].startswith("agy: vanished: gemini-4-neon-low"), lines)
+        self.assertEqual(lines[2:], ["codex: matches the roster", "claude: listing failed: no network"])
+
+    def test_a_manual_check_records_nothing_and_the_watcher_records_weekly(self):
+        roster = fr.load_roster()
+        listing = {p: [i for m in roster.models if m.provider == p for i in m.ids()] for p in fr.PROVIDERS}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fleet, "fleet_dir", lambda base: Path(tmp)), \
+                mock.patch.object(fleet, "stage_exes", lambda: {}), \
+                mock.patch.object(fleet, "list_models", lambda provider, exes, major: listing[provider]):
+            self.assertEqual(fleet.models_check("base"), (0, ["claude: matches the roster", "codex: matches the roster",
+                                                              "agy: matches the roster"]))
+            self.assertFalse((Path(tmp) / fleet.MODELS_CHECK_FILE).exists())
+            now = fleet.datetime.now(fleet.timezone.utc)
+            self.assertTrue(fleet.models_check_due(Path(tmp), now))
+            fleet.models_check("base", record=True)
+            self.assertFalse(fleet.models_check_due(Path(tmp), now + fleet.timedelta(days=6)))
+            self.assertTrue(fleet.models_check_due(Path(tmp), now + fleet.timedelta(days=7, minutes=1)))
+            listing["claude"] = listing["claude"] + ["claude-opus-6"]
+            code, lines = fleet.models_check("base")
+            self.assertEqual(code, 3)
+            self.assertTrue(lines[0].startswith("claude: new: claude-opus-6: trial?"), lines)
+
+
+class NoModelNamesInCodeTest(unittest.TestCase):
+    """#2099: no model id stays hard-coded outside the roster and the tests (docstrings may cite one)."""
+
+    MODEL_ID = re.compile(r"(claude-(opus|sonnet|haiku|fable)-\d|gpt-\d|gemini-\d|gemini-(helium|neon|carbon|hydrogen|pro)"
+                          r"|'\d+\.\d+'|\"\d+\.\d+\")")
+
+    def test_fleet_scripts_name_no_model(self):
+        found = []
+        for path in sorted(SCRIPTS.glob("*.py")):
+            if path.name.startswith("test_"):
+                continue
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            docs = {id(n.body[0].value) for n in ast.walk(tree)
+                    if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                    and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.JoinedStr):
+                    text = ast.unparse(node)
+                elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+                    text = node.value
+                else:
+                    continue
+                if self.MODEL_ID.search(text):
+                    found.append(f"{path.name}:{node.lineno}: {text[:80]}")
+        self.assertEqual(found, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

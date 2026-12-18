@@ -279,19 +279,19 @@ class ProviderTest(unittest.TestCase):
                   "agy-claude": st.Meter("agy-claude", 100, None, 100, None),
                   "agy-gemini": st.Meter("agy-gemini", 5, None, 30, None)}
         choice = st.review_choice("codex", meters, self.ALL, engine=True)
-        self.assertEqual((choice.provider, choice.model), ("agy", st.AGY_REVIEW_MODEL))
+        self.assertEqual((choice.provider, choice.model), ("agy", st.agy_model('review')))
         self.assertEqual(choice.skipped, [
             "claude: claude is over its quota line (5h 40 %, week 96 %)",
-            f"agy {st.AGY_ENGINE_REVIEW_MODEL}: agy-claude is over its quota line (5h 100 %, week 100 %)"])
+            f"agy {st.agy_model('engine_review')}: agy-claude is over its quota line (5h 100 %, week 100 %)"])
         # Work outside the engine tries Neon first, so only Claude is skipped.
         choice = st.review_choice("codex", meters, self.ALL, engine=False)
-        self.assertEqual((choice.provider, choice.model, len(choice.skipped)), ("agy", st.AGY_REVIEW_MODEL, 1))
+        self.assertEqual((choice.provider, choice.model, len(choice.skipped)), ("agy", st.agy_model('review'), 1))
         # Engine work with both agy pools free keeps Opus in agy's Claude pool.
         meters["agy-claude"] = st.Meter("agy-claude", 5, None, 5, None)
-        self.assertEqual(st.review_choice("codex", meters, self.ALL, engine=True).model, st.AGY_ENGINE_REVIEW_MODEL)
+        self.assertEqual(st.review_choice("codex", meters, self.ALL, engine=True).model, st.agy_model('engine_review'))
         # A full Gemini pool on non-engine work falls back to agy's Claude pool.
         meters["agy-gemini"] = st.Meter("agy-gemini", 95, None, 30, None)
-        self.assertEqual(st.review_choice("codex", meters, self.ALL).model, st.AGY_ENGINE_REVIEW_MODEL)
+        self.assertEqual(st.review_choice("codex", meters, self.ALL).model, st.agy_model('engine_review'))
 
     def test_a_deferral_names_every_provider_it_skipped(self):
         meters = {"claude": st.Meter("claude", 5, None, 75, None),
@@ -301,8 +301,8 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual((choice.provider, choice.model), (None, None))
         self.assertEqual(choice.skipped, [
             "claude: claude's weekly use 75 % is at or over the review line 70 %",
-            f"agy {st.AGY_ENGINE_REVIEW_MODEL}: agy-claude is over its quota line (5h 100 %, week 100 %)",
-            f"agy {st.AGY_REVIEW_MODEL}: agy-gemini is over its quota line (5h 20 %, week 97 %)"])
+            f"agy {st.agy_model('engine_review')}: agy-claude is over its quota line (5h 100 %, week 100 %)",
+            f"agy {st.agy_model('review')}: agy-gemini is over its quota line (5h 20 %, week 97 %)"])
         self.assertEqual(st.review_choice("codex", {}, {"codex"}).skipped,
                          ["claude is not installed", "agy is not installed"])
 
@@ -313,9 +313,9 @@ class ProviderTest(unittest.TestCase):
         exes = {"claude": "claude", "codex": "codex", "agy": "agy"}
         notes: list[str] = []
         self.assertEqual(fleet.stage_choice("B", a_on_codex, meters, exes, None, notes=notes),
-                         ("agy", st.AGY_REVIEW_MODEL))
+                         ("agy", st.agy_model('review')))
         self.assertEqual(len(notes), 1)
-        self.assertTrue(notes[0].startswith(f"stage B runs on agy {st.AGY_REVIEW_MODEL}; skipped: claude: "), notes[0])
+        self.assertTrue(notes[0].startswith(f"stage B runs on agy {st.agy_model('review')}; skipped: claude: "), notes[0])
         notes = []
         self.assertEqual(fleet.stage_choice("B", a_on_codex, meters, {"codex": "codex"}, None, notes=notes),
                          (None, None))
@@ -394,7 +394,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(st.stage_model("B", "codex", opus), ("gpt-6.3-astra", "high"))
         self.assertEqual(st.stage_model("B", "agy", opus), ("gemini-4-neon-medium", None))
         self.assertEqual(st.stage_model("B", "agy", opus, engine=True), ("claude-opus-5-5-high", None))
-        self.assertEqual(st.stage_model("C", "agy", opus), (st.AGY_FIX_MODEL, None))
+        self.assertEqual(st.stage_model("C", "agy", opus), (st.agy_model('fix'), None))
         self.assertEqual(st.stage_model("B", "claude", ("agy", "gemini-4-carbon-high", None)), ("claude-opus-5-5", "high"))
         with self.assertRaises(ValueError):
             st.stage_model("A", "claude", None)
@@ -1505,7 +1505,7 @@ class DispatchOneTest(unittest.TestCase):
                         ("A", "claude", None, None, "--effort medium"),
                         ("D", "codex", None, None, "model_reasoning_effort=medium"),
                         ("D", "codex", None, "low", "model_reasoning_effort=low"),
-                        ("D", "codex", "custom", None, "model_reasoning_effort=medium"),
+                        ("D", "codex", "gpt-6.3-astra", None, "model_reasoning_effort=medium"),
                         ("D", "agy", None, None, "--effort medium"),
                         ("B", "claude", None, None, "--effort high")):
                     with self.subTest(stage=stage, provider=provider, effort=effort):
@@ -2066,14 +2066,16 @@ class DispatchOneTest(unittest.TestCase):
         import io
         import tempfile
         from unittest import mock
-        self.assertEqual(st.AGY_REVIEW_MODEL, "gemini-4-neon-medium")
-        self.assertEqual(st.cap_gemini("gemini-4-neon-medium", None), ("gemini-4-neon-medium", None, []))
-        self.assertEqual(st.cap_gemini("gemini-4-carbon-low", "low"), ("gemini-4-carbon-low", "low", []))
-        self.assertEqual(st.cap_gemini("claude-opus-5-5-high", "xhigh"), ("claude-opus-5-5-high", "xhigh", []))
-        model, effort, notes = st.cap_gemini("gemini-4-carbon-xhigh", "high")
-        self.assertEqual((model, effort), ("gemini-4-carbon-medium", "medium"))
-        self.assertEqual(notes, ["gemini-4-carbon-xhigh lowered to gemini-4-carbon-medium: Gemini models run at effort "
-                                 "medium at most", "effort high lowered to medium: Gemini models run at effort medium at most"])
+        self.assertEqual(st.agy_model('review'), "gemini-4-neon-medium")
+        self.assertEqual(st.cap_effort("agy", "gemini-4-neon-medium", None), ("gemini-4-neon-medium", None, []))
+        self.assertEqual(st.cap_effort("agy", "gemini-4-neon-low", "low"), ("gemini-4-neon-low", "low", []))
+        self.assertEqual(st.cap_effort("agy", "claude-opus-5-5-high", "high"), ("claude-opus-5-5-high", "high", []))
+        model, effort, notes = st.cap_effort("agy", "gemini-4-neon-xhigh", "high")
+        self.assertEqual((model, effort), ("gemini-4-neon-medium", "medium"))
+        self.assertEqual(notes, ["gemini-4-neon-xhigh lowered to gemini-4-neon-medium: Gemini Neon runs at effort "
+                                 "medium at most (.claude/fleet/models.json)",
+                                 "effort high lowered to medium: Gemini Neon runs at effort medium at most "
+                                 "(.claude/fleet/models.json)"])
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()
             with (mock.patch.object(fleet, "stage_exes", return_value={"agy": "agy"}),
@@ -2707,11 +2709,11 @@ class DispatchOneTest(unittest.TestCase):
             self.assertEqual(d.action, expected, d.text)
             self.assertIn("skipped: claude: claude is over its quota line", log[0])
             if expected == "launch":
-                self.assertEqual(launched, [("agy", st.AGY_REVIEW_MODEL)])  # the pool that was checked
+                self.assertEqual(launched, [("agy", st.agy_model('review'))])  # the pool that was checked
             else:
                 self.assertEqual(launched, [])
-                self.assertIn(f"agy {st.AGY_REVIEW_MODEL}: agy-gemini is over its quota line", d.text)
-                self.assertIn(f"agy {st.AGY_ENGINE_REVIEW_MODEL}: agy-claude is over its quota line", d.text)
+                self.assertIn(f"agy {st.agy_model('review')}: agy-gemini is over its quota line", d.text)
+                self.assertIn(f"agy {st.agy_model('engine_review')}: agy-claude is over its quota line", d.text)
 
 
 class GpuClaimViewTest(unittest.TestCase):
