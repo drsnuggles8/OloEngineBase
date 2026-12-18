@@ -1168,6 +1168,7 @@ add_executable(OloEngine-Tests
 		UI/UIRowWindowTest.cpp
 		UI/UIDataTest.cpp
 		UI/UICanvasScaleTest.cpp
+		UI/UIDrawOrderTest.cpp
 		UI/UIShapesTest.cpp
 		GamepadTest.cpp
 		Networking/NetworkMessageTest.cpp

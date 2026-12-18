@@ -10222,32 +10222,9 @@ namespace OloEngine
                                             -1.0f, 1.0f);
         UIRenderer::BeginScene(uiProjection);
 
-        // Build sorted draw order based on UICanvasComponent::m_SortOrder
-        auto resolvedView = GetAllEntitiesWith<UIResolvedRectComponent>();
+        // Canvas sort order, then hierarchy order inside each canvas (#2077).
         TArray<entt::entity> uiEntities;
-        for (const auto entity : resolvedView)
-        {
-            uiEntities.Add(entity);
-        }
-        std::ranges::sort(uiEntities,
-                          [this](entt::entity a, entt::entity b)
-                          {
-                              i32 sortA = 0;
-                              i32 sortB = 0;
-                              if (m_Registry.all_of<UICanvasComponent>(a))
-                              {
-                                  sortA = m_Registry.get<UICanvasComponent>(a).m_SortOrder;
-                              }
-                              if (m_Registry.all_of<UICanvasComponent>(b))
-                              {
-                                  sortB = m_Registry.get<UICanvasComponent>(b).m_SortOrder;
-                              }
-                              if (sortA != sortB)
-                              {
-                                  return sortA < sortB;
-                              }
-                              return std::to_underlying(a) < std::to_underlying(b);
-                          });
+        UILayoutSystem::CollectDrawOrder(*this, uiEntities);
 
         const auto applyFont = [](auto& widget, const UIStyle& style)
         {
