@@ -1,5 +1,15 @@
 # Model guidelines — which model the fleet runs, how, and what it costs
 
+**Routing principle (owner, 2026-12-19): stick with the most efficient models that still do good
+enough.** Among the models allowed for a stage, the fleet picks the one with the lowest measured
+quota per worker-hour (`%wk/h`, below) whose quality record is acceptable. `Roster.pick` applies it
+to every roster fallback: the declared default stands until an approved model listed for the stage
+and its kind of work, on the same quota pool and at an effort up to the cap, has a lower measured
+rate over at least 3 runs. The owner marks an effort that does not do good enough in the entry's
+`not_good_enough` (`{"<effort>": "<date>: <why>"}`), and routing never picks it. Rates of different
+pools are not compared: a percent of one plan is not a percent of another. A trial model is judged
+on the same ratio (trial procedure, step 5).
+
 The fleet picks every model from the roster, [`.claude/fleet/models.json`](../../.claude/fleet/models.json)
 (#2099): each model's provider, quota pool, allowed efforts and the owner's cap, status
 (`approved` / `trial` / `stopped`, with date and reason), stages and kinds of work, the provider
@@ -79,12 +89,13 @@ All pages were read on 2026-12-18; every quote was checked against the page's ow
 
 | default (roster) | the sources | for the owner |
 |---|---|---|
-| Opus 5.5 is the workhorse, at effort `high` for A, C and D | Opus 5.5 confirmed; `high` confirmed for fixes (C, D); the docs start at `medium` | measure A at `medium` against `high` with `usage --models` and the review findings |
-| Opus `xhigh` allowed, cap `max` | `xhigh` on measured gain or runs over 30 min; `max` discouraged | **decide**: cap Opus at `xhigh`? |
-| Codex Astra at `high`, never `xhigh` (cap `high`) | **contradicted** for long agentic work, where Extra High is recommended | **decide**: keep the cap (Astra `xhigh` costs 5.0 %wk/h against 2.3 at `high`, below) or allow `xhigh` for stage A |
-| Gemini at `medium` at most (cap `medium`) | **contradicted**: Google starts complex coding at `high`; `medium` is the interactive tier | **decide**: keep the cap (Neon `high` costs 2.1 %wk/h against 0.8 at `medium`) or allow `high` for reviews |
+| Opus 5.5 is the workhorse, at effort `high` for A, C and D | Opus 5.5 confirmed; `high` confirmed for fixes (C, D); the docs start at `medium` | kept by the owner, 2026-12-19, efficiency; a measured cheaper `medium` that does good enough takes over through `Roster.pick` |
+| Opus `xhigh` allowed, cap `max` | `xhigh` on measured gain or runs over 30 min; `max` discouraged | kept by the owner, 2026-12-19, efficiency: Opus runs at `high`, higher only by hand |
+| Codex Astra at `high`, never `xhigh` (cap `high`) | **contradicted** for long agentic work, where Extra High is recommended | kept by the owner, 2026-12-19, efficiency (Astra `xhigh` costs 5.0 %wk/h against 2.3 at `high`, below) |
+| Gemini at `medium` at most (cap `medium`) | **contradicted**: Google starts complex coding at `high`; `medium` is the interactive tier | kept by the owner, 2026-12-19, efficiency (Neon `high` costs 2.1 %wk/h against 0.8 at `medium`) |
 | Sol 6.2 stopped | **contradicts** OpenAI's "start there for most tasks" | an owner policy; recorded, not changed |
-| Fable stopped | consistent: Fable is the escalation | — |
+| Fable stopped | consistent: Fable is the escalation | the owner, 2026-12-19: its usage is too high, the same problem as Carbon |
+| Mythos 5, 5.1 and 5.2 stopped (on Anthropic's models page since `models --check` of 2026-12-18) | not addressed | the owner, 2026-12-19: their usage is too high, the same problem as Carbon |
 | Carbon stopped (404s since 2026-12-15) | not addressed; Carbon is for background verification, not speed | — |
 | B on Claude runs `claude -p` with read tools only: `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk` | confirmed: "limited to read tools, enforced by Claude Code"; plan mode alone let a shell command write | fixed (owner, 2026-12-19): no shell, so the launch writes the diff, the files at the reviewed head when HEAD moved, and the issues beside the run (`<run>.diff`, `.files/`, `.issues.md`) and the goal names them |
 | B with `codex exec -s read-only` | confirmed | — |
@@ -142,9 +153,10 @@ lines as `models-check ...` in its log, which the orchestrator reads; a manual r
 3. **One small real task.** Give it one effort-3 task as stage A or C and let the loop run.
 4. **Judge from the ledger.** `fleet.py ledger <slug>` and `usage --models` give its cost per hour
    and per stage; count the findings CodeRabbit raised afterwards and any dead or hung session.
-5. **The owner decides.** Report the three numbers (findings against the known set, CodeRabbit's
-   later findings, %wk/h) beside the incumbent's. Only the owner moves it to `approved` or
-   `stopped`, with the date and reason in the roster.
+5. **The owner decides, on the ratio.** Report the three numbers (findings against the known set,
+   CodeRabbit's later findings, %wk/h) beside the incumbent's on the same pool: a trial that does
+   good enough at a lower %wk/h is the routing principle's pick. Only the owner moves it to
+   `approved` or `stopped`, with the date and reason in the roster.
 
 Candidates on 2026-12-18: Gemini Helium first, then Hydrogen, once the Gemini pool resets on Monday
 2026-12-21 at 11:48.

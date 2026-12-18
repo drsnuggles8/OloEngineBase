@@ -65,6 +65,18 @@ class RosterFileTest(unittest.TestCase):
         self.assertEqual(roster.find("codex", "gpt-6.3-astra")[0].effort_cap, "high")
         self.assertEqual(roster.find("agy", "gemini-helium-low")[0].status, "trial")
 
+    def test_the_owner_rules_of_2026_12_19_are_in_it(self):
+        # No Mythos and no Fable: "their usage is too high. Same problem as Carbon."
+        roster = fr.load_roster()
+        for model_id in ("claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2", "claude-fable-5-2"):
+            m = roster.find("claude", model_id)[0]
+            self.assertEqual(m.status, "stopped", model_id)
+            self.assertIn("usage is too high", m.reason, model_id)
+            with self.assertRaisesRegex(fr.RosterError, "is stopped in the roster"):
+                roster.check("claude", model_id)
+        # `models --check` found Mythos on 2026-12-18: the roster knows it now, so it is no longer new.
+        self.assertEqual(fr.diff_listing(roster, "claude", ["claude-mythos-5-2", "claude-opus-5-5"])[0], [])
+
     def test_every_agy_and_codex_id_listed_today_is_known(self):
         # `agy models` and `codex debug models` on 2026-12-18: nothing new for `models --check` to report.
         roster = fr.load_roster()
@@ -179,6 +191,83 @@ class StagesReadTheRosterTest(unittest.TestCase):
         self.assertEqual((model_id, effort), ("gpt-6.3-astra", "high"))
         self.assertEqual(notes, ["effort xhigh lowered to high: GPT-6.3 Astra runs at effort high at most "
                                  "(.claude/fleet/models.json)"])
+
+
+class RoutingTest(unittest.TestCase):
+    """Owner, 2026-12-19: "stick with the most efficient models that still do good enough". A stage
+    gets the cheapest measured model and effort on the default's pool, among the approved models
+    listed for it, up to the cap, leaving out what the owner marked not_good_enough."""
+
+    @staticmethod
+    def row(rate: float, samples: int = 5) -> dict:
+        return {"samples": samples, "wall_h": 4.0, "pct_per_hour": rate, "solo_samples": 0,
+                "solo_pct_per_hour": None, "stages": {}}
+
+    def entry(self, data: dict, provider: str, model_id: str) -> dict:
+        return next(m for m in data["models"] if m["provider"] == provider and m["id"] == model_id)
+
+    def test_the_checked_in_roster_picks_its_defaults_today(self):
+        roster = fr.load_roster()
+        for stage in fr.STAGES:
+            self.assertEqual(roster.pick("claude", stage), (*roster.default("claude"), None), stage)
+            self.assertEqual(roster.pick("codex", stage), (*roster.default("codex"), None), stage)
+        for role, stage in (("fix", "C"), ("review", "B"), ("engine_review", "B")):
+            self.assertEqual(roster.pick("agy", stage, role), (*roster.default("agy", role), None), role)
+
+    def test_a_cheaper_measured_effort_wins_until_the_owner_marks_it_not_good_enough(self):
+        data = copy.deepcopy(REAL)
+        opus = self.entry(data, "claude", "claude-opus-5-5")
+        opus["usage"]["by_effort"]["medium"] = self.row(0.5)
+        with with_roster(data) as roster:
+            model_id, effort, note = roster.pick("claude", "A")
+            self.assertEqual((model_id, effort), ("claude-opus-5-5", "medium"))
+            self.assertIn("routing: claude-opus-5-5 at medium (0.5 %wk/h) for stage A instead of the default "
+                          "claude-opus-5-5 at high (1", note)
+            # A Claude launch with no effort chosen gets the routed one; a roster fallback says why.
+            self.assertEqual(st.launch_model("B", "claude", ("codex", "gpt-6.3-astra", "high"))[:2],
+                             ("claude-opus-5-5", "medium"))
+            self.assertIn(note.replace("stage A", "stage B"), st.launch_model("B", "claude", ("codex", "gpt-6.3-astra",
+                                                                                               "high"))[2])
+            # A HANDOVER line's effort is chosen by hand: routing does not touch it.
+            self.assertEqual(st.launch_model("A", "claude", ("claude", "claude-opus-5-5", "high"))[:2],
+                             ("claude-opus-5-5", "high"))
+        opus["not_good_enough"] = {"medium": "2026-12-19: missed two bugs stage B found"}
+        with with_roster(data) as roster:
+            self.assertEqual(roster.pick("claude", "A"), ("claude-opus-5-5", "high", None))
+
+    def test_too_few_runs_another_pool_the_cap_and_the_stage_are_not_compared(self):
+        data = copy.deepcopy(REAL)
+        self.entry(data, "claude", "claude-opus-5-5")["usage"]["by_effort"]["medium"] = self.row(0.5, samples=2)
+        astra = self.entry(data, "codex", "gpt-6.3-astra")
+        astra["usage"]["by_effort"]["xhigh"] = self.row(0.1)  # above the owner's cap
+        agy_opus = self.entry(data, "agy", "claude-opus-5-5")
+        agy_opus["usage"] = {"by_effort": {"low": self.row(0.01)}}  # agy's Claude pool, not Neon's
+        haiku = self.entry(data, "claude", "claude-haiku-5-5")
+        haiku["usage"] = {"by_effort": {"low": self.row(0.1)}}  # listed for B and D only
+        with with_roster(data) as roster:
+            self.assertEqual(roster.pick("claude", "A")[:2], ("claude-opus-5-5", "high"))
+            self.assertEqual(roster.pick("codex", "A")[:2], ("gpt-6.3-astra", "high"))
+            self.assertEqual(roster.pick("agy", "B", "review")[:2], ("gemini-4-neon-medium", None))
+            self.assertEqual(roster.pick("claude", "B")[:2], ("claude-haiku-5-5", "low"))
+
+    def test_a_cheaper_agy_effort_on_the_same_pool_is_its_review_model(self):
+        data = copy.deepcopy(REAL)
+        self.entry(data, "agy", "gemini-4-neon")["usage"]["by_effort"]["low"] = self.row(0.3)
+        with with_roster(data):
+            self.assertEqual(st.agy_model("review"), "gemini-4-neon-low")
+            self.assertEqual(st.review_choice("claude", {}, {"agy"}).model, "gemini-4-neon-low")
+
+    def test_an_unmeasured_default_stands(self):
+        data = copy.deepcopy(REAL)
+        data["defaults"]["claude"] = {"model": "claude-sonnet-5-5", "effort": "high"}
+        with with_roster(data) as roster:
+            self.assertEqual(roster.pick("claude", "A"), ("claude-sonnet-5-5", "high", None))
+
+    def test_not_good_enough_names_one_of_its_efforts_with_a_note(self):
+        data = copy.deepcopy(REAL)
+        self.entry(data, "claude", "claude-opus-5-5")["not_good_enough"] = {"ultra": "x", "high": ""}
+        with self.assertRaisesRegex(fr.RosterError, "not_good_enough"):
+            fr.parse_roster(data)
 
 
 class StoppedAndUnknownModelsTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-18",
+  "updated": "2026-12-19",
   "about": "The fleet's model roster (#2099): fleet_roster.py parses it, fleet_stages.py and fleet.py read every model choice from it. Edit by hand for status, caps and defaults; `fleet.py usage --models --write` rewrites only the `usage` blocks. The owner approves every status change. Rules, sources and the trial procedure: docs/process/model-guidelines.md.",
   "meters": {
     "claude": "the owner's Claude plan: every Claude Code session, the orchestrator included",
@@ -212,7 +212,7 @@
       "effort_cap": "max",
       "status": "stopped",
       "since": "2026-12-18",
-      "reason": "owner rule, recorded in #2099's handover: no Fable in the fleet (it weighs 3 against the Claude capacity cap)",
+      "reason": "owner, 2026-12-19: their usage is too high, the same problem as Carbon; no Fable in the fleet since #2099's handover (it weighs 3 against the Claude capacity cap)",
       "stages": [],
       "work": [],
       "guidelines": [
@@ -268,6 +268,42 @@
       "status": "stopped",
       "since": "2026-12-18",
       "reason": "older generation than the 5.5 models: listed so `models --check` knows it, never launched",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-mythos-5-2",
+      "provider": "claude",
+      "name": "Mythos 5.2",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-19",
+      "reason": "owner, 2026-12-19: their usage is too high, the same problem as Carbon (listed on Anthropic's models page, found by `models --check` on 2026-12-18; never launched)",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-mythos-5-1",
+      "provider": "claude",
+      "name": "Mythos 5.1",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-19",
+      "reason": "owner, 2026-12-19: their usage is too high, the same problem as Carbon (listed on Anthropic's models page, found by `models --check` on 2026-12-18; never launched)",
+      "stages": [],
+      "work": []
+    },
+    {
+      "id": "claude-mythos-5",
+      "provider": "claude",
+      "name": "Mythos 5",
+      "meter": "claude",
+      "efforts": [],
+      "status": "stopped",
+      "since": "2026-12-19",
+      "reason": "owner, 2026-12-19: their usage is too high, the same problem as Carbon (listed on Anthropic's models page, found by `models --check` on 2026-12-18; never launched)",
       "stages": [],
       "work": []
     },

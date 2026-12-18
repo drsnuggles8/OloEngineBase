@@ -13,6 +13,12 @@ roster and the tests.
 
 agy names carry the effort in the model id (`gemini-4-neon-medium`): such an entry has
 `effort_in_id: true`, its `id` is the stem, and its `efforts` are the suffixes agy offers.
+
+Routing (owner, 2026-12-19): "stick with the most efficient models that still do good enough".
+`Roster.pick` gives a stage the cheapest model and effort by measured quota per worker-hour on the
+default's pool, among the approved models listed for the stage and its kind of work, at efforts up
+to the cap, leaving out every effort the owner marked `not_good_enough`. The declared default is the
+choice until another candidate has a measured rate below it.
 """
 
 from __future__ import annotations
@@ -34,6 +40,8 @@ STAGES = ("A", "B", "C", "D")
 WORK = ("implement", "review", "fix", "ui", "engine", "docs")
 AGY_ROLES = ("fix", "review", "engine_review")  # agy's defaults: a fix stage, a review, a review of engine work
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+STAGE_WORK = {"A": "implement", "B": "review", "C": "fix", "D": "fix"}  # the kind of work a stage does
+MIN_RATE_SAMPLES = 3  # a usage row with fewer runs is not yet a rate the routing compares
 
 
 class RosterError(ValueError):
@@ -56,6 +64,7 @@ class Model:
     work: tuple[str, ...]
     guidelines: tuple[dict, ...] = ()
     usage: dict = field(default_factory=dict)
+    not_good_enough: dict = field(default_factory=dict)  # effort -> the owner's note: routing never picks it
 
     def ids(self) -> list[str]:
         """Every id the provider's CLI knows this entry by."""
@@ -106,6 +115,47 @@ class Roster:
         if provider == "agy":
             return d[role or "fix"], None
         return d["model"], d["effort"]
+
+    def rate(self, m: Model, effort: str | None) -> float | None:
+        """Measured quota per worker-hour (`pct_per_hour`, the ceiling every row has) of `m` at
+        `effort`, or None below MIN_RATE_SAMPLES runs. Rates compare only within one pool."""
+        row = ((m.usage or {}).get("by_effort") or {}).get(effort or "")
+        if not isinstance(row, dict) or (row.get("samples") or 0) < MIN_RATE_SAMPLES:
+            return None
+        value = row.get("pct_per_hour")
+        return float(value) if isinstance(value, (int, float)) else None
+
+    def pick(self, provider: str, stage: str, role: str | None = None) -> tuple[str, str | None, str | None]:
+        """(model id, effort, note) the routing principle gives `stage` on `provider` (agy by
+        role): the declared default, unless an approved model listed for the stage and its work
+        (STAGE_WORK), on the default's pool, at an effort up to its cap and not marked
+        `not_good_enough`, has a lower measured rate than the default's own. With no measured rate
+        for the default there is nothing to compare: the default stands. `note` names a change."""
+        model_id, effort = self.default(provider, role)
+        base, in_id = self.find(provider, model_id)
+        if base is None:
+            return model_id, effort, None
+        best = self.rate(base, in_id or effort)
+        if best is None:
+            return model_id, effort, None
+        chosen, rate0 = (model_id, effort), best
+        for m in self.models:
+            if (m.provider != provider or m.meter != base.meter or m.status != "approved" or stage not in m.stages
+                    or STAGE_WORK.get(stage, "") not in m.work):
+                continue
+            limit = effort_rank(m.effort_cap) if m.effort_cap else len(EFFORTS)
+            for e in m.efforts:
+                if effort_rank(e) > limit or e in m.not_good_enough:
+                    continue
+                r = self.rate(m, e)
+                if r is not None and r < best:
+                    best, chosen = r, ((f"{m.id}-{e}", None) if m.effort_in_id else (m.id, e))
+        if chosen == (model_id, effort):
+            return model_id, effort, None
+        shown = f"{chosen[0]}{f' at {chosen[1]}' if chosen[1] else ''}"
+        return chosen[0], chosen[1], (f"routing: {shown} ({best:g} %wk/h) for stage {stage} instead of the default "
+                                      f"{model_id}{f' at {effort}' if effort else ''} ({rate0:g} %wk/h): the cheapest "
+                                      f"measured model that is not marked not_good_enough ({self.path})")
 
     def cap(self, provider: str, model_id: str, effort: str | None) -> tuple[str, str | None, list[str]]:
         """`model_id` and `effort` lowered to the entry's effort cap, with a note for each change. An
@@ -187,11 +237,15 @@ def _problems_for_model(i: int, raw: object) -> tuple[list[str], Model | None]:
     if not isinstance(usage, dict):
         problems.append(f"{where}: `usage` must be an object")
         usage = {}
+    short = raw.get("not_good_enough") or {}
+    if not (isinstance(short, dict) and all(k in efforts and isinstance(v, str) and v.strip() for k, v in short.items())):
+        problems.append(f"{where}: `not_good_enough` maps one of its efforts to the owner's dated note")
+        short = {}
     if problems:
         return problems, None
     return [], Model(raw["id"], provider, raw["name"], raw["meter"], tuple(efforts), cap, in_id, status,
                      raw["since"], reason, tuple(raw.get("stages") or ()), tuple(raw.get("work") or ()),
-                     tuple(guidelines), usage)
+                     tuple(guidelines), usage, short)
 
 
 def parse_roster(data: object, path: str = ROSTER_NAME) -> Roster:

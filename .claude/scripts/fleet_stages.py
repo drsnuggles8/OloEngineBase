@@ -53,9 +53,16 @@ def roster() -> fleet_roster.Roster:
     return _ROSTER
 
 
-def agy_model(role: str) -> str:
-    """agy's model for `role`: fix (agy's Claude pool), review (anything else) or engine_review."""
-    return roster().default("agy", role)[0]
+def agy_role(stage: str, engine: bool = False) -> str:
+    """The roster's agy role for a stage: B reviews (engine work: engine_review), the rest fix."""
+    return ("engine_review" if engine else "review") if stage == "B" else "fix"
+
+
+def agy_model(role: str, stage: str | None = None) -> str:
+    """agy's model for `role`: fix (agy's Claude pool), review (anything else) or engine_review,
+    as the roster's routing picks it (`Roster.pick`) for `stage` (default: B for a review role, C
+    for fix)."""
+    return roster().pick("agy", stage or ("C" if role == "fix" else "B"), role)[0]
 
 
 ENGINE_PATH = re.compile(r"^(OloEngine/|OloEditor/assets/shaders/)")
@@ -379,8 +386,8 @@ def stage_pick(stage: str, provider: str, handover: tuple[str, str, str | None] 
     if provider == "claude" and not handover:  # as `launch` does: never guess a worker's model without the line
         raise ValueError("no `**<Model> <ver>, effort <level>**` line in HANDOVER.md: pass --model")
     if provider == "agy":
-        return agy_model(("engine_review" if engine else "review") if stage == "B" else "fix"), effort, "roster"
-    default, default_effort = roster().default(provider)
+        return agy_model(agy_role(stage, engine), stage), effort, "roster"
+    default, default_effort, _ = roster().pick(provider, stage)
     return default, effort or default_effort, "roster"
 
 
@@ -401,8 +408,10 @@ def launch_model(stage: str, provider: str, handover: tuple[str, str, str | None
     to HANDOVER.md's line or the roster's default, with a note, when it is stopped, a trial model
     (it runs only when named by hand: `--model` or HANDOVER.md) or not listed for this stage. Claude
     and Codex always get an effort: none chosen is the roster's default for the provider (an empty
-    one would leave Codex at its profile's, above the cap). The effort is then lowered to the
-    model's cap (Gemini medium, Codex high), with a note per change."""
+    one would leave Codex at its profile's, above the cap): the routing pick's effort when the model
+    is the pick's, else the roster's default. A roster fallback the routing changed (`Roster.pick`:
+    the cheapest measured model that does good enough, owner 2026-12-19) carries a note. The effort
+    is then lowered to the model's cap (Gemini medium, Codex high), with a note per change."""
     picked, chosen, source = stage_pick(stage, provider, handover, model, effort, a_run, engine, state_effort=state_effort)
     notes: list[str] = []
     try:
@@ -417,8 +426,11 @@ def launch_model(stage: str, provider: str, handover: tuple[str, str, str | None
         notes.append(f"stage A's model is not inherited ({err}): falling back")
         picked, chosen, source = stage_pick(stage, provider, handover, None, effort, None, engine, state_effort=state_effort)
         roster().check(provider, picked)
+    routed_model, routed_effort, routed = roster().pick(provider, stage, agy_role(stage, engine) if provider == "agy" else None)
+    if source == "roster" and routed:
+        notes.append(routed)
     if chosen is None and provider != "agy":
-        chosen = roster().default(provider)[1]
+        chosen = routed_effort if picked == routed_model else roster().default(provider)[1]
     picked, chosen, capped = roster().cap(provider, picked, chosen)
     return picked, chosen, notes + capped
 
