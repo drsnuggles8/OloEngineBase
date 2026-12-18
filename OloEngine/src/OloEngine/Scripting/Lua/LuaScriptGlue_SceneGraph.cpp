@@ -269,6 +269,7 @@ namespace OloEngine
 
         // --- UIImageComponent ---
         lua.new_usertype<UIImageComponent>("UIImageComponent",
+                                           "iconName", &UIImageComponent::m_IconName,
                                            "color", sol::property([](const UIImageComponent& c)
                                                                   { return c.m_Color; }, [](UIImageComponent& c, const glm::vec4& v)
                                                                   { if (IsFiniteVec4(v)) c.m_Color = v; }),
@@ -278,6 +279,30 @@ namespace OloEngine
 
         // --- UIPanelComponent ---
         lua.new_usertype<UIPanelComponent>("UIPanelComponent",
+                                           "cornerRadii", sol::property([](const UIPanelComponent& c)
+                                                                        { return c.m_CornerRadii; }, [](UIPanelComponent& c, glm::vec4 v)
+                                                                        { if (IsFiniteVec4(v)) c.m_CornerRadii = v; }),
+                                           "borderWidth", sol::property([](const UIPanelComponent& c)
+                                                                        { return c.m_BorderWidth; }, [](UIPanelComponent& c, f32 v)
+                                                                        { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_BorderWidth = v; }),
+                                           "borderColor", sol::property([](const UIPanelComponent& c)
+                                                                        { return c.m_BorderColor; }, [](UIPanelComponent& c, glm::vec4 v)
+                                                                        { if (IsFiniteVec4(v)) c.m_BorderColor = v; }),
+                                           "dashedBorder", &UIPanelComponent::m_DashedBorder,
+                                           "gradient", &UIPanelComponent::m_Gradient,
+                                           "gradientEnd", sol::property([](const UIPanelComponent& c)
+                                                                        { return c.m_GradientEnd; }, [](UIPanelComponent& c, glm::vec4 v)
+                                                                        { if (IsFiniteVec4(v)) c.m_GradientEnd = v; }),
+                                           "shadowOffset", sol::property([](const UIPanelComponent& c)
+                                                                         { return c.m_ShadowOffset; }, [](UIPanelComponent& c, glm::vec2 v)
+                                                                         { if (std::isfinite(v.x) && std::isfinite(v.y)) c.m_ShadowOffset = v; }),
+                                           "shadowBlur", sol::property([](const UIPanelComponent& c)
+                                                                       { return c.m_ShadowBlur; }, [](UIPanelComponent& c, f32 v)
+                                                                       { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_ShadowBlur = v; }),
+                                           "shadowColor", sol::property([](const UIPanelComponent& c)
+                                                                        { return c.m_ShadowColor; }, [](UIPanelComponent& c, glm::vec4 v)
+                                                                        { if (IsFiniteVec4(v)) c.m_ShadowColor = v; }),
+                                           "pill", &UIPanelComponent::m_Pill,
                                            "backgroundColor", sol::property([](const UIPanelComponent& c)
                                                                             { return c.m_BackgroundColor; }, [](UIPanelComponent& c, const glm::vec4& v)
                                                                             { if (IsFiniteVec4(v)) c.m_BackgroundColor = v; }));
@@ -303,6 +328,35 @@ namespace OloEngine
 
         // --- UIButtonComponent ---
         lua.new_usertype<UIButtonComponent>("UIButtonComponent",
+                                            "cornerRadii", sol::property([](const UIButtonComponent& c)
+                                                                         { return c.m_CornerRadii; }, [](UIButtonComponent& c, glm::vec4 v)
+                                                                         { if (IsFiniteVec4(v)) c.m_CornerRadii = v; }),
+                                            "borderWidth", sol::property([](const UIButtonComponent& c)
+                                                                         { return c.m_BorderWidth; }, [](UIButtonComponent& c, f32 v)
+                                                                         { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_BorderWidth = v; }),
+                                            "borderColor", sol::property([](const UIButtonComponent& c)
+                                                                         { return c.m_BorderColor; }, [](UIButtonComponent& c, glm::vec4 v)
+                                                                         { if (IsFiniteVec4(v)) c.m_BorderColor = v; }),
+                                            "dashedBorder", &UIButtonComponent::m_DashedBorder,
+                                            "gradient", &UIButtonComponent::m_Gradient,
+                                            "gradientEnd", sol::property([](const UIButtonComponent& c)
+                                                                         { return c.m_GradientEnd; }, [](UIButtonComponent& c, glm::vec4 v)
+                                                                         { if (IsFiniteVec4(v)) c.m_GradientEnd = v; }),
+                                            "shadowOffset", sol::property([](const UIButtonComponent& c)
+                                                                          { return c.m_ShadowOffset; }, [](UIButtonComponent& c, glm::vec2 v)
+                                                                          { if (std::isfinite(v.x) && std::isfinite(v.y)) c.m_ShadowOffset = v; }),
+                                            "shadowBlur", sol::property([](const UIButtonComponent& c)
+                                                                        { return c.m_ShadowBlur; }, [](UIButtonComponent& c, f32 v)
+                                                                        { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_ShadowBlur = v; }),
+                                            "shadowColor", sol::property([](const UIButtonComponent& c)
+                                                                         { return c.m_ShadowColor; }, [](UIButtonComponent& c, glm::vec4 v)
+                                                                         { if (IsFiniteVec4(v)) c.m_ShadowColor = v; }),
+                                            "pill", &UIButtonComponent::m_Pill,
+                                            "selected", &UIButtonComponent::m_Selected,
+                                            "selectedColor", sol::property([](const UIButtonComponent& c)
+                                                                           { return c.m_SelectedColor; }, [](UIButtonComponent& c, glm::vec4 v)
+                                                                           { if (IsFiniteVec4(v)) c.m_SelectedColor = v; }),
+                                            "disabledDashed", &UIButtonComponent::m_DisabledDashed,
                                             "normalColor", sol::property([](const UIButtonComponent& c)
                                                                          { return c.m_NormalColor; }, [](UIButtonComponent& c, const glm::vec4& v)
                                                                          { if (IsFiniteVec4(v)) c.m_NormalColor = v; }),
@@ -359,6 +413,15 @@ namespace OloEngine
 
         // --- UIProgressBarComponent ---
         lua.new_usertype<UIProgressBarComponent>("UIProgressBarComponent",
+                                                 "segments", sol::property([](const UIProgressBarComponent& c)
+                                                                           { return c.m_Segments; }, [](UIProgressBarComponent& c, i32 v)
+                                                                           { if (v >= 1 && v <= 256) c.m_Segments = v; }),
+                                                 "segmentGap", sol::property([](const UIProgressBarComponent& c)
+                                                                             { return c.m_SegmentGap; }, [](UIProgressBarComponent& c, f32 v)
+                                                                             { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_SegmentGap = v; }),
+                                                 "cornerRadius", sol::property([](const UIProgressBarComponent& c)
+                                                                               { return c.m_CornerRadius; }, [](UIProgressBarComponent& c, f32 v)
+                                                                               { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_CornerRadius = v; }),
                                                  "value", sol::property([](const UIProgressBarComponent& c)
                                                                         { return c.m_Value; }, [](UIProgressBarComponent& c, f32 v)
                                                                         { if (std::isfinite(v)) c.m_Value = v; }),

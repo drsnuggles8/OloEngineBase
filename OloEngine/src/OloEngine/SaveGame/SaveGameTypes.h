@@ -78,7 +78,8 @@ namespace OloEngine
     //     version and the world's content; the payload carries the module's
     //     state digest (#1755).
     // v58 (#1929): authored runtime UI bindings, styles and tooltips.
-    static constexpr u32 kSaveGameFormatVersion = 58;
+    // v59: UI shapes, vector icons and segmented bars (#2078).
+    static constexpr u32 kSaveGameFormatVersion = 59;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)
