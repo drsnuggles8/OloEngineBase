@@ -1,16 +1,0 @@
-Scene: WinFzduz
-Version: 2
-Entities:
-  - Entity: 1235
-    N4YAML15nabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
-    Entities:
-  - Entity: 1235
-    VideoOverlayComponent:
- #    E   :
-        - : LayÆrs:
-        - )ÿ: true
-    Entities:
-  - Entity: 1235
-    VideoOverlayComponent:
- #    E   :
-ûûûûûûûû
