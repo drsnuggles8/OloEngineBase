@@ -99,7 +99,9 @@ lock and records host CPU time outside the runner service in `reservation.tsv`. 
 CPU charged to cgroups (other users, services, containers), not kernel threads or interrupts,
 which include the driver work the benchmark itself causes. It refuses to run while a userspace
 process sits in the root cgroup, where no cgroup counter would see it. Reject above 10% of one core over
-the last 5 s, or above 500 ms before 5 s have passed. A single quarter second is too short:
+the interval from the newest poll at least 5 s old to now, or above 500 ms before 5 s have passed.
+Counters exist only at polls, so that interval is 5 s plus up to one 0.25 s poll, or the whole gap
+after a delayed poll, and the budget scales with its length. A single quarter second is too short:
 the host's metrics daemon alone bursts past 10% of a core in one.
 Keep the matching
 `reserved.json` completion record. The visual sweep needs only one slot.

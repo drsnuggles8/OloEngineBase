@@ -175,7 +175,10 @@ class RadeonReservation:
             else:
                 raise RuntimeError("lost second olo-ci slot")
         # Include system services and containers as well as other users. Allow
-        # 10% of one core over the last WINDOW_SECONDS; until a window has
+        # 10% of one core over the interval from the newest sample at least
+        # WINDOW_SECONDS old to now. Counters exist only at samples, so that
+        # interval is the window plus up to one poll, or the whole gap after a
+        # delayed poll; the budget scales with its length. Until a window has
         # passed, allow that window's whole budget. Any build or second
         # benchmark uses several cores and exceeds it within one poll.
         # A descheduled poll can span many cores' worth of benchmark CPU.
@@ -189,7 +192,6 @@ class RadeonReservation:
             raise RuntimeError(f"userspace processes {stray} in the root cgroup escape the CPU check")
         if not self.samples:
             self.samples.append((now, lower, upper))
-        # Measure from the newest sample at least one window old.
         while len(self.samples) > 1 and now - self.samples[1][0] >= WINDOW_SECONDS:
             self.samples.popleft()
         start, _, start_upper = self.samples[0]

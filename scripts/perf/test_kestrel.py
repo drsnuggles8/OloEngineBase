@@ -77,6 +77,22 @@ class CampaignTest(unittest.TestCase):
                         advance(0.25, user=30_000)
                 self.assertGreater(polls, 4)
                 self.assertLess(polls, 30)
+                # The interval starts at the newest poll at least 5 s old, so
+                # it can reach one poll before the last 5 s: 100 ms before the
+                # 0.25 s poll, 380 ms spread to 5 s and 100 ms more by 5.24 s is
+                # 580 ms in 5.24 s, over the 524 ms budget.
+                start()
+                advance(0.25, user=100_000)
+                for _ in range(19):
+                    advance(0.25, user=20_000)
+                with self.assertRaisesRegex(RuntimeError, r"580000 us in 5\.240 s"):
+                    advance(0.24, user=100_000)
+                # After a delayed poll the budget covers the whole gap: 75 ms/s
+                # over 20 s passes, 125 ms/s over the next 20 s does not.
+                start()
+                advance(20, user=1_500_000)
+                with self.assertRaisesRegex(RuntimeError, r"2500000 us in 20\.000 s"):
+                    advance(20, user=2_500_000)
                 # A build or second benchmark trips on its first poll, even
                 # before a window has passed.
                 start()
