@@ -3670,7 +3670,7 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
         if slug in blocked:
             continue
         if now is None:
-            if load_now + rounds[slug] > CAPACITY_CAP:
+            if rounds[slug] and load_now + rounds[slug] > CAPACITY_CAP:
                 blocked[slug] = capacity_full(load_now, rounds[slug])
             else:
                 ok.add(slug)
@@ -3679,7 +3679,7 @@ def gpu_round_starts(fdir: Path, cur: dict, ledger: dict, gpu: dict, meters: lis
         if not where:
             continue
         weight = 0.0 if slug in ok else rounds[slug]
-        if load + weight > CAPACITY_CAP:
+        if weight and load + weight > CAPACITY_CAP:  # a Codex or agy round takes no Claude slot
             blocked[slug] = capacity_full(load, weight)
             continue
         take(entry, where)

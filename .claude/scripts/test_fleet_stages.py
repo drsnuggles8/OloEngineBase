@@ -1429,7 +1429,7 @@ class DispatchPassTest(unittest.TestCase):
     """An applied dispatch pass promotes a due `--not-before` GPU claim, so its grant can start D."""
 
     def run_pass(self, fdir: Path, apply: bool, live=None, trees=None, load: float = 0.0,
-                 now: str = "2026-12-14T23:01:00+01:00"):
+                 now: str = "2026-12-14T23:01:00+01:00", exes: dict | None = None):
         from unittest import mock
         with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
               mock.patch.object(fleet, "gather_view", lambda *a, **k: {}),
@@ -1439,7 +1439,7 @@ class DispatchPassTest(unittest.TestCase):
                   SimpleNamespace(branch=f"feature/{slug}", path=rec["path"]) for slug, rec in (trees or {}).items()]),
               mock.patch.object(fleet, "gather_usage", lambda fdir: []),
               mock.patch.object(fleet, "capacity", lambda cur: {"load": load}),
-              mock.patch.object(fleet, "stage_exes", lambda: {}),
+              mock.patch.object(fleet, "stage_exes", lambda: exes or {}),
               mock.patch.object(fleet, "local_now", lambda: datetime.fromisoformat(now))):
             return fleet.dispatch_pass("base", "o/r", apply, None, None)
 
@@ -1644,6 +1644,14 @@ class DispatchPassTest(unittest.TestCase):
             gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
             self.assertEqual(gpu["holder"]["slug"], "sharer-c", log)
             self.assertFalse(gpu.get("co_holder"), "the one free worker slot is sharer-c's round")
+            # Neon's third confirming pass: a round on Codex takes no Claude slot, even past the cap.
+            (Path(tb) / st.STATE_FILE).write_text(done + "provider: codex\n", encoding="utf-8")
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(claim, slug="solo-b")]}}), encoding="utf-8")
+            with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                _, log = self.run_pass(fdir, True, trees=trees, load=fleet.CAPACITY_CAP + 1,
+                                       now="2026-12-14T13:00:00+01:00", exes={"codex": "codex"})
+            self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "solo-b", log)
 
     def test_a_preview_leaves_the_ledger_file_alone(self):
         import tempfile
