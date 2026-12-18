@@ -17,6 +17,7 @@
 #include <vector>
 
 struct GLFWwindow;
+struct GLFWmonitor;
 
 namespace OloEngine
 {
@@ -37,7 +38,8 @@ namespace Kestrel
     // RegisterGameModule on Windows.
     void RegisterPlaytestShell(OloEngine::GameModuleRegistry& registry);
 
-    // Keep the launcher's windowed size even when the tour starts maximized.
+    // Keep the launcher's windowed size even when the tour starts maximized, and its
+    // exclusive full-screen mode when it starts in one.
     class BenchmarkWindow
     {
       public:
@@ -45,6 +47,10 @@ namespace Kestrel
         void Restore(GLFWwindow* window) const;
 
       private:
+        GLFWmonitor* m_Monitor = nullptr;
+        int m_ModeWidth = 0;
+        int m_ModeHeight = 0;
+        int m_ModeRefresh = 0;
         int m_X = 0;
         int m_Y = 0;
         int m_Width = 0;

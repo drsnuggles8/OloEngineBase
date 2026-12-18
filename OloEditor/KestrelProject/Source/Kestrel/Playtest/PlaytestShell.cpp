@@ -542,6 +542,21 @@ namespace Kestrel
 
     void BenchmarkWindow::Enter(GLFWwindow* window)
     {
+        // An exclusive full-screen window (#1759) would take the size below as a new monitor
+        // mode. Leave the monitor first, which gives it back its desktop mode, and take the
+        // exclusive mode back in Restore.
+        m_Monitor = glfwGetWindowMonitor(window);
+        if (m_Monitor)
+        {
+            const GLFWvidmode* mode = glfwGetVideoMode(m_Monitor);
+            m_ModeWidth = mode ? mode->width : Stress::Width;
+            m_ModeHeight = mode ? mode->height : Stress::Height;
+            m_ModeRefresh = mode ? mode->refreshRate : GLFW_DONT_CARE;
+            int monitorX = 0;
+            int monitorY = 0;
+            glfwGetMonitorPos(m_Monitor, &monitorX, &monitorY);
+            glfwSetWindowMonitor(window, nullptr, monitorX, monitorY, Stress::Width, Stress::Height, GLFW_DONT_CARE);
+        }
         m_Maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
         if (m_Maximized)
             glfwRestoreWindow(window);
@@ -574,6 +589,8 @@ namespace Kestrel
         glfwSetWindowSize(window, m_Width, m_Height);
         if (m_Maximized)
             glfwMaximizeWindow(window);
+        if (m_Monitor)
+            glfwSetWindowMonitor(window, m_Monitor, 0, 0, m_ModeWidth, m_ModeHeight, m_ModeRefresh);
     }
 
     // ── The module's app shell (GameAppShell.h, issue #1983) ───────────────
