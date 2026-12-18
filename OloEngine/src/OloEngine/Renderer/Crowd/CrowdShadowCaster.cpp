@@ -72,6 +72,16 @@ namespace OloEngine
         return m_Args ? m_Args->GetRHIHandle() : RHI::ResourceHandle{};
     }
 
+    bool CrowdShadowCaster::Fail(const char* reason)
+    {
+        if (!m_WarnedFailure)
+        {
+            m_WarnedFailure = true;
+            OLO_CORE_WARN("CrowdShadowCaster: {}, so {} crowd guests cast no shadow", reason, m_Members.Count);
+        }
+        return false;
+    }
+
     bool CrowdShadowCaster::PrepareBuffers()
     {
         const u32 parts = static_cast<u32>(m_Parts.Num());
@@ -122,8 +132,10 @@ namespace OloEngine
             return false;
         if (!m_Shader)
             m_Shader = ComputeShader::Create("assets/shaders/compute/CrowdShadowCull.comp");
-        if (!m_Shader || !m_Shader->IsValid() || !PrepareBuffers())
-            return false;
+        if (!m_Shader || !m_Shader->IsValid())
+            return Fail("the CrowdShadowCull program is not valid");
+        if (!PrepareBuffers())
+            return Fail("its cull buffers could not be allocated");
 
         // A second cull in one frame (the atlas after the cascades, the next
         // batch of a region, a VSM level) rewrites the args and rows the
@@ -154,7 +166,7 @@ namespace OloEngine
         }
         if (!RenderCommand::TryUploadBufferSubData(m_Args->GetRHIHandle(), 0u, static_cast<u32>(seeds.Num() * sizeof(DrawArgs)), seeds.GetData()) ||
             !RenderCommand::TryUploadBufferSubData(m_PartTable->GetRHIHandle(), 0u, static_cast<u32>(table.Num() * sizeof(glm::uvec4)), table.GetData()))
-            return false;
+            return Fail("its draw arguments could not be uploaded");
 
         ShadowCullParams params{};
         for (u32 view = 0; view < views; ++view)
@@ -185,9 +197,10 @@ namespace OloEngine
         const u64 recorded = m_Shader->GetRecordedDispatchCount();
         RenderCommand::DispatchCompute((m_Members.Count + kGroupSize - 1u) / kGroupSize, parts, 1u);
         if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan && m_Shader->GetRecordedDispatchCount() == recorded)
-            return false;
+            return Fail("the shadow cull dispatch was not recorded");
         RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::Command | MemoryBarrierFlags::VertexAttribArray);
         m_Culled = true;
+        m_WarnedFailure = false;
         return true;
     }
 

@@ -571,7 +571,8 @@ namespace OloEngine
         void CullCrowdViews(std::span<const glm::mat4> worldViewProjections);
         // `program` when it is ready, else null (#2085). Warns once while it
         // FAILED; a program still compiling is not a failure.
-        [[nodiscard]] Ref<Shader> ReadyCrowdProgram(const Ref<Shader>& program);
+        // `warned` is that program's own latch.
+        [[nodiscard]] static Ref<Shader> ReadyCrowdProgram(const Ref<Shader>& program, bool& warned);
         u32 RenderFamilyVirtualViews(VirtualShadowMap& vsm, bool local);
         // The card cut-over parameters for a VSM view at clip level `level`
         // (#1580; negative: not a clip level), the FoliageVsmCardLevel lever's
@@ -631,6 +632,7 @@ namespace OloEngine
         // tiles (#2085); the Virtual Shadow Map's is m_FamilyVsmShaders.Crowd.
         Ref<Shader> m_CrowdDepthShader;
         bool m_WarnedCrowdProgram = false;
+        bool m_WarnedCrowdVsmProgram = false;
         // Rebuilt every frame from the published groom requests (#1323), not
         // submitted into. Reset with the other five at the end of Execute.
         TArray64<ShadowGroomCaster> m_GroomCasters;

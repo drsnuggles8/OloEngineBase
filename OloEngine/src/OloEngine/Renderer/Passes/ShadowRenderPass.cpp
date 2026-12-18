@@ -340,7 +340,8 @@ namespace OloEngine
         // because every guest then casts no shadow in that technique.
         if (!m_CrowdCasters.IsEmpty())
         {
-            (void)ReadyCrowdProgram(m_ShadowMap->IsVirtualShadowMapActive() ? m_FamilyVsmShaders.Crowd : m_CrowdDepthShader);
+            if (m_ShadowMap->IsVirtualShadowMapActive())
+                (void)ReadyCrowdProgram(m_FamilyVsmShaders.Crowd, m_WarnedCrowdVsmProgram);
         }
 
         // The CSM resolution is scene-driven (ShadowMap::SetSettings recreates
@@ -581,7 +582,7 @@ namespace OloEngine
             }
             casterShaders.Voxel = Renderer3D::GetVoxelDepthShader();
             casterShaders.VoxelQuad = Renderer3D::GetVoxelGreedyDepthShader();
-            casterShaders.Crowd = m_CrowdCasters.IsEmpty() ? nullptr : ReadyCrowdProgram(m_CrowdDepthShader);
+            casterShaders.Crowd = m_CrowdCasters.IsEmpty() ? nullptr : ReadyCrowdProgram(m_CrowdDepthShader, m_WarnedCrowdProgram);
             if (!m_TerrainCasters.IsEmpty())
             {
                 casterShaders.Terrain = Renderer3D::GetShaderLibrary().Get("Terrain_Depth");
@@ -2810,21 +2811,21 @@ namespace OloEngine
         }
     }
 
-    Ref<Shader> ShadowRenderPass::ReadyCrowdProgram(const Ref<Shader>& program)
+    Ref<Shader> ShadowRenderPass::ReadyCrowdProgram(const Ref<Shader>& program, bool& warned)
     {
         const bool failed = !program || program->GetCompilationStatus() == ShaderCompilationStatus::Failed;
         if (!failed)
         {
             if (!program->IsReady())
                 return nullptr; // still compiling: the guests cast once it is ready
-            m_WarnedCrowdProgram = false;
+            warned = false;
             return program;
         }
-        if (!m_WarnedCrowdProgram)
+        if (!warned)
         {
             // Once per failure: no guest casts a shadow in this technique, and
             // the frame shows no other sign of why.
-            m_WarnedCrowdProgram = true;
+            warned = true;
             OLO_CORE_WARN("ShadowRenderPass: the crowd shadow caster program '{}' failed to build, so no crowd guest casts a "
                           "shadow; see the shader log above",
                           program ? program->GetName() : std::string("CrowdShadowDepth"));

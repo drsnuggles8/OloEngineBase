@@ -123,6 +123,8 @@ namespace OloEngine
 
       private:
         bool PrepareBuffers();
+        // Says once, per caster, that its guests cast no shadow this frame.
+        bool Fail(const char* reason);
 
         Ref<ComputeShader> m_Shader;
         Members m_Members;
@@ -134,6 +136,7 @@ namespace OloEngine
         u32 m_ArgsParts = 0;
         u32 m_PartTableParts = 0;
         bool m_Culled = false;
+        bool m_WarnedFailure = false;
         u64 m_CullFrame = ~u64{ 0 };
     };
 
