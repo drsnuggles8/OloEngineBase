@@ -1632,6 +1632,18 @@ class DispatchPassTest(unittest.TestCase):
             gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
             self.assertEqual(gpu["holder"]["slug"], "solo-b-check", log)
             self.assertFalse(gpu.get("co_holder"), "the one free worker slot is solo-b's round")
+            # Neon's second confirming pass: solo-b's first claim (not allowed now) must not make solo-b
+            # launchable before one of its claims takes a place; its side claim behind sharer-c then
+            # found the slot taken.
+            ledger.write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [
+                dict(claim, slug="solo-b", kind="timing", minutes=60), dict(claim, slug="sharer-c", shareable=True),
+                dict(claim, slug="solo-b-check", shareable=True, **{"for": "solo-b"})]}}), encoding="utf-8")
+            with mock.patch.object(fleet, "dispatch_one", lambda *a, **k: (None, 0.0)):
+                _, log = self.run_pass(fdir, True, trees=trees, load=fleet.CAPACITY_CAP - 1,
+                                       now="2026-12-14T13:00:00+01:00")
+            gpu = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]
+            self.assertEqual(gpu["holder"]["slug"], "sharer-c", log)
+            self.assertFalse(gpu.get("co_holder"), "the one free worker slot is sharer-c's round")
 
     def test_a_preview_leaves_the_ledger_file_alone(self):
         import tempfile
