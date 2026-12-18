@@ -20,6 +20,9 @@
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
+#include "OloEngine/Task/NamedThreads.h"
+#include "OloEngine/Utils/PlatformUtils.h"
+#include "Platform/Windows/WindowsHWrapper.h"
 
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Scene.h"
@@ -30,13 +33,17 @@
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanDevice.h"
+#include "Platform/Vulkan/VulkanCapabilities.h"
+#include "Platform/Vulkan/VulkanCapabilityReportText.h"
 #endif
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <glad/gl.h>
+#include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 #include <random>
@@ -48,8 +55,6 @@ namespace Kestrel
 
     namespace
     {
-        constexpr auto kBenchmarkDuration = std::chrono::minutes(2);
-
         std::string ReadGLString(GLenum token)
         {
             if (const auto* value = glGetString(token))
@@ -137,71 +142,171 @@ namespace Kestrel
             m_SimulationSpeed = clock->Pacing.Speed;
         if (m_LastFrame != Clock::time_point{})
         {
-            const auto ms = std::chrono::duration<f32, std::milli>(now - m_LastFrame).count();
-            if (ms > 0.0f && std::isfinite(ms))
-            {
-                m_SessionSamples.Add(ms);
-                if (m_BenchmarkStart != Clock::time_point{})
-                    m_BenchmarkSamples.Add(ms);
-            }
+            m_FrameMs = std::chrono::duration<f32, std::milli>(now - m_LastFrame).count();
+            if (m_FrameMs > 0.0f && std::isfinite(m_FrameMs))
+                m_SessionSamples.Add(m_FrameMs);
         }
         m_LastFrame = now;
+    }
 
-        if (m_BenchmarkStart != Clock::time_point{} && now - m_BenchmarkStart >= kBenchmarkDuration)
+    bool BenchmarkPass::Advance(f32 intervalMs)
+    {
+        if (Steps > Warmup)
         {
-            const bool written = WriteReport("benchmark", { m_BenchmarkSamples.GetData(), static_cast<sizet>(m_BenchmarkSamples.Num()) },
-                                             std::chrono::duration<f64>(now - m_BenchmarkStart).count());
-            m_BenchmarkSamples.Reset();
-            m_BenchmarkStart = {};
-            m_BenchmarkResult = written ? BenchmarkResult::Completed : BenchmarkResult::ReportFailed;
+            if (!std::isfinite(intervalMs) || intervalMs <= 0.0f)
+                throw std::runtime_error("Invalid benchmark frame interval");
+            Samples.at(Steps - Warmup - 1) = intervalMs;
         }
+        if (Steps == Warmup + Stress::PassFrames)
+            return true;
+        ++Steps;
+        return false;
+    }
+
+    void PlaytestShell::BenchmarkFailed()
+    {
+        m_Run.reset();
+        m_BenchmarkResult = BenchmarkResult::ReportFailed;
+    }
+
+    void PlaytestShell::BenchmarkFrame(Scene& scene)
+    {
+        // OnFrame sampled the actual framebuffer for the frame just drawn.
+        if (m_Width != Stress::Width || m_Height != Stress::Height)
+            throw std::runtime_error(std::format("Expected a 1920x1080 framebuffer, got {}x{}. Keep the benchmark window at its original size.", m_Width, m_Height));
+
+        const bool start = m_BenchmarkResult == BenchmarkResult::StartView;
+        auto& pass = start ? m_StartView : m_BusiestView;
+        if (!start && !m_Run)
+            m_Run.emplace().Start(scene, {});
+
+        const u32 step = pass.Steps;
+        if (pass.Advance(m_FrameMs))
+        {
+            pass.PeakVram = RendererMemoryTracker::GetInstance().BuildReport().Gpu.WindowPeakBytes;
+            if (start)
+            {
+                pass.Speed = m_SimulationSpeed;
+                m_BenchmarkResult = BenchmarkResult::BusiestView;
+                OLO_CORE_INFO("[Playtest] Start view complete, opening KestrelStress");
+                return;
+            }
+            pass.Speed = 1;
+            m_BenchmarkResult = WriteReport(true) ? BenchmarkResult::Completed : BenchmarkResult::ReportFailed;
+            m_Run.reset();
+            return;
+        }
+        if (step == BenchmarkPass::Warmup)
+            RendererMemoryTracker::GetInstance().BeginPeakWindow();
+        if (start)
+            return;
+
+        const u32 index = step < BenchmarkPass::Warmup ? 0u : step - BenchmarkPass::Warmup;
+        const auto pose = Stress::Camera("tour", index, Stress::PassFrames);
+        if (step < BenchmarkPass::Warmup)
+            m_Run->Prime(scene, pose);
+        else
+        {
+            m_Run->Step(scene, pose, Stress::FixedStep);
+            m_MinActive = std::min(m_MinActive, m_Run->Counts().Active());
+            m_SimulationTotal += m_Run->SimulationMs();
+        }
+    }
+
+    void PlaytestShell::DrawProgress() const
+    {
+        const bool start = m_BenchmarkResult == BenchmarkResult::StartView;
+        const auto steps = start ? m_StartView.Steps : m_BusiestView.Steps;
+        ImGui::SetNextWindowPos({ 16, 94 }, ImGuiCond_Always);
+        ImGui::Begin("Slice Valley", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration);
+        ImGui::Text("Benchmark   %s   %u / %u", start ? "1/2 Start view" : "2/2 Busiest view",
+                    steps > BenchmarkPass::Warmup ? steps - BenchmarkPass::Warmup : 0u, Stress::PassFrames);
+        ImGui::End();
     }
 
     void PlaytestShell::Finish()
     {
         if (m_Start == Clock::time_point{})
             return;
-        (void)WriteReport("session", { m_SessionSamples.GetData(), static_cast<sizet>(m_SessionSamples.Num()) },
-                          std::chrono::duration<f64>(Clock::now() - m_Start).count());
+        (void)WriteReport(false);
         m_Start = {};
     }
 
     void PlaytestShell::StartBenchmark()
     {
-        m_BenchmarkResult = BenchmarkResult::Pending;
-        m_BenchmarkStart = Clock::now();
-        m_LastFrame = m_BenchmarkStart;
-        RendererMemoryTracker::GetInstance().BeginPeakWindow();
-        OLO_CORE_INFO("[Playtest] Benchmark started on the shell scene");
+        m_BenchmarkResult = BenchmarkResult::StartView;
+        m_StartView = {};
+        m_BusiestView = {};
+        m_SimulationSpeed.reset();
+        m_ReportPath.clear();
+        m_ReportText.clear();
+        m_LoadError = false;
+        m_MinActive = std::numeric_limits<u32>::max();
+        m_SimulationTotal = 0;
+        // Never start the headless device probe over a running Vulkan device.
+#if OLO_WITH_VULKAN
+        if (Renderer::GetAPI() == RendererAPI::API::Vulkan)
+        {
+            const auto report = VulkanCapabilities::Evaluate(VulkanDevice::Get()->GetPhysicalDevice());
+            m_Capability = std::format("{} API {}.{}.{}; ADR 0010 {}", report.DeviceName, VK_API_VERSION_MAJOR(report.ApiVersion),
+                                       VK_API_VERSION_MINOR(report.ApiVersion), VK_API_VERSION_PATCH(report.ApiVersion), report.Satisfied);
+            for (const auto& requirement : report.Requirements)
+                m_Capability += std::format("\n{} {}", requirement.Name, requirement.Met);
+        }
+        else
+            m_Capability = VulkanCapabilityReportText::Build();
+#else
+        m_Capability = "Unavailable in this build";
+#endif
+        OLO_CORE_INFO("[Playtest] Capability check complete, opening KestrelStart");
     }
 
-    bool PlaytestShell::WriteReport(std::string_view mode, std::span<f32> samples, f64 seconds) const
+    namespace
     {
+        nlohmann::json FrameSummary(std::span<f32> samples, f64 seconds, u64 peak, std::optional<u32> speed)
+        {
+            std::ranges::sort(samples);
+            const auto percentile = [samples](f32 rank)
+            {
+                return samples.empty() ? nlohmann::json(nullptr) : nlohmann::json(NearestRankPercentile(samples, rank));
+            };
+            return {
+                { "elapsedSeconds", seconds },
+                { "frameCount", samples.size() },
+                { "frameTimeMs", { { "p50", percentile(0.50f) }, { "p95", percentile(0.95f) }, { "p99", percentile(0.99f) } } },
+                { "peakTrackedVramBytes", BytesOrNull(peak) },
+                { "population", nullptr },
+                { "simulationSpeed", speed ? nlohmann::json(*speed) : nlohmann::json(nullptr) }
+            };
+        }
+
+        nlohmann::json ViewSummary(const char* scene, BenchmarkPass& pass)
+        {
+            const f64 seconds = std::accumulate(pass.Samples.begin(), pass.Samples.end(), 0.0) / 1000.0;
+            auto view = FrameSummary(pass.Samples, seconds, pass.PeakVram, pass.Speed);
+            view["benchmarkScene"] = scene;
+            return view;
+        }
+    } // namespace
+
+    bool PlaytestShell::WriteReport(bool benchmark)
+    {
+        const auto* mode = benchmark ? "benchmark" : "session";
         try
         {
             const auto profile = Env::Get("LOCALAPPDATA");
             if (!profile || profile->empty())
                 throw std::runtime_error("LOCALAPPDATA is unavailable");
 
-            const auto directory = std::filesystem::path(*profile) / "KESTREL" / "PlaytestReports";
+            const auto directory = std::filesystem::absolute(*profile) / "KESTREL" / "PlaytestReports";
             std::random_device random;
             const auto reportId = (static_cast<u64>(random()) << 32u) | random();
             const auto name = std::format("{}-{:016x}", mode, reportId);
             const auto destination = directory / (name + ".json");
 
-            std::ranges::sort(samples);
-            const auto percentile = [samples](f32 rank)
-            {
-                return samples.empty() ? nlohmann::json(nullptr) : nlohmann::json(NearestRankPercentile(samples, rank));
-            };
-            const auto gpu = RendererMemoryTracker::GetInstance().BuildReport().Gpu;
-            const bool benchmark = mode == "benchmark";
-            const auto peakGPU = benchmark ? gpu.WindowPeakBytes : gpu.PeakBytes;
-            const nlohmann::json report{
-                { "schemaVersion", 1 },
+            nlohmann::json report{
+                { "schemaVersion", benchmark ? 3 : 1 },
                 { "mode", mode },
-                { "benchmarkScene", benchmark ? nlohmann::json("KestrelShell") : nlohmann::json(nullptr) },
-                { "elapsedSeconds", seconds },
                 { "buildId", m_BuildId },
                 { "commit", m_Commit },
                 { "contentFingerprint", TextOrNull(m_Fingerprint) },
@@ -211,19 +316,38 @@ namespace Kestrel
                 { "preset", TextOrNull(m_Preset) },
                 { "renderingPath", TextOrNull(m_Path) },
                 { "resolution", { { "width", m_Width }, { "height", m_Height } } },
-                { "frameCount", samples.size() },
-                { "frameTimeMs", { { "p50", percentile(0.50f) }, { "p95", percentile(0.95f) }, { "p99", percentile(0.99f) } } },
-                { "peakTrackedVramBytes", BytesOrNull(peakGPU) },
-                { "peakProcessLifetimeRamBytes", BytesOrNull(FPlatformMemory::GetStats().PeakUsedPhysical) },
-                { "population", nullptr },
-                { "simulationSpeed", m_SimulationSpeed ? nlohmann::json(*m_SimulationSpeed) : nlohmann::json(nullptr) }
+                { "peakProcessLifetimeRamBytes", BytesOrNull(FPlatformMemory::GetStats().PeakUsedPhysical) }
             };
+            if (benchmark)
+            {
+                report["capability"] = m_Capability;
+                report["startView"] = ViewSummary("KestrelStart", m_StartView);
+                auto& busiest = report["busiestView"];
+                busiest = ViewSummary("KestrelStress", m_BusiestView);
+                busiest["population"] = m_MinActive;
+                const auto& work = m_Run->Counts();
+                busiest["work"] = { { "fixture", "kestrel.cp1.guests" }, { "seed", Stress::Seed }, { "arm", "Full" }, { "camera", "tour" }, { "simulatedSecond", work.Second }, { "events", work.Events }, { "rides", work.Rides }, { "queued", work.Queued }, { "riding", work.Riding }, { "revenueMinor", work.Revenue }, { "submittedToCrowd", m_Run->Members() }, { "simulationCpuMs", m_SimulationTotal } };
+            }
+            else
+            {
+                report["benchmarkScene"] = nullptr;
+                report.update(FrameSummary({ m_SessionSamples.GetData(), static_cast<sizet>(m_SessionSamples.Num()) },
+                                           std::chrono::duration<f64>(Clock::now() - m_Start).count(),
+                                           RendererMemoryTracker::GetInstance().BuildReport().Gpu.PeakBytes, m_SimulationSpeed));
+            }
             const auto json = report.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
             AtomicWriteOptions options;
             options.CreateParentDirectories = true;
             if (!FileSystem::WriteFileAtomically(destination, json, options))
                 return false;
-            OLO_CORE_INFO("[Playtest] Wrote {}", destination.filename().string());
+            const auto utf8 = destination.u8string();
+            const std::string path(utf8.begin(), utf8.end());
+            OLO_CORE_INFO("[Playtest] Wrote {}", path);
+            if (benchmark)
+            {
+                m_ReportPath = destination;
+                m_ReportText = path;
+            }
             return true;
         }
         catch (const std::exception& error)
@@ -264,13 +388,7 @@ namespace Kestrel
                 Menu::Note("Vertical slice playtest");
             ImGui::Spacing();
 
-            if (m_BenchmarkStart != Clock::time_point{})
-            {
-                const auto remaining = kBenchmarkDuration - (Clock::now() - m_BenchmarkStart);
-                const auto seconds = std::chrono::ceil<std::chrono::seconds>(remaining).count();
-                ImGui::Text("Benchmark in progress. %lld seconds remaining.", std::max(0LL, static_cast<long long>(seconds)));
-            }
-            else if (m_ShowCredits)
+            if (m_ShowCredits)
             {
                 if (ImGui::Button("Back"))
                     m_ShowCredits = false;
@@ -364,14 +482,19 @@ namespace Kestrel
                 Menu::Note("Playtest tools");
                 const ImVec2 half{ (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f, 0.0f };
                 if (ImGui::Button("Benchmark", half))
-                    StartBenchmark();
+                    choice = Choice::Benchmark;
                 ImGui::SameLine();
                 if (ImGui::Button("Feedback (F8)", half))
                     choice = Choice::Feedback;
                 if (m_BenchmarkResult == BenchmarkResult::Completed)
-                    Menu::Note("Benchmark finished. See the local playtest reports folder.");
+                {
+                    if (ImGui::Button("Open folder", half))
+                        FileDialogs::ShowInFileManager(m_ReportPath);
+                    Menu::Note("Benchmark finished. Report saved to:");
+                    Menu::Note(m_ReportText.c_str());
+                }
                 if (m_BenchmarkResult == BenchmarkResult::ReportFailed)
-                    Menu::Warning("The benchmark report could not be saved. See OloEngine.log for details.");
+                    Menu::Warning("Benchmark failed. Keep the window at 1920x1080 and check OloEngine.log for details.");
                 Menu::Note(std::format("Build {}  |  commit {}  |  content {}", m_BuildId, m_Commit,
                                        m_Fingerprint.empty() ? "unavailable" : m_Fingerprint)
                                .c_str());
@@ -417,6 +540,42 @@ namespace Kestrel
         m_LoadError = true;
     }
 
+    void BenchmarkWindow::Enter(GLFWwindow* window)
+    {
+        m_Maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
+        if (m_Maximized)
+            glfwRestoreWindow(window);
+        glfwGetWindowPos(window, &m_X, &m_Y);
+        glfwGetWindowSize(window, &m_Width, &m_Height);
+        m_Decorated = glfwGetWindowAttrib(window, GLFW_DECORATED) == GLFW_TRUE;
+
+        // A 1080p desktop has no spare height for the caption and borders.
+        // Stay windowed so the benchmark never changes the user's display mode.
+        const POINT center{ m_X + m_Width / 2, m_Y + m_Height / 2 };
+        MONITORINFO display{};
+        display.cbSize = sizeof(display);
+        glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_FALSE);
+        if (GetMonitorInfoW(MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST), &display))
+        {
+            const auto& bounds = display.rcMonitor;
+            const int x = bounds.left + std::max(0L, bounds.right - bounds.left - static_cast<int>(Stress::Width)) / 2;
+            const int y = bounds.top + std::max(0L, bounds.bottom - bounds.top - static_cast<int>(Stress::Height)) / 2;
+            glfwSetWindowPos(window, x, y);
+        }
+        glfwSetWindowSize(window, Stress::Width, Stress::Height);
+    }
+
+    void BenchmarkWindow::Restore(GLFWwindow* window) const
+    {
+        if (glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE)
+            glfwRestoreWindow(window);
+        glfwSetWindowAttrib(window, GLFW_DECORATED, m_Decorated ? GLFW_TRUE : GLFW_FALSE);
+        glfwSetWindowPos(window, m_X, m_Y);
+        glfwSetWindowSize(window, m_Width, m_Height);
+        if (m_Maximized)
+            glfwMaximizeWindow(window);
+    }
+
     // ── The module's app shell (GameAppShell.h, issue #1983) ───────────────
     // OloRuntime calls these through the active module. The session below is the
     // shell's whole state between Start and Close; game thread only.
@@ -426,21 +585,47 @@ namespace Kestrel
         {
             PlaytestShell Shell;
             MenuFlow Menu;
+            std::optional<BenchmarkWindow> PreviousWindow;
             std::unique_ptr<FeedbackPanel> Feedback;
             // What the launcher drew last frame; the next Frame acts on it.
             PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
             u32 LauncherFrames = 0;
             bool OnShell = false;
             bool OnSandbox = false;
+            bool OnStress = false;
+            bool Opening = false;
             bool Smoke = false;
             bool SmokeDescent = false;
             bool StartDescent = false;
             bool LoadFailed = false;
             u32 DescentFrames = 0;
             bool Benchmark = false;
+            bool ReturnToLauncher = false;
+            bool LauncherFailed = false;
         };
 
         std::optional<PlaytestSession> s_Session;
+
+        // GLFW calls the resize callbacks synchronously on Windows. Run them
+        // between frames, outside Vulkan's command recording for the current scene.
+        void QueueBenchmarkResize(bool entering)
+        {
+            Tasks::EnqueueGameThreadTask([entering]()
+                                         {
+                if (!s_Session)
+                    return;
+                auto& previous = s_Session->PreviousWindow;
+                auto* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
+                if (entering)
+                {
+                    previous.emplace().Enter(window);
+                }
+                else if (previous)
+                {
+                    previous->Restore(window);
+                    previous.reset();
+                } }, "KestrelBenchmarkResize");
+        }
 
         [[nodiscard]] bool IsScene(const std::filesystem::path& path, const char* scene)
         {
@@ -495,14 +680,31 @@ namespace Kestrel
         {
             if (!s_Session)
                 return;
+            s_Session->Opening = false;
             if (!started)
             {
                 // Only a scene the launcher asked for is reported refused.
+                if (s_Session->Shell.BenchmarkActive())
+                {
+                    s_Session->Shell.BenchmarkFailed();
+                    if (!s_Session->Benchmark)
+                    {
+                        QueueBenchmarkResize(false);
+                        s_Session->ReturnToLauncher = !s_Session->OnShell;
+                    }
+                    return;
+                }
+                if (IsScene(scene, PlaytestShell::ShellScene))
+                {
+                    s_Session->LauncherFailed = true;
+                    return;
+                }
                 s_Session->Shell.ShowLoadError();
                 s_Session->StartDescent = false;
                 s_Session->LoadFailed = true;
                 return;
             }
+            s_Session->OnStress = IsScene(scene, Stress::ScenePath);
             s_Session->OnShell = IsScene(scene, PlaytestShell::ShellScene);
             s_Session->OnSandbox = IsScene(scene, PlaytestShell::SandboxScene);
             if (s_Session->OnShell)
@@ -519,6 +721,51 @@ namespace Kestrel
             using Choice = PlaytestShell::Choice;
             using Result = PlaytestShell::BenchmarkResult;
             auto choice = std::exchange(session.LastChoice, Choice::None);
+            // While a scene opens or the benchmark runs, PlaytestKeyPressed takes every key, so
+            // no Esc waits here for the pause menu.
+            if (session.Opening)
+                return {};
+            if (choice == Choice::Benchmark)
+            {
+                session.Shell.StartBenchmark();
+                QueueBenchmarkResize(true);
+                session.Opening = true;
+                return GameAppShellRequest::Open(PlaytestShell::SandboxScene);
+            }
+            if (session.LauncherFailed)
+                return GameAppShellRequest::Fail("[Playtest] Could not return to the launcher. See OloEngine.log for the report path.");
+            if (session.Shell.BenchmarkActive())
+            {
+                const bool start = session.Shell.GetBenchmarkResult() == Result::StartView;
+                try
+                {
+                    if (start ? !session.OnSandbox : !session.OnStress)
+                        throw std::runtime_error("Unexpected scene during benchmark");
+                    session.Shell.BenchmarkFrame(running);
+                }
+                catch (const std::exception& e)
+                {
+                    OLO_CORE_ERROR("[Playtest] Benchmark failed: {}", e.what());
+                    session.Shell.BenchmarkFailed();
+                }
+                if (start && session.Shell.GetBenchmarkResult() == Result::BusiestView)
+                {
+                    session.Opening = true;
+                    return GameAppShellRequest::Open(Stress::ScenePath);
+                }
+                if (session.Shell.BenchmarkActive())
+                    return {};
+                if (!session.Benchmark)
+                {
+                    QueueBenchmarkResize(false);
+                    session.ReturnToLauncher = true;
+                }
+            }
+            if (std::exchange(session.ReturnToLauncher, false))
+            {
+                session.Opening = true;
+                return GameAppShellRequest::Open(PlaytestShell::ShellScene);
+            }
             // The pause menu, and the scripted menu checks, which choose like a click would.
             const auto menu = session.Menu.Frame(running, session.OnShell, session.OnSandbox, session.Shell.Settings());
             if (menu.Request)
@@ -535,7 +782,7 @@ namespace Kestrel
             }
             const auto benchmark = session.Shell.GetBenchmarkResult();
             if (session.Benchmark && benchmark == Result::ReportFailed)
-                return GameAppShellRequest::Fail("[Playtest] The benchmark report could not be saved.");
+                return GameAppShellRequest::Fail("[Playtest] Benchmark failed. See OloEngine.log for details.");
             if (choice == Choice::Quit || (session.Benchmark && benchmark == Result::Completed))
                 return GameAppShellRequest::Quit();
             if (session.SmokeDescent && session.LoadFailed)
@@ -578,6 +825,11 @@ namespace Kestrel
             if (!s_Session)
                 return;
             auto& session = *s_Session;
+            if (session.Shell.BenchmarkActive())
+            {
+                session.Shell.DrawProgress();
+                return;
+            }
             if (!session.OnShell)
             {
                 if (session.OnSandbox && session.SmokeDescent)
@@ -587,8 +839,9 @@ namespace Kestrel
                 return;
             }
             if (session.Benchmark && session.LauncherFrames == 0)
-                session.Shell.StartBenchmark();
-            session.LastChoice = session.Shell.Draw();
+                session.LastChoice = PlaytestShell::Choice::Benchmark;
+            else if (!session.Opening)
+                session.LastChoice = session.Shell.Draw();
             if (session.LastChoice == PlaytestShell::Choice::Feedback)
                 session.Feedback->Open();
             session.Feedback->Draw(session.Shell.BuildId(), session.Shell.ContentFingerprint());
@@ -604,6 +857,8 @@ namespace Kestrel
 
         bool PlaytestKeyPressed(KeyCode key, Scene& running)
         {
+            if (s_Session && (s_Session->Shell.BenchmarkActive() || s_Session->Opening || s_Session->ReturnToLauncher))
+                return true;
             if (s_Session && key == Key::F8)
             {
                 s_Session->Feedback->Open();
@@ -634,7 +889,8 @@ namespace Kestrel
         {
             if (!s_Session)
                 return;
-            s_Session->Shell.Finish();
+            if (!s_Session->Benchmark)
+                s_Session->Shell.Finish();
             s_Session.reset();
         }
     } // namespace

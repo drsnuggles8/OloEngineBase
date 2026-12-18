@@ -1,7 +1,7 @@
 // OLO_TEST_LAYER: unit
 //
 // Guards Core/BuildInfo.{h,cpp} — the version/git-hash/build-id surface
-// stamped in at configure time (issue #894). The interesting property isn't
+// stamped in at build time (issue #894). The interesting property isn't
 // "the getter returns a string" (that's a compile-time constant, not worth a
 // test); it's that GetBuildId() actually composes GetEngineVersion() and
 // GetGitHash() the way callers (the game manifest, Application::Run's startup

@@ -105,6 +105,13 @@ namespace Kestrel.UI
 
         private static readonly StringBuilder s_Failures = new StringBuilder();
 
+        public static void CheckNextReturn(ulong lift, ulong expected)
+        {
+            ulong next = InternalCalls.Construction_GetClosedReturn(lift);
+            if (next != expected)
+                throw new InvalidOperationException($"Lift {lift} offers piste {next}, expected {expected}.");
+        }
+
         public static void CheckReturnLink(ulong id, uint expected)
         {
             uint link = InternalCalls.Construction_GetOperation(id, out _, out _, out _, out _);
@@ -116,6 +123,10 @@ namespace Kestrel.UI
         public static void CheckFirstDescent(uint fixtureStaffing)
         {
             s_Failures.Clear();
+            var hover = KestrelStyle.HoverPosition(new Vector2(1010, 535), new Vector2(1920, 1080), 1.5f, new Vector2(432, 392));
+            Expect(hover.X >= 0 && hover.X + 250 <= 1280 - 432, "run name clears the legend at the First Descent bend");
+            var gutterHover = KestrelStyle.HoverPosition(new Vector2(1275, 500), new Vector2(1280, 720), 1.0f, new Vector2(432, 392));
+            Expect(gutterHover.X >= 0 && gutterHover.X + 250 + KestrelStyle.PanelGap <= 1280 - 432, "run name clears the legend from the right gutter");
             var resort = new NativeResort();
             resort.Refresh();
             Expect(InternalCalls.Construction_GetBase(out Vector2 center, out float radius) && radius > 0, "playable base");
@@ -150,7 +161,7 @@ namespace Kestrel.UI
                 else
                 {
                     Expect(KestrelHud.LineFor(resort, row.Id) == null, "another record cannot select the tow");
-                    Expect(expanded.Detail.Contains("Test fees"), "piste keeps construction details");
+                    Expect(expanded.Detail.Contains("Open without testing"), "piste keeps construction details");
                 }
                 Expect(!ConstructionCommands.Undo(row.Id).Accepted, "opening is permanent");
             }

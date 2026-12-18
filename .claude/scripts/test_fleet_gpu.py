@@ -257,7 +257,7 @@ class ShareableTest(unittest.TestCase):
 
 class GpuCliTest(unittest.TestCase):
     def run_gpu(self, fdir: Path, **kw) -> tuple[int, str, str]:
-        args = mock.Mock(**kw)
+        args = mock.Mock(**{"ready": None, **kw})
         out, err = io.StringIO(), io.StringIO()
         with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "current_slug", lambda: None),
               mock.patch("sys.stdout", out), mock.patch("sys.stderr", err)):
@@ -834,7 +834,7 @@ class SideClaimTest(unittest.TestCase):
 
     def test_a_sibling_worktrees_claim_is_not_inferred_and_for_must_name_a_worktree(self):
         args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None,
-                         slug="groom-short-coat-ambient-depth-1815")
+                         slug="groom-short-coat-ambient-depth-1815", kind="correctness", ready=None)
         trees = {"groom", "groom-short-coat-ambient-depth-1815"}
         kw = fleet.claim_options(args, at(12), me="groom", worktrees=trees)
         self.assertNotIn("for_slug", kw)
@@ -853,7 +853,8 @@ class SideClaimTest(unittest.TestCase):
         self.assertIn("pso holds the GPU", message)
 
     def test_for_is_inferred_from_the_worktree_and_dropped_when_redundant(self):
-        args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None, slug="groom-check")
+        args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None, slug="groom-check",
+                         kind="correctness", ready=None)
         self.assertEqual(fleet.claim_options(args, at(12), me="groom")["inferred_for"], "groom")
         self.assertNotIn("inferred_for", fleet.claim_options(args, at(12), me="render"))
         args.slug = "groom"
@@ -1065,7 +1066,7 @@ class ClaimWaitTest(unittest.TestCase):
             self.setup_ledger(fdir)
             out = self.Seen("waiting: render is queued")
             thread = self.release_once_seen(fdir, "pso", out)
-            args = mock.Mock(gpu_cmd="claim", slug="render", kind="correctness", minutes=30, estimate=None, not_before=None,
+            args = mock.Mock(gpu_cmd="claim", slug="render", kind="correctness", minutes=30, estimate=None, not_before=None, ready=None,
                              pid=None, shareable=False, for_slug=None, wait=True, poll=0.05, after_grant=None)
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "current_slug", lambda: None),
                   mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO())):
@@ -1204,6 +1205,177 @@ class OutsideACheckoutTest(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
             self.assertEqual(len(result.stderr.strip().splitlines()), 1, result.stderr)
             self.assertIn("cannot find the repository", result.stderr)
+
+
+class TimingReadyTest(unittest.TestCase):
+    """#2082: #2059's worker got a 120-min timing grant and spent 25+ min of it linking the editor. A
+    timing claim names its prebuilt binaries, and each must be current with its worktree."""
+
+    def git(self, root: Path, *args: str) -> None:
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
+                       capture_output=True)
+
+    def worktree(self, tmp: str) -> tuple[Path, Path, float]:
+        """A repo with src.cpp, other.cpp, notes/n.md and a shader committed, and build/app.exe built 100 s
+        ago, after them."""
+        root = Path(tmp, "wt")
+        (root / "notes").mkdir(parents=True)
+        (root / "assets/shaders").mkdir(parents=True)
+        (root / "build").mkdir()
+        self.git(root, "init", "-q")
+        now = time.time()
+        for rel in ("src.cpp", "notes/n.md", "other.cpp", "assets/shaders/Lit.glsl"):
+            (root / rel).write_text("x", encoding="utf-8")
+            os.utime(root / rel, (now - 200, now - 200))
+        self.git(root, "add", ".")
+        self.git(root, "commit", "-q", "-m", "c1")
+        binary = root / "build" / "app.exe"
+        binary.write_bytes(b"MZ")
+        os.utime(binary, (now - 100, now - 100))
+        return root, binary, now
+
+    def test_build_then_commit_is_ready_and_a_later_edit_is_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, now = self.worktree(tmp)
+            # c1 was committed after the build (commit time now), but changed nothing since: ready.
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            # A doc or a shader edited after the build, committed or not, is no build input: shaders load
+            # at run time, and a rebuild would have nothing to do, so counting them would refuse forever.
+            for rel in ("notes/n.md", "assets/shaders/Lit.glsl"):
+                (root / rel).write_text("y", encoding="utf-8")
+                self.assertIsNone(fleet.binary_problem(str(binary)), rel)
+            self.git(root, "commit", "-q", "-am", "doc and shader")
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            # A CMake file is a build input.
+            (root / "CMakeLists.txt").write_text("project(x)", encoding="utf-8")
+            self.git(root, "add", "CMakeLists.txt")
+            self.assertIn("(CMakeLists.txt)", fleet.binary_problem(str(binary)))
+            self.git(root, "rm", "-q", "--cached", "CMakeLists.txt")
+            (root / "CMakeLists.txt").unlink()
+            # An uncommitted source edit after the build makes it stale.
+            (root / "src.cpp").write_text("y", encoding="utf-8")
+            problem = fleet.binary_problem(str(binary))
+            self.assertIn("older than files changed after it was built (src.cpp)", problem)
+            self.assertIn("rebuild it before claiming, never inside a grant", problem)
+            # Committed, it is still stale; rebuilt, it is ready again.
+            self.git(root, "commit", "-q", "-am", "src")
+            self.assertIn("(src.cpp)", fleet.binary_problem(str(binary)))
+            os.utime(binary, None)
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+
+    def test_a_file_deleted_after_the_build_makes_it_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, _ = self.worktree(tmp)
+            self.git(root, "rm", "-q", "other.cpp")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+            self.git(root, "commit", "-q", "-m", "rm")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+
+    def test_a_source_renamed_away_after_the_build_makes_it_stale(self):
+        # CodeRabbit on #2084: git reports a rename by its destination, and other.txt is no build input, so
+        # other.cpp leaving the build went unseen, staged (porcelain) and committed (log) alike.
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, now = self.worktree(tmp)
+            self.commit_at(root, int(now) - 150, "--amend", "--no-edit")  # c1 before the build: it names other.cpp
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            self.git(root, "mv", "other.cpp", "other.txt")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+            self.git(root, "commit", "-q", "-m", "mv")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+
+    def test_a_deletion_the_build_already_saw_is_ready(self):
+        # CodeRabbit on #2084: delete, build, commit was refused forever, since a rebuild with nothing to do
+        # never makes the binary newer. The folder's mtime dates the delete.
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, now = self.worktree(tmp)
+            self.git(root, "rm", "-q", "other.cpp")
+            os.utime(root, (now - 150, now - 150))  # deleted before the build at now - 100
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            self.git(root, "commit", "-q", "-m", "rm")
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            # Anything entering or leaving that folder after the build dates the delete too late to tell.
+            (root / "later.md").write_text("x", encoding="utf-8")
+            self.assertIn("other.cpp (deleted)", fleet.binary_problem(str(binary)))
+
+    def commit_at(self, root: Path, seconds: int, *args: str) -> None:
+        env = {**os.environ, "GIT_COMMITTER_DATE": f"@{seconds} +0000"}
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", *args],
+                       check=True, capture_output=True, env=env)
+
+    def test_a_commit_in_the_builds_own_second_is_checked(self):
+        # Stage B on #2082: %ct is whole seconds, st_mtime is not. Built at T+0.1, src.cpp edited at T+0.5
+        # and committed at T+0.8 (%ct = T): `T > T+0.1` skipped that commit and called the binary ready.
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, now = self.worktree(tmp)
+            second = int(now) - 50
+            self.commit_at(root, second - 10, "--amend", "--no-edit")  # c1 before the build: only the next commit counts
+            os.utime(binary, (second + 0.1, second + 0.1))
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+            (root / "src.cpp").write_text("y", encoding="utf-8")
+            os.utime(root / "src.cpp", (second + 0.5, second + 0.5))
+            self.commit_at(root, second, "-am", "src in the build's second")
+            self.assertIn("(src.cpp)", fleet.binary_problem(str(binary)))
+            # A source that commit did not change after the build still passes: build, then commit, same second.
+            os.utime(root / "src.cpp", (second, second))
+            self.assertIsNone(fleet.binary_problem(str(binary)))
+
+    def test_a_binary_older_than_every_commit_read_is_refused(self):
+        # The log is read READY_LOG_COMMITS deep: a binary older than all of them would be checked
+        # against only those, so it is refused instead.
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, _ = self.worktree(tmp)
+            for n in range(2):
+                (root / "notes/n.md").write_text(str(n), encoding="utf-8")
+                self.git(root, "commit", "-q", "-am", f"doc {n}")
+            with mock.patch.object(fleet, "READY_LOG_COMMITS", 3):  # c1 and both doc commits are after the build
+                self.assertIn("older than the newest 3 commits", fleet.binary_problem(str(binary)))
+            with mock.patch.object(fleet, "READY_LOG_COMMITS", 4):  # one more than exists: every commit was read
+                self.assertIsNone(fleet.binary_problem(str(binary)))
+
+    def test_a_missing_binary_or_one_outside_a_worktree_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIn("no such file", fleet.binary_problem(str(Path(tmp, "nope.exe"))))
+            loose = Path(tmp, "loose.exe")
+            loose.write_bytes(b"MZ")
+            self.assertIn("is not inside a git worktree", fleet.binary_problem(str(loose)))
+
+    def claim_args(self, kind: str, ready):
+        return mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=60, for_slug=None,
+                         slug="perf", kind=kind, ready=ready)
+
+    def test_a_timing_claim_needs_ready_binaries_and_keeps_them(self):
+        with self.assertRaisesRegex(ValueError, r"names the prebuilt binaries it will measure \(`--ready <path>...`\)"):
+            fleet.claim_options(self.claim_args("timing", None), at(23))
+        self.assertNotIn("ready", fleet.claim_options(self.claim_args("correctness", None), at(12)))
+        with tempfile.TemporaryDirectory() as tmp:
+            root, binary, _ = self.worktree(tmp)
+            (root / "src.cpp").write_text("y", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"\(src\.cpp\)"):
+                fleet.claim_options(self.claim_args("timing", [str(binary)]), at(23))
+            os.utime(binary, None)
+            kw = fleet.claim_options(self.claim_args("timing", [str(binary)]), at(23))
+            self.assertEqual(kw["ready"], [str(binary.resolve())])
+        gpu = fleet.empty_gpu()
+        code, _ = fleet.gpu_claim(gpu, "perf", "timing", 60, at(23), ready=["C:/b/OloEditor.exe"])
+        self.assertEqual(code, fleet.GPU_GRANTED)
+        self.assertIn("measures C:/b/OloEditor.exe", "\n".join(fleet.gpu_lines(gpu, at(23, 5))))
+        # A renewal without --ready (only the CLI requires it) drops the stale list rather than keep it.
+        fleet.gpu_claim(gpu, "perf", "timing", 60, at(23, 10))
+        self.assertNotIn("ready", gpu["holder"])
+
+    def test_the_cli_refuses_a_timing_claim_without_ready_and_queues_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = mock.Mock(gpu_cmd="claim", on="pc", slug="perf", kind="timing", minutes=60, estimate=None,
+                             not_before=None, pid=None, shareable=False, for_slug=None, wait=False, after_grant=None,
+                             ready=None)
+            err = io.StringIO()
+            with (mock.patch.object(fleet, "fleet_dir", lambda base: Path(tmp)),
+                  mock.patch.object(fleet, "current_slug", lambda: None),
+                  mock.patch.object(fleet.ws, "list_worktrees", lambda base: []),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err)):
+                self.assertEqual(fleet.cmd_gpu(args, "C:/repos/Base", "o/r"), 1)
+            self.assertIn("refused: a timing claim names the prebuilt binaries", err.getvalue())
+            self.assertFalse((Path(tmp) / "ledger.json").exists())
 
 
 if __name__ == "__main__":

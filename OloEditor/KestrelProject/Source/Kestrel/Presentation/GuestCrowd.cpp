@@ -9,6 +9,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/SkierAnimation.h"
+#include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -472,8 +473,8 @@ namespace Kestrel::GuestCrowd
             if (!app || app->IsHeadless())
                 return;
             OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
-            (void)frameSeconds; // throttled frames skip the call: measure the real time instead
-            Present(scene, -1.0f, true);
+            if (!Stress::Preview(scene, frameSeconds))
+                Present(scene, -1.0f, true);
         }
     } // namespace
 
@@ -797,6 +798,14 @@ namespace Kestrel::GuestCrowd
             ++drawn;
         }
         return drawn;
+    }
+
+    void CreateRenderOwners(Scene& scene, std::array<UUID, kBodyCount>& owners, std::array<BodyClips, kBodyCount>& clips)
+    {
+        CrowdState state;
+        CreateOwners(scene, state, true);
+        owners = state.Owners;
+        clips = state.Clips;
     }
 
     void Present(Scene& scene, f32 realSeconds, bool loadModels)

@@ -1,17 +1,22 @@
 #pragma once
 
+#include "Kestrel/Playtest/KestrelStress.h"
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
 
 #include "Kestrel/Playtest/SettingsScreen.h"
 
+#include <array>
 #include <chrono>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+struct GLFWwindow;
 
 namespace OloEngine
 {
@@ -32,6 +37,35 @@ namespace Kestrel
     // RegisterGameModule on Windows.
     void RegisterPlaytestShell(OloEngine::GameModuleRegistry& registry);
 
+    // Keep the launcher's windowed size even when the tour starts maximized.
+    class BenchmarkWindow
+    {
+      public:
+        void Enter(GLFWwindow* window);
+        void Restore(GLFWwindow* window) const;
+
+      private:
+        int m_X = 0;
+        int m_Y = 0;
+        int m_Width = 0;
+        int m_Height = 0;
+        bool m_Decorated = false;
+        bool m_Maximized = false;
+    };
+
+    // Frame() runs after rendering. Each call consumes the previous step's
+    // interval and prepares the next one. Each scene gets a fresh pass.
+    struct BenchmarkPass
+    {
+        static constexpr u32 Warmup = 12;
+        u32 Steps = 0;
+        std::array<f32, Stress::PassFrames> Samples{};
+        u64 PeakVram = 0;
+        std::optional<u32> Speed;
+
+        [[nodiscard]] bool Advance(f32 intervalMs);
+    };
+
     class PlaytestShell
     {
       public:
@@ -42,12 +76,15 @@ namespace Kestrel
             NewSandbox,
             Continue,
             Feedback,
+            Benchmark,
             Quit
         };
 
         enum class BenchmarkResult
         {
-            Pending,
+            Idle,
+            StartView,
+            BusiestView,
             Completed,
             ReportFailed
         };
@@ -59,9 +96,16 @@ namespace Kestrel
         void OnFrame(const OloEngine::Scene& scene);
         void Finish();
         void StartBenchmark();
+        void BenchmarkFrame(OloEngine::Scene& scene);
+        void DrawProgress() const;
+        void BenchmarkFailed();
         [[nodiscard]] BenchmarkResult GetBenchmarkResult() const
         {
             return m_BenchmarkResult;
+        }
+        [[nodiscard]] bool BenchmarkActive() const
+        {
+            return m_BenchmarkResult == BenchmarkResult::StartView || m_BenchmarkResult == BenchmarkResult::BusiestView;
         }
         [[nodiscard]] Choice Draw();
         [[nodiscard]] const std::string& BuildId() const
@@ -111,8 +155,17 @@ namespace Kestrel
             std::string LicenceUrl;
         };
 
-        [[nodiscard]] bool WriteReport(std::string_view mode, std::span<f32> samples, f64 seconds) const;
+        [[nodiscard]] bool WriteReport(bool benchmark);
 
+        std::optional<Stress::Run> m_Run;
+        BenchmarkPass m_StartView;
+        BenchmarkPass m_BusiestView;
+        std::filesystem::path m_ReportPath;
+        std::string m_ReportText;
+        f32 m_FrameMs = 0;
+        u32 m_MinActive = 0;
+        f64 m_SimulationTotal = 0;
+        std::string m_Capability;
         std::string m_BuildId;
         std::string m_Commit;
         OloEngine::Ref<OloEngine::GameContentState> m_SceneContent;
@@ -129,16 +182,14 @@ namespace Kestrel
         std::optional<OloEngine::SaveFileInfo> m_Newest;
         SettingsScreen m_Settings;
         OloEngine::TArray<f32> m_SessionSamples;
-        OloEngine::TArray<f32> m_BenchmarkSamples;
         Clock::time_point m_Start{};
         Clock::time_point m_LastFrame{};
-        Clock::time_point m_BenchmarkStart{};
         u32 m_Width = 0;
         u32 m_CreditsFrames = 0;
         u32 m_Height = 0;
         bool m_ShowCredits = false;
         bool m_ShowSaves = false;
         bool m_LoadError = false;
-        BenchmarkResult m_BenchmarkResult = BenchmarkResult::Pending;
+        BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;
     };
 } // namespace Kestrel

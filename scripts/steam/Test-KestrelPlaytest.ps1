@@ -79,7 +79,7 @@ if ($SoftwareOpenGLDirectory) {
 
 $required = @(
     'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
-    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Assets/Credits/Credits.yaml',
+    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Scenes/Scenes/KestrelStress.olo', 'Assets/Credits/Credits.yaml',
     'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
     'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
     'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt', 'assets/shaders/Basic3D.glsl'
@@ -110,7 +110,8 @@ foreach ($subdir in @('Local', 'Roaming', 'Temp')) {
 
 # One launch of the isolated install, with this script's clean profile. Every launch shares the
 # profile, so a later launch sees what an earlier one saved (the -Settings check relies on it).
-function Invoke-Kestrel([string]$Arguments, [string]$Label) {
+# -BenchmarkCmd starts the package's RunBenchmark.cmd through cmd.exe instead of KESTREL.exe.
+function Invoke-Kestrel([string]$Arguments, [string]$Label, [switch]$BenchmarkCmd) {
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = Join-Path $isolated 'KESTREL.exe'
     $start.WorkingDirectory = $isolated
@@ -130,38 +131,87 @@ function Invoke-Kestrel([string]$Arguments, [string]$Label) {
         $start.EnvironmentVariables['GALLIUM_DRIVER'] = 'llvmpipe'
     }
     $start.Arguments = $Arguments
-    $process = [Diagnostics.Process]::Start($start)
+    $mapBenchmarkShare = $false
+    if ($BenchmarkCmd) {
+        # With /cmd.exe in the shell path, cmd interprets /c and creates a directory named .exe.
+        $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $mapBenchmarkShare = $isolated.StartsWith('\\')
+        $start.Arguments = '/d /e:on /v:off /c .\RunBenchmark.cmd'
+        $start.EnvironmentVariables['PATH'] += ";$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+    }
+    $process = $null
+    $mappedDrive = $null
     try {
-        # Software renderers also compile the cold shader cache before the two-minute run.
+        if ($mapBenchmarkShare) {
+            # cmd cannot start in a UNC directory. Own the temporary drive here so a timeout
+            # that kills cmd before its popd cannot strand the mapping.
+            $network = New-Object -ComObject WScript.Network
+            $used = [Environment]::GetLogicalDrives()
+            foreach ($letter in ([int][char]'Z')..([int][char]'D')) {
+                $drive = "$([char]$letter):"
+                if ("$drive\" -in $used) { continue }
+                try {
+                    $network.MapNetworkDrive($drive, $isolated, $false)
+                } catch {
+                    # A concurrent or remembered mapping can reserve a letter absent from GetLogicalDrives.
+                    $mappingError = $_.Exception.GetBaseException().HResult -band 0xffff
+                    if ($mappingError -in 85, 1202) { continue }
+                    throw
+                }
+                $mappedDrive = $drive
+                $start.WorkingDirectory = "$drive\"
+                break
+            }
+            if (!$mappedDrive) { throw "No free drive letter for $isolated." }
+        }
+        $process = [Diagnostics.Process]::Start($start)
+        # The cold shader cache builds before the bounded tour.
         $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
         if (-not $process.WaitForExit($timeoutMs)) {
-            $process.Kill()
-            $process.WaitForExit()
+            # Windows PowerShell 5.1 lacks Kill(true). The OpenGL launcher
+            # waits in cmd.exe with KESTREL.exe running underneath it.
+            & "$env:SystemRoot\System32\taskkill.exe" /PID $process.Id /T /F
+            if ($LASTEXITCODE -ne 0 -or -not $process.WaitForExit(10000)) {
+                throw "Timed out and could not confirm process tree termination for PID $($process.Id) ($Label)."
+            }
             throw "The packaged runtime timed out ($Label)."
         }
         if ($process.ExitCode -ne 0) {
             throw "The packaged runtime exited with $($process.ExitCode) ($Label)."
         }
     } finally {
-        $process.Dispose()
-        $log = Join-Path $isolated 'OloEngine.log'
-        if (Test-Path -LiteralPath $log -PathType Leaf) {
-            Copy-Item -LiteralPath $log -Destination (Join-Path $evidence "$Label.log")
+        if ($process) { $process.Dispose() }
+        try {
+            $log = Join-Path $isolated 'OloEngine.log'
+            if (Test-Path -LiteralPath $log -PathType Leaf) {
+                Copy-Item -LiteralPath $log -Destination (Join-Path $evidence "$Label.log")
+            }
+        } finally {
+            if ($mappedDrive) {
+                try {
+                    $network.RemoveNetworkDrive($mappedDrive, $false, $false)
+                } catch {
+                    Write-Warning "Could not release benchmark drive $mappedDrive for $isolated. $_"
+                }
+            }
         }
     }
-    return Get-Content -LiteralPath (Join-Path $evidence "$Label.log") -Raw
+    return Get-Content -LiteralPath (Join-Path $evidence "$Label.log") -Raw -Encoding UTF8
 }
 
 $rhi = "--rhi=$($Backend.ToLowerInvariant())"
 $marker = '[Runtime] Package verified: KestrelShell.olo'
+$benchmarkCmd = $false
 if ($Backend -eq 'Headless') {
     $arguments = '--verify-package'
 } elseif ($FirstDescent) {
     $arguments = "$rhi --playtest-cp1"
     $marker = '[Playtest] First Descent rendered and exiting'
 } elseif ($Benchmark) {
+    # The OpenGL package starts the benchmark through its RunBenchmark.cmd when it ships one.
+    $benchmarkCmd = $Backend -eq 'OpenGL' -and (Test-Path -LiteralPath "$isolated/RunBenchmark.cmd")
     $arguments = "$rhi --playtest-benchmark"
-    $marker = '[Playtest] Wrote benchmark-'
+    $marker = '[Playtest] Start view complete, opening KestrelStress'
 } elseif ($MenuRoundTrip) {
     # New sandbox, First Descent lab, twice: each entered from the main menu, paused with Esc and
     # left through the pause menu's Return to main menu (#1759).
@@ -195,7 +245,7 @@ if ($Backend -eq 'Headless') {
     $marker = '[Playtest] Launcher rendered and exiting'
 }
 
-$logText = Invoke-Kestrel $arguments 'launch'
+$logText = Invoke-Kestrel $arguments 'launch' -BenchmarkCmd:$benchmarkCmd
 
 $appName = if ($Backend -eq 'Headless') { 'OloEngine Game' } else { 'KESTREL' }
 $appBuild = [regex]::Match($logText, "\[$([regex]::Escape($appName))\] Build: (?<id>[^\r\n]+)")
@@ -239,30 +289,64 @@ if ($Backend -ne 'Headless') {
     }
     $reports = Join-Path $profile 'Local/KESTREL/PlaytestReports'
     $modes = @('session')
-    if ($Benchmark) { $modes += 'benchmark' }
+    if ($Benchmark) {
+        $modes = @('benchmark')
+        if (@(Get-ChildItem -LiteralPath $reports -Filter '*.json').Count -ne 1 -or
+            -not $logText.Contains('[Playtest] Capability check complete')) {
+            throw 'The benchmark must check capability and write exactly one report.'
+        }
+    }
     foreach ($mode in $modes) {
         $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
         # A -Settings run launches twice before this check, each writing its session report.
         $expectedReports = if (($Settings -or $SaveLoad) -and $mode -eq 'session') { 2 } else { 1 }
         if ($files.Count -ne $expectedReports) { throw "Expected $expectedReports $mode report(s), found $($files.Count)." }
         $report = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
+        if (-not $logText.Contains("[Playtest] Wrote $($files[0].FullName)")) {
+            throw "Missing absolute path for the $mode report."
+        }
         $fields = @(
-            'schemaVersion', 'mode', 'benchmarkScene', 'elapsedSeconds', 'buildId', 'commit',
-            'contentFingerprint', 'gpu', 'driver', 'backend', 'preset', 'renderingPath', 'resolution',
-            'frameCount', 'frameTimeMs', 'peakTrackedVramBytes', 'peakProcessLifetimeRamBytes', 'population',
-            'simulationSpeed'
+            'schemaVersion', 'mode', 'buildId', 'commit', 'contentFingerprint', 'gpu', 'driver',
+            'backend', 'preset', 'renderingPath', 'resolution', 'peakProcessLifetimeRamBytes'
         )
+        $measurements = @('benchmarkScene', 'elapsedSeconds', 'frameCount', 'frameTimeMs',
+                          'peakTrackedVramBytes', 'population', 'simulationSpeed')
+        $schema = 1
+        $views = @($report)
+        if ($Benchmark) {
+            $fields += @('capability', 'startView', 'busiestView')
+            $schema = 3
+            $busy = $report.busiestView
+            $views = @($report.startView, $busy)
+            if ($report.startView.benchmarkScene -cne 'KestrelStart' -or $busy.benchmarkScene -cne 'KestrelStress' -or
+                $report.resolution.width -ne 1920 -or $report.resolution.height -ne 1080 -or
+                $busy.population -lt 20000 -or $busy.work.submittedToCrowd -lt 20000 -or
+                $busy.work.camera -ne 'tour' -or $busy.work.seed -ne 42 -or $busy.work.arm -ne 'Full' -or
+                $busy.simulationSpeed -ne 1 -or $busy.work.simulationCpuMs -le 0 -or
+                $report.capability -notmatch 'Vulkan capability report|ADR 0010') {
+                throw 'Missing start view, KestrelStress workload or device report.'
+            }
+            if ((Compare-Object $measurements @($report.startView.PSObject.Properties.Name)) -or
+                (Compare-Object ($measurements + 'work') @($busy.PSObject.Properties.Name))) {
+                throw 'Unexpected benchmark view fields.'
+            }
+        } else {
+            $fields += $measurements
+        }
         if (Compare-Object $fields @($report.PSObject.Properties.Name)) {
             throw "Unexpected fields in the $mode report."
         }
-        if ($report.schemaVersion -ne 1 -or $report.mode -ne $mode -or $report.buildId -ne $buildId -or
+        if ($report.schemaVersion -ne $schema -or $report.mode -ne $mode -or $report.buildId -ne $buildId -or
             $report.commit -ne $commit -or $report.contentFingerprint -cne $fingerprint -or
-            $report.backend -ne $Backend -or $report.frameCount -lt 1 -or
-            $report.resolution.width -lt 1 -or $report.resolution.height -lt 1 -or
-            $report.frameTimeMs.p50 -le 0 -or $report.frameTimeMs.p95 -lt $report.frameTimeMs.p50 -or
-            $report.frameTimeMs.p99 -lt $report.frameTimeMs.p95 -or
-            ($mode -eq 'benchmark' -and $report.elapsedSeconds -lt 120)) {
-            throw "The $mode report did not match the launched build and frame samples."
+            $report.backend -ne $Backend -or $report.resolution.width -lt 1 -or $report.resolution.height -lt 1) {
+            throw "The $mode report did not match the launched build."
+        }
+        foreach ($view in $views) {
+            if ($view.frameCount -lt 1 -or ($Benchmark -and $view.frameCount -ne 300) -or
+                $view.frameTimeMs.p50 -le 0 -or $view.frameTimeMs.p95 -lt $view.frameTimeMs.p50 -or
+                $view.frameTimeMs.p99 -lt $view.frameTimeMs.p95 -or $view.elapsedSeconds -le 0) {
+                throw "Invalid frame samples in the $mode report for $($view.benchmarkScene)."
+            }
         }
         if ($SoftwareOpenGLDirectory -and $report.gpu -notmatch '^llvmpipe\b') {
             throw "The $mode report did not identify Mesa's llvmpipe software renderer."

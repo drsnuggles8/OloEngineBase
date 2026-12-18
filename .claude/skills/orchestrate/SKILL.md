@@ -171,7 +171,8 @@ the exclusions are partial).
   bound for the server goes out now, in the daytime too, and must end before the server's nightly
   at 00:47 UTC (task-loop.md §2c). Never write "GPU timing only at night" for a server run.
   `fleet.py gpu claim <slug> --on pc --kind timing|correctness --minutes MAX
-  [--estimate N] [--pid P] [--not-before HH:MM] [--shareable] [--for SLUG] [--wait]`,
+  [--estimate N] [--pid P] [--not-before HH:MM] [--shareable] [--for SLUG] [--wait] [--ready BINARY...]`
+  (timing needs `--ready`: the prebuilt binaries it measures, which `gpu ready` checks),
   `gpu release [--hold-for MIN] [--grant G]`, `gpu extend [--grant G]`, `gpu ack [--grant G]`, `gpu status [--no-ack]`
   (`--grant`, and `claim --after-grant`, are for a GPU round: they never touch a replacement grant
   of the same slug). It runs from any

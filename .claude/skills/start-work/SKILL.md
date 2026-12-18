@@ -204,7 +204,8 @@ this conversation:
 - **Recommended model + effort**. Put A's choice alone on the first line under
   `## Recommended model + effort`, followed by the reason. Use [the rubric](model-rubric.md)
   and the spelling the launcher reads, for example `**Opus 5.5, effort high**` for Claude,
-  `Astra 6.3, effort high` for Codex or `Gemini 4 Neon, high` for Antigravity.
+  `Astra 6.3, effort high` for Codex or `Gemini 4 Neon, medium` for Antigravity (the launcher lowers a
+  Gemini effort above medium to medium).
 - **Start condition** (only when there is one): which PRs must merge first, in prose. Also record
   it in §5b's hold.
 - **Registry snapshot**: the off-limits list from §2. For N > 1, also every sibling task launched in

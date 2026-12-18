@@ -330,8 +330,9 @@ namespace Kestrel.UI
             StatusBadge badge = BuildingBadge(row.Lifecycle, row.Closures);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
             string correction = committed ? "Ctrl+Del remove" : "Ctrl+Z undo";
-            string action = row.Lifecycle == BuildingLifecycle.Closed ? $"Ctrl+T test {KestrelMoney.FormatMoney(testCost)}   {correction}" :
-                row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
+            string action = row.Lifecycle == BuildingLifecycle.Closed
+                ? lift ? $"Test {KestrelMoney.FormatMoney(testCost)} before opening   {correction}" : $"Open directly   {correction}"
+                : row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
             string summary = $"{state}\n{Connection(link, cause)}\n{action}";
             string cost = $"Build cost {KestrelMoney.FormatMoney(row.BuildCost)}";
             if (line != null)
@@ -340,7 +341,8 @@ namespace Kestrel.UI
                 summary += $"\nQueue {HudFormat.Number(line.QueueLength)}, {line.WaitMinutes} min   {line.RidersPerHour}/{line.CapacityPerHour} riders/h";
                 return new InfoPanelContent(row.Name, $"Valley lift   {cost}", badge, summary, HudFormat.LiftDetail(line));
             }
-            string detail = $"{cost}\nTest fees stay paid after undo.\nFirst opening ends the refund.";
+            string detail = lift ? $"{cost}\nTest fees stay paid after undo.\nFirst opening ends the refund."
+                                 : $"{cost}\nClose to edit. Open without testing.\nFirst opening ends the refund.";
             return new InfoPanelContent(row.Name, lift ? "Valley lift" : "Piste", badge, summary, detail);
         }
 
@@ -349,7 +351,7 @@ namespace Kestrel.UI
             StatusBadge badge = BuildingBadge(trail.Lifecycle, trail.Closures);
             string built = trail.Built is ResortDate date && date.Year != 0 ? $"Built {HudFormat.Date(date)}" : "Build date unavailable";
             string summary = $"{badge.Label}\n{built}\nBuild cost {KestrelMoney.FormatMoney(trail.BuildCost)}";
-            const string detail = "Runs shows the route and ratings.\nCtrl+T test   Ctrl+G open   Ctrl+L close\nFirst opening ends the undo refund.";
+            const string detail = "Runs shows the route and ratings.\nCtrl+G open   Ctrl+L close\nFirst opening ends the undo refund.";
             return new InfoPanelContent(trail.Name, "Piste", badge, summary, detail);
         }
 

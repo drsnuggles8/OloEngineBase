@@ -89,6 +89,41 @@ namespace Kestrel
 
         public static CommandReceipt Undo(ulong id) => GameCommands.Submit("Kestrel.UndoConstruction", id);
         public static CommandReceipt Redo() => GameCommands.Submit("Kestrel.RedoConstruction", 0UL);
+        internal static string Advice(string reason)
+        {
+            if (string.IsNullOrEmpty(reason))
+                return reason;
+            if (reason.Contains("Insufficient funds"))
+                return "Not enough cash. Shorten the design or choose a cheaper option.";
+            if (reason.Contains("leaves the construction parcel") || reason.Contains("leaves readable terrain") ||
+                reason.Contains("outside the network map"))
+                return reason + " Move both edges inside the parcel.";
+            if (reason.Contains("no construction rights"))
+                return "Choose land where the resort has construction rights.";
+            if (reason.Contains("more than one"))
+                return reason + " Split the design at the boundary.";
+            if (reason.Contains("tower stands") || reason.Contains("cannot cross") || reason.Contains("clearance"))
+                return reason + " Move the marked span clear of the crossing.";
+            if (reason.Contains("exceeds every rating"))
+                return reason + " Move the bend across the slope.";
+            if (reason.Contains("no longer available") || reason.Contains("older construction"))
+                return reason + " Snap the endpoint to another station.";
+            if (reason.Contains("narrower"))
+                return reason + " Select the point with X and widen it with ].";
+            if (reason.Contains("overlap") || reason.Contains("stands inside"))
+                return reason + " Move or narrow the highlighted footprint.";
+            if (reason.Contains("steep") || reason.Contains("gradient"))
+                return reason + " Choose flatter ground.";
+            if (reason.Contains("relies on") || reason.Contains("depends on"))
+                return reason + " Remove the dependent object first.";
+            if (reason.Contains("traffic") || reason.Contains("occupied"))
+                return reason + " Close the route and wait for guests to leave.";
+            if (reason.Contains("unavailable") || reason.Contains("pinned") || reason.Contains("invalid transform") ||
+                reason.Contains("no terrain") || reason.Contains("no construction parcel"))
+                return reason + " Check the scenario before retrying.";
+            return reason;
+        }
+
         public static CommandReceipt Test(ulong id) => GameCommands.Submit("Kestrel.TestConstruction", id);
         public static CommandReceipt Open(ulong id) => GameCommands.Submit("Kestrel.OpenConstruction", id);
         public static CommandReceipt Close(ulong id) => GameCommands.Submit("Kestrel.CloseConstruction", id);
@@ -106,8 +141,7 @@ namespace Kestrel
         private uint[] m_Undo, m_Undoable, m_Redo;
         private ulong m_HistoryVersion;
         private readonly Dictionary<ulong, string> m_Names = new Dictionary<ulong, string>();
-        // A construction ID keeps its name for its whole lifetime. Reuse
-        // the text across price, lifecycle and unrelated building updates.
+        // A named piste can be edited without changing its construction ID.
         private Dictionary<ulong, string> m_TrailNames = new Dictionary<ulong, string>();
         private Dictionary<ulong, string> m_NextNames = new Dictionary<ulong, string>();
         private ulong m_CatalogGeneration;
@@ -181,11 +215,8 @@ namespace Kestrel
             {
                 if (m_Kinds[i] != (uint)ConstructionCommands.Kind.Trail)
                     continue;
-                if (!m_TrailNames.TryGetValue(m_Ids[i], out string name))
-                {
-                    column ??= InternalCalls.Trail_GetNames();
-                    name = column != null && i < column.Length ? column[i] : null;
-                }
+                column ??= InternalCalls.Trail_GetNames();
+                string name = column != null && i < column.Length ? column[i] : null;
                 m_NextNames.Add(m_Ids[i], name);
             }
             (m_TrailNames, m_NextNames) = (m_NextNames, m_TrailNames);

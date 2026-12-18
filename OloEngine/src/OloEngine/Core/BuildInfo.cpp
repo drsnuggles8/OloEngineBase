@@ -1,10 +1,11 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/BuildInfo.h"
 
-// These are baked in as PRIVATE compile definitions on the OloEngine target
-// (OloEngine/CMakeLists.txt, computed once in the root CMakeLists.txt) — the
-// fallbacks below only matter for a TU built outside that target's definitions
-// (e.g. a standalone compile invocation), not for a normal engine build.
+#ifdef OLO_BUILD_GIT_HEADER
+#include OLO_BUILD_GIT_HEADER
+#endif
+
+// Fallbacks for standalone builds outside the engine target.
 #ifndef OLO_ENGINE_VERSION
 #define OLO_ENGINE_VERSION "0.0.0"
 #endif

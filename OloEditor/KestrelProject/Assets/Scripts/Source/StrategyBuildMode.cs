@@ -86,6 +86,47 @@ namespace Kestrel
             return true;
         }
 
+        private bool m_TestRequest;
+
+        internal void RouteAction(string action, ulong id)
+        {
+            if (m_Request.IsPending || id == 0)
+                return;
+            switch (action)
+            {
+                case "Test":
+                    m_TestRequest = m_Construction.IsLift(id);
+                    Track(ConstructionCommands.Test(id), "Test run started", id);
+                    break;
+                case "Open":
+                    Track(ConstructionCommands.Open(id), "Construction opened", id);
+                    break;
+                case "Close":
+                    Track(ConstructionCommands.Close(id), "Construction closed", id);
+                    break;
+                case "Undo":
+                    Track(ConstructionCommands.Undo(id), "Construction undone", id);
+                    break;
+                case "Demolish":
+                    Track(ConstructionCommands.Demolish(id), "Construction demolished", id);
+                    break;
+                case "Edit":
+                    if (!m_Trail.Edit(id))
+                    {
+                        m_Hud?.Notice("Piste unavailable. Select it again in Built.");
+                        return;
+                    }
+                    m_Catalog.Cancel();
+                    m_Lifts.Cancel();
+                    HideGhost();
+                    m_Hint = null;
+                    m_RequestSubject = id;
+                    m_Hud?.SelectConstruction(0);
+                    m_Hud?.Notice("X selects a point. Click inserts after it. Enter replaces the piste.");
+                    break;
+            }
+        }
+
         internal void SelectTrail()
         {
             if (m_Request.IsPending)
@@ -298,6 +339,9 @@ namespace Kestrel
                     TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
                     hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
                 detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
+                // Undo or redo can change the subject while a sketch stays active.
+                if (m_Trail.SubmittedSubject is ulong subject)
+                    TrackSubject(subject);
             }
             else if (m_Lifts.IsActive)
             {
@@ -343,7 +387,7 @@ namespace Kestrel
             bool control = Input.IsKeyDown(KeyCode.LeftControl) || Input.IsKeyDown(KeyCode.RightControl);
             if (active && !control && !m_Trail.Active && Input.IsKeyJustPressed(KeyCode.T))
                 SelectTrail();
-            if (Input.IsKeyDown(KeyCode.Escape))
+            if (Input.IsKeyDown(KeyCode.Escape) || Input.IsKeyJustPressed(KeyCode.Escape))
                 controls |= EscapeBit;
             if (control && Input.IsKeyDown(KeyCode.Z))
                 controls |= UndoBit;
@@ -370,7 +414,9 @@ namespace Kestrel
 
             int pressed = controls & ~m_PreviousControls;
             m_PreviousControls = controls;
-            if (!active || pressed == 0)
+            if (!active && !m_NameInputAtStart)
+                pressed &= EscapeBit;
+            if (m_NameInputAtStart || pressed == 0)
                 return;
 
             for (int key = 0; key < BuildToolCatalog.ToolKeys; ++key)
@@ -413,13 +459,13 @@ namespace Kestrel
             else if ((pressed & RedoBit) != 0)
                 Track(ConstructionCommands.Redo(), "Construction redone at current price");
             else if ((pressed & TestBit) != 0)
-                Track(ConstructionCommands.Test(selected), "Test run started", selected);
+                RouteAction("Test", selected);
             else if ((pressed & OpenBit) != 0)
-                Track(ConstructionCommands.Open(selected), "Construction opened", selected);
+                RouteAction("Open", selected);
             else if ((pressed & CloseBit) != 0)
-                Track(ConstructionCommands.Close(selected), "Construction closed", selected);
+                RouteAction("Close", selected);
             else if ((pressed & DemolishBit) != 0)
-                Track(ConstructionCommands.Demolish(selected), "Construction demolished", selected);
+                RouteAction("Demolish", selected);
             else if ((pressed & ModifyBit) != 0)
                 ModifySelected(selected);
         }
@@ -447,6 +493,11 @@ namespace Kestrel
         {
             if (!m_Request.Track(receipt, completion))
                 return;
+            TrackSubject(subject);
+        }
+
+        private void TrackSubject(ulong subject)
+        {
             m_RequestSubject = subject;
             m_Hint = null;
             // A refusal at submission is an outcome already.
@@ -458,6 +509,16 @@ namespace Kestrel
         // its reason there, and a later applied command about the same building clears it.
         private void NoteOutcome()
         {
+            if (m_TestRequest)
+            {
+                m_TestRequest = false;
+                if (m_Request.State == BuildRequestState.Applied)
+                    m_Hud?.TestStarted(m_RequestSubject);
+                else
+                    m_Hud?.Notice("Test failed. " + ConstructionCommands.Advice(m_Request.Message));
+            }
+            else if (m_Request.State == BuildRequestState.Refused && m_RequestSubject != 0)
+                m_Hud?.Notice(ConstructionCommands.Advice(m_Request.Message));
             if (m_RequestSubject == 0)
                 return;
             if (m_Request.State == BuildRequestState.Refused)
@@ -502,7 +563,7 @@ namespace Kestrel
             string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY, out _);
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {refusal ?? "Valid"}";
+            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {ConstructionCommands.Advice(refusal) ?? "Valid"}";
         }
 
         // The lift tool's frame: the cursor's terrain point (absolute), Shift for fine-tuning, and a
@@ -540,7 +601,7 @@ namespace Kestrel
                 position.Y += 9.0f - buildingSize.Y * 0.5f;
                 size.Y = 0.7f;
             }
-            var color = valid ? new Vector4(0.04f, 0.92f, 0.29f, 1) : new Vector4(0.95f, 0.02f, 0.06f, 1);
+            var color = valid ? KestrelStyle.Preview : KestrelStyle.Invalid;
             if (m_Ghost == null)
             {
                 m_Ghost = Scene.CreateBuildBox("Placement preview", position, size, color, runtimeOwned: true);

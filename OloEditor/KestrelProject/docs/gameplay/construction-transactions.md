@@ -79,18 +79,18 @@ the line it registered and its towers must stand on that line.
 
 ## Commands
 
-The [trail tool](piste-network.md#building-a-named-trail) stages its network edit alongside the placement or refund. It reserves a conservative envelope at the widest point for land, buildings, ground effects and foundations. The network and [foliage mask](../../../../docs/guides/corridor-mask.md) use the local widths. Joins depend on the older constructions at both ends. Undo removes just the owned part of the graph and keeps the design and IDs for redo. A paid demolition removes the design. To replace an opened named run, demolish it before drawing another.
+The [trail tool](piste-network.md#building-a-named-trail) stages its network edit alongside the placement or refund. It reserves a conservative envelope at the widest point for land, buildings, ground effects and foundations. The network and [foliage mask](../../../../docs/guides/corridor-mask.md) use the local widths. Joins depend on the older constructions at both ends. Undo removes just the owned part of the graph and keeps the design and IDs for redo. A paid demolition removes the design. To edit a named run, close it and submit its construction ID with the new sketch. The command replaces the network and ledger entries together. It preserves the construction ID, piste ID and first-opening history. A dependent branch or occupied section prevents replacement. Before opening the old payment is reversed at the refund rate. After opening the asset retires at the recovery rate. Both paths charge the new quote.
 
 | command | payload | what it does |
 |---|---|---|
-| `Kestrel.BuildTrail` | `TrailCommand` (384 bytes) | places a red trail, publishes its named piste and reserves the join dependencies in one transaction |
+| `Kestrel.BuildTrail` | `TrailCommand` (392 bytes) | places or replaces a red trail, publishes its named piste and reserves the join dependencies in one transaction |
 | `Kestrel.PlaceConstruction` | `PlacementCommand` (192 bytes): stable definition handle, kind, up to 16 points, half width, target height (a grade's; a lift's tower raise), the quoted cost, and the support, terrain and forest sources it relies on | quotes against the definition and the current ground, reserves rights, land and footprint, writes its terrain or forest delta, capitalizes the cost and adds a red record |
 | `Kestrel.BuildLift` | a lift-kind `PlacementCommand` | the [lift tool](lift-tool.md#the-command)'s: places the lift-kind record as `Kestrel.PlaceConstruction` does, adds its stations and segment to the piste network and registers the operated lift, all or nothing |
 | `Kestrel.ModifyConstruction` | `PlacementCommand` with `Object` set | a paid replacement of an opened record of the same kind: retires the old asset at the recovery rate and places the new design as a new asset. Refused for a named trail or for a lift-kind record a registered lift runs on, or that a lift segment of the piste network follows |
 | `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening only: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack |
 | `Kestrel.RedoConstruction` | `ObjectCommand` (0 = top of the redo stack) | re-places an undone record, re-quoted and revalidated as a new placement (its deltas quoted again) |
-| `Kestrel.TestConstruction` | `ObjectCommand` | red to yellow; posts the test expense and starts the test timer |
-| `Kestrel.OpenConstruction` | `ObjectCommand` | yellow to green once the test run is complete; places the asset in service, which starts depreciation |
+| `Kestrel.TestConstruction` | `ObjectCommand` | except for pistes, red to yellow; posts the test expense and starts the test timer |
+| `Kestrel.OpenConstruction` | `ObjectCommand` | red to green immediately for pistes, otherwise yellow to green once the test run is complete; places the asset in service, which starts depreciation |
 | `Kestrel.CloseConstruction` | `ObjectCommand` | back to red; never resets the ever-opened flag |
 | `Kestrel.SetConstructionClosures` | `ClosuresCommand`: a mask of daily, weather and safety closures | temporary closures; the lifecycle stays as it is |
 | `Kestrel.DemolishConstruction` | `ObjectCommand` | after first opening only: retires the asset at the recovery rate, posts the demolition expense and removes the record and any undone entries that depended on it |
@@ -106,7 +106,7 @@ target height.
 - **First opening is the refund boundary.** The sticky `EverOpened` flag is set by the first opening and
   never cleared ([D-7](construction.md#d-7)). Before it, undo is the correction path; after it, only a paid
   replacement or a demolition changes the record, and closing or retesting never restores the refund.
-- **A test run is paid** and takes `TestDurationSeconds` of simulated time; opening before it ends is refused.
+- **Pistes never test.** They open directly after placement ([owner CP1 playtest, #2068](https://github.com/drsnuggles8/OloEngineBase/issues/2068)). For other records **a test run is paid** and takes `TestDurationSeconds` of simulated time; opening before it ends is refused.
   Test expenses stay posted when a record is undone ([D-7](construction.md#d-7)).
 - `BuiltAt` records the simulated second the record was last placed, redone or replaced; it is 0 while the
   record is undone.
@@ -195,7 +195,7 @@ masks their trees on forested test parcels. Grading and full-mountain clearing s
 
 ## State, saves and the digest
 
-Construction block 7 saves the site, records, footprints, deltas, lift supports, trail designs, undo and redo stacks and
+Construction block 8 rejects yellow trails and saves the site, records, footprints, deltas, lift supports, trail designs, undo and redo stacks and
 pinned terrain fingerprint. It refuses other versions under [D-6](time-and-history.md#d-6).
 The `Kestrel.Construction` section of the [state digest](../validation/deterministic-core.md#the-state-digest)
 covers these fields. The ledger saves and digests the asset ID allocator. Published views, building meshes

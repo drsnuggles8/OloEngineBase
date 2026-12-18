@@ -22,7 +22,7 @@ namespace Kestrel.UI
         private const int NoteColumns = 68;
         // The notes area holds this many lines; longer notes page, with the More button.
         internal const int NoteLines = 11;
-        private static readonly Vector2 s_Reference = new Vector2(1280, 720);
+        private static readonly Vector2 s_Reference = KestrelStyle.CanvasSize;
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly MapOverlayControl m_Overlays = new MapOverlayControl();
@@ -57,7 +57,8 @@ namespace Kestrel.UI
         private readonly ResearchAvailability m_Research = new ResearchAvailability();
         private string m_LiftProblem;
         private ulong m_LiftRevision = ulong.MaxValue;
-        private BuildMenuTab m_Tab = BuildMenuTab.Buildings;
+        private Entity m_MapTools;
+        private BuildMenuTab m_Tab = BuildMenuTab.Lifts;
         private bool m_MenuOpen;
         private BuildMenuRow[] m_Shown = Array.Empty<BuildMenuRow>();
         private int m_PresentedLegend = -1;
@@ -89,6 +90,11 @@ namespace Kestrel.UI
         private void OnCreate()
         {
             m_Resort = new NativeResort();
+            m_MapTools = FindEntityByName("Map Tools");
+            KestrelStyle.Panel(m_MapTools?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
+            KestrelStyle.ActionLabel(Text("Map Tools Title"));
+            foreach (var key in new[] { "Build", "Slope", "Runs", "Depth", "Quality" })
+                KestrelStyle.ActionLabel(Text($"Dock {key} Label"));
             m_BuildButton = Button("Dock Build", out m_BuildClick);
             m_SlopeButton = Button("Dock Slope", out m_SlopeClick);
             m_RunsButton = Button("Dock Runs", out m_RunsClick);
@@ -101,11 +107,13 @@ namespace Kestrel.UI
             SetText(Text("Dock Quality Label"), "Quality");
 
             m_Menu = FindEntityByName("Build Menu");
+            KestrelStyle.DockSizes(this, m_MapTools, m_Menu);
             m_MenuTitle = Text("Build Menu Title");
             m_MenuFooter = Text("Build Menu Footer");
             for (int i = 0; i < m_TabClicks.Length; ++i)
             {
                 m_TabButtons[i] = Button($"Build Tab {i}", out m_TabClicks[i]);
+                KestrelStyle.ActionLabel(Text($"Build Tab Label {i}"));
                 SetText(Text($"Build Tab Label {i}"), BuildMenuModel.TabName((BuildMenuTab)i));
             }
             for (int i = 0; i < MenuRows; ++i)
@@ -171,15 +179,15 @@ namespace Kestrel.UI
                     continue;
                 if (m_Tab == BuildMenuTab.Built && ulong.TryParse(m_Shown[row].Id, out ulong id) && m_BuildMode?.SelectBuiltRoute(id) == true)
                     SetMenuOpen(false);
+                else if (m_Tab == BuildMenuTab.Pistes)
+                {
+                    m_BuildMode?.SelectTrail();
+                    SetMenuOpen(false);
+                }
                 else if (m_Tab == BuildMenuTab.Buildings)
                 {
-                    if (m_Shown[row].Id == "kestrel.work.trail")
-                    {
-                        m_BuildMode?.SelectTrail();
-                        SetMenuOpen(false);
-                    }
-                    else
-                        m_BuildMode?.SelectBuilding(m_Shown[row].Id);
+                    m_BuildMode?.SelectBuilding(m_Shown[row].Id);
+                    SetMenuOpen(false);
                 }
                 else if (m_Tab == BuildMenuTab.Lifts && m_BuildMode?.SelectLift(m_Shown[row].Id) == true)
                     SetMenuOpen(false);
@@ -215,6 +223,7 @@ namespace Kestrel.UI
         public bool IsPointerOver(Vector2 cursor, Vector2 viewport)
         {
             return CanvasRect.Contains(this, cursor, viewport, s_Reference) ||
+                   (m_MapTools != null && CanvasRect.Contains(m_MapTools, cursor, viewport, s_Reference)) ||
                    (m_MenuOpen && CanvasRect.Contains(m_Menu, cursor, viewport, s_Reference)) ||
                    (IsLegendShown && CanvasRect.Contains(m_Legend, cursor, viewport, s_Reference));
         }
@@ -245,10 +254,10 @@ namespace Kestrel.UI
                 case BuildMenuTab.Buildings:
                     if (!(m_BuildMode?.Catalog is BuildToolCatalog catalog))
                         return Array.Empty<BuildMenuRow>();
-                    var tools = new List<BuildMenuRow>(BuildMenuModel.Buildings(catalog, m_Resort.Money));
-                    tools.Add(new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", true, m_BuildMode.DrawingTrail,
-                                              "Snap the first and last points to the stations."));
-                    return tools.ToArray();
+                    return BuildMenuModel.Buildings(catalog, m_Resort.Money);
+                case BuildMenuTab.Pistes:
+                    return new[] { new BuildMenuRow("kestrel.work.trail", "Draw a piste", "T", m_BuildMode != null,
+                        m_BuildMode?.DrawingTrail == true, "Snap the first and last points to the stations.") };
                 case BuildMenuTab.Lifts:
                     if (m_LiftRevision != GameContent.Revision)
                     {
@@ -305,7 +314,7 @@ namespace Kestrel.UI
                 {
                     bool route = m_Tab == BuildMenuTab.Built && ulong.TryParse(row.Id, out ulong id) &&
                                  m_BuildMode?.Construction.IsRouteAsset(id) == true;
-                    m_RowButtons[i].Interactable = row.Enabled && (m_Tab == BuildMenuTab.Buildings || m_Tab == BuildMenuTab.Lifts || route);
+                    m_RowButtons[i].Interactable = row.Enabled && (m_Tab != BuildMenuTab.Built || route);
                     StyleToggle(m_RowButtons[i], row.Selected);
                 }
                 SetText(m_RowGlyph[i], row.Glyph);
@@ -323,6 +332,7 @@ namespace Kestrel.UI
 
         // The legend shows the active overlay, or why the one asked for cannot show.
         private bool IsLegendShown => m_Overlays.Active != MapOverlay.None || m_Overlays.Problem != null;
+        internal Vector2 LegendInset { get; private set; }
 
         private void PresentLegend()
         {
@@ -330,6 +340,10 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_Legend, shown);
             if (!shown)
                 return;
+            var rect = m_Legend?.GetComponent<UIRectTransformComponent>();
+            Vector2 size = rect?.SizeDelta ?? Vector2.Zero;
+            Vector2 offset = rect?.AnchoredPosition ?? Vector2.Zero;
+            LegendInset = new Vector2(size.X - offset.X, size.Y - offset.Y);
             OverlayDescription description = m_Overlays.Description;
             SetText(m_LegendTitle, m_Overlays.Problem != null ? "Overlay unavailable" : description.Title);
             for (int i = 0; i < LegendRows; ++i)

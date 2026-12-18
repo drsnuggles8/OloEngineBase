@@ -53,7 +53,7 @@ engine work that is merely good.
   5,000 before 2026-11-28). The full game's engineering ambition is about 100,000–200,000 concurrent guests in a large
   region: a scalability target, not a measured capability.
 - **Target hardware and frame budget:** a GTX 1660 / RX 5600 class PC (6 GB VRAM, 16 GB RAM, 6-core
-  CPU) at 1080p, 60 fps on the slice's busiest view with at least 20,000 simulated skiers active: a 95th-percentile frame time of 16.6 ms or less. Photoreal, with graphics presets, and
+  CPU) at 1080p, 60 fps on the slice's busiest view with at least 20,000 simulated skiers active: a [95th-percentile frame time of 16.6 ms or less](../analysis/kestrel-performance-budget.md). Photoreal, with graphics presets, and
   heavy optimisation so it looks good on older PCs.
 - **Out of scope for the milestone:** Drift / Adrift only: no further Drift islands, keeper, crane or
   other Drift gameplay work. The renderer research items (#654, #1046, #1353, #805) and #437 stay where

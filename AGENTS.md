@@ -68,6 +68,11 @@ and the probe above. Antigravity skips the probe and performs the duties above b
   rerun affected tests and record both reviews in `STATE.md` and `fleet.py ledger <slug> --fix-review`.
   Push once when called for. A pre-PR GPU round commits locally.
 
+On the owner's PC, open no visible window (console or app) unless the task is a live or visual
+check the owner asked for: tests and helper launches run hidden (`CREATE_NO_WINDOW`,
+`-WindowStyle Hidden`). GPU runs there go through `fleet.py gpu claim`
+([task-loop 2c](docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)).
+
 A, C and D write their goal's unique handoff ID only with the terminal status. Leave CI and
 CodeRabbit to the watcher. Never request a review or resolve threads on the orchestrator's behalf.
 
