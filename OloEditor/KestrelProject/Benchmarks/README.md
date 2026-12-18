@@ -95,8 +95,12 @@ Use a fresh process for every cell. Reserve an idle machine first.
 On olo-ci, confirm both GPU slots are free and keep clear of the nightly. Dispatch
 `gpu-conformance-amd.yml` with `kestrel_benchmark=baseline` on the revision to measure.
 Timed dispatches reserve both runner slots before checkout. The capture checks the peer
-lock and records host CPU time outside the runner service in `reservation.tsv`. Reject
-above 10% of one core, allowing at least 25 ms for checks less than 250 ms apart.
+lock and records host CPU time outside the runner service in `reservation.tsv`. It counts
+CPU charged to cgroups (other users, services, containers), not kernel threads or interrupts,
+which include the driver work the benchmark itself causes. It refuses to run while a userspace
+process sits in the root cgroup, where no cgroup counter would see it. Reject above 10% of one core over
+the last 5 s, or above 500 ms before 5 s have passed. A single quarter second is too short:
+the host's metrics daemon alone bursts past 10% of a core in one.
 Keep the matching
 `reserved.json` completion record. The visual sweep needs only one slot.
 For local trends use the PC timing claim. Run from the repository root.

@@ -1,6 +1,8 @@
 """CPU contract tests for delayed GPU results and paired KESTREL reports."""
+import collections
 import copy
 import json
+import os
 import tempfile
 import runpy
 import subprocess
@@ -25,49 +27,140 @@ class CampaignTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             host = cls.__new__(cls)
-            host.job = root / "job"
-            host.job.mkdir()
-            host.host = root
+            host.host = root / "cgroup"
+            host.job = host.host / "user.slice" / "job"
+            host.job.mkdir(parents=True)
+            (host.host / "system.slice").mkdir()
+            # A mount unit removed between listing and reading has no cpu.stat.
+            (host.host / "gone.mount").mkdir()
+            (host.host / "cgroup.procs").write_text("")
             host.trace = root / "reservation.tsv"
-            host.previous = None
             host.lock = root / "peer.lock"
-            with host.lock.open("w") as peer, patch("time.monotonic", side_effect=[0, 0.25, 2.25, 2.5]):
-                fcntl.flock(peer, fcntl.LOCK_EX)
-                for usage in (100, 500000):
-                    (host.host / "cpu.stat").write_text(f"usage_usec {usage + 100}")
-                    (host.job / "cpu.stat").write_text(f"usage_usec {usage}")
-                    host.check()
-                # An extra 40 ms over two seconds is idle noise. Another 25 ms
-                # plus one microsecond during a quarter second is contention.
-                (host.host / "cpu.stat").write_text("usage_usec 540100")
-                host.check()
-                (host.host / "cpu.stat").write_text("usage_usec 565101")
-                with self.assertRaisesRegex(RuntimeError, "CPU contention"):
-                    host.check()
-                # With no outside work, a pause before or after the job
-                # read can span 40 ms of benchmark CPU on several cores.
-                host.previous = None
-                proc = Mock()
-                samples = iter([
-                    (host.host, 100000), (host.job, 140000), (host.host, 140000),
-                    (host.host, 150000), (host.job, 150000), (host.host, 190000),
-                    (host.host, 225001), (host.job, 200000), (host.host, 225001),
-                    (host.host, 260002), (host.job, 210000), (host.host, 260002),
-                ])
+            clock = [0.0]
+            usage = dict(job=0, user=0, system=0, kernel=0)
 
-                def usage(group):
-                    expected, value = next(samples)
-                    self.assertEqual(group, expected)
+            def advance(seconds, **more):
+                clock[0] += seconds
+                for key, value in more.items():
+                    usage[key] += value
+                # The job is nested in user.slice; the root also holds kernel time.
+                (host.job / "cpu.stat").write_text(f"usage_usec {usage['job']}")
+                (host.host / "user.slice" / "cpu.stat").write_text(f"usage_usec {usage['job'] + usage['user']}")
+                (host.host / "system.slice" / "cpu.stat").write_text(f"usage_usec {usage['system']}")
+                (host.host / "cpu.stat").write_text(f"usage_usec {sum(usage.values())}")
+                host.check()
+
+            def reset():
+                host.samples = collections.deque()
+                host.counted, host.last, host.kernel = 0, {}, set()
+
+            def start():
+                reset()
+                advance(0)
+
+            with host.lock.open("w") as peer, patch("time.monotonic", side_effect=lambda: clock[0]):
+                fcntl.flock(peer, fcntl.LOCK_EX)
+                start()
+                # Benchmark CPU and the driver's kernel threads are not contention.
+                for _ in range(40):
+                    advance(0.25, job=3_000_000, kernel=250_000)
+                # A daemon bursting 31 ms into one quarter second each second
+                # averages 31 ms/s, well under 10% of a core.
+                for poll in range(80):
+                    advance(0.25, job=250_000, system=31_000 if poll % 4 == 0 else 0)
+                # 120 ms/s of another account's work trips once a window has
+                # passed, and not before it has.
+                polls = 0
+                with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                    while polls < 40:
+                        polls += 1
+                        advance(0.25, user=30_000)
+                self.assertGreater(polls, 4)
+                self.assertLess(polls, 30)
+                # A build or second benchmark trips on its first poll, even
+                # before a window has passed.
+                start()
+                proc = Mock()
+                clock[0] += 0.25
+                usage["user"] += 1_500_000
+                with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                    (host.host / "user.slice" / "cpu.stat").write_text(
+                        f"usage_usec {usage['job'] + usage['user']}")
+                    host.check_during(proc)
+                proc.kill.assert_called_once_with()
+                # With no outside work, a pause before or after the job read
+                # can span benchmark CPU on several cores. The window starts
+                # from these counters alone, so bounding the outside use by the
+                # later read (690 ms - 150 ms) would wrongly reject it.
+                reset()
+                samples = iter([(True, 100000), (False, 140000), (True, 140000),
+                                (True, 150000), (False, 150000), (True, 690000)])
+
+                def groups(group):
+                    self.assertEqual(group, host.host)
+                    accounted_read, value = next(samples)
+                    self.assertTrue(accounted_read)
+                    return {("user.slice", 1): value}
+
+                def job(group):
+                    self.assertEqual(group, host.job)
+                    accounted_read, value = next(samples)
+                    self.assertFalse(accounted_read)
                     return value
 
-                with patch.dict(cls.check.__globals__, cpu_usage=usage), patch(
-                        "time.monotonic", side_effect=[3, 3.25, 3.5, 3.75]):
-                    for _ in range(3):
-                        host.check_during(proc)
-                    proc.kill.assert_not_called()
-                    with self.assertRaisesRegex(RuntimeError, "CPU contention"):
-                        host.check_during(proc)
-                    proc.kill.assert_called_once_with()
+                with patch.dict(cls.check.__globals__, group_usages=groups, cpu_usage=job):
+                    for _ in range(2):
+                        clock[0] += 0.25
+                        host.check()
+                # A cgroup that disappears with its accumulated CPU cannot hide
+                # another account's build.
+                (host.host / "transient.slice").mkdir()
+                (host.host / "transient.slice" / "cpu.stat").write_text("usage_usec 10000000")
+                start()
+                advance(0.25)
+                (host.host / "transient.slice" / "cpu.stat").unlink()
+                (host.host / "transient.slice").rmdir()
+                clock[0] += 0.25
+                usage["user"] += 4_000_000
+                with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                    (host.host / "user.slice" / "cpu.stat").write_text(
+                        f"usage_usec {usage['job'] + usage['user']}")
+                    host.check()
+                # A userspace process in the root cgroup escapes every
+                # top-level counter, so the check refuses to run.
+                start()
+                (host.host / "cgroup.procs").write_text(str(os.getpid()))
+                with self.assertRaisesRegex(RuntimeError, "userspace processes"):
+                    host.check()
+                # A process ID cached as a kernel thread that leaves the list
+                # is inspected again when a userspace process reuses it.
+                (host.host / "cgroup.procs").write_text("")
+                start()
+                host.kernel.add(str(os.getpid()))
+                advance(0.25)
+                (host.host / "cgroup.procs").write_text(str(os.getpid()))
+                with self.assertRaisesRegex(RuntimeError, "userspace processes"):
+                    host.check()
+                # A listed process this account cannot see is not skipped.
+                (host.host / "cgroup.procs").write_text("")
+                start()
+                (host.host / "cgroup.procs").write_text("2147483647")
+                with self.assertRaisesRegex(RuntimeError, "cannot inspect"):
+                    host.check()
+                (host.host / "cgroup.procs").write_text("")
+                # A group recreated under the same name counts from zero. The
+                # new directory exists before the old one goes, so its inode
+                # differs.
+                (host.host / "build.slice").mkdir()
+                (host.host / "build.slice" / "cpu.stat").write_text("usage_usec 10000000")
+                start()
+                (host.host / "next").mkdir()
+                (host.host / "next" / "cpu.stat").write_text("usage_usec 800000")
+                (host.host / "build.slice" / "cpu.stat").unlink()
+                (host.host / "build.slice").rmdir()
+                (host.host / "next").rename(host.host / "build.slice")
+                with self.assertRaisesRegex(RuntimeError, "CPU contention"):
+                    advance(0.25)
             with self.assertRaisesRegex(RuntimeError, "lost second"):
                 host.check()
 

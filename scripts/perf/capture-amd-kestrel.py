@@ -1,5 +1,7 @@
 """Run one KestrelStress campaign on a reserved Radeon or Windows trend host."""
 import argparse
+import collections
+import errno
 import json
 import os
 from pathlib import Path
@@ -22,6 +24,12 @@ CAMPAIGNS = ("baseline", "calibrate", "arms", "visual", "ladder", "speeds", "ult
 NODE = Path("/dev/dri/renderD128")
 GPU = Path("/sys/class/drm/renderD128/device")
 POLL_SECONDS = 0.25
+# Outside CPU is judged over this window at OUTSIDE_SHARE of one core. A single
+# poll is too short: the host's metrics daemon alone bursts past 10% of a core
+# for a quarter second while averaging under 1%.
+WINDOW_SECONDS = 5.0
+OUTSIDE_SHARE = 0.1
+PF_KTHREAD = 0x00200000
 
 
 def cells(campaign, backend, pairs, frames):
@@ -83,6 +91,56 @@ def cpu_usage(group):
     return int(fields["usage_usec"])
 
 
+def group_usages(host):
+    """CPU charged to each top-level cgroup: users, services and containers.
+
+    The root counter also holds kernel threads and interrupts, which include the
+    driver work the benchmark itself causes, so it is not read. Top-level mount
+    units come and go with mounts and hold no CPU; one removed between listing
+    and reading is skipped, as are the root's own files. A group is keyed by
+    its inode too, so one recreated under the same name counts from zero; one
+    replaced while it is read waits for the next poll."""
+    usages = {}
+    for group in host.iterdir():
+        try:
+            inode = group.stat().st_ino
+            usage = cpu_usage(group)
+            if group.stat().st_ino == inode:
+                usages[group.name, inode] = usage
+        except OSError as error:
+            if error.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ENODEV):
+                raise
+    return usages
+
+
+def root_user_processes(host, kernel):
+    """Userspace processes in the root cgroup, whose CPU no top-level group holds.
+
+    systemd starts every process in a unit's cgroup, so only kernel threads
+    should be here. `kernel` caches the kernel threads already seen, so each
+    poll reads only new process IDs."""
+    listed = (host / "cgroup.procs").read_text().split()
+    # Forget threads that left, so a recycled process ID is inspected again.
+    kernel.intersection_update(listed)
+    found, gone = [], []
+    for pid in listed:
+        if pid in kernel:
+            continue
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            gone.append(pid)
+            continue
+        if int(stat.rsplit(")", 1)[1].split()[6]) & PF_KTHREAD:
+            kernel.add(pid)
+        else:
+            found.append(pid)
+    # An exited process leaves the list. One still listed is hidden from us.
+    if hidden := set(gone) & set((host / "cgroup.procs").read_text().split()):
+        raise RuntimeError(f"cannot inspect root cgroup processes {sorted(hidden)}")
+    return found
+
+
 class RadeonReservation:
     """Keep both olo-ci slots and detect CPU work by other accounts on this host."""
 
@@ -95,8 +153,17 @@ class RadeonReservation:
                 "actions-runner-ci-1.service", "actions-runner-ci-2.service"):
             raise RuntimeError(f"unrecognised olo-ci cgroup {group}")
         self.trace = root / "reservation.tsv"
-        self.previous = None
+        self.samples = collections.deque()
+        self.counted, self.last, self.kernel = 0, {}, set()
         self.check()
+
+    def accounted(self):
+        # Sum each group's own increase, so a group that disappears with its
+        # accumulated CPU cannot lower the total and hide other work.
+        usages = group_usages(self.host)
+        self.counted += sum(max(0, value - self.last.get(name, 0)) for name, value in usages.items())
+        self.last.update(usages)
+        return self.counted
 
     def check(self):
         import fcntl
@@ -108,21 +175,29 @@ class RadeonReservation:
             else:
                 raise RuntimeError("lost second olo-ci slot")
         # Include system services and containers as well as other users. Allow
-        # 10% of one core for background activity, with one poll of slack for
-        # closely spaced checks at process boundaries.
+        # 10% of one core over the last WINDOW_SECONDS; until a window has
+        # passed, allow that window's whole budget. Any build or second
+        # benchmark uses several cores and exceeds it within one poll.
         # A descheduled poll can span many cores' worth of benchmark CPU.
         # Bound outside usage at the instant we read the job counter.
-        first = cpu_usage(self.host)
+        first = self.accounted()
         job = cpu_usage(self.job)
         lower = first - job
-        upper = cpu_usage(self.host) - job
+        upper = self.accounted() - job
         now = time.monotonic()
-        start, previous_upper = self.previous or (now, lower)
-        elapsed, delta = now - start, max(0, lower - previous_upper)
-        self.previous = now, upper
+        if stray := root_user_processes(self.host, self.kernel):
+            raise RuntimeError(f"userspace processes {stray} in the root cgroup escape the CPU check")
+        if not self.samples:
+            self.samples.append((now, lower, upper))
+        # Measure from the newest sample at least one window old.
+        while len(self.samples) > 1 and now - self.samples[1][0] >= WINDOW_SECONDS:
+            self.samples.popleft()
+        start, _, start_upper = self.samples[0]
+        elapsed, delta = now - start, max(0, lower - start_upper)
+        self.samples.append((now, lower, upper))
         with self.trace.open("a") as log:
             print(time.time(), lower, delta, elapsed, upper, sep="\t", file=log)
-        if delta > 100_000 * max(POLL_SECONDS, elapsed):
+        if delta > OUTSIDE_SHARE * 1_000_000 * max(WINDOW_SECONDS, elapsed):
             raise RuntimeError(f"CPU contention outside the benchmark ({delta} us in {elapsed:.3f} s)")
 
     def check_during(self, proc):
