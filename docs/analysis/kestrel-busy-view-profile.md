@@ -85,8 +85,8 @@ draws and 5,263 instances. Every guest part goes through the CPU caster list, so
 and batches about 100,000 instances on the CPU before the GPU draws them. On OpenGL that CPU work
 sits between the ShadowPass timestamps: ShadowPass/Csm reads 289 ms p50, of which MeshCasters
 176 ms, while Shadow::BuildMeshBatches takes 250 ms of CPU. On Vulkan the same pass takes 35 ms of
-GPU and 313 + 133 ms of CPU. The 519 ms ShadowPass of the Radeon archive below is very likely the
-same CPU work inside GL timestamps. Confirm it on the Radeon before relying on it.
+GPU and 313 + 133 ms of CPU. The RX 5600 XT run shows the same CPU work dominating the Radeon
+archive's ShadowPass (see [RX 5600 XT results](#rx-5600-xt-results-2026-12-18)).
 
 ### Ranked fixes
 
@@ -115,8 +115,87 @@ changes what the screen shows or the crowd's engine architecture, so none landed
   every backend. The OpenGL speed-5 cells ran at 24 frames, the Vulkan ones at 60.
 - Two pairs per arm give no confidence interval. The crowd and shadow effects are 13 to 25 times
   the identical-arms spread and HoldClock 3 to 4 times; the lift and forest rows are within it.
-- The RX 5600 XT cells are still owed. They need a published SHA and the server outside its
-  nightly window.
+- The RX 5600 XT cells ran later, at 16d4064c6; see the next section.
+
+## RX 5600 XT results, 2026-12-18
+
+Measured on the olo-ci server (RX 5600 XT, Mesa radeonsi, Ryzen 7 3700X, Linux, headless EGL
+OpenGL) at 16d4064c6, native 1920 × 1080 Forward, default quality:
+[profile run 50325663730](https://github.com/drsnuggles8/OloEngineBase/actions/runs/50325663730)
+and [probe run 50390283324](https://github.com/drsnuggles8/OloEngineBase/actions/runs/50390283324)
+at 0cd46a610, which changed only the capture tooling (script, tests, README), not the engine
+build. 21,300 to 21,313 guests were active in every cell. At speed 1 every view reached the same
+simulated second and state digest as both 4090 backends. All numbers are ms per frame.
+
+| View | RX 5600 XT p50 / p95 | RTX 4090 OpenGL p50 / p95 | Simulated s per s, RX (4090 GL) |
+|---|---:|---:|---:|
+| Close, speed 1 | 1014 / 1059 | 557 / 612 | 1.0 (1.8) |
+| Mountain, speed 1 | 473 / 516 | 291 / 334 | 2.1 (3.4) |
+| Busy tour, speed 1 | 703 / 1033 | 400 / 591 | 1.4 (2.5) |
+| Close, speed 5 | 1142 / 1171 | 661 / 712 | 105 (273), saturated |
+| Mountain, speed 5 | 606 / 636 | 368 / 416 | 198 (426), saturated |
+| Busy tour, speed 5 | 833 / 1138 | 475 / 710 | 142 (350), saturated |
+
+The Radeon frame is 1.6 to 1.8 times the 4090's and CPU-bound in the same way: apart from the
+ShadowPass bracket, the largest GPU passes at Close are ScenePass (14.6 ms), its depth prepass
+(8.3 ms) and GTAO (2.3 ms). The Close and Mountain medians match the original archive below
+(1032 and 489 ms).
+
+**ShadowPass is CPU caster batching here too.** At Close, speed 1, ShadowPass/Csm reads 510 ms p50,
+of which MeshCasters 492 ms, while Shadow::BuildMeshBatches takes 478 ms of CPU and
+Shadow::SubmitMeshBatches 40 ms. The batching alone accounts for the bracket, so the archive's
+ShadowPass (510 ms p50, 519 ms p95) was dominated by CPU work between OpenGL timestamps; any GPU
+shadow rendering inside it cannot be separated on OpenGL. At Mountain the pass
+takes 0.4 ms. The caster census is the same on both machines (2,005 / 3,708 / 4,208 / 4,269 mesh
+draws per cascade), because the simulation state is.
+
+Mean self time per frame on the calling thread, Close, speed 1, profile campaign:
+
+| Zone | RX 5600 XT | RTX 4090 OpenGL | Ratio |
+|---|---:|---:|---:|
+| Shadow::BuildMeshBatches | 478 | 250 | 1.9 |
+| GPUScene::CommitInstances | 116 | 71 | 1.6 |
+| Crowd::ExtractAndRegisterCasters | 114 | 89 | 1.3 |
+| GPUScene::RemoveUnstaged | 59 | 42 | 1.4 |
+| GPUScene::UploadInstances | 56 | 5 | 11 |
+| Scene::RenderRuntime | 52 | 28 | 1.9 |
+| Shadow::SubmitMeshBatches | 40 | 15 | 2.6 |
+| GPUScene::EndExtraction | 30 | 5 | 6 |
+| Crowd::CullDispatch | 24 | 12 | 2.0 |
+
+Most zones cost 1.3 to 2 times the 4090 host's. The machines differ in CPU, GPU, OS and driver at
+once, so these ratios do not isolate a cause. Instance upload and the end of extraction cost 6 to
+11 times as much on the Radeon host, about 75 ms more per frame; both serve the
+per-frame GPU Scene instance table that fix 3 removes. At Mountain no guest casts into a cascade
+and the GPU Scene rows lead again: CommitInstances 115, ExtractAndRegisterCasters 100,
+RemoveUnstaged 57 and UploadInstances 56 ms.
+
+Paired AB/BA probes at Close, speed 1, two pairs per arm, median change in p50. The identical-arm
+pairs differed by +1.2 and −2.4 ms. Three cells overlapped the host's half-hourly `pmlogger_check`
+(the host journal starts it at each of the three times) and were repeated in fresh processes
+(`contention.tsv` in the artifact); each repeat is within 6 ms of the same arm in the other pair.
+
+| Removed | RX 5600 XT | RTX 4090 OpenGL | Frame left, RX p50 |
+|---|---:|---:|---:|
+| All guests (NoCrowd) | −985 | −562 | 25 |
+| Guest shadow casting only | −582 | −323 | 429 |
+| All shadow maps | −603 | −307 | 425 |
+| Simulation held (HoldClock) | −218 | −73 | 795 |
+| Lifts | −44 | −35 | 966 |
+| Forest | −7 | −10 | 1002 |
+| Half shadow resolution | −3 | +1 | 1009 |
+
+Guest shadow casters are again nearly the whole shadow cost: without them Shadow::BuildMeshBatches
+falls from 480 to 1 ms (means over both pairs). HoldClock saves three times as many milliseconds as
+on the 4090 (21 % of the frame against 13 %). With the guests still, GPUScene::UploadInstances falls
+from 56 to 0 ms, EndExtraction from 29 to 1, CommitInstances from 114 to 64, RemoveUnstaged from 57
+to 33 and Crowd::CullDispatch from 26 to 2 ms, so on this host the per-frame instance table that
+fix 3 removes weighs more. The lift row is beyond the identical-arms spread in both pairs (−46 and
+−43 ms). The forest and half-resolution rows vary between their pairs (+0.3 / −14.7 and −6.8 /
+−0.2 ms), so they show no clear effect.
+
+The ranking holds on the Radeon. Fix 1's measured upper bound is −582 ms. Fix 3 targets the
+instance-table work behind most of HoldClock's 218 ms, against 73 ms on the 4090.
 
 ## What the original Radeon capture can tell us
 
