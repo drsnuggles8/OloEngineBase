@@ -1,0 +1,8 @@
+InputActionContexts:
+ 
+  - Context: Gameplay
+    Map:
+      Name: Test
+      ^^^^^^^^:
+      Name: st
+      Actions: 64
