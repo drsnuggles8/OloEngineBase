@@ -436,7 +436,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   measures before you claim, and name them: `gpu claim --kind timing --ready <binary>...` refuses
   (exit 1) without `--ready`, and refuses a binary that is missing, outside a git worktree, or older
   than a compiled source (C/C++, CMake, vcpkg, C#) its worktree changed after it was built, by a
-  commit made after the build or an uncommitted edit. Build then commit passes; shaders and assets
+  commit made after the build or an uncommitted edit. A source deleted or renamed away counts when
+  its folder changed after the build. Build then commit passes; shaders and assets
   load at run time and do not count. Start measuring within 2 minutes of the grant (of its ack in a stage D
   round) and compile or link nothing while it holds. If a binary turns out to need a build, release
   at once, build and verify after the release, and queue the claim again with `--ready`. On
