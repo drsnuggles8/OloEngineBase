@@ -227,6 +227,9 @@ namespace OloEngine::Tests
         EXPECT_TRUE(DisplaySettingsNeedModeSwitch(display, small));
         const DisplayModeState atDesktop{ WindowMode::ExclusiveFullscreen, 3840, 2160, { 3840, 2160, 60 }, { 3840, 2160, 60 } };
         EXPECT_FALSE(DisplaySettingsNeedModeSwitch(display, atDesktop));
+        // The desktop's size at another rate is not the desktop's mode.
+        const DisplayModeState slower{ WindowMode::ExclusiveFullscreen, 1920, 1080, { 1920, 1080, 60 }, { 1920, 1080, 144 } };
+        EXPECT_TRUE(DisplaySettingsNeedModeSwitch(display, slower)) << "Desktop includes the desktop's rate";
     }
 
     TEST(UserSettingsTest, BorderlessAndAKeptWindowSizeNeedNoSwitch)

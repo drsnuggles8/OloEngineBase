@@ -213,8 +213,11 @@ namespace OloEngine::GLFWDisplay
             }
             case WindowMode::ExclusiveFullscreen:
             {
-                VideoMode target{ request.Width > 0 ? request.Width : desktop.Width, request.Height > 0 ? request.Height : desktop.Height,
-                                  request.RefreshRate };
+                // A zero size is the desktop's mode, its rate included unless one is asked for;
+                // a size with a zero rate takes the monitor's choice of rate.
+                const bool atDesktop = request.Width == 0 || request.Height == 0;
+                VideoMode target = atDesktop ? VideoMode{ desktop.Width, desktop.Height, request.RefreshRate > 0 ? request.RefreshRate : desktop.RefreshRate }
+                                             : VideoMode{ request.Width, request.Height, request.RefreshRate };
                 const bool offered = VideoModes(monitor).ContainsByPredicate(
                     [&](const VideoMode& mode)
                     { return mode.Width == target.Width && mode.Height == target.Height &&

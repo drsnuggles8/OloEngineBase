@@ -39,7 +39,8 @@ namespace OloEngine
         // Borderless fullscreen always covers the monitor at its desktop mode.
         u32 Width = 0;
         u32 Height = 0;
-        // Exclusive fullscreen only; 0 means the monitor's current rate.
+        // Exclusive fullscreen only; 0 means the desktop's rate for the desktop mode (Width 0)
+        // and the monitor's choice for a chosen size.
         u32 RefreshRate = 0;
         // Off, as the runtime always ran: frame-time reports and benchmarks measure the frame,
         // not the monitor's refresh.

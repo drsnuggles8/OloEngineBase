@@ -39,8 +39,9 @@ namespace OloEngine
         [[nodiscard]] bool operator==(const VideoMode&) const = default;
     };
 
-    // What SetDisplayMode is asked for. Width and Height 0 mean "the monitor's desktop size"
-    // (and, for Windowed, the window's last windowed size).
+    // What SetDisplayMode is asked for. Width and Height 0 mean "the monitor's desktop mode"
+    // (for ExclusiveFullscreen its rate too, unless RefreshRate names one; for Windowed, the
+    // window's last windowed size). A size with RefreshRate 0 takes the monitor's choice of rate.
     struct DisplayModeRequest
     {
         WindowMode Mode = WindowMode::Windowed;
@@ -57,7 +58,7 @@ namespace OloEngine
         // The mode the window is created in. Width/Height are the windowed size either way.
         WindowMode Mode = WindowMode::Windowed;
         // The video mode an ExclusiveFullscreen window asks the monitor for; a zero size is the
-        // desktop's mode, a zero RefreshRate the monitor's choice.
+        // desktop's mode (its rate too, unless RefreshRate names one).
         VideoMode FullscreenMode{};
 
         explicit WindowProps(std::string title = "OloEngine", const u32 width = 1280, const u32 height = 720,

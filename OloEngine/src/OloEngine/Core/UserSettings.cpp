@@ -434,13 +434,15 @@ namespace OloEngine
                 return display.Width != 0 && (display.Width != window.Width || display.Height != window.Height);
             case WindowMode::ExclusiveFullscreen:
             {
-                // A zero size is the desktop's mode, a zero rate any rate. The monitor's own mode
-                // is compared, not the window's size: the rate lives only there.
+                // A zero size is the desktop's mode, its rate included; a size with a zero rate
+                // takes any rate (GLFWDisplay::Apply resolves both the same way). The monitor's
+                // own mode is compared, not the window's size: the rate lives only there.
                 const bool desktop = display.Width == 0 || display.Height == 0;
                 const u32 width = desktop ? window.DesktopMode.Width : display.Width;
                 const u32 height = desktop ? window.DesktopMode.Height : display.Height;
+                const u32 rate = desktop && display.RefreshRate == 0 ? window.DesktopMode.RefreshRate : display.RefreshRate;
                 return window.MonitorMode.Width != width || window.MonitorMode.Height != height ||
-                       (display.RefreshRate != 0 && window.MonitorMode.RefreshRate != display.RefreshRate);
+                       (rate != 0 && window.MonitorMode.RefreshRate != rate);
             }
         }
         return true;
