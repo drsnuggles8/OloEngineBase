@@ -1616,6 +1616,27 @@ class GpuLivenessTest(unittest.TestCase):
         self.assertEqual(live.notes(), ["gpu: live unknown: claude agents failed: no promotion beyond this "
                                         "worktree's own claim, no reclaim"])
 
+    def test_the_claim_a_command_makes_is_its_callers_own(self):
+        # PR #2101's pre-commit job: on a runner with no `claude` on PATH the session list is unknown,
+        # and a claim made from outside any checkout (`me` None) was queued on an idle box (exit 3).
+        with mock.patch.object(fleet, "sessions", side_effect=RuntimeError("`claude` is not on PATH")):
+            live = self.liveness(None, claimant="pso")
+            self.assertTrue(live.usable({"slug": "pso"}))
+            self.assertFalse(live.usable({"slug": "pso", "for": "a"}), "a side claim for a worktree is that worktree's")
+            self.assertFalse(live.usable({"slug": "hand-check"}))
+
+    def test_a_claim_from_outside_a_checkout_is_granted_with_no_session_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = fleet.build_parser().parse_args(["gpu", "claim", "pso", "--on", "pc", "--kind", "correctness",
+                                                    "--minutes", "20"])
+            with (mock.patch.object(fleet, "fleet_dir", return_value=Path(tmp)),
+                  mock.patch.object(fleet, "current_slug", return_value=None),
+                  mock.patch.object(fleet.ws, "list_worktrees", return_value=[]),
+                  mock.patch.object(fleet, "sessions", side_effect=RuntimeError("`claude` is not on PATH")),
+                  mock.patch("sys.stdout", new_callable=io.StringIO) as out):
+                self.assertEqual(fleet.cmd_gpu(args, "base", "o/r"), fleet.GPU_GRANTED, out.getvalue())
+            self.assertIn("granted: pso holds the GPU", out.getvalue())
+
     def test_a_gpu_process_counts_by_its_worktree_or_a_ready_binary(self):
         procs = [(11, "C:\\repos\\a\\build-cached\\OloEngine\\tests\\Debug\\OloEngine-Tests.exe"),
                  (12, "D:/copies/OloEditor.exe")]

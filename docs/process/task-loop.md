@@ -529,7 +529,9 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   stage D round in the same pass (`holds:` a GPU claim of this claim's kind, a stage that handed
   over `done` and is not blocked or interrupted, not held, D's provider installed, under its quota
   line and with a model the roster allows, one grant per worktree, Claude capacity free, counted per
-  round, so two sessionless sharers never get grants for one free worker slot); a claim
+  round, so two sessionless sharers never get grants for one free worker slot). The claim a
+  `gpu claim` command makes is its caller's own and needs neither, even where the session list
+  cannot be read (a runner with no `claude`); a `--for` side claim is its worktree's. A claim
   passed over keeps its place, and the watcher logs `gpu-not-promoted <slug>` with the reason. The
   watcher also frees a grant nobody uses: a promotion unacknowledged for 15 min, with no GPU process
   of its worktree running, goes back to the head of the queue behind every claim ready to run, for

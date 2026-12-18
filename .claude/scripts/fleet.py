@@ -2410,15 +2410,16 @@ def path_under(path: str, root: str) -> bool:
 class GpuLiveness:
     """Who would use a GPU grant now (#2100). Promotion goes only to a claim whose worktree has a
     live session (a stage run still running, or any other session that owns the tree), to the claim
-    of the worktree this command runs in (`me`), or to a claim the dispatcher starts a GPU round for
+    of the worktree this command runs in (`me`), to the claim a `gpu claim` command makes for its own
+    caller (`claimant`; not a `--for` side claim), or to a claim the dispatcher starts a GPU round for
     in this pass (`launchable`: claim slugs, gpu_round_starts' simulation). The session list, the worktree list and the process list are read
     lazily, once, and only when a promotion or a reclaim needs them. What cannot be read is said in
-    `errors` and decides nothing: an unknown session list promotes nobody but `me` and the
-    launchable, and reclaims nothing."""
+    `errors` and decides nothing: an unknown session list promotes nobody but `me`, the claimant and
+    the launchable, and reclaims nothing."""
 
     def __init__(self, base: str, ledger: dict | None = None, *, live: list[dict] | None = None,
-                 me: str | None = None, launchable: set[str] | None = None):
-        self.base, self.ledger, self.me = base, ledger, me
+                 me: str | None = None, launchable: set[str] | None = None, claimant: str | None = None):
+        self.base, self.ledger, self.me, self.claimant = base, ledger, me, claimant
         self.launchable = set(launchable or ())
         self.errors: list[str] = []
         self._live, self._paths, self._procs = live, None, None
@@ -2455,7 +2456,7 @@ class GpuLiveness:
 
     def usable(self, entry: dict) -> bool:
         slug = owner(entry)
-        if slug == self.me or entry["slug"] in self.launchable:
+        if slug in (self.me, self.claimant) or entry["slug"] in self.launchable:
             return True
         live = self.live_owner(slug)
         if live is None:
@@ -2795,7 +2796,8 @@ def cmd_gpu(args, base: str, repo: str) -> int:
     except ValueError as err:
         print(f"refused: {err}", file=sys.stderr)
         return 1
-    code, message, out, gpu = gpu_transaction(fdir, args, now, kw, me, GpuLiveness(base, me=me))
+    code, message, out, gpu = gpu_transaction(fdir, args, now, kw, me, GpuLiveness(
+        base, me=me, claimant=args.slug if args.gpu_cmd == "claim" else None))
     for line in out:
         print(line)
     if message:
