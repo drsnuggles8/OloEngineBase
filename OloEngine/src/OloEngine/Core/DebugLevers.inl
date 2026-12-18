@@ -192,6 +192,18 @@ OLO_LEVER_EXACT(FaultShadowFoliageCullCap, "OLO_FAULT_SHADOW_FOLIAGE_CULL_CAP",
                 "has, so every view past the foliage cull's shadow slots (FoliageGPUCuller::kMaxShadowViews) draws "
                 "the whole island's foliage uncompacted -- the cost a point light's last cube faces paid before "
                 "#1590. ShadowAtlasFoliageCullEvidenceTest proves its cull-coverage check sees it.")
+OLO_LEVER_TRISTATE(CsmStaticCache, "OLO_CSM_STATIC_CACHE",
+                   "Cache the static casters of the far directional cascades (#2091). Unset follows "
+                   "ShadowSettings::CascadeCache.Enabled; 0 is the pre-#2091 path, cascade matrices included "
+                   "(every caster redrawn into every cascade every frame); 1 forces the cache on.")
+OLO_LEVER_EXACT(CsmStaticCacheRebuildEveryFrame, "OLO_CSM_STATIC_CACHE_REBUILD_EVERY_FRAME",
+                "The cached cascades' A/B control (#2091): keep their stable matrices and the static/dynamic split, "
+                "but redraw the static layer every frame. A steady frame must be bit-identical to the cached one; "
+                "CachedShadowCascadeEvidenceTest compares them.")
+OLO_LEVER_EXACT(FaultCsmStaticCacheNoInvalidation, "OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION",
+                "FAULT (#2091 negative control): a cached cascade is redrawn only when its matrix or its textures "
+                "change, never for a static edit (a moved, added or removed caster, a terrain, foliage or voxel "
+                "revision). CachedShadowCascadeEvidenceTest's edit cases prove they see the stale shadow it leaves.")
 OLO_LEVER_EXACT(NoShadowPassBrackets, "OLO_NO_SHADOWPASS_BRACKETS",
                 "Open no ShadowPass family or caster-class GPU bracket (ShadowBrackets::Scope, #1590); the pass's "
                 "own bracket stays. The A/B lever for what the brackets cost: a VSM frame opens a class bracket "

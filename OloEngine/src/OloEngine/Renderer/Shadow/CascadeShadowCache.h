@@ -1,0 +1,253 @@
+#pragma once
+
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Math/Math.h"
+#include "OloEngine/Renderer/BoundingVolume.h"
+
+#include <glm/glm.hpp>
+
+#include <array>
+#include <unordered_map>
+
+// =============================================================================
+// The static cache of the directional shadow cascades (#2091).
+//
+// Every frame used to redraw every caster into every cascade. Most of what a
+// far cascade holds is static (terrain, trees, buildings) and the sun moves
+// slowly, so most of that work redrew an identical depth map. A CACHED
+// cascade keeps the depth of its static casters in a private layer and
+// redraws it only when it is invalid; each frame it copies that layer back
+// into the live cascade (only where last frame's moving casters drew) and
+// draws the moving casters on top. Sampling is unchanged: receivers read the
+// live cascade as before.
+//
+// A cached cascade needs a matrix that does not change while nothing moves.
+// The uncached one does: its depth range comes from the rotated frustum
+// corners and its centre is re-snapped every texel the camera moves. So a
+// cached cascade is built here from inputs that only change on purpose:
+//
+//   * a LATCHED sun direction, re-latched only when the live sun has moved
+//     more than SunAngleThresholdDegrees from it;
+//   * the camera position QUANTISED in light space, on all three axes, to a
+//     grid of SnapTexels texels, the cell kept until the camera is 0.75 cells
+//     from its centre, and the half-extent padded by that much so the
+//     camera's cascade sphere fits wherever the camera sits;
+//   * a cover radius with HYSTERESIS (grows at once with 1 % headroom,
+//     shrinks only below 90 %), so float noise in the frustum corners cannot
+//     flip the matrix;
+//   * a depth range from that sphere plus the caster padding, with the light
+//     eye pushed back past it.
+//
+// The matrix is then a pure function of those inputs, so ANY bitwise change
+// of it is an invalidation: a sun step, a camera move of one cell, a changed
+// FOV, near, far, MaxShadowDistance or resolution. ShadowRenderPass holds the
+// rest of the policy (which casters are static, which edits invalidate).
+// docs/guides/cached-shadow-cascades.md describes the whole scheme.
+// =============================================================================
+
+namespace OloEngine
+{
+    struct CascadeCacheSettings
+    {
+        // Cache the static casters of cascades [FirstCachedCascade, 4). Off is
+        // the pre-#2091 path, matrices included.
+        bool Enabled = true;
+        // Cascade 0 holds the near, most dynamic content and is redrawn as
+        // before; it is cached only when this is 0.
+        u32 FirstCachedCascade = 1;
+        // How far the live sun may move from the latched direction before the
+        // cached cascades re-latch it and are redrawn. 0.1 degrees moves the
+        // shadow of a 30 m caster by 5 cm.
+        f32 SunAngleThresholdDegrees = 0.1f;
+        // The grid, in texels of the cascade, the camera position is quantised
+        // to. The cached cascade is redrawn once per cell the camera crosses;
+        // its resolution shrinks by 1.5 * SnapTexels / resolution for the
+        // padding (0.6 % at 4096, 2.3 % at 1024).
+        u32 SnapTexels = 16;
+        // A mesh caster submitted unchanged (geometry and transform) this many
+        // frames running is drawn into the static cache; until then it is
+        // drawn every frame with the moving casters.
+        u32 StaticAfterFrames = 100;
+        // Redraw one cached cascade every this many frames, in rotation, even
+        // without an invalidation (0 = only on invalidation). A safety net for
+        // a silhouette change no revision reports.
+        u32 RefreshPeriodFrames = 0;
+        // Draw the moving casters of the LAST cascade only every this many
+        // frames (1 = every frame); between them it keeps its last frame. An
+        // invalidated cascade is always drawn.
+        u32 FarCascadeUpdatePeriod = 1;
+    };
+
+    namespace CascadeShadowCache
+    {
+        // Whether the cascades are cached at all: the settings, unless the
+        // OLO_CSM_STATIC_CACHE lever forces it either way.
+        [[nodiscard]] bool IsEnabled(const CascadeCacheSettings& settings);
+
+        // How far, in cells, the camera may move from its cell's centre before
+        // the cell changes: past a half cell, so a camera resting on a
+        // boundary keeps one cell. The cascade is padded to cover it.
+        inline constexpr f32 kCellReach = 0.75f;
+        // The uncached cascades' light eye distance; a cached one moves its eye
+        // further back when the cover sphere would reach past it.
+        inline constexpr f32 kLightEyeDistance = 1000.0f;
+        // CoverRadiusWithHysteresis: grow with this headroom, shrink below this
+        // fraction of the radius last built with.
+        inline constexpr f32 kRadiusGrowHeadroom = 1.01f;
+        inline constexpr f32 kRadiusShrinkFraction = 0.9f;
+
+        // The light-space grid cell a cached cascade is centred on, kept per
+        // cascade across frames (BuildStableCascade's hysteresis).
+        struct CellState
+        {
+            glm::ivec3 Index{ 0 };
+            f32 CellSize = 0.0f;
+            bool Valid = false;
+        };
+
+        // The world-space light view-projection of one cached cascade and its
+        // texel size. Equal inputs and cell state give a bitwise-equal matrix.
+        struct StableCascade
+        {
+            glm::mat4 ViewProjection{ 1.0f };
+            f32 HalfExtent = 0.0f;
+            f32 TexelWorldSize = 0.0f;
+        };
+        // `lightDirection` is the direction the light travels (normalised by
+        // the caller); `coverRadius` the radius of the sphere around the camera
+        // the cascade must cover; `zPadding` how far beyond that sphere, toward
+        // and away from the sun, casters are still caught. Updates `cell`.
+        [[nodiscard]] StableCascade BuildStableCascade(const glm::vec3& lightDirection, const glm::vec3& cameraWorldPosition,
+                                                       CellState& cell, f32 coverRadius, u32 resolution, u32 snapTexels,
+                                                       f32 zPadding);
+
+        // The cover radius to build with, given the one last built with
+        // (0: none) and the one this frame needs.
+        [[nodiscard]] f32 CoverRadiusWithHysteresis(f32 previous, f32 needed);
+
+        // Keeps the sun direction the cached cascades were built with until
+        // the live one leaves the threshold cone around it.
+        class SunDirectionLatch
+        {
+          public:
+            // Returns the direction to build with this frame.
+            [[nodiscard]] glm::vec3 Update(const glm::vec3& liveDirection, f32 thresholdDegrees);
+            void Reset()
+            {
+                m_Valid = false;
+            }
+
+          private:
+            glm::vec3 m_Latched{ 0.0f, -1.0f, 0.0f };
+            bool m_Valid = false;
+        };
+
+        // Which submitted mesh casters are static: a caster is identified by
+        // what it draws and where (geometry, index range, two-sidedness,
+        // transform), and it is static once that identity has been submitted
+        // `staticAfterFrames` frames running. A caster that moves is a new
+        // identity, so it starts over as dynamic; the old one leaves.
+        //
+        // Every change of the STATIC set is reported with the caster's bounds:
+        // an identity entering it (its first static frame) and a static one
+        // leaving it (moved or gone). Those are the cached cascades' mesh
+        // invalidations.
+        class StaticCasterTracker
+        {
+          public:
+            void BeginFrame()
+            {
+                ++m_Frame;
+            }
+            // Returns whether the caster is static this frame; `entered` is set
+            // when this is its first static frame.
+            [[nodiscard]] bool Observe(u64 identity, const BoundingBox& bounds, u32 staticAfterFrames, bool& entered);
+            // Forgets identities not observed this frame, calling
+            // `left(bounds)` for each that was static.
+            template<typename Left>
+            void EndFrame(u32 staticAfterFrames, Left&& left)
+            {
+                for (auto it = m_Entries.begin(); it != m_Entries.end();)
+                {
+                    if (it->second.LastSeenFrame == m_Frame)
+                    {
+                        ++it;
+                        continue;
+                    }
+                    if (it->second.Age >= staticAfterFrames)
+                        left(it->second.Bounds);
+                    it = m_Entries.erase(it);
+                }
+            }
+            void Clear()
+            {
+                m_Entries.clear();
+            }
+            [[nodiscard]] bool IsEmpty() const
+            {
+                return m_Entries.empty();
+            }
+            [[nodiscard]] sizet Size() const
+            {
+                return m_Entries.size();
+            }
+
+          private:
+            struct Entry
+            {
+                BoundingBox Bounds = NoBounds;
+                u64 LastSeenFrame = 0;
+                u32 Age = 0;
+            };
+            std::unordered_map<u64, Entry> m_Entries;
+            u64 m_Frame = 0;
+        };
+
+        // A mesh caster's identity for StaticCasterTracker.
+        [[nodiscard]] u64 MeshCasterIdentity(u64 geometry, u32 indexCount, u32 baseIndex, bool twoSided,
+                                             const glm::mat4& transform);
+
+        // What a cached cascade does this frame.
+        enum class Action : u8
+        {
+            Rebuild, // clear, draw the static casters, copy them into the cache
+            Restore, // copy the cache back over what last frame's moving casters drew
+            Reuse,   // the live layer still equals the cache: no copy
+            Hold,    // rate-limited: keep last frame's layer, draw nothing
+        };
+
+        struct DecisionInputs
+        {
+            bool Invalid = false;      // matrix, resources, a static change, a forced rebuild
+            bool LiveDirty = false;    // last frame drew moving casters over the static copy
+            bool HoldThisFrame = false; // rate limit: not this cascade's frame
+        };
+        [[nodiscard]] Action Decide(const DecisionInputs& inputs);
+
+        // The cascade RefreshPeriodFrames forces this frame among `cachedMask`
+        // (bit c = cascade c cached), or -1. One cascade per period, in turn.
+        [[nodiscard]] i32 RefreshCascade(u32 cachedMask, u64 frame, u32 periodFrames);
+
+        // Whether the last cascade is rate-limited away this frame.
+        [[nodiscard]] bool HoldsFarCascade(u64 frame, u32 updatePeriod);
+
+        // Per-frame counts, for tests, the profiler and the MCP pass stats.
+        struct Stats
+        {
+            u32 CachedCascades = 0;
+            u32 Rebuilt = 0;
+            u32 Restored = 0;
+            u32 Reused = 0;
+            u32 Held = 0;
+            // Texels copied cache -> live this frame (Restore), and live ->
+            // cache (Rebuild).
+            u64 TexelsRestored = 0;
+            u64 TexelsStored = 0;
+            u32 StaticMeshCasters = 0;
+            u32 DynamicMeshCasters = 0;
+            // Bit c: cascade c was rebuilt, and why (the first reason found).
+            u32 RebuiltMask = 0;
+            std::array<const char*, 4> RebuildReason{};
+        };
+    } // namespace CascadeShadowCache
+} // namespace OloEngine

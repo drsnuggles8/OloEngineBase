@@ -67,6 +67,12 @@ namespace OloEngine
         return shadowPass ? shadowPass->GetTerrainCasterCountLastFrame() : 0u;
     }
 
+    CascadeShadowCache::Stats Renderer3D::GetCascadeCacheStats()
+    {
+        const auto shadowPass = s_Data.Pipeline ? s_Data.Pipeline->FrameCorePasses.Shadow : nullptr;
+        return shadowPass ? shadowPass->GetCascadeCacheStats() : CascadeShadowCache::Stats{};
+    }
+
     void Renderer3D::AddVoxelShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, const glm::mat4& transform,
                                           u32 instanceCount, const ShadowCasterFootprint& footprint)
     {
