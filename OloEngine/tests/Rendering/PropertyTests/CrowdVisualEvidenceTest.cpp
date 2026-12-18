@@ -860,11 +860,11 @@ namespace OloEngine::Tests
 
         const auto countCascadeInstances = [&profiler](u32 cascade) -> u32
         {
-            const std::string target = "Shadow CSM " + std::to_string(cascade);
+            const std::string target = "Shadow CSM cascade " + std::to_string(cascade);
             u32 total = 0;
             for (const auto& rec : profiler.GetInstancedDrawRecords())
             {
-                if (rec.m_Source == target)
+                if (rec.m_Source.ToView() == target)
                     total += rec.m_InstanceCount;
             }
             return total;

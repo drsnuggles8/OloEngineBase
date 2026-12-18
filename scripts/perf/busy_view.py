@@ -4,8 +4,8 @@ import json
 import math
 
 
-PROBES = ("Full", "NoCrowd", "NoGuestShadows", "NoForest", "NoLifts", "NoShadows",
-          "HalfResolution", "HoldClock")
+PROBES = ("Full", "NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoForest", "NoLifts",
+          "NoShadows", "HalfResolution", "HoldClock")
 SPEED5_FRAMES = 24
 
 
@@ -126,7 +126,7 @@ def validate_profiles(plan, pairs):
                     check(a["simulation"][field] == b["simulation"][field], "different replay in pair")
             expected = left["shadows"]["resolution"] // (2 if probe == "HalfResolution" else 1)
             check(right["shadows"]["resolution"] == expected, "unexpected shadow resolution")
-        if probe in ("NoCrowd", "NoGuestShadows", "NoLifts"):
+        if probe in ("NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoLifts"):
             # Mesh instances count submesh submissions, not distinct guests.
             # Isolate the omitted family at the parked final pose.
             for sides in trials.values():
