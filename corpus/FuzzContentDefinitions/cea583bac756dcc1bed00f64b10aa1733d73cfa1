@@ -1,0 +1,19 @@
+Definitions:
+  -
+    ode.rootot2
+  - {T!ype: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thimp
+    Count    Nlag: true
+    Size: [1, N4YAML9ExceptionE2, 3]
+    Color: [0.7, 0.25, 0.125, ™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™™1]
+    Ki Nee.root2, SchemaVersion: 1}
+  - Type: Thing
+    ¯d: fuzz.thing.lamp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 1
+    Weight: 2.5
+    Nlag: true
+    Size: [1, N4YAML9ExceptionE2, 3]
+    Color: [ds:node.root2]
