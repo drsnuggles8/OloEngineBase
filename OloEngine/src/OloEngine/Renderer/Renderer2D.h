@@ -146,6 +146,9 @@ namespace OloEngine
             u32 TextIndexCount = 0;
             // Run OrderQuadAfterPendingText() instead of Flush(): the decision a UI quad makes.
             bool OrderQuadAfterText = false;
+            // When set, receives the quad + text index counts still batched after the call, before
+            // the state is restored: 0 shows OrderQuadAfterPendingText started a new batch.
+            u32* PendingIndicesAfter = nullptr;
         };
 
         // CPU-only contract test seam: installs synthetic batch counts and caller-controlled

@@ -518,6 +518,12 @@ namespace OloEngine
             u32 LineVertexCount = s_Data.LineVertexCount;
             u32 TextIndexCount = s_Data.TextIndexCount;
             u32 TextureSlotIndex = s_Data.TextureSlotIndex;
+            // StartBatch (run by OrderQuadAfterPendingText's NextBatch) rewinds every write pointer.
+            decltype(s_Data.QuadVertexBufferPtr) QuadVertexBufferPtr = s_Data.QuadVertexBufferPtr;
+            decltype(s_Data.PolygonVertexBufferPtr) PolygonVertexBufferPtr = s_Data.PolygonVertexBufferPtr;
+            decltype(s_Data.CircleVertexBufferPtr) CircleVertexBufferPtr = s_Data.CircleVertexBufferPtr;
+            decltype(s_Data.LineVertexBufferPtr) LineVertexBufferPtr = s_Data.LineVertexBufferPtr;
+            decltype(s_Data.TextVertexBufferPtr) TextVertexBufferPtr = s_Data.TextVertexBufferPtr;
             Ref<Texture2D> SlugCurveTexture = s_Data.SlugCurveTexture;
             Ref<Texture2D> SlugBandTexture = s_Data.SlugBandTexture;
             Statistics Stats = s_Data.Stats;
@@ -539,6 +545,11 @@ namespace OloEngine
                 s_Data.LineVertexCount = LineVertexCount;
                 s_Data.TextIndexCount = TextIndexCount;
                 s_Data.TextureSlotIndex = TextureSlotIndex;
+                s_Data.QuadVertexBufferPtr = QuadVertexBufferPtr;
+                s_Data.PolygonVertexBufferPtr = PolygonVertexBufferPtr;
+                s_Data.CircleVertexBufferPtr = CircleVertexBufferPtr;
+                s_Data.LineVertexBufferPtr = LineVertexBufferPtr;
+                s_Data.TextVertexBufferPtr = TextVertexBufferPtr;
                 s_Data.SlugCurveTexture = std::move(SlugCurveTexture);
                 s_Data.SlugBandTexture = std::move(SlugBandTexture);
                 s_Data.Stats = Stats;
@@ -569,11 +580,19 @@ namespace OloEngine
         };
         s_FlushObserverUserData = &outOrder;
 
-        // The quad-after-text decision flushes without StartBatch: RestoreState puts the counts
-        // back, and the vertex pointers and shape batch are never touched.
-        if (!config.OrderQuadAfterText || QuadMustFollowPendingText())
+        // The quad-after-text mode runs the production helper itself, so the test fails if it
+        // stops starting a new batch; RestoreState undoes everything its StartBatch resets.
+        if (config.OrderQuadAfterText)
+        {
+            OrderQuadAfterPendingText();
+        }
+        else
         {
             Flush();
+        }
+        if (config.PendingIndicesAfter != nullptr)
+        {
+            *config.PendingIndicesAfter = s_Data.QuadIndexCount + s_Data.TextIndexCount;
         }
     }
 

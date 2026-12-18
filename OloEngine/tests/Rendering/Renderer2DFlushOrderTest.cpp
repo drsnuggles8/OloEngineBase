@@ -208,6 +208,8 @@ TEST(Renderer2DFlushOrder, UiQuadAfterQueuedTextStartsANewBatch)
     config.QuadIndexCount = 6;
     config.TextIndexCount = 6;
     config.OrderQuadAfterText = true;
+    u32 pendingAfter = ~0u;
+    config.PendingIndicesAfter = &pendingAfter;
 
     std::vector<Renderer2D::FlushBatchKind> order;
     Renderer2D::FlushForTesting(config, order);
@@ -217,6 +219,7 @@ TEST(Renderer2DFlushOrder, UiQuadAfterQueuedTextStartsANewBatch)
         Renderer2D::FlushBatchKind::Text,
     };
     EXPECT_EQ(order, expected) << "the queued text must be flushed before the next quad is batched";
+    EXPECT_EQ(pendingAfter, 0u) << "the next quad must land in a fresh batch (StartBatch ran)";
 }
 
 TEST(Renderer2DFlushOrder, UiQuadWithNoQueuedTextKeepsTheBatch)
@@ -228,9 +231,12 @@ TEST(Renderer2DFlushOrder, UiQuadWithNoQueuedTextKeepsTheBatch)
     config.TextShader = shaders[4];
     config.QuadIndexCount = 6;
     config.OrderQuadAfterText = true;
+    u32 pendingAfter = ~0u;
+    config.PendingIndicesAfter = &pendingAfter;
 
     std::vector<Renderer2D::FlushBatchKind> order;
     Renderer2D::FlushForTesting(config, order);
 
     EXPECT_TRUE(order.empty()) << "quads keep batching together while no text is queued";
+    EXPECT_EQ(pendingAfter, 6u) << "the queued quads stay in the open batch";
 }
