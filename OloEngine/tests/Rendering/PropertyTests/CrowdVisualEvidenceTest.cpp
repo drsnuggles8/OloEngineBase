@@ -313,6 +313,41 @@ namespace OloEngine::Tests
             }
             LastOn = std::move(on);
         }
+
+        // #2085: the guests cast from the crowd's GPU cull in every shadow
+        // technique of the sun, and from nowhere else. Each arm is captured
+        // against a frame without guest shadows; the PNGs are
+        // Crowd_<Backend>_<Path>_<CSM|VSM>_GuestShadows.png and its
+        // ..._NoGuestShadows control.
+        void CheckGuestShadows(RenderingPath path, const std::string& name)
+        {
+            auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+            auto& shadowMap = Renderer3D::GetShadowMap();
+            const auto original = shadowMap.GetSettings();
+            for (const bool vsm : { false, true })
+            {
+                auto settings = original;
+                settings.VSM.Enabled = vsm;
+                shadowMap.SetSettings(settings);
+                const std::string cell = name + (vsm ? "_VSM" : "_CSM");
+                instances.CastShadows = false;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_NoGuestShadows"));
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 0u) << cell;
+                const Frame unshadowed = LastOn;
+                instances.CastShadows = true;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_GuestShadows"));
+                // One clip group, so one batch: the eighteen guests are one caster.
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << cell;
+                EXPECT_EQ(shadowMap.IsVirtualShadowMapActive(), vsm) << cell;
+                const u32 pixels = ChangedPixels(LastOn, unshadowed);
+                std::cout << "[ CROWD ] " << cell << " guestShadowPixels=" << pixels << '\n';
+                EXPECT_GT(pixels, kMinGuestShadowPixels) << cell;
+            }
+            shadowMap.SetSettings(original);
+        }
+        // Measured at 640 x 360 with the eighteen foxes (#2085): far above
+        // the few pixels the bodies' own self-shadowing changes.
+        static constexpr u32 kMinGuestShadowPixels = 200u;
     };
 
     TEST_F(CrowdVisualEvidence, Forward)
@@ -329,6 +364,22 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
         CheckCell(RenderingPath::Deferred, "Deferred");
+    }
+
+    TEST_F(CrowdVisualEvidence, GuestShadowsForward)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::Forward, "Forward");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsForwardPlus)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::ForwardPlus, "ForwardPlus");
+    }
+    TEST_F(CrowdVisualEvidence, GuestShadowsDeferred)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckGuestShadows(RenderingPath::Deferred, "Deferred");
     }
 
     TEST_F(CrowdVisualEvidence, OneMemberChangesClipWithoutMovingToAnotherOwner)
@@ -562,6 +613,13 @@ namespace OloEngine::Tests
         ASSERT_TRUE(ReadbackComposite(result.Pixels, result.Width, result.Height));
         WriteCrowdFrame(result, "Crowd", "Kestrel5000");
         std::cout << "[ CROWD ] Kestrel5000 near/mid/far=" << counts.Visible[0] << ',' << counts.Visible[1] << ',' << counts.Visible[2] << '\n';
+        // A near pose over the same guests (#2085): their shadows at the
+        // cascades a player sees up close.
+        camera.SetPose({ 0, 9, 0 }, 0, glm::radians(28.0f));
+        RunEditorFramesOn(*skiers, camera, 5);
+        Frame nearResult;
+        ASSERT_TRUE(ReadbackComposite(nearResult.Pixels, nearResult.Width, nearResult.Height));
+        WriteCrowdFrame(nearResult, "Crowd", "Kestrel5000Near");
     }
 
     TEST_F(CrowdVisualEvidence, ResetFrameSequencesDropsCrowdMotionForOneFrame)

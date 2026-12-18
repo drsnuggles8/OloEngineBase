@@ -53,6 +53,26 @@ namespace OloEngine
         {
             return m_Indirect[tier]->GetRHIHandle();
         }
+        // What a successful Dispatch leaves for the crowd's shadow views
+        // (CrowdShadowCaster, #2085) until the next one: the members as
+        // uploaded, this frame's tier per row (uvec4 StableID, tier, phase
+        // offset), and the palette layout each output's tail uses.
+        [[nodiscard]] RHI::ResourceHandle Members() const
+        {
+            return m_Input ? m_Input->GetRHIHandle() : RHI::ResourceHandle{};
+        }
+        [[nodiscard]] RHI::ResourceHandle Tiers() const
+        {
+            return m_PreviousHistory ? m_PreviousHistory->GetRHIHandle() : RHI::ResourceHandle{};
+        }
+        [[nodiscard]] u32 PaletteStart() const
+        {
+            return m_Capacity;
+        }
+        [[nodiscard]] glm::uvec4 VertexFrameStrides() const
+        {
+            return m_VertexFrameStrides;
+        }
 
       private:
         bool PrepareBuffers(u32 count, const CrowdClip& clip, std::span<const CrowdVertexFrames> vertexFrames);

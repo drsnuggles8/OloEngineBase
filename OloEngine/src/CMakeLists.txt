@@ -1058,6 +1058,8 @@
 		"OloEngine/Renderer/Crowd/CrowdMidGeometry.cpp"
 		"OloEngine/Renderer/Crowd/CrowdRenderer.cpp"
 		"OloEngine/Renderer/Crowd/CrowdRenderer.h"
+		"OloEngine/Renderer/Crowd/CrowdShadowCaster.cpp"
+		"OloEngine/Renderer/Crowd/CrowdShadowCaster.h"
 		"OloEngine/Renderer/Instancing/InstanceBuffer.cpp"
 		"OloEngine/Renderer/Instancing/InstanceBuffer.h"
 		"OloEngine/Renderer/Instancing/InstanceData.h"

@@ -4,6 +4,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Crowd/CrowdIndividual.h"
 #include "OloEngine/Renderer/Crowd/CrowdLod.h"
+#include "OloEngine/Renderer/Crowd/CrowdShadowCaster.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
 
@@ -49,7 +50,8 @@ namespace OloEngine
         struct Owner;
         std::unordered_map<u64, std::unique_ptr<Owner>> m_Owners;
         CrowdIndividual m_Individual;
-        Ref<ComputeShader> m_CullShader; // shared by every culler (CrowdCull)
+        Ref<ComputeShader> m_CullShader;       // shared by every culler (CrowdCull)
+        Ref<ComputeShader> m_ShadowCullShader; // shared by every shadow caster (CrowdShadowCaster)
         u64 m_LastPoseHistoryResetFrame = 0;
         std::map<std::pair<u64, i32>, std::unique_ptr<Batch>> m_Batches;
         bool SubmitGroup(u64 owner, i32 clipIndex, i32 pickingID, const Ref<MeshSource>& source, const Ref<Skeleton>& rig,

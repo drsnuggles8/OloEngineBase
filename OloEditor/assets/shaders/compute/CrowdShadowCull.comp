@@ -1,0 +1,77 @@
+#version 450 core
+
+// Crowd shadow casters (#2085): culls one crowd batch's members against up to
+// four shadow views and writes, per body part and view, the rows each view's
+// indirect draws cast. Workgroup y is the part: parts share the members and
+// their tiers but may each read their own palette layout.
+//
+// The tier is the one the camera's crowd cull chose this frame (its history);
+// near and mid members cast with the mid geometry, far members with the far
+// geometry, both posed on the coarse clip, as the mid and far tiers draw it.
+layout(local_size_x = 128) in;
+
+#include "../include/CrowdCullCommon.glsl"
+
+const uint kCrowdShadowMaxViews = 4u;
+
+layout(std430, binding = 16) readonly buffer CrowdShadowMembers { OloCrowdMember members[]; };
+layout(std430, binding = 25) readonly buffer CrowdShadowTiers { uvec4 tiers[]; };
+// Per part: x palette start, yzw unused; then the vertex-frame strides per tier.
+layout(std430, binding = 22) readonly buffer CrowdShadowParts { uvec4 parts[]; };
+// Per part and view, `u_ShadowLayout.y` records: the mid level from the front,
+// the far level from the back. x row, y pose address plus one, z weight, w bones.
+layout(std430, binding = 21) writeonly buffer CrowdShadowRows { uvec4 rows[]; };
+// DrawElementsIndirectCommand per part, view and level; only instanceCount moves.
+layout(std430, binding = 17) buffer CrowdShadowArgs { uint args[]; };
+
+layout(std140, binding = 71) uniform CrowdShadowCullParams
+{
+    vec4 u_ShadowPlanes[24];  // four views of six planes, render-origin relative
+    vec4 u_ShadowSphere;      // the member's posed envelope, local
+    vec4 u_ShadowOrigin;      // xyz render origin
+    vec4 u_ShadowClock;       // x current cycles, y loop flag
+    uvec4 u_ShadowLayout;     // members, rows per part and view, frame count, bone count
+    uvec4 u_ShadowViews;      // views, view slots, parts, coarse intervals
+};
+
+void main()
+{
+    uint row = gl_GlobalInvocationID.x;
+    uint part = gl_WorkGroupID.y;
+    if (row >= u_ShadowLayout.x || part >= u_ShadowViews.z)
+        return;
+
+    OloCrowdMember m = members[row];
+    mat4 model = m.Transform;
+    model[3].xyz -= u_ShadowOrigin.xyz;
+
+    // A row the camera's cull did not classify this frame casts at mid.
+    uvec4 last = tiers[row];
+    uint tier = all(equal(last.xy, m.StableID)) ? min(last.z, 2u) : 1u;
+    uint level = tier == 2u ? 1u : 0u;
+    uint poseTier = level + 1u;
+
+    OloCrowdPalette palette;
+    palette.Start = parts[part * 2u].x;
+    palette.FrameCount = u_ShadowLayout.z;
+    palette.BoneCount = u_ShadowLayout.w;
+    palette.CoarseIntervals = u_ShadowViews.w;
+    palette.VertexFrameStrides = parts[part * 2u + 1u];
+    float offset = (isnan(m.Custom) || isinf(m.Custom)) ? 0.0 : m.Custom;
+    uvec2 pose = oloCrowdSamplePose(palette, u_ShadowClock.x + offset, poseTier, u_ShadowClock.y > 0.5, poseTier);
+    uvec4 record = uvec4(row, pose.x, pose.y, u_ShadowLayout.w);
+
+    uint views = min(u_ShadowViews.x, kCrowdShadowMaxViews);
+    for (uint view = 0u; view < views; ++view)
+    {
+        bool outside = false;
+        for (uint plane = 0u; plane < 6u && !outside; ++plane)
+            outside = oloCrowdSphereBehindPlane(model, u_ShadowSphere, u_ShadowPlanes[view * 6u + plane]);
+        if (outside)
+            continue;
+        uint list = part * u_ShadowViews.y + view;
+        uint slot = atomicAdd(args[(list * 2u + level) * 5u + 1u], 1u);
+        uint base = list * u_ShadowLayout.y;
+        rows[level == 0u ? base + slot : base + u_ShadowLayout.y - 1u - slot] = record;
+    }
+}
