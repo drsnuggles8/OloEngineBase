@@ -574,11 +574,15 @@ class ClaudeReviewPackTest(unittest.TestCase):
             (Path(tmp) / "c.txt").write_text("new\n", encoding="utf-8")
             git("add", ".")
             git("commit", "-qm", "later")
+            (Path(tmp) / "renamed").mkdir()
+            git("mv", "HANDOVER.md", "renamed/HANDOVER.md")
+            git("commit", "-qm", "rename")
             note, base, _ = self.run_pack(tmp, head)
             files = Path(base + ".files")
             self.assertEqual((files / "a.txt").read_text(encoding="utf-8"), "two\n")
             self.assertEqual((files / "b.txt").read_text(encoding="utf-8"), "bee\n")
             self.assertFalse((files / "c.txt").exists())
+            self.assertTrue((files / "HANDOVER.md").is_file(), "a later rename lists its old path")
             self.assertIn(f"moved past {head}", note)
 
     def test_an_abbreviated_head_at_head_has_not_moved(self):
@@ -683,13 +687,18 @@ class FixReviewChoiceTest(unittest.TestCase):
                                        stdout=st.run_findings(base), stderr=base + ".err.log")
                 return fleet.run_fix_review(cmd, tmp, st.run_findings(base))
             self.assertEqual(review("import sys; print(sys.stdin.read().upper())"), (
-                0, f"findings: {st.run_findings(base)} (HEAD and the worktree unchanged)"))
+                0, f"findings: {st.run_findings(base)} (unchanged: {fleet.REVIEW_CHECKED})"))
             self.assertEqual(Path(st.run_findings(base)).read_text(encoding="utf-8").strip(), "REVIEW THIS")
             self.assertEqual(review("print('None.')", 2)[0], 1)
             self.assertIn("answered nothing", review("pass")[1])
             wrote = review("open('written.txt', 'w').write('x'); print('None.')")
             self.assertEqual(wrote[0], 1)
             self.assertIn("was not read-only", wrote[1])
+            # A second write to a file already dirty, and a write to an ignored one, show too.
+            Path(tmp, ".gitignore").write_text("/STATE.md\n", encoding="utf-8")
+            Path(tmp, "STATE.md").write_text("stage: D\n", encoding="utf-8")
+            self.assertIn("was not read-only", review("open('written.txt', 'a').write('y'); print('None.')")[1])
+            self.assertIn("was not read-only", review("open('STATE.md', 'a').write('z'); print('None.')")[1])
             Path(tmp, "written.txt").unlink()
             # A prompt in the worktree itself: the review's own findings and error log are not a write.
             prompt = Path(tmp, "fr.goal.txt")

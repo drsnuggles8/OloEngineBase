@@ -3112,7 +3112,8 @@ def claude_review_pack(worktree: str, head: str, run_base: str, write: bool) -> 
         if moved:
             names: dict[str, None] = {}
             for spec in (f"origin/master...{head}", f"{head}..HEAD"):
-                listed = ws.run(["git", "-C", worktree, "diff", "--name-only", spec], check=False)
+                # --no-renames: a later `git mv` lists its old path too, which `head` has.
+                listed = ws.run(["git", "-C", worktree, "diff", "--name-only", "--no-renames", spec], check=False)
                 if listed.returncode != 0:
                     raise ValueError(f"the review pack's `git diff --name-only {spec}` failed: {listed.stderr.strip()}")
                 names.update(dict.fromkeys(listed.stdout.splitlines()))
@@ -4209,31 +4210,46 @@ def fix_reviewer_command(choice: st.ReviewChoice, prompt: str, worktree: str, ex
     return cmd
 
 
-def worktree_mark(worktree: str, own: set[str]) -> tuple[str, list[str]]:
-    """HEAD and `git status --porcelain` of `worktree`, file by file, without the review's own
-    output files (`own`, absolute): what a read-only review must leave as it was."""
-    status = ws.run(["git", "-C", worktree, "status", "--porcelain", "--untracked-files=all"], check=False).stdout
-    return (ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout,
-            [line for line in status.splitlines() if norm(os.path.join(worktree, line[3:].strip('"'))) not in own])
+REVIEW_CHECKED = ("HEAD, and the content of every modified, untracked and ignored file `git status` lists "
+                  "(STATE.md and FINDINGS.md among them; not the files inside an ignored directory)")
+
+
+def worktree_mark(worktree: str, own: set[str]) -> tuple[str, dict[str, str]]:
+    """What a read-only review must leave as it was (REVIEW_CHECKED): HEAD, and each path
+    `git status --porcelain --untracked-files=all --ignored=matching` lists with its status and, for
+    a file, a hash of its content, so a second write to an already dirty or ignored file shows. The
+    review's own output files (`own`, absolute) are left out."""
+    import hashlib
+    status = ws.run(["git", "-C", worktree, "status", "--porcelain", "--untracked-files=all", "--ignored=matching"],
+                    check=False).stdout
+    marks: dict[str, str] = {}
+    for line in status.splitlines():
+        path = line[3:].split(" -> ")[-1].strip('"')
+        full = os.path.join(worktree, path)
+        if norm(full) in own:
+            continue
+        digest = hashlib.sha256(Path(full).read_bytes()).hexdigest() if os.path.isfile(full) else "-"
+        marks[path] = f"{line[:2]} {digest}"
+    return ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout, marks
 
 
 def run_fix_review(cmd: st.LaunchCommand, worktree: str, findings: str) -> tuple[int, str]:
     """Run a fix-diff review and check it: (exit code, the line that says what came of it). It fails
     when the reviewer exits nonzero, leaves `findings` empty (Codex writes them with
-    --output-last-message, the others on stdout), or changed HEAD or the worktree's status."""
+    --output-last-message, the others on stdout), or changed what `worktree_mark` records."""
     own = {norm(os.path.abspath(p)) for p in (cmd.stdout, cmd.stderr, findings) if p}
     before = worktree_mark(worktree, own)
     with open(cmd.stdin, "rb") as stdin, open(cmd.stdout, "wb") as stdout, open(cmd.stderr, "wb") as stderr:
         code = subprocess.run(cmd.argv, cwd=worktree, stdin=stdin, stdout=stdout, stderr=stderr).returncode
     if worktree_mark(worktree, own) != before:
-        return 1, (f"refused: the review changed HEAD or the worktree ({worktree}): it was not read-only; "
-                   "check `git status` before anything else")
+        return 1, (f"refused: the review changed HEAD or a file in {worktree} (checked: {REVIEW_CHECKED}): it "
+                   "was not read-only; check `git status` and those files before anything else")
     if code != 0:
         return 1, f"refused: the reviewer exited {code}; its errors are in {cmd.stderr}"
     answer = Path(findings)
     if not answer.is_file() or not answer.read_text(encoding="utf-8", errors="replace").strip():
         return 1, f"refused: the reviewer answered nothing ({findings} is empty; errors in {cmd.stderr})"
-    return 0, f"findings: {findings} (HEAD and the worktree unchanged)"
+    return 0, f"findings: {findings} (unchanged: {REVIEW_CHECKED})"
 
 
 def cmd_fix_reviewer(args, base: str, repo: str) -> int:

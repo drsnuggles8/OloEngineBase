@@ -723,8 +723,9 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
    Opus pool, goes to Codex or agy's Neon; a Codex or Gemini fix to Claude, which runs with read
    tools only), never a pool at or over its quota line (owner, 2026-12-19), and with every one
    over, a fresh session on the fix's own provider, as for stage B. It runs that review read-only,
-   writes `<name>.findings.md` beside the prompt and checks HEAD and the worktree are unchanged
-   (`--dry-run` only says who and how). Exit 1: no pool can take it, or the review failed; do not
+   writes `<name>.findings.md` beside the prompt and checks that HEAD and the content of every
+   modified, untracked and ignored file `git status` lists are unchanged (`--dry-run` only says who
+   and how). Exit 1: no pool can take it, or the review failed; do not
    push, and say so in `STATE.md`.
 
 Fix what is valid, re-run the tests the fixes touch, then push. A round that commits nothing (a
