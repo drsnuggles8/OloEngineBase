@@ -201,6 +201,7 @@ downstream effects. Never add its delta to the delta of another removal.
 | Full | Identical arms for noise |
 | NoCrowd | Skip guest mapping and drawing while the world advances |
 | NoGuestShadows | Clear shadow casting on the crowd owners, keeping guest rendering |
+| AllGuestShadowCascades | Let guests cast into all four cascades again, undoing #2086's 0–1 limit |
 | NoForest | Remove all foliage, including its shadow work |
 | NoLifts | Omit the lift models and carrier presentation |
 | NoShadows | Disable shadow maps |
@@ -213,3 +214,8 @@ submesh submissions. Subtract the matched NoGuestShadows and NoLifts counts sepa
 to isolate each family. Terrain counts patch draws. Tree lists give card and mesh cull
 outputs per layer. They can overlap during transitions and a missing readback stays null.
 Inspect the actual frames before accepting any optimization.
+
+The probes campaign only frames Close. For other poses, run `--campaign visual` (one pose with
+`--pose station`) or `--campaign tour` twice with the same output settings, once with
+`--probe <name>` and once with `--probe Full`. Both sides then take the same profiled path.
+These runs are single frames per cell, not AB/BA pairs: compare the saved images, not timings.

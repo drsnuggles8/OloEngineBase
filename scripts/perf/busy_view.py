@@ -9,6 +9,11 @@ PROBES = ("Full", "NoCrowd", "NoGuestShadows", "AllGuestShadowCascades", "NoFore
 SPEED5_FRAMES = 24
 
 
+def probe_arm(probe):
+    """The scene arm a probe needs: probes that remove a whole family reuse its arm."""
+    return probe if probe in ("NoCrowd", "NoForest", "NoLifts") else "Full"
+
+
 def profile_cells(cell, campaign, pairs, frames):
     if campaign == "profile":
         for speed in (1, 5):
@@ -25,8 +30,7 @@ def profile_cells(cell, campaign, pairs, frames):
         for trial in range(pairs):
             for side in ("AB" if trial % 2 == 0 else "BA"):
                 change = "Full" if side == "A" else probe
-                arm = change if change in ("NoCrowd", "NoForest", "NoLifts") else "Full"
-                yield cell("close", arm=arm, probe=change, frames=frames,
+                yield cell("close", arm=probe_arm(change), probe=change, frames=frames,
                            pair=f"close-{probe}-20000", trial=trial, side=side)
 
 
