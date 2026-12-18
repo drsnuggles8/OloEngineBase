@@ -18,6 +18,10 @@ namespace Kestrel
         internal static extern bool Construction_GetBase(out Vector2 center, out float radius);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern uint Construction_GetOperation(ulong id, out ulong remaining, out uint cause, out uint committed, out long testCost);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern uint Construction_GetTestDuration();
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern float Ui_ResolveFontSize(float authoredFontSize);
     }
 
     internal static class ConstructionCommands

@@ -211,9 +211,22 @@ namespace Kestrel.UI
             AdvanceTargetsBecomeOneCommandOnTheClocksCalendar();
             AdvanceStopConditionsAndRefusalsAreInWords();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
+            TestProgressComesFromTheRunsDuration();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
+        }
+
+        // The lift panel's test bar reads the site's test duration, not the first countdown it saw:
+        // a run loaded half done shows half, as one watched from its start does.
+        private static void TestProgressComesFromTheRunsDuration()
+        {
+            Expect(Math.Abs(KestrelHud.TestProgress(60, 60)) < 1e-5f, "a test run that just started shows 0 %");
+            Expect(Math.Abs(KestrelHud.TestProgress(30, 60) - 0.5f) < 1e-5f, "a run loaded with 30 of 60 s left shows 50 %");
+            Expect(Math.Abs(KestrelHud.TestProgress(0, 60) - 1.0f) < 1e-5f, "a finished run shows 100 %");
+            Expect(Math.Abs(KestrelHud.TestProgress(90, 60)) < 1e-5f, "a countdown past the duration clamps to 0 %");
+            Expect(Math.Abs(KestrelHud.TestProgress(0, 0) - 1.0f) < 1e-5f && Math.Abs(KestrelHud.TestProgress(5, 0)) < 1e-5f,
+                   "an unknown duration shows done only when no time is left");
         }
 
         private static void Expect(bool condition, string what)

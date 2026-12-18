@@ -99,8 +99,7 @@ namespace Kestrel
             KestrelChrome.Small(m_PreviousLabel, muted: false);
             KestrelChrome.Small(m_NextLabel, muted: false);
             KestrelChrome.Strong(m_ActionLabel);
-            if (m_ActionLabel != null)
-                m_ActionLabel.Color = KestrelStyle.ActiveText;
+            StyleActionLabel();
             // The detail and the result are what the player reads to decide: full contrast.
             KestrelChrome.Small(m_Subtitle);
             KestrelChrome.Body(m_Detail);
@@ -114,6 +113,16 @@ namespace Kestrel
                     m_RowText[i].FontSize = KestrelChrome.BodyType;
             }
             m_PresentedRevision = -1;
+        }
+
+        // The accent fill's light ink would vanish on the disabled fill: the ink follows the
+        // button's state, on a theme restyle as on a refresh.
+        private void StyleActionLabel()
+        {
+            if (m_ActionLabel != null)
+                m_ActionLabel.Color = m_ActionButton == null || m_ActionButton.Interactable
+                    ? KestrelStyle.ActiveText
+                    : KestrelChrome.InkOver(KestrelStyle.TextDisabled, KestrelStyle.DisabledFill);
         }
 
         // The top-bar Research button is a small floating card like the bar beside it.
@@ -295,11 +304,7 @@ namespace Kestrel
             SetText(m_ActionLabel, ResearchText.Action(selected));
             if (m_ActionButton != null)
                 m_ActionButton.Interactable = selected?.Status == ResearchStatus.Available && m_Pending == 0;
-            // The accent fill's light ink would vanish on the disabled fill: read the button's state.
-            if (m_ActionLabel != null)
-                m_ActionLabel.Color = m_ActionButton == null || m_ActionButton.Interactable
-                    ? KestrelStyle.ActiveText
-                    : KestrelChrome.InkOver(KestrelStyle.TextDisabled, KestrelStyle.DisabledFill);
+            StyleActionLabel();
             SetText(m_Result, m_ResultText);
         }
 

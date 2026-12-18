@@ -294,7 +294,7 @@ Entities:
       SizeDelta: [784, 54]
       Pivot: [0, 1]
     UITextComponent:
-      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\nL lift   ·   T piste   ·   1-5 buildings   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuild > Built   ·   Ctrl+T test lift   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+Del demolish"
+      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom   ·   Space pause   ·   - / = speed\nL lift   ·   T piste   ·   1-5 buildings   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuild > Built   ·   Ctrl+T test lift   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+Del demolish"
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6
@@ -316,11 +316,11 @@ Entities:
         - 173000000002008
         - 173000000001037
         - 173000000002047
+        - 173800000000030
+        - 173800000000032
         - 173000000001202
         - 173000000001302
         - 173000000001050
-        - 173800000000030
-        - 173800000000032
         - 173800000000020
     UICanvasComponent:
       RenderMode: 0

@@ -249,7 +249,9 @@ namespace Kestrel.UI
             {
                 ApplyStyle();
                 m_MenuPresented = false;
-                m_PresentedLegend = -1;
+                // Same overlay, new look: keep the notes page the player is on.
+                if (m_PresentedLegend == m_Overlays.Version)
+                    PresentLegend(keepPage: true);
             }
             var dockState = (m_MenuOpen, m_Overlays.Active, KestrelStyle.Version);
             if (!dockState.Equals(m_PresentedDock))
@@ -497,7 +499,8 @@ namespace Kestrel.UI
                                                           : disabled ? KestrelStyle.TextDisabled : KestrelStyle.TextMuted);
 
             string detail = row.Detail ?? "";
-            int split = detail.IndexOf(" + ", StringComparison.Ordinal);
+            // Split the price from its rates only where the scene has a label for the rates.
+            int split = m_RowExtra[i] != null ? detail.IndexOf(" + ", StringComparison.Ordinal) : -1;
             string price = split > 0 ? detail.Substring(0, split) : detail;
             string extra = split > 0 ? detail.Substring(split + 1).Replace(" + ", "  ·  +") : "";
             SetText(m_RowDetail[i], price);
@@ -520,6 +523,18 @@ namespace Kestrel.UI
                 m_RowName[i].FontSize = KestrelChrome.BodyType;
                 if (!active && !disabled)
                     KestrelStyle.Heading(m_RowName[i], applySize: false);
+            }
+            // An unaffordable row says so with its dashed border and the reason in the alert ink;
+            // its name and price stay readable on the row's actual fill.
+            if (disabled)
+            {
+                Vector4 ink = DisabledRowInk;
+                if (m_RowName[i] != null)
+                    m_RowName[i].Color = ink;
+                if (m_RowDetail[i] != null)
+                    m_RowDetail[i].Color = ink;
+                if (m_RowExtra[i] != null)
+                    m_RowExtra[i].Color = ink;
             }
             if (m_RowReason[i] != null)
             {
@@ -551,6 +566,10 @@ namespace Kestrel.UI
             }
         }
 
+        /// <summary>The ink for an unaffordable row's name and price: the disabled ink where it keeps
+        /// 4.5:1 on the row's inset fill, else the theme's muted or full text.</summary>
+        internal static Vector4 DisabledRowInk => KestrelChrome.InkOver(KestrelStyle.TextDisabled, KestrelStyle.SurfaceInset);
+
         private string RowIcon(BuildMenuRow row)
         {
             switch (m_Tab)
@@ -572,7 +591,7 @@ namespace Kestrel.UI
         private bool IsLegendShown => m_Overlays.Active != MapOverlay.None || m_Overlays.Problem != null;
         internal Vector2 LegendInset { get; private set; }
 
-        private void PresentLegend()
+        private void PresentLegend(bool keepPage = false)
         {
             bool shown = IsLegendShown;
             m_Visibility.SetShown(m_Legend, shown);
@@ -607,7 +626,7 @@ namespace Kestrel.UI
                 lines.AddRange(OverlayDescription.Wrap(note, NoteColumns));
             // A new description starts at its first page; every run's reasons stay reachable.
             m_NoteLines = lines;
-            m_NotePage = 0;
+            m_NotePage = keepPage ? Math.Min(m_NotePage, PagesFor(lines.Count) - 1) : 0;
             PresentNotes();
             FitLegend(Math.Min(LegendRows, description.Legend.Length), Math.Min(NoteLines, lines.Count));
         }

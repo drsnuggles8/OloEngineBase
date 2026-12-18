@@ -405,6 +405,8 @@ namespace Kestrel.UI
                 Vector4 demolishInk = KestrelChrome.InkOver(KestrelStyle.StateClosedText, demolish, KestrelStyle.Hover, KestrelStyle.Pressed);
                 foreach (Vector4 fill in new[] { demolish, KestrelStyle.Hover, KestrelStyle.Pressed })
                     ExpectWcagContrast(demolishInk, KestrelStyle.CompositeOver(fill, panel), 4.5f, $"{tag} Demolish label at rest, hovered and pressed");
+                ExpectWcagContrast(KestrelBuildDock.DisabledRowInk, KestrelStyle.CompositeOver(KestrelStyle.SurfaceInset, panel), 4.5f,
+                                   $"{tag} unaffordable build row name and price");
                 Vector4 researchInk = KestrelChrome.InkOver(KestrelStyle.TextDisabled, KestrelStyle.DisabledFill);
                 ExpectWcagContrast(researchInk, KestrelStyle.CompositeOver(KestrelStyle.DisabledFill, panel), 4.5f, $"{tag} disabled Research action label");
             }

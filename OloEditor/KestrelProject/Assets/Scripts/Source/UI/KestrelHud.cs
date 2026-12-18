@@ -96,7 +96,6 @@ namespace Kestrel.UI
         private HudTopBar m_TopBar;
         private Entity m_ResearchButton, m_ThemeButton;
         private SimSpeed m_StyledSpeed = (SimSpeed)(-1);
-        private readonly Dictionary<ulong, ulong> m_TestSpan = new Dictionary<ulong, ulong>();
         private readonly Dictionary<string, (UIImageComponent Lamp, UITextComponent Key)> m_ActionParts =
             new Dictionary<string, (UIImageComponent, UITextComponent)>();
         private const int LiftStats = 3;
@@ -120,16 +119,15 @@ namespace Kestrel.UI
         {
             InternalCalls.Construction_GetOperation(id, out ulong remaining, out _, out _, out _);
             m_Tests[id] = m_View.Now + remaining;
-            m_TestSpan[id] = remaining;
         }
 
-        /// <summary>How far a lift's test run has come, 0 to 1, against the longest remaining time
-        /// seen for it: the panel shows progress without a second source for the test length.</summary>
-        internal static float TestProgress(Dictionary<ulong, ulong> spans, ulong id, ulong remaining)
+        /// <summary>How far a lift's test run has come, 0 to 1: the site's test duration (the span
+        /// the run's end was set from) against the time left. Right after a load too.</summary>
+        internal static float TestProgress(ulong remaining, uint duration)
         {
-            if (!spans.TryGetValue(id, out ulong span) || remaining > span)
-                spans[id] = span = remaining;
-            return span == 0 ? 1 : 1 - (float)remaining / span;
+            if (duration == 0)
+                return remaining == 0 ? 1 : 0;
+            return Math.Max(0, Math.Min(1, 1 - (float)remaining / duration));
         }
 
         private void UpdateTests(float dt)
@@ -324,7 +322,7 @@ namespace Kestrel.UI
         private bool m_LiftShortcutDown;
         private int m_UpdateCount;
         private long m_PresentedRevision = -1;
-        private (int Lift, ulong Building, bool Detail, int Shown, int Dismissed) m_PresentedUiState = (int.MinValue, 0, false, -1, -1);
+        private (int Lift, ulong Building, bool Detail, int Shown, int Dismissed, int TextScale) m_PresentedUiState = (int.MinValue, 0, false, -1, -1, -1);
         private bool m_LeftWasDown;
         private Vector2 m_PressPosition;
         private bool m_PressStartedOverWorld;
@@ -614,7 +612,9 @@ namespace Kestrel.UI
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
             int shown = (ShowDate ? 1 : 0) | (ShowWeather ? 2 : 0) | (ShowMoney ? 4 : 0) | (ShowGuests ? 8 : 0) | (ShowRating ? 16 : 0);
-            var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount);
+            // The player's UI text scale re-lays the top bar out, even while the clock is paused.
+            int textScale = (int)Math.Round(KestrelChrome.RenderedFontSize(100.0f));
+            var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount, textScale);
             if (m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
             {
                 m_PresentedRevision = m_View.Revision;
@@ -1095,10 +1095,8 @@ namespace Kestrel.UI
             if (testing)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong remaining, out _, out _, out _);
-                progress = TestProgress(m_TestSpan, building.Id, remaining);
+                progress = TestProgress(remaining, InternalCalls.Construction_GetTestDuration());
             }
-            else if (building != null)
-                m_TestSpan.Remove(building.Id);
             m_Visibility.SetShown(m_LiftProgressEntity, testing);
             KestrelChrome.Progress(m_LiftProgress, BadgeTone.Caution, progress);
             float cardHeight = testing ? 62 : 50;

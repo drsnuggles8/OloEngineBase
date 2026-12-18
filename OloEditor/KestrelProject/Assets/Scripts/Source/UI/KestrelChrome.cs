@@ -362,6 +362,27 @@ namespace Kestrel.UI
             bar.CornerRadius = Px(2);
         }
 
+        private static bool s_ResolveFontSizeMissing;
+
+        /// <summary>The size the renderer draws an authored font size at, after the player's UI text
+        /// scale and minimum size (AccessibilitySettings). The authored size where the module's
+        /// binding is absent (a scene run without the KESTREL module).</summary>
+        public static float RenderedFontSize(float authored)
+        {
+            if (s_ResolveFontSizeMissing)
+                return authored;
+            try
+            {
+                float resolved = InternalCalls.Ui_ResolveFontSize(authored);
+                return float.IsNaN(resolved) || float.IsInfinity(resolved) || resolved <= 0 ? authored : resolved;
+            }
+            catch (MissingMethodException)
+            {
+                s_ResolveFontSizeMissing = true;
+                return authored;
+            }
+        }
+
         /// <summary>A rough width for a single-line label: the runtime offers scripts no text
         /// measurement, and the top bar lays its readouts out left to right.</summary>
         public static float EstimateWidth(string text, float fontSize, float tracking = 0)

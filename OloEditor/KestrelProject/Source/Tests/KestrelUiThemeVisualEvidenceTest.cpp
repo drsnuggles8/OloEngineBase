@@ -166,7 +166,11 @@ namespace Kestrel::Tests
                 return {};
             constexpr u32 row = kWidth * 4;
             std::vector<u8> pixels(row * kHeight);
-            EXPECT_TRUE(RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data()));
+            const bool read = RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(0), 0, RHI::Format::RGBA8UNorm, pixels.size(), pixels.data());
+            EXPECT_TRUE(read);
+            // Never overwrite a good screenshot with bytes that are not the frame.
+            if (!read)
+                return {};
             if (RHI::RenderTargetRowsAreBottomUp())
             {
                 for (u32 y = 0; y < kHeight / 2; ++y)
@@ -284,6 +288,17 @@ namespace Kestrel::Tests
             Renderer3D::OnWindowResize(kWidth, kHeight);
             scene->PinGameContent();
             scene->OnRuntimeStart();
+            // A fatal assertion returns early: stop Play while the scene and the device are alive, so
+            // the shared script runtime lets go of this scene before it is destroyed.
+            struct StopRuntimeOnExit
+            {
+                Ref<Scene>& Target;
+                ~StopRuntimeOnExit()
+                {
+                    if (Target)
+                        Target->OnRuntimeStop();
+                }
+            } stopRuntime{ scene };
 
             // Advance to morning and place the real First Descent rope tow ("Valley lift")
             // + start a test run so the Lift Panel, HUD Bar, and Build Menu show real playtest data.

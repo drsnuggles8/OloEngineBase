@@ -17,6 +17,12 @@ namespace Kestrel.UI
         private const float GroupGap = 11;
         private const float CaptionGap = 3;
         private const float MinWidth = 220;
+        private const float RowHeight = 31;
+        // Room left of Research, Theme and the speed panel on the 1280-wide canvas: past it the
+        // readouts wrap to a second row instead of running under those controls.
+        private const float MaxWidth = 800;
+        private int m_Row;
+        private float m_RowHeight = RowHeight;
 
         private readonly WidgetVisibility m_Visibility;
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
@@ -83,23 +89,27 @@ namespace Kestrel.UI
                 ? HudFormat.Rating(score).Substring("Rating ".Length)
                 : "unavailable");
 
+            // Rows grow with the player's UI text scale, as the labels do.
+            m_RowHeight = Math.Max(RowHeight, KestrelChrome.RenderedFontSize(KestrelChrome.ValueType) * 2.2f);
+            m_Row = 0;
+            float right = 0;
             float x = Inset;
-            x = Place(m_ClockIcon, date, x, IconSize, icon: true);
-            x = Place(m_Date?.Entity, date, x, Width(m_Date, display: true), gap: IconGap);
-            x = Place(m_Time?.Entity, date && clock, x, Width(m_Time), gap: 5);
-            x = Place(m_WeatherIcon, weather, x, IconSize, icon: true, gap: GroupGap);
-            x = Place(m_Weather?.Entity, weather, x, Width(m_Weather, display: true), gap: IconGap);
-            x = Place(m_FundsLabel?.Entity, money, x, Width(m_FundsLabel), gap: GroupGap);
-            x = Place(m_Funds?.Entity, money, x, Width(m_Funds), gap: CaptionGap);
-            x = Place(m_GuestsLabel?.Entity, guests, x, Width(m_GuestsLabel), gap: GroupGap);
-            x = Place(m_Guests?.Entity, guests, x, Width(m_Guests), gap: CaptionGap);
-            x = Place(m_RatingLabel?.Entity, rating, x, Width(m_RatingLabel), gap: GroupGap);
-            x = Place(m_Rating?.Entity, rating, x, Width(m_Rating), gap: CaptionGap);
+            x = Place(m_ClockIcon, date, x, IconSize, ref right, icon: true);
+            x = Place(m_Date?.Entity, date, x, Width(m_Date, display: true), ref right, gap: IconGap);
+            x = Place(m_Time?.Entity, date && clock, x, Width(m_Time), ref right, gap: 5);
+            x = Place(m_WeatherIcon, weather, x, IconSize, ref right, icon: true, gap: GroupGap);
+            x = Place(m_Weather?.Entity, weather, x, Width(m_Weather, display: true), ref right, gap: IconGap);
+            x = Place(m_FundsLabel?.Entity, money, x, Width(m_FundsLabel), ref right, gap: GroupGap);
+            x = Place(m_Funds?.Entity, money, x, Width(m_Funds), ref right, gap: CaptionGap);
+            x = Place(m_GuestsLabel?.Entity, guests, x, Width(m_GuestsLabel), ref right, gap: GroupGap);
+            x = Place(m_Guests?.Entity, guests, x, Width(m_Guests), ref right, gap: CaptionGap);
+            x = Place(m_RatingLabel?.Entity, rating, x, Width(m_RatingLabel), ref right, gap: GroupGap);
+            Place(m_Rating?.Entity, rating, x, Width(m_Rating), ref right, gap: CaptionGap);
 
             var barRect = m_Bar.GetComponent<UIRectTransformComponent>();
-            float width = Math.Max(MinWidth, x + Inset + 4);
-            if (barRect != null && Math.Abs(barRect.SizeDelta.X - width) > 0.5f)
-                barRect.SizeDelta = new Vector2(width, barRect.SizeDelta.Y);
+            var size = new Vector2(Math.Max(MinWidth, right + Inset + 4), (m_Row + 1) * m_RowHeight);
+            if (barRect != null && (Math.Abs(barRect.SizeDelta.X - size.X) > 0.5f || Math.Abs(barRect.SizeDelta.Y - size.Y) > 0.5f))
+                barRect.SizeDelta = size;
         }
 
         /// <summary>The bar's right edge in canvas units, so the Research and Theme buttons follow it.</summary>
@@ -113,15 +123,18 @@ namespace Kestrel.UI
         }
 
         // The date and the forecast use the theme's display face, which can run wider than Open Sans.
+        // At the size the renderer draws it (the player's UI text scale included). The date and the
+        // forecast use the theme's display face, which can run wider than Open Sans.
         private static float Width(UITextComponent text, bool display = false)
         {
             if (text == null)
                 return 0;
             float face = display ? KestrelChrome.DisplayFaceWidth : 1.0f;
-            return KestrelChrome.EstimateWidth(text.Text, text.FontSize, text.Kerning) * face + 2;
+            return KestrelChrome.EstimateWidth(text.Text, KestrelChrome.RenderedFontSize(text.FontSize), text.Kerning) * face + 2;
         }
 
-        private float Place(Entity entity, bool shown, float x, float width, bool icon = false, float gap = 0)
+        // Left to right; a readout that would pass MaxWidth starts the next row.
+        private float Place(Entity entity, bool shown, float x, float width, ref float right, bool icon = false, float gap = 0)
         {
             if (entity == null)
                 return x;
@@ -129,9 +142,19 @@ namespace Kestrel.UI
             if (!shown)
                 return x;
             x += x > Inset ? gap : 0;
-            float barHeight = m_Bar.GetComponent<UIRectTransformComponent>()?.SizeDelta.Y ?? 31;
-            m_Visibility.Place(entity, new Vector2(x, icon ? (barHeight - IconSize) * 0.5f : 0),
-                               new Vector2(width, icon ? IconSize : barHeight));
+            // One label wider than a row (a long forecast at a large text scale) is clamped to the
+            // row, so the bar, and Research and Theme after it, never pass MaxWidth (#2097: the rest
+            // of the HUD does not follow the text scale yet).
+            width = Math.Min(width, MaxWidth - Inset);
+            if (x > Inset && x + width > MaxWidth)
+            {
+                ++m_Row;
+                x = Inset;
+            }
+            float top = m_Row * m_RowHeight;
+            m_Visibility.Place(entity, new Vector2(x, icon ? top + (m_RowHeight - IconSize) * 0.5f : top),
+                               new Vector2(width, icon ? IconSize : m_RowHeight));
+            right = Math.Max(right, x + width);
             return x + width;
         }
 

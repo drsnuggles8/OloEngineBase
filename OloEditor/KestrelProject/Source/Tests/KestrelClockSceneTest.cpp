@@ -1606,6 +1606,7 @@ namespace Kestrel::Tests
                 { "Build Tab Strip", "Build Tab 0" },
                 { "Build Menu", "Pause Menu" },
                 { "Lift Panel", "Theme Panel" },
+                { "Route Notice", "Theme Panel" },
             };
             for (const auto& [below, above] : under)
             {
