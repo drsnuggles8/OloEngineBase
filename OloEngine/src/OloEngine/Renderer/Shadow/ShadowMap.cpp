@@ -373,10 +373,12 @@ namespace OloEngine
             const f32 texelsPerUnit = static_cast<f32>(m_Settings.Resolution) / (radius * 2.0f);
             radius = std::ceil(radius * texelsPerUnit) / texelsPerUnit;
 
+            // The up hint must not be parallel to the light: a sun straight
+            // overhead with a +Y hint built a NaN view (#2091).
             const glm::mat4 lightView = glm::lookAt(
                 center - lightDir * kLightEyeDistance,
                 center,
-                glm::vec3(0.0f, 1.0f, 0.0f));
+                CascadeShadowCache::LightUpHint(lightDir));
 
             // Compute Z bounds in light space from the sub-frustum corners.
             // In view space, forward is -Z, so corners in front of the eye have negative z.

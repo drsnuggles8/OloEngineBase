@@ -43,8 +43,7 @@ namespace OloEngine::CascadeShadowCache
         // The rotation glm::lookAt builds for a light travelling along
         // lightDirection, with the up vector the uncached cascades use (and a
         // stand-in for a sun straight overhead, where that one degenerates).
-        const glm::vec3 up = std::abs(lightDirection.y) > 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
-        const glm::mat4 rotation = glm::lookAt(glm::vec3(0.0f), lightDirection, up);
+        const glm::mat4 rotation = glm::lookAt(glm::vec3(0.0f), lightDirection, LightUpHint(lightDirection));
         const glm::vec3 lightSpaceCamera = glm::vec3(rotation * glm::vec4(cameraWorldPosition, 1.0f));
 
         // The camera's cell, kept while the camera stays within kCellReach of

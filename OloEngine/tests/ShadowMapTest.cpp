@@ -182,6 +182,35 @@ TEST_F(ShadowMapMatrixTest, ComputeCSMCascadesProducesValidMatrices)
     }
 }
 
+// A sun straight overhead: the +Y up hint is parallel to the light, and
+// glm::lookAt divided by zero -- every UNCACHED cascade was NaN, which the test
+// above cannot see (NaN is not identity). Both the uncached path and the
+// cached one (#2091) must build finite matrices.
+TEST_F(ShadowMapMatrixTest, ASunStraightOverheadBuildsFiniteCascades)
+{
+    const glm::mat4 view = glm::lookAt(glm::vec3(0, 5, 10), glm::vec3(0, 0, 0), glm::vec3(0, 1, 0));
+    const glm::mat4 proj = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 1000.0f);
+    for (const bool cached : { false, true })
+    {
+        ShadowSettings settings = shadowMap.GetSettings();
+        settings.CascadeCache.Enabled = cached;
+        shadowMap.SetSettings(settings);
+        shadowMap.ComputeCSMCascades(glm::vec3(0.0f, -1.0f, 0.0f), view, proj, 0.1f, 1000.0f);
+        for (u32 i = 0; i < ShadowMap::MAX_CSM_CASCADES; ++i)
+        {
+            const glm::mat4& m = shadowMap.GetCSMMatrix(i);
+            for (int col = 0; col < 4; ++col)
+            {
+                for (int row = 0; row < 4; ++row)
+                {
+                    EXPECT_TRUE(std::isfinite(m[col][row]))
+                        << (cached ? "cached" : "uncached") << " cascade " << i << " [" << col << "][" << row << "]";
+                }
+            }
+        }
+    }
+}
+
 TEST_F(ShadowMapMatrixTest, CascadePlaneDistancesMonotonicallyIncrease)
 {
     const glm::vec3 lightDir(-0.5f, -1.0f, -0.3f);

@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <cmath>
 #include <unordered_map>
 
 // =============================================================================
@@ -95,6 +96,14 @@ namespace OloEngine
         // fraction of the radius last built with.
         inline constexpr f32 kRadiusGrowHeadroom = 1.01f;
         inline constexpr f32 kRadiusShrinkFraction = 0.9f;
+
+        // The up hint of a directional light's view: +Y, or +Z for a light
+        // travelling within 2.6 degrees of straight down or up, where +Y is
+        // parallel to it and glm::lookAt divides by zero.
+        [[nodiscard]] inline glm::vec3 LightUpHint(const glm::vec3& lightDirection)
+        {
+            return std::abs(lightDirection.y) > 0.999f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+        }
 
         // The light-space grid cell a cached cascade is centred on, kept per
         // cascade across frames (BuildStableCascade's hysteresis).
