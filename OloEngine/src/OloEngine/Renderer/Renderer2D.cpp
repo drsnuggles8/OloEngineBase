@@ -521,6 +521,8 @@ namespace OloEngine
             Ref<Texture2D> SlugCurveTexture = s_Data.SlugCurveTexture;
             Ref<Texture2D> SlugBandTexture = s_Data.SlugBandTexture;
             Statistics Stats = s_Data.Stats;
+            // A live UI shape batch is set aside, so the synthetic flush sees only the config's batches.
+            UIShapeBatch Shapes = std::move(s_Data.Shapes);
             FlushObserverFn Observer = s_FlushObserver;
             void* ObserverUserData = s_FlushObserverUserData;
 
@@ -540,10 +542,12 @@ namespace OloEngine
                 s_Data.SlugCurveTexture = std::move(SlugCurveTexture);
                 s_Data.SlugBandTexture = std::move(SlugBandTexture);
                 s_Data.Stats = Stats;
+                s_Data.Shapes = std::move(Shapes);
                 s_FlushObserver = Observer;
                 s_FlushObserverUserData = ObserverUserData;
             }
         } restore;
+        s_Data.Shapes.Clear();
 
         s_Data.QuadShader = config.QuadShader;
         s_Data.PolygonShader = config.PolygonShader;
