@@ -345,6 +345,47 @@ namespace OloEngine::Tests
             }
             shadowMap.SetSettings(original);
         }
+        // The same through a shadowed spot light, the sun's shadows off: the
+        // local-light atlas, then the Virtual Shadow Map's local layers.
+        void CheckLocalGuestShadows(RenderingPath path, const std::string& name)
+        {
+            auto& scene = GetScene();
+            for (auto entity : scene.GetAllEntitiesWith<DirectionalLightComponent>())
+                Entity(entity, &scene).GetComponent<DirectionalLightComponent>().m_CastShadows = false;
+            Entity lamp = scene.CreateEntity("Crowd lamp");
+            lamp.GetComponent<TransformComponent>().Translation = { 0.0f, 6.0f, 6.0f };
+            auto& spot = lamp.AddComponent<SpotLightComponent>();
+            spot.m_Direction = glm::normalize(glm::vec3(0.0f, -1.0f, -0.9f));
+            spot.m_Intensity = 40.0f;
+            spot.m_Range = 40.0f;
+            spot.m_InnerCutoff = 35.0f;
+            spot.m_OuterCutoff = 45.0f;
+            spot.m_CastShadows = true;
+            auto& instances = Owner.GetComponent<InstancedMeshComponent>();
+            auto& shadowMap = Renderer3D::GetShadowMap();
+            const auto original = shadowMap.GetSettings();
+            for (const bool vsm : { false, true })
+            {
+                auto settings = original;
+                settings.VSM.Enabled = vsm;
+                settings.VSM.LocalLights = true;
+                shadowMap.SetSettings(settings);
+                const std::string cell = name + (vsm ? "_VSMLocal" : "_Atlas");
+                instances.CastShadows = false;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_NoGuestShadows"));
+                const Frame unshadowed = LastOn;
+                instances.CastShadows = true;
+                ASSERT_NO_FATAL_FAILURE(CheckCell(path, cell + "_GuestShadows"));
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << cell;
+                EXPECT_EQ(shadowMap.IsVirtualShadowMapActive(), vsm) << cell;
+                if (!vsm)
+                    EXPECT_GT(shadowMap.GetAtlasEntryCount(), 0u) << cell;
+                const u32 pixels = ChangedPixels(LastOn, unshadowed);
+                std::cout << "[ CROWD ] " << cell << " guestShadowPixels=" << pixels << '\n';
+                EXPECT_GT(pixels, kMinGuestShadowPixels) << cell;
+            }
+            shadowMap.SetSettings(original);
+        }
         // Measured at 640 x 360 with the eighteen foxes (#2085): far above
         // the few pixels the bodies' own self-shadowing changes.
         static constexpr u32 kMinGuestShadowPixels = 200u;
@@ -380,6 +421,12 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
         CheckGuestShadows(RenderingPath::Deferred, "Deferred");
+    }
+
+    TEST_F(CrowdVisualEvidence, GuestShadowsLocalLight)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        CheckLocalGuestShadows(RenderingPath::Forward, "Forward");
     }
 
     TEST_F(CrowdVisualEvidence, OneMemberChangesClipWithoutMovingToAnotherOwner)
@@ -615,7 +662,7 @@ namespace OloEngine::Tests
         std::cout << "[ CROWD ] Kestrel5000 near/mid/far=" << counts.Visible[0] << ',' << counts.Visible[1] << ',' << counts.Visible[2] << '\n';
         // A near pose over the same guests (#2085): their shadows at the
         // cascades a player sees up close.
-        camera.SetPose({ 0, 9, 0 }, 0, glm::radians(28.0f));
+        camera.SetPose({ 0, 5, -40 }, 0, glm::radians(18.0f));
         RunEditorFramesOn(*skiers, camera, 5);
         Frame nearResult;
         ASSERT_TRUE(ReadbackComposite(nearResult.Pixels, nearResult.Width, nearResult.Height));
