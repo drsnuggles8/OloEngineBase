@@ -65,7 +65,7 @@ and the probe above. Antigravity skips the probe and performs the duties above b
   supplied event (`--event` on manual launch). Classify red CI before editing.
 - Before a C or D push, review this session's fixes against `REVIEW.md` and the PR's review
   categories, then have another model family review the diff read-only (`fleet.py fix-reviewer`
-  picks one under its quota line). Fix valid findings,
+  picks one under its quota line and runs it). Fix valid findings,
   rerun affected tests and record both reviews in `STATE.md` and `fleet.py ledger <slug> --fix-review`.
   Push once when called for. A pre-PR GPU round commits locally.
 

@@ -525,6 +525,7 @@ class ClaudeReviewPackTest(unittest.TestCase):
         git("config", "user.name", "t")
         (Path(tmp) / "HANDOVER.md").write_text("# Roster (#2099), GPU (#2100)\n\nsee #7\n", encoding="utf-8")
         (Path(tmp) / "a.txt").write_text("one\n", encoding="utf-8")
+        (Path(tmp) / "b.txt").write_text("bee\n", encoding="utf-8")
         git("add", ".")
         git("commit", "-qm", "base")
         git("update-ref", "refs/remotes/origin/master", "HEAD")
@@ -563,14 +564,30 @@ class ClaudeReviewPackTest(unittest.TestCase):
             self.assertIn(f"(#2099, #2100), with their comments, are in {base}.issues.md", note)
 
     def test_a_moved_head_gets_the_files_at_the_reviewed_head(self):
+        # Every file the diff changes or a later commit changed, as it is at the reviewed head: the
+        # reviewer has no `git show`. A file the later commit added did not exist then.
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             head, git = self.repo(tmp)
             (Path(tmp) / "a.txt").write_text("three\n", encoding="utf-8")
-            git("commit", "-qam", "later")
+            (Path(tmp) / "b.txt").write_text("changed later\n", encoding="utf-8")
+            (Path(tmp) / "c.txt").write_text("new\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "later")
             note, base, _ = self.run_pack(tmp, head)
-            self.assertEqual(Path(base + ".files", "a.txt").read_text(encoding="utf-8"), "two\n")
+            files = Path(base + ".files")
+            self.assertEqual((files / "a.txt").read_text(encoding="utf-8"), "two\n")
+            self.assertEqual((files / "b.txt").read_text(encoding="utf-8"), "bee\n")
+            self.assertFalse((files / "c.txt").exists())
             self.assertIn(f"moved past {head}", note)
+
+    def test_an_abbreviated_head_at_head_has_not_moved(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            head, _ = self.repo(tmp)
+            note, base, _ = self.run_pack(tmp, head[:10])
+            self.assertIn(f"The working tree is at {head[:10]}", note)
+            self.assertFalse(Path(base + ".files").exists())
 
     def test_an_issue_fetch_that_fails_is_said_and_a_missing_diff_refuses(self):
         import tempfile
@@ -637,7 +654,7 @@ class FixReviewChoiceTest(unittest.TestCase):
         for weekly, code in ((dict(codex=97, agy_gemini=95, agy_claude=100), 0), (dict(claude=96, codex=97, agy_gemini=95,
                                                                                      agy_claude=100), 1)):
             meters = list(self.meters(**weekly).values())
-            args = SimpleNamespace(author="claude", model=None, prompt="C:/t/fr.goal.txt")
+            args = SimpleNamespace(author="claude", model=None, prompt="C:/t/fr.goal.txt", dry_run=True)
             with (mock.patch.object(fleet, "gather_usage", return_value=meters),
                   mock.patch.object(fleet, "stage_exes", return_value=EXES),
                   mock.patch.object(fleet, "fleet_dir", return_value=Path("C:/f")),
@@ -650,6 +667,35 @@ class FixReviewChoiceTest(unittest.TestCase):
                 self.assertIn("fresh claude session reviews", out.getvalue())
             else:
                 self.assertIn("refused: no provider under its quota line", err.getvalue())
+
+    def test_the_review_runs_and_must_answer_and_leave_the_worktree_as_it_was(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            prompt = Path(tmp, "out", "fr.goal.txt")
+            prompt.parent.mkdir()
+            prompt.write_text("review this", encoding="utf-8")
+            base = fleet.fix_review_base(str(prompt))
+
+            def review(code: str, exit_code: int = 0):
+                cmd = st.LaunchCommand([sys.executable, "-c", code + f"; raise SystemExit({exit_code})"], stdin=str(prompt),
+                                       stdout=st.run_findings(base), stderr=base + ".err.log")
+                return fleet.run_fix_review(cmd, tmp, st.run_findings(base))
+            self.assertEqual(review("import sys; print(sys.stdin.read().upper())"), (
+                0, f"findings: {st.run_findings(base)} (HEAD and the worktree unchanged)"))
+            self.assertEqual(Path(st.run_findings(base)).read_text(encoding="utf-8").strip(), "REVIEW THIS")
+            self.assertEqual(review("print('None.')", 2)[0], 1)
+            self.assertIn("answered nothing", review("pass")[1])
+            wrote = review("open('written.txt', 'w').write('x'); print('None.')")
+            self.assertEqual(wrote[0], 1)
+            self.assertIn("was not read-only", wrote[1])
+            Path(tmp, "written.txt").unlink()
+            # A prompt in the worktree itself: the review's own findings and error log are not a write.
+            prompt = Path(tmp, "fr.goal.txt")
+            prompt.write_text("at the root", encoding="utf-8")
+            base = fleet.fix_review_base(str(prompt))
+            self.assertEqual(review("print('None.')")[0], 0)
 
 
 class DispatchTest(unittest.TestCase):

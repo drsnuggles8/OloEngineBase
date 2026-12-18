@@ -510,8 +510,9 @@ def review_pack_note(run_base: str, head: str, moved: bool, issues: list[int], i
     parts = [f"This review has no shell and no write tool (Claude Code enforces it: `--tools {CLAUDE_REVIEW_TOOLS}`, "
              f"`--restricted`), so do not try git or gh. `git diff origin/master...{head}` is in {paths['diff']}."]
     if moved:
-        parts.append(f"The working tree has moved past {head}: every file the diff changes, as it is at {head}, is "
-                     f"under {paths['files']}; read the working tree only for the files the diff does not touch.")
+        parts.append(f"The working tree has moved past {head}: every file the diff changes or a later commit "
+                     f"changed, as it is at {head}, is under {paths['files']} (one missing there did not exist at "
+                     f"{head}); read the working tree only for the other files.")
     else:
         parts.append(f"The working tree is at {head}: read and search the files there.")
     if issues_error:

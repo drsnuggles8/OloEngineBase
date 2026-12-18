@@ -80,9 +80,9 @@ The staged loop (#2048, docs/process/task-loop.md; goals in docs/process/stage-g
   ledger [<slug>] [--rate WHO=N ...] per stage: model, effort, wall hours, tokens, quota moved;
          [--fix-review TEXT]         per PR: CodeRabbit rounds, threads per 1k changed lines;
                                      --fix-review records a fix session's pre-push review (5c)
-  fix-reviewer --author P [--model M] --prompt FILE
-                                     who reviews a fix diff (5c): another model family under its
-                                     quota line, and its read-only command; exit 1 when none can
+  fix-reviewer --author P [--model M] --prompt FILE [--dry-run]
+                                     review a fix diff (5c): another model family under its quota
+                                     line runs it read-only; exit 1 when none can or it failed
   state <slug> [--set KEY=VALUE ...] print and check STATE.md's header, or update it
 
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
@@ -3090,12 +3090,15 @@ def handover_worker(worktree: str) -> tuple[str, str, str | None] | None:
 
 def claude_review_pack(worktree: str, head: str, run_base: str, write: bool) -> str:
     """The goal note of a read-only Claude stage B (st.review_pack_note), after writing what it
-    cannot run git or gh for beside the run: the diff, every file the diff changes as it is at
-    `head` when HEAD has moved past it, and the issues HANDOVER.md's title names. With `write`
+    cannot run git or gh for beside the run: the diff; when HEAD has moved past `head`, every file
+    the diff changes or a later commit changed, as it is at `head` (a file `head` does not have is
+    left out); and the issues HANDOVER.md's title names. `head` may be abbreviated. With `write`
     False (a dry run) nothing is written and the issues are not fetched. Raises ValueError when the
     diff cannot be made: a review without its diff does not start."""
     paths = st.review_pack_paths(run_base)
-    moved = ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout.strip() != head
+    resolved = ws.run(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], check=False)
+    moved = ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout.strip() != (
+        resolved.stdout.strip() if resolved.returncode == 0 else head)
     handover = Path(worktree) / "HANDOVER.md"
     issues = st.handover_issues(handover.read_text(encoding="utf-8", errors="replace")) if handover.is_file() else []
     error = None
@@ -3107,9 +3110,16 @@ def claude_review_pack(worktree: str, head: str, run_base: str, write: bool) -> 
             raise ValueError(f"the review pack's `git diff origin/master...{head}` failed: {diff.stderr.strip()}")
         Path(paths["diff"]).write_text(diff.stdout, encoding="utf-8")
         if moved:
-            names = ws.run(["git", "-C", worktree, "diff", "--name-only", "--diff-filter=d", f"origin/master...{head}"],
-                           check=False).stdout.splitlines()
+            names: dict[str, None] = {}
+            for spec in (f"origin/master...{head}", f"{head}..HEAD"):
+                listed = ws.run(["git", "-C", worktree, "diff", "--name-only", spec], check=False)
+                if listed.returncode != 0:
+                    raise ValueError(f"the review pack's `git diff --name-only {spec}` failed: {listed.stderr.strip()}")
+                names.update(dict.fromkeys(listed.stdout.splitlines()))
             for name in names:
+                if subprocess.run(["git", "-C", worktree, "cat-file", "-e", f"{head}:{name}"],
+                                  capture_output=True).returncode != 0:
+                    continue  # added after `head`, or deleted by its diff: nothing to read at `head`
                 blob = subprocess.run(["git", "-C", worktree, "show", f"{head}:{name}"], capture_output=True)
                 if blob.returncode != 0:
                     raise ValueError(f"the review pack's `git show {head}:{name}` failed")
@@ -4179,11 +4189,16 @@ def cmd_models(args, base: str, repo: str) -> int:
     return 0
 
 
+def fix_review_base(prompt: str) -> str:
+    """`<base>.goal.txt` -> `<base>`: the findings and logs go beside the prompt."""
+    return prompt[:-len(".goal.txt")] if prompt.endswith(".goal.txt") else str(Path(prompt).with_suffix(""))
+
+
 def fix_reviewer_command(choice: st.ReviewChoice, prompt: str, worktree: str, exes: dict[str, str]) -> st.LaunchCommand:
     """The read-only command that reviews a fix diff on `choice`: stage B's command for that
     provider (Claude with read tools only, Codex `-s read-only`, agy in plan mode), the model and
     effort the roster's routing picks for a review, `prompt` on stdin and the findings beside it."""
-    run_base = prompt[:-len(".goal.txt")] if prompt.endswith(".goal.txt") else str(Path(prompt).with_suffix(""))
+    run_base = fix_review_base(prompt)
     model, effort = (choice.model, None) if choice.provider == "agy" else st.roster().pick(choice.provider, "B")[:2]
     model, effort, _ = st.roster().cap(choice.provider, model, effort)
     cmd = st.launch_command(choice.provider, "B", "fix-review", worktree, model, effort, "", run_base, exes)
@@ -4194,10 +4209,38 @@ def fix_reviewer_command(choice: st.ReviewChoice, prompt: str, worktree: str, ex
     return cmd
 
 
+def worktree_mark(worktree: str, own: set[str]) -> tuple[str, list[str]]:
+    """HEAD and `git status --porcelain` of `worktree`, file by file, without the review's own
+    output files (`own`, absolute): what a read-only review must leave as it was."""
+    status = ws.run(["git", "-C", worktree, "status", "--porcelain", "--untracked-files=all"], check=False).stdout
+    return (ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout,
+            [line for line in status.splitlines() if norm(os.path.join(worktree, line[3:].strip('"'))) not in own])
+
+
+def run_fix_review(cmd: st.LaunchCommand, worktree: str, findings: str) -> tuple[int, str]:
+    """Run a fix-diff review and check it: (exit code, the line that says what came of it). It fails
+    when the reviewer exits nonzero, leaves `findings` empty (Codex writes them with
+    --output-last-message, the others on stdout), or changed HEAD or the worktree's status."""
+    own = {norm(os.path.abspath(p)) for p in (cmd.stdout, cmd.stderr, findings) if p}
+    before = worktree_mark(worktree, own)
+    with open(cmd.stdin, "rb") as stdin, open(cmd.stdout, "wb") as stdout, open(cmd.stderr, "wb") as stderr:
+        code = subprocess.run(cmd.argv, cwd=worktree, stdin=stdin, stdout=stdout, stderr=stderr).returncode
+    if worktree_mark(worktree, own) != before:
+        return 1, (f"refused: the review changed HEAD or the worktree ({worktree}): it was not read-only; "
+                   "check `git status` before anything else")
+    if code != 0:
+        return 1, f"refused: the reviewer exited {code}; its errors are in {cmd.stderr}"
+    answer = Path(findings)
+    if not answer.is_file() or not answer.read_text(encoding="utf-8", errors="replace").strip():
+        return 1, f"refused: the reviewer answered nothing ({findings} is empty; errors in {cmd.stderr})"
+    return 0, f"findings: {findings} (HEAD and the worktree unchanged)"
+
+
 def cmd_fix_reviewer(args, base: str, repo: str) -> int:
-    """`fix-reviewer --author P [--model M] --prompt FILE`: who reviews a fix diff before its push
-    (task-loop 5c), from the live meters, and the read-only command to run. Exit 1 when no pool
-    under its line can take it."""
+    """`fix-reviewer --author P [--model M] --prompt FILE [--dry-run]`: who reviews a fix diff
+    before its push (task-loop 5c), from the live meters; then runs that read-only review in the
+    current worktree and checks it left HEAD and the worktree as they were. `--dry-run` only says
+    who and how. Exit 1 when no pool under its line can take it or the review failed."""
     exes = stage_exes()
     meters = gather_usage(fleet_dir(base))
     choice = st.fix_review_choice(args.author, args.model, {m.name: m for m in meters if not m.error}, set(exes))
@@ -4210,10 +4253,15 @@ def cmd_fix_reviewer(args, base: str, repo: str) -> int:
     if choice.same_provider:
         print(f"note: every other model family was passed over: a fresh {choice.provider} session reviews (the "
               "same-provider rule, owner 2026-12-18); say so in STATE.md and the --fix-review record")
-    cmd = fix_reviewer_command(choice, args.prompt, os.getcwd(), exes)
-    print(f"review on {choice.provider}{f' {choice.model}' if choice.model else ''}, read-only:")
-    print("  " + subprocess.list2cmdline(cmd.argv) + f" < {cmd.stdin} > {cmd.stdout}")
-    return 0
+    worktree = os.getcwd()
+    cmd = fix_reviewer_command(choice, args.prompt, worktree, exes)
+    print(f"review on {choice.provider}{f' {choice.model}' if choice.model else ''}, read-only, in {worktree}:")
+    print("  " + " ".join(cmd.argv) + f" < {cmd.stdin} > {cmd.stdout}")
+    if args.dry_run:
+        return 0
+    code, line = run_fix_review(cmd, worktree, st.run_findings(fix_review_base(args.prompt)))
+    print(line, file=sys.stderr if code else sys.stdout)
+    return code
 
 
 def pr_size(repo: str, number: int) -> int:
@@ -4403,6 +4451,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--author", required=True, choices=st.PROVIDERS, help="the provider that wrote the fix")
     p.add_argument("--model", help="the fix's model, for agy (its Opus pool is the Claude family)")
     p.add_argument("--prompt", required=True, help="the file holding the fix diff and the findings it answers")
+    p.add_argument("--dry-run", action="store_true", help="say who reviews and how; run nothing")
     p = sub.add_parser("ledger", help="per-PR ledger: each stage's model, effort, hours, tokens and quota; CodeRabbit rounds")
     p.add_argument("slug", nargs="?")
     p.add_argument("--rate", nargs="+", metavar="WHO=N", help="record a rating, e.g. owner=4 agent=3")
