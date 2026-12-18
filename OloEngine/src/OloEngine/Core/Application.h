@@ -7,6 +7,7 @@
 #include "OloEngine/Core/LayerStack.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Core/Timestep.h"
+#include "OloEngine/Core/WindowMode.h"
 #include "OloEngine/Events/Event.h"
 #include "OloEngine/Events/ApplicationEvent.h"
 #include "OloEngine/Renderer/RendererTypes.h"

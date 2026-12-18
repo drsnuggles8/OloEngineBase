@@ -531,6 +531,7 @@
 		"OloEngine/Core/UserSettings.h"
 		"OloEngine/Core/UserSettings.cpp"
 		"OloEngine/Core/Window.h"
+		"OloEngine/Core/WindowMode.h"
 		"OloEngine/Core/CanonicalHasher.cpp"
 		"OloEngine/Core/CanonicalHasher.h"
 		"OloEngine/Content/ContentDatabase.cpp"
