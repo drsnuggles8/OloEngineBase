@@ -477,7 +477,6 @@ class LaunchCommandTest(unittest.TestCase):
 
     def test_every_review_is_read_only_and_writes_findings(self):
         claude, codex, agy = (self.cmd(p, "B") for p in ("claude", "codex", "agy"))
-        self.assertIn("plan", claude.argv)
         self.assertIn("--session-id", claude.argv)
         # Into the run folder, never the worktree: a review that fails to start leaves no empty FINDINGS.md.
         self.assertEqual(claude.stdout, "R/s-X-1.findings.md")
@@ -488,6 +487,21 @@ class LaunchCommandTest(unittest.TestCase):
         for cmd in (claude, codex, agy):
             self.assertEqual(cmd.stdin, "R/s-X-1.goal.txt")
 
+    def test_a_claude_review_gets_read_tools_only_not_plan_mode(self):
+        # Owner, 2026-12-19: plan mode does not stop a shell command from writing. Claude Code enforces
+        # the tool list: no Bash or PowerShell, no Edit or Write, no MCP server, no user or project
+        # settings (their allow rules and the Stop hook's pre-commit run); dontAsk denies the rest.
+        argv = self.cmd("claude", "B").argv
+        self.assertEqual(argv[argv.index("--tools") + 1], "Read,Grep,Glob")
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "dontAsk")
+        self.assertIn("--restricted", argv)
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertNotIn("plan", argv)
+        self.assertEqual(argv[argv.index("--add-dir") + 1], "R")  # the runs directory: the review pack
+        self.assertEqual(argv[argv.index("--add-dir") + 2], "--output-format")  # nothing else is added
+        tools = set(st.CLAUDE_REVIEW_TOOLS.split(","))
+        self.assertFalse(tools & {"Bash", "PowerShell", "Edit", "Write", "NotebookEdit", "Agent", "WebFetch"})
+
     def test_codex_and_agy_fixing_stages_read_the_goal_from_stdin(self):
         codex, agy = self.cmd("codex", "C"), self.cmd("agy", "C")
         self.assertEqual(codex.argv[-1], "-")
@@ -495,6 +509,86 @@ class LaunchCommandTest(unittest.TestCase):
         self.assertNotIn("-p", agy.argv)  # -p= with stdin gives "empty prompt"
         self.assertEqual(agy.argv[agy.argv.index("--output-format") + 1], "stream-json")
         self.assertEqual((codex.stdout, agy.stderr), ("R/s-X-1.log", "R/s-X-1.err.log"))
+
+
+class ClaudeReviewPackTest(unittest.TestCase):
+    """A read-only Claude stage B cannot run git or gh: the launch writes the diff, the files at the
+    reviewed head when HEAD has moved past it, and the issues beside the run, and the goal says where."""
+
+    def repo(self, tmp: str) -> tuple[str, str]:
+        import subprocess
+
+        def git(*args):
+            return subprocess.run(["git", "-C", tmp, *args], check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        (Path(tmp) / "HANDOVER.md").write_text("# Roster (#2099), GPU (#2100)\n\nsee #7\n", encoding="utf-8")
+        (Path(tmp) / "a.txt").write_text("one\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        git("update-ref", "refs/remotes/origin/master", "HEAD")
+        (Path(tmp) / "a.txt").write_text("two\n", encoding="utf-8")
+        git("commit", "-qam", "reviewed")
+        return git("rev-parse", "HEAD"), git
+
+    def run_pack(self, tmp, head, gh_ok=True):
+        from unittest import mock
+        real = fleet.ws.run
+
+        def run(args, cwd=None, check=True):
+            if args[0] == "gh":
+                return SimpleNamespace(returncode=0 if gh_ok else 1, stdout=f"body of {args[3]}\n",
+                                       stderr="" if gh_ok else "HTTP 502")
+            return real(args, cwd=cwd, check=check)
+        base = str(Path(tmp) / "runs" / "x-B-1")
+        (Path(tmp) / "runs").mkdir(exist_ok=True)
+        with mock.patch.object(fleet.ws, "run", side_effect=run) as calls:
+            note = fleet.claude_review_pack(tmp, head, base, write=True)
+        return note, base, calls
+
+    def test_the_pack_holds_the_diff_and_the_issues_and_the_goal_names_them(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            head, _ = self.repo(tmp)
+            note, base, calls = self.run_pack(tmp, head)
+            self.assertIn("+two", Path(base + ".diff").read_text(encoding="utf-8"))
+            issues = Path(base + ".issues.md").read_text(encoding="utf-8")
+            self.assertIn("# Issue #2099\n\nbody of 2099", issues)
+            self.assertIn("# Issue #2100", issues)
+            self.assertNotIn("#7", issues)  # only the title line names the task's issues
+            self.assertFalse(Path(base + ".files").exists())  # HEAD is the reviewed head
+            self.assertIn(f"is in {base}.diff", note)
+            self.assertIn(f"The working tree is at {head}", note)
+            self.assertIn(f"(#2099, #2100), with their comments, are in {base}.issues.md", note)
+
+    def test_a_moved_head_gets_the_files_at_the_reviewed_head(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            head, git = self.repo(tmp)
+            (Path(tmp) / "a.txt").write_text("three\n", encoding="utf-8")
+            git("commit", "-qam", "later")
+            note, base, _ = self.run_pack(tmp, head)
+            self.assertEqual(Path(base + ".files", "a.txt").read_text(encoding="utf-8"), "two\n")
+            self.assertIn(f"moved past {head}", note)
+
+    def test_an_issue_fetch_that_fails_is_said_and_a_missing_diff_refuses(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            head, _ = self.repo(tmp)
+            note, base, _ = self.run_pack(tmp, head, gh_ok=False)
+            self.assertIn("could not be fetched (`gh issue view 2099` failed: HTTP 502)", note)
+            self.assertFalse(Path(base + ".issues.md").exists())
+            with self.assertRaisesRegex(ValueError, "git diff origin/master...f{40}` failed"):
+                self.run_pack(tmp, "f" * 40)
+
+    def test_a_dry_run_writes_nothing(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            head, _ = self.repo(tmp)
+            base = str(Path(tmp) / "x-B-1")
+            self.assertIn("no shell and no write tool", fleet.claude_review_pack(tmp, head, base, write=False))
+            self.assertFalse(Path(base + ".diff").exists())
 
 
 class DispatchTest(unittest.TestCase):

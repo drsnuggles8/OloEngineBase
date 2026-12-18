@@ -3083,6 +3083,44 @@ def handover_worker(worktree: str) -> tuple[str, str, str | None] | None:
     return st.handover_worker(path.read_text(encoding="utf-8", errors="replace")) if path.is_file() else None
 
 
+def claude_review_pack(worktree: str, head: str, run_base: str, write: bool) -> str:
+    """The goal note of a read-only Claude stage B (st.review_pack_note), after writing what it
+    cannot run git or gh for beside the run: the diff, every file the diff changes as it is at
+    `head` when HEAD has moved past it, and the issues HANDOVER.md's title names. With `write`
+    False (a dry run) nothing is written and the issues are not fetched. Raises ValueError when the
+    diff cannot be made: a review without its diff does not start."""
+    paths = st.review_pack_paths(run_base)
+    moved = ws.run(["git", "-C", worktree, "rev-parse", "HEAD"], check=False).stdout.strip() != head
+    handover = Path(worktree) / "HANDOVER.md"
+    issues = st.handover_issues(handover.read_text(encoding="utf-8", errors="replace")) if handover.is_file() else []
+    error = None
+    if write:
+        diff = ws.run(["git", "-C", worktree, "diff", f"origin/master...{head}"], check=False)
+        if diff.returncode != 0:
+            raise ValueError(f"the review pack's `git diff origin/master...{head}` failed: {diff.stderr.strip()}")
+        Path(paths["diff"]).write_text(diff.stdout, encoding="utf-8")
+        if moved:
+            names = ws.run(["git", "-C", worktree, "diff", "--name-only", "--diff-filter=d", f"origin/master...{head}"],
+                           check=False).stdout.splitlines()
+            for name in names:
+                blob = subprocess.run(["git", "-C", worktree, "show", f"{head}:{name}"], capture_output=True)
+                if blob.returncode != 0:
+                    raise ValueError(f"the review pack's `git show {head}:{name}` failed")
+                target = Path(paths["files"]) / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(blob.stdout)
+        texts = []
+        for number in issues:
+            view = ws.run(["gh", "issue", "view", str(number), "--comments"], cwd=worktree, check=False)
+            if view.returncode != 0:
+                error = f"`gh issue view {number}` failed: {view.stderr.strip() or view.returncode}"
+                break
+            texts.append(f"# Issue #{number}\n\n{view.stdout}")
+        if not error and issues:
+            Path(paths["issues"]).write_text("\n\n".join(texts), encoding="utf-8")
+    return st.review_pack_note(run_base, head, moved, issues, error)
+
+
 def a_stage_provider(runs: list[dict], worktree: str = "") -> str:
     """Who ran (or runs) stage A: the recorded A run's provider, else HANDOVER.md's line, else Claude."""
     worker = handover_worker(worktree) if worktree else None
@@ -3212,6 +3250,12 @@ def launch_stage(base: str, fdir: Path, slug: str, worktree: str, stage: str, pr
     runs_dir.mkdir(exist_ok=True)
     run_base = str(runs_dir / f"{slug}-{stage}-{st.next_run_index(runs, stage)}")
     uuid = str(uuid4()) if provider == "claude" and stage == "B" else None
+    if provider == "claude" and stage == "B":
+        try:
+            goal = f"{goal}\n\n{claude_review_pack(worktree, head or '', run_base, write=not dry_run)}"
+        except (ValueError, OSError) as err:
+            print(f"refused: {err}", file=sys.stderr)
+            return 1
     cmd = st.launch_command(provider, stage, slug, worktree, model, effort, goal, run_base, exes, uuid)
     shown = [a if a != goal else "'<goal>'" for a in cmd.argv]
     print(f"launch {slug} stage {stage} on {provider}: model {model}, effort {effort or '-'}, cwd {worktree}")

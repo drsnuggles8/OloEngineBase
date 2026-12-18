@@ -57,8 +57,8 @@ and the probe above. Antigravity skips the probe and performs the duties above b
 
 - A reads `HANDOVER.md`, implements, verifies and commits locally. Record the head, commands,
   logs, matrix, bugs and holds in `STATE.md`.
-- B reviews the specified commit on a different provider from A. Codex runs read-only and
-  Antigravity uses plan mode. Return findings as the final answer. Fleet publishes
+- B reviews the specified commit on a different provider from A. Codex runs read-only,
+  Antigravity uses plan mode and Claude gets read tools only. Return findings as the final answer. Fleet publishes
   `FINDINGS.md` after a successful exit. B writes neither handoff file.
 - C starts fresh on A's provider, checks the reviewed head, addresses the findings and opens
   the PR with the full matrix and both bug sections. D reads `STATE.md` first and handles one

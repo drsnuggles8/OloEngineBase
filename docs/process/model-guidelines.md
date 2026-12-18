@@ -86,7 +86,7 @@ All pages were read on 2026-12-18; every quote was checked against the page's ow
 | Sol 6.2 stopped | **contradicts** OpenAI's "start there for most tasks" | an owner policy; recorded, not changed |
 | Fable stopped | consistent: Fable is the escalation | — |
 | Carbon stopped (404s since 2026-12-15) | not addressed; Carbon is for background verification, not speed | — |
-| B reads with `claude -p --permission-mode plan` | **partly contradicted**: a shell command can still write | **decide**: a read-tools-only agent for stage B on Claude |
+| B on Claude runs `claude -p` with read tools only: `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk` | confirmed: "limited to read tools, enforced by Claude Code"; plan mode alone let a shell command write | fixed (owner, 2026-12-19): no shell, so the launch writes the diff, the files at the reviewed head when HEAD moved, and the issues beside the run (`<run>.diff`, `.files/`, `.issues.md`) and the goal names them |
 | B with `codex exec -s read-only` | confirmed | — |
 | B with `agy --mode plan` | read-only tools confirmed; shell blocking undocumented; `-p` exits 0 when blocked | the dispatcher already requires a success marker and nonempty findings |
 | Codex reviews Claude work first; agy's Opus reviews engine work | not addressed; a fresh reviewer is supported | — |

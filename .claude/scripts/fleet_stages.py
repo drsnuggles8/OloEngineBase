@@ -428,6 +428,53 @@ def cap_effort(provider: str, model: str, effort: str | None) -> tuple[str, str 
     return roster().cap(provider, model, effort)
 
 
+# Stage B on Claude, and a Claude fix-diff review (task-loop 5c): plan mode does not stop a shell
+# command from writing (Anthropic's permission-modes page), so the session gets only read tools,
+# enforced by Claude Code: no shell, no edit or write tool, no MCP server, and the user, project and
+# local settings (their allow rules and hooks, the Stop hook's pre-commit run among them) not loaded.
+# Anything outside the worktree it must read lives in the `--add-dir` directories.
+CLAUDE_REVIEW_TOOLS = "Read,Grep,Glob"
+
+
+def claude_read_only_args(dirs: list[str]) -> list[str]:
+    """The flags that make a `claude -p` review read-only (owner, 2026-12-19)."""
+    args = ["--restricted", "--strict-mcp-config", "--tools", CLAUDE_REVIEW_TOOLS, "--permission-mode", "dontAsk"]
+    return args + (["--add-dir", *dirs] if dirs else [])
+
+
+def review_pack_paths(run_base: str) -> dict[str, str]:
+    """Where a read-only Claude review finds what it cannot run git or gh for."""
+    return {"diff": run_base + ".diff", "files": run_base + ".files", "issues": run_base + ".issues.md"}
+
+
+def review_pack_note(run_base: str, head: str, moved: bool, issues: list[int], issues_error: str | None) -> str:
+    """What a read-only Claude stage B's goal adds: where the diff, the files at `head` (when the
+    working tree has moved past it) and the issues' text are, since it has no shell."""
+    paths = review_pack_paths(run_base)
+    parts = [f"This review has no shell and no write tool (Claude Code enforces it: `--tools {CLAUDE_REVIEW_TOOLS}`, "
+             f"`--restricted`), so do not try git or gh. `git diff origin/master...{head}` is in {paths['diff']}."]
+    if moved:
+        parts.append(f"The working tree has moved past {head}: every file the diff changes, as it is at {head}, is "
+                     f"under {paths['files']}; read the working tree only for the files the diff does not touch.")
+    else:
+        parts.append(f"The working tree is at {head}: read and search the files there.")
+    if issues_error:
+        parts.append(f"The issue text could not be fetched ({issues_error}): judge the spec from HANDOVER.md and "
+                     "say so at the top of your findings.")
+    elif issues:
+        parts.append(f"The issues HANDOVER.md's title names ({', '.join(f'#{n}' for n in issues)}), with their "
+                     f"comments, are in {paths['issues']}.")
+    else:
+        parts.append("HANDOVER.md's title names no issue: judge the spec from HANDOVER.md.")
+    return " ".join(parts)
+
+
+def handover_issues(text: str) -> list[int]:
+    """The issue numbers in HANDOVER.md's title line (`# <title> (#2099), ... (#2100)`)."""
+    first = next((line for line in text.splitlines() if line.startswith("# ")), "")
+    return [int(n) for n in dict.fromkeys(re.findall(r"#(\d+)", first))]
+
+
 @dataclass
 class LaunchCommand:
     argv: list[str]
@@ -443,8 +490,9 @@ def launch_command(provider: str, stage: str, slug: str, worktree: str, model: s
                    goal: str, run_base: str, exes: dict[str, str], session_uuid: str | None = None) -> LaunchCommand:
     """The process one stage session runs as. `run_base` is `<fleet dir>/runs/<slug>-<stage>-<n>`:
     the goal, the log and the error log sit beside it. Stage B never writes the worktree: Codex runs
-    read-only and writes its last message to `<run_base>.findings.md`, agy and Claude run in plan
-    mode with stdout redirected there. The dispatcher copies nonempty findings to the worktree's
+    read-only and writes its last message to `<run_base>.findings.md`, agy runs in plan mode and
+    Claude with read tools only (`claude_read_only_args`; the runs directory added for its review
+    pack), each with stdout redirected there. The dispatcher copies nonempty findings to the worktree's
     FINDINGS.md only after the review runner records a successful exit."""
     findings = run_findings(run_base)
     goal_file = run_base + ".goal.txt"
@@ -454,7 +502,7 @@ def launch_command(provider: str, stage: str, slug: str, worktree: str, model: s
                                   "--model", model, "--effort", effort or "high", "--permission-mode", "auto", goal],
                                  background=True)
         return LaunchCommand([exes["claude"], "-p", "--model", model, "--effort", effort or "high",
-                              "--permission-mode", "plan", "--output-format", "text"]
+                              *claude_read_only_args([os.path.dirname(run_base)]), "--output-format", "text"]
                              + (["--session-id", session_uuid] if session_uuid else []),
                              stdin=goal_file, stdout=findings, stderr=run_base + ".err.log", session_id=session_uuid)
     if provider == "codex":
