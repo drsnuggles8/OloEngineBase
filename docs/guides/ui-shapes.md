@@ -37,7 +37,9 @@ return script
 
 Corner radii run clockwise from the top left. All lengths are in canvas units.
 The shader clamps each radius to half the short edge. A pill always uses that limit.
-Panels with a background texture retain textured drawing. The gradient runs from
+Panels with a background texture retain textured drawing. Negative scale mirrors
+corner radii, vertical gradients, shadow offsets and icons while keeping borders
+and quads visible. The gradient runs from
 the background or current button fill at the top to the specified colour at the bottom.
 Give a dashed border a positive width. Disabled buttons use dashes by default.
 Disabled takes precedence over pressed, hover and selected. Selection persists
