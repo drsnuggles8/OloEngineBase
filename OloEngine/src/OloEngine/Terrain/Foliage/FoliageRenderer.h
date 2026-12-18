@@ -1248,6 +1248,8 @@ namespace OloEngine
         // Consecutive rebuilds and resyncs refused because a canopy texture readback
         // failed. After kCanopyReadbackRefusals the next one publishes white for the
         // unreadable texture (with an error) rather than holding the forest forever.
+        // Reset by a full measurement or a published canopy, not by a fallback whose
+        // upload then failed: its retry publishes instead of refusing again.
         u32 m_CanopyReadbackRefusals = 0;
         f32 m_CasterDistance = 0.0f;
         void RecordTerrainSources(const TerrainData& terrainData, const TerrainMaterial* material,
@@ -1282,12 +1284,19 @@ namespace OloEngine
         {
             u64 Revision = 0;
             bool CardFallback = false;
+            // A readback for this layer failed and its source is a fallback colour,
+            // which the published canopy must not keep as a measured mean.
+            bool ReadbackFailed = false;
         };
         // Returns false when a resident texture readback failed: a failed readback is
         // not a colour, so the caller publishes nothing and retries after its backoff.
         [[nodiscard]] bool BuildCanopyLayerTextureSources(const TArray<FoliageLayer>& layers,
                                                           TArray<CanopyLayerTextureSource>& outSources,
                                                           TArray<CanopyLayerSync>& outSyncs) const;
+        // After a fallback published past the readback refusal limit: drops the
+        // cached mean of every layer whose readback failed, so the next rebuild
+        // reads that layer's resident textures again instead of retaining white.
+        static void ForgetFailedReadbackMeans(ForestCanopy& canopy, const TArray<CanopyLayerSync>& layerSyncs);
         // A non-streaming mesh or impostor layer that draws its card because the
         // mesh failed to load or the impostor bake failed for its current MeshPath.
         [[nodiscard]] static bool DrawsCardFallback(const LayerRenderData& live, const FoliageLayer& layer);

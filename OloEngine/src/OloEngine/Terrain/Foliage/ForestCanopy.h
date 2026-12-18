@@ -110,6 +110,13 @@ namespace OloEngine
             return layerIndex >= 0 && layerIndex < m_ResolvedTextureMeans.Num() &&
                    layerIndex < m_ResolvedTextureValid.Num() && m_ResolvedTextureValid[layerIndex] != 0u;
         }
+        // Drops this layer's cached mean, so RetainCached cannot keep it: a fallback
+        // published for a failed readback is not a measured colour.
+        void ForgetCachedTextureMean(i32 layerIndex) noexcept
+        {
+            if (layerIndex >= 0 && layerIndex < m_ResolvedTextureValid.Num())
+                m_ResolvedTextureValid[layerIndex] = 0u;
+        }
         // The texture mean Prepare published for this layer, if it holds one.
         [[nodiscard]] std::optional<glm::vec4> GetCachedTextureMean(i32 layerIndex) const noexcept
         {

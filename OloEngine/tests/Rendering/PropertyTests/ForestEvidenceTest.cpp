@@ -2224,6 +2224,55 @@ namespace OloEngine::Tests
                            EXPECT_GT(rgbCutoffMean.g, rgbCutoffMean.r + 30.0)
                                << "RGB8 card readback must convert 3-byte texels instead of falling back to white";
                            EXPECT_GT(rgbCutoffMean.g, rgbCutoffMean.b + 30.0);
+
+                           // Past the refusal limit a failed card readback publishes white. A refused
+                           // upload of that fallback keeps the exhausted count, so the next attempt
+                           // publishes; the fallback is not kept as a measured mean, so a later
+                           // rebuild reads the green card again instead of retaining white.
+                           struct ReadbackGuard
+                           {
+                               ~ReadbackGuard() { ForestCanopy::FailResidentReadbacksForTesting({}, 0u); }
+                           } readbackGuard;
+                           constexpr u32 kReadbackRefusals = 5u; // FoliageRenderer's kCanopyReadbackRefusals
+                           // Refused attempts 1-5, the refused upload on 6, the published fallback
+                           // on 7: one injected failure is left over.
+                           ForestCanopy::FailResidentReadbacksForTesting(rgbGreenCard.filename().string(),
+                                                                         kReadbackRefusals + 3u);
+                           renderer->RefuseNextCanopyUploadForTesting();
+                           layers[0].AlphaCutoff = 0.3f;
+                           bool published = false;
+                           u32 failuresLeftAtPublish = 0u;
+                           // Each refusal backs off 60 calls; 1000 covers the 7 attempts.
+                           for (u32 call = 0; call < 1000u && !published; ++call)
+                           {
+                               published = renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                    dimensions.y, dimensions.z, nullptr, true);
+                               if (published)
+                                   failuresLeftAtPublish = ForestCanopy::GetPendingFailedResidentReadbacksForTesting();
+                           }
+                           ASSERT_TRUE(published) << "the readback fallback never published";
+                           EXPECT_EQ(failuresLeftAtPublish, 1u)
+                               << "the attempt after a refused fallback upload must publish the fallback, not "
+                                  "restart the readback refusals";
+                           const glm::dvec3 fallbackMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(std::min({ fallbackMean.r, fallbackMean.g, fallbackMean.b }), 120.0)
+                               << "the fallback published was not white (rgb " << fallbackMean.r << ", "
+                               << fallbackMean.g << ", " << fallbackMean.b << ")";
+                           EXPECT_LT(std::abs(fallbackMean.g - fallbackMean.r) + std::abs(fallbackMean.g - fallbackMean.b), 30.0)
+                               << "the fallback published was not neutral";
+
+                           // The PNG on disk turns blue: only a re-read of the resident card gives green.
+                           ForestCanopy::FailResidentReadbacksForTesting({}, 0u);
+                           const auto greenMtime = std::filesystem::last_write_time(rgbGreenCard);
+                           writeSolidRgbPng(rgbGreenCard, 20, 30, 220);
+                           std::filesystem::last_write_time(rgbGreenCard, greenMtime + std::chrono::seconds(2));
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 remeasuredMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(remeasuredMean.g, remeasuredMean.r + 30.0)
+                               << "a rebuild after a published white fallback must re-read the resident green card (rgb "
+                               << remeasuredMean.r << ", " << remeasuredMean.g << ", " << remeasuredMean.b << ")";
+                           EXPECT_GT(remeasuredMean.g, remeasuredMean.b + 30.0);
                        }
 
                        // Case 3: Impostor-only layer resolves MeshPath and retains its baked revision on clearing.
@@ -2309,6 +2358,29 @@ namespace OloEngine::Tests
                                << "the atlas must keep the mean measured after its failed readback (rgb "
                                << impRecordedMean.r << ", " << impRecordedMean.g << ", " << impRecordedMean.b << ")";
                            EXPECT_GT(impRecordedMean.b, impRecordedMean.r + 30.0);
+
+                           // A re-bake leaves its atlas mean pending (the bake's and the publication's
+                           // readbacks fail). While the layer draws that atlas, a resync whose
+                           // measurement fails again is refused. Once the layer is disabled, neither
+                           // the edit nor the resync it leaves pending waits for that measurement.
+                           ForestCanopy::FailResidentReadbacksForTesting(impostorTex.filename().string(), 6u);
+                           layers[0].AlphaCutoff = 0.5f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_TRUE(renderer->NeedsCanopyResync()) << "the re-bake's atlas mean is not pending";
+                           (void)renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                              dimensions.y, dimensions.z, nullptr);
+                           EXPECT_TRUE(renderer->NeedsCanopyResync())
+                               << "a resync must not publish while an enabled layer's atlas mean is unmeasured";
+                           layers[0].Enabled = false;
+                           EXPECT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true))
+                               << "a pending atlas mean must not refuse disabling the layer that drew it";
+                           if (renderer->NeedsCanopyResync())
+                               (void)renderer->SyncCanopyIfNeeded(layers, *centre, material.get(), dimensions.x,
+                                                                  dimensions.y, dimensions.z, nullptr);
+                           EXPECT_FALSE(renderer->NeedsCanopyResync())
+                               << "a pending atlas mean of a disabled layer must not hold the canopy resync";
                        }
 
                        // Case 4: Streaming unadmitted -> promoted (converges to admitted revision) ->
@@ -2662,6 +2734,62 @@ namespace OloEngine::Tests
                            const glm::dvec3 atlasMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
                            EXPECT_GT(atlasMean.g, atlasMean.b + 30.0)
                                << "after eviction the canopy must follow the green card-baked atlas, not the evicted blue mesh";
+
+                           // A resident mesh whose band is edited to 0 never draws: the layer draws
+                           // its green atlas, so the canopy must not keep the blue mesh mean.
+                           ASSERT_TRUE(admit()) << "streaming did not re-admit the textured mesh within 10s";
+                           sync();
+                           const glm::dvec3 residentMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           ASSERT_GT(residentMean.b, residentMean.g + 30.0) << "the re-admitted mesh draws its blue texture";
+                           layers[0].MeshViewDistance = 0.0f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 hiddenBandMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(hiddenBandMean.g, hiddenBandMean.b + 30.0)
+                               << "a resident mesh with no band draws its green atlas, not the blue mesh (rgb "
+                               << hiddenBandMean.r << ", " << hiddenBandMean.g << ", " << hiddenBandMean.b << ")";
+
+                           // Restoring the band draws the mesh again: the atlas mean published
+                           // meanwhile is not the mesh's.
+                           layers[0].MeshViewDistance = 200.0f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           const glm::dvec3 restoredMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(restoredMean.b, restoredMean.g + 30.0)
+                               << "a restored mesh band draws the blue mesh, not the atlas mean (rgb " << restoredMean.r
+                               << ", " << restoredMean.g << ", " << restoredMean.b << ")";
+
+                           // With no band again, a resolution edit chooses the green card before
+                           // staging re-bakes the atlas from the resident blue mesh: publication
+                           // resyncs to the atlas it baked.
+                           layers[0].MeshViewDistance = 0.0f;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           layers[0].ImpostorAtlasResolution = 64;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           ASSERT_NE(renderer->GetImpostorAtlas(0), nullptr) << "staging did not re-bake the atlas";
+                           EXPECT_TRUE(renderer->NeedsCanopyResync())
+                               << "a hidden-band atlas re-baked after its source was chosen must resync";
+                           sync();
+                           const glm::dvec3 rebakedMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(rebakedMean.b, rebakedMean.g + 30.0)
+                               << "the canopy must follow the atlas re-baked from the blue mesh (rgb " << rebakedMean.r
+                               << ", " << rebakedMean.g << ", " << rebakedMean.b << ")";
+
+                           // The same re-bake, but the mesh is evicted before the resync runs: the
+                           // retained atlas must not keep the card mean published before the bake.
+                           layers[0].ImpostorAtlasResolution = 32;
+                           ASSERT_TRUE(renderer->RequestRebuild(layers, *centre, material.get(), dimensions.x,
+                                                                dimensions.y, dimensions.z, nullptr, true));
+                           EXPECT_TRUE(renderer->NeedsCanopyResync())
+                               << "a hidden-band atlas re-baked after its source was chosen must resync";
+                           evict();
+                           sync();
+                           const glm::dvec3 evictedRebakeMean = meanOpaqueRgb(renderer->GetCanopy().Find(centre.get()));
+                           EXPECT_GT(evictedRebakeMean.b, evictedRebakeMean.g + 30.0)
+                               << "after eviction the canopy must follow the blue re-baked atlas, not the card (rgb "
+                               << evictedRebakeMean.r << ", " << evictedRebakeMean.g << ", " << evictedRebakeMean.b << ")";
                        } });
     }
 
